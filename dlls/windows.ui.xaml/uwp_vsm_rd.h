@@ -171,6 +171,7 @@ struct uwp_class_factory
     IInspectable IBindingOpsStatics_iface;
     IInspectable IThicknessHelperStatics_iface;
     IInspectable IXamlMarkupHelperStatics_iface;
+    IInspectable ISwapChainPanelNative2_iface;
 };
 
 static inline UINT64 uwp_cf_compute_flags( const WCHAR *cls )

@@ -106,7 +106,7 @@ static HRESULT zip_open_stream( IStream *stream, struct zip_archive **out )
     TRACE( "Stat hr=%08lx cbSize=%I64u\n", hr, st.cbSize.QuadPart );
     IStream_Seek( stream, zero, STREAM_SEEK_SET, NULL );
 
-    if (SUCCEEDED(hr) && st.cbSize.QuadPart >= 22 && st.cbSize.QuadPart <= 256 * 1024 * 1024)
+    if (SUCCEEDED(hr) && st.cbSize.QuadPart >= 22 && st.cbSize.QuadPart <= 512 * 1024 * 1024)
     {
         cap = (SIZE_T)st.cbSize.QuadPart;
         buf = malloc( cap );
@@ -131,7 +131,7 @@ static HRESULT zip_open_stream( IStream *stream, struct zip_archive **out )
             if (total + 65536 > cap)
             {
                 BYTE *nb;
-                if (cap >= 256 * 1024 * 1024) { free( buf ); return E_OUTOFMEMORY; }
+                if (cap >= 512 * 1024 * 1024) { free( buf ); return E_OUTOFMEMORY; }
                 cap *= 2;
                 nb = realloc( buf, cap );
                 if (!nb) { free( buf ); return E_OUTOFMEMORY; }
@@ -1002,7 +1002,7 @@ HRESULT appx_bundle_factory_create( REFIID riid, void **out )
 
 static void mkdir_recursive( const WCHAR *dir )
 {
-    WCHAR tmp[MAX_PATH], *p;
+    WCHAR tmp[1024], *p;
     lstrcpynW( tmp, dir, ARRAY_SIZE(tmp) );
     for (p = tmp; *p; p++)
     {
@@ -1027,7 +1027,7 @@ static int hex_val( WCHAR c )
 
 static void opc_decode_relpath( const WCHAR *in, WCHAR *out, SIZE_T out_cap )
 {
-    char utf8[MAX_PATH * 3];
+    char utf8[1024 * 3];
     SIZE_T u = 0, i;
 
     for (i = 0; in[i] && u + 4 < sizeof(utf8); )
@@ -1060,6 +1060,117 @@ static void opc_decode_relpath( const WCHAR *in, WCHAR *out, SIZE_T out_cap )
 
 extern BOOL appx_derive_publisher_id( const WCHAR *publisher, WCHAR *out, DWORD cch );
 
+static int bundle_arch_score( const WCHAR *arch )
+{
+    if (!arch || !arch[0]) return 0;
+#ifdef _WIN64
+    if (!wcsicmp( arch, L"x64" )) return 100;
+    if (!wcsicmp( arch, L"neutral" )) return 80;
+    if (!wcsicmp( arch, L"x86" )) return 60;
+#else
+    if (!wcsicmp( arch, L"x86" )) return 100;
+    if (!wcsicmp( arch, L"neutral" )) return 80;
+#endif
+    return 0;
+}
+
+static const struct zip_entry *select_bundle_entry( const struct zip_archive *z )
+{
+    const struct zip_entry *bm_entry = zip_find( z, L"AppxMetadata/AppxBundleManifest.xml" );
+    const struct zip_entry *best_pkg = NULL;
+    int best_score = -1;
+    UINT64 best_ver = 0;
+    UINT32 best_size = 0, i;
+
+    if (bm_entry)
+    {
+        BYTE *bmbuf = NULL;
+        SIZE_T bmlen = 0;
+        if (SUCCEEDED( zip_extract( z, bm_entry, &bmbuf, &bmlen ) ) && bmbuf && bmlen > 0)
+        {
+            char *bm = malloc( bmlen + 1 );
+            if (bm)
+            {
+                const char *cur = bm;
+                memcpy( bm, bmbuf, bmlen );
+                bm[bmlen] = 0;
+                while ((cur = strstr( cur, "<Package" )) != NULL)
+                {
+                    const char *gt = strchr( cur, '>' );
+                    WCHAR type_w[64] = {0}, arch_w[32] = {0}, ver_w[64] = {0}, file_w[MAX_PATH] = {0}, res_w[64] = {0};
+                    const struct zip_entry *e;
+                    int sc;
+                    UINT64 ver_val;
+
+                    if (!gt) break;
+                    /* ensure <Package ...> doesn't match <Packages> */
+                    if (cur[8] != ' ' && cur[8] != '\t' && cur[8] != '\r' && cur[8] != '\n')
+                    {
+                        cur += 8;
+                        continue;
+                    }
+                    extract_xml_attr( cur, "<Package", "Type", type_w, ARRAY_SIZE(type_w) );
+                    extract_xml_attr( cur, "<Package", "Architecture", arch_w, ARRAY_SIZE(arch_w) );
+                    extract_xml_attr( cur, "<Package", "Version", ver_w, ARRAY_SIZE(ver_w) );
+                    extract_xml_attr( cur, "<Package", "FileName", file_w, ARRAY_SIZE(file_w) );
+                    extract_xml_attr( cur, "<Package", "ResourceId", res_w, ARRAY_SIZE(res_w) );
+                    cur = gt + 1;
+
+                    if (type_w[0] && wcsicmp( type_w, L"application" )) continue;
+                    if (res_w[0]) continue;
+                    if (!file_w[0] || !(e = zip_find( z, file_w ))) continue;
+                    sc = bundle_arch_score( arch_w );
+                    if (!sc) continue;
+                    ver_val = parse_version_str( ver_w );
+                    if (!best_pkg || sc > best_score ||
+                        (sc == best_score && (ver_val > best_ver ||
+                         (ver_val == best_ver && e->uncomp_size > best_size))))
+                    {
+                        best_pkg = e;
+                        best_score = sc;
+                        best_ver = ver_val;
+                        best_size = e->uncomp_size;
+                    }
+                }
+                free( bm );
+            }
+            free( bmbuf );
+        }
+        if (best_pkg) return best_pkg;
+    }
+
+    for (i = 0; i < z->count; i++)
+    {
+        const WCHAR *en = z->entries[i].name;
+        SIZE_T elen;
+        int sc = 0;
+        if (!en) continue;
+        elen = wcslen( en );
+        if ((elen < 5 || wcsicmp( en + elen - 5, L".msix" )) &&
+            (elen < 5 || wcsicmp( en + elen - 5, L".appx" )))
+            continue;
+        if (wcsstr( en, L"scale-" ) || wcsstr( en, L"language-" ) || wcsstr( en, L".resources" ))
+            sc = 1;
+        else if (wcsstr( en, L"_arm" ) || wcsstr( en, L"_ARM" ))
+            continue;
+        else if (wcsstr( en, L"_x64" ) || wcsstr( en, L"x64" ))
+            sc = 100;
+        else if (wcsstr( en, L"_neutral" ) || wcsstr( en, L"neutral" ))
+            sc = 80;
+        else if (wcsstr( en, L"_x86" ) || wcsstr( en, L"x86" ) || wcsstr( en, L"Win32" ))
+            sc = 60;
+        else
+            sc = 50;
+        if (sc > best_score || (sc == best_score && z->entries[i].uncomp_size > best_size))
+        {
+            best_score = sc;
+            best_size = z->entries[i].uncomp_size;
+            best_pkg = &z->entries[i];
+        }
+    }
+    return best_pkg;
+}
+
 HRESULT appx_extract_msix_to_windowsapps( const WCHAR *msix_path, WCHAR *out_dir, SIZE_T out_cap )
 {
     HANDLE hfile;
@@ -1081,7 +1192,7 @@ HRESULT appx_extract_msix_to_windowsapps( const WCHAR *msix_path, WCHAR *out_dir
 
     hfile = CreateFileW( msix_path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL );
     if (hfile == INVALID_HANDLE_VALUE) return HRESULT_FROM_WIN32( GetLastError() );
-    if (!GetFileSizeEx( hfile, &fsz ) || fsz.QuadPart < 22 || fsz.QuadPart > 256 * 1024 * 1024)
+    if (!GetFileSizeEx( hfile, &fsz ) || fsz.QuadPart < 22 || fsz.QuadPart > 512 * 1024 * 1024)
     {
         CloseHandle( hfile );
         return E_FAIL;
@@ -1108,32 +1219,7 @@ HRESULT appx_extract_msix_to_windowsapps( const WCHAR *msix_path, WCHAR *out_dir
     if (!me)
     {
         /* Bundle (.msixbundle / .appxbundle): select the best nested application package (x64 > neutral > x86). */
-        const struct zip_entry *best_pkg = NULL;
-        int best_score = -1;
-        for (i = 0; i < z->count; i++)
-        {
-            const WCHAR *en = z->entries[i].name;
-            SIZE_T elen;
-            int sc = 0;
-            if (!en) continue;
-            elen = wcslen( en );
-            if ((elen < 5 || wcsicmp( en + elen - 5, L".msix" )) &&
-                (elen < 5 || wcsicmp( en + elen - 5, L".appx" )))
-                continue;
-            if (wcsstr( en, L"scale-" ) || wcsstr( en, L"language-" ) || wcsstr( en, L".resources" ))
-                sc = 1;
-            else if (wcsstr( en, L"_x64" ) || wcsstr( en, L"x64" ))
-                sc = 100;
-            else if (wcsstr( en, L"_neutral" ) || wcsstr( en, L"neutral" ))
-                sc = 80;
-            else if (wcsstr( en, L"_x86" ) || wcsstr( en, L"x86" ) || wcsstr( en, L"Win32" ))
-                sc = 60;
-            else if (wcsstr( en, L"_arm" ) || wcsstr( en, L"ARM" ))
-                sc = 10;
-            else
-                sc = 50;
-            if (sc > best_score) { best_score = sc; best_pkg = &z->entries[i]; }
-        }
+        const struct zip_entry *best_pkg = select_bundle_entry( z );
         if (best_pkg)
         {
             BYTE *pbuf = NULL;
@@ -1186,7 +1272,7 @@ HRESULT appx_extract_msix_to_windowsapps( const WCHAR *msix_path, WCHAR *out_dir
     for (i = 0; i < z->count; i++)
     {
         const struct zip_entry *e = &z->entries[i];
-        WCHAR rel[MAX_PATH], dest[MAX_PATH], *slash;
+        WCHAR rel[512], dest[1024], *slash;
         BYTE *ebuf = NULL;
         SIZE_T elen = 0;
         HANDLE out_h;

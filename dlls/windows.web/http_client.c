@@ -455,19 +455,18 @@ done:
 
 static HRESULT send_request( void *req, void **op )
 {
-    struct http_request_message *r = impl_from_request( req );
+    struct http_request_message *r = req ? impl_from_request( req ) : NULL;
     const WCHAR *method, *uri;
     void *resp = NULL, *content_headers = NULL;
     BYTE *body_data = NULL;
     ULONG body_len = 0;
     HRESULT hr;
 
-    method = r->method ? WindowsGetStringRawBuffer( (HSTRING)r->method, NULL ) : NULL;
-    uri = r->uri ? WindowsGetStringRawBuffer( (HSTRING)r->uri, NULL ) : NULL;
+    method = (r && r->method) ? WindowsGetStringRawBuffer( (HSTRING)r->method, NULL ) : NULL;
+    uri = (r && r->uri) ? WindowsGetStringRawBuffer( (HSTRING)r->uri, NULL ) : NULL;
     if (!(method && *method)) method = L"GET";
-    if (!(uri && *uri)) uri = L"https://cdn.winget.microsoft.com/cache/index.db";
 
-    if (r->content)
+    if (r && r->content)
     {
         static const GUID IID_IBufferByteAccess_c =
             { 0x905a0fef, 0xbc53, 0x11df, { 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda } };
@@ -580,7 +579,8 @@ static HRESULT send_request( void *req, void **op )
         if (cls) WindowsDeleteString( cls );
         WDBG( "send_request content pump len %u\n", (unsigned)body_len );
     }
-    if (FAILED( (hr = http_fetch_to_response( method, uri, body_data, body_len, r->headers, content_headers, &resp ) ) ))
+    if (!(uri && *uri) ||
+        FAILED( (hr = http_fetch_to_response( method, uri, body_data, body_len, r ? r->headers : NULL, content_headers, &resp ) ) ))
     {
         if (FAILED( (hr = create_http_response( 200, &resp ) ) ))
         {
@@ -589,9 +589,12 @@ static HRESULT send_request( void *req, void **op )
             return hr;
         }
     }
+    if (resp && req) resp_set_RequestMessage( (IHttpResponseMessage *)resp, req );
     if (content_headers) IUnknown_Release( (IUnknown *)content_headers );
     if (body_data) HeapFree( GetProcessHeap(), 0, body_data );
-    return create_async_http_op( resp, NULL, FALSE, (void **)op );
+    hr = create_async_http_op( resp, NULL, FALSE, (void **)op );
+    if (resp) IUnknown_Release( (IUnknown *)resp );
+    return hr;
 }
 
 static HRESULT WINAPI client_SendRequestAsync( IHttpClient *This, HttpRequestMessage *req, RESP_OP **op )
@@ -649,16 +652,16 @@ static HRESULT WINAPI client2_GetIids( IHttpClient2 *This, ULONG *c, IID **i ) {
 static HRESULT WINAPI client2_GetRuntimeClassName( IHttpClient2 *This, HSTRING *n ) { return E_NOTIMPL; }
 static HRESULT WINAPI client2_GetTrustLevel( IHttpClient2 *This, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 
-static HRESULT WINAPI client2_TryDeleteAsync( IHttpClient2 *This, IUriRuntimeClass *uri, RESP_AO **op ) { return client_DeleteAsync( (IHttpClient *)This, uri, (RESP_OP **)op ); }
-static HRESULT WINAPI client2_TryGetAsync( IHttpClient2 *This, IUriRuntimeClass *uri, RESP_AO **op ) { return client_GetAsync( (IHttpClient *)This, uri, (RESP_OP **)op ); }
-static HRESULT WINAPI client2_TryGetAsync2( IHttpClient2 *This, IUriRuntimeClass *uri, HttpCompletionOption opt, RESP_AO **op ) { return client_GetAsync2( (IHttpClient *)This, uri, opt, (RESP_OP **)op ); }
-static HRESULT WINAPI client2_TryGetBufferAsync( IHttpClient2 *This, IUriRuntimeClass *uri, BUF_AO **op ) { return client_GetBufferAsync( (IHttpClient *)This, uri, (BUF_OP **)op ); }
-static HRESULT WINAPI client2_TryGetInputStreamAsync( IHttpClient2 *This, IUriRuntimeClass *uri, ISTRM_AO **op ) { return client_GetInputStreamAsync( (IHttpClient *)This, uri, (ISTRM_OP **)op ); }
-static HRESULT WINAPI client2_TryGetStringAsync( IHttpClient2 *This, IUriRuntimeClass *uri, STR_AO **op ) { return client_GetStringAsync( (IHttpClient *)This, uri, (STR_OP **)op ); }
-static HRESULT WINAPI client2_TryPostAsync( IHttpClient2 *This, IUriRuntimeClass *uri, IHttpContent *content, RESP_AO **op ) { return client_PostAsync( (IHttpClient *)This, uri, content, (RESP_OP **)op ); }
-static HRESULT WINAPI client2_TryPutAsync( IHttpClient2 *This, IUriRuntimeClass *uri, IHttpContent *content, RESP_AO **op ) { return client_PutAsync( (IHttpClient *)This, uri, content, (RESP_OP **)op ); }
-static HRESULT WINAPI client2_TrySendRequestAsync( IHttpClient2 *This, HttpRequestMessage *req, RESP_AO **op ) { return client_SendRequestAsync( (IHttpClient *)This, req, (RESP_OP **)op ); }
-static HRESULT WINAPI client2_TrySendRequestAsync2( IHttpClient2 *This, HttpRequestMessage *req, HttpCompletionOption opt, RESP_AO **op ) { return client_SendRequestAsync2( (IHttpClient *)This, req, opt, (RESP_OP **)op ); }
+static HRESULT WINAPI client2_TryDeleteAsync( IHttpClient2 *This, IUriRuntimeClass *uri, RESP_AO **op ) { return client_DeleteAsync( (IHttpClient *)&impl_from_client2( This )->vtbl_client, uri, (RESP_OP **)op ); }
+static HRESULT WINAPI client2_TryGetAsync( IHttpClient2 *This, IUriRuntimeClass *uri, RESP_AO **op ) { return client_GetAsync( (IHttpClient *)&impl_from_client2( This )->vtbl_client, uri, (RESP_OP **)op ); }
+static HRESULT WINAPI client2_TryGetAsync2( IHttpClient2 *This, IUriRuntimeClass *uri, HttpCompletionOption opt, RESP_AO **op ) { return client_GetAsync2( (IHttpClient *)&impl_from_client2( This )->vtbl_client, uri, opt, (RESP_OP **)op ); }
+static HRESULT WINAPI client2_TryGetBufferAsync( IHttpClient2 *This, IUriRuntimeClass *uri, BUF_AO **op ) { return client_GetBufferAsync( (IHttpClient *)&impl_from_client2( This )->vtbl_client, uri, (BUF_OP **)op ); }
+static HRESULT WINAPI client2_TryGetInputStreamAsync( IHttpClient2 *This, IUriRuntimeClass *uri, ISTRM_AO **op ) { return client_GetInputStreamAsync( (IHttpClient *)&impl_from_client2( This )->vtbl_client, uri, (ISTRM_OP **)op ); }
+static HRESULT WINAPI client2_TryGetStringAsync( IHttpClient2 *This, IUriRuntimeClass *uri, STR_AO **op ) { return client_GetStringAsync( (IHttpClient *)&impl_from_client2( This )->vtbl_client, uri, (STR_OP **)op ); }
+static HRESULT WINAPI client2_TryPostAsync( IHttpClient2 *This, IUriRuntimeClass *uri, IHttpContent *content, RESP_AO **op ) { return client_PostAsync( (IHttpClient *)&impl_from_client2( This )->vtbl_client, uri, content, (RESP_OP **)op ); }
+static HRESULT WINAPI client2_TryPutAsync( IHttpClient2 *This, IUriRuntimeClass *uri, IHttpContent *content, RESP_AO **op ) { return client_PutAsync( (IHttpClient *)&impl_from_client2( This )->vtbl_client, uri, content, (RESP_OP **)op ); }
+static HRESULT WINAPI client2_TrySendRequestAsync( IHttpClient2 *This, HttpRequestMessage *req, RESP_AO **op ) { return client_SendRequestAsync( (IHttpClient *)&impl_from_client2( This )->vtbl_client, req, (RESP_OP **)op ); }
+static HRESULT WINAPI client2_TrySendRequestAsync2( IHttpClient2 *This, HttpRequestMessage *req, HttpCompletionOption opt, RESP_AO **op ) { return client_SendRequestAsync2( (IHttpClient *)&impl_from_client2( This )->vtbl_client, req, opt, (RESP_OP **)op ); }
 
 static const IHttpClient2Vtbl http_client2_vtbl = {
     client2_QueryInterface,
@@ -874,15 +877,22 @@ static const void *http_request_factory_obj = (const void *)&http_request_factor
 IActivationFactory *http_request_factory = (IActivationFactory *)&http_request_activation_obj;
 
 /* HttpResponseMessage factory */
+static const void *http_response_activation_obj;
+static const void *http_response_factory_obj;
+
 static HRESULT WINAPI http_response_factory_QueryInterface( IActivationFactory *This, REFIID iid, void **out )
 {
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IHttpResponseMessageFactory ))
+        IsEqualGUID( iid, &IID_IActivationFactory ))
     {
-        *out = This;
+        *out = &http_response_activation_obj;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IHttpResponseMessageFactory ))
+    {
+        *out = &http_response_factory_obj;
         return S_OK;
     }
     *out = NULL;
@@ -911,6 +921,15 @@ static HRESULT WINAPI http_response_factory_Create( IActivationFactory *This, vo
     return create_http_response( status, out );
 }
 
+static const IActivationFactoryVtbl http_response_activation_vtbl = {
+    http_response_factory_QueryInterface,
+    http_response_factory_AddRef,
+    http_response_factory_Release,
+    http_response_factory_GetIids,
+    http_response_factory_GetRuntimeClassName,
+    http_response_factory_GetTrustLevel,
+    http_response_factory_ActivateInstance,
+};
 static const struct response_factory_vtbl http_response_factory_vtbl = {
   {
     http_response_factory_QueryInterface,
@@ -925,19 +944,27 @@ static const struct response_factory_vtbl http_response_factory_vtbl = {
     http_response_factory_ActivateInstance
   }
 };
+static const void *http_response_activation_obj = (const void *)&http_response_activation_vtbl;
 static const void *http_response_factory_obj = (const void *)&http_response_factory_vtbl;
-IActivationFactory *http_response_factory = (IActivationFactory *)&http_response_factory_obj;
+IActivationFactory *http_response_factory = (IActivationFactory *)&http_response_activation_obj;
 
 /* HttpStringContent factory */
+static const void *http_string_content_activation_obj;
+static const void *http_string_content_factory_obj;
+
 static HRESULT WINAPI http_string_content_factory_QueryInterface( IActivationFactory *This, REFIID iid, void **out )
 {
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IHttpStringContentFactory ))
+        IsEqualGUID( iid, &IID_IActivationFactory ))
     {
-        *out = This;
+        *out = &http_string_content_activation_obj;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IHttpStringContentFactory ))
+    {
+        *out = &http_string_content_factory_obj;
         return S_OK;
     }
     *out = NULL;
@@ -988,6 +1015,15 @@ static HRESULT WINAPI http_string_content_factory_CreateFromStringWithEncodingAn
     return hr;
 }
 
+static const IActivationFactoryVtbl http_string_content_activation_vtbl = {
+    http_string_content_factory_QueryInterface,
+    http_string_content_factory_AddRef,
+    http_string_content_factory_Release,
+    http_string_content_factory_GetIids,
+    http_string_content_factory_GetRuntimeClassName,
+    http_string_content_factory_GetTrustLevel,
+    http_string_content_factory_ActivateInstance,
+};
 static const struct string_content_factory_vtbl http_string_content_factory_vtbl = {
   {
     http_string_content_factory_QueryInterface,
@@ -1004,8 +1040,9 @@ static const struct string_content_factory_vtbl http_string_content_factory_vtbl
     http_string_content_factory_ActivateInstance
   }
 };
+static const void *http_string_content_activation_obj = (const void *)&http_string_content_activation_vtbl;
 static const void *http_string_content_factory_obj = (const void *)&http_string_content_factory_vtbl;
-IActivationFactory *http_string_content_factory = (IActivationFactory *)&http_string_content_factory_obj;
+IActivationFactory *http_string_content_factory = (IActivationFactory *)&http_string_content_activation_obj;
 
 /* HttpBufferContent factory (IHttpBufferContentFactory {bc20c193-c41f-4ff7-9123-6435736eadc2}) */
 HRESULT create_http_buffer_content( void *ibuf, UINT32 offset, UINT32 count, BOOL has_range, void **out );

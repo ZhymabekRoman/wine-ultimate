@@ -167,6 +167,24 @@ static void uri_parse( struct windows_uri *impl )
     p = scheme_end ? scheme_end + 1 : p;
     if (p[0] == '/' && p[1] == '/')
     {
+        if (impl->scheme && !wcsicmp( impl->scheme, L"file" ) &&
+            ((p[2] >= 'A' && p[2] <= 'Z') || (p[2] >= 'a' && p[2] <= 'z')) && p[3] == ':')
+        {
+            WCHAR *norm;
+            SIZE_T plen = lstrlenW( p + 2 ), k;
+            impl->host = heap_strdup( L"" );
+            norm = heap_alloc( (plen + 2) * sizeof(WCHAR) );
+            if (norm)
+            {
+                norm[0] = '/';
+                for (k = 0; k < plen; k++) norm[k + 1] = (p[2 + k] == '\\') ? '/' : p[2 + k];
+                norm[plen + 1] = 0;
+                impl->path = norm;
+            }
+            path = NULL;
+        }
+        else
+        {
         const WCHAR *auth = p + 2, *aend = auth, *at = NULL, *colon = NULL, *host;
         SIZE_T host_len;
 
@@ -206,6 +224,7 @@ static void uri_parse( struct windows_uri *impl )
             impl->port = value;
         }
         path = wcschr( aend, '/' );
+        }
     }
     else
     {
@@ -213,7 +232,8 @@ static void uri_parse( struct windows_uri *impl )
         path = (WCHAR *)p;
     }
 
-    impl->path = path && *path ? heap_strdup( path ) : heap_strdup( L"/" );
+    if (!impl->path)
+        impl->path = path && *path ? heap_strdup( path ) : heap_strdup( L"/" );
 
     /* extension: last dotted suffix of the path */
     {

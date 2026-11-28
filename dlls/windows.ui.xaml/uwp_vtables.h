@@ -230,6 +230,7 @@ extern const void *uwp_focus_manager_statics_vtbl[16];
 extern const void *binding_ops_statics_vtbl[8];
 extern const void *thickness_helper_statics_vtbl[8];
 extern const void *xaml_markup_helper_statics_vtbl[16];
+extern const void *uwp_cf_scp_native_vtbl[8];
 extern struct uwp_class_factory scb_factory_obj;
 extern struct uwp_class_factory vsm_factory_obj;
 extern struct uwp_class_factory sb_factory_obj;

@@ -230,6 +230,13 @@ HRESULT WINAPI AppxGetManifestPackageProperties( HANDLE handle, UINT32 property_
     case PRPID_Status:
         return string_set( value, L"Ok" );
     case PRPID_Framework:
+        if (manifest_get_tag( c, L"Framework", buf, ARRAY_SIZE( buf ) ))
+        {
+            const WCHAR *p = buf;
+            while (*p == L' ' || *p == L'\t' || *p == L'\r' || *p == L'\n') p++;
+            if (!wcsnicmp( p, L"true", 4 ) || *p == L'1')
+                return string_set( value, L"true" );
+        }
         return string_set( value, L"false" );
     case PRPID_DefaultResourceLanguage:
         return string_set( value, L"en-us" );
@@ -329,17 +336,18 @@ static HRESULT package_reg_write( const WCHAR *full_name, const WCHAR *path )
 {
     static const WCHAR appmodel_path[] = L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\";
     WCHAR key[600];
-    DWORD framework = 0;
+    DWORD framework = 0, existing_fw = 0, type = 0, size = sizeof(existing_fw);
     HKEY hkey;
     LONG ret;
 
     lstrcpyW( key, appmodel_path );
     lstrcatW( key, full_name );
-    if ((ret = RegCreateKeyExW( HKEY_CURRENT_USER, key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL )))
+    if ((ret = RegCreateKeyExW( HKEY_CURRENT_USER, key, 0, NULL, 0, KEY_READ | KEY_WRITE, NULL, &hkey, NULL )))
         return HRESULT_FROM_WIN32( ret );
     if (path && path[0])
         RegSetValueExW( hkey, L"PackagePath", 0, REG_SZ, (const BYTE *)path, (lstrlenW( path ) + 1) * sizeof(WCHAR) );
-    RegSetValueExW( hkey, L"Framework", 0, REG_DWORD, (const BYTE *)&framework, sizeof(framework) );
+    if (RegQueryValueExW( hkey, L"Framework", NULL, &type, (BYTE *)&existing_fw, &size ) != ERROR_SUCCESS || type != REG_DWORD)
+        RegSetValueExW( hkey, L"Framework", 0, REG_DWORD, (const BYTE *)&framework, sizeof(framework) );
     RegCloseKey( hkey );
     return S_OK;
 }
@@ -1341,8 +1349,12 @@ static BOOL parse_appx_manifest(const WCHAR *manifest_path, struct appx_package 
             {
                 const WCHAR *val = NULL;
                 IXmlReader_GetValue(reader, &val, NULL);
-                if (val && wcsstr(val, L"true"))
-                    pkg->is_framework = TRUE;
+                if (val)
+                {
+                    while (*val == L' ' || *val == L'\t' || *val == L'\r' || *val == L'\n') val++;
+                    if (!wcsnicmp(val, L"true", 4) || *val == L'1')
+                        pkg->is_framework = TRUE;
+                }
             }
             break;
 
@@ -1516,6 +1528,8 @@ static BOOL register_package(const struct appx_package *pkg)
             set_reg_str(hkey, L"PackagePublisher", pkg->identity.publisher);
             set_reg_str(hkey, L"PackagePublisherId", pkg->identity.publisher_id);
             set_reg_dword(hkey, L"Framework", pkg->is_framework ? 1 : 0);
+            if (pkg->is_framework)
+                set_reg_str(hkey, L"FrameworkPath", pkg->package_path);
             RegCloseKey(hkey);
         }
         else
@@ -1592,7 +1606,6 @@ static BOOL register_package(const struct appx_package *pkg)
     TRACE("Registered %lu application(s) and %lu activatable class(es).\n",
           pkg->applications_count, pkg->classes_count);
 
-    AppxRegisterPackage(pkg->identity.full_name, pkg->package_path, pkg->identity.family_name);
     return TRUE;
 }
 
@@ -1726,6 +1739,31 @@ static const WCHAR *full_name_version(const WCHAR *full, SIZE_T name_len)
  * app was built against before its next compatible bump. Both the directory
  * and the full name come back, the name being what the dependency graph on the
  * package's own key is written from. */
+static int full_name_arch_score(const WCHAR *full)
+{
+    const WCHAR *p1 = wcschr(full, L'_');
+    const WCHAR *p2 = p1 ? wcschr(p1 + 1, L'_') : NULL;
+    const WCHAR *p3 = p2 ? wcschr(p2 + 1, L'_') : NULL;
+    SIZE_T alen;
+
+    if (!p2 || !p3) return 2;
+    p2++;
+    alen = (SIZE_T)(p3 - p2);
+#ifdef _WIN64
+    if (alen == 3 && !wcsnicmp(p2, L"x64", 3)) return 3;
+    if (alen == 7 && !wcsnicmp(p2, L"neutral", 7)) return 2;
+    if (alen == 3 && !wcsnicmp(p2, L"x86", 3)) return 1;
+    if ((alen == 3 && !wcsnicmp(p2, L"arm", 3)) || (alen == 5 && !wcsnicmp(p2, L"arm64", 5))) return 0;
+#else
+    if (alen == 3 && !wcsnicmp(p2, L"x86", 3)) return 3;
+    if (alen == 7 && !wcsnicmp(p2, L"neutral", 7)) return 2;
+    if ((alen == 3 && !wcsnicmp(p2, L"x64", 3)) ||
+        (alen == 3 && !wcsnicmp(p2, L"arm", 3)) ||
+        (alen == 5 && !wcsnicmp(p2, L"arm64", 5))) return 0;
+#endif
+    return 2;
+}
+
 static BOOL resolve_dependency_path(const struct appx_package *pkg, const WCHAR *dep_name,
                                     const WCHAR *min_version,
                                     WCHAR *out_path, DWORD cch, WCHAR *out_full_name, DWORD cch_name)
@@ -1735,6 +1773,7 @@ static BOOL resolve_dependency_path(const struct appx_package *pkg, const WCHAR 
     WCHAR best_path[MAX_PATH], best_full[512];
     const SIZE_T dep_len = lstrlenW(dep_name);
     BOOL have_best = FALSE;
+    int best_arch = -1;
     DWORD r, i;
 
     if (out_full_name && cch_name) out_full_name[0] = 0;
@@ -1751,9 +1790,11 @@ static BOOL resolve_dependency_path(const struct appx_package *pkg, const WCHAR 
                 DWORD name_size = ARRAY_SIZE(name);
                 if (RegEnumKeyExW(hkey, i, name, &name_size, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
                     break;
-                if (!wcsncmp(name, dep_name, dep_len) && name[dep_len] == L'_')
+                if (!wcsnicmp(name, dep_name, dep_len) && name[dep_len] == L'_')
                 {
+                    int ascore = full_name_arch_score(name);
                     HKEY sub;
+                    if (!ascore) continue;
                     swprintf(key, ARRAY_SIZE(key),
                              L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\%ls", name);
                     if (RegOpenKeyExW(roots[r], key, 0, KEY_READ, &sub) == ERROR_SUCCESS)
@@ -1766,10 +1807,12 @@ static BOOL resolve_dependency_path(const struct appx_package *pkg, const WCHAR 
                         {
                             const WCHAR *ver = full_name_version(name, dep_len);
                             if (version_satisfies(ver, min_version) &&
-                                (!have_best || cmp_version(ver, full_name_version(best_full, dep_len)) < 0))
+                                (!have_best || ascore > best_arch ||
+                                 (ascore == best_arch && cmp_version(ver, full_name_version(best_full, dep_len)) < 0)))
                             {
                                 lstrcpynW(best_path, cand_path, ARRAY_SIZE(best_path));
                                 lstrcpynW(best_full, name, ARRAY_SIZE(best_full));
+                                best_arch = ascore;
                                 have_best = TRUE;
                             }
                         }
@@ -1811,16 +1854,18 @@ static BOOL resolve_dependency_path(const struct appx_package *pkg, const WCHAR 
                 {
                     if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
                         wcscmp(fd.cFileName, L".") && wcscmp(fd.cFileName, L"..") &&
-                        !wcsncmp(fd.cFileName, dep_name, dep_len) && fd.cFileName[dep_len] == L'_')
+                        !wcsnicmp(fd.cFileName, dep_name, dep_len) && fd.cFileName[dep_len] == L'_')
                     {
+                        int ascore = full_name_arch_score(fd.cFileName);
                         const WCHAR *ver = full_name_version(fd.cFileName, dep_len);
-                        if (!version_satisfies(ver, min_version))
+                        if (!ascore || !version_satisfies(ver, min_version))
                             continue;
-                        if (have_best &&
-                            cmp_version(ver, full_name_version(best_full, dep_len)) >= 0)
+                        if (have_best && (ascore < best_arch ||
+                            (ascore == best_arch && cmp_version(ver, full_name_version(best_full, dep_len)) >= 0)))
                             continue;
                         swprintf(best_path, ARRAY_SIZE(best_path), L"%ls\\%ls", parent_dir, fd.cFileName);
                         lstrcpynW(best_full, fd.cFileName, ARRAY_SIZE(best_full));
+                        best_arch = ascore;
                         have_best = TRUE;
                     }
                 } while (FindNextFileW(hFind, &fd));
@@ -1937,58 +1982,47 @@ static void process_dependencies(const struct appx_package *pkg)
     for (i = 0; i < pkg->dependencies_count; i++)
     {
         const WCHAR *dep = pkg->dependencies[i].name;
-        BOOL is_framework_dep = (wcsstr(dep, L"VCLibs") != NULL ||
-                                 wcsstr(dep, L"Native") != NULL ||
-                                 wcsstr(dep, L"Xaml") != NULL);
         WCHAR dep_path[MAX_PATH], dep_full[512];
 
         if (resolve_dependency_path(pkg, dep, pkg->dependencies[i].min_version,
                                     dep_path, ARRAY_SIZE(dep_path),
                                     dep_full, ARRAY_SIZE(dep_full)))
         {
-            WCHAR manifest[MAX_PATH];
+            WCHAR manifest[MAX_PATH], bin_path[MAX_PATH];
             const WCHAR *folder;
             WCHAR reg_key[600];
             HKEY hkey;
+            DWORD attr;
 
             TRACE("Resolved dependency %s -> %s\n", debugstr_w(dep), debugstr_w(dep_path));
 
             swprintf(manifest, MAX_PATH, L"%ls\\AppxManifest.xml", dep_path);
             if (GetFileAttributesW(manifest) != INVALID_FILE_ATTRIBUTES)
             {
-                folder = wcsrchr(dep_path, L'\\');
-                folder = folder ? folder + 1 : dep_path;
+                folder = dep_full[0] ? dep_full : wcsrchr(dep_path, L'\\');
+                if (!dep_full[0]) folder = folder ? folder + 1 : dep_path;
                 swprintf(reg_key, ARRAY_SIZE(reg_key),
                          L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\%ls", folder);
-                if (RegCreateKeyExW(HKEY_CURRENT_USER, reg_key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL) == ERROR_SUCCESS)
+                for (r = 0; r < ARRAY_SIZE(roots); r++)
                 {
-                    set_reg_str(hkey, L"PackagePath", dep_path);
-                    set_reg_str(hkey, L"PackageRootPath", dep_path);
-                    set_reg_str(hkey, L"PackageFullName", folder);
-                    set_reg_dword(hkey, L"Framework", 1);
-                    RegCloseKey(hkey);
-                }
-                if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, reg_key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL) == ERROR_SUCCESS)
-                {
-                    set_reg_str(hkey, L"PackagePath", dep_path);
-                    set_reg_str(hkey, L"PackageRootPath", dep_path);
-                    set_reg_str(hkey, L"PackageFullName", folder);
-                    set_reg_dword(hkey, L"Framework", 1);
-                    RegCloseKey(hkey);
+                    if (RegCreateKeyExW(roots[r], reg_key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL) == ERROR_SUCCESS)
+                    {
+                        set_reg_str(hkey, L"PackagePath", dep_path);
+                        set_reg_str(hkey, L"PackageRootPath", dep_path);
+                        set_reg_str(hkey, L"PackageFullName", folder);
+                        set_reg_str(hkey, L"FrameworkPath", dep_path);
+                        set_reg_dword(hkey, L"Framework", 1);
+                        RegCloseKey(hkey);
+                    }
                 }
             }
 
-            if (is_framework_dep)
-            {
-                WCHAR bin_path[MAX_PATH];
-                DWORD attr;
-                swprintf(bin_path, MAX_PATH, L"%ls\\bin", dep_path);
-                attr = GetFileAttributesW(bin_path);
-                if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
-                    append_to_path(bin_path);
-                else
-                    append_to_path(dep_path);
-            }
+            swprintf(bin_path, MAX_PATH, L"%ls\\bin", dep_path);
+            attr = GetFileAttributesW(bin_path);
+            if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
+                append_to_path(bin_path);
+            else
+                append_to_path(dep_path);
 
             if (!dep_full[0])
             {

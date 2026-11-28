@@ -1759,15 +1759,80 @@ static void normalize_fw_full_name( const WCHAR *folder, const WCHAR *pub, WCHAR
     }
 }
 
-static BOOL match_dep_dir( const WCHAR *base_dir, const WCHAR *dep_name, const WCHAR *dep_pub,
+static int auto_dep_arch_score( const WCHAR *name )
+{
+    const WCHAR *p1 = wcschr( name, '_' );
+    const WCHAR *p2 = p1 ? wcschr( p1 + 1, '_' ) : NULL;
+    const WCHAR *p3 = p2 ? wcschr( p2 + 1, '_' ) : NULL;
+    SIZE_T alen;
+
+    if (!p2) return 2;
+    p2++;
+    alen = p3 ? (SIZE_T)(p3 - p2) : wcslen( p2 );
+#ifdef _WIN64
+    if (alen == 3 && !wcsnicmp( p2, L"x64", 3 )) return 3;
+    if (alen == 7 && !wcsnicmp( p2, L"neutral", 7 )) return 2;
+    if ((alen == 3 && !wcsnicmp( p2, L"x86", 3 )) ||
+        (alen == 3 && !wcsnicmp( p2, L"arm", 3 )) ||
+        (alen == 5 && !wcsnicmp( p2, L"arm64", 5 ))) return 0;
+#else
+    if (alen == 3 && !wcsnicmp( p2, L"x86", 3 )) return 3;
+    if (alen == 7 && !wcsnicmp( p2, L"neutral", 7 )) return 2;
+    if ((alen == 3 && !wcsnicmp( p2, L"x64", 3 )) ||
+        (alen == 3 && !wcsnicmp( p2, L"arm", 3 )) ||
+        (alen == 5 && !wcsnicmp( p2, L"arm64", 5 ))) return 0;
+#endif
+    return 2;
+}
+
+static void parse_auto_ver( const WCHAR *s, WORD v[4] )
+{
+    int i;
+    v[0] = v[1] = v[2] = v[3] = 0;
+    for (i = 0; i < 4 && s && *s; i++)
+    {
+        WCHAR *end = NULL;
+        unsigned long n = wcstoul( s, &end, 10 );
+        if (!end || end == s) break;
+        v[i] = (WORD)n;
+        s = end;
+        if (*s == '.') s++;
+        else break;
+    }
+}
+
+static int cmp_auto_ver_str( const WCHAR *a, const WCHAR *b )
+{
+    WORD va[4], vb[4];
+    int i;
+    parse_auto_ver( a, va );
+    parse_auto_ver( b, vb );
+    for (i = 0; i < 4; i++)
+        if (va[i] != vb[i]) return va[i] < vb[i] ? -1 : 1;
+    return 0;
+}
+
+static const WCHAR *auto_dep_ver( const WCHAR *full, SIZE_T dep_len )
+{
+    const WCHAR *v = full + dep_len;
+    if (*v != '_') return L"";
+    v++;
+    if (wcschr( v, '_' ) == v) return L"";
+    return v;
+}
+
+static BOOL match_dep_dir( const WCHAR *base_dir, const WCHAR *dep_name, const WCHAR *min_ver, const WCHAR *dep_pub,
                            WCHAR *out_path, DWORD cch_path, WCHAR *out_full, DWORD cch_full )
 {
-    WCHAR pattern[MAX_PATH];
+    WCHAR pattern[MAX_PATH], best_name[MAX_PATH];
     WIN32_FIND_DATAW fd;
     HANDLE hfind;
+    SIZE_T dep_len = wcslen( dep_name );
+    int best_arch = -1;
+    BOOL have_best = FALSE;
 
     if (!base_dir || !base_dir[0]) return FALSE;
-    if (wcslen( base_dir ) + 1 + wcslen( dep_name ) + 3 >= ARRAY_SIZE(pattern)) return FALSE;
+    if (wcslen( base_dir ) + 1 + dep_len + 3 >= ARRAY_SIZE(pattern)) return FALSE;
     lstrcpyW( pattern, base_dir );
     lstrcatW( pattern, L"\\" );
     lstrcatW( pattern, dep_name );
@@ -1775,27 +1840,36 @@ static BOOL match_dep_dir( const WCHAR *base_dir, const WCHAR *dep_name, const W
 
     hfind = FindFirstFileW( pattern, &fd );
     if (hfind == INVALID_HANDLE_VALUE) return FALSE;
+    best_name[0] = 0;
     do
     {
         if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
-            wcscmp( fd.cFileName, L"." ) && wcscmp( fd.cFileName, L".." ))
+            wcscmp( fd.cFileName, L"." ) && wcscmp( fd.cFileName, L".." ) &&
+            !wcsnicmp( fd.cFileName, dep_name, dep_len ) && fd.cFileName[dep_len] == '_' &&
+            wcslen( base_dir ) + 1 + wcslen( fd.cFileName ) < cch_path)
         {
-            if (wcslen( base_dir ) + 1 + wcslen( fd.cFileName ) < cch_path)
-            {
-                lstrcpyW( out_path, base_dir );
-                lstrcatW( out_path, L"\\" );
-                lstrcatW( out_path, fd.cFileName );
-                normalize_fw_full_name( fd.cFileName, dep_pub, out_full, cch_full );
-                FindClose( hfind );
-                return TRUE;
-            }
+            int ascore = auto_dep_arch_score( fd.cFileName );
+            const WCHAR *ver = auto_dep_ver( fd.cFileName, dep_len );
+            if (!ascore) continue;
+            if (min_ver && min_ver[0] && cmp_auto_ver_str( ver, min_ver ) < 0) continue;
+            if (have_best && (ascore < best_arch ||
+                (ascore == best_arch && cmp_auto_ver_str( ver, auto_dep_ver( best_name, dep_len ) ) >= 0)))
+                continue;
+            lstrcpynW( best_name, fd.cFileName, ARRAY_SIZE(best_name) );
+            best_arch = ascore;
+            have_best = TRUE;
         }
     } while (FindNextFileW( hfind, &fd ));
     FindClose( hfind );
-    return FALSE;
+    if (!have_best) return FALSE;
+    lstrcpyW( out_path, base_dir );
+    lstrcatW( out_path, L"\\" );
+    lstrcatW( out_path, best_name );
+    normalize_fw_full_name( best_name, dep_pub, out_full, cch_full );
+    return TRUE;
 }
 
-static BOOL resolve_auto_dependency( const WCHAR *exe_dir, const WCHAR *dep_name, const WCHAR *dep_pub,
+static BOOL resolve_auto_dependency( const WCHAR *exe_dir, const WCHAR *dep_name, const WCHAR *min_ver, const WCHAR *dep_pub,
                                      WCHAR *out_path, DWORD cch_path, WCHAR *out_full, DWORD cch_full )
 {
     static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
@@ -1808,7 +1882,7 @@ static BOOL resolve_auto_dependency( const WCHAR *exe_dir, const WCHAR *dep_name
     {
         lstrcpyW( dir, exe_dir );
         lstrcatW( dir, L"\\dependencies" );
-        if (match_dep_dir( dir, dep_name, dep_pub, out_path, cch_path, out_full, cch_full )) return TRUE;
+        if (match_dep_dir( dir, dep_name, min_ver, dep_pub, out_path, cch_path, out_full, cch_full )) return TRUE;
     }
 
     /* 2. <parent_of_exe_dir>\<dep>_* and <parent_of_exe_dir>\packages\<dep>_* */
@@ -1816,29 +1890,27 @@ static BOOL resolve_auto_dependency( const WCHAR *exe_dir, const WCHAR *dep_name
     if ((slash = wcsrchr( parent, '\\' )))
     {
         *slash = 0;
-        if (match_dep_dir( parent, dep_name, dep_pub, out_path, cch_path, out_full, cch_full )) return TRUE;
+        if (match_dep_dir( parent, dep_name, min_ver, dep_pub, out_path, cch_path, out_full, cch_full )) return TRUE;
         if (wcslen( parent ) + 10 < ARRAY_SIZE(dir))
         {
             lstrcpyW( dir, parent );
             lstrcatW( dir, L"\\packages" );
-            if (match_dep_dir( dir, dep_name, dep_pub, out_path, cch_path, out_full, cch_full )) return TRUE;
+            if (match_dep_dir( dir, dep_name, min_ver, dep_pub, out_path, cch_path, out_full, cch_full )) return TRUE;
         }
     }
 
-    /* 3. C:\Program Files\WindowsApps\<dep>_* */
-    if (match_dep_dir( L"C:\\Program Files\\WindowsApps", dep_name, dep_pub,
-                       out_path, cch_path, out_full, cch_full ))
-        return TRUE;
-
-    /* 4. Existing AppModel\Packages\<dep>_* in registry whose PackagePath exists on disk */
+    /* 3. Existing AppModel\Packages\<dep>_* in registry whose PackagePath exists on disk */
     for (r = 0; r < ARRAY_SIZE(roots); r++)
     {
-        WCHAR reg_path[600], key_name[512];
+        WCHAR reg_path[600], key_name[512], best_path[MAX_PATH], best_full[512];
         HKEY hkey;
+        int best_arch = -1;
+        BOOL have_best = FALSE;
 
         lstrcpyW( reg_path, appmodel_reg_path );
         lstrcatW( reg_path, L"\\Packages" );
         if (RegOpenKeyExW( roots[r], reg_path, 0, KEY_READ, &hkey )) continue;
+        best_path[0] = best_full[0] = 0;
         for (i = 0; ; i++)
         {
             DWORD klen = ARRAY_SIZE(key_name);
@@ -1847,6 +1919,11 @@ static BOOL resolve_auto_dependency( const WCHAR *exe_dir, const WCHAR *dep_name
             {
                 WCHAR sub[600], pkg_path[MAX_PATH];
                 HKEY hsub;
+                int ascore = auto_dep_arch_score( key_name );
+                const WCHAR *ver = auto_dep_ver( key_name, dep_len );
+
+                if (!ascore) continue;
+                if (min_ver && min_ver[0] && cmp_auto_ver_str( ver, min_ver ) < 0) continue;
 
                 lstrcpyW( sub, reg_path );
                 lstrcatW( sub, L"\\" );
@@ -1858,18 +1935,33 @@ static BOOL resolve_auto_dependency( const WCHAR *exe_dir, const WCHAR *dep_name
                          (sz = sizeof(pkg_path), !RegQueryValueExW( hsub, L"PackagePath", NULL, &type, (BYTE *)pkg_path, &sz ))) &&
                         type == REG_SZ && pkg_path[0] && GetFileAttributesW( pkg_path ) != INVALID_FILE_ATTRIBUTES)
                     {
-                        lstrcpynW( out_path, pkg_path, cch_path );
-                        lstrcpynW( out_full, key_name, cch_full );
-                        RegCloseKey( hsub );
-                        RegCloseKey( hkey );
-                        return TRUE;
+                        if (!have_best || ascore > best_arch ||
+                            (ascore == best_arch && cmp_auto_ver_str( ver, auto_dep_ver( best_full, dep_len ) ) < 0))
+                        {
+                            lstrcpynW( best_path, pkg_path, ARRAY_SIZE(best_path) );
+                            lstrcpynW( best_full, key_name, ARRAY_SIZE(best_full) );
+                            best_arch = ascore;
+                            have_best = TRUE;
+                        }
                     }
                     RegCloseKey( hsub );
                 }
             }
         }
         RegCloseKey( hkey );
+        if (have_best)
+        {
+            lstrcpynW( out_path, best_path, cch_path );
+            lstrcpynW( out_full, best_full, cch_full );
+            return TRUE;
+        }
     }
+
+    /* 4. C:\Program Files\WindowsApps\<dep>_* */
+    if (match_dep_dir( L"C:\\Program Files\\WindowsApps", dep_name, min_ver, dep_pub,
+                       out_path, cch_path, out_full, cch_full ))
+        return TRUE;
+
     return FALSE;
 }
 
@@ -2016,12 +2108,13 @@ static BOOL WINAPI init_appmodel_auto_identity( INIT_ONCE *once, void *param, vo
     while (appmodel_auto_cache.fw_count < ARRAY_SIZE(appmodel_auto_cache.fw_full) &&
            (tag = xml_next_tag_w( cur, L"PackageDependency", &tag_end )))
     {
-        WCHAR dep_name[256] = {0}, dep_pub[512] = {0};
+        WCHAR dep_name[256] = {0}, dep_minver[64] = {0}, dep_pub[512] = {0};
         if (xml_tag_attr_w( tag, tag_end, L"Name", dep_name, ARRAY_SIZE(dep_name) ) && dep_name[0])
         {
             UINT32 idx = appmodel_auto_cache.fw_count;
+            xml_tag_attr_w( tag, tag_end, L"MinVersion", dep_minver, ARRAY_SIZE(dep_minver) );
             xml_tag_attr_w( tag, tag_end, L"Publisher", dep_pub, ARRAY_SIZE(dep_pub) );
-            if (resolve_auto_dependency( exe_dir, dep_name, dep_pub,
+            if (resolve_auto_dependency( exe_dir, dep_name, dep_minver, dep_pub,
                                          appmodel_auto_cache.fw_path[idx], ARRAY_SIZE(appmodel_auto_cache.fw_path[idx]),
                                          appmodel_auto_cache.fw_full[idx], ARRAY_SIZE(appmodel_auto_cache.fw_full[idx]) ))
             {

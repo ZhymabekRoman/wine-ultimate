@@ -2420,6 +2420,7 @@ static HRESULT WINAPI app_install_status_GetTrustLevel( void *iface, TrustLevel 
 static HRESULT WINAPI app_install_status_get_InstallState( void *iface, INT32 *value )
 {
     struct app_install_status_impl *impl = iface;
+    TRACE( "iface %p -> state %d\n", iface, impl->state );
     if (value) *value = impl->state;
     return S_OK;
 }
@@ -2444,6 +2445,7 @@ static HRESULT WINAPI app_install_status_get_PercentComplete( void *iface, doubl
 static HRESULT WINAPI app_install_status_get_ErrorCode( void *iface, HRESULT *value )
 {
     struct app_install_status_impl *impl = iface;
+    TRACE( "iface %p -> error 0x%08lx\n", iface, impl->error_code );
     if (value) *value = impl->error_code;
     return S_OK;
 }
@@ -2455,6 +2457,7 @@ static HRESULT WINAPI app_install_status2_get_User( void *iface, void **value )
 static HRESULT WINAPI app_install_status2_get_ReadyForLaunch( void *iface, boolean *value )
 {
     struct app_install_status_impl *impl = (struct app_install_status_impl *)((char *)iface - offsetof(struct app_install_status_impl, vtbl2));
+    TRACE( "iface %p -> ready %d\n", iface, impl->ready_for_launch );
     if (value) *value = impl->ready_for_launch;
     return S_OK;
 }
@@ -2652,8 +2655,6 @@ void app_install_notify_item_change( struct app_install_item_impl *item, BOOL co
 {
     struct app_install_mgr_item_event_args *mgr_args;
 
-    if (completed)
-        app_install_remove_active_item( item );
     app_install_fire_handlers( item->status_handlers, &item->vtbl1, NULL );
     mgr_args = app_install_event_args_create( item );
     if (mgr_args)
@@ -2670,6 +2671,8 @@ void app_install_notify_item_change( struct app_install_item_impl *item, BOOL co
     {
         app_install_fire_handlers( item->completed_handlers, &item->vtbl1, NULL );
     }
+    if (completed)
+        app_install_remove_active_item( item );
 }
 
 static HRESULT WINAPI app_install_item_QueryInterface( void *iface, REFIID iid, void **out )
@@ -2770,24 +2773,28 @@ static HRESULT WINAPI app_install_item_GetTrustLevel( void *iface, TrustLevel *l
 static HRESULT WINAPI app_install_item_get_ProductId( void *iface, HSTRING *value )
 {
     struct app_install_item_impl *impl = iface;
+    TRACE( "item %p -> %s\n", iface, debugstr_hstring(impl->product_id) );
     if (!value) return E_INVALIDARG;
     return WindowsDuplicateString( impl->product_id, value );
 }
 static HRESULT WINAPI app_install_item_get_PackageFamilyName( void *iface, HSTRING *value )
 {
     struct app_install_item_impl *impl = iface;
+    TRACE( "item %p -> %s\n", iface, debugstr_hstring(impl->package_family_name) );
     if (!value) return E_INVALIDARG;
     return WindowsDuplicateString( impl->package_family_name, value );
 }
 static HRESULT WINAPI app_install_item_get_InstallType( void *iface, INT32 *value )
 {
     struct app_install_item_impl *impl = iface;
+    TRACE( "item %p -> %d\n", iface, impl->install_type );
     if (value) *value = impl->install_type;
     return S_OK;
 }
 static HRESULT WINAPI app_install_item_get_IsUserInitiated( void *iface, boolean *value )
 {
     struct app_install_item_impl *impl = iface;
+    TRACE( "item %p -> %d\n", iface, impl->is_user_initiated );
     if (value) *value = impl->is_user_initiated;
     return S_OK;
 }
@@ -2809,6 +2816,7 @@ static HRESULT WINAPI app_install_item_GetCurrentStatus( void *iface, void **res
     st->error_code = impl->error_code;
     st->ready_for_launch = impl->ready_for_launch;
     LeaveCriticalSection( &app_install_cs );
+    TRACE( "item %p state=%d pct=%.1f ready=%d err=0x%08lx\n", iface, st->state, st->percent_complete, st->ready_for_launch, st->error_code );
     *result = &st->vtbl1;
     return S_OK;
 }
@@ -2846,6 +2854,7 @@ static HRESULT WINAPI app_install_item_Restart( void *iface )
 static HRESULT WINAPI app_install_item_add_Completed( void *iface, void *handler, INT64 *token )
 {
     struct app_install_item_impl *impl = iface;
+    TRACE( "item %p handler %p state=%d\n", iface, handler, impl->state );
     app_install_add_handler( impl->completed_handlers, handler, token );
     return S_OK;
 }
@@ -2858,6 +2867,7 @@ static HRESULT WINAPI app_install_item_remove_Completed( void *iface, INT64 toke
 static HRESULT WINAPI app_install_item_add_StatusChanged( void *iface, void *handler, INT64 *token )
 {
     struct app_install_item_impl *impl = iface;
+    TRACE( "item %p handler %p state=%d\n", iface, handler, impl->state );
     app_install_add_handler( impl->status_handlers, handler, token );
     return S_OK;
 }
@@ -2944,14 +2954,22 @@ static struct app_install_item_impl *app_install_start_item( HSTRING product_id,
 {
     struct app_install_item_impl *item = calloc( 1, sizeof(*item) );
     HANDLE thread;
+    const WCHAR *raw;
+    const WCHAR *slash;
     if (!item) return NULL;
 
     item->vtbl1 = app_install_item_vtbl1;
     item->vtbl2 = app_install_item_vtbl2;
     item->vtbl3 = app_install_item_vtbl3;
     item->ref = 1;
-    if (product_id) WindowsDuplicateString( product_id, &item->product_id );
-    else WindowsCreateString( L"", 0, &item->product_id );
+    raw = product_id ? WindowsGetStringRawBuffer( product_id, NULL ) : NULL;
+    slash = raw ? wcschr( raw, L'/' ) : NULL;
+    if (slash)
+        WindowsCreateString( raw, slash - raw, &item->product_id );
+    else if (product_id)
+        WindowsDuplicateString( product_id, &item->product_id );
+    else
+        WindowsCreateString( L"", 0, &item->product_id );
     WindowsCreateString( L"", 0, &item->package_family_name );
     item->install_type = repair ? 2 : 0;
     item->is_user_initiated = TRUE;
@@ -2998,14 +3016,18 @@ static void *app_install_create_active_vector_view( void )
 static struct app_install_item_impl *app_install_find_by_product( HSTRING prod )
 {
     const WCHAR *target = WindowsGetStringRawBuffer( prod, NULL );
+    const WCHAR *slash;
+    SIZE_T target_len;
     struct app_install_item_impl *found = NULL;
     UINT32 i;
     if (!target) return NULL;
+    slash = wcschr( target, L'/' );
+    target_len = slash ? (SIZE_T)(slash - target) : wcslen( target );
     EnterCriticalSection( &app_install_cs );
     for (i = 0; i < app_install_active_count; i++)
     {
         const WCHAR *cur = WindowsGetStringRawBuffer( app_install_active_items[i]->product_id, NULL );
-        if (cur && !wcscmp( cur, target ))
+        if (cur && (!wcsncmp( cur, target, target_len ) && (!cur[target_len] || cur[target_len] == L'/')))
         {
             found = app_install_active_items[i];
             InterlockedIncrement( &found->ref );
@@ -3019,6 +3041,7 @@ static struct app_install_item_impl *app_install_find_by_product( HSTRING prod )
 /* Face 1 methods */
 static HRESULT WINAPI app_install_mgr_get_AppInstallItems( void *iface, void **value )
 {
+    TRACE( "active_count=%u\n", app_install_active_count );
     if (value) *value = app_install_create_active_vector_view();
     return S_OK;
 }
@@ -3054,6 +3077,7 @@ static HRESULT WINAPI app_install_mgr_Restart( void *iface, HSTRING prod )
 }
 static HRESULT WINAPI app_install_mgr_ItemCompleted( void *iface, void *handler, INT64 *token )
 {
+    TRACE( "handler %p\n", handler );
     app_install_add_handler( app_install_mgr_completed_handlers, handler, token );
     return S_OK;
 }
@@ -3064,6 +3088,7 @@ static HRESULT WINAPI app_install_mgr_remove_ItemCompleted( void *iface, INT64 t
 }
 static HRESULT WINAPI app_install_mgr_ItemStatusChanged( void *iface, void *handler, INT64 *token )
 {
+    TRACE( "handler %p\n", handler );
     app_install_add_handler( app_install_mgr_status_handlers, handler, token );
     return S_OK;
 }
@@ -3299,6 +3324,7 @@ static const void *app_install_manager_vtbl4[] =
 /* Face 5 methods */
 static HRESULT WINAPI app_install_mgr5_get_AppInstallItemsWithGroupSupport( void *iface, void **value )
 {
+    TRACE( "active_count=%u\n", app_install_active_count );
     if (value) *value = app_install_create_active_vector_view();
     return S_OK;
 }

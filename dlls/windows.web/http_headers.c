@@ -68,15 +68,22 @@ static HRESULT WINAPI headers_QueryInterface( IHttpHeaderCollection *This, REFII
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IHttpResponseHeaderCollection ) ||
-        IsEqualGUID( iid, &IID_IHttpContentHeaderCollection ) ||
         IsEqualGUID( iid, &IID_http_headers_iterator ))
     {
         *out = This;
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IHttpRequestHeaderCollection ))
+    if ((IsEqualGUID( iid, &IID_IHttpResponseHeaderCollection ) ||
+         IsEqualGUID( iid, &IID_IHttpContentHeaderCollection )) &&
+        (IsEqualGUID( &impl->iid, &IID_IUnknown ) || IsEqualGUID( iid, &impl->iid )))
+    {
+        *out = This;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IHttpRequestHeaderCollection ) &&
+        (IsEqualGUID( &impl->iid, &IID_IUnknown ) || IsEqualGUID( iid, &impl->iid )))
     {
         *out = &impl->vtbl_req_headers;
         InterlockedIncrement( &impl->ref );

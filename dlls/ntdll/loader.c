@@ -2769,6 +2769,28 @@ static void pkg_path_append_dir( WCHAR **buf, SIZE_T *cap, SIZE_T *len, const WC
     pkg_path_append_raw( buf, cap, len, dir );
 }
 
+static BOOL pkg_name_arch_compatible( const WCHAR *name )
+{
+    const WCHAR *p1 = wcschr( name, L'_' );
+    const WCHAR *p2 = p1 ? wcschr( p1 + 1, L'_' ) : NULL;
+    const WCHAR *p3 = p2 ? wcschr( p2 + 1, L'_' ) : NULL;
+    SIZE_T alen;
+
+    if (!p2) return TRUE;
+    p2++;
+    alen = p3 ? (SIZE_T)(p3 - p2) : wcslen( p2 );
+#if defined(__x86_64__) || defined(_WIN64)
+    if (alen == 3 && !wcsnicmp( p2, L"x86", 3 )) return FALSE;
+    if (alen == 3 && !wcsnicmp( p2, L"arm", 3 )) return FALSE;
+    if (alen == 5 && !wcsnicmp( p2, L"arm64", 5 )) return FALSE;
+#else
+    if (alen == 3 && !wcsnicmp( p2, L"x64", 3 )) return FALSE;
+    if (alen == 3 && !wcsnicmp( p2, L"arm", 3 )) return FALSE;
+    if (alen == 5 && !wcsnicmp( p2, L"arm64", 5 )) return FALSE;
+#endif
+    return TRUE;
+}
+
 static void pkg_scan_subdirs( const WCHAR *base_dir, const WCHAR *prefix_filter,
                               WCHAR **buf, SIZE_T *cap, SIZE_T *len )
 {
@@ -2808,7 +2830,8 @@ static void pkg_scan_subdirs( const WCHAR *base_dir, const WCHAR *prefix_filter,
                 name[nlen] = 0;
                 if (wcscmp( name, L"." ) && wcscmp( name, L".." ))
                 {
-                    if (!prefix_filter || (!wcsnicmp( name, prefix_filter, pfx_len ) && name[pfx_len] == '_'))
+                    if ((!prefix_filter || (!wcsnicmp( name, prefix_filter, pfx_len ) && name[pfx_len] == '_')) &&
+                        pkg_name_arch_compatible( name ))
                     {
                         if (base_len + 1 + nlen < ARRAY_SIZE(full))
                         {
@@ -2880,6 +2903,7 @@ static void pkg_scan_reg_frameworks( HANDLE root_key, const WCHAR *sub_prefix, c
         memcpy( kname, kinfo->Name, nlen * sizeof(WCHAR) );
         kname[nlen] = 0;
         if (dep_name && (wcsnicmp( kname, dep_name, dep_len ) || kname[dep_len] != '_')) continue;
+        if (!pkg_name_arch_compatible( kname )) continue;
 
         RtlInitUnicodeString( &sub_ustr, kname );
         InitializeObjectAttributes( &sub_attr, &sub_ustr, OBJ_CASE_INSENSITIVE, hpkgs, NULL );
@@ -3173,14 +3197,19 @@ static const WCHAR *get_package_load_path( void )
         }
 
         if (pkg_dir[0])
+            pkg_path_append_dir( &buf, &cap, &len, pkg_dir );
+
+        /* the registered dependency graph first: exact MinVersion-resolved frameworks */
+        if (full_name[0])
+            pkg_graph_walk( hkcu, full_name, &buf, &cap, &len );
+
+        if (pkg_dir[0])
         {
             WCHAR deps_dir[MAX_PATH], parent_dir[MAX_PATH], parent_pkgs[MAX_PATH], *slash;
             UNICODE_STRING nt_manifest;
             OBJECT_ATTRIBUTES attr;
             IO_STATUS_BLOCK io;
             HANDLE hfile;
-
-            pkg_path_append_dir( &buf, &cap, &len, pkg_dir );
 
             if (wcslen( pkg_dir ) + 14 < ARRAY_SIZE(deps_dir))
             {
@@ -3261,10 +3290,6 @@ static const WCHAR *get_package_load_path( void )
                 }
             }
         }
-
-        /* the registered dependency graph: framework packages with no env */
-        if (full_name[0])
-            pkg_graph_walk( hkcu, full_name, &buf, &cap, &len );
 
         if (hkcu) NtClose( hkcu );
         cached_pkg_load_path = buf;

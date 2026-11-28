@@ -46,6 +46,8 @@ static HRESULT WINAPI async_http_op_QueryInterface( IAsyncInfo *This, REFIID iid
         { 0xd26b2819, 0x897f, 0x5c7d, { 0x84, 0xd6, 0x56, 0xd7, 0x96, 0x56, 0x14, 0x31 } };
     static const GUID IID_IAsyncOpWithProg_UINT64_UINT64 =
         { 0x8f1db6e3, 0x6556, 0x5516, { 0xb2, 0x5c, 0x10, 0x21, 0xee, 0x27, 0xcd, 0x0c } };
+    static const GUID IID_IAsyncOpWithProg_HttpResponse_SDK =
+        { 0x014907a6, 0xaaa3, 0x5546, { 0x9b, 0x16, 0x69, 0x51, 0xaf, 0x31, 0x86, 0x17 } };
     struct async_http_op *impl = impl_from_async_op( This );
 
     WDBG( "op_QI {%08x-%04x-%04x-%02x%02x}\n", (unsigned)iid->Data1, iid->Data2, iid->Data3, (unsigned)iid->Data4[6], (unsigned)iid->Data4[7] );
@@ -75,6 +77,7 @@ static HRESULT WINAPI async_http_op_QueryInterface( IAsyncInfo *This, REFIID iid
 
     /* instantiated parameterized async faces */
     if (IsEqualGUID( iid, &IID___FIAsyncOperationWithProgress_2_Windows__CWeb__CHttp__CHttpResponseMessage_HttpProgress ) ||
+        IsEqualGUID( iid, &IID_IAsyncOpWithProg_HttpResponse_SDK ) ||
         IsEqualGUID( iid, &IID___FIAsyncOperationWithProgress_2_Windows__CStorage__CStreams__CIBuffer_HttpProgress ) ||
         IsEqualGUID( iid, &IID___FIAsyncOperationWithProgress_2_Windows__CStorage__CStreams__CIInputStream_HttpProgress ) ||
         IsEqualGUID( iid, &IID___FIAsyncOperationWithProgress_2_HSTRING_HttpProgress ) ||

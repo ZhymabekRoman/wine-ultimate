@@ -785,6 +785,21 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         *out = (void *)&f->IComposableFactory_iface;
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_ISwapChainPanelNative_UWP ) ||
+        IsEqualGUID( iid, &IID_ISwapChainPanelNative2_UWP ))
+    {
+        *out = f->ISwapChainPanelNative2_iface.lpVtbl ? (void *)&f->ISwapChainPanelNative2_iface : (void *)&f->IStatics_iface;
+        return S_OK;
+    }
+    {
+        static const GUID IID_ISwapChainPanelNative2_IDL =
+            { 0xd2521730, 0x6d90, 0x4ae7, { 0xaf, 0x63, 0x40, 0x09, 0x49, 0xbf, 0x6b, 0x9d } };
+        if (IsEqualGUID( iid, &IID_ISwapChainPanelNative2_IDL ))
+        {
+            *out = f->ISwapChainPanelNative2_iface.lpVtbl ? (void *)&f->ISwapChainPanelNative2_iface : (void *)&f->IStatics_iface;
+            return S_OK;
+        }
+    }
     if (f->factory_flags & UWP_FF_COMPOSABLE_FALLBACK)
     {
         WARN( "uwp_cf_QI(%s) unknown iid %s -> ComposableFactory fallback\n",
@@ -907,6 +922,26 @@ static HRESULT uwp_cf_routed_event_slot( IDependencyProperty **slot, void **out 
     if (*out) IUnknown_AddRef( (IUnknown *)*out );
     return S_OK;
 }
+
+static HRESULT WINAPI uwp_cf_scp_SetSwapChain( void *iface, void *sc )
+{
+    (void)iface; (void)sc;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_cf_scp_SetSwapChainHandle( void *iface, HANDLE h )
+{
+    (void)iface; (void)h;
+    return S_OK;
+}
+const void *uwp_cf_scp_native_vtbl[8] =
+{
+    [0] = uwp_cf_QI,
+    [1] = uwp_cf_AddRef,
+    [2] = uwp_cf_Release,
+    [3] = uwp_cf_scp_SetSwapChain,
+    [4] = uwp_cf_scp_SetSwapChainHandle,
+    [5 ... 7] = uwp_cf_dp_prop,
+};
 
 static IDependencyProperty *g_sel_dp_index = NULL;
 static IDependencyProperty *g_sel_dp_item = NULL;

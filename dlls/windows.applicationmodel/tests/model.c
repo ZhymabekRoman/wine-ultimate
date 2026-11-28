@@ -738,8 +738,17 @@ static void test_winappsdk_dependency_graph( void )
         found, debugstr_w( seen[0] ), debugstr_w( seen[1] ) );
 
     /* DeploymentManager.GetCurrent -> DeploymentResult.DeploymentPackage -> Id */
-    hr = activate_winappsdk( mgr_class, &manager );
-    ok( hr == S_OK && manager, "activate %s hr %#lx\n", debugstr_w( mgr_class ), hr );
+    {
+        HSTRING mstr;
+        manager = NULL;
+        hr = WindowsCreateString( mgr_class, wcslen( mgr_class ), &mstr );
+        if (hr == S_OK)
+        {
+            hr = RoGetActivationFactory( mstr, &IID_IInspectable, &manager );
+            WindowsDeleteString( mstr );
+        }
+    }
+    ok( hr == S_OK && manager, "RoGetActivationFactory %s hr %#lx\n", debugstr_w( mgr_class ), hr );
     if (SUCCEEDED( hr ) && manager)
     {
         hr = vtbl_get_iface( manager, 7, &result ); /* DeploymentManagerStatics::GetCurrent */

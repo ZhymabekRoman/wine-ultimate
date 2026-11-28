@@ -78,6 +78,7 @@ extern IActivationFactory *http_credentials_header_value_factory;
 /* accessors used by the winhttp fetch path (http_client.c) */
 HRESULT resp_get_Headers( void *iface, void **headers );
 HRESULT resp_set_Content( void *iface, void *content );
+HRESULT WINAPI resp_set_RequestMessage( IHttpResponseMessage *This, void *req );
 HRESULT content_get_Headers( void *iface, void **headers );
 HRESULT headers_Append( IHttpHeaderCollection *iface, HSTRING name, HSTRING value );
 void http_string_content_set_raw( void *iface, BYTE *data, ULONG len );
@@ -247,6 +248,7 @@ struct http_request_message
     void *content;
     void *headers;
     void *method;   /* HSTRING */
+    void *method_obj;
     void *uri;      /* HSTRING */
     IInspectable *properties;
 };

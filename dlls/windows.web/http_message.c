@@ -351,12 +351,6 @@ HRESULT WINAPI content_get_Headers( void *iface, void **headers )
 /* 19045 SDK IHttpContent ABI: ContentType, ContentLength, Headers, GetBuffer,
  * TryComputeSize, ReadAsInputStream, ReadAsString, WriteToStream (slots 6-14).
  * WPM (NativeAOT, 19045) calls ReadAsStringAsync at slot 13. */
-static HRESULT WINAPI content_get_ContentType( IHttpContent *This, HSTRING *value )
-{
-    WDBG( "content_get_ContentType\n" );
-    if (!value) return E_POINTER;
-    return WindowsCreateString( L"application/json", 16, value );
-}
 static HRESULT WINAPI content_put_ContentType( IHttpContent *This, HSTRING value )
 {
     WDBG( "content_put_ContentType\n" );
@@ -1115,7 +1109,7 @@ static HRESULT WINAPI resp_get_RequestMessage( IHttpResponseMessage *This, void 
     *req = impl->request_message;
     return S_OK;
 }
-static HRESULT WINAPI resp_set_RequestMessage( IHttpResponseMessage *This, void *req )
+HRESULT WINAPI resp_set_RequestMessage( IHttpResponseMessage *This, void *req )
 {
     struct http_response_message *impl = impl_from_response( This );
     WDBG( "resp_set_RequestMessage\n" );
@@ -1251,9 +1245,6 @@ HRESULT create_http_response( INT32 status_code, void **out )
     impl->status_code = status_code ? status_code : 200;
     impl->source = 2;
     impl->version = 1;
-    /* WPM's HttpClientWrapper reads response.RequestMessage and keeps using it;
-     * a fresh request message keeps that chain non-null. */
-    create_http_request( NULL, NULL, &impl->request_message );
     *out = &impl->vtbl_response;
     return S_OK;
 }
@@ -1411,6 +1402,7 @@ static ULONG WINAPI req_Release( IHttpRequestMessage *This )
     {
         if (impl->content) IUnknown_Release( (IUnknown *)impl->content );
         if (impl->headers) IUnknown_Release( (IUnknown *)impl->headers );
+        if (impl->method_obj) IUnknown_Release( (IUnknown *)impl->method_obj );
         if (impl->method) WindowsDeleteString( (HSTRING)impl->method );
         if (impl->uri) WindowsDeleteString( (HSTRING)impl->uri );
         if (impl->properties) IInspectable_Release( impl->properties );
@@ -1455,13 +1447,27 @@ static HRESULT WINAPI req_get_Method( IHttpRequestMessage *This, void **val )
 {
     struct http_request_message *impl = impl_from_request( This );
     if (!val) return E_POINTER;
+    if (impl->method_obj)
+    {
+        IUnknown_AddRef( (IUnknown *)impl->method_obj );
+        *val = impl->method_obj;
+        return S_OK;
+    }
     return create_http_method( (HSTRING)impl->method, val );
 }
 static HRESULT WINAPI req_set_Method( IHttpRequestMessage *This, void *val )
 {
     struct http_request_message *impl = impl_from_request( This );
+    if (impl->method_obj) IUnknown_Release( (IUnknown *)impl->method_obj );
+    impl->method_obj = NULL;
     if (impl->method) WindowsDeleteString( (HSTRING)impl->method );
     impl->method = NULL;
+    if (val && !is_hstring( val ))
+    {
+        void *hm = NULL;
+        if (SUCCEEDED( IUnknown_QueryInterface( (IUnknown *)val, &IID_IHttpMethod, &hm ) ) && hm)
+            impl->method_obj = hm;
+    }
     store_string_arg( val, (HSTRING *)&impl->method, L"GET" );
     return S_OK;
 }
@@ -1491,6 +1497,7 @@ static HRESULT WINAPI req_get_RequestUri( IHttpRequestMessage *This, void **val 
 {
     struct http_request_message *impl = impl_from_request( This );
     if (!val) return E_POINTER;
+    if (!impl->uri) { *val = NULL; return S_OK; }
     return create_uri( (HSTRING)impl->uri, val );
 }
 static HRESULT WINAPI req_set_RequestUri( IHttpRequestMessage *This, void *val )
@@ -1498,7 +1505,7 @@ static HRESULT WINAPI req_set_RequestUri( IHttpRequestMessage *This, void *val )
     struct http_request_message *impl = impl_from_request( This );
     if (impl->uri) WindowsDeleteString( (HSTRING)impl->uri );
     impl->uri = NULL;
-    store_string_arg( val, (HSTRING *)&impl->uri, L"https://storecdn.win/" );
+    if (val) store_string_arg( val, (HSTRING *)&impl->uri, NULL );
     return S_OK;
 }
 static HRESULT WINAPI req_get_TransportInformation( IHttpRequestMessage *This, void **val ) { if (val) *val = NULL; return S_OK; }
@@ -1556,8 +1563,14 @@ HRESULT create_http_request( void *method, void *uri, void **out )
     impl->vtbl_request = &http_request_vtbl;
     impl->vtbl_closable = &http_request_closable_vtbl;
     impl->ref = 1;
+    if (method && !is_hstring( method ))
+    {
+        void *hm = NULL;
+        if (SUCCEEDED( IUnknown_QueryInterface( (IUnknown *)method, &IID_IHttpMethod, &hm ) ) && hm)
+            impl->method_obj = hm;
+    }
     store_string_arg( method, (HSTRING *)&impl->method, L"GET" );
-    store_string_arg( uri, (HSTRING *)&impl->uri, L"https://storecdn.win/" );
+    if (uri) store_string_arg( uri, (HSTRING *)&impl->uri, NULL );
     *out = &impl->vtbl_request;
     return S_OK;
 }

@@ -1439,6 +1439,11 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     QI_ADD( IID_ISwapChainPanel_UWP, ISwapChainPanel_iface );
     QI_ADD( IID_ISwapChainPanelNative_UWP, ISwapChainPanelNative2_iface );
     QI_ADD( IID_ISwapChainPanelNative2_UWP, ISwapChainPanelNative2_iface );
+    {
+        static const GUID IID_ISwapChainPanelNative2_IDL =
+            { 0xd2521730, 0x6d90, 0x4ae7, { 0xaf, 0x63, 0x40, 0x09, 0x49, 0xbf, 0x6b, 0x9d } };
+        QI_ADD( IID_ISwapChainPanelNative2_IDL, ISwapChainPanelNative2_iface );
+    }
     QI_ADD( IID_ITeachingTip_WinUI, ITeachingTip_iface );
     QI_ADD( IID_IGrid_UWP, IGrid_iface );
     QI_ADD( IID_IGrid_UWP2, IGrid_iface );

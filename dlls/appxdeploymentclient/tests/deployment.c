@@ -1435,6 +1435,441 @@ static void test_register_manifest_dependencies( void )
     FreeLibrary( mod );
 }
 
+static const IID IID_iiterable_uri = {0xb0d63b78, 0x78ad, 0x5e31, {0xb6, 0xd8, 0xe3, 0x2a, 0x0e, 0x16, 0xc4, 0x47}};
+static const IID IID_iiterator_uri = {0x1c157d0f, 0x5efe, 0x5cec, {0xbb, 0xd6, 0x0c, 0x6c, 0xe9, 0xaf, 0x07, 0xa5}};
+
+struct path_uri
+{
+    IUriRuntimeClass IUriRuntimeClass_iface;
+    LONG ref;
+    WCHAR path[MAX_PATH];
+};
+
+static inline struct path_uri *path_uri_from_iface( IUriRuntimeClass *iface )
+{
+    return CONTAINING_RECORD( iface, struct path_uri, IUriRuntimeClass_iface );
+}
+
+static HRESULT WINAPI path_uri_QueryInterface( IUriRuntimeClass *iface, REFIID iid, void **out )
+{
+    struct path_uri *impl = path_uri_from_iface( iface );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_iinspectable ) ||
+        IsEqualGUID( iid, &IID_iuri ))
+    {
+        *out = &impl->IUriRuntimeClass_iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI path_uri_AddRef( IUriRuntimeClass *iface )
+{
+    return InterlockedIncrement( &path_uri_from_iface( iface )->ref );
+}
+static ULONG WINAPI path_uri_Release( IUriRuntimeClass *iface )
+{
+    return InterlockedDecrement( &path_uri_from_iface( iface )->ref );
+}
+static HRESULT WINAPI path_uri_get_Path( IUriRuntimeClass *iface, HSTRING *value )
+{
+    const WCHAR *p = path_uri_from_iface( iface )->path;
+    return WindowsCreateString( p, lstrlenW( p ), value );
+}
+
+static const struct IUriRuntimeClassVtbl path_uri_vtbl =
+{
+    path_uri_QueryInterface,
+    path_uri_AddRef,
+    path_uri_Release,
+    uri_GetIids,
+    uri_GetRuntimeClassName,
+    uri_GetTrustLevel,
+    uri_string,
+    uri_string,
+    uri_string,
+    uri_string,
+    uri_string,
+    uri_string,
+    uri_string,
+    path_uri_get_Path,
+    uri_string,
+    uri_decoder,
+    uri_string,
+    uri_string,
+    uri_string,
+    uri_int,
+    uri_bool,
+    uri_equals,
+    uri_combine,
+};
+
+struct test_uri_list
+{
+    IIterable_Uri IIterable_Uri_iface;
+    IIterator_Uri IIterator_Uri_iface;
+    LONG ref;
+    IUriRuntimeClass *item;
+    UINT32 pos;
+};
+
+static inline struct test_uri_list *test_uri_list_from_iterable( IIterable_Uri *iface )
+{
+    return CONTAINING_RECORD( iface, struct test_uri_list, IIterable_Uri_iface );
+}
+static inline struct test_uri_list *test_uri_list_from_iterator( IIterator_Uri *iface )
+{
+    return CONTAINING_RECORD( iface, struct test_uri_list, IIterator_Uri_iface );
+}
+
+static HRESULT WINAPI test_uri_list_QI( IIterable_Uri *iface, REFIID iid, void **out )
+{
+    struct test_uri_list *impl = test_uri_list_from_iterable( iface );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_iinspectable ) ||
+        IsEqualGUID( iid, &IID_iiterable_uri ))
+    {
+        *out = &impl->IIterable_Uri_iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI test_uri_list_AddRef( IIterable_Uri *iface )
+{
+    return InterlockedIncrement( &test_uri_list_from_iterable( iface )->ref );
+}
+static ULONG WINAPI test_uri_list_Release( IIterable_Uri *iface )
+{
+    return InterlockedDecrement( &test_uri_list_from_iterable( iface )->ref );
+}
+static HRESULT WINAPI test_uri_list_GetIids( IIterable_Uri *iface, ULONG *c, IID **i )
+{
+    *c = 0; *i = NULL; return S_OK;
+}
+static HRESULT WINAPI test_uri_list_GetRuntimeClassName( IIterable_Uri *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.Foundation.Collections.IIterable`1<Windows.Foundation.Uri>", 65, n );
+}
+static HRESULT WINAPI test_uri_list_GetTrustLevel( IIterable_Uri *iface, TrustLevel *tl )
+{
+    *tl = BaseTrust; return S_OK;
+}
+static HRESULT WINAPI test_uri_list_First( IIterable_Uri *iface, IIterator_Uri **iter )
+{
+    struct test_uri_list *impl = test_uri_list_from_iterable( iface );
+    impl->pos = 0;
+    *iter = &impl->IIterator_Uri_iface;
+    InterlockedIncrement( &impl->ref );
+    return S_OK;
+}
+static const struct IIterable_UriVtbl test_uri_list_vtbl =
+{
+    test_uri_list_QI,
+    test_uri_list_AddRef,
+    test_uri_list_Release,
+    test_uri_list_GetIids,
+    test_uri_list_GetRuntimeClassName,
+    test_uri_list_GetTrustLevel,
+    test_uri_list_First,
+};
+
+static HRESULT WINAPI test_uri_iter_QI( IIterator_Uri *iface, REFIID iid, void **out )
+{
+    struct test_uri_list *impl = test_uri_list_from_iterator( iface );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_iinspectable ) ||
+        IsEqualGUID( iid, &IID_iiterator_uri ))
+    {
+        *out = &impl->IIterator_Uri_iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI test_uri_iter_AddRef( IIterator_Uri *iface )
+{
+    return InterlockedIncrement( &test_uri_list_from_iterator( iface )->ref );
+}
+static ULONG WINAPI test_uri_iter_Release( IIterator_Uri *iface )
+{
+    return InterlockedDecrement( &test_uri_list_from_iterator( iface )->ref );
+}
+static HRESULT WINAPI test_uri_iter_GetIids( IIterator_Uri *iface, ULONG *c, IID **i )
+{
+    *c = 0; *i = NULL; return S_OK;
+}
+static HRESULT WINAPI test_uri_iter_GetRuntimeClassName( IIterator_Uri *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.Foundation.Collections.IIterator`1<Windows.Foundation.Uri>", 65, n );
+}
+static HRESULT WINAPI test_uri_iter_GetTrustLevel( IIterator_Uri *iface, TrustLevel *tl )
+{
+    *tl = BaseTrust; return S_OK;
+}
+static HRESULT WINAPI test_uri_iter_get_Current( IIterator_Uri *iface, IUriRuntimeClass **val )
+{
+    struct test_uri_list *impl = test_uri_list_from_iterator( iface );
+    if (impl->pos != 0) return E_BOUNDS;
+    *val = impl->item;
+    IUriRuntimeClass_AddRef( *val );
+    return S_OK;
+}
+static HRESULT WINAPI test_uri_iter_get_HasCurrent( IIterator_Uri *iface, boolean *val )
+{
+    struct test_uri_list *impl = test_uri_list_from_iterator( iface );
+    *val = (impl->pos == 0);
+    return S_OK;
+}
+static HRESULT WINAPI test_uri_iter_MoveNext( IIterator_Uri *iface, boolean *val )
+{
+    struct test_uri_list *impl = test_uri_list_from_iterator( iface );
+    impl->pos++;
+    *val = FALSE;
+    return S_OK;
+}
+static HRESULT WINAPI test_uri_iter_GetMany( IIterator_Uri *iface, UINT32 cap, IUriRuntimeClass **items, UINT32 *actual )
+{
+    *actual = 0;
+    return S_OK;
+}
+static const struct IIterator_UriVtbl test_uri_iter_vtbl =
+{
+    test_uri_iter_QI,
+    test_uri_iter_AddRef,
+    test_uri_iter_Release,
+    test_uri_iter_GetIids,
+    test_uri_iter_GetRuntimeClassName,
+    test_uri_iter_GetTrustLevel,
+    test_uri_iter_get_Current,
+    test_uri_iter_get_HasCurrent,
+    test_uri_iter_MoveNext,
+    test_uri_iter_GetMany,
+};
+
+static void write_stored_appx_zip( const WCHAR *zip_path, const char *manifest_xml )
+{
+    static const char fname[] = "AppxManifest.xml";
+    DWORD xml_len = lstrlenA( manifest_xml );
+    DWORD fn_len = sizeof(fname) - 1;
+    DWORD lfh_len = 30 + fn_len;
+    DWORD cd_off = lfh_len + xml_len;
+    DWORD cd_len = 46 + fn_len;
+    BYTE hdr[64];
+    HANDLE h = CreateFileW( zip_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL );
+    DWORD wr;
+
+    if (h == INVALID_HANDLE_VALUE) return;
+
+    /* Local file header */
+    memset( hdr, 0, sizeof(hdr) );
+    hdr[0] = 0x50; hdr[1] = 0x4b; hdr[2] = 0x03; hdr[3] = 0x04;
+    hdr[4] = 20;
+    hdr[18] = (BYTE)xml_len; hdr[19] = (BYTE)(xml_len >> 8);
+    hdr[22] = (BYTE)xml_len; hdr[23] = (BYTE)(xml_len >> 8);
+    hdr[26] = (BYTE)fn_len;
+    WriteFile( h, hdr, 30, &wr, NULL );
+    WriteFile( h, fname, fn_len, &wr, NULL );
+    WriteFile( h, manifest_xml, xml_len, &wr, NULL );
+
+    /* Central directory header */
+    memset( hdr, 0, sizeof(hdr) );
+    hdr[0] = 0x50; hdr[1] = 0x4b; hdr[2] = 0x01; hdr[3] = 0x02;
+    hdr[4] = 20; hdr[6] = 20;
+    hdr[20] = (BYTE)xml_len; hdr[21] = (BYTE)(xml_len >> 8);
+    hdr[24] = (BYTE)xml_len; hdr[25] = (BYTE)(xml_len >> 8);
+    hdr[28] = (BYTE)fn_len;
+    WriteFile( h, hdr, 46, &wr, NULL );
+    WriteFile( h, fname, fn_len, &wr, NULL );
+
+    /* EOCD */
+    memset( hdr, 0, sizeof(hdr) );
+    hdr[0] = 0x50; hdr[1] = 0x4b; hdr[2] = 0x05; hdr[3] = 0x06;
+    hdr[8] = 1; hdr[10] = 1;
+    hdr[12] = (BYTE)cd_len; hdr[13] = (BYTE)(cd_len >> 8);
+    hdr[16] = (BYTE)cd_off; hdr[17] = (BYTE)(cd_off >> 8);
+    WriteFile( h, hdr, 22, &wr, NULL );
+    CloseHandle( h );
+}
+
+/* Staging/registering a framework .appx/.msix (<Framework>true</Framework>)
+ * sets IPackage::IsFramework == TRUE and Framework == 1 in registry. */
+static void test_register_framework_package( void )
+{
+    static const WCHAR appx_path[] = L"C:\\WineTestFwZip\\WineTest.ZipFw.appx";
+    static const char fw_manifest[] =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        "<Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\">\n"
+        "  <Identity Name=\"WineTest.ZipFw\" Version=\"2.1.0.0\" ProcessorArchitecture=\"x64\""
+        " Publisher=\"CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US\" />\n"
+        "  <Properties><Framework>true</Framework></Properties>\n"
+        "</Package>\n";
+    static const WCHAR fw_full[] = L"WineTest.ZipFw_2.1.0.0_x64__8wekyb3d8bbwe";
+    static const WCHAR fw_reg[] =
+        L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\WineTest.ZipFw_2.1.0.0_x64__8wekyb3d8bbwe";
+    static const WCHAR winapps_dir[] = L"C:\\Program Files\\WindowsApps\\WineTest.ZipFw_2.1.0.0_x64__8wekyb3d8bbwe";
+    static const WCHAR winapps_man[] =
+        L"C:\\Program Files\\WindowsApps\\WineTest.ZipFw_2.1.0.0_x64__8wekyb3d8bbwe\\AppxManifest.xml";
+    struct path_uri fw_uri = { { &path_uri_vtbl }, 1 };
+    HMODULE mod;
+    IPackageManager *pm;
+    IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress *op = NULL;
+    IPackage *pkg = NULL;
+    HSTRING str;
+    HRESULT hr;
+    boolean is_fw = FALSE;
+    HKEY hkey;
+    DWORD val = 0, type = 0, size = sizeof(val);
+
+    CreateDirectoryW( L"C:\\WineTestFwZip", NULL );
+    write_stored_appx_zip( appx_path, fw_manifest );
+    lstrcpyW( fw_uri.path, appx_path );
+
+    pm = create_package_manager( &mod );
+    if (!pm)
+    {
+        ok( FALSE, "no PackageManager for framework test\n" );
+        return;
+    }
+
+    hr = IPackageManager_AddPackageAsync( pm, &fw_uri.IUriRuntimeClass_iface, NULL, DeploymentOptions_None, &op );
+    ok( hr == S_OK && op != NULL, "AddPackageAsync(framework .appx) hr %#lx op %p\n", hr, op );
+    if (op) IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress_Release( op );
+
+    WindowsCreateString( fw_full, ARRAY_SIZE(fw_full) - 1, &str );
+    hr = IPackageManager_FindPackageByPackageFullName( pm, str, &pkg );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && pkg != NULL, "FindPackageByPackageFullName(ZipFw) hr %#lx pkg %p\n", hr, pkg );
+    if (pkg)
+    {
+        hr = IPackage_get_IsFramework( pkg, &is_fw );
+        ok( hr == S_OK && is_fw == TRUE, "ZipFw IsFramework %d hr %#lx\n", is_fw, hr );
+        IPackage_Release( pkg );
+    }
+
+    ok( !RegOpenKeyExW( HKEY_CURRENT_USER, fw_reg, 0, KEY_READ, &hkey ), "HKCU ZipFw key missing\n" );
+    if (RegOpenKeyExW( HKEY_CURRENT_USER, fw_reg, 0, KEY_READ, &hkey ) == ERROR_SUCCESS)
+    {
+        hr = RegQueryValueExW( hkey, L"Framework", NULL, &type, (BYTE *)&val, &size );
+        ok( hr == ERROR_SUCCESS && type == REG_DWORD && val == 1,
+            "ZipFw Framework=%lu type=%lu hr=%ld\n", val, type, hr );
+        RegCloseKey( hkey );
+    }
+
+    IPackageManager_Release( pm );
+    RegDeleteTreeW( HKEY_CURRENT_USER, fw_reg );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, fw_reg );
+    DeleteFileW( winapps_man );
+    RemoveDirectoryW( winapps_dir );
+    DeleteFileW( appx_path );
+    RemoveDirectoryW( L"C:\\WineTestFwZip" );
+    FreeLibrary( mod );
+}
+
+/* AddPackageAsync with dependencyPackageUris registers dependencies before
+ * the main package and populates IPackage::Dependencies. */
+static void test_add_package_with_dependencies( void )
+{
+    static const WCHAR fw_dir[] = L"C:\\WineTestAddDep\\WineTest.DepFw_1.4.0.0_x64__8wekyb3d8bbwe";
+    static const WCHAR app_dir[] = L"C:\\WineTestAddDep\\WineTest.MainApp_3.0.0.0_x64__8wekyb3d8bbwe";
+    static const WCHAR fw_full[] = L"WineTest.DepFw_1.4.0.0_x64__8wekyb3d8bbwe";
+    static const WCHAR app_full[] = L"WineTest.MainApp_3.0.0.0_x64__8wekyb3d8bbwe";
+    static const char fw_manifest[] =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        "<Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\">\n"
+        "  <Identity Name=\"WineTest.DepFw\" Version=\"1.4.0.0\" ProcessorArchitecture=\"x64\""
+        " Publisher=\"CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US\" />\n"
+        "  <Properties><Framework>True</Framework></Properties>\n"
+        "</Package>\n";
+    static const char app_manifest[] =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        "<Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\">\n"
+        "  <Identity Name=\"WineTest.MainApp\" Version=\"3.0.0.0\" ProcessorArchitecture=\"x64\""
+        " Publisher=\"CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US\" />\n"
+        "  <Dependencies>\n"
+        "    <PackageDependency Name=\"WineTest.DepFw\" MinVersion=\"1.0.0.0\" />\n"
+        "  </Dependencies>\n"
+        "</Package>\n";
+    struct path_uri fw_uri = { { &path_uri_vtbl }, 1 };
+    struct path_uri app_uri = { { &path_uri_vtbl }, 1 };
+    struct test_uri_list dep_list = { { &test_uri_list_vtbl }, { &test_uri_iter_vtbl }, 1, &fw_uri.IUriRuntimeClass_iface, 0 };
+    WCHAR man_path[MAX_PATH], fw_reg[512], app_reg[512];
+    HMODULE mod;
+    IPackageManager *pm;
+    IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress *op = NULL;
+    IPackage *pkg = NULL, *row = NULL;
+    IVectorView_Package *view = NULL;
+    HSTRING str;
+    HRESULT hr;
+    UINT32 size = 0;
+
+    CreateDirectoryW( L"C:\\WineTestAddDep", NULL );
+    CreateDirectoryW( fw_dir, NULL );
+    CreateDirectoryW( app_dir, NULL );
+    swprintf( man_path, ARRAY_SIZE(man_path), L"%ls\\AppxManifest.xml", fw_dir );
+    write_manifest_file( man_path, fw_manifest );
+    swprintf( man_path, ARRAY_SIZE(man_path), L"%ls\\AppxManifest.xml", app_dir );
+    write_manifest_file( man_path, app_manifest );
+
+    lstrcpyW( fw_uri.path, fw_dir );
+    lstrcpyW( app_uri.path, app_dir );
+
+    pm = create_package_manager( &mod );
+    if (!pm)
+    {
+        ok( FALSE, "no PackageManager for dependencyPackageUris test\n" );
+        return;
+    }
+
+    hr = IPackageManager_AddPackageAsync( pm, &app_uri.IUriRuntimeClass_iface,
+                                          &dep_list.IIterable_Uri_iface, DeploymentOptions_None, &op );
+    ok( hr == S_OK && op != NULL, "AddPackageAsync(with dependencyPackageUris) hr %#lx op %p\n", hr, op );
+    if (op) IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress_Release( op );
+
+    WindowsCreateString( app_full, ARRAY_SIZE(app_full) - 1, &str );
+    hr = IPackageManager_FindPackageByPackageFullName( pm, str, &pkg );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && pkg != NULL, "FindPackage(MainApp) hr %#lx pkg %p\n", hr, pkg );
+    if (pkg)
+    {
+        hr = IPackage_get_Dependencies( pkg, &view );
+        ok( hr == S_OK && view != NULL, "get_Dependencies hr %#lx view %p\n", hr, view );
+        if (view)
+        {
+            IVectorView_Package_get_Size( view, &size );
+            ok( size == 1, "Dependencies size %u, expected 1\n", size );
+            if (SUCCEEDED( IVectorView_Package_GetAt( view, 0, &row ) ) && row)
+            {
+                boolean is_fw = FALSE;
+                check_package_full_name( row, fw_full );
+                IPackage_get_IsFramework( row, &is_fw );
+                ok( is_fw == TRUE, "dependency IsFramework %d, expected TRUE\n", is_fw );
+                IPackage_Release( row );
+            }
+            IVectorView_Package_Release( view );
+        }
+        IPackage_Release( pkg );
+    }
+
+    IPackageManager_Release( pm );
+    swprintf( fw_reg, ARRAY_SIZE(fw_reg),
+              L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\%ls", fw_full );
+    swprintf( app_reg, ARRAY_SIZE(app_reg),
+              L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\%ls", app_full );
+    RegDeleteTreeW( HKEY_CURRENT_USER, fw_reg );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, fw_reg );
+    RegDeleteTreeW( HKEY_CURRENT_USER, app_reg );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, app_reg );
+    swprintf( man_path, ARRAY_SIZE(man_path), L"%ls\\AppxManifest.xml", fw_dir );
+    DeleteFileW( man_path );
+    swprintf( man_path, ARRAY_SIZE(man_path), L"%ls\\AppxManifest.xml", app_dir );
+    DeleteFileW( man_path );
+    RemoveDirectoryW( fw_dir );
+    RemoveDirectoryW( app_dir );
+    RemoveDirectoryW( L"C:\\WineTestAddDep" );
+    FreeLibrary( mod );
+}
+
 START_TEST( deployment )
 {
     test_register_package();
@@ -1442,6 +1877,8 @@ START_TEST( deployment )
     test_package_dependencies_subkey();
     test_package_dependencies_manifest();
     test_register_manifest_dependencies();
+    test_register_framework_package();
+    test_add_package_with_dependencies();
     test_class_factory();
     test_package_catalog();
 }

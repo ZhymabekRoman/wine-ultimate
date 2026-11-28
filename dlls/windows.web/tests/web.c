@@ -41,15 +41,16 @@ static void check_interface_( unsigned int line, void *obj, const IID *iid )
 
     hr = IUnknown_QueryInterface( iface, iid, (void **)&unk );
     ok_(__FILE__, line)( hr == S_OK, "got hr %#lx.\n", hr );
-    IUnknown_Release( unk );
+    if (SUCCEEDED(hr) && unk)
+        IUnknown_Release( unk );
 }
 
 /* -------------------------------------------------------------------------
  * Windows.Web.Http
  * ------------------------------------------------------------------------- */
 
-static const GUID IID_web_IClosable = {0x3028b027, 0x6029, 0x47e6, {0x81, 0xa1, 0x65, 0x5b, 0x3b, 0x3c, 0x52, 0x0f}};
-static const GUID IID_web_IStringable = {0x96369f54, 0x8eb6, 0x48f0, {0xac, 0x91, 0xdd, 0x13, 0x7f, 0x61, 0xdf, 0xb7}};
+static const GUID IID_web_IClosable = {0x30d5a829, 0x7fa4, 0x4026, {0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e}};
+static const GUID IID_web_IStringable = {0x96369f54, 0x8eb6, 0x48f0, {0xab, 0xce, 0xc1, 0xb2, 0x11, 0xe6, 0x27, 0xc3}};
 
 static const GUID IID_IHttpClient = {0x7fda1151, 0x3574, 0x4880, {0xa8, 0xba, 0xe6, 0xb1, 0xe0, 0x06, 0x1f, 0x3d}};
 static const GUID IID_IHttpClient2 = {0xcdd83348, 0xe8b7, 0x4cec, {0xb1, 0xb0, 0xdc, 0x45, 0x5f, 0xe7, 0x2c, 0x92}};
@@ -73,7 +74,7 @@ static const GUID IID_IHttpResponseHeaderCollection = {0x7a990969, 0xfa3f, 0x41e
 static const GUID IID_IHttpContentHeaderCollection = {0x40612a44, 0x47ae, 0x4b7e, {0x91, 0x24, 0x69, 0x62, 0x8b, 0x64, 0xaa, 0x18}};
 
 static const GUID IID_IAsyncOperationWithProgress_HttpResponseMessage_HttpProgress =
-    {0x9d213fdb, 0xaa1c, 0x555a, {0x96, 0x1f, 0xcb, 0x0f, 0x1d, 0xcc, 0xb6, 0x06}};
+    {0x342ec4a0, 0xb09d, 0x55de, {0x9a, 0x07, 0x54, 0xa0, 0x19, 0x4d, 0xb4, 0x8c}};
 static const GUID IID_IReferenceTracker = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
 
 /* Local declarations of the Windows.Web.Http interface surface, following
@@ -98,13 +99,13 @@ typedef struct IHttpContentVtbl
     HRESULT (STDMETHODCALLTYPE *GetIids)(IHttpContent *This, ULONG *count, IID **iids);
     HRESULT (STDMETHODCALLTYPE *GetRuntimeClassName)(IHttpContent *This, HSTRING *name);
     HRESULT (STDMETHODCALLTYPE *GetTrustLevel)(IHttpContent *This, TrustLevel *level);
+    HRESULT (STDMETHODCALLTYPE *get_Headers)(IHttpContent *This, IHttpHeaderCollection **value);
     HRESULT (STDMETHODCALLTYPE *BufferAllAsync)(IHttpContent *This, void **op);
     HRESULT (STDMETHODCALLTYPE *ReadAsBufferAsync)(IHttpContent *This, void **op);
     HRESULT (STDMETHODCALLTYPE *ReadAsInputStreamAsync)(IHttpContent *This, void **op);
     HRESULT (STDMETHODCALLTYPE *ReadAsStringAsync)(IHttpContent *This, void **op);
     HRESULT (STDMETHODCALLTYPE *TryComputeLength)(IHttpContent *This, UINT64 *length, boolean *succeeded);
     HRESULT (STDMETHODCALLTYPE *WriteToStreamAsync)(IHttpContent *This, void *stream, void **op);
-    HRESULT (STDMETHODCALLTYPE *get_Headers)(IHttpContent *This, IHttpHeaderCollection **value);
 } IHttpContentVtbl;
 
 struct IHttpContent
@@ -177,9 +178,8 @@ typedef struct IHttpResponseMessageVtbl
     HRESULT (STDMETHODCALLTYPE *GetIids)(IHttpResponseMessage *This, ULONG *count, IID **iids);
     HRESULT (STDMETHODCALLTYPE *GetRuntimeClassName)(IHttpResponseMessage *This, HSTRING *name);
     HRESULT (STDMETHODCALLTYPE *GetTrustLevel)(IHttpResponseMessage *This, TrustLevel *level);
-    HRESULT (STDMETHODCALLTYPE *EnsureSuccessStatusCode)(IHttpResponseMessage *This, IHttpResponseMessage **value);
     HRESULT (STDMETHODCALLTYPE *get_Content)(IHttpResponseMessage *This, IHttpContent **value);
-    HRESULT (STDMETHODCALLTYPE *put_Content)(IHttpResponseMessage *This, IHttpContent *value);
+    HRESULT (STDMETHODCALLTYPE *EnsureSuccessStatusCode)(IHttpResponseMessage *This, IHttpResponseMessage **value);
     HRESULT (STDMETHODCALLTYPE *get_Headers)(IHttpResponseMessage *This, IHttpHeaderCollection **value);
     HRESULT (STDMETHODCALLTYPE *get_IsSuccessStatusCode)(IHttpResponseMessage *This, boolean *value);
     HRESULT (STDMETHODCALLTYPE *get_ReasonPhrase)(IHttpResponseMessage *This, HSTRING *value);
@@ -254,7 +254,7 @@ typedef struct IHttpClientFactory IHttpClientFactory;
 
 typedef struct IHttpClientFactoryVtbl
 {
-    IActivationFactoryVtbl BasedVtbl;
+    IInspectableVtbl BasedVtbl;
     HRESULT (STDMETHODCALLTYPE *Create)(IHttpClientFactory *This, void *filter, IHttpClient **value);
 } IHttpClientFactoryVtbl;
 
@@ -267,7 +267,7 @@ typedef struct IHttpRequestMessageFactory IHttpRequestMessageFactory;
 
 typedef struct IHttpRequestMessageFactoryVtbl
 {
-    IActivationFactoryVtbl BasedVtbl;
+    IInspectableVtbl BasedVtbl;
     HRESULT (STDMETHODCALLTYPE *Create)(IHttpRequestMessageFactory *This, IHttpMethod *method, void *uri, IHttpRequestMessage **value);
 } IHttpRequestMessageFactoryVtbl;
 
@@ -280,7 +280,7 @@ typedef struct IHttpResponseMessageFactory IHttpResponseMessageFactory;
 
 typedef struct IHttpResponseMessageFactoryVtbl
 {
-    IActivationFactoryVtbl BasedVtbl;
+    IInspectableVtbl BasedVtbl;
     HRESULT (STDMETHODCALLTYPE *Create)(IHttpResponseMessageFactory *This, INT32 status_code, IHttpResponseMessage **value);
 } IHttpResponseMessageFactoryVtbl;
 
@@ -293,7 +293,7 @@ typedef struct IHttpStringContentFactory IHttpStringContentFactory;
 
 typedef struct IHttpStringContentFactoryVtbl
 {
-    IActivationFactoryVtbl BasedVtbl;
+    IInspectableVtbl BasedVtbl;
     HRESULT (STDMETHODCALLTYPE *CreateFromString)(IHttpStringContentFactory *This, HSTRING content, IHttpContent **value);
     HRESULT (STDMETHODCALLTYPE *CreateFromStringWithEncoding)(IHttpStringContentFactory *This, HSTRING content, INT32 encoding, IHttpContent **value);
     HRESULT (STDMETHODCALLTYPE *CreateFromStringWithEncodingAndMediaType)(IHttpStringContentFactory *This, HSTRING content, INT32 encoding, HSTRING media_type, IHttpContent **value);
@@ -308,20 +308,32 @@ typedef struct IHttpMethodFactory IHttpMethodFactory;
 
 typedef struct IHttpMethodFactoryVtbl
 {
-    IActivationFactoryVtbl BasedVtbl;
+    IInspectableVtbl BasedVtbl;
     HRESULT (STDMETHODCALLTYPE *Create)(IHttpMethodFactory *This, HSTRING method, IHttpMethod **value);
-    HRESULT (STDMETHODCALLTYPE *get_Delete)(IHttpMethodFactory *This, IHttpMethod **value);
-    HRESULT (STDMETHODCALLTYPE *get_Get)(IHttpMethodFactory *This, IHttpMethod **value);
-    HRESULT (STDMETHODCALLTYPE *get_Head)(IHttpMethodFactory *This, IHttpMethod **value);
-    HRESULT (STDMETHODCALLTYPE *get_Options)(IHttpMethodFactory *This, IHttpMethod **value);
-    HRESULT (STDMETHODCALLTYPE *get_Patch)(IHttpMethodFactory *This, IHttpMethod **value);
-    HRESULT (STDMETHODCALLTYPE *get_Post)(IHttpMethodFactory *This, IHttpMethod **value);
-    HRESULT (STDMETHODCALLTYPE *get_Put)(IHttpMethodFactory *This, IHttpMethod **value);
 } IHttpMethodFactoryVtbl;
 
 struct IHttpMethodFactory
 {
     const IHttpMethodFactoryVtbl *lpVtbl;
+};
+
+typedef struct IHttpMethodStatics IHttpMethodStatics;
+
+typedef struct IHttpMethodStaticsVtbl
+{
+    IInspectableVtbl BasedVtbl;
+    HRESULT (STDMETHODCALLTYPE *get_Delete)(IHttpMethodStatics *This, IHttpMethod **value);
+    HRESULT (STDMETHODCALLTYPE *get_Get)(IHttpMethodStatics *This, IHttpMethod **value);
+    HRESULT (STDMETHODCALLTYPE *get_Head)(IHttpMethodStatics *This, IHttpMethod **value);
+    HRESULT (STDMETHODCALLTYPE *get_Options)(IHttpMethodStatics *This, IHttpMethod **value);
+    HRESULT (STDMETHODCALLTYPE *get_Patch)(IHttpMethodStatics *This, IHttpMethod **value);
+    HRESULT (STDMETHODCALLTYPE *get_Post)(IHttpMethodStatics *This, IHttpMethod **value);
+    HRESULT (STDMETHODCALLTYPE *get_Put)(IHttpMethodStatics *This, IHttpMethod **value);
+} IHttpMethodStaticsVtbl;
+
+struct IHttpMethodStatics
+{
+    const IHttpMethodStaticsVtbl *lpVtbl;
 };
 
 typedef struct IWebClosableVtbl
@@ -477,13 +489,13 @@ typedef struct IAsyncOpHttpVtbl
 #define IHttpStringContentFactory_CreateFromStringWithEncoding(This,...) (This)->lpVtbl->CreateFromStringWithEncoding(This, ##__VA_ARGS__)
 #define IHttpStringContentFactory_CreateFromStringWithEncodingAndMediaType(This,...) (This)->lpVtbl->CreateFromStringWithEncodingAndMediaType(This, ##__VA_ARGS__)
 #define IHttpMethodFactory_Create(This,...) (This)->lpVtbl->Create(This, ##__VA_ARGS__)
-#define IHttpMethodFactory_get_Delete(This,...) (This)->lpVtbl->get_Delete(This, ##__VA_ARGS__)
-#define IHttpMethodFactory_get_Get(This,...) (This)->lpVtbl->get_Get(This, ##__VA_ARGS__)
-#define IHttpMethodFactory_get_Head(This,...) (This)->lpVtbl->get_Head(This, ##__VA_ARGS__)
-#define IHttpMethodFactory_get_Options(This,...) (This)->lpVtbl->get_Options(This, ##__VA_ARGS__)
-#define IHttpMethodFactory_get_Patch(This,...) (This)->lpVtbl->get_Patch(This, ##__VA_ARGS__)
-#define IHttpMethodFactory_get_Post(This,...) (This)->lpVtbl->get_Post(This, ##__VA_ARGS__)
-#define IHttpMethodFactory_get_Put(This,...) (This)->lpVtbl->get_Put(This, ##__VA_ARGS__)
+#define IHttpMethodStatics_get_Delete(This,...) (This)->lpVtbl->get_Delete(This, ##__VA_ARGS__)
+#define IHttpMethodStatics_get_Get(This,...) (This)->lpVtbl->get_Get(This, ##__VA_ARGS__)
+#define IHttpMethodStatics_get_Head(This,...) (This)->lpVtbl->get_Head(This, ##__VA_ARGS__)
+#define IHttpMethodStatics_get_Options(This,...) (This)->lpVtbl->get_Options(This, ##__VA_ARGS__)
+#define IHttpMethodStatics_get_Patch(This,...) (This)->lpVtbl->get_Patch(This, ##__VA_ARGS__)
+#define IHttpMethodStatics_get_Post(This,...) (This)->lpVtbl->get_Post(This, ##__VA_ARGS__)
+#define IHttpMethodStatics_get_Put(This,...) (This)->lpVtbl->get_Put(This, ##__VA_ARGS__)
 #define IWebClosable_QueryInterface(This,...) (This)->lpVtbl->QueryInterface(This, ##__VA_ARGS__)
 #define IWebClosable_AddRef(This,...) (This)->lpVtbl->AddRef(This, ##__VA_ARGS__)
 #define IWebClosable_Release(This,...) (This)->lpVtbl->Release(This, ##__VA_ARGS__)
@@ -1241,10 +1253,10 @@ static void test_HttpClient(void)
 static void test_HttpMethod(void)
 {
     IHttpMethodFactory *method_factory = (void *)0xdeadbeef;
+    IHttpMethodStatics *method_statics = (void *)0xdeadbeef;
     IActivationFactory *factory = (void *)0xdeadbeef;
     IWebStringable *stringable = (void *)0xdeadbeef;
     IHttpMethod *method = (void *)0xdeadbeef;
-    IInspectable *inspectable = (void *)0xdeadbeef;
     HSTRING str;
     HRESULT hr;
     LONG ref;
@@ -1255,15 +1267,14 @@ static void test_HttpMethod(void)
         win_skip( "Windows.Web.Http.HttpMethod runtimeclass not registered, skipping tests.\n" );
         return;
     }
-    hr = IActivationFactory_QueryInterface( factory, &IID_IHttpMethodStatics, (void **)&inspectable );
+    hr = IActivationFactory_QueryInterface( factory, &IID_IHttpMethodStatics, (void **)&method_statics );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
-    IInspectable_Release( inspectable );
     hr = IActivationFactory_QueryInterface( factory, &IID_IHttpMethodFactory, (void **)&method_factory );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
 
     check_nointerface( factory, &IID_IHttpMethod );
 
-    hr = IHttpMethodFactory_get_Get( method_factory, &method );
+    hr = IHttpMethodStatics_get_Get( method_statics, &method );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     check_interface( method, &IID_IHttpMethod );
     check_interface( method, &IID_web_IStringable );
@@ -1282,7 +1293,7 @@ static void test_HttpMethod(void)
     ref = IHttpMethod_Release( method );
     ok( ref == 0, "got ref %ld.\n", ref );
 
-    hr = IHttpMethodFactory_get_Post( method_factory, &method );
+    hr = IHttpMethodStatics_get_Post( method_statics, &method );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     hr = IHttpMethod_get_Method( method, &str );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
@@ -1302,6 +1313,8 @@ static void test_HttpMethod(void)
     ref = IHttpMethod_Release( method );
     ok( ref == 0, "got ref %ld.\n", ref );
 
+    ref = IActivationFactory_Release( (IActivationFactory *)method_statics );
+    ok( ref == 1, "got ref %ld.\n", ref );
     ref = IActivationFactory_Release( (IActivationFactory *)method_factory );
     ok( ref == 1, "got ref %ld.\n", ref );
     ref = IActivationFactory_Release( factory );
