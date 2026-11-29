@@ -48,6 +48,7 @@ present_contracts[] =
      * the compositor, which leaves the AppWindowTitleBar bridge uninitialised.
      */
     { L"Windows.Foundation.UniversalApiContract", 16, },
+    { L"Windows.Foundation.FoundationContract", 4, },
 };
 
 static BOOLEAN is_api_contract_present( const HSTRING hname, unsigned int version )
@@ -307,8 +308,14 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsMethodPresentWithArit
             iface, debugstr_hstring(type_name), debugstr_hstring(method_name),
             input_parameter_count, value);
 
-    if (!type_name)
+    if (!type_name || !value)
         return E_INVALIDARG;
+
+    if (!method_name || WindowsIsStringEmpty(method_name))
+    {
+        *value = FALSE;
+        return S_OK;
+    }
 
     *value = TRUE;
     return S_OK;
@@ -320,8 +327,14 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsEventPresent(
     FIXME("iface %p, type_name %s, event_name %s, value %p stub!\n", iface,
             debugstr_hstring(type_name), debugstr_hstring(event_name), value);
 
-    if (!type_name)
+    if (!type_name || !value)
         return E_INVALIDARG;
+
+    if (!event_name || WindowsIsStringEmpty(event_name))
+    {
+        *value = FALSE;
+        return S_OK;
+    }
 
     *value = TRUE;
     return S_OK;
@@ -373,8 +386,14 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsReadOnlyPropertyPrese
     FIXME("iface %p, type_name %s, property_name %s, value %p stub!\n", iface,
             debugstr_hstring(type_name), debugstr_hstring(property_name), value);
 
-    if (!type_name)
+    if (!type_name || !value)
         return E_INVALIDARG;
+
+    if (!property_name || WindowsIsStringEmpty(property_name))
+    {
+        *value = FALSE;
+        return S_OK;
+    }
 
     *value = TRUE;
     return S_OK;
@@ -386,8 +405,14 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsWriteablePropertyPres
     FIXME("iface %p, type_name %s, property_name %s, value %p stub!\n", iface,
             debugstr_hstring(type_name), debugstr_hstring(property_name), value);
 
-    if (!type_name)
+    if (!type_name || !value)
         return E_INVALIDARG;
+
+    if (!property_name || WindowsIsStringEmpty(property_name))
+    {
+        *value = FALSE;
+        return S_OK;
+    }
 
     *value = TRUE;
     return S_OK;
