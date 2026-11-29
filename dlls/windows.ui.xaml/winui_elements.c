@@ -243,7 +243,8 @@ static HRESULT WINAPI weak_src_GetWeakReference( IUnknown *iface, IUnknown **out
         w->IWeakReference_iface.lpVtbl = (const IUnknownVtbl *)weak_ref_vtbl;
         w->ref = 1;
         w->target = impl->outer ? impl->outer : &impl->IInspectable_iface;
-        impl->weak_ref = w;
+        if (InterlockedCompareExchangePointer( (void *volatile *)&impl->weak_ref, w, NULL ) != NULL)
+            free( w );
     }
     *out = &impl->weak_ref->IWeakReference_iface;
     IUnknown_AddRef( *out );
@@ -292,8 +293,7 @@ HRESULT WINAPI element_QueryInterface( IInspectable *iface, REFIID iid, void **o
 
     if (impl->is_webview)
     {
-        if (IsEqualGUID( iid, &IID_IWebView2_g ) ||
-            IsEqualGUID( iid, &IID_IGrid_WinUI2 ))
+        if (IsEqualGUID( iid, &IID_IWebView2_g ))
         {
             /* WinUI3 WebView2 IV1/IV2: serve the real IWebView2 vtbl, not the
              * generic element slots (r100: get_double outs AV webview calls). */
@@ -305,13 +305,6 @@ HRESULT WINAPI element_QueryInterface( IInspectable *iface, REFIID iid, void **o
             IsEqualGUID( iid, &IID_IWebView2IV1_g ))
         {
             *out = &impl->IWebView22_iface;
-            element_AddRef( iface );
-            return S_OK;
-        }
-        if (IsEqualGUID( iid, &IID_IDependencyObject_UWP ) ||
-            IsEqualGUID( iid, &IID_IDependencyObject_WinUI ))
-        {
-            *out = &impl->IDependencyObject_iface;
             element_AddRef( iface );
             return S_OK;
         }
@@ -450,27 +443,18 @@ ULONG WINAPI element_Release( IInspectable *iface )
 
 HRESULT WINAPI element_GetIids( IInspectable *iface, ULONG *count, IID **iids )
 {
-    static const IID *probes[] =
-    {
-        (const IID *)&IID_IReferenceTracker,
-        (const IID *)&IID_IWeakReferenceSource,
-        (const IID *)&IID_IGrid,
-    };
-    if (count) *count = 0;
-    if (iids)
-    {
-        IID *arr = CoTaskMemAlloc( sizeof(IID) * 3 );
-        if (arr)
-        {
-            arr[0] = IID_IReferenceTracker;
-            arr[1] = IID_IWeakReferenceSource;
-            arr[2] = IID_IGrid;
-            TRACE( "element_GetIids arr %p count 3\n", arr );
-            *count = 3;
-            *iids = arr;
-        }
-    }
-    (void)probes;
+    IID *arr;
+    if (!count || !iids) return E_POINTER;
+    *count = 0;
+    *iids = NULL;
+    arr = CoTaskMemAlloc( sizeof(IID) * 3 );
+    if (!arr) return E_OUTOFMEMORY;
+    arr[0] = IID_IReferenceTracker;
+    arr[1] = IID_IWeakReferenceSource;
+    arr[2] = IID_IGrid;
+    TRACE( "element_GetIids arr %p count 3\n", arr );
+    *count = 3;
+    *iids = arr;
     return S_OK;
 }
 
@@ -600,32 +584,28 @@ float g_winui_actual_h = 0.0f;
 
 static HRESULT WINAPI element_get_ActualWidth( void *iface, double *value )
 {
-    SIZE sz = { 1272, 990 };
-    if (value)
+    SIZE sz = { 0, 0 };
+    if (!value) return E_POINTER;
+    if (g_winui_actual_w > 0.0f)
+        *value = (double)g_winui_actual_w;
+    else
     {
-        if (g_winui_actual_w > 0.0f)
-            *value = (double)g_winui_actual_w;
-        else
-        {
-            xaml_get_layout_metrics( xaml_get_window_hwnd(), &sz, NULL );
-            *value = (double)(sz.cx > 0 ? sz.cx : 1272);
-        }
+        xaml_get_layout_metrics( xaml_get_window_hwnd(), &sz, NULL );
+        *value = (double)(sz.cx > 0 ? sz.cx : 0);
     }
     return S_OK;
 }
 
 static HRESULT WINAPI element_get_ActualHeight( void *iface, double *value )
 {
-    SIZE sz = { 1272, 990 };
-    if (value)
+    SIZE sz = { 0, 0 };
+    if (!value) return E_POINTER;
+    if (g_winui_actual_h > 0.0f)
+        *value = (double)g_winui_actual_h;
+    else
     {
-        if (g_winui_actual_h > 0.0f)
-            *value = (double)g_winui_actual_h;
-        else
-        {
-            xaml_get_layout_metrics( xaml_get_window_hwnd(), &sz, NULL );
-            *value = (double)(sz.cy > 0 ? sz.cy : 990);
-        }
+        xaml_get_layout_metrics( xaml_get_window_hwnd(), &sz, NULL );
+        *value = (double)(sz.cy > 0 ? sz.cy : 0);
     }
     return S_OK;
 }
@@ -755,8 +735,12 @@ static HRESULT WINAPI element_put_Content( void *iface, void *val )
 {
     struct xaml_element *impl = impl_from_element( iface );
     TRACE( "element_put_Content iface %p, val %p\n", iface, val );
-    impl->content = (IInspectable *)val;
-    if (impl->content) IInspectable_AddRef( impl->content );
+    if (impl->content != (IInspectable *)val)
+    {
+        if (impl->content) IInspectable_Release( impl->content );
+        impl->content = (IInspectable *)val;
+        if (impl->content) IInspectable_AddRef( impl->content );
+    }
     return S_OK;
 }
 
@@ -765,6 +749,7 @@ static HRESULT WINAPI element_grid_get_RowDefinitions( void *iface, void **out )
     struct xaml_element *impl = impl_from_element( iface );
     TRACE( "TRACEROWS element_grid_get_RowDefinitions iface %p out %p\n", iface, out );
     if (!out) return E_POINTER;
+    if (!impl->row_defs)
     {
         IInspectable *rd = NULL;
         collection_create( (void **)&impl->row_defs );
@@ -776,6 +761,8 @@ static HRESULT WINAPI element_grid_get_RowDefinitions( void *iface, void **out )
             element_create_typed( L"Windows.UI.Xaml.Controls.RowDefinition", (void **)&rd2 );
             collection_Append( (void *)impl->row_defs, rd );
             collection_Append( (void *)impl->row_defs, rd2 ? rd2 : rd );
+            if (rd2) IInspectable_Release( rd2 );
+            IInspectable_Release( rd );
             TRACE( "seeded fresh row_defs count %u\n", c->count );
         }
     }
@@ -809,8 +796,10 @@ static HRESULT WINAPI element_grid_get_ColumnDefinitions( void *iface, void **ou
         collection_create( (void **)&impl->col_defs );
         element_create_typed( L"Windows.UI.Xaml.Controls.ColumnDefinition", (void **)&cd );
         element_create_typed( L"Windows.UI.Xaml.Controls.ColumnDefinition", (void **)&cd2 );
-        collection_Append( (void *)impl->col_defs, cd );
-        collection_Append( (void *)impl->col_defs, cd2 ? cd2 : cd );
+        if (cd) collection_Append( (void *)impl->col_defs, cd );
+        if (cd2 || cd) collection_Append( (void *)impl->col_defs, cd2 ? cd2 : cd );
+        if (cd2) IInspectable_Release( (IInspectable *)cd2 );
+        if (cd) IInspectable_Release( (IInspectable *)cd );
         TRACE( "seeded fresh col_defs\n" );
     }
     __TRY

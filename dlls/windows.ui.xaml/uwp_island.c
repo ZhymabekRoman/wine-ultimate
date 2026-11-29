@@ -228,11 +228,6 @@ static void uwp_debug_dump_tree( struct uwp_element *el, int depth, int *rem )
 {
     int kids = 0;
     if (!el || depth > 48 || *rem <= 0) return;
-    if (el->class_flags2 & (UWP_CF2_HOMEPAGE_SKEL | UWP_CF2_SEARCHPAGE_SKEL | UWP_CF2_SHIMMER_PRODUCT))
-    {
-        TRACE( "%*s%s (skipped)\n", depth * 2, "", debugstr_w(el->class_name) );
-        return;
-    }
     if (el->children_coll)
         kids = (int)CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface )->count;
     else if (el->inlines_coll)
@@ -245,8 +240,6 @@ static void uwp_debug_dump_tree( struct uwp_element *el, int depth, int *rem )
          el->width, el->height,
          uwp_has_text( el ) ? debugstr_w(uwp_elem_text( el )) : "\"\"",
          uwp_elem_image_src( el )[0] ? debugstr_w(uwp_elem_image_src( el )) : "\"\"" );
-    if (el->class_flags2 & UWP_CF2_DOT_CARD)
-        return;
     if (el->content)
     {
         struct uwp_element *ch = uwp_elem_from_any( el->content );

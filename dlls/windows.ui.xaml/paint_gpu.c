@@ -549,7 +549,7 @@ static void paint_gpu_progress_ring( struct uwp_element *el, COLORREF surface_bg
         rc.right <= rc.left || rc.bottom <= rc.top)
         return;
     cx = (rc.left + rc.right) / 2;
-    cy = min( rc.bottom - 36, (rc.top + rc.bottom) / 2 + 120 );
+    cy = (rc.top + rc.bottom) / 2;
     uwp_paint_resolve_progress_ring_colors( el, surface_bg, &track_cr, &arc_cr );
     xaml_gpu_push_ring( (float)(cx - r), (float)(cy - r), (float)(cx + r), (float)(cy + r), NULL, cr_to_argb( track_cr ), 3.0f, FALSE );
     xaml_gpu_push_ring( (float)(cx - r), (float)(cy - r), (float)(cx + r), (float)(cy + r), NULL, cr_to_argb( arc_cr ), 3.0f, TRUE );
@@ -952,9 +952,9 @@ static void paint_gpu_button( ID3D11DeviceContext *ctx, struct uwp_element *el, 
         IInspectable *vm = (el->content && !uwp_elem_from_any( el->content )) ? el->content : el->data_context;
         if (vm)
         {
-            static const WCHAR *const title_props[] = { L"Title", L"ProductTitle", L"Name", L"Label", L"DisplayName", L"Header", L"Text", L"ShortTitle" };
-            static const WCHAR *const sub_props[] = { L"DisplayPrice", L"FormattedPrice", L"Price", L"Category", L"PublisherName", L"Subtitle", L"AverageRating" };
-            static const WCHAR *const nested_props[] = { L"Product", L"ViewModel", L"Model", L"Data", L"Item", L"ProductSummary" };
+            static const WCHAR *const title_props[] = { L"Title", L"Name", L"Label", L"DisplayName", L"Header", L"Text", L"ShortTitle" };
+            static const WCHAR *const sub_props[] = { L"Price", L"Category", L"Subtitle" };
+            static const WCHAR *const nested_props[] = { L"ViewModel", L"Model", L"Data", L"Item" };
             WCHAR title_buf[128] = {0}, sub_buf[128] = {0};
             IInspectable *target_vm = vm;
             IInspectable *nested_vm = NULL;
@@ -1044,7 +1044,7 @@ static void paint_gpu_button( ID3D11DeviceContext *ctx, struct uwp_element *el, 
         }
     }
 
-    if (label[0] && (wcschr( label, '\n' ) || uwp_is_card( el )) &&
+    if (label[0] && wcschr( label, '\n' ) &&
         (brc.right - brc.left) >= 160 && (brc.bottom - brc.top) >= 60)
     {
         const WCHAR *nl = wcschr( label, '\n' );
@@ -1779,23 +1779,21 @@ static void paint_gpu_vm_card( ID3D11DeviceContext *ctx, struct uwp_element *el 
     if (needs_hydrate && !(el->probe_flags & UWP_PF_NO_CARD))
     {
         static const WCHAR *const title_props[] =
-            { L"Title", L"ProductTitle", L"DisplayTitle", L"Name", L"Label", L"DisplayName", L"Header", L"Text", L"ShortTitle" };
+            { L"Title", L"DisplayTitle", L"Name", L"Label", L"DisplayName", L"Header", L"Text", L"ShortTitle" };
         static const WCHAR *const cat_props[] =
-            { L"FirstCategoryText", L"SubTitle", L"Category", L"SubcategoryName", L"Categories", L"AppExtCategoryNames", L"Subtitle", L"ProductFamilyName", L"ProductType" };
+            { L"Subtitle", L"Category", L"SubTitle" };
         static const WCHAR *const rating_props[] =
-            { L"AverageRating", L"StarRating", L"AverageRatingText", L"FormattedAverage", L"AverageRatingScore", L"Rating" };
+            { L"Rating" };
         static const WCHAR *const price_props[] =
-            { L"DisplayPrice", L"PriceOrStatus", L"ProductStatusOrPriceDisplayString", L"PreTaxDisplayPrice",
-              L"BadgeText", L"DisplayMSRP", L"FormattedPrice", L"PriceText", L"SalePrice", L"NarratorPrice",
-              L"PriceInfo", L"SkuSummaryList", L"SkuSummaries" };
+            { L"BadgeText", L"PriceText", L"Price" };
         static const WCHAR *const fallback_sub_props[] =
-            { L"PublisherName", L"Publisher", L"Description" };
+            { L"Publisher", L"Description" };
         static const WCHAR *const img_props[] =
             { L"Images", L"Icons", L"ImageUrl", L"IconUrl", L"IconUri", L"ImageUri",
               L"LogoUrl", L"ThumbnailUrl", L"ImageLinkUri", L"IconImage", L"LogoImage",
               L"BackgroundImage", L"Icon", L"Image", L"ImageSource", L"Uri" };
         static const WCHAR *const nested_props[] =
-            { L"Content", L"CardModel", L"Card", L"Product", L"ViewModel", L"Model", L"Data", L"Item", L"ProductSummary" };
+            { L"Content", L"ViewModel", L"Model", L"Data", L"Item" };
         WCHAR title_buf[128] = {0}, cat_buf[80] = {0}, rating_buf[24] = {0}, price_buf[48] = {0}, img_buf[512] = {0};
         IInspectable *vm0 = (el->content && !uwp_elem_from_any( el->content )) ? el->content : el->data_context;
         IInspectable *vm1 = uwp_paint_vm_unwrap_one( vm0, nested_props, ARRAY_SIZE(nested_props) );
@@ -2068,7 +2066,6 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
                 uwp_is_expander( el ) ||
                 uwp_is_font_icon( el ) ||
                 uwp_is_text_input( el ) ||
-                uwp_is_card( el ) ||
                 (el->class_flags & (UWP_CF_MEDIA_PLAYER | UWP_CF_PROGRESS_BAR)) != 0)
                 return;
         }
@@ -2236,7 +2233,7 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
         xaml_gpu_push_rect( (float)rc.left, (float)rc.top, (float)rc.right, (float)rc.bottom, NULL,
                             4.0f, cr_to_argb( tbg ), cr_to_argb( tbd ), 1.0f, 1.0f );
     }
-    else if (!uwp_is_card( el ) && el->kind != UWP_KIND_BUTTON && el->kind != UWP_KIND_TOGGLE_BUTTON && el->kind != UWP_KIND_TEXT_BLOCK)
+    else if (el->kind != UWP_KIND_BUTTON && el->kind != UWP_KIND_TOGGLE_BUTTON && el->kind != UWP_KIND_TEXT_BLOCK)
     {
         if (paint_gpu_container( ctx, el, surface_bg ))
             return;
@@ -2267,7 +2264,6 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
     }
 
     if ((el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON) &&
-        !uwp_is_card( el ) &&
         !(el->content && !uwp_elem_from_any( el->content ) && el->content_kind != UWP_CONTENT_TEXT &&
           !el->template_root && !el->children_coll &&
           (el->bounds.right - el->bounds.left) >= 140 && (el->bounds.bottom - el->bounds.top) >= 56) &&
@@ -2302,7 +2298,7 @@ recurse_children:
         struct uwp_element *ch = uwp_elem_from_any( el->content );
         if (ch && ch != el)
             uwp_gpu_paint_element( ctx, ch );
-        else if (!out_of_view && el->kind == UWP_KIND_CONTENT_CONTROL && !uwp_is_card( el ) &&
+        else if (!out_of_view && el->kind == UWP_KIND_CONTENT_CONTROL &&
                  (!el->children_coll || CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface )->count == 0))
             paint_gpu_content_control_vm( ctx, el, surface_bg );
         if (uwp_is_two_pane_view( el ) && el->pane)
@@ -2339,9 +2335,8 @@ recurse_children:
         el->kind != UWP_KIND_TOGGLE_BUTTON &&
         (el->data_context || (el->content && !uwp_elem_from_any( el->content ))) &&
         !(el->content && uwp_elem_from_any( el->content )) &&
-        (uwp_is_card( el ) ||
-         (el->kind != UWP_KIND_CONTENT_CONTROL &&
-          (el->kind != UWP_KIND_BUTTON || (el->content && el->content_kind != UWP_CONTENT_TEXT)))) &&
+        (el->kind != UWP_KIND_CONTENT_CONTROL &&
+         (el->kind != UWP_KIND_BUTTON || (el->content && el->content_kind != UWP_CONTENT_TEXT))) &&
         (el->bounds.right - el->bounds.left) >= 140 && (el->bounds.bottom - el->bounds.top) >= 56)
     {
         paint_gpu_vm_card( ctx, el );

@@ -99,7 +99,7 @@ static void uwp_paint_element( HDC hdc, struct uwp_element *el )
     {
         RECT rc = el->bounds;
         int cx = (rc.left + rc.right) / 2;
-        int cy = min( rc.bottom - 36, (rc.top + rc.bottom) / 2 + 120 );
+        int cy = (rc.top + rc.bottom) / 2;
         int r = 18;
         COLORREF track_cr, arc_cr;
         HPEN track_pen, arc_pen;

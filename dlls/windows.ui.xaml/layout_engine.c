@@ -241,8 +241,6 @@ static BOOL uwp_has_shimmer_descendant_ex( struct uwp_element *el, int depth, BO
     if (depth > 8) { if (trunc) *trunc = TRUE; return FALSE; }
     if (el->content_flags_gen == g_layout_gen && (el->cached_content_flags & UWP_MEMO_SHIMMER_VALID))
         return (el->cached_content_flags & UWP_MEMO_SHIMMER_VAL) != 0;
-    if (uwp_is_shimmer( el ))
-        res = TRUE;
     if (!res && el->content)
     {
         struct uwp_element *ch = uwp_elem_from_any( el->content );
@@ -278,7 +276,7 @@ static BOOL uwp_subtree_has_rich_control( const struct uwp_element *el, int dept
     if (el->kind == UWP_KIND_IMAGE || el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON ||
         el->kind == UWP_KIND_SCROLL_VIEWER || uwp_is_scroll_viewer( el ) || uwp_is_items_repeater( el ) ||
         uwp_is_text_input( el ) || uwp_is_combobox( el ) ||
-        (el->class_flags & (UWP_CF_MEDIA_PLAYER | UWP_CF_LISTVIEW | UWP_CF_GRIDVIEW | UWP_CF_CARD)))
+        (el->class_flags & (UWP_CF_MEDIA_PLAYER | UWP_CF_LISTVIEW | UWP_CF_GRIDVIEW)))
         return TRUE;
     if (el->content)
     {
@@ -508,7 +506,7 @@ static double uwp_estimate_auto_height_uncached( struct uwp_element *el, int dep
             if (vis_cnt > 0)
             {
                 int cols = max( 1, (aw - 12) / 270 );
-                int rows_cnt = uwp_is_card( ch0 ) ? 1 : (((int)vis_cnt + cols - 1) / cols);
+                int rows_cnt = ((int)vis_cnt + cols - 1) / cols;
                 double rh = (double)(24 + rows_cnt * 96 + max( 0, rows_cnt - 1 ) * 12) * g_layout_scale;
                 if (rh > best) best = rh;
             }
@@ -1121,7 +1119,7 @@ static BOOL uwp_horiz_listview_is_card_strip( const struct uwp_element *el )
         {
             struct uwp_element *ch = uwp_elem_from_any( v->items[k] );
             if (!ch || ch->visibility != 0) continue;
-            if (uwp_is_card( ch ) || ch->kind == UWP_KIND_IMAGE) return TRUE;
+            if (ch->kind == UWP_KIND_IMAGE) return TRUE;
         }
     }
     return FALSE;
@@ -1219,10 +1217,10 @@ static double uwp_measure_natural_height_uncached( const struct uwp_element *el,
             if (vis_cnt > 0)
             {
                 int cols = max( 1, (avail_w - 12) / 270 );
-                int rows_cnt = uwp_is_card( ch0 ) ? 1 : (((int)vis_cnt + cols - 1) / cols);
-                int row_h = (ch0 && !uwp_is_card( ch0 )) ? 124 : 96;
+                int rows_cnt = ((int)vis_cnt + cols - 1) / cols;
+                int row_h = 124;
                 int pad = 12;
-                if (!el->items_source && ch0 && !uwp_is_card( ch0 ))
+                if (!el->items_source && ch0)
                 {
                     double mh = uwp_measure_natural_height_uncached( ch0, max( 120, avail_w / cols ), depth + 1 );
                     row_h = max( 36, min( 124, (int)(mh + 8.0 * g_layout_scale + 0.5) ) );
@@ -2249,9 +2247,9 @@ static void arrange_items_repeater( struct uwp_element *el, RECT rc )
         int pad = 12, gap = 12;
         int cols = max( 1, (avail_w - pad) / 270 );
         int card_w = (avail_w - pad * 2 - gap * (cols - 1)) / cols;
-        int card_h = (ch0_peek && !uwp_is_card( ch0_peek )) ? 124 : 96;
+        int card_h = 124;
         int idx = 0;
-        if (!el->items_source && ch0_peek && !uwp_is_card( ch0_peek ))
+        if (!el->items_source && ch0_peek)
         {
             double mh = uwp_measure_natural_height( ch0_peek, card_w, 0 );
             card_h = max( 36, min( 124, (int)(mh + 8.0 * sc + 0.5) ) );

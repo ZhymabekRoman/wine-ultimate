@@ -532,6 +532,18 @@ const WCHAR *xaml_dp_get_name( const void *dp )
     return impl_from_IDependencyProperty( (IDependencyProperty *)dp )->name;
 }
 
+void xaml_dp_addref( void *dp )
+{
+    if (xaml_is_builtin_dp( dp ))
+        IUnknown_AddRef( (IUnknown *)dp );
+}
+
+void xaml_dp_release( void *dp )
+{
+    if (xaml_is_builtin_dp( dp ))
+        IUnknown_Release( (IUnknown *)dp );
+}
+
 void xaml_dp_set_name( void *dp, const WCHAR *name )
 {
     struct dependency_property *impl;

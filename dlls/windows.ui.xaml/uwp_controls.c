@@ -187,8 +187,6 @@ HRESULT WINAPI uwp_btn_put_Command( void *iface, void *val )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!impl) return S_OK;
-    if (uwp_is_card( impl ))
-        WARN( "uwp_btn_put_Command on %s impl=%p val=%p\n", debugstr_w(impl->class_name), impl, val );
     if (impl->command) IInspectable_Release( impl->command );
     impl->command = (IInspectable *)val;
     if (impl->command) IInspectable_AddRef( impl->command );
@@ -207,8 +205,6 @@ HRESULT WINAPI uwp_btn_put_CommandParameter( void *iface, void *val )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!impl) return S_OK;
-    if (uwp_is_card( impl ))
-        WARN( "uwp_btn_put_CommandParameter on %s impl=%p val=%p\n", debugstr_w(impl->class_name), impl, val );
     if (impl->command_param) IInspectable_Release( impl->command_param );
     impl->command_param = (IInspectable *)val;
     if (impl->command_param) IInspectable_AddRef( impl->command_param );
@@ -223,8 +219,6 @@ HRESULT WINAPI uwp_btn_add_Click( void *iface, void *handler, EventRegistrationT
     if (!impl || !handler) return S_OK;
     ev = uwp_elem_ensure_events( impl );
     if (!ev) return E_OUTOFMEMORY;
-    if (uwp_is_card( impl ))
-        WARN( "uwp_btn_add_Click on %s impl=%p handler=%p\n", debugstr_w(impl->class_name), impl, handler );
     return xaml_event_registry_add( &ev->click_reg, handler, tok );
 }
 HRESULT WINAPI uwp_btn_remove_Click( void *iface, EventRegistrationToken tok )
@@ -441,10 +435,7 @@ HRESULT WINAPI uwp_tb_put_Text( void *iface, HSTRING val )
     const WCHAR *s = WindowsGetStringRawBuffer( val, NULL );
     if (impl)
     {
-        if (s && wcsstr( s, L"Ln -" ))
-            uwp_elem_set_text( impl, L"  Ln 1, Col 1" );
-        else
-            uwp_elem_set_text( impl, s );
+        uwp_elem_set_text( impl, s );
         TRACE( "ITextBlock::put_Text on %s (%s) -> %s\n",
                debugstr_w(impl->class_name), debugstr_w(impl->name), debugstr_w(uwp_elem_text( impl )) );
         {

@@ -88,28 +88,32 @@ static const GUID IID_IElementCompositionPreviewStatics_WinUI3_v2 =
     { 0x84da5a6c, 0x0cfa, 0x532b, { 0x9b, 0x15, 0xcc, 0xd9, 0x86, 0x37, 0x43, 0x42 } };
 
 static __x_ABI_CWindows_CUI_CComposition_CICompositor *g_ecp_compositor = NULL;
+static INIT_ONCE g_ecp_compositor_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK ecp_init_compositor_cb( INIT_ONCE *once, void *param, void **ctx )
+{
+    HSTRING cls = NULL;
+    IActivationFactory *af = NULL;
+    if (SUCCEEDED(WindowsCreateString( L"Windows.UI.Composition.Compositor", 33, &cls )) && cls)
+    {
+        if (SUCCEEDED(RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&af )) && af)
+        {
+            IInspectable *inst = NULL;
+            if (SUCCEEDED(IActivationFactory_ActivateInstance( af, &inst )) && inst)
+            {
+                IInspectable_QueryInterface( inst, &IID___x_ABI_CWindows_CUI_CComposition_CICompositor, (void **)&g_ecp_compositor );
+                IInspectable_Release( inst );
+            }
+            IActivationFactory_Release( af );
+        }
+        WindowsDeleteString( cls );
+    }
+    return TRUE;
+}
 
 static __x_ABI_CWindows_CUI_CComposition_CICompositor *ecp_get_compositor( void )
 {
-    if (!g_ecp_compositor)
-    {
-        HSTRING cls = NULL;
-        IActivationFactory *af = NULL;
-        if (SUCCEEDED(WindowsCreateString( L"Windows.UI.Composition.Compositor", 33, &cls )) && cls)
-        {
-            if (SUCCEEDED(RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&af )) && af)
-            {
-                IInspectable *inst = NULL;
-                if (SUCCEEDED(IActivationFactory_ActivateInstance( af, &inst )) && inst)
-                {
-                    IInspectable_QueryInterface( inst, &IID___x_ABI_CWindows_CUI_CComposition_CICompositor, (void **)&g_ecp_compositor );
-                    IInspectable_Release( inst );
-                }
-                IActivationFactory_Release( af );
-            }
-            WindowsDeleteString( cls );
-        }
-    }
+    InitOnceExecuteOnce( &g_ecp_compositor_once, ecp_init_compositor_cb, NULL, NULL );
     return g_ecp_compositor;
 }
 
@@ -182,15 +186,16 @@ static HRESULT WINAPI ecp_GetElementChildVisual( void *iface, void *elem, void *
     *out = NULL;
     return S_OK;
 }
-static IDCompositionVisual *g_ecp_child_visual = NULL;
-
 static HRESULT WINAPI ecp_SetElementChildVisual( void *iface, void *elem, void *visual )
 {
     IDCompositionVisual *root = xaml_get_dcomp_root_visual();
+    IDCompositionVisual *old_vis = NULL;
     IDCompositionVisual *dcomp_vis = NULL;
     struct uwp_element *el = uwp_elem_from_any( elem );
     if (el)
     {
+        if (el->ecp_visual && el->ecp_visual != (IInspectable *)visual)
+            IInspectable_QueryInterface( el->ecp_visual, &IID_IDCompositionVisual, (void **)&old_vis );
         if (el->ecp_visual != (IInspectable *)visual)
         {
             if (el->ecp_visual) IInspectable_Release( el->ecp_visual );
@@ -220,25 +225,17 @@ static HRESULT WINAPI ecp_SetElementChildVisual( void *iface, void *elem, void *
         IUnknown_QueryInterface( (IUnknown *)visual, &IID_IDCompositionVisual, (void **)&dcomp_vis );
     if (root)
     {
-        if (g_ecp_child_visual && g_ecp_child_visual != dcomp_vis)
-        {
-            IDCompositionVisual_RemoveVisual( root, g_ecp_child_visual );
-            IDCompositionVisual_Release( g_ecp_child_visual );
-            g_ecp_child_visual = NULL;
-        }
-        if (dcomp_vis && dcomp_vis != root && g_ecp_child_visual != dcomp_vis)
+        if (old_vis && old_vis != dcomp_vis)
+            IDCompositionVisual_RemoveVisual( root, old_vis );
+        if (dcomp_vis && dcomp_vis != root && dcomp_vis != old_vis)
         {
             HRESULT hr_add = IDCompositionVisual_AddVisual( root, dcomp_vis, TRUE, NULL );
             TRACE( "ecp_SetElementChildVisual elem=%p vis=%p dcomp=%p root=%p hr=%#lx\n",
                  elem, visual, dcomp_vis, root, hr_add );
-            if (SUCCEEDED(hr_add))
-            {
-                g_ecp_child_visual = dcomp_vis;
-                IDCompositionVisual_AddRef( g_ecp_child_visual );
-            }
         }
         xaml_dcomp_commit();
     }
+    if (old_vis) IDCompositionVisual_Release( old_vis );
     if (dcomp_vis) IDCompositionVisual_Release( dcomp_vis );
     return S_OK;
 }
@@ -543,8 +540,18 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
     }
     if (f->factory_flags & UWP_FF_COMP_TARGET)
     {
-        *out = (void *)&comp_target_statics_obj;
-        return S_OK;
+        static const GUID IID_ICompositionTargetStatics_UWP =
+            { 0xa12437be, 0xa9d3, 0x4136, { 0xb0, 0x22, 0x8f, 0x68, 0xf8, 0x45, 0x9e, 0x1b } };
+        static const GUID IID_ICompositionTargetStatics_WinUI3 =
+            { 0x796f3a81, 0x6b8b, 0x5a77, { 0x94, 0xf2, 0x28, 0x6a, 0x31, 0xb4, 0xd8, 0xe2 } };
+        if (IsEqualGUID( iid, &IID_ICompositionTargetStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_ICompositionTargetStatics_WinUI3 ))
+        {
+            *out = (void *)&comp_target_statics_obj;
+            return S_OK;
+        }
+        *out = NULL;
+        return E_NOINTERFACE;
     }
 
     {
@@ -568,6 +575,24 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0xcf06cf99, 0x58e9, 0x4682, { 0x83, 0x26, 0x50, 0xca, 0xab, 0x65, 0xed, 0x7c } };
         static const GUID IID_IStoryboardStatics_UWP =
             { 0xd82f07d8, 0x73d5, 0x4379, { 0xbd, 0x48, 0x7e, 0x05, 0x18, 0x4a, 0x8b, 0xad } };
+        static const GUID IID_ISelectorStatics_UWP_Real =
+            { 0x13300b06, 0xc2ef, 0x4b08, { 0xb5, 0x14, 0xdd, 0x8f, 0xe8, 0xfa, 0x37, 0xbe } };
+        static const GUID IID_IButtonBaseStatics_UWP_Real =
+            { 0x77b0fb6e, 0x2950, 0x4b42, { 0xbf, 0xae, 0xf1, 0x05, 0xaa, 0x5a, 0xa1, 0x16 } };
+        static const GUID IID_IVisualStateManagerStatics_UWP =
+            { 0x01d0e9e0, 0xd713, 0x414e, { 0xa7, 0x4e, 0xe6, 0x3e, 0xc7, 0xac, 0x8c, 0x3d } };
+        static const GUID IID_IToolTipFactory_UWP =
+            { 0x89839403, 0xb538, 0x49e3, { 0xa4, 0x30, 0x3a, 0xc0, 0x37, 0xdc, 0x6f, 0xe0 } };
+        if (IsEqualGUID( iid, &IID_IVisualStateManagerStatics_UWP ))
+        {
+            *out = (void *)&vsm_factory_obj.IStatics_iface;
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_IToolTipFactory_UWP ))
+        {
+            *out = (void *)&f->IComposableFactory_iface;
+            return S_OK;
+        }
         if (IsEqualGUID( iid, &IID_IStoryboardStatics_UWP ))
         {
             *out = (void *)&sb_factory_obj.IStatics_iface;
@@ -594,13 +619,15 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             *out = f->IThicknessHelperStatics_iface.lpVtbl ? (void *)&f->IThicknessHelperStatics_iface : (void *)&f->IStatics_iface;
             return S_OK;
         }
-        if (IsEqualGUID( iid, &IID_IToggleButtonFactory2_UWP )) /* ISelectorStatics {13300b06-...} */
+        if (IsEqualGUID( iid, &IID_IToggleButtonFactory2_UWP ) || /* ISelectorStatics {13300b06-...} */
+            IsEqualGUID( iid, &IID_ISelectorStatics_UWP_Real ))
         {
             *out = f->ISelectorStatics_iface.lpVtbl ? (void *)&f->ISelectorStatics_iface : (void *)&f->IStatics_iface;
             return S_OK;
         }
         if (IsEqualGUID( iid, &IID_IButtonBaseStatics_UWP ) ||
-            IsEqualGUID( iid, &IID_IButtonBaseStatics_UWP_Alt ))
+            IsEqualGUID( iid, &IID_IButtonBaseStatics_UWP_Alt ) ||
+            IsEqualGUID( iid, &IID_IButtonBaseStatics_UWP_Real ))
         {
             *out = f->IButtonBaseStatics_iface.lpVtbl ? (void *)&f->IButtonBaseStatics_iface : (void *)&f->IStatics_iface;
             return S_OK;
@@ -668,9 +695,12 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
     {
         static const GUID IID_IGridStatics_UWP3 =
             { 0x64fe2e9f, 0xf951, 0x42b6, { 0xa9, 0xce, 0xbb, 0x17, 0x9a, 0xf1, 0x15, 0x95 } };
+        static const GUID IID_IGridStatics_UWP_Real =
+            { 0x1e661634, 0x7856, 0x44f4, { 0x89, 0x2e, 0x14, 0xd1, 0x15, 0x5c, 0xa2, 0x10 } };
         if (IsEqualGUID( iid, &IID_IGridStatics_UWP ) ||
             IsEqualGUID( iid, &IID_IGridStatics_UWP2 ) ||
-            IsEqualGUID( iid, &IID_IGridStatics_UWP3 ))
+            IsEqualGUID( iid, &IID_IGridStatics_UWP3 ) ||
+            IsEqualGUID( iid, &IID_IGridStatics_UWP_Real ))
         {
             *out = f->IGridStatics_iface.lpVtbl ? (void *)&f->IGridStatics_iface : (void *)&f->IStatics_iface;
             return S_OK;
@@ -809,13 +839,6 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             return S_OK;
         }
     }
-    if (f->factory_flags & UWP_FF_COMPOSABLE_FALLBACK)
-    {
-        WARN( "uwp_cf_QI(%s) unknown iid %s -> ComposableFactory fallback\n",
-              debugstr_w(f->class_name), debugstr_guid(iid) );
-        *out = (void *)&f->IComposableFactory_iface;
-        return S_OK;
-    }
     {
         static const GUID IID_IXamlMarkupHelperStatics_UWP =
             { 0xc9bc3725, 0xf34f, 0x445c, { 0x81, 0xa2, 0x6b, 0x72, 0xa5, 0xe8, 0xf0, 0x72 } };
@@ -830,11 +853,10 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             return S_OK;
         }
     }
-    /* Unknown IID on factory: log so we can see exact Statics/Factory IID, return Statics */
-    WARN( "uwp_cf_QI(%s) unknown iid %s -> Statics fallback\n",
-          debugstr_w(f->class_name), debugstr_guid(iid) );
-    *out = (void *)&f->IStatics_iface;
-    return S_OK;
+    TRACE( "uwp_cf_QI(%s) unknown iid %s -> E_NOINTERFACE\n",
+           debugstr_w(f->class_name), debugstr_guid(iid) );
+    *out = NULL;
+    return E_NOINTERFACE;
 }
 ULONG WINAPI uwp_cf_AddRef( IActivationFactory *iface ) { return 2; }
 ULONG WINAPI uwp_cf_Release( IActivationFactory *iface ) { return 1; }
@@ -898,11 +920,6 @@ static HRESULT WINAPI uwp_cf_CreateInstance( void *iface, IInspectable *outer, I
         }
         return hr;
     }
-    /* If called as I*Statics::get_*Property(iface, IDependencyProperty **out)
-     * (e.g. IPopupStatics on Controls.Primitives.Popup routed to the
-     * ComposableFactory vtbl), `outer` is the out-pointer. */
-    if ((ULONG_PTR)outer >= 0x10000 && *(void **)outer == NULL)
-        return dependency_property_create( NULL, (IDependencyProperty **)outer );
     if ((ULONG_PTR)outer < 0x10000) outer = NULL;
     TRACE( "uwp_cf_CreateInstance(%s, outer=%p, inner=%p, inst=%p)\n", debugstr_w(cls), outer, inner, instance );
     return uwp_element_create( cls, outer, inner, instance );

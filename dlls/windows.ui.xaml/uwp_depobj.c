@@ -1503,7 +1503,7 @@ static void uwp_setval_fire_metadata_cb( struct uwp_element *impl, void *dp,
     args->vtbl = dp_changed_args_vtbl;
     args->ref = 1;
     args->dp = dp;
-    if ((ULONG_PTR)dp >= 0x10000) IUnknown_AddRef( (IUnknown *)dp );
+    xaml_dp_addref( dp );
     args->old_val = *old_val;
     if (*old_val) IInspectable_AddRef( *old_val );
     args->new_val = val;
@@ -1622,7 +1622,7 @@ HRESULT WINAPI uwp_do_SetValue( void *iface, void *dp, IInspectable *val )
     if (setval_depth >= (int)ARRAY_SIZE(setval_stack))
         return S_OK;
 
-    if ((ULONG_PTR)dp >= 0x10000) IUnknown_AddRef( (IUnknown *)dp );
+    xaml_dp_addref( dp );
     dpn = xaml_dp_get_name( dp );
 
     uwp_setval_sync_display_text( impl, dpn, val );
@@ -1651,11 +1651,11 @@ HRESULT WINAPI uwp_do_SetValue( void *iface, void *dp, IInspectable *val )
         if (!xaml_vec_grow( (void **)&impl->dp_store, &impl->dp_cap, impl->dp_cnt + 1, sizeof(*impl->dp_store), 24 ))
         {
             ReleaseSRWLockExclusive( &impl->dp_lock );
-            if ((ULONG_PTR)dp >= 0x10000) IUnknown_Release( (IUnknown *)dp );
+            xaml_dp_release( dp );
             return E_OUTOFMEMORY;
         }
         impl->dp_store[impl->dp_cnt].dp = dp;
-        if ((ULONG_PTR)dp >= 0x10000) IUnknown_AddRef( (IUnknown *)dp );
+        xaml_dp_addref( dp );
         impl->dp_store[impl->dp_cnt].value = val;
         if (val) IInspectable_AddRef( val );
         impl->dp_cnt++;
@@ -1664,7 +1664,7 @@ HRESULT WINAPI uwp_do_SetValue( void *iface, void *dp, IInspectable *val )
 
     if (same_val)
     {
-        if ((ULONG_PTR)dp >= 0x10000) IUnknown_Release( (IUnknown *)dp );
+        xaml_dp_release( dp );
         return S_OK;
     }
 
@@ -1705,7 +1705,7 @@ HRESULT WINAPI uwp_do_SetValue( void *iface, void *dp, IInspectable *val )
     uwp_setval_post_commit( impl, dpn, val );
 
     if (old_val) IInspectable_Release( old_val );
-    if ((ULONG_PTR)dp >= 0x10000) IUnknown_Release( (IUnknown *)dp );
+    xaml_dp_release( dp );
     return S_OK;
 }
 
@@ -1743,7 +1743,7 @@ HRESULT WINAPI uwp_do_ClearValue( void *iface, void *dp )
     }
     ReleaseSRWLockExclusive( &impl->dp_lock );
     if (old_val) IInspectable_Release( old_val );
-    if ((ULONG_PTR)old_dp >= 0x10000) IUnknown_Release( (IUnknown *)old_dp );
+    xaml_dp_release( old_dp );
     return S_OK;
 }
 

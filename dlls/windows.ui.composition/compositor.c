@@ -95,6 +95,8 @@ static HRESULT WINAPI compositor_QueryInterface( struct ICompositor *iface, REFI
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
+    if (!out) return E_POINTER;
+
     if (IsEqualGUID( iid, &IID_IUnknown )
         || IsEqualGUID( iid, &IID_IInspectable )
         || IsEqualGUID( iid, &IID_IAgileObject )
@@ -1850,6 +1852,8 @@ static HRESULT WINAPI factory_QueryInterface( struct IActivationFactory *iface, 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
+    if (!out) return E_POINTER;
+
     if (IsEqualGUID( iid, &IID_IUnknown )
         || IsEqualGUID( iid, &IID_IInspectable )
         || IsEqualGUID( iid, &IID_IAgileObject )
@@ -1955,6 +1959,8 @@ static HRESULT WINAPI partner_QueryInterface( struct IInteropCompositorFactoryPa
     struct compositor_factory *impl = impl_from_IInteropCompositorFactoryPartner( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
+
+    if (!out) return E_POINTER;
 
     if (IsEqualGUID( iid, &IID_IInteropCompositorFactoryPartner ))
     {

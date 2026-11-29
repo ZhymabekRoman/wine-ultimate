@@ -75,8 +75,8 @@ static HRESULT WINAPI colors_factory_GetTrustLevel( IActivationFactory *iface, T
 }
 static HRESULT WINAPI colors_factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
 {
-    if (instance) *instance = (IInspectable *)iface;
-    return S_OK;
+    if (instance) *instance = NULL;
+    return E_NOTIMPL;
 }
 static HRESULT WINAPI colors_get_color( void *iface, struct Color *value )
 {
@@ -157,12 +157,14 @@ static const GUID IID_ISystemNavigationManagerPreview = {0xec5f0488, 0x6425, 0x4
 static HRESULT WINAPI sys_nav_preview_QueryInterface( void *iface, REFIID iid, void **out )
 {
     TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
         IsEqualGUID( iid, &IID_ISystemNavigationManagerPreview ))
     {
         *out = iface;
+        IUnknown_AddRef( (IUnknown *)*out );
         return S_OK;
     }
     *out = NULL;
@@ -217,6 +219,7 @@ static struct { const void **vtbl; } sys_nav_preview_obj = { sys_nav_preview_vtb
 static HRESULT WINAPI sys_nav_preview_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
@@ -230,6 +233,7 @@ static HRESULT WINAPI sys_nav_preview_factory_QueryInterface( IActivationFactory
     if (IsEqualGUID( iid, &IID_ISystemNavigationManagerPreview ))
     {
         *out = &sys_nav_preview_obj;
+        IUnknown_AddRef( (IUnknown *)*out );
         return S_OK;
     }
     *out = NULL;
@@ -294,17 +298,20 @@ static struct sys_nav sys_nav_obj;
 static HRESULT WINAPI sys_nav_QueryInterface( void *iface, REFIID iid, void **out )
 {
     TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
         IsEqualGUID( iid, &IID_ISystemNavigationManager ))
     {
         *out = &sys_nav_obj.vtbl1;
+        IUnknown_AddRef( (IUnknown *)*out );
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_ISystemNavigationManager2 ))
     {
         *out = &sys_nav_obj.vtbl2;
+        IUnknown_AddRef( (IUnknown *)*out );
         return S_OK;
     }
     *out = NULL;
@@ -382,6 +389,7 @@ static struct sys_nav sys_nav_obj = { sys_nav1_vtbl, sys_nav2_vtbl };
 static HRESULT WINAPI sys_nav_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
@@ -395,11 +403,13 @@ static HRESULT WINAPI sys_nav_factory_QueryInterface( IActivationFactory *iface,
     if (IsEqualGUID( iid, &IID_ISystemNavigationManager ))
     {
         *out = &sys_nav_obj.vtbl1;
+        IUnknown_AddRef( (IUnknown *)*out );
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_ISystemNavigationManager2 ))
     {
         *out = &sys_nav_obj.vtbl2;
+        IUnknown_AddRef( (IUnknown *)*out );
         return S_OK;
     }
     *out = NULL;

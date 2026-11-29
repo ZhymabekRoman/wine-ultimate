@@ -164,8 +164,6 @@ linkage HRESULT WINAPI uwp_ui_add_##name( void *iface, void *handler, EventRegis
     if (!impl) { if (tok) tok->value = 0; return E_INVALIDARG; } \
     ev = uwp_elem_ensure_events( impl ); \
     if (!ev) { if (tok) tok->value = 0; return E_OUTOFMEMORY; } \
-    if (uwp_is_card( impl )) \
-        WARN( "add_" #name " on %s (%s) impl=%p handler=%p\n", debugstr_w( impl->class_name ), debugstr_w( uwp_elem_name_w( impl ) ), impl, handler ); \
     TRACE( "add_" #name " on %s (%s) handler=%p\n", debugstr_w( impl->class_name ), debugstr_w( uwp_elem_name_w( impl ) ), handler ); \
     return xaml_event_registry_add( &ev->field, handler, tok ); \
 } \
@@ -197,11 +195,11 @@ UWP_UI_PTR_EVENT( ItemInvoked, nav_item_invoked_reg )
  * IInspectable slots: 6 = get_SelectedItem / get_InvokedItem, 7 = get_IsSelected
  * / get_IsSettingsInvoked, 8 = get_IsSettingsSelected, 9 = get_SelectedItemOverride.
  * The item slots serve the value in g_nav_args_item set by uwp_nav_fire(). */
-IInspectable *g_nav_args_item;
 HRESULT WINAPI uwp_nav_args_QI( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
     *out = iface;
+    IUnknown_AddRef( (IUnknown *)*out );
     return S_OK;
 }
 static HRESULT WINAPI uwp_ui_CapturePointer( void *iface, void *pointer, boolean *ret )
@@ -417,7 +415,7 @@ HRESULT WINAPI uwp_fe_get_ActualWidth( void *iface, double *val )
             *val = max( 4.0, (double)wcslen( uwp_elem_text( impl ) ) * fs * 0.58 + 8.0 );
         }
         else
-            *val = (impl && impl->actual_w > 0) ? impl->actual_w : 320.0;
+            *val = (impl && impl->actual_w > 0) ? impl->actual_w : 0.0;
     }
     return S_OK;
 }
@@ -425,7 +423,7 @@ HRESULT WINAPI uwp_fe_get_ActualWidth( void *iface, double *val )
 HRESULT WINAPI uwp_fe_get_ActualHeight( void *iface, double *val )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
-    if (val) *val = (impl && impl->actual_h > 0) ? impl->actual_h : 500.0;
+    if (val) *val = (impl && impl->actual_h > 0) ? impl->actual_h : 0.0;
     return S_OK;
 }
 
@@ -870,7 +868,15 @@ HRESULT WINAPI uwp_fe3_add_DataContextChanged( void *iface, void *handler, Event
                 args->vtbl = dc_args_vtbl;
                 args->ref = 1;
                 args->new_val = (IInspectable *)cur_dc;
-                h->lpVtbl->Invoke( h, sender, args );
+                __TRY
+                {
+                    h->lpVtbl->Invoke( h, sender, args );
+                }
+                __EXCEPT_ALL
+                {
+                    WARN( "uwp_fe3_add_DataContextChanged Invoke threw\n" );
+                }
+                __ENDTRY;
                 dc_args_Release( args );
             }
             else IInspectable_Release( (IInspectable *)cur_dc );

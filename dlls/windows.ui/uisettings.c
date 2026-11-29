@@ -130,6 +130,7 @@ static HRESULT WINAPI uisettings_QueryInterface( IUISettings *iface, REFIID iid,
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
+    if (!out) return E_POINTER;
     *out = NULL;
 
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
@@ -211,9 +212,10 @@ static HRESULT WINAPI uisettings_GetIids( IUISettings *iface, ULONG *iid_count, 
         IID_IUISettings6,
         IID_IWeakReferenceSource,
     };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
+    IID *array;
 
-    if (!array) return E_OUTOFMEMORY;
+    if (!iid_count || !iids) return E_POINTER;
+    if (!(array = CoTaskMemAlloc( sizeof(iid_array) ))) return E_OUTOFMEMORY;
     memcpy( array, iid_array, sizeof(iid_array) );
     *iid_count = ARRAY_SIZE(iid_array);
     *iids = array;
@@ -274,6 +276,8 @@ static HRESULT WINAPI uisettings_get_AnimationsEnabled( IUISettings *iface, bool
 
     TRACE( "iface %p, value %p.\n", iface, value );
 
+    if (!value) return E_POINTER;
+
     ret = SystemParametersInfoW( SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0 );
     if (!ret) return E_FAIL;
 
@@ -322,6 +326,8 @@ static void colorref_to_winui_color( COLORREF colorref, Color *color )
 static HRESULT WINAPI uisettings_UIElementColor( IUISettings *iface, enum UIElementType element, struct Color *value )
 {
     TRACE( "iface %p, element %d value %p.\n", iface, element, value );
+
+    if (!value) return E_POINTER;
 
     switch (element)
     {
@@ -393,6 +399,7 @@ static HRESULT WINAPI uisettings2_add_TextScaleFactorChanged( IUISettings2 *ifac
         EventRegistrationToken *cookie )
 {
     FIXME( "iface %p, handler %p, cookie %p stub!\n", iface, handler, cookie );
+    if (!cookie) return E_POINTER;
     *cookie = dummy_cookie;
     return S_OK;
 }
@@ -591,6 +598,8 @@ static HRESULT WINAPI uisettings3_GetColorValue( IUISettings3 *iface, UIColorTyp
 
     TRACE( "iface %p, type %d, value %p.\n", iface, type, value );
 
+    if (!value) return E_POINTER;
+
     switch (type)
     {
     case UIColorType_Foreground:
@@ -781,6 +790,7 @@ static HRESULT WINAPI uisettings6_add_AnimationsEnabledChanged( IUISettings6 *if
         ITypedEventHandler_UISettings_UISettingsAnimationsEnabledChangedEventArgs *handler, EventRegistrationToken *cookie )
 {
     FIXME( "iface %p, handler %p, cookie %p stub!\n", iface, handler, cookie );
+    if (!cookie) return E_POINTER;
     *cookie = dummy_cookie;
     return S_OK;
 }
@@ -795,6 +805,7 @@ static HRESULT WINAPI uisettings6_add_MessageDurationChanged( IUISettings6 *ifac
         ITypedEventHandler_UISettings_UISettingsMessageDurationChangedEventArgs *handler, EventRegistrationToken *cookie )
 {
     FIXME( "iface %p, handler %p, cookie %p stub!\n", iface, handler, cookie );
+    if (!cookie) return E_POINTER;
     *cookie = dummy_cookie;
     return S_OK;
 }
@@ -838,6 +849,8 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     struct uisettings_statics *impl = impl_from_IActivationFactory( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
+
+    if (!out) return E_POINTER;
 
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
@@ -887,9 +900,10 @@ static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_cou
         IID_IActivationFactory,
         IID_IUISettings,
     };
-    IID *array = CoTaskMemAlloc( sizeof(factory_iids) );
+    IID *array;
 
-    if (!array) return E_OUTOFMEMORY;
+    if (!iid_count || !iids) return E_POINTER;
+    if (!(array = CoTaskMemAlloc( sizeof(factory_iids) ))) return E_OUTOFMEMORY;
     memcpy( array, factory_iids, sizeof(factory_iids) );
     *iid_count = ARRAY_SIZE(factory_iids);
     *iids = array;
@@ -903,6 +917,7 @@ static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HS
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
+    if (!trust_level) return E_POINTER;
     *trust_level = FullTrust;
     return S_OK;
 }
@@ -913,6 +928,8 @@ static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInsp
     HRESULT hr;
 
     TRACE( "iface %p, instance %p.\n", iface, instance );
+
+    if (!instance) return E_POINTER;
 
     if (!(impl = calloc( 1, sizeof(*impl) )))
     {

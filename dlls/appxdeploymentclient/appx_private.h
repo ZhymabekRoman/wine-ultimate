@@ -38,7 +38,7 @@
 #endif
 
 #define APPMODEL_PACKAGES_KEY L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages"
-#define MAX_RECORDS 64
+#define MAX_RECORDS 256
 
 LONG WINAPI PackageFamilyNameFromFullName( const WCHAR *full_name, UINT32 *length, WCHAR *family_name );
 extern BOOL appx_derive_publisher_id( const WCHAR *publisher, WCHAR *out, DWORD cch );
@@ -86,5 +86,19 @@ void registration_read( struct registration *reg, const WCHAR *family, const WCH
 
 /* package_manager.c */
 HRESULT find_package_by_full_name( const WCHAR *full_name, IPackage **package );
+
+/* package_catalog.c */
+enum package_catalog_event_type
+{
+    PACKAGE_CATALOG_EVENT_STAGING,
+    PACKAGE_CATALOG_EVENT_INSTALLING,
+    PACKAGE_CATALOG_EVENT_UPDATING,
+    PACKAGE_CATALOG_EVENT_UNINSTALLING,
+    PACKAGE_CATALOG_EVENT_STATUS_CHANGED,
+    PACKAGE_CATALOG_EVENT_CONTENT_GROUP_STAGING,
+};
+
+void package_catalog_notify( enum package_catalog_event_type event_type,
+                             IPackage *package, IPackage *source_package, HRESULT error_code );
 
 #endif

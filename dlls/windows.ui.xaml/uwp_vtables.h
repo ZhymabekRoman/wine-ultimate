@@ -126,6 +126,8 @@ extern const void *uwp_ctrl_vtbl[64];
 extern const void *uwp_dwxs_native_vtbl[16];
 extern const void *uwp_flyout_vtbl[128];
 extern const void *uwp_flyout5_vtbl[16];
+extern const void *uwp_menu_flyout_vtbl[16];
+extern const void *uwp_menubar_item_vtbl[16];
 extern const void *uwp_input_scope_vtbl[12];
 extern const void *uwp_input_scope_name_vtbl[12];
 extern const void *uwp_input_scope_name_factory_vtbl[16];

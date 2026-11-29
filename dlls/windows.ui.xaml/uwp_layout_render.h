@@ -198,7 +198,6 @@ extern BOOL g_paint_dirty;
 extern UINT32 g_layout_gen;
 extern float g_layout_scale;
 extern struct uwp_element *g_open_overlay_nav;
-extern IInspectable *g_nav_args_item;
 extern struct uwp_element *g_navigated_page_el;
 extern struct uwp_element *g_open_combobox;
 extern struct uwp_element *g_open_cdp;

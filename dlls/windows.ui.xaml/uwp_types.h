@@ -117,9 +117,6 @@ enum uwp_elem_kind
 #define UWP_CF_NAV_ITEM                 (1ULL << 9)
 #define UWP_CF_NAV_HEADER               (1ULL << 10)
 #define UWP_CF_NAV_SEPARATOR            (1ULL << 11)
-#define UWP_CF_CARD                     (1ULL << 12)
-#define UWP_CF_SHIMMER                  (1ULL << 13)
-#define UWP_CF_SKELETON                 (1ULL << 14)
 #define UWP_CF_LISTVIEW                 (1ULL << 17)
 #define UWP_CF_GRIDVIEW                 (1ULL << 18)
 #define UWP_CF_HAS_ITEM                 (1ULL << 19)
@@ -191,10 +188,6 @@ enum uwp_elem_kind
 #define UWP_CF2_LOADED_IMAGE_SURF       (1ULL << 21)
 #define UWP_CF2_COLLECTION              (1ULL << 22)
 #define UWP_CF2_ANIMATION_SET           (1ULL << 23)
-#define UWP_CF2_HOMEPAGE_SKEL           (1ULL << 24)
-#define UWP_CF2_SEARCHPAGE_SKEL         (1ULL << 25)
-#define UWP_CF2_SHIMMER_PRODUCT         (1ULL << 26)
-#define UWP_CF2_DOT_CARD                (1ULL << 27)
 #define UWP_CF2_XAML_UICOMMAND          (1ULL << 28)
 #define UWP_CF2_FLYOUT_ITEM             (1ULL << 29)
 #define UWP_CF2_CONTENT_DIALOG          (1ULL << 30)
@@ -602,6 +595,8 @@ struct uwp_element
     IInspectable ISolidColorBrush_iface;
     IInspectable IFlyout_iface;
     IInspectable IFlyout5_iface;
+    IInspectable IMenuFlyout_iface;
+    IInspectable IMenuBarItem_iface;
     boolean flyout_constrain_to_root;
     IInspectable ISelector_iface;
     IInspectable IComboBox_iface;
@@ -1333,16 +1328,6 @@ static inline BOOL uwp_is_items_repeater( const struct uwp_element *el )
 static inline BOOL uwp_is_scroll_viewer( const struct uwp_element *el )
 {
     return el && (el->class_flags & UWP_CF_SCROLL_VIEWER) != 0;
-}
-
-static inline BOOL uwp_is_card( const struct uwp_element *el )
-{
-    return el && (el->class_flags & UWP_CF_CARD) != 0;
-}
-
-static inline BOOL uwp_is_shimmer( const struct uwp_element *el )
-{
-    return el && (el->class_flags & UWP_CF_SHIMMER) != 0;
 }
 
 static inline BOOL uwp_is_teaching_tip( const struct uwp_element *el )

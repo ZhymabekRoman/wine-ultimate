@@ -27,8 +27,29 @@
 #include "controls_nav_private.h"
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
-ULONG WINAPI uwp_nav_args_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI uwp_nav_args_Release( void *iface ) { return 1; }
+struct uwp_nav_args
+{
+    const void **vtbl;
+    LONG ref;
+    IInspectable *item;
+};
+
+ULONG WINAPI uwp_nav_args_AddRef( void *iface )
+{
+    struct uwp_nav_args *a = iface;
+    return InterlockedIncrement( &a->ref );
+}
+static ULONG WINAPI uwp_nav_args_Release( void *iface )
+{
+    struct uwp_nav_args *a = iface;
+    ULONG r = InterlockedDecrement( &a->ref );
+    if (!r)
+    {
+        if (a->item) IInspectable_Release( a->item );
+        free( a );
+    }
+    return r;
+}
 static HRESULT WINAPI uwp_nav_args_get_IsSettingsSelected( void *iface, boolean *val )
 {
     if (val) *val = FALSE;
@@ -36,9 +57,10 @@ static HRESULT WINAPI uwp_nav_args_get_IsSettingsSelected( void *iface, boolean 
 }
 static HRESULT WINAPI uwp_nav_args_get_Item( void *iface, IInspectable **val )
 {
+    struct uwp_nav_args *a = iface;
     if (val)
     {
-        *val = g_nav_args_item;
+        *val = a ? a->item : NULL;
         if (*val) IInspectable_AddRef( *val );
     }
     return S_OK;
@@ -57,7 +79,6 @@ static const void *uwp_nav_args_vtbl[16] =
     [9] = uwp_nav_args_get_Item,
     [10 ... 15] = uwp_generic_noop,
 };
-static struct { const void *vtbl; } g_nav_sel_args = { uwp_nav_args_vtbl };
 
 struct uwp_element *uwp_nav_find_item( struct uwp_element *el, int depth );
 
@@ -67,10 +88,16 @@ void uwp_nav_fire( struct uwp_element *el, struct xaml_event_registry *reg,
     void **handlers = NULL;
     unsigned int n, i;
     IInspectable *sender = el->outer ? el->outer : &el->IInspectable_iface;
+    struct uwp_nav_args *args;
 
     n = xaml_event_registry_snapshot_alloc( reg, &handlers );
     if (!n) return;
-    g_nav_args_item = item;
+    args = calloc( 1, sizeof(*args) );
+    if (!args) { free( handlers ); return; }
+    args->vtbl = uwp_nav_args_vtbl;
+    args->ref = 1;
+    args->item = item;
+    if (args->item) IInspectable_AddRef( args->item );
     for (i = 0; i < n; i++)
     {
         struct xaml_event_handler *h = (struct xaml_event_handler *)handlers[i];
@@ -78,7 +105,7 @@ void uwp_nav_fire( struct uwp_element *el, struct xaml_event_registry *reg,
                debugstr_w( el->class_name ), debugstr_w( el->name ), handlers[i], item );
         __TRY
         {
-            h->lpVtbl->Invoke( h, sender, (IInspectable *)&g_nav_sel_args );
+            h->lpVtbl->Invoke( h, sender, (IInspectable *)args );
         }
         __EXCEPT_ALL
         {
@@ -88,7 +115,7 @@ void uwp_nav_fire( struct uwp_element *el, struct xaml_event_registry *reg,
         __ENDTRY;
     }
     free( handlers );
-    g_nav_args_item = NULL;
+    uwp_nav_args_Release( args );
 }
 
 struct uwp_element *g_open_combobox = NULL;
@@ -340,7 +367,7 @@ const void *uwp_ctrl_prot_vtbl[16] =
 
 static HRESULT WINAPI uwp_flyout_get_Items( void *iface, void **out )
 {
-    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
+    struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!out) return E_POINTER;
     if (!impl) { *out = NULL; return E_NOINTERFACE; }
     *out = &impl->IVector_iface;
@@ -348,80 +375,67 @@ static HRESULT WINAPI uwp_flyout_get_Items( void *iface, void **out )
     return S_OK;
 }
 
+static HRESULT WINAPI uwp_flyout_get_Text( void *iface, HSTRING *out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    const WCHAR *txt = uwp_elem_text( impl );
+    if (!out) return E_POINTER;
+    return WindowsCreateString( txt, wcslen( txt ), out );
+}
+
 static HRESULT WINAPI uwp_flyout_put_Text( void *iface, HSTRING val )
 {
-    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
+    struct uwp_element *impl = uwp_elem_from_any( iface );
     const WCHAR *raw = val ? WindowsGetStringRawBuffer( val, NULL ) : L"";
     if (impl && raw)
         uwp_elem_set_text( impl, raw );
     return S_OK;
 }
 
-static HRESULT WINAPI uwp_flyout_slot6( void *iface, void **out )
+static HRESULT WINAPI uwp_flyout_base_ShowAt( void *iface, void *placement_target )
 {
-    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_element *target_el;
     if (!impl) return E_NOINTERFACE;
-    if (out && (impl->class_flags2 & (UWP_CF2_FLYOUT_EXACT | UWP_CF2_CMDBAR_FLYOUT_EXACT | UWP_CF2_MENU_FLYOUT_EXACT)))
+    target_el = placement_target ? uwp_elem_lookup_no_deref( placement_target ) : NULL;
+    if (target_el)
     {
-        struct uwp_element *target_el = uwp_elem_lookup_no_deref( out );
-        if (target_el)
+        if (!target_el->flyout)
         {
-            if (!target_el->flyout)
-            {
-                target_el->flyout = &impl->IInspectable_iface;
-                IInspectable_AddRef( target_el->flyout );
-            }
-            if (!impl->parent) impl->parent = target_el;
-            if (UWP_EV_CNT( impl, flyout_opening_reg ) > 0)
-            {
-                IInspectable *sender = impl->outer ? impl->outer : &impl->IFlyout_iface;
-                uwp_fire_event_registry( &impl->events->flyout_opening_reg, sender, NULL, "Flyout::Opening" );
-            }
-            impl->is_open = TRUE;
-            impl->is_dropdown_open = TRUE;
-            g_popup_owner_el = target_el;
-            g_layout_dirty = TRUE;
-            uwp_invalidate_window();
-            return S_OK;
+            target_el->flyout = &impl->IInspectable_iface;
+            IInspectable_AddRef( target_el->flyout );
         }
+        if (!impl->parent) impl->parent = target_el;
+        if (UWP_EV_CNT( impl, flyout_opening_reg ) > 0)
+        {
+            IInspectable *sender = impl->outer ? impl->outer : &impl->IFlyout_iface;
+            uwp_fire_event_registry( &impl->events->flyout_opening_reg, sender, NULL, "Flyout::Opening" );
+        }
+        impl->is_open = TRUE;
+        impl->is_dropdown_open = TRUE;
+        g_popup_owner_el = target_el;
+        g_layout_dirty = TRUE;
+        uwp_invalidate_window();
     }
-    /* Only MenuFlyout / MenuBar / TabView use slot 6 for get_Items; IFlyoutBase::ShowAt passes a UIElement* */
-    if (impl->class_flags2 & (UWP_CF2_FLYOUT_EXACT | UWP_CF2_CMDBAR_FLYOUT_EXACT))
-        return S_OK;
-    return uwp_flyout_get_Items( iface, out );
+    return S_OK;
 }
 
-static HRESULT WINAPI uwp_flyout_slot7( void *iface, HSTRING val )
+static HRESULT WINAPI uwp_flyout_base_Hide( void *iface )
 {
-    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
+    struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!impl) return S_OK;
-    /* IFlyoutBase::Hide() takes no args; only MenuBarItem / MenuFlyoutSubItem use slot 7 for put_Title/put_Text */
-    if (!(impl->class_flags & (UWP_CF_MENUBAR_ITEM | UWP_CF_MENU_FLYOUT_SUB_ITEM | UWP_CF_MENU_FLYOUT_ITEM)))
-    {
-        if (g_popup_owner_el &&
-            (g_popup_owner_el == impl ||
-             (g_popup_owner_el->flyout && uwp_elem_from_any( g_popup_owner_el->flyout ) == impl)))
-            uwp_close_flyout_popup( TRUE );
-        impl->is_open = FALSE;
-        impl->is_dropdown_open = FALSE;
-        return S_OK;
-    }
-    return uwp_flyout_put_Text( iface, val );
+    if (g_popup_owner_el &&
+        (g_popup_owner_el == impl ||
+         (g_popup_owner_el->flyout && uwp_elem_from_any( g_popup_owner_el->flyout ) == impl)))
+        uwp_close_flyout_popup( TRUE );
+    impl->is_open = FALSE;
+    impl->is_dropdown_open = FALSE;
+    return S_OK;
 }
 
-static HRESULT WINAPI uwp_flyout_slot8( void *iface, void *arg1, EventRegistrationToken *tok )
+static HRESULT WINAPI uwp_flyout_base_add_Opened( void *iface, void *handler, EventRegistrationToken *tok )
 {
-    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
-    if (!impl) return S_OK;
-    /* IFlyoutBase::add_Opened(handler, token*) on Flyout / MenuFlyout / CommandBarFlyout */
-    if (impl->class_flags2 & (UWP_CF2_FLYOUT_EXACT | UWP_CF2_MENU_FLYOUT_EXACT |
-                              UWP_CF2_CMDBAR_FLYOUT_EXACT | UWP_CF2_HYPERLINK_EXACT))
-    {
-        if (tok) tok->value = 1;
-        return S_OK;
-    }
-    if (impl->class_flags & (UWP_CF_MENUBAR_ITEM | UWP_CF_MENU_FLYOUT_SUB_ITEM))
-        return uwp_flyout_get_Items( iface, (void **)arg1 );
+    if (tok) tok->value = 1;
     return S_OK;
 }
 
@@ -1171,6 +1185,32 @@ const void *uwp_flyout5_vtbl[16] =
     [14 ... 15] = uwp_generic_noop,
 };
 
+const void *uwp_menu_flyout_vtbl[16] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_flyout_get_Items,
+    [7 ... 15] = uwp_generic_noop,
+};
+
+const void *uwp_menubar_item_vtbl[16] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_flyout_get_Text,
+    [7] = uwp_flyout_put_Text,
+    [8] = uwp_flyout_get_Items,
+    [9 ... 15] = uwp_generic_noop,
+};
+
 const void *uwp_flyout_vtbl[128] =
 {
     [0] = uwp_sub_QueryInterface,
@@ -1179,9 +1219,9 @@ const void *uwp_flyout_vtbl[128] =
     [3] = uwp_sub_GetIids,
     [4] = uwp_sub_GetRuntimeClassName,
     [5] = uwp_sub_GetTrustLevel,
-    [6] = uwp_flyout_slot6,
-    [7] = uwp_flyout_slot7,
-    [8] = uwp_flyout_slot8,
+    [6] = uwp_flyout_base_ShowAt,
+    [7] = uwp_flyout_base_Hide,
+    [8] = uwp_flyout_base_add_Opened,
     [9] = uwp_generic_noop,
     [10] = uwp_flyout_add_Closed,
     [11] = uwp_flyout_remove_Closed,

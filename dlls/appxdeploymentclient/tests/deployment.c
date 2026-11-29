@@ -1870,6 +1870,244 @@ static void test_add_package_with_dependencies( void )
     FreeLibrary( mod );
 }
 
+struct test_cat_handler
+{
+    HRESULT (WINAPI *QueryInterface)( void *iface, REFIID iid, void **out );
+    ULONG (WINAPI *AddRef)( void *iface );
+    ULONG (WINAPI *Release)( void *iface );
+    HRESULT (WINAPI *Invoke)( void *iface, IPackageCatalog *sender, IInspectable *args );
+};
+
+struct test_cat_sink
+{
+    const struct test_cat_handler *lpVtbl;
+    LONG ref;
+    LONG count;
+    WCHAR last_full_name[256];
+};
+
+static HRESULT WINAPI test_cat_sink_QI( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct test_cat_sink *)iface)->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI test_cat_sink_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct test_cat_sink *)iface)->ref );
+}
+
+static ULONG WINAPI test_cat_sink_Release( void *iface )
+{
+    return InterlockedDecrement( &((struct test_cat_sink *)iface)->ref );
+}
+
+static HRESULT WINAPI test_cat_sink_Invoke( void *iface, IPackageCatalog *sender, IInspectable *args )
+{
+    struct test_cat_sink *sink = iface;
+    InterlockedIncrement( &sink->count );
+    return S_OK;
+}
+
+static const struct test_cat_handler test_cat_sink_vtbl =
+{
+    test_cat_sink_QI,
+    test_cat_sink_AddRef,
+    test_cat_sink_Release,
+    test_cat_sink_Invoke,
+};
+
+static void test_store_lifecycle( void )
+{
+    static const WCHAR repo_key[] = L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages\\WineTest.Life_1.0.0.0_x64__t7q2w3e4r5y6";
+    static const WCHAR fam_key[] = L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Families\\WineTest.Life_t7q2w3e4r5y6\\WineTest.Life_1.0.0.0_x64__t7q2w3e4r5y6";
+    static const WCHAR state_key[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\StateRepository\\Package\\WineTest.Life_1.0.0.0_x64__t7q2w3e4r5y6";
+    static const WCHAR full_v1[] = L"WineTest.Life_1.0.0.0_x64__t7q2w3e4r5y6";
+    static const WCHAR full_v2[] = L"WineTest.Life_2.0.0.0_x64__t7q2w3e4r5y6";
+    static const WCHAR fam_name[] = L"WineTest.Life_t7q2w3e4r5y6";
+    static const WCHAR cat_class[] = L"Windows.ApplicationModel.PackageCatalog";
+    HRESULT (WINAPI *p_DllGetActivationFactory)( HSTRING, IActivationFactory ** );
+    HMODULE mod;
+    IActivationFactory *pm_factory = NULL, *cat_factory = NULL;
+    IInspectable *insp = NULL;
+    IPackageManager *pm = NULL;
+    IPackageCatalogStatics *statics = NULL;
+    IPackageCatalog *catalog = NULL;
+    IIterable_Package *iterable = NULL;
+    IIterator_Package *iter = NULL;
+    struct path_uri uri_v2 = { { &path_uri_vtbl }, 1, {0} };
+    IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress *op = NULL;
+    struct test_cat_sink uninstall_sink = { &test_cat_sink_vtbl, 1, 0, {0} };
+    struct test_cat_sink status_sink = { &test_cat_sink_vtbl, 1, 0, {0} };
+    struct test_cat_sink update_sink = { &test_cat_sink_vtbl, 1, 0, {0} };
+    EventRegistrationToken tok_uninst = {0}, tok_status = {0}, tok_update = {0};
+    HSTRING hstr, cls;
+    HKEY hkey;
+    HRESULT hr;
+    boolean has = FALSE;
+    BOOL found_v1 = FALSE, found_v2 = FALSE;
+
+    mod = LoadLibraryA( "appxdeploymentclient.dll" );
+    ok( mod != NULL, "failed to load appxdeploymentclient.dll\n" );
+    if (!mod) return;
+    p_DllGetActivationFactory = (void *)GetProcAddress( mod, "DllGetActivationFactory" );
+    ok( p_DllGetActivationFactory != NULL, "DllGetActivationFactory missing\n" );
+    if (!p_DllGetActivationFactory) { FreeLibrary( mod ); return; }
+
+    WindowsCreateString( RuntimeClass_Windows_Management_Deployment_PackageManager,
+                         ARRAY_SIZE(RuntimeClass_Windows_Management_Deployment_PackageManager) - 1, &cls );
+    hr = p_DllGetActivationFactory( cls, &pm_factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && pm_factory != NULL, "DllGetActivationFactory PackageManager hr %#lx\n", hr );
+    hr = IActivationFactory_ActivateInstance( pm_factory, &insp );
+    IActivationFactory_Release( pm_factory );
+    ok( hr == S_OK && insp != NULL, "ActivateInstance PackageManager hr %#lx\n", hr );
+    pm = (IPackageManager *)insp;
+
+    if (!RegCreateKeyExW( HKEY_CURRENT_USER, repo_key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL ))
+    {
+        static const WCHAR path[] = L"C:\\WineTestLifeV1";
+        RegSetValueExW( hkey, L"PackageRootFolder", 0, REG_SZ, (const BYTE *)path, sizeof(path) );
+        RegCloseKey( hkey );
+    }
+    if (!RegCreateKeyExW( HKEY_CURRENT_USER, fam_key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL ))
+        RegCloseKey( hkey );
+    if (!RegCreateKeyExW( HKEY_CURRENT_USER, state_key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL ))
+    {
+        static const WCHAR path[] = L"C:\\WineTestLifeV1";
+        RegSetValueExW( hkey, L"PackageFullName", 0, REG_SZ, (const BYTE *)full_v1, sizeof(full_v1) );
+        RegSetValueExW( hkey, L"InstalledLocation", 0, REG_SZ, (const BYTE *)path, sizeof(path) );
+        RegCloseKey( hkey );
+    }
+
+    hr = IPackageManager_FindPackagesByUserSecurityId( pm, NULL, &iterable );
+    ok( hr == S_OK && iterable != NULL, "FindPackagesByUserSecurityId hr %#lx\n", hr );
+    if (SUCCEEDED( hr ) && iterable)
+    {
+        hr = IIterable_Package_First( iterable, &iter );
+        ok( hr == S_OK && iter != NULL, "First hr %#lx\n", hr );
+        hr = IIterator_Package_get_HasCurrent( iter, &has );
+        while (SUCCEEDED( hr ) && has)
+        {
+            IPackage *pkg = NULL;
+            IPackageId *pid = NULL;
+            if (SUCCEEDED( IIterator_Package_get_Current( iter, &pkg ) ) && pkg)
+            {
+                if (SUCCEEDED( IPackage_get_Id( pkg, &pid ) ) && pid)
+                {
+                    HSTRING fn = NULL;
+                    if (SUCCEEDED( IPackageId_get_FullName( pid, &fn ) ) && fn)
+                    {
+                        const WCHAR *s = WindowsGetStringRawBuffer( fn, NULL );
+                        if (s && !wcsicmp( s, full_v1 )) found_v1 = TRUE;
+                        WindowsDeleteString( fn );
+                    }
+                    IPackageId_Release( pid );
+                }
+                IPackage_Release( pkg );
+            }
+            has = FALSE;
+            hr = IIterator_Package_MoveNext( iter, &has );
+        }
+        IIterator_Package_Release( iter );
+        IIterable_Package_Release( iterable );
+    }
+    ok( found_v1, "FindPackagesByUserSecurityId did not enumerate Repository/StateRepository package\n" );
+
+    WindowsCreateString( cat_class, ARRAY_SIZE(cat_class) - 1, &cls );
+    hr = p_DllGetActivationFactory( cls, &cat_factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && cat_factory != NULL, "DllGetActivationFactory PackageCatalog hr %#lx\n", hr );
+    hr = IActivationFactory_QueryInterface( cat_factory, &IID_ipackagecatalogstatics, (void **)&statics );
+    IActivationFactory_Release( cat_factory );
+    ok( hr == S_OK && statics != NULL, "QI IPackageCatalogStatics hr %#lx\n", hr );
+
+    hr = statics->lpVtbl->OpenForCurrentUser( statics, &catalog );
+    ok( hr == S_OK && catalog != NULL, "OpenForCurrentUser hr %#lx\n", hr );
+
+    hr = catalog->lpVtbl->add_PackageUninstalling( catalog, &uninstall_sink, &tok_uninst );
+    ok( hr == S_OK, "add_PackageUninstalling hr %#lx\n", hr );
+    hr = catalog->lpVtbl->add_PackageStatusChanged( catalog, &status_sink, &tok_status );
+    ok( hr == S_OK, "add_PackageStatusChanged hr %#lx\n", hr );
+    hr = catalog->lpVtbl->add_PackageUpdating( catalog, &update_sink, &tok_update );
+    ok( hr == S_OK, "add_PackageUpdating hr %#lx\n", hr );
+
+    swprintf( uri_v2.path, ARRAY_SIZE(uri_v2.path), L"/C:/%ls", full_v2 );
+    hr = IPackageManager_UpdatePackageAsync( pm, &uri_v2.IUriRuntimeClass_iface, NULL, 0, &op );
+    ok( hr == S_OK && op != NULL, "UpdatePackageAsync hr %#lx\n", hr );
+    if (op) IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress_Release( op );
+    op = NULL;
+
+    ok( update_sink.count >= 1, "expected PackageUpdating notification, got %ld\n", update_sink.count );
+    ok( status_sink.count >= 1, "expected PackageStatusChanged notification on update, got %ld\n", status_sink.count );
+    ok( RegOpenKeyExW( HKEY_CURRENT_USER, repo_key, 0, KEY_READ, &hkey ) != ERROR_SUCCESS,
+        "stale v1 Repository\\Packages key still exists after update\n" );
+    ok( RegOpenKeyExW( HKEY_CURRENT_USER, state_key, 0, KEY_READ, &hkey ) != ERROR_SUCCESS,
+        "stale v1 StateRepository key still exists after update\n" );
+
+    WindowsCreateString( fam_name, ARRAY_SIZE(fam_name) - 1, &hstr );
+    hr = IPackageManager_FindPackagesByPackageFamilyName( pm, hstr, &iterable );
+    WindowsDeleteString( hstr );
+    ok( hr == S_OK && iterable != NULL, "FindPackagesByPackageFamilyName hr %#lx\n", hr );
+    found_v1 = FALSE;
+    found_v2 = FALSE;
+    if (SUCCEEDED( hr ) && iterable)
+    {
+        hr = IIterable_Package_First( iterable, &iter );
+        has = FALSE;
+        hr = IIterator_Package_get_HasCurrent( iter, &has );
+        while (SUCCEEDED( hr ) && has)
+        {
+            IPackage *pkg = NULL;
+            IPackageId *pid = NULL;
+            if (SUCCEEDED( IIterator_Package_get_Current( iter, &pkg ) ) && pkg)
+            {
+                if (SUCCEEDED( IPackage_get_Id( pkg, &pid ) ) && pid)
+                {
+                    HSTRING fn = NULL;
+                    if (SUCCEEDED( IPackageId_get_FullName( pid, &fn ) ) && fn)
+                    {
+                        const WCHAR *s = WindowsGetStringRawBuffer( fn, NULL );
+                        if (s && !wcsicmp( s, full_v1 )) found_v1 = TRUE;
+                        if (s && !wcsicmp( s, full_v2 )) found_v2 = TRUE;
+                        WindowsDeleteString( fn );
+                    }
+                    IPackageId_Release( pid );
+                }
+                IPackage_Release( pkg );
+            }
+            has = FALSE;
+            hr = IIterator_Package_MoveNext( iter, &has );
+        }
+        IIterator_Package_Release( iter );
+        IIterable_Package_Release( iterable );
+    }
+    ok( !found_v1 && found_v2, "expected only v2 after update (found_v1=%d found_v2=%d)\n", found_v1, found_v2 );
+
+    WindowsCreateString( full_v2, ARRAY_SIZE(full_v2) - 1, &hstr );
+    hr = IPackageManager_RemovePackageAsync( pm, hstr, &op );
+    WindowsDeleteString( hstr );
+    ok( hr == S_OK && op != NULL, "RemovePackageAsync hr %#lx\n", hr );
+    if (op) IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress_Release( op );
+
+    ok( uninstall_sink.count >= 1, "expected PackageUninstalling notification, got %ld\n", uninstall_sink.count );
+    ok( status_sink.count >= 2, "expected PackageStatusChanged notification on remove, got %ld\n", status_sink.count );
+
+    catalog->lpVtbl->remove_PackageUninstalling( catalog, tok_uninst );
+    catalog->lpVtbl->remove_PackageStatusChanged( catalog, tok_status );
+    catalog->lpVtbl->remove_PackageUpdating( catalog, tok_update );
+    catalog->lpVtbl->Release( catalog );
+    statics->lpVtbl->Release( statics );
+    IPackageManager_Release( pm );
+    FreeLibrary( mod );
+}
+
 START_TEST( deployment )
 {
     test_register_package();
@@ -1881,4 +2119,5 @@ START_TEST( deployment )
     test_add_package_with_dependencies();
     test_class_factory();
     test_package_catalog();
+    test_store_lifecycle();
 }

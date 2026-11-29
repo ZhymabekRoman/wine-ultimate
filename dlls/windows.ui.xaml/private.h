@@ -153,6 +153,8 @@ struct xaml_app_caps
 
 BOOL xaml_is_builtin_dp( const void *dp );
 const WCHAR *xaml_dp_get_name( const void *dp );
+void xaml_dp_addref( void *dp );
+void xaml_dp_release( void *dp );
 void xaml_dp_set_name( void *dp, const WCHAR *name );
 IPropertyMetadata *xaml_dp_get_metadata( const void *dp );
 IPropertyChangedCallback *xaml_pm_get_callback( IPropertyMetadata *pm );

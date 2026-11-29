@@ -2062,6 +2062,19 @@ static BOOL xbf_exec_attach_ops( struct xbf_sub_state *st, BYTE op )
         xbf_sub_clear_last_popped( st );
         return TRUE;
     }
+    if (op == 0x09)
+    {
+        if (st->has_last_popped && st->last_popped.kind == UWP_RD_STYLE && st->last_popped.target_type[0])
+        {
+            struct uwp_element *parent_el = (st->obj_sp > 0 && st->val_stack[st->obj_sp - 1].el)
+                ? st->val_stack[st->obj_sp - 1].el : st->active_rd_el;
+            xbf_exec_rd_store_val( st, parent_el, st->last_popped.target_type, &st->last_popped );
+        }
+        else if (st->has_last_popped)
+            xbf_exec_add_child( st );
+        xbf_sub_clear_last_popped( st );
+        return TRUE;
+    }
     if (op == 0x08)
     {
         xbf_exec_add_child( st );

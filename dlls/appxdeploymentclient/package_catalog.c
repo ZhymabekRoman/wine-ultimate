@@ -31,6 +31,7 @@ struct package_catalog_event
 {
     IUnknown *handler;
     LONG64 token;
+    enum package_catalog_event_type type;
 };
 
 struct pkg_cat_weak_ref
@@ -167,6 +168,56 @@ static ULONG WINAPI package_catalog_AddRef( IPackageCatalog *iface )
     return ref;
 }
 
+static CRITICAL_SECTION catalog_list_cs;
+static INIT_ONCE catalog_list_once = INIT_ONCE_STATIC_INIT;
+static struct package_catalog **active_catalogs;
+static ULONG active_catalog_count;
+static ULONG active_catalog_capacity;
+
+static BOOL WINAPI init_catalog_list_cs( INIT_ONCE *once, void *param, void **context )
+{
+    InitializeCriticalSection( &catalog_list_cs );
+    return TRUE;
+}
+
+static void catalog_list_register( struct package_catalog *cat )
+{
+    InitOnceExecuteOnce( &catalog_list_once, init_catalog_list_cs, NULL, NULL );
+    EnterCriticalSection( &catalog_list_cs );
+    if (active_catalog_count == active_catalog_capacity)
+    {
+        ULONG new_cap = active_catalog_capacity ? active_catalog_capacity * 2 : 8;
+        struct package_catalog **new_arr = realloc( active_catalogs, new_cap * sizeof(*new_arr) );
+        if (!new_arr)
+        {
+            LeaveCriticalSection( &catalog_list_cs );
+            return;
+        }
+        active_catalogs = new_arr;
+        active_catalog_capacity = new_cap;
+    }
+    active_catalogs[active_catalog_count++] = cat;
+    LeaveCriticalSection( &catalog_list_cs );
+}
+
+static void catalog_list_unregister( struct package_catalog *cat )
+{
+    ULONG i;
+
+    InitOnceExecuteOnce( &catalog_list_once, init_catalog_list_cs, NULL, NULL );
+    EnterCriticalSection( &catalog_list_cs );
+    for (i = 0; i < active_catalog_count; i++)
+    {
+        if (active_catalogs[i] == cat)
+        {
+            active_catalogs[i] = active_catalogs[active_catalog_count - 1];
+            active_catalog_count--;
+            break;
+        }
+    }
+    LeaveCriticalSection( &catalog_list_cs );
+}
+
 static ULONG WINAPI package_catalog_Release( IPackageCatalog *iface )
 {
     struct package_catalog *impl = impl_from_IPackageCatalog( iface );
@@ -179,6 +230,7 @@ static ULONG WINAPI package_catalog_Release( IPackageCatalog *iface )
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     if (!ref)
     {
+        catalog_list_unregister( impl );
         EnterCriticalSection( &impl->cs );
         for (ULONG i = 0; i < impl->event_count; i++) IUnknown_Release( impl->events[i].handler );
         free( impl->events );
@@ -226,8 +278,8 @@ static LONG64 package_catalog_event_token;
  * keeps the handler alive, and hands back the token the caller passes to
  * remove_; remove_ of an unknown token is E_INVALIDARG, what Windows answers.
  */
-static HRESULT package_catalog_add_event( struct package_catalog *impl, void *handler,
-                                          EventRegistrationToken *token )
+static HRESULT package_catalog_add_event( struct package_catalog *impl, enum package_catalog_event_type type,
+                                          void *handler, EventRegistrationToken *token )
 {
     if (!handler || !token) return E_INVALIDARG;
 
@@ -248,6 +300,7 @@ static HRESULT package_catalog_add_event( struct package_catalog *impl, void *ha
     IUnknown_AddRef( (IUnknown *)handler );
     impl->events[impl->event_count].handler = (IUnknown *)handler;
     impl->events[impl->event_count].token = InterlockedIncrement64( &package_catalog_event_token );
+    impl->events[impl->event_count].type = type;
     token->value = impl->events[impl->event_count].token;
     impl->event_count++;
     LeaveCriticalSection( &impl->cs );
@@ -278,7 +331,7 @@ static HRESULT WINAPI package_catalog_add_PackageStaging( IPackageCatalog *iface
                                                           EventRegistrationToken *token )
 {
     TRACE( "iface %p, handler %p, token %p.\n", iface, handler, token );
-    return package_catalog_add_event( impl_from_IPackageCatalog( iface ), handler, token );
+    return package_catalog_add_event( impl_from_IPackageCatalog( iface ), PACKAGE_CATALOG_EVENT_STAGING, handler, token );
 }
 
 static HRESULT WINAPI package_catalog_remove_PackageStaging( IPackageCatalog *iface, EventRegistrationToken token )
@@ -291,7 +344,7 @@ static HRESULT WINAPI package_catalog_add_PackageInstalling( IPackageCatalog *if
                                                              EventRegistrationToken *token )
 {
     TRACE( "iface %p, handler %p, token %p.\n", iface, handler, token );
-    return package_catalog_add_event( impl_from_IPackageCatalog( iface ), handler, token );
+    return package_catalog_add_event( impl_from_IPackageCatalog( iface ), PACKAGE_CATALOG_EVENT_INSTALLING, handler, token );
 }
 
 static HRESULT WINAPI package_catalog_remove_PackageInstalling( IPackageCatalog *iface, EventRegistrationToken token )
@@ -304,7 +357,7 @@ static HRESULT WINAPI package_catalog_add_PackageUpdating( IPackageCatalog *ifac
                                                            EventRegistrationToken *token )
 {
     TRACE( "iface %p, handler %p, token %p.\n", iface, handler, token );
-    return package_catalog_add_event( impl_from_IPackageCatalog( iface ), handler, token );
+    return package_catalog_add_event( impl_from_IPackageCatalog( iface ), PACKAGE_CATALOG_EVENT_UPDATING, handler, token );
 }
 
 static HRESULT WINAPI package_catalog_remove_PackageUpdating( IPackageCatalog *iface, EventRegistrationToken token )
@@ -317,7 +370,7 @@ static HRESULT WINAPI package_catalog_add_PackageUninstalling( IPackageCatalog *
                                                                EventRegistrationToken *token )
 {
     TRACE( "iface %p, handler %p, token %p.\n", iface, handler, token );
-    return package_catalog_add_event( impl_from_IPackageCatalog( iface ), handler, token );
+    return package_catalog_add_event( impl_from_IPackageCatalog( iface ), PACKAGE_CATALOG_EVENT_UNINSTALLING, handler, token );
 }
 
 static HRESULT WINAPI package_catalog_remove_PackageUninstalling( IPackageCatalog *iface, EventRegistrationToken token )
@@ -330,7 +383,7 @@ static HRESULT WINAPI package_catalog_add_PackageStatusChanged( IPackageCatalog 
                                                                 EventRegistrationToken *token )
 {
     TRACE( "iface %p, handler %p, token %p.\n", iface, handler, token );
-    return package_catalog_add_event( impl_from_IPackageCatalog( iface ), handler, token );
+    return package_catalog_add_event( impl_from_IPackageCatalog( iface ), PACKAGE_CATALOG_EVENT_STATUS_CHANGED, handler, token );
 }
 
 static HRESULT WINAPI package_catalog_remove_PackageStatusChanged( IPackageCatalog *iface, EventRegistrationToken token )
@@ -368,7 +421,7 @@ static HRESULT WINAPI package_catalog2_add_PackageContentGroupStaging( IPackageC
 {
     TRACE( "iface %p, handler %p, token %p.\n", iface, handler, token );
     return package_catalog_add_event( CONTAINING_RECORD( iface, struct package_catalog, IPackageCatalog2_iface ),
-                                      handler, token );
+                                      PACKAGE_CATALOG_EVENT_CONTENT_GROUP_STAGING, handler, token );
 }
 
 static HRESULT WINAPI package_catalog2_remove_PackageContentGroupStaging( IPackageCatalog2 *iface, EventRegistrationToken token )
@@ -487,8 +540,328 @@ static HRESULT package_catalog_create( IPackage *package, IPackageCatalog **out 
         IPackage_AddRef( package );
     }
 
+    catalog_list_register( impl );
     *out = &impl->IPackageCatalog_iface;
     return S_OK;
+}
+
+static const GUID IID_IPackageStagingEventArgs_local =
+    { 0x1041682d, 0x54e2, 0x4f51, { 0xb8, 0x28, 0x9e, 0xf7, 0x04, 0x6c, 0x21, 0x0f } };
+static const GUID IID_IPackageInstallingEventArgs_local =
+    { 0x97741ebb, 0x62c6, 0x4553, { 0xbd, 0x76, 0x2d, 0x23, 0x2c, 0x19, 0x1a, 0x03 } };
+static const GUID IID_IPackageUpdatingEventArgs_local =
+    { 0xcd7b4228, 0xfd74, 0x443e, { 0xb1, 0x14, 0x23, 0xe6, 0x77, 0xb0, 0xe8, 0x6f } };
+static const GUID IID_IPackageUninstallingEventArgs_local =
+    { 0x4443aa52, 0xab22, 0x44cd, { 0x82, 0xbb, 0x4e, 0xc9, 0xb8, 0x27, 0x36, 0x7a } };
+static const GUID IID_IPackageStatusChangedEventArgs_local =
+    { 0x437d714d, 0xbd80, 0x4a70, { 0xbc, 0x50, 0xf6, 0xe7, 0x96, 0x50, 0x95, 0x75 } };
+
+struct pkg_cat_event_args
+{
+    const void **vtbl;
+    LONG ref;
+    enum package_catalog_event_type type;
+    IPackage *package;
+    IPackage *source_package;
+    HRESULT error_code;
+};
+
+static HRESULT WINAPI pkg_cat_args_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct pkg_cat_event_args *impl = iface;
+    const GUID *event_iid = NULL;
+
+    switch (impl->type)
+    {
+    case PACKAGE_CATALOG_EVENT_STAGING: event_iid = &IID_IPackageStagingEventArgs_local; break;
+    case PACKAGE_CATALOG_EVENT_INSTALLING: event_iid = &IID_IPackageInstallingEventArgs_local; break;
+    case PACKAGE_CATALOG_EVENT_UPDATING: event_iid = &IID_IPackageUpdatingEventArgs_local; break;
+    case PACKAGE_CATALOG_EVENT_UNINSTALLING: event_iid = &IID_IPackageUninstallingEventArgs_local; break;
+    case PACKAGE_CATALOG_EVENT_STATUS_CHANGED: event_iid = &IID_IPackageStatusChangedEventArgs_local; break;
+    default: break;
+    }
+
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || (event_iid && IsEqualGUID( iid, event_iid )))
+    {
+        *out = impl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI pkg_cat_args_AddRef( void *iface )
+{
+    struct pkg_cat_event_args *impl = iface;
+    return InterlockedIncrement( &impl->ref );
+}
+
+static ULONG WINAPI pkg_cat_args_Release( void *iface )
+{
+    struct pkg_cat_event_args *impl = iface;
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref)
+    {
+        if (impl->package) IPackage_Release( impl->package );
+        if (impl->source_package) IPackage_Release( impl->source_package );
+        free( impl );
+    }
+    return ref;
+}
+
+static HRESULT WINAPI pkg_cat_args_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI pkg_cat_args_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    struct pkg_cat_event_args *impl = iface;
+    const WCHAR *cls = L"Windows.ApplicationModel.PackageStatusChangedEventArgs";
+
+    switch (impl->type)
+    {
+    case PACKAGE_CATALOG_EVENT_STAGING: cls = L"Windows.ApplicationModel.PackageStagingEventArgs"; break;
+    case PACKAGE_CATALOG_EVENT_INSTALLING: cls = L"Windows.ApplicationModel.PackageInstallingEventArgs"; break;
+    case PACKAGE_CATALOG_EVENT_UPDATING: cls = L"Windows.ApplicationModel.PackageUpdatingEventArgs"; break;
+    case PACKAGE_CATALOG_EVENT_UNINSTALLING: cls = L"Windows.ApplicationModel.PackageUninstallingEventArgs"; break;
+    default: break;
+    }
+    return WindowsCreateString( cls, lstrlenW( cls ), name );
+}
+
+static HRESULT WINAPI pkg_cat_args_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+
+static HRESULT WINAPI pkg_cat_args_get_ActivityId( void *iface, GUID *value )
+{
+    if (!value) return E_POINTER;
+    memset( value, 0, sizeof(*value) );
+    return S_OK;
+}
+
+static HRESULT WINAPI pkg_cat_args_get_Package( void *iface, IPackage **value )
+{
+    struct pkg_cat_event_args *impl = iface;
+    if (!value) return E_POINTER;
+    *value = impl->package;
+    if (*value) IPackage_AddRef( *value );
+    return S_OK;
+}
+
+static HRESULT WINAPI pkg_cat_args_get_SourcePackage( void *iface, IPackage **value )
+{
+    struct pkg_cat_event_args *impl = iface;
+    if (!value) return E_POINTER;
+    *value = impl->source_package ? impl->source_package : impl->package;
+    if (*value) IPackage_AddRef( *value );
+    return S_OK;
+}
+
+static HRESULT WINAPI pkg_cat_args_get_Progress( void *iface, double *value )
+{
+    if (!value) return E_POINTER;
+    *value = 100.0;
+    return S_OK;
+}
+
+static HRESULT WINAPI pkg_cat_args_get_IsComplete( void *iface, boolean *value )
+{
+    if (!value) return E_POINTER;
+    *value = TRUE;
+    return S_OK;
+}
+
+static HRESULT WINAPI pkg_cat_args_get_ErrorCode( void *iface, HRESULT *value )
+{
+    struct pkg_cat_event_args *impl = iface;
+    if (!value) return E_POINTER;
+    *value = impl->error_code;
+    return S_OK;
+}
+
+static const void *pkg_cat_progress_args_vtbl[] =
+{
+    pkg_cat_args_QueryInterface,
+    pkg_cat_args_AddRef,
+    pkg_cat_args_Release,
+    pkg_cat_args_GetIids,
+    pkg_cat_args_GetRuntimeClassName,
+    pkg_cat_args_GetTrustLevel,
+    pkg_cat_args_get_ActivityId,
+    pkg_cat_args_get_Package,
+    pkg_cat_args_get_Progress,
+    pkg_cat_args_get_IsComplete,
+    pkg_cat_args_get_ErrorCode,
+};
+
+static const void *pkg_cat_updating_args_vtbl[] =
+{
+    pkg_cat_args_QueryInterface,
+    pkg_cat_args_AddRef,
+    pkg_cat_args_Release,
+    pkg_cat_args_GetIids,
+    pkg_cat_args_GetRuntimeClassName,
+    pkg_cat_args_GetTrustLevel,
+    pkg_cat_args_get_ActivityId,
+    pkg_cat_args_get_SourcePackage,
+    pkg_cat_args_get_Package, /* TargetPackage */
+    pkg_cat_args_get_Progress,
+    pkg_cat_args_get_IsComplete,
+    pkg_cat_args_get_ErrorCode,
+};
+
+static const void *pkg_cat_status_args_vtbl[] =
+{
+    pkg_cat_args_QueryInterface,
+    pkg_cat_args_AddRef,
+    pkg_cat_args_Release,
+    pkg_cat_args_GetIids,
+    pkg_cat_args_GetRuntimeClassName,
+    pkg_cat_args_GetTrustLevel,
+    pkg_cat_args_get_Package,
+};
+
+static IInspectable *pkg_cat_event_args_create( enum package_catalog_event_type type,
+                                                IPackage *package, IPackage *source_package, HRESULT error_code )
+{
+    struct pkg_cat_event_args *impl = calloc( 1, sizeof(*impl) );
+    if (!impl) return NULL;
+    switch (type)
+    {
+    case PACKAGE_CATALOG_EVENT_UPDATING:
+        impl->vtbl = pkg_cat_updating_args_vtbl;
+        break;
+    case PACKAGE_CATALOG_EVENT_STATUS_CHANGED:
+        impl->vtbl = pkg_cat_status_args_vtbl;
+        break;
+    default:
+        impl->vtbl = pkg_cat_progress_args_vtbl;
+        break;
+    }
+    impl->ref = 1;
+    impl->type = type;
+    impl->package = package;
+    if (package) IPackage_AddRef( package );
+    impl->source_package = source_package;
+    if (source_package) IPackage_AddRef( source_package );
+    impl->error_code = error_code;
+    return (IInspectable *)impl;
+}
+
+static BOOL package_family_matches( IPackage *a, IPackage *b )
+{
+    IPackageId *ida = NULL, *idb = NULL;
+    HSTRING fama = NULL, famb = NULL;
+    const WCHAR *sa, *sb;
+    BOOL match = FALSE;
+
+    if (!a || !b) return FALSE;
+    if (SUCCEEDED( IPackage_get_Id( a, &ida ) ) && SUCCEEDED( IPackage_get_Id( b, &idb ) ) &&
+        SUCCEEDED( IPackageId_get_FamilyName( ida, &fama ) ) && SUCCEEDED( IPackageId_get_FamilyName( idb, &famb ) ))
+    {
+        sa = WindowsGetStringRawBuffer( fama, NULL );
+        sb = WindowsGetStringRawBuffer( famb, NULL );
+        if (sa && sb && !wcsicmp( sa, sb )) match = TRUE;
+    }
+    if (fama) WindowsDeleteString( fama );
+    if (famb) WindowsDeleteString( famb );
+    if (ida) IPackageId_Release( ida );
+    if (idb) IPackageId_Release( idb );
+    return match;
+}
+
+void package_catalog_notify( enum package_catalog_event_type event_type,
+                             IPackage *package, IPackage *source_package, HRESULT error_code )
+{
+    struct package_catalog **cats = NULL;
+    ULONG cat_count = 0, i;
+
+    InitOnceExecuteOnce( &catalog_list_once, init_catalog_list_cs, NULL, NULL );
+    EnterCriticalSection( &catalog_list_cs );
+    if (active_catalog_count)
+    {
+        cats = calloc( active_catalog_count, sizeof(*cats) );
+        if (cats)
+        {
+            for (i = 0; i < active_catalog_count; i++)
+            {
+                struct package_catalog *cat = active_catalogs[i];
+                LONG ref;
+                do
+                {
+                    ref = ReadNoFence( &cat->ref );
+                    if (ref <= 0) break;
+                } while (ref != InterlockedCompareExchange( &cat->ref, ref + 1, ref ));
+                if (ref > 0)
+                {
+                    if (cat->weak_ref) InterlockedIncrement( &cat->weak_ref->ref_strong );
+                    cats[cat_count++] = cat;
+                }
+            }
+        }
+    }
+    LeaveCriticalSection( &catalog_list_cs );
+
+    for (i = 0; i < cat_count; i++)
+    {
+        struct package_catalog *cat = cats[i];
+        IUnknown **handlers = NULL;
+        ULONG handler_count = 0, j;
+
+        if (!cat->package || package_family_matches( cat->package, package ) ||
+            package_family_matches( cat->package, source_package ))
+        {
+            EnterCriticalSection( &cat->cs );
+            if (cat->event_count)
+            {
+                handlers = calloc( cat->event_count, sizeof(*handlers) );
+                if (handlers)
+                {
+                    for (j = 0; j < cat->event_count; j++)
+                    {
+                        if (cat->events[j].type == event_type)
+                        {
+                            handlers[handler_count] = cat->events[j].handler;
+                            IUnknown_AddRef( handlers[handler_count] );
+                            handler_count++;
+                        }
+                    }
+                }
+            }
+            LeaveCriticalSection( &cat->cs );
+        }
+
+        if (handler_count)
+        {
+            IInspectable *args = pkg_cat_event_args_create( event_type, package, source_package, error_code );
+            if (args)
+            {
+                for (j = 0; j < handler_count; j++)
+                {
+                    HRESULT (WINAPI *invoke)( void *, IPackageCatalog *, IInspectable * ) =
+                        (void *)(*(void ***)handlers[j])[3];
+                    if (invoke) invoke( handlers[j], &cat->IPackageCatalog_iface, args );
+                    IUnknown_Release( handlers[j] );
+                }
+                IInspectable_Release( args );
+            }
+            else
+            {
+                for (j = 0; j < handler_count; j++) IUnknown_Release( handlers[j] );
+            }
+        }
+        free( handlers );
+        IPackageCatalog_Release( &cat->IPackageCatalog_iface );
+    }
+    free( cats );
 }
 
 struct package_catalog_statics

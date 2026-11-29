@@ -413,6 +413,10 @@ static HRESULT register_async_op_create( IAsyncOperationWithProgress_DeploymentR
 }
 
 /* Register package by parsing manifest and populating AppModel and WinRT registries */
+static void collect_extra_appmodel_packages( struct registration *reg, const WCHAR *family,
+                                             const WCHAR *name, const WCHAR *publisher );
+static void cleanup_appmodel_package_keys( const WCHAR *full_name );
+
 static HRESULT register_staged_package( const WCHAR *path )
 {
     return AppxRegisterPackageManifest( path );
@@ -496,7 +500,94 @@ static HRESULT register_package_from_uri( IUriRuntimeClass *uri )
         }
     }
 
-    if (FAILED( (hr = register_staged_package( path ) ) )) return hr;
+    {
+        struct registration *before = calloc( 1, sizeof(*before) );
+        struct registration *after = calloc( 1, sizeof(*after) );
+        struct package_record *new_rec = NULL;
+        struct package *new_pkg = NULL, *old_pkg = NULL;
+
+        if (before)
+        {
+            registration_read( before, NULL, NULL, NULL );
+            collect_extra_appmodel_packages( before, NULL, NULL, NULL );
+        }
+
+        if (FAILED( (hr = register_staged_package( path ) ) ))
+        {
+            free( before );
+            free( after );
+            return hr;
+        }
+
+        if (after)
+        {
+            ULONG i, j;
+
+            registration_read( after, NULL, NULL, NULL );
+            collect_extra_appmodel_packages( after, NULL, NULL, NULL );
+
+            for (i = 0; i < after->count && !new_rec; i++)
+            {
+                BOOL existed = FALSE;
+                if (before)
+                {
+                    for (j = 0; j < before->count; j++)
+                    {
+                        if (!wcsicmp( after->records[i].full_name, before->records[j].full_name ))
+                        {
+                            existed = TRUE;
+                            break;
+                        }
+                    }
+                }
+                if (!existed) new_rec = &after->records[i];
+            }
+            if (!new_rec)
+            {
+                for (i = 0; i < after->count; i++)
+                {
+                    if (after->records[i].path[0] && !wcsicmp( after->records[i].path, path ))
+                    {
+                        new_rec = &after->records[i];
+                        break;
+                    }
+                }
+            }
+
+            if (new_rec)
+            {
+                package_create( new_rec, &new_pkg );
+                if (before && new_rec->family_name[0])
+                {
+                    for (j = 0; j < before->count; j++)
+                    {
+                        if (!wcsicmp( before->records[j].family_name, new_rec->family_name ) &&
+                            wcsicmp( before->records[j].full_name, new_rec->full_name ))
+                        {
+                            if (!old_pkg) package_create( &before->records[j], &old_pkg );
+                            AppxUnregisterPackageByName( before->records[j].full_name );
+                            cleanup_appmodel_package_keys( before->records[j].full_name );
+                        }
+                    }
+                }
+                if (new_pkg)
+                {
+                    if (old_pkg)
+                        package_catalog_notify( PACKAGE_CATALOG_EVENT_UPDATING,
+                                                &new_pkg->IPackage_iface, &old_pkg->IPackage_iface, S_OK );
+                    else
+                        package_catalog_notify( PACKAGE_CATALOG_EVENT_INSTALLING,
+                                                &new_pkg->IPackage_iface, NULL, S_OK );
+                    package_catalog_notify( PACKAGE_CATALOG_EVENT_STATUS_CHANGED,
+                                            &new_pkg->IPackage_iface, NULL, S_OK );
+                }
+                if (old_pkg) IPackage_Release( &old_pkg->IPackage_iface );
+                if (new_pkg) IPackage_Release( &new_pkg->IPackage_iface );
+            }
+        }
+        free( before );
+        free( after );
+    }
     TRACE( "registered package from %s\n", debugstr_w(path) );
     return S_OK;
 }
@@ -553,6 +644,312 @@ static HRESULT WINAPI package_manager_RegisterPackageAsync( IPackageManager *ifa
 
 static HRESULT find_packages( const WCHAR *family, const WCHAR *name, const WCHAR *publisher,
                               PackageTypes types, IIterable_Package **packages );
+
+struct appmodel_reg_source
+{
+    HKEY root;
+    const WCHAR *subkey;
+    BOOL state_repo;
+};
+
+static const struct appmodel_reg_source extra_appmodel_sources[] =
+{
+    { HKEY_CURRENT_USER, L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages", FALSE },
+    { HKEY_CURRENT_USER, L"Software\\Classes\\AppModel\\Repository\\Packages", FALSE },
+    { HKEY_LOCAL_MACHINE, L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages", FALSE },
+    { HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages", FALSE },
+    { HKEY_LOCAL_MACHINE, L"Software\\Classes\\AppModel\\Repository\\Packages", FALSE },
+    { HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\StateRepository\\Package", TRUE },
+    { HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\StateRepository\\Package", TRUE },
+};
+
+static BOOL query_reg_sz( HKEY hkey, const WCHAR *name, WCHAR *out, DWORD cch )
+{
+    DWORD type = 0, size = cch * sizeof(WCHAR);
+
+    if (!out || !cch) return FALSE;
+    out[0] = 0;
+    if (RegQueryValueExW( hkey, name, NULL, &type, (BYTE *)out, &size ) == ERROR_SUCCESS &&
+        (type == REG_SZ || type == REG_EXPAND_SZ))
+    {
+        out[cch - 1] = 0;
+        return out[0] != 0;
+    }
+    out[0] = 0;
+    return FALSE;
+}
+
+static BOOL query_reg_dword( HKEY hkey, const WCHAR *name, DWORD *out )
+{
+    DWORD type = 0, size = sizeof(*out);
+
+    if (RegQueryValueExW( hkey, name, NULL, &type, (BYTE *)out, &size ) == ERROR_SUCCESS && type == REG_DWORD)
+        return TRUE;
+    return FALSE;
+}
+
+static BOOL package_matches_filters( const WCHAR *full_name, const WCHAR *family_name,
+                                     const WCHAR *family, const WCHAR *name, const WCHAR *publisher )
+{
+    WCHAR part[256];
+
+    if (family && wcsicmp( family_name, family )) return FALSE;
+    if (name)
+    {
+        split_full_name( full_name, part, ARRAY_SIZE(part), NULL, NULL, NULL, 0 );
+        if (wcsicmp( part, name )) return FALSE;
+    }
+    if (publisher)
+    {
+        WCHAR pub_id[32] = {0};
+        split_full_name( full_name, NULL, 0, NULL, NULL, part, ARRAY_SIZE(part) );
+        if (wcsicmp( part, publisher ))
+        {
+            if (!appx_derive_publisher_id( publisher, pub_id, ARRAY_SIZE(pub_id) ) ||
+                wcsicmp( part, pub_id ))
+                return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static void reg_upsert_package( struct registration *reg, const WCHAR *full_name,
+                                const WCHAR *path, BOOL framework )
+{
+    struct package_record *rec;
+    UINT32 len;
+    ULONG i;
+
+    if (!full_name || !full_name[0]) return;
+    for (i = 0; i < reg->count; i++)
+    {
+        if (!wcsicmp( reg->records[i].full_name, full_name ))
+        {
+            if (!reg->records[i].path[0] && path && path[0])
+                lstrcpynW( reg->records[i].path, path, ARRAY_SIZE(reg->records[i].path) );
+            return;
+        }
+    }
+    if (reg->count >= MAX_RECORDS) return;
+
+    rec = &reg->records[reg->count];
+    memset( rec, 0, sizeof(*rec) );
+    lstrcpynW( rec->full_name, full_name, ARRAY_SIZE(rec->full_name) );
+    rec->framework = framework;
+    len = ARRAY_SIZE(rec->family_name);
+    PackageFamilyNameFromFullName( full_name, &len, rec->family_name );
+    if (path && path[0])
+        lstrcpynW( rec->path, path, ARRAY_SIZE(rec->path) );
+    else
+    {
+        len = ARRAY_SIZE(rec->path);
+        GetPackagePathByFullName( full_name, &len, rec->path );
+    }
+    reg->count++;
+}
+
+static void collect_extra_appmodel_packages( struct registration *reg, const WCHAR *family,
+                                             const WCHAR *name, const WCHAR *publisher )
+{
+    SIZE_T s;
+
+    for (s = 0; s < ARRAY_SIZE(extra_appmodel_sources); s++)
+    {
+        HKEY hkey;
+        DWORD idx = 0;
+
+        if (RegOpenKeyExW( extra_appmodel_sources[s].root, extra_appmodel_sources[s].subkey, 0, KEY_READ, &hkey ))
+            continue;
+
+        for (;; idx++)
+        {
+            WCHAR sub_name[512], full_name[PACKAGE_FULL_NAME_MAX_LENGTH + 1], family_name[256], path[512];
+            DWORD sub_len = ARRAY_SIZE(sub_name), fw = 0;
+            BOOL framework = FALSE;
+            UINT32 fam_len;
+            HKEY sub = NULL;
+
+            if (RegEnumKeyExW( hkey, idx, sub_name, &sub_len, NULL, NULL, NULL, NULL ))
+                break;
+
+            full_name[0] = 0;
+            path[0] = 0;
+            if (!RegOpenKeyExW( hkey, sub_name, 0, KEY_READ, &sub ))
+            {
+                if (!query_reg_sz( sub, L"PackageFullName", full_name, ARRAY_SIZE(full_name) ) &&
+                    wcschr( sub_name, L'_' ))
+                    lstrcpynW( full_name, sub_name, ARRAY_SIZE(full_name) );
+
+                if (!query_reg_sz( sub, L"PackageRootFolder", path, ARRAY_SIZE(path) ) &&
+                    !query_reg_sz( sub, L"PackagePath", path, ARRAY_SIZE(path) ) &&
+                    !query_reg_sz( sub, L"PackageRootPath", path, ARRAY_SIZE(path) ) &&
+                    !query_reg_sz( sub, L"InstalledLocation", path, ARRAY_SIZE(path) ))
+                    query_reg_sz( sub, L"Path", path, ARRAY_SIZE(path) );
+
+                if (query_reg_dword( sub, L"Framework", &fw ) || query_reg_dword( sub, L"IsFramework", &fw ))
+                    framework = !!fw;
+
+                RegCloseKey( sub );
+            }
+            else if (!extra_appmodel_sources[s].state_repo && wcschr( sub_name, L'_' ))
+            {
+                lstrcpynW( full_name, sub_name, ARRAY_SIZE(full_name) );
+            }
+
+            if (!full_name[0]) continue;
+
+            family_name[0] = 0;
+            fam_len = ARRAY_SIZE(family_name);
+            PackageFamilyNameFromFullName( full_name, &fam_len, family_name );
+            if (!package_matches_filters( full_name, family_name, family, name, publisher ))
+                continue;
+
+            reg_upsert_package( reg, full_name, path, framework );
+        }
+
+        RegCloseKey( hkey );
+    }
+}
+
+static void delete_family_subkey_if_empty( HKEY root, const WCHAR *families_key,
+                                           const WCHAR *family_name, const WCHAR *full_name )
+{
+    WCHAR path[640];
+    HKEY hfam;
+
+    if (!family_name || !family_name[0]) return;
+    swprintf( path, ARRAY_SIZE(path), L"%ls\\%ls\\%ls", families_key, family_name, full_name );
+    RegDeleteTreeW( root, path );
+
+    swprintf( path, ARRAY_SIZE(path), L"%ls\\%ls", families_key, family_name );
+    if (!RegOpenKeyExW( root, path, 0, KEY_READ, &hfam ))
+    {
+        DWORD subkeys = 0;
+        if (RegQueryInfoKeyW( hfam, NULL, NULL, NULL, &subkeys, NULL, NULL, NULL, NULL, NULL, NULL, NULL ) == ERROR_SUCCESS &&
+            subkeys == 0)
+        {
+            RegCloseKey( hfam );
+            RegDeleteKeyW( root, path );
+        }
+        else
+        {
+            RegCloseKey( hfam );
+        }
+    }
+}
+
+static void cleanup_appmodel_package_keys( const WCHAR *full_name )
+{
+    static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
+    static const WCHAR *const pkg_roots[] =
+    {
+        L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages",
+        L"Software\\Classes\\AppModel\\Repository\\Packages",
+        L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages",
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages",
+        L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\PackageRepository\\Packages",
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Appx\\AppxAllUserStore\\Applications",
+    };
+    static const WCHAR *const fam_roots[] =
+    {
+        L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Families",
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Families",
+        L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Families",
+    };
+    static const WCHAR *const app_roots[] =
+    {
+        L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Applications",
+        L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Applications",
+    };
+    WCHAR family_name[256], key[640];
+    UINT32 fam_len = ARRAY_SIZE(family_name);
+    SIZE_T r, i;
+
+    if (!full_name || !full_name[0]) return;
+    family_name[0] = 0;
+    PackageFamilyNameFromFullName( full_name, &fam_len, family_name );
+
+    for (r = 0; r < ARRAY_SIZE(roots); r++)
+    {
+        HKEY root = roots[r], hkey;
+
+        for (i = 0; i < ARRAY_SIZE(pkg_roots); i++)
+        {
+            swprintf( key, ARRAY_SIZE(key), L"%ls\\%ls", pkg_roots[i], full_name );
+            RegDeleteTreeW( root, key );
+        }
+
+        for (i = 0; i < ARRAY_SIZE(fam_roots); i++)
+            delete_family_subkey_if_empty( root, fam_roots[i], family_name, full_name );
+
+        for (i = 0; i < ARRAY_SIZE(app_roots); i++)
+        {
+            if (RegOpenKeyExW( root, app_roots[i], 0, KEY_READ | KEY_WRITE, &hkey ) == ERROR_SUCCESS)
+            {
+                WCHAR sub_name[512];
+                DWORD idx = 0;
+
+                for (;;)
+                {
+                    DWORD sub_len = ARRAY_SIZE(sub_name);
+                    HKEY sub;
+                    BOOL match = FALSE;
+
+                    if (RegEnumKeyExW( hkey, idx, sub_name, &sub_len, NULL, NULL, NULL, NULL ) != ERROR_SUCCESS)
+                        break;
+
+                    if (RegOpenKeyExW( hkey, sub_name, 0, KEY_READ, &sub ) == ERROR_SUCCESS)
+                    {
+                        WCHAR pkg_val[PACKAGE_FULL_NAME_MAX_LENGTH + 1];
+                        if (query_reg_sz( sub, L"PackageFullName", pkg_val, ARRAY_SIZE(pkg_val) ) &&
+                            !wcsicmp( pkg_val, full_name ))
+                            match = TRUE;
+                        RegCloseKey( sub );
+                    }
+
+                    if (match) RegDeleteTreeW( hkey, sub_name );
+                    else idx++;
+                }
+                RegCloseKey( hkey );
+            }
+        }
+
+        if (RegOpenKeyExW( root, L"Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\StateRepository\\Package",
+                           0, KEY_READ | KEY_WRITE, &hkey ) == ERROR_SUCCESS)
+        {
+            WCHAR sub_name[512];
+            DWORD idx = 0;
+
+            RegDeleteTreeW( hkey, full_name );
+            for (;;)
+            {
+                DWORD sub_len = ARRAY_SIZE(sub_name);
+                HKEY sub;
+                BOOL match = FALSE;
+
+                if (RegEnumKeyExW( hkey, idx, sub_name, &sub_len, NULL, NULL, NULL, NULL ) != ERROR_SUCCESS)
+                    break;
+
+                if (!wcsicmp( sub_name, full_name ))
+                {
+                    match = TRUE;
+                }
+                else if (RegOpenKeyExW( hkey, sub_name, 0, KEY_READ, &sub ) == ERROR_SUCCESS)
+                {
+                    WCHAR pkg_val[PACKAGE_FULL_NAME_MAX_LENGTH + 1];
+                    if (query_reg_sz( sub, L"PackageFullName", pkg_val, ARRAY_SIZE(pkg_val) ) &&
+                        !wcsicmp( pkg_val, full_name ))
+                        match = TRUE;
+                    RegCloseKey( sub );
+                }
+
+                if (match) RegDeleteTreeW( hkey, sub_name );
+                else idx++;
+            }
+            RegCloseKey( hkey );
+        }
+    }
+}
 
 static const GUID IID_IPackageManager3 =
     { 0xdaad9948, 0x36f1, 0x41a7, { 0x91, 0x88, 0xbc, 0x26, 0x3e, 0x0d, 0xcb, 0x72 } };
@@ -704,6 +1101,7 @@ static HRESULT WINAPI package_manager_RemovePackageAsync( IPackageManager *iface
     IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
 {
     const WCHAR *full;
+    IPackage *pkg = NULL;
     HRESULT hr;
 
     TRACE( "iface %p, name %s, operation %p.\n", iface, debugstr_hstring(name), operation );
@@ -712,8 +1110,30 @@ static HRESULT WINAPI package_manager_RemovePackageAsync( IPackageManager *iface
      * a completed DeploymentResult answers from birth. */
     if (!name || !operation) return E_INVALIDARG;
     *operation = NULL;
-    if (!(full = WindowsGetStringRawBuffer( name, NULL ))) return E_INVALIDARG;
-    if (FAILED( (hr = AppxUnregisterPackageByName( full ) ) )) return hr;
+    if (!(full = WindowsGetStringRawBuffer( name, NULL )) || !full[0]) return E_INVALIDARG;
+
+    if (FAILED( find_package_by_full_name( full, &pkg ) ))
+    {
+        struct package_record rec;
+        struct package *impl = NULL;
+        UINT32 fam_len = ARRAY_SIZE(rec.family_name);
+
+        memset( &rec, 0, sizeof(rec) );
+        lstrcpynW( rec.full_name, full, ARRAY_SIZE(rec.full_name) );
+        PackageFamilyNameFromFullName( full, &fam_len, rec.family_name );
+        if (SUCCEEDED( package_create( &rec, &impl ) ))
+            pkg = &impl->IPackage_iface;
+    }
+
+    if (pkg) package_catalog_notify( PACKAGE_CATALOG_EVENT_UNINSTALLING, pkg, NULL, S_OK );
+    hr = AppxUnregisterPackageByName( full );
+    cleanup_appmodel_package_keys( full );
+    if (pkg)
+    {
+        package_catalog_notify( PACKAGE_CATALOG_EVENT_STATUS_CHANGED, pkg, NULL, hr );
+        IPackage_Release( pkg );
+    }
+    if (FAILED( hr )) return hr;
     return register_async_op_create( operation );
 }
 
@@ -2314,32 +2734,39 @@ static HRESULT find_users_async( const WCHAR *family, IAsyncOperation_IVectorVie
 static HRESULT find_packages( const WCHAR *family, const WCHAR *name, const WCHAR *publisher,
                               PackageTypes types, IIterable_Package **packages )
 {
-    struct registration reg;
+    struct registration *reg;
     struct package **items = NULL;
     IIterable_Package *iterable = NULL;
     HRESULT hr;
     ULONG i, n = 0;
 
     if (!packages) return E_INVALIDARG;
-    registration_read( &reg, family, name, publisher );
+    if (!(reg = calloc( 1, sizeof(*reg) ))) return E_OUTOFMEMORY;
+    registration_read( reg, family, name, publisher );
+    collect_extra_appmodel_packages( reg, family, name, publisher );
 
-    if (!(items = calloc( max( reg.count, 1 ), sizeof(*items) ))) return E_OUTOFMEMORY;
-    for (i = 0; i < reg.count; i++)
+    if (!(items = calloc( max( reg->count, 1 ), sizeof(*items) )))
+    {
+        free( reg );
+        return E_OUTOFMEMORY;
+    }
+    for (i = 0; i < reg->count; i++)
     {
         BOOL keep = !types || (types == PackageTypes_All)
-                    || (reg.records[i].framework ? (types & PackageTypes_Framework)
+                    || (reg->records[i].framework ? (types & PackageTypes_Framework)
                                                  : (types & PackageTypes_Main));
         if (!keep) continue;
-        if (FAILED( (hr = package_create( &reg.records[i], &items[n] ) ) )) goto done;
+        if (FAILED( (hr = package_create( &reg->records[i], &items[n] ) ) )) goto done;
         n++;
     }
     if (FAILED( (hr = package_collection_create( items, n, &iterable ) ) )) goto done;
     *packages = iterable;
-    TRACE( "returning %lu packages (reg.count=%lu, types=%u), iterable %p.\n", n, reg.count, types, iterable );
+    TRACE( "returning %lu packages (reg->count=%lu, types=%u), iterable %p.\n", n, reg->count, types, iterable );
     hr = S_OK;
 done:
     for (i = 0; i < n; i++) IPackage_Release( &items[i]->IPackage_iface );
     free( items );
+    free( reg );
     return hr;
 }
 
@@ -2354,12 +2781,14 @@ HRESULT find_package_by_full_name( const WCHAR *full_name, IPackage **package )
     WCHAR subkey[640];
     UINT32 len;
     DWORD r;
+    BOOL found = FALSE;
     HRESULT hr;
 
     if (!full_name || !full_name[0]) return E_INVALIDARG;
     memset( &rec, 0, sizeof(rec) );
     len = ARRAY_SIZE(rec.path);
-    if (GetPackagePathByFullName( full_name, &len, rec.path )) return E_NOT_FOUND;
+    if (!GetPackagePathByFullName( full_name, &len, rec.path ))
+        found = TRUE;
 
     lstrcpynW( rec.full_name, full_name, ARRAY_SIZE(rec.full_name) );
     len = ARRAY_SIZE(rec.family_name);
@@ -2369,17 +2798,44 @@ HRESULT find_package_by_full_name( const WCHAR *full_name, IPackage **package )
     for (r = 0; r < ARRAY_SIZE(roots); r++)
     {
         HKEY hkey;
-        DWORD type = 0, fw = 0, sz = sizeof(fw);
+        DWORD fw = 0;
         if (!RegOpenKeyExW( roots[r], subkey, 0, KEY_READ, &hkey ))
         {
-            if (RegQueryValueExW( hkey, L"Framework", NULL, &type, (BYTE *)&fw, &sz ) == ERROR_SUCCESS &&
-                type == REG_DWORD)
+            if (query_reg_dword( hkey, L"Framework", &fw ))
                 rec.framework = !!fw;
+            if (!rec.path[0])
+                query_reg_sz( hkey, L"PackagePath", rec.path, ARRAY_SIZE(rec.path) );
+            found = TRUE;
             RegCloseKey( hkey );
             break;
         }
     }
 
+    if (!found || !rec.path[0])
+    {
+        SIZE_T s;
+        for (s = 0; s < ARRAY_SIZE(extra_appmodel_sources); s++)
+        {
+            HKEY hkey;
+            DWORD fw = 0;
+            swprintf( subkey, ARRAY_SIZE(subkey), L"%ls\\%ls", extra_appmodel_sources[s].subkey, full_name );
+            if (!RegOpenKeyExW( extra_appmodel_sources[s].root, subkey, 0, KEY_READ, &hkey ))
+            {
+                found = TRUE;
+                if (!rec.path[0] &&
+                    !query_reg_sz( hkey, L"PackageRootFolder", rec.path, ARRAY_SIZE(rec.path) ) &&
+                    !query_reg_sz( hkey, L"PackagePath", rec.path, ARRAY_SIZE(rec.path) ) &&
+                    !query_reg_sz( hkey, L"PackageRootPath", rec.path, ARRAY_SIZE(rec.path) ))
+                    query_reg_sz( hkey, L"InstalledLocation", rec.path, ARRAY_SIZE(rec.path) );
+                if (query_reg_dword( hkey, L"Framework", &fw ) || query_reg_dword( hkey, L"IsFramework", &fw ))
+                    rec.framework = !!fw;
+                RegCloseKey( hkey );
+                if (rec.path[0]) break;
+            }
+        }
+    }
+
+    if (!found) return E_NOT_FOUND;
     if (FAILED( (hr = package_create( &rec, &impl ) ) )) return hr;
     *package = &impl->IPackage_iface;
     return S_OK;

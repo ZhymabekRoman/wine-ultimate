@@ -397,11 +397,11 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     QI_ADD_G( IID_INavigationViewItem_UWP, IStyle_iface, QI_GUARD_NAVVIEW_ITEM );
     QI_ADD( IID_IFlyoutBase_UWP, IFlyout_iface );
     QI_ADD( IID_IFlyoutBase3_UWP, IFlyout_iface );
-    QI_ADD( IID_IMenuFlyout_UWP, IFlyout_iface );
-    QI_ADD( IID_IMenuFlyout_UWP2, IFlyout_iface );
+    QI_ADD( IID_IMenuFlyout_UWP, IMenuFlyout_iface );
+    QI_ADD( IID_IMenuFlyout_UWP2, IMenuFlyout_iface );
     QI_ADD( IID_IMenuFlyoutItemBase_UWP, IFlyout_iface );
     QI_ADD( IID_IMenuFlyoutItemBase_UWP2, IFlyout_iface );
-    QI_ADD( IID_IMenuBarItem_WinUI, IFlyout_iface );
+    QI_ADD( IID_IMenuBarItem_WinUI, IMenuBarItem_iface );
     QI_ADD_G( IID_ITabView_WinUI, IFlyout_iface, QI_GUARD_TABVIEW );
 
     QI_ADD( IID_IListViewBase_UWP, IFlyout_iface );

@@ -99,7 +99,7 @@ static BOOL uwp_is_transparent_container( const struct uwp_element *el )
         el->kind == UWP_KIND_FRAME || (el->class_flags & UWP_CF_CONTENT_PRESENTER))
         return TRUE;
     if (el->kind == UWP_KIND_CONTENT_CONTROL &&
-        !uwp_is_interactive_button( el ) && !uwp_is_card( el ) &&
+        !uwp_is_interactive_button( el ) &&
         !(el->class_flags2 & UWP_CF2_NAVVIEW_ITEM_WINUI) &&
         !uwp_is_combobox( el ) && !uwp_is_tabview( el ) &&
         !uwp_is_expander( el ) && !uwp_is_focusable_textbox( el ))

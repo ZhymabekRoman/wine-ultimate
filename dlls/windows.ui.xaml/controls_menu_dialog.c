@@ -1691,10 +1691,10 @@ void uwp_asb_get_item_label( struct uwp_element *asb, int idx, IInspectable *ite
                              WCHAR *out_secondary, size_t max_secondary )
 {
     static const WCHAR *const prim_props[] =
-        { L"Title", L"ProductTitle", L"DisplayTitle", L"DisplayText", L"QueryText",
+        { L"Title", L"DisplayTitle", L"DisplayText", L"QueryText",
           L"Term", L"SuggestedTerm", L"SuggestionText", L"Text", L"Name", L"Label", L"Header" };
     static const WCHAR *const sec_props[] =
-        { L"Category", L"Subtitle", L"SubTitle", L"PublisherName", L"DisplayPrice", L"MediaType" };
+        { L"Category", L"Subtitle", L"SubTitle", L"MediaType" };
     struct uwp_element *item_el;
 
     if (out_primary && max_primary > 0) out_primary[0] = 0;

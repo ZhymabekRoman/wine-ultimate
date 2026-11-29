@@ -54,16 +54,6 @@ void uwp_propagate_data_context( struct uwp_element *impl, IInspectable *dc )
         impl->probe_flags = 0;
         if (!uwp_is_text_input( impl )) uwp_elem_set_placeholder( impl, NULL );
     }
-    if (uwp_is_card( impl ))
-    {
-        void *dte = NULL;
-        if (impl->binding_connector &&
-            SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)impl->binding_connector, &IID_IDTE, &dte )) && dte)
-            IUnknown_Release( (IUnknown *)dte );
-        WARN( "Card DC(%p) dc=%p dc_cnt=%d bc=%p dte=%p clicks=%d cmd=%p\n",
-              impl, dc, UWP_EV_CNT( impl, dc_reg ), impl->binding_connector, dte,
-              UWP_EV_CNT( impl, click_reg ), impl->command );
-    }
 
     if (dc && dc != old_dc && impl->dt_binding_connector)
     {

@@ -90,9 +90,6 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
         flags |= UWP_CF_NAV_HEADER;
     if (wcsstr( cls, L"NavigationViewItemSeparator" ) || wcsstr( dsk, L"NavigationViewItemSeparator" ))
         flags |= UWP_CF_NAV_SEPARATOR;
-    if (wcsstr( cls, L"Card" )) flags |= UWP_CF_CARD;
-    if (wcsstr( cls, L"Shimmer" )) flags |= UWP_CF_SHIMMER;
-    if (wcsstr( cls, L"Skeleton" )) flags |= UWP_CF_SKELETON;
     if (wcsstr( cls, L"ListView" )) flags |= UWP_CF_LISTVIEW;
     if (wcsstr( cls, L"GridView" )) flags |= UWP_CF_GRIDVIEW;
     if (wcsstr( cls, L"Item" )) flags |= UWP_CF_HAS_ITEM;
@@ -169,10 +166,6 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
     if (wcsstr( cls, L"LoadedImageSurface" )) flags2 |= UWP_CF2_LOADED_IMAGE_SURF;
     if (wcsstr( cls, L"Collection" )) flags2 |= UWP_CF2_COLLECTION;
     if (wcsstr( cls, L"AnimationSet" )) flags2 |= UWP_CF2_ANIMATION_SET;
-    if (wcsstr( cls, L"HomepageSkeleton" )) flags2 |= UWP_CF2_HOMEPAGE_SKEL;
-    if (wcsstr( cls, L"SearchPageSkeleton" )) flags2 |= UWP_CF2_SEARCHPAGE_SKEL;
-    if (wcsstr( cls, L"ShimmerProductView" )) flags2 |= UWP_CF2_SHIMMER_PRODUCT;
-    if (wcsstr( cls, L".Controls.Card" )) flags2 |= UWP_CF2_DOT_CARD;
     if (wcsstr( cls, L"XamlUICommand" )) flags2 |= UWP_CF2_XAML_UICOMMAND;
     if (wcsstr( cls, L"FlyoutItem" )) flags2 |= UWP_CF2_FLYOUT_ITEM;
     if (wcsstr( cls, L"ContentDialog" )) flags2 |= UWP_CF2_CONTENT_DIALOG;
@@ -1510,8 +1503,7 @@ HRESULT WINAPI uwp_frame_GoBack( void *iface )
         {
             page_el->parent = impl;
             page_el->in_visual_tree = TRUE;
-            if (!impl->parent || !(page_el->class_flags & UWP_CF_SKELETON))
-                g_navigated_page_el = page_el;
+            g_navigated_page_el = page_el;
         }
         if (page_el && page_el->outer && back_nea)
         {
@@ -2205,6 +2197,8 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_scb_vtbl, ISolidColorBrush_iface );
     VMAP( uwp_flyout_vtbl, IFlyout_iface );
     VMAP( uwp_flyout5_vtbl, IFlyout5_iface );
+    VMAP( uwp_menu_flyout_vtbl, IMenuFlyout_iface );
+    VMAP( uwp_menubar_item_vtbl, IMenuBarItem_iface );
     VMAP( uwp_input_scope_vtbl, IInputScope_iface );
     VMAP( uwp_input_scope_name_vtbl, IInputScopeName_iface );
     VMAP( uwp_selector_vtbl, ISelector_iface );
@@ -2367,6 +2361,8 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->ISolidColorBrush_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_scb_vtbl;
     impl->IFlyout_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_flyout_vtbl;
     impl->IFlyout5_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_flyout5_vtbl;
+    impl->IMenuFlyout_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_menu_flyout_vtbl;
+    impl->IMenuBarItem_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_menubar_item_vtbl;
     impl->flyout_constrain_to_root = TRUE;
     impl->ISelector_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_selector_vtbl;
     if (uwp_is_pivot( impl ))
