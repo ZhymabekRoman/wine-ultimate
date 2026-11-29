@@ -59,6 +59,7 @@ struct prop_set
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
     struct IInspectable IAnimationObject_iface;
+    struct IInspectable ICompositionObject4_iface;
     LONG ref;
     struct compositor *compositor;
     struct prop_set_entry entries[PROP_SET_MAX_ENTRIES];
@@ -134,6 +135,8 @@ static HRESULT prop_set_try_get( struct prop_set *impl, HSTRING name, enum prop_
 
 static const GUID IID_IAnimationObject_local =
     { 0xe7141e0a, 0x04b8, 0x4fc5, { 0xa4, 0xdc, 0x19, 0x53, 0x92, 0xe5, 0x78, 0x07 } };
+static const GUID IID_ICompositionObject4_winrt_ps =
+    { 0x0bb3784c, 0x346b, 0x4a7c, { 0x96, 0x6b, 0x73, 0x10, 0x96, 0x65, 0x53, 0xd5 } };
 
 static HRESULT WINAPI propset_QueryInterface( struct ICompositionPropertySet *iface, REFIID iid, void **out )
 {
@@ -165,6 +168,12 @@ static HRESULT WINAPI propset_QueryInterface( struct ICompositionPropertySet *if
     if (IsEqualGUID( iid, &IID_IAnimationObject_local ))
     {
         *out = &impl->IAnimationObject_iface;
+        IInspectable_AddRef( (IInspectable *)*out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_ICompositionObject4_winrt_ps ))
+    {
+        *out = &impl->ICompositionObject4_iface;
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
@@ -544,6 +553,65 @@ static const void *propset_anim_obj_vtbl[] =
     propset_anim_obj_PopulatePropertyInfo,
 };
 
+static inline struct prop_set *impl_from_ICompositionObject4( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct prop_set, ICompositionObject4_iface );
+}
+
+static HRESULT WINAPI propset_obj4_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct prop_set *impl = impl_from_ICompositionObject4( iface );
+    return propset_QueryInterface( &impl->ICompositionPropertySet_iface, iid, out );
+}
+
+static ULONG WINAPI propset_obj4_AddRef( void *iface )
+{
+    struct prop_set *impl = impl_from_ICompositionObject4( iface );
+    return propset_AddRef( &impl->ICompositionPropertySet_iface );
+}
+
+static ULONG WINAPI propset_obj4_Release( void *iface )
+{
+    struct prop_set *impl = impl_from_ICompositionObject4( iface );
+    return propset_Release( &impl->ICompositionPropertySet_iface );
+}
+
+static HRESULT WINAPI propset_obj4_GetIids( void *iface, ULONG *iid_count, IID **iids )
+{
+    struct prop_set *impl = impl_from_ICompositionObject4( iface );
+    return propset_GetIids( &impl->ICompositionPropertySet_iface, iid_count, iids );
+}
+
+static HRESULT WINAPI propset_obj4_GetRuntimeClassName( void *iface, HSTRING *class_name )
+{
+    struct prop_set *impl = impl_from_ICompositionObject4( iface );
+    return propset_GetRuntimeClassName( &impl->ICompositionPropertySet_iface, class_name );
+}
+
+static HRESULT WINAPI propset_obj4_GetTrustLevel( void *iface, TrustLevel *trust_level )
+{
+    struct prop_set *impl = impl_from_ICompositionObject4( iface );
+    return propset_GetTrustLevel( &impl->ICompositionPropertySet_iface, trust_level );
+}
+
+static HRESULT WINAPI propset_obj4_TryGetAnimationController( void *iface, HSTRING prop, void **out )
+{
+    if (!out) return E_POINTER;
+    *out = comp5_stub_create_public( L"Windows.UI.Composition.AnimationController" );
+    return *out ? S_OK : E_OUTOFMEMORY;
+}
+
+static const void *propset_obj4_vtbl[] =
+{
+    propset_obj4_QueryInterface,
+    propset_obj4_AddRef,
+    propset_obj4_Release,
+    propset_obj4_GetIids,
+    propset_obj4_GetRuntimeClassName,
+    propset_obj4_GetTrustLevel,
+    propset_obj4_TryGetAnimationController,
+};
+
 struct prop_set *prop_set_create( struct compositor *compositor )
 {
     struct prop_set *impl;
@@ -553,6 +621,7 @@ struct prop_set *prop_set_create( struct compositor *compositor )
     impl->ICompositionObject_iface.lpVtbl = &propset_object_vtbl;
     impl->IClosable_iface.lpVtbl = &propset_closable_vtbl;
     impl->IAnimationObject_iface.lpVtbl = (const struct IInspectableVtbl *)propset_anim_obj_vtbl;
+    impl->ICompositionObject4_iface.lpVtbl = (const struct IInspectableVtbl *)propset_obj4_vtbl;
     impl->ref = 1;
     impl->compositor = compositor;
     if (compositor) IInspectable_AddRef( (IInspectable *)&compositor->ICompositor_iface );

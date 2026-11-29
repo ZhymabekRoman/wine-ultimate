@@ -737,6 +737,15 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             *out = (void *)&f->IFontFamilyFactory_iface;
             return S_OK;
         }
+        {
+            static const GUID IID_IInputScopeNameFactory_UWP =
+                { 0x4a40bb52, 0x4bd7, 0x4e54, { 0x86, 0x17, 0x1c, 0xda, 0x8a, 0x1e, 0xda, 0x7f } };
+            if (IsEqualGUID( iid, &IID_IInputScopeNameFactory_UWP ) && f->IInputScopeNameFactory_iface.lpVtbl)
+            {
+                *out = (void *)&f->IInputScopeNameFactory_iface;
+                return S_OK;
+            }
+        }
     }
     if (IsEqualGUID( iid, &IID_IFrameFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IPageFactory_UWP ) ||
@@ -2011,3 +2020,78 @@ const void *scb_factory_vtbl[16] =
 };
 struct uwp_class_factory scb_factory_obj =
     { {(const struct IActivationFactoryVtbl *)uwp_cf_act_vtbl}, {(const struct IInspectableVtbl *)scb_factory_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_statics_vtbl}, L"Windows.UI.Xaml.Media.SolidColorBrush", { NULL } };
+
+static HRESULT WINAPI uwp_input_scope_get_Names( void *iface, void **out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    if (!impl) { *out = NULL; return E_NOINTERFACE; }
+    *out = &impl->IVector_iface;
+    uwp_sub_AddRef( (IInspectable *)*out );
+    return S_OK;
+}
+
+const void *uwp_input_scope_vtbl[12] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_input_scope_get_Names,
+    [7 ... 11] = uwp_generic_noop,
+};
+
+static HRESULT WINAPI uwp_input_scope_name_get_NameValue( void *iface, INT32 *val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (val) *val = impl ? impl->input_scope_name_value : 0;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_input_scope_name_put_NameValue( void *iface, INT32 val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (impl) impl->input_scope_name_value = val;
+    return S_OK;
+}
+
+const void *uwp_input_scope_name_vtbl[12] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_input_scope_name_get_NameValue,
+    [7] = uwp_input_scope_name_put_NameValue,
+    [8 ... 11] = uwp_generic_noop,
+};
+
+static HRESULT WINAPI uwp_isn_factory_CreateInstance( void *iface, INT32 name_value, void **out )
+{
+    HRESULT hr;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    hr = uwp_element_create( L"Windows.UI.Xaml.Input.InputScopeName", NULL, NULL, out );
+    if (SUCCEEDED(hr) && *out)
+    {
+        struct uwp_element *el = uwp_elem_from_any( *out );
+        if (el) el->input_scope_name_value = name_value;
+    }
+    return hr;
+}
+
+const void *uwp_input_scope_name_factory_vtbl[16] =
+{
+    [0] = uwp_cf_QI,
+    [1] = uwp_cf_AddRef,
+    [2] = uwp_cf_Release,
+    [3] = uwp_cf_GetIids,
+    [4] = uwp_cf_GetRuntimeClassName,
+    [5] = uwp_cf_GetTrustLevel,
+    [6] = uwp_isn_factory_CreateInstance,
+    [7 ... 15] = uwp_generic_noop,
+};

@@ -1312,13 +1312,24 @@ static const IKeyValuePair_HSTRING_HSTRINGVtbl hdr_kvp_vtbl = {
     /* 7 = IKeyValuePair::Value */
 };
 
+static const GUID IID_IIterator_KVP_HSTRING_HSTRING =
+    { 0x05eb86f1, 0x7140, 0x5517, { 0xb8, 0x8d, 0xcb, 0xae, 0xbe, 0x57, 0xe6, 0xb1 } };
+
 static HRESULT WINAPI iter_QI( IUnknown *iface, REFIID iid, void **out )
 {
-    WDBG( "iter_QI {%08x-%04x-%04x-%02x%02x}\n", (unsigned)iid->Data1, iid->Data2, iid->Data3,
-          iid->Data4[6], iid->Data4[7] );
-    *out = iface;
-    ((struct hdr_iter *)iface)->ref++;
-    return S_OK;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IIterator_KVP_HSTRING_HSTRING ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct hdr_iter *)iface)->ref );
+        return S_OK;
+    }
+    WDBG( "iter_QI unsupported %s\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
 }
 static ULONG WINAPI iter_AddRef( IUnknown *iface )
 {
@@ -1334,6 +1345,24 @@ static ULONG WINAPI iter_Release( IUnknown *iface )
         free( impl );
     }
     return ref;
+}
+static HRESULT WINAPI iter_GetIids( IInspectable *iface, ULONG *count, IID **iids )
+{
+    if (!count || !iids) return E_POINTER;
+    *count = 0;
+    *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI iter_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
+{
+    static const WCHAR nm[] = L"Windows.Foundation.Collections.IIterator`1<Windows.Foundation.Collections.IKeyValuePair`2<String,String>>";
+    if (!name) return E_POINTER;
+    return WindowsCreateString( nm, ARRAY_SIZE(nm) - 1, name );
+}
+static HRESULT WINAPI iter_GetTrustLevel( IInspectable *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
 }
 static HRESULT WINAPI iter_MoveNext( void *iface, boolean *has )
 {
@@ -1368,6 +1397,21 @@ static HRESULT WINAPI iter_HasCurrent( void *iface, boolean *has )
     *has = (impl->idx < impl->owner->count);
     return S_OK;
 }
+static HRESULT WINAPI iter_GetMany( void *iface, UINT32 capacity, void **items, UINT32 *actual )
+{
+    struct hdr_iter *impl = (struct hdr_iter *)iface;
+    UINT32 n = 0;
+    if (!actual) return E_POINTER;
+    if (capacity && !items) return E_POINTER;
+    while (n < capacity && impl->idx < impl->owner->count)
+    {
+        if (FAILED( iter_get_Current( iface, &items[n] ) )) break;
+        impl->idx++;
+        n++;
+    }
+    *actual = n;
+    return S_OK;
+}
 static const struct hdr_iter_vtbl hdr_iter_vtbl = {
   {
     iter_QI,
@@ -1376,13 +1420,14 @@ static const struct hdr_iter_vtbl hdr_iter_vtbl = {
   },
   {
     {
-    (HRESULT (STDMETHODCALLTYPE *)(IInspectable *, ULONG *, IID **))iter_QI,
-    (HRESULT (STDMETHODCALLTYPE *)(IInspectable *, HSTRING *))iter_AddRef,
-    (HRESULT (STDMETHODCALLTYPE *)(IInspectable *, TrustLevel *))iter_Release
+    iter_GetIids,
+    iter_GetRuntimeClassName,
+    iter_GetTrustLevel
     },
     iter_get_Current,
     iter_HasCurrent,
-    iter_MoveNext
+    iter_MoveNext,
+    iter_GetMany
   }
 };
 

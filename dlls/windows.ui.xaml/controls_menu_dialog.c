@@ -579,7 +579,16 @@ static const void *uwp_cd_closed_args_vtbl[8] =
     uwp_generic_noop,
 };
 
-struct cd_async_op;
+struct cd_async_op
+{
+    const void *lpVtbl_op;
+    const void *lpVtbl_info;
+    LONG ref;
+    void *handler;
+    INT32 result;
+    UINT32 status;
+};
+
 static void cd_op_complete( struct cd_async_op *op, INT32 result );
 static ULONG WINAPI cd_op_Release( void *iface );
 
@@ -599,7 +608,7 @@ static void uwp_cd_fire_closed( struct uwp_element *impl, int result )
         struct cd_async_op *op = (struct cd_async_op *)impl->dialog->dialog_op;
         impl->dialog->dialog_op = NULL;
         cd_op_complete( op, result );
-        cd_op_Release( op );
+        cd_op_Release( &op->lpVtbl_op );
     }
     if (UWP_EV_CNT( impl, flyout_closed_reg ) > 0)
     {
@@ -643,7 +652,7 @@ static LRESULT CALLBACK uwp_cd_popup_wndproc( HWND hwnd, UINT msg, WPARAM wp, LP
                 struct cd_async_op *op = (struct cd_async_op *)impl->dialog->dialog_op;
                 impl->dialog->dialog_op = NULL;
                 cd_op_complete( op, 0 );
-                cd_op_Release( op );
+                cd_op_Release( &op->lpVtbl_op );
             }
         }
         return 0;
@@ -874,16 +883,6 @@ static const GUID IID_IAsyncOperation_ContentDialogResult_UWP =
     { 0x1f23bdd1, 0x06dc, 0x5be9, { 0x9a, 0x60, 0x0b, 0x4d, 0x94, 0xd4, 0xd7, 0x2c } };
 static const GUID IID_IAsyncInfo_cd =
     { 0x00000036, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
-
-struct cd_async_op
-{
-    const void *lpVtbl_op;
-    const void *lpVtbl_info;
-    LONG ref;
-    void *handler;
-    INT32 result;
-    UINT32 status;
-};
 
 static HRESULT WINAPI cd_op_QI( void *iface, REFIID iid, void **out )
 {

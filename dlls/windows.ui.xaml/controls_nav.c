@@ -1104,6 +1104,73 @@ static HRESULT WINAPI uwp_flyout_remove_Opening( void *iface, EventRegistrationT
     return xaml_event_registry_remove( &impl->events->flyout_opening_reg, tok );
 }
 
+static HRESULT WINAPI uwp_flyout5_get_ShowMode( void *iface, INT32 *val )
+{
+    if (val) *val = 0;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_flyout5_put_ShowMode( void *iface, INT32 val )
+{
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_flyout5_get_InputDevicePrefersPrimaryCommands( void *iface, boolean *val )
+{
+    if (val) *val = FALSE;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_flyout5_get_ShouldConstrainToRootBounds( void *iface, boolean *val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (val) *val = impl ? impl->flyout_constrain_to_root : TRUE;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_flyout5_put_ShouldConstrainToRootBounds( void *iface, boolean val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (impl) impl->flyout_constrain_to_root = !!val;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_flyout5_get_AreOpenCloseAnimationsEnabled( void *iface, boolean *val )
+{
+    if (val) *val = TRUE;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_flyout5_put_AreOpenCloseAnimationsEnabled( void *iface, boolean val )
+{
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_flyout5_get_IsOpen( void *iface, boolean *val )
+{
+    if (val) *val = FALSE;
+    return S_OK;
+}
+
+const void *uwp_flyout5_vtbl[16] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_flyout5_get_ShowMode,
+    [7] = uwp_flyout5_put_ShowMode,
+    [8] = uwp_flyout5_get_InputDevicePrefersPrimaryCommands,
+    [9] = uwp_flyout5_get_ShouldConstrainToRootBounds,
+    [10] = uwp_flyout5_put_ShouldConstrainToRootBounds,
+    [11] = uwp_flyout5_get_AreOpenCloseAnimationsEnabled,
+    [12] = uwp_flyout5_put_AreOpenCloseAnimationsEnabled,
+    [13] = uwp_flyout5_get_IsOpen,
+    [14 ... 15] = uwp_generic_noop,
+};
+
 const void *uwp_flyout_vtbl[128] =
 {
     [0] = uwp_sub_QueryInterface,

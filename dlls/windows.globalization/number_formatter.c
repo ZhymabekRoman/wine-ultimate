@@ -583,18 +583,35 @@ static const GUID IID_IReference_double =
 struct iref_double
 {
     const void *lpVtbl;
+    const void *pv_vtbl;
     LONG ref;
     double value;
 };
 
+static const void *iref_double_pv_vtbl[];
+
+static inline struct iref_double *impl_from_iref_any( void *iface )
+{
+    if (*(const void **)iface == iref_double_pv_vtbl)
+        return CONTAINING_RECORD( iface, struct iref_double, pv_vtbl );
+    return (struct iref_double *)iface;
+}
+
 static HRESULT WINAPI iref_double_QI( void *iface, REFIID iid, void **out )
 {
+    struct iref_double *impl = impl_from_iref_any( iface );
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IReference_double ))
     {
-        *out = iface;
-        InterlockedIncrement( &((struct iref_double *)iface)->ref );
+        *out = &impl->lpVtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IPropertyValue ))
+    {
+        *out = &impl->pv_vtbl;
+        InterlockedIncrement( &impl->ref );
         return S_OK;
     }
     *out = NULL;
@@ -602,11 +619,12 @@ static HRESULT WINAPI iref_double_QI( void *iface, REFIID iid, void **out )
 }
 static ULONG WINAPI iref_double_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct iref_double *)iface)->ref );
+    struct iref_double *impl = impl_from_iref_any( iface );
+    return InterlockedIncrement( &impl->ref );
 }
 static ULONG WINAPI iref_double_Release( void *iface )
 {
-    struct iref_double *impl = iface;
+    struct iref_double *impl = impl_from_iref_any( iface );
     ULONG ref = InterlockedDecrement( &impl->ref );
     if (!ref) free( impl );
     return ref;
@@ -626,17 +644,112 @@ static HRESULT WINAPI iref_double_GetTrustLevel( void *iface, TrustLevel *level 
     if (level) *level = BaseTrust;
     return S_OK;
 }
-static HRESULT WINAPI iref_double_get_Value( void *iface, double *value )
+static HRESULT WINAPI iref_double_get_Type( void *iface, INT32 *type )
 {
-    if (!value) return E_POINTER;
-    *value = ((struct iref_double *)iface)->value;
+    if (!type) return E_POINTER;
+    *type = 10; /* PropertyType_Double */
     return S_OK;
 }
+static HRESULT WINAPI iref_double_get_IsNumericScalar( void *iface, boolean *val )
+{
+    if (!val) return E_POINTER;
+    *val = TRUE;
+    return S_OK;
+}
+static HRESULT WINAPI iref_double_get_scalar_as_double( void *iface, double *value )
+{
+    struct iref_double *impl = impl_from_iref_any( iface );
+    if (!value) return E_POINTER;
+    *value = impl->value;
+    return S_OK;
+}
+static HRESULT WINAPI iref_double_get_scalar_as_single( void *iface, float *value )
+{
+    struct iref_double *impl = impl_from_iref_any( iface );
+    if (!value) return E_POINTER;
+    *value = (float)impl->value;
+    return S_OK;
+}
+static HRESULT WINAPI iref_double_get_scalar_as_int32( void *iface, INT32 *value )
+{
+    struct iref_double *impl = impl_from_iref_any( iface );
+    if (!value) return E_POINTER;
+    *value = (INT32)impl->value;
+    return S_OK;
+}
+static HRESULT WINAPI iref_double_get_scalar_as_int64( void *iface, INT64 *value )
+{
+    struct iref_double *impl = impl_from_iref_any( iface );
+    if (!value) return E_POINTER;
+    *value = (INT64)impl->value;
+    return S_OK;
+}
+static HRESULT WINAPI iref_double_get_scalar_fail( void *iface, void *value )
+{
+    return TYPE_E_TYPEMISMATCH;
+}
+static HRESULT WINAPI iref_double_get_array_fail( void *iface, UINT32 *size, void **value )
+{
+    return TYPE_E_TYPEMISMATCH;
+}
+
 static const void *iref_double_vtbl[] =
 {
-    iref_double_QI, iref_double_AddRef, iref_double_Release,
-    iref_double_GetIids, iref_double_GetRuntimeClassName, iref_double_GetTrustLevel,
-    iref_double_get_Value,
+    iref_double_QI,
+    iref_double_AddRef,
+    iref_double_Release,
+    iref_double_GetIids,
+    iref_double_GetRuntimeClassName,
+    iref_double_GetTrustLevel,
+    iref_double_get_scalar_as_double,
+};
+
+static const void *iref_double_pv_vtbl[] =
+{
+    iref_double_QI,
+    iref_double_AddRef,
+    iref_double_Release,
+    iref_double_GetIids,
+    iref_double_GetRuntimeClassName,
+    iref_double_GetTrustLevel,
+    iref_double_get_Type,
+    iref_double_get_IsNumericScalar,
+    iref_double_get_scalar_fail,
+    iref_double_get_scalar_fail,
+    iref_double_get_scalar_fail,
+    iref_double_get_scalar_as_int32,
+    iref_double_get_scalar_as_int32,
+    iref_double_get_scalar_as_int64,
+    iref_double_get_scalar_as_int64,
+    iref_double_get_scalar_as_single,
+    iref_double_get_scalar_as_double,
+    iref_double_get_scalar_fail,
+    iref_double_get_scalar_fail,
+    iref_double_get_scalar_fail,
+    iref_double_get_scalar_fail,
+    iref_double_get_scalar_fail,
+    iref_double_get_scalar_fail,
+    iref_double_get_scalar_fail,
+    iref_double_get_scalar_fail,
+    iref_double_get_scalar_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
+    iref_double_get_array_fail,
 };
 
 static HRESULT WINAPI parser_ParseInt( void *iface, HSTRING text, void **result )
@@ -692,6 +805,7 @@ static HRESULT WINAPI parser_ParseDouble( void *iface, HSTRING text, void **resu
 
     if (!(ref = malloc( sizeof(*ref) ))) return E_OUTOFMEMORY;
     ref->lpVtbl = iref_double_vtbl;
+    ref->pv_vtbl = iref_double_pv_vtbl;
     ref->ref = 1;
     ref->value = val;
     *result = ref;

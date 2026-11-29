@@ -355,10 +355,11 @@ struct hdr_iter_vtbl
     IUnknownVtbl unk;
     struct
     {
-        struct stub_inspectable insp; /* trio reused: QI/AR/Rel serve GetIids/GetRCN/GetTrust */
+        struct stub_inspectable insp;
         HRESULT (STDMETHODCALLTYPE *get_Current)( void *This, void **current );
         HRESULT (STDMETHODCALLTYPE *HasCurrent)( void *This, boolean *has );
         HRESULT (STDMETHODCALLTYPE *MoveNext)( void *This, boolean *has );
+        HRESULT (STDMETHODCALLTYPE *GetMany)( void *This, UINT32 capacity, void **items, UINT32 *actual );
     } proj;
 };
 

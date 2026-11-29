@@ -601,6 +601,8 @@ struct uwp_element
     IInspectable IBrush_iface;
     IInspectable ISolidColorBrush_iface;
     IInspectable IFlyout_iface;
+    IInspectable IFlyout5_iface;
+    boolean flyout_constrain_to_root;
     IInspectable ISelector_iface;
     IInspectable IComboBox_iface;
     IInspectable IItemsControl_iface;
@@ -627,6 +629,9 @@ struct uwp_element
     IInspectable IUIElement4_iface;
     IInspectable IUIElement5_iface;
     IInspectable IUIElement10_iface;
+    IInspectable IInputScope_iface;
+    IInspectable IInputScopeName_iface;
+    INT32 input_scope_name_value;
     IInspectable IXamlRoot_iface;
     IInspectable *xaml_root_shadow;
     IInspectable *xaml_root_override;

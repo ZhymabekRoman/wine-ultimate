@@ -717,6 +717,270 @@ static const void *taskbar_mgr_factory_vtbl[] =
 static struct { const void **vtbl; } taskbar_mgr_factory_obj = { taskbar_mgr_factory_vtbl };
 static IActivationFactory *taskbar_mgr_factory = (IActivationFactory *)&taskbar_mgr_factory_obj;
 
+/* Windows.UI.Shell.FocusSessionManager & Windows.UI.Shell.FocusSession */
+static const GUID IID_IFocusSessionManagerStatics_local =
+    { 0x834df764, 0xcb9a, 0x5d0a, { 0xaa, 0x9f, 0x73, 0xdf, 0x4f, 0x24, 0x93, 0x95 } };
+static const GUID IID_IFocusSessionManager_local =
+    { 0xe7ffbaa9, 0xd8be, 0x5dbf, { 0xba, 0xc6, 0x49, 0x36, 0x48, 0x42, 0xe3, 0x7e } };
+static const GUID IID_IFocusSession_local =
+    { 0x069fbab8, 0x0e84, 0x5f2f, { 0x86, 0x14, 0x9b, 0x65, 0x44, 0x32, 0x62, 0x77 } };
+
+struct focus_session_mgr_obj
+{
+    const void **vtbl;
+    LONG ref;
+    boolean active;
+    LONG next_id;
+    struct focus_session_obj *current;
+};
+
+struct focus_session_obj
+{
+    const void **vtbl;
+    LONG ref;
+    WCHAR id[64];
+    struct focus_session_mgr_obj *mgr;
+};
+
+static const void *focus_session_vtbl[];
+static const void *focus_session_mgr_vtbl[];
+
+static HRESULT WINAPI focus_session_QI( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IFocusSession_local ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct focus_session_obj *)iface)->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI focus_session_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct focus_session_obj *)iface)->ref );
+}
+static ULONG WINAPI focus_session_Release( void *iface )
+{
+    struct focus_session_obj *obj = iface;
+    ULONG r = InterlockedDecrement( &obj->ref );
+    if (!r)
+    {
+        if (obj->mgr) InterlockedDecrement( &obj->mgr->ref );
+        free( obj );
+    }
+    return r;
+}
+static HRESULT WINAPI focus_session_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.Shell.FocusSession", 29, n );
+}
+static HRESULT WINAPI focus_session_get_Id( void *iface, HSTRING *id )
+{
+    struct focus_session_obj *obj = iface;
+    if (!id) return E_POINTER;
+    return WindowsCreateString( obj->id, lstrlenW( obj->id ), id );
+}
+static HRESULT WINAPI focus_session_End( void *iface )
+{
+    struct focus_session_obj *obj = iface;
+    if (obj->mgr) obj->mgr->active = FALSE;
+    return S_OK;
+}
+static const void *focus_session_vtbl[] =
+{
+    focus_session_QI,
+    focus_session_AddRef,
+    focus_session_Release,
+    taskbar_mgr_GetIids,
+    focus_session_GetRuntimeClassName,
+    taskbar_mgr_GetTrustLevel,
+    focus_session_get_Id,
+    focus_session_End,
+};
+
+static struct focus_session_obj *focus_session_create( struct focus_session_mgr_obj *mgr, const WCHAR *id )
+{
+    struct focus_session_obj *obj = calloc( 1, sizeof(*obj) );
+    if (!obj) return NULL;
+    obj->vtbl = focus_session_vtbl;
+    obj->ref = 1;
+    lstrcpynW( obj->id, id, ARRAY_SIZE(obj->id) );
+    obj->mgr = mgr;
+    if (mgr) InterlockedIncrement( &mgr->ref );
+    return obj;
+}
+
+static HRESULT WINAPI focus_mgr_QI( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IFocusSessionManager_local ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct focus_session_mgr_obj *)iface)->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI focus_mgr_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct focus_session_mgr_obj *)iface)->ref );
+}
+static ULONG WINAPI focus_mgr_Release( void *iface )
+{
+    struct focus_session_mgr_obj *obj = iface;
+    ULONG r = InterlockedDecrement( &obj->ref );
+    if (!r) free( obj );
+    return r;
+}
+static HRESULT WINAPI focus_mgr_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.Shell.FocusSessionManager", 36, n );
+}
+static HRESULT WINAPI focus_mgr_get_IsFocusActive( void *iface, boolean *val )
+{
+    struct focus_session_mgr_obj *obj = iface;
+    if (!val) return E_POINTER;
+    *val = obj->active;
+    return S_OK;
+}
+static HRESULT WINAPI focus_mgr_GetSession( void *iface, HSTRING id, void **out )
+{
+    struct focus_session_mgr_obj *obj = iface;
+    const WCHAR *buf = WindowsGetStringRawBuffer( id, NULL );
+    if (!out) return E_POINTER;
+    *out = focus_session_create( obj, buf ? buf : L"focus-1" );
+    return *out ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI focus_mgr_TryStartFocusSession( void *iface, void **out )
+{
+    struct focus_session_mgr_obj *obj = iface;
+    WCHAR id[64];
+    if (!out) return E_POINTER;
+    obj->active = TRUE;
+    swprintf( id, ARRAY_SIZE(id), L"focus-%ld", InterlockedIncrement( &obj->next_id ) );
+    *out = focus_session_create( obj, id );
+    return *out ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI focus_mgr_TryStartFocusSession2( void *iface, DateTime end_time, void **out )
+{
+    (void)end_time;
+    return focus_mgr_TryStartFocusSession( iface, out );
+}
+static HRESULT WINAPI focus_mgr_DeactivateFocus( void *iface )
+{
+    struct focus_session_mgr_obj *obj = iface;
+    obj->active = FALSE;
+    return S_OK;
+}
+static HRESULT WINAPI focus_mgr_add_IsFocusActiveChanged( void *iface, void *handler, EventRegistrationToken *tok )
+{
+    (void)iface; (void)handler;
+    if (!tok) return E_POINTER;
+    tok->value = 1;
+    return S_OK;
+}
+static HRESULT WINAPI focus_mgr_remove_IsFocusActiveChanged( void *iface, EventRegistrationToken tok )
+{
+    (void)iface; (void)tok;
+    return S_OK;
+}
+static const void *focus_session_mgr_vtbl[] =
+{
+    focus_mgr_QI,
+    focus_mgr_AddRef,
+    focus_mgr_Release,
+    taskbar_mgr_GetIids,
+    focus_mgr_GetRuntimeClassName,
+    taskbar_mgr_GetTrustLevel,
+    focus_mgr_get_IsFocusActive,
+    focus_mgr_GetSession,
+    focus_mgr_TryStartFocusSession,
+    focus_mgr_TryStartFocusSession2,
+    focus_mgr_DeactivateFocus,
+    focus_mgr_add_IsFocusActiveChanged,
+    focus_mgr_remove_IsFocusActiveChanged,
+};
+
+static struct focus_session_mgr_obj focus_session_mgr_singleton = { focus_session_mgr_vtbl, 1, FALSE, 0, NULL };
+
+static struct focus_mgr_factory_impl { const void **vtbl_act; const void **vtbl_stat; } focus_mgr_factory_obj;
+
+static HRESULT WINAPI focus_mgr_factory_QI( IActivationFactory *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = &focus_mgr_factory_obj.vtbl_act;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IFocusSessionManagerStatics_local ))
+    {
+        *out = &focus_mgr_factory_obj.vtbl_stat;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static HRESULT WINAPI focus_mgr_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.Shell.FocusSessionManager", 36, n );
+}
+static HRESULT WINAPI focus_mgr_factory_ActivateInstance( IActivationFactory *iface, IInspectable **out )
+{
+    if (!out) return E_POINTER;
+    InterlockedIncrement( &focus_session_mgr_singleton.ref );
+    *out = (IInspectable *)&focus_session_mgr_singleton;
+    return S_OK;
+}
+static HRESULT WINAPI focus_mgr_statics_GetDefault( void *iface, void **out )
+{
+    if (!out) return E_POINTER;
+    InterlockedIncrement( &focus_session_mgr_singleton.ref );
+    *out = &focus_session_mgr_singleton;
+    return S_OK;
+}
+static HRESULT WINAPI focus_mgr_statics_IsSupported( void *iface, boolean *val )
+{
+    if (!val) return E_POINTER;
+    *val = TRUE;
+    return S_OK;
+}
+static const void *focus_mgr_act_vtbl[] =
+{
+    focus_mgr_factory_QI,
+    taskbar_mgr_factory_AddRef,
+    taskbar_mgr_factory_Release,
+    taskbar_mgr_factory_GetIids,
+    focus_mgr_factory_GetRuntimeClassName,
+    taskbar_mgr_factory_GetTrustLevel,
+    focus_mgr_factory_ActivateInstance,
+};
+static const void *focus_mgr_stat_vtbl[] =
+{
+    focus_mgr_factory_QI,
+    taskbar_mgr_factory_AddRef,
+    taskbar_mgr_factory_Release,
+    taskbar_mgr_factory_GetIids,
+    focus_mgr_factory_GetRuntimeClassName,
+    taskbar_mgr_factory_GetTrustLevel,
+    focus_mgr_statics_GetDefault,
+    focus_mgr_statics_IsSupported,
+};
+static struct focus_mgr_factory_impl focus_mgr_factory_obj = { focus_mgr_act_vtbl, focus_mgr_stat_vtbl };
+static IActivationFactory *focus_mgr_factory = (IActivationFactory *)&focus_mgr_factory_obj.vtbl_act;
+
 /* Windows.UI.StartScreen.JumpList */
 static const GUID IID_IJumpListStatics_local =
     { 0xa7e0c681, 0xe67e, 0x4b74, { 0x82, 0x50, 0x3f, 0x32, 0x2c, 0x4d, 0x92, 0xc3 } };
@@ -1899,6 +2163,9 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
 
     if (!wcscmp( buffer, L"Windows.UI.Shell.TaskbarManager" ))
         IActivationFactory_QueryInterface( taskbar_mgr_factory, &IID_IActivationFactory, (void **)factory );
+
+    if (!wcscmp( buffer, L"Windows.UI.Shell.FocusSessionManager" ))
+        IActivationFactory_QueryInterface( focus_mgr_factory, &IID_IActivationFactory, (void **)factory );
 
     if (!wcscmp( buffer, L"Windows.UI.StartScreen.JumpList" ))
         IActivationFactory_QueryInterface( jumplist_factory, &IID_IActivationFactory, (void **)factory );

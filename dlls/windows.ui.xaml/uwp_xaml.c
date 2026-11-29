@@ -811,42 +811,41 @@ struct uwp_element *uwp_elem_from_any( void *ptr )
         if (SUCCEEDED(cls_hr))
         {
             if (hcls) WindowsDeleteString( hcls );
-            uwp_neg_cache_store( ptr, vtbl );
-            return NULL;
         }
-        __TRY
+        else
         {
-            const struct abi_delegating_inner *di = (const struct abi_delegating_inner *)ptr;
-            if (di->lpVtbl->get_Inner && SUCCEEDED(di->lpVtbl->get_Inner( ptr, &cand )) && cand)
-                inner = cand;
-            else if (di->lpVtbl->get_InnerIU && SUCCEEDED(di->lpVtbl->get_InnerIU( ptr, &cand )) && cand)
-                inner = cand;
-            else inner = NULL;
-        }
-        __EXCEPT_ALL
-        {
-            inner = NULL;
-        }
-        __ENDTRY;
-        if (inner)
-        {
-            /* Validate: trust inner only when it answers our identity IID
-             * (slot 6 on native objects is an arbitrary property getter). */
-            void *id = NULL;
-            if (FAILED(IUnknown_QueryInterface( (IUnknown *)inner, &IID_UWP_ELEM_SELF, &id )) || !id)
+            __TRY
             {
-                IUnknown_Release( (IUnknown *)inner );
-                uwp_neg_cache_store( ptr, vtbl );
-                return NULL;
+                const struct abi_delegating_inner *di = (const struct abi_delegating_inner *)ptr;
+                if (di->lpVtbl->get_Inner && SUCCEEDED(di->lpVtbl->get_Inner( ptr, &cand )) && cand)
+                    inner = cand;
+                else if (di->lpVtbl->get_InnerIU && SUCCEEDED(di->lpVtbl->get_InnerIU( ptr, &cand )) && cand)
+                    inner = cand;
+                else inner = NULL;
             }
-            el = uwp_elem_lookup_direct( id );
-            IUnknown_Release( (IUnknown *)id );
-            if (!el) el = uwp_elem_lookup_direct( inner );
-            IUnknown_Release( (IUnknown *)inner );
-            if (el) return el;
-            TRACE( "uwp_elem_from_any: INNER-MISS ptr=%p inner=%p cnt=%d\n", ptr, inner, g_all_uwp_elem_cnt );
-            uwp_neg_cache_store( ptr, vtbl );
-            return NULL;
+            __EXCEPT_ALL
+            {
+                inner = NULL;
+            }
+            __ENDTRY;
+            if (inner)
+            {
+                /* Validate: trust inner only when it answers our identity IID
+                 * (slot 6 on native objects is an arbitrary property getter). */
+                void *id = NULL;
+                if (FAILED(IUnknown_QueryInterface( (IUnknown *)inner, &IID_UWP_ELEM_SELF, &id )) || !id)
+                {
+                    IUnknown_Release( (IUnknown *)inner );
+                }
+                else
+                {
+                    el = uwp_elem_lookup_direct( id );
+                    IUnknown_Release( (IUnknown *)id );
+                    if (!el) el = uwp_elem_lookup_direct( inner );
+                    IUnknown_Release( (IUnknown *)inner );
+                    if (el) return el;
+                }
+            }
         }
     }
     /* Fallback: Try QI for IID_IDependencyObject_UWP to unwrap MCG RCW/CCW */
@@ -857,11 +856,11 @@ struct uwp_element *uwp_elem_from_any( void *ptr )
             int k;
             el = uwp_elem_lookup_direct( do_iface );
             /* RCW may return its own projected face; probe all our faces on it */
-            for (k = 0; !el && k < 4; k++)
+            for (k = 0; !el && k < 5; k++)
             {
                 void *cand = NULL;
-                static const GUID *iids[4] = { &IID_IUIElement_UWP, &IID_IFrameworkElement_UWP,
-                    &IID_IControl_UWP, &IID_IColumnDefinition_UWP };
+                static const GUID *iids[5] = { &IID_UWP_ELEM_SELF, &IID_IUIElement_UWP,
+                    &IID_IFrameworkElement_UWP, &IID_IControl_UWP, &IID_IColumnDefinition_UWP };
                 if (SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)do_iface, iids[k], &cand )) && cand)
                 {
                     el = uwp_elem_lookup_direct( cand );
@@ -1544,7 +1543,7 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     QI_ADD_G( IID_IMediaPlayerElement_UWP, IMediaPlayerElement_iface, QI_GUARD_MEDIA_PLAYER );
     QI_ADD_G( IID_INavigationTransitionInfo_UWP, IStyle_iface, QI_GUARD_NAV_TRANSITION );
     QI_ADD_G( IID_IEntranceNavigationTransitionInfo_UWP, IStyle_iface, QI_GUARD_NAV_TRANSITION );
-    QI_ADD_ALT( IID_IFlyoutBase5_UWP, IFlyout_iface, IStyle_iface, QI_GUARD_FLYOUT_ALT );
+    QI_ADD_ALT( IID_IFlyoutBase5_UWP, IFlyout5_iface, IStyle_iface, QI_GUARD_FLYOUT_ALT );
     QI_ADD( IID_IFlyout_UWP, IContentControl_iface );
     QI_ADD( IID_IProgressRing_UWP, IProgressRing_iface );
     QI_ADD( IID_IProgressRing_WinUI, IProgressRing_iface );
@@ -1589,6 +1588,14 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     QI_ADD( IID_IMarkupExtension_UWP, IStyle_iface );
     QI_ADD( IID_IStateTriggerBaseProtected_UWP, IStateTrigger_iface );
     QI_ADD( IID_IUIElement10_UWP, IUIElement10_iface );
+    {
+        static const GUID IID_IInputScope_UWP =
+            { 0x5c0f85f3, 0xf9d8, 0x4220, { 0xb6, 0x66, 0x04, 0x5d, 0x07, 0x4d, 0x9b, 0xfa } };
+        static const GUID IID_IInputScopeName_UWP =
+            { 0xfd3e6997, 0x08fb, 0x4cba, { 0xa0, 0x21, 0x79, 0x2d, 0x75, 0x89, 0xfd, 0x5a } };
+        QI_ADD( IID_IInputScope_UWP, IInputScope_iface );
+        QI_ADD( IID_IInputScopeName_UWP, IInputScopeName_iface );
+    }
     QI_ADD( IID_IXamlRoot_UWP, IXamlRoot_iface );
     QI_ADD( IID_IObservableVector_DO, IObservableVector_iface );
     QI_ADD( IID_IObservableVector_ICBE, IObservableVector_iface );
@@ -2844,6 +2851,9 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_brush_vtbl, IBrush_iface );
     VMAP( uwp_scb_vtbl, ISolidColorBrush_iface );
     VMAP( uwp_flyout_vtbl, IFlyout_iface );
+    VMAP( uwp_flyout5_vtbl, IFlyout5_iface );
+    VMAP( uwp_input_scope_vtbl, IInputScope_iface );
+    VMAP( uwp_input_scope_name_vtbl, IInputScopeName_iface );
     VMAP( uwp_selector_vtbl, ISelector_iface );
     VMAP( uwp_combobox_vtbl, IComboBox_iface );
     VMAP( uwp_pivot_vtbl, IComboBox_iface );
@@ -3003,6 +3013,8 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IBrush_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_brush_vtbl;
     impl->ISolidColorBrush_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_scb_vtbl;
     impl->IFlyout_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_flyout_vtbl;
+    impl->IFlyout5_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_flyout5_vtbl;
+    impl->flyout_constrain_to_root = TRUE;
     impl->ISelector_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_selector_vtbl;
     if (uwp_is_pivot( impl ))
         impl->IComboBox_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_pivot_vtbl;
@@ -3025,6 +3037,8 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IScrollViewer_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_sv_vtbl;
     impl->IDesktopWindowXamlSourceNative_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_dwxs_native_vtbl;
     impl->IUIElement7_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ui7_vtbl;
+    impl->IInputScope_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_input_scope_vtbl;
+    impl->IInputScopeName_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_input_scope_name_vtbl;
     impl->IKeyboardAccelerator_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ka_vtbl;
     impl->IXamlUICommand_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_xaml_cmd_vtbl;
     impl->IProgressRing_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_progress_ring_vtbl;
@@ -3139,14 +3153,16 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         void *ui = NULL;
         HRESULT qi_hr = E_FAIL;
         *inner = &impl->nondelegating_iface;
-        /* Delegation mode is a property of the outer object, not the app: an outer
-         * that answers IUIElement is a real app-side element, so the element's
-         * lifetime rides on it; otherwise the element owns its own refcount. */
+        /* Delegation mode is a property of the outer object: an outer
+         * that answers IUIElement or IDependencyObject is a composable control,
+         * so the element's lifetime rides on it. */
         if (outer)
         {
             __TRY
             {
                 qi_hr = IInspectable_QueryInterface( outer, &IID_IUIElement_UWP, &ui );
+                if (FAILED( qi_hr ) || !ui)
+                    qi_hr = IInspectable_QueryInterface( outer, &IID_IDependencyObject_UWP, &ui );
             }
             __EXCEPT_ALL
             {
@@ -3198,7 +3214,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
 
     return S_OK;
 }
-C_ASSERT(sizeof(struct uwp_element) <= 2488);
+C_ASSERT(sizeof(struct uwp_element) <= 2520);
 
 /* ============================================================================
  * 5. DataContext Propagation, Loaded & OnApplyTemplate Dispatch, Frame Navigate

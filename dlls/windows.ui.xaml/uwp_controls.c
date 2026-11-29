@@ -1108,12 +1108,14 @@ static HRESULT WINAPI uwp_btn_get_Flyout( void *iface, void **out )
     struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!out) return E_POINTER;
     *out = impl ? impl->flyout : NULL;
+    TRACE( "btn %p (%s) get_Flyout -> %p\n", impl, impl ? debugstr_w(impl->class_name) : "", *out );
     if (*out) IInspectable_AddRef( (IInspectable *)*out );
     return S_OK;
 }
 static HRESULT WINAPI uwp_btn_put_Flyout( void *iface, void *val )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
+    TRACE( "btn %p (%s) put_Flyout <- %p\n", impl, impl ? debugstr_w(impl->class_name) : "", val );
     if (!impl) return S_OK;
     if (impl->flyout) IInspectable_Release( impl->flyout );
     impl->flyout = (IInspectable *)val;

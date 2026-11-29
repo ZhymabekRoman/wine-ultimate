@@ -177,6 +177,7 @@ HRESULT uwp_get_activation_factory( HSTRING classid, IActivationFactory **factor
                 cf->IDpStatics_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_dp_statics_vtbl;
                 cf->IBitmapImageFactory_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_bitmap_image_factory_vtbl;
                 cf->IFontFamilyFactory_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_font_family_factory_vtbl;
+                cf->IInputScopeNameFactory_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_input_scope_name_factory_vtbl;
                 cf->IButtonBaseStatics_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_buttonbase_statics_vtbl;
                 cf->ISelectorStatics_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_selector_statics_vtbl;
                 cf->IUIElementStatics_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_uielement_statics_vtbl;

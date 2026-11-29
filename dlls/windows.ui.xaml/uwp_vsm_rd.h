@@ -161,6 +161,7 @@ struct uwp_class_factory
     IInspectable IDpStatics_iface;
     IInspectable IBitmapImageFactory_iface;
     IInspectable IFontFamilyFactory_iface;
+    IInspectable IInputScopeNameFactory_iface;
     UINT64 factory_flags;
     IInspectable IButtonBaseStatics_iface;
     IInspectable ISelectorStatics_iface;
