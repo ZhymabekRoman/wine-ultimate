@@ -467,6 +467,174 @@ static inline double uwp_clamp_top_margin( double mt )
 
 static double uwp_estimate_auto_height( struct uwp_element *el, int depth );
 
+static double uwp_estimate_repeater_height( struct uwp_element *el )
+{
+    double best = 0.0;
+    int aw = 960;
+    const struct uwp_element *anc;
+
+    if (el->min_height > 0.0 && !isnan( el->min_height ))
+        best = el->min_height;
+    for (anc = el->parent; anc; anc = anc->parent)
+    {
+        if (anc->actual_w > 200.0) { aw = (int)anc->actual_w; break; }
+        if (anc->width > 200.0 && !isnan( anc->width )) { aw = (int)anc->width; break; }
+    }
+    if (el->children_coll)
+    {
+        struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+        unsigned int k, vis_cnt = 0;
+        for (k = 0; k < children->count; k++)
+        {
+            struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
+            if (ch && ch->visibility == 0)
+                vis_cnt++;
+        }
+        if (vis_cnt > 0)
+        {
+            int cols = max( 1, (aw - 12) / 270 );
+            int rows_cnt = ((int)vis_cnt + cols - 1) / cols;
+            double rh = (double)(24 + rows_cnt * 96 + max( 0, rows_cnt - 1 ) * 12) * g_layout_scale;
+            if (rh > best) best = rh;
+        }
+    }
+    if (best <= 0.0)
+    {
+        int di;
+        for (di = 0; di < el->dp_cnt; di++)
+        {
+            if (el->dp_store[di].value && uwp_winrt_vec_count( el->dp_store[di].value ) > 0)
+            {
+                best = 120.0 * g_layout_scale;
+                break;
+            }
+        }
+    }
+    return best + uwp_clamp_top_margin( el->margin_t ) + max( 0.0, el->margin_b );
+}
+
+static double uwp_estimate_text_height( struct uwp_element *el )
+{
+    double fs = (el->font_size > 0.0 ? el->font_size : 14.0) * g_layout_scale;
+    double line_h = max( 18.0 * g_layout_scale, fs * 1.42 );
+    int lines = 1;
+    WCHAR rich_buf[2048];
+    const WCHAR *txt = uwp_elem_text( el );
+
+    if (!txt[0] && el->inlines_coll && uwp_flatten_inlines_text( el, rich_buf, ARRAY_SIZE(rich_buf) ) > 0)
+        txt = rich_buf;
+    if (txt[0])
+    {
+        const WCHAR *p;
+        int nl_lines = 1;
+        for (p = txt; *p; p++) if (*p == L'\n') nl_lines++;
+        lines = nl_lines;
+        if (el->text_wrapping >= 2 || nl_lines > 1 || wcslen( txt ) > 64)
+        {
+            double max_w = 540.0 * g_layout_scale;
+            const struct uwp_element *anc;
+            for (anc = el->parent; anc; anc = anc->parent)
+            {
+                if (anc->actual_w > 48.0) { max_w = anc->actual_w; break; }
+                if (anc->width > 48.0 && !isnan( anc->width )) { max_w = anc->width; break; }
+            }
+            if (el->max_width > 32.0 && el->max_width < max_w) max_w = el->max_width;
+            if (max_w > 32.0)
+            {
+                int total_wrapped = 0;
+                const WCHAR *seg = txt;
+                while (*seg)
+                {
+                    const WCHAR *nl = wcschr( seg, L'\n' );
+                    size_t slen = nl ? (size_t)(nl - seg) : wcslen( seg );
+                    if (slen > 0 && slen * fs * 0.58 > max_w)
+                        total_wrapped += (int)ceil( ((double)slen * fs * 0.58) / max_w );
+                    else
+                        total_wrapped += 1;
+                    if (!nl) break;
+                    seg = nl + 1;
+                }
+                if (total_wrapped > lines) lines = total_wrapped;
+            }
+        }
+    }
+    if (el->max_lines > 0 && lines > el->max_lines)
+        lines = el->max_lines;
+    if (lines > 120) lines = 120;
+    return line_h * lines + 4.0;
+}
+
+static double uwp_estimate_grid_height( struct uwp_element *el, int depth )
+{
+    struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+    struct uwp_vec_view *rows = el->row_defs_coll ? CONTAINING_RECORD( el->row_defs_coll, struct uwp_vec_view, IInspectable_iface ) : NULL;
+    int nrows = (rows && rows->count > 0) ? min( (int)rows->count, 32 ) : 1;
+    double sum_h = 0.0;
+    int r;
+    unsigned int k;
+
+    for (r = 0; r < nrows; r++)
+    {
+        struct uwp_element *rd = (rows && (unsigned)r < rows->count) ? uwp_elem_from_any( rows->items[r] ) : NULL;
+        double rh = 0.0;
+        BOOL r_vis = FALSE;
+        if (rd && rd->grid_len_type == 1)
+        {
+            rh = rd->grid_len_val;
+        }
+        else
+        {
+            for (k = 0; k < children->count; k++)
+            {
+                struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
+                if (ch && ch != el && ch->visibility == 0 && ch->grid_row == r && ch->grid_row_span == 1)
+                {
+                    double ch_h = uwp_estimate_auto_height( ch, depth + 1 );
+                    if (ch_h > 0.0) r_vis = TRUE;
+                    if (ch_h > rh) rh = ch_h;
+                }
+            }
+            if (r_vis && rh < 24.0 * g_layout_scale) rh = 24.0 * g_layout_scale;
+        }
+        sum_h += rh;
+    }
+    return sum_h;
+}
+
+static double uwp_estimate_panel_children_height( struct uwp_element *el, int depth )
+{
+    struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+    unsigned int k, vis = 0;
+    BOOL is_stack = (el->kind == UWP_KIND_STACK_PANEL);
+    BOOL is_vert_list = (!is_stack && (el->class_flags & (UWP_CF_LISTVIEW | UWP_CF_HAS_ITEM)) == UWP_CF_LISTVIEW &&
+                         el->orientation == 0 && el->item_template != NULL);
+    double acc = 0.0, best = 0.0;
+
+    for (k = 0; k < children->count; k++)
+    {
+        struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
+        if (ch && ch != el && ch->visibility == 0)
+        {
+            double ch_h = uwp_estimate_auto_height( ch, depth + 1 );
+            if (is_stack)
+            {
+                if (ch_h <= 0.0 && (ch->kind == UWP_KIND_BUTTON || ch->kind == UWP_KIND_TEXT_BLOCK))
+                    ch_h = 36.0 * g_layout_scale;
+                if (el->orientation == 1) { if (ch_h > acc) acc = ch_h; }
+                else acc += ch_h;
+            }
+            else if (is_vert_list && ch_h > 0.0)
+            {
+                acc += ch_h + (vis > 0 ? 12.0 * g_layout_scale : 0.0);
+                vis++;
+            }
+            else if (ch_h > best)
+                best = ch_h;
+        }
+    }
+    return (is_stack || is_vert_list) ? max( best, acc ) : best;
+}
+
 static double uwp_estimate_auto_height_uncached( struct uwp_element *el, int depth )
 {
     double best = 0.0;
@@ -481,101 +649,11 @@ static double uwp_estimate_auto_height_uncached( struct uwp_element *el, int dep
         best = el->min_height;
     if (uwp_is_items_repeater( el ) &&
         !wcsstr( el->name, L"MenuItems" ) && !wcsstr( el->name, L"FooterMenuItems" ))
-    {
-        int aw = 960;
-        const struct uwp_element *anc;
-        for (anc = el->parent; anc; anc = anc->parent)
-        {
-            if (anc->actual_w > 200.0) { aw = (int)anc->actual_w; break; }
-            if (anc->width > 200.0 && !isnan( anc->width )) { aw = (int)anc->width; break; }
-        }
-        if (el->children_coll)
-        {
-            struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
-            unsigned int k, vis_cnt = 0;
-            struct uwp_element *ch0 = NULL;
-            for (k = 0; k < children->count; k++)
-            {
-                struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
-                if (ch && ch->visibility == 0)
-                {
-                    if (!ch0) ch0 = ch;
-                    vis_cnt++;
-                }
-            }
-            if (vis_cnt > 0)
-            {
-                int cols = max( 1, (aw - 12) / 270 );
-                int rows_cnt = ((int)vis_cnt + cols - 1) / cols;
-                double rh = (double)(24 + rows_cnt * 96 + max( 0, rows_cnt - 1 ) * 12) * g_layout_scale;
-                if (rh > best) best = rh;
-            }
-        }
-        if (best <= 0.0)
-        {
-            int di;
-            for (di = 0; di < el->dp_cnt; di++)
-            {
-                if (el->dp_store[di].value && uwp_winrt_vec_count( el->dp_store[di].value ) > 0)
-                {
-                    best = 120.0 * g_layout_scale;
-                    break;
-                }
-            }
-        }
-        return best + uwp_clamp_top_margin( el->margin_t ) + max( 0.0, el->margin_b );
-    }
+        return uwp_estimate_repeater_height( el );
     if (el->kind == UWP_KIND_TEXT_BLOCK)
     {
-        double fs = (el->font_size > 0.0 ? el->font_size : 14.0) * g_layout_scale;
-        double line_h = max( 18.0 * g_layout_scale, fs * 1.42 );
-        int lines = 1;
-        WCHAR rich_buf[2048];
-        const WCHAR *txt = uwp_elem_text( el );
-        if (!txt[0] && el->inlines_coll && uwp_flatten_inlines_text( el, rich_buf, ARRAY_SIZE(rich_buf) ) > 0)
-            txt = rich_buf;
-        if (txt[0])
-        {
-            const WCHAR *p;
-            int nl_lines = 1;
-            for (p = txt; *p; p++) if (*p == L'\n') nl_lines++;
-            lines = nl_lines;
-            if (el->text_wrapping >= 2 || nl_lines > 1 || wcslen( txt ) > 64)
-            {
-                double max_w = 540.0 * g_layout_scale;
-                const struct uwp_element *anc;
-                for (anc = el->parent; anc; anc = anc->parent)
-                {
-                    if (anc->actual_w > 48.0) { max_w = anc->actual_w; break; }
-                    if (anc->width > 48.0 && !isnan( anc->width )) { max_w = anc->width; break; }
-                }
-                if (el->max_width > 32.0 && el->max_width < max_w) max_w = el->max_width;
-                if (max_w > 32.0)
-                {
-                    int total_wrapped = 0;
-                    const WCHAR *seg = txt;
-                    while (*seg)
-                    {
-                        const WCHAR *nl = wcschr( seg, L'\n' );
-                        size_t slen = nl ? (size_t)(nl - seg) : wcslen( seg );
-                        if (slen > 0 && slen * fs * 0.58 > max_w)
-                            total_wrapped += (int)ceil( ((double)slen * fs * 0.58) / max_w );
-                        else
-                            total_wrapped += 1;
-                        if (!nl) break;
-                        seg = nl + 1;
-                    }
-                    if (total_wrapped > lines) lines = total_wrapped;
-                }
-            }
-        }
-        if (el->max_lines > 0 && lines > el->max_lines)
-            lines = el->max_lines;
-        if (lines > 120) lines = 120;
-        {
-            double th = line_h * lines + 4.0;
-            if (th > best) best = th;
-        }
+        double th = uwp_estimate_text_height( el );
+        if (th > best) best = th;
     }
     if (el->content)
     {
@@ -588,80 +666,13 @@ static double uwp_estimate_auto_height_uncached( struct uwp_element *el, int dep
     }
     if (el->kind == UWP_KIND_GRID && el->children_coll)
     {
-        struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
-        struct uwp_vec_view *rows = el->row_defs_coll ? CONTAINING_RECORD( el->row_defs_coll, struct uwp_vec_view, IInspectable_iface ) : NULL;
-        int nrows = (rows && rows->count > 0) ? min( (int)rows->count, 32 ) : 1;
-        double sum_h = 0.0;
-        int r;
-        unsigned int k;
-        for (r = 0; r < nrows; r++)
-        {
-            struct uwp_element *rd = (rows && (unsigned)r < rows->count) ? uwp_elem_from_any( rows->items[r] ) : NULL;
-            double rh = 0.0;
-            BOOL r_vis = FALSE;
-            if (rd && rd->grid_len_type == 1)
-            {
-                rh = rd->grid_len_val;
-            }
-            else
-            {
-                for (k = 0; k < children->count; k++)
-                {
-                    struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
-                    if (ch && ch != el && ch->visibility == 0 && ch->grid_row == r && ch->grid_row_span == 1)
-                    {
-                        double ch_h = uwp_estimate_auto_height( ch, depth + 1 );
-                        if (ch_h > 0.0) r_vis = TRUE;
-                        if (ch_h > rh) rh = ch_h;
-                    }
-                }
-                if (r_vis && rh < 24.0 * g_layout_scale) rh = 24.0 * g_layout_scale;
-            }
-            sum_h += rh;
-        }
-        if (sum_h > best) best = sum_h;
-    }
-    else if (el->kind == UWP_KIND_STACK_PANEL && el->children_coll)
-    {
-        struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
-        double acc = 0.0;
-        unsigned int k;
-        for (k = 0; k < children->count; k++)
-        {
-            struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
-            if (ch && ch != el && ch->visibility == 0)
-            {
-                double ch_h = uwp_estimate_auto_height( ch, depth + 1 );
-                if (ch_h <= 0.0 && (ch->kind == UWP_KIND_BUTTON || ch->kind == UWP_KIND_TEXT_BLOCK))
-                    ch_h = 36.0 * g_layout_scale;
-                if (el->orientation == 1) { if (ch_h > acc) acc = ch_h; }
-                else acc += ch_h;
-            }
-        }
-        if (acc > best) best = acc;
+        double gh = uwp_estimate_grid_height( el, depth );
+        if (gh > best) best = gh;
     }
     else if (el->children_coll)
     {
-        struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
-        unsigned int k, vis = 0;
-        BOOL is_vert_list = ((el->class_flags & (UWP_CF_LISTVIEW | UWP_CF_HAS_ITEM)) == UWP_CF_LISTVIEW &&
-                             el->orientation == 0 && el->item_template != NULL);
-        double acc = 0.0;
-        for (k = 0; k < children->count; k++)
-        {
-            struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
-            if (ch && ch != el && ch->visibility == 0)
-            {
-                double ch_h = uwp_estimate_auto_height( ch, depth + 1 );
-                if (is_vert_list && ch_h > 0.0)
-                {
-                    acc += ch_h + (vis > 0 ? 12.0 * g_layout_scale : 0.0);
-                    vis++;
-                }
-                else if (ch_h > best) best = ch_h;
-            }
-        }
-        if (is_vert_list && acc > best) best = acc;
+        double ph = uwp_estimate_panel_children_height( el, depth );
+        if (ph > best) best = ph;
     }
     if ((el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON) &&
         best < 36.0 * g_layout_scale)
@@ -796,6 +807,195 @@ static inline struct uwp_element *uwp_visual_content_child( const struct uwp_ele
 
 static double uwp_measure_natural_width_uncached( const struct uwp_element *el, int depth );
 
+static double uwp_measure_text_natural_width( const struct uwp_element *el )
+{
+    WCHAR rich_buf[2048];
+    const WCHAR *txt = uwp_elem_text( el );
+    double raw_fs = (el->font_size > 0.0 ? el->font_size : 14.0);
+    int eff_fw = el->font_weight;
+    BOOL is_sec_hdr = FALSE;
+    const struct uwp_element *anc;
+    int hop;
+    double fs, cw_factor;
+    size_t len = 0;
+
+    for (anc = el->parent, hop = 0; anc && hop < 3; anc = anc->parent, hop++)
+    {
+        if (anc->kind == UWP_KIND_BUTTON || anc->kind == UWP_KIND_TOGGLE_BUTTON || anc->kind == UWP_KIND_CONTENT_CONTROL)
+        {
+            if (!el->has_font_size && anc->has_font_size && anc->font_size > 0.0)
+                raw_fs = anc->font_size;
+            if (eff_fw <= 0 && anc->font_weight > 0)
+                eff_fw = anc->font_weight;
+            if (anc->kind == UWP_KIND_BUTTON && !anc->has_bg && !anc->bg_brush && !anc->has_border &&
+                !anc->is_accent_style && anc->h_align != 1 &&
+                (raw_fs >= 18.0 || eff_fw >= FW_SEMIBOLD))
+                is_sec_hdr = TRUE;
+            break;
+        }
+    }
+    if (!is_sec_hdr && raw_fs >= 18.0 && eff_fw >= FW_SEMIBOLD)
+        is_sec_hdr = TRUE;
+    if (is_sec_hdr)
+    {
+        if (raw_fs < 18.0) raw_fs = 18.0;
+        if (eff_fw < FW_SEMIBOLD) eff_fw = FW_SEMIBOLD;
+    }
+    cw_factor = (eff_fw >= FW_SEMIBOLD) ? 0.66 : 0.60;
+    if (!txt[0] && el->inlines_coll && uwp_flatten_inlines_text( el, rich_buf, ARRAY_SIZE(rich_buf) ) > 0)
+    {
+        struct uwp_vec_view *iv = CONTAINING_RECORD( el->inlines_coll, struct uwp_vec_view, IInspectable_iface );
+        unsigned int ik;
+        txt = rich_buf;
+        for (ik = 0; iv && ik < iv->count; ik++)
+        {
+            struct uwp_element *inl = uwp_elem_from_any( iv->items[ik] );
+            if (inl && inl->has_font_size && inl->font_size > raw_fs)
+                raw_fs = inl->font_size;
+        }
+    }
+    fs = raw_fs * g_layout_scale;
+    {
+        const WCHAR *p = txt;
+        size_t cur = 0;
+        while (*p)
+        {
+            if (*p == '\n' || *p == '\r')
+            {
+                if (cur > len) len = cur;
+                cur = 0;
+            }
+            else
+                cur++;
+            p++;
+        }
+        if (cur > len) len = cur;
+    }
+    return (len > 0) ? ((double)len * fs * cw_factor + (is_sec_hdr ? 44.0 : 20.0)) : 0.0;
+}
+
+static double uwp_measure_button_natural_width( const struct uwp_element *el, int depth )
+{
+    double best = 0.0;
+    struct uwp_element *ch = uwp_visual_content_child( el );
+
+    if (ch && ch != el)
+    {
+        double cw = uwp_measure_natural_width( ch, depth + 1 );
+        if (cw > 0.0)
+            best = cw + ((ch == el->template_root) ? 0.0 : (el->padding_l + el->padding_r + 16.0));
+    }
+    if (best <= 0.0 && el->media && el->media->img_w > 0 && el->media->img_h > 0)
+    {
+        double th = (el->height > 0.0 && !isnan( el->height )) ? el->height : min( 160.0 * g_layout_scale, (double)el->media->img_h );
+        best = max( 120.0 * g_layout_scale, min( 320.0 * g_layout_scale, th * (double)el->media->img_w / (double)el->media->img_h ) );
+    }
+    if (best <= 0.0)
+    {
+        double fs = (el->font_size > 0.0 ? el->font_size : 14.0) * g_layout_scale;
+        size_t len = wcslen( uwp_elem_text( el ) );
+        if (uwp_is_hyperlink_button( el ))
+            best = max( 40.0 * g_layout_scale, (double)len * fs * 0.54 + el->padding_l + el->padding_r + 8.0 );
+        else
+            best = max( 80.0 * g_layout_scale, (double)len * fs * 0.64 + 32.0 + el->padding_l + el->padding_r );
+    }
+    return best;
+}
+
+static double uwp_measure_stack_natural_width( const struct uwp_element *el, int depth )
+{
+    struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+    unsigned int k, vis = 0;
+    double acc = 0.0;
+
+    for (k = 0; k < children->count; k++)
+    {
+        struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
+        double cw;
+        if (!ch || ch == el || ch->visibility != 0) continue;
+        cw = uwp_measure_natural_width( ch, depth + 1 );
+        if (cw > 0.0)
+        {
+            cw += max( 0.0, ch->margin_l ) + max( 0.0, ch->margin_r );
+            if (el->orientation == 1) acc += cw;
+            else if (cw > acc) acc = cw;
+            vis++;
+        }
+    }
+    if (el->orientation == 1 && vis > 0 && el->spacing > 0.0)
+    {
+        struct uwp_element *ch0 = (children->count > 0) ? uwp_elem_from_any( children->items[0] ) : NULL;
+        unsigned int gaps = (vis > 1) ? (vis - 1) : 0;
+        if (ch0 && ch0 != el && ch0->visibility != 0)
+            gaps++;
+        acc += (double)gaps * el->spacing;
+    }
+    return acc;
+}
+
+static double uwp_measure_grid_natural_width( const struct uwp_element *el, int depth )
+{
+    struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+    unsigned int k, vis = 0;
+    double best = 0.0;
+    BOOL sum_horiz = (el->class_flags & (UWP_CF_LISTBOX | UWP_CF_ITEMS_CONTROL | UWP_CF_RADIO_BUTTON)) != 0;
+
+    if (el->kind == UWP_KIND_GRID && el->col_defs_coll && !sum_horiz)
+    {
+        struct uwp_vec_view *cols = CONTAINING_RECORD( el->col_defs_coll, struct uwp_vec_view, IInspectable_iface );
+        int ncols = (cols && cols->count > 0) ? min( (int)cols->count, 30 ) : 1;
+        double col_w[32] = {0};
+        double col_sp = (el->style_anim && el->style_anim->grid_col_spacing > 0.0)
+            ? el->style_anim->grid_col_spacing * g_layout_scale : 0.0;
+        int c, vis_cols = 0;
+        for (c = 0; c < ncols; c++)
+        {
+            struct uwp_element *cd = (cols && (unsigned)c < cols->count) ? uwp_elem_from_any( cols->items[c] ) : NULL;
+            if (cd && cd->grid_len_type == 1 && cd->grid_len_val > 0.0)
+                col_w[c] = cd->grid_len_val;
+        }
+        for (k = 0; k < children->count; k++)
+        {
+            struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
+            double cw;
+            int cc;
+            if (!ch || ch == el || ch->visibility != 0 || (ch->class_flags & UWP_CF_TEMPLATE) || ch->grid_col_span > 1)
+                continue;
+            cc = (ch->grid_col >= 0 && ch->grid_col < ncols) ? ch->grid_col : 0;
+            cw = uwp_measure_natural_width( ch, depth + 1 );
+            if (cw > 0.0) cw += max( 0.0, ch->margin_l ) + max( 0.0, ch->margin_r );
+            if (cw > col_w[cc]) col_w[cc] = cw;
+        }
+        for (c = 0; c < ncols; c++)
+        {
+            if (col_w[c] > 0.0) { best += col_w[c]; vis_cols++; }
+        }
+        if (vis_cols > 1 && col_sp > 0.0)
+            best += (double)(vis_cols - 1) * col_sp;
+    }
+    else
+    {
+        for (k = 0; k < children->count; k++)
+        {
+            struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
+            double cw = (ch && ch != el && !(ch->class_flags & UWP_CF_TEMPLATE)) ? uwp_measure_natural_width( ch, depth + 1 ) : 0.0;
+            if (cw > 0.0)
+            {
+                cw += max( 0.0, ch->margin_l ) + max( 0.0, ch->margin_r );
+                if (sum_horiz)
+                {
+                    best += cw + (vis > 0 ? 12.0 : 0.0);
+                    vis++;
+                }
+                else if (cw > best) best = cw;
+            }
+        }
+    }
+    if (el->padding_l > 0.0) best += el->padding_l;
+    if (el->padding_r > 0.0) best += el->padding_r;
+    return best;
+}
+
 static double uwp_measure_natural_width_uncached( const struct uwp_element *el, int depth )
 {
     double best = 0.0;
@@ -807,142 +1007,21 @@ static double uwp_measure_natural_width_uncached( const struct uwp_element *el, 
     if (el->width > 0.0 && !isnan( el->width ))
         best = el->width;
     else if (el->kind == UWP_KIND_TEXT_BLOCK)
-    {
-        WCHAR rich_buf[2048];
-        const WCHAR *txt = uwp_elem_text( el );
-        double raw_fs = (el->font_size > 0.0 ? el->font_size : 14.0);
-        int eff_fw = el->font_weight;
-        BOOL is_sec_hdr = FALSE;
-        const struct uwp_element *anc;
-        int hop;
-        double fs;
-        double cw_factor;
-        size_t len;
-        for (anc = el->parent, hop = 0; anc && hop < 3; anc = anc->parent, hop++)
-        {
-            if (anc->kind == UWP_KIND_BUTTON || anc->kind == UWP_KIND_TOGGLE_BUTTON || anc->kind == UWP_KIND_CONTENT_CONTROL)
-            {
-                if (!el->has_font_size && anc->has_font_size && anc->font_size > 0.0)
-                    raw_fs = anc->font_size;
-                if (eff_fw <= 0 && anc->font_weight > 0)
-                    eff_fw = anc->font_weight;
-                if (anc->kind == UWP_KIND_BUTTON && !anc->has_bg && !anc->bg_brush && !anc->has_border &&
-                    !anc->is_accent_style && anc->h_align != 1 &&
-                    (raw_fs >= 18.0 || eff_fw >= FW_SEMIBOLD))
-                    is_sec_hdr = TRUE;
-                break;
-            }
-        }
-        if (!is_sec_hdr && raw_fs >= 18.0 && eff_fw >= FW_SEMIBOLD)
-            is_sec_hdr = TRUE;
-        if (is_sec_hdr)
-        {
-            if (raw_fs < 18.0) raw_fs = 18.0;
-            if (eff_fw < FW_SEMIBOLD) eff_fw = FW_SEMIBOLD;
-        }
-        cw_factor = (eff_fw >= FW_SEMIBOLD) ? 0.66 : 0.60;
-        if (!txt[0] && el->inlines_coll && uwp_flatten_inlines_text( el, rich_buf, ARRAY_SIZE(rich_buf) ) > 0)
-        {
-            struct uwp_vec_view *iv = CONTAINING_RECORD( el->inlines_coll, struct uwp_vec_view, IInspectable_iface );
-            unsigned int ik;
-            txt = rich_buf;
-            for (ik = 0; iv && ik < iv->count; ik++)
-            {
-                struct uwp_element *inl = uwp_elem_from_any( iv->items[ik] );
-                if (inl && inl->has_font_size && inl->font_size > raw_fs)
-                    raw_fs = inl->font_size;
-            }
-        }
-        fs = raw_fs * g_layout_scale;
-        len = 0;
-        {
-            const WCHAR *p = txt;
-            size_t cur = 0;
-            while (*p)
-            {
-                if (*p == '\n' || *p == '\r')
-                {
-                    if (cur > len) len = cur;
-                    cur = 0;
-                }
-                else
-                    cur++;
-                p++;
-            }
-            if (cur > len) len = cur;
-        }
-        if (len > 0)
-            best = (double)len * fs * cw_factor + (is_sec_hdr ? 44.0 : 20.0);
-    }
+        best = uwp_measure_text_natural_width( el );
     else if (uwp_is_toggle_switch( el ))
-    {
         best = 44.0 * g_layout_scale;
-    }
     else if (el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON)
-    {
-        struct uwp_element *ch = uwp_visual_content_child( el );
-        if (ch && ch != el)
-        {
-            double cw = uwp_measure_natural_width( ch, depth + 1 );
-            if (cw > 0.0)
-                best = cw + ((ch == el->template_root) ? 0.0 : (el->padding_l + el->padding_r + 16.0));
-        }
-        if (best <= 0.0 && el->media && el->media->img_w > 0 && el->media->img_h > 0)
-        {
-            double th = (el->height > 0.0 && !isnan( el->height )) ? el->height : min( 160.0 * g_layout_scale, (double)el->media->img_h );
-            best = max( 120.0 * g_layout_scale, min( 320.0 * g_layout_scale, th * (double)el->media->img_w / (double)el->media->img_h ) );
-        }
-        if (best <= 0.0)
-        {
-            double fs = (el->font_size > 0.0 ? el->font_size : 14.0) * g_layout_scale;
-            size_t len = wcslen( uwp_elem_text( el ) );
-            if (uwp_is_hyperlink_button( el ))
-                best = max( 40.0 * g_layout_scale, (double)len * fs * 0.54 + el->padding_l + el->padding_r + 8.0 );
-            else
-                best = max( 80.0 * g_layout_scale, (double)len * fs * 0.64 + 32.0 + el->padding_l + el->padding_r );
-        }
-    }
+        best = uwp_measure_button_natural_width( el, depth );
     else if (uwp_is_combobox( el ))
-    {
         best = 160.0 * g_layout_scale;
-    }
     else if (uwp_is_calendar_date_picker( el ))
-    {
         best = 200.0 * g_layout_scale;
-    }
     else if (el->kind == UWP_KIND_IMAGE)
     {
         if (el->media && el->media->img_w > 0) best = (double)el->media->img_w;
     }
     else if (el->kind == UWP_KIND_STACK_PANEL && el->children_coll)
-    {
-        struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
-        unsigned int k, vis = 0;
-        double acc = 0.0;
-        for (k = 0; k < children->count; k++)
-        {
-            struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
-            double cw;
-            if (!ch || ch == el || ch->visibility != 0) continue;
-            cw = uwp_measure_natural_width( ch, depth + 1 );
-            if (cw > 0.0)
-            {
-                cw += max( 0.0, ch->margin_l ) + max( 0.0, ch->margin_r );
-                if (el->orientation == 1) acc += cw;
-                else if (cw > acc) acc = cw;
-                vis++;
-            }
-        }
-        if (el->orientation == 1 && vis > 0 && el->spacing > 0.0)
-        {
-            struct uwp_element *ch0 = (children->count > 0) ? uwp_elem_from_any( children->items[0] ) : NULL;
-            unsigned int gaps = (vis > 1) ? (vis - 1) : 0;
-            if (ch0 && ch0 != el && ch0->visibility != 0)
-                gaps++;
-            acc += (double)gaps * el->spacing;
-        }
-        best = acc;
-    }
+        best = uwp_measure_stack_natural_width( el, depth );
     else if ((el->kind == UWP_KIND_BORDER || el->kind == UWP_KIND_CONTENT_CONTROL || el->kind == UWP_KIND_USER_CONTROL) &&
              !(el->class_flags & UWP_CF_RADIO_BUTTON))
     {
@@ -980,64 +1059,7 @@ static double uwp_measure_natural_width_uncached( const struct uwp_element *el, 
         best = acc;
     }
     else if ((el->kind == UWP_KIND_GRID || el->kind == UWP_KIND_GENERIC || (el->class_flags & UWP_CF_RADIO_BUTTON)) && el->children_coll)
-    {
-        struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
-        unsigned int k, vis = 0;
-        BOOL sum_horiz = (el->class_flags & (UWP_CF_LISTBOX | UWP_CF_ITEMS_CONTROL | UWP_CF_RADIO_BUTTON)) != 0;
-        if (el->kind == UWP_KIND_GRID && el->col_defs_coll && !sum_horiz)
-        {
-            struct uwp_vec_view *cols = CONTAINING_RECORD( el->col_defs_coll, struct uwp_vec_view, IInspectable_iface );
-            int ncols = (cols && cols->count > 0) ? min( (int)cols->count, 30 ) : 1;
-            double col_w[32] = {0};
-            double col_sp = (el->style_anim && el->style_anim->grid_col_spacing > 0.0)
-                ? el->style_anim->grid_col_spacing * g_layout_scale : 0.0;
-            int c, vis_cols = 0;
-            for (c = 0; c < ncols; c++)
-            {
-                struct uwp_element *cd = (cols && (unsigned)c < cols->count) ? uwp_elem_from_any( cols->items[c] ) : NULL;
-                if (cd && cd->grid_len_type == 1 && cd->grid_len_val > 0.0)
-                    col_w[c] = cd->grid_len_val;
-            }
-            for (k = 0; k < children->count; k++)
-            {
-                struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
-                double cw;
-                int cc;
-                if (!ch || ch == el || ch->visibility != 0 || (ch->class_flags & UWP_CF_TEMPLATE) || ch->grid_col_span > 1)
-                    continue;
-                cc = (ch->grid_col >= 0 && ch->grid_col < ncols) ? ch->grid_col : 0;
-                cw = uwp_measure_natural_width( ch, depth + 1 );
-                if (cw > 0.0) cw += max( 0.0, ch->margin_l ) + max( 0.0, ch->margin_r );
-                if (cw > col_w[cc]) col_w[cc] = cw;
-            }
-            for (c = 0; c < ncols; c++)
-            {
-                if (col_w[c] > 0.0) { best += col_w[c]; vis_cols++; }
-            }
-            if (vis_cols > 1 && col_sp > 0.0)
-                best += (double)(vis_cols - 1) * col_sp;
-        }
-        else
-        {
-            for (k = 0; k < children->count; k++)
-            {
-                struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
-                double cw = (ch && ch != el && !(ch->class_flags & UWP_CF_TEMPLATE)) ? uwp_measure_natural_width( ch, depth + 1 ) : 0.0;
-                if (cw > 0.0)
-                {
-                    cw += max( 0.0, ch->margin_l ) + max( 0.0, ch->margin_r );
-                    if (sum_horiz)
-                    {
-                        best += cw + (vis > 0 ? 12.0 : 0.0);
-                        vis++;
-                    }
-                    else if (cw > best) best = cw;
-                }
-            }
-        }
-        if (el->padding_l > 0.0) best += el->padding_l;
-        if (el->padding_r > 0.0) best += el->padding_r;
-    }
+        best = uwp_measure_grid_natural_width( el, depth );
     else if (uwp_is_font_icon( el ))
     {
         double fs = (el->has_font_size ? el->font_size : 16.0) * g_layout_scale;

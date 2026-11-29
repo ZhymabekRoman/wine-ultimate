@@ -1437,11 +1437,12 @@ static HRESULT WINAPI req_set_Content( IHttpRequestMessage *This, void *val )
 static HRESULT WINAPI req_get_Headers( IHttpRequestMessage *This, void **val )
 {
     struct http_request_message *impl = impl_from_request( This );
+    HRESULT hr;
     if (!val) return E_POINTER;
-    if (!impl->headers) create_http_headers( &IID_IHttpRequestHeaderCollection, &impl->headers );
-    IUnknown_AddRef( (IUnknown *)impl->headers );
-    *val = impl->headers;
-    return S_OK;
+    *val = NULL;
+    if (!impl->headers && FAILED(hr = create_http_headers( &IID_IHttpRequestHeaderCollection, &impl->headers )))
+        return hr;
+    return IUnknown_QueryInterface( (IUnknown *)impl->headers, &IID_IHttpRequestHeaderCollection, val );
 }
 static HRESULT WINAPI req_get_Method( IHttpRequestMessage *This, void **val )
 {

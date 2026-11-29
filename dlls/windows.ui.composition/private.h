@@ -461,4 +461,69 @@ struct effect_factory *effect_factory_create( struct compositor *compositor,
 struct ICompositionPropertySet *prop_set_get_iface( struct prop_set *set );
 struct visual *visual_from_IVisual( struct IVisual *iface );
 
+static inline void comp_release_refs( struct compositor *compositor, struct prop_set *properties )
+{
+    if (properties)
+        IInspectable_Release( (IInspectable *)prop_set_get_iface( properties ) );
+    if (compositor)
+        IInspectable_Release( (IInspectable *)&compositor->ICompositor_iface );
+}
+
+/* ICompositionObject implementation shared by composition object files. */
+#define COMP_OBJECT_IMPL( pfx, impl_type )                                                        \
+    static HRESULT WINAPI pfx##_get_Compositor( struct ICompositionObject *iface,                 \
+            struct ICompositor **value )                                                           \
+    {                                                                                              \
+        impl_type *impl = impl_from_##pfx( iface );                                                \
+        TRACE( "iface %p, value %p.\n", iface, value );                                            \
+        if (!value) return E_POINTER;                                                              \
+        *value = NULL;                                                                             \
+        if (impl->compositor)                                                                      \
+        {                                                                                          \
+            *value = &impl->compositor->ICompositor_iface;                                         \
+            IInspectable_AddRef( (IInspectable *)*value );                                         \
+        }                                                                                          \
+        return S_OK;                                                                               \
+    }                                                                                              \
+    static HRESULT WINAPI pfx##_get_Dispatcher( struct ICompositionObject *iface,                  \
+            struct ICoreDispatcher **value )                                                        \
+    {                                                                                              \
+        FIXME( "iface %p, value %p stub!\n", iface, value );                                       \
+        if (!value) return E_POINTER;                                                              \
+        *value = NULL;                                                                             \
+        return S_OK;                                                                               \
+    }                                                                                              \
+    static HRESULT WINAPI pfx##_get_Properties( struct ICompositionObject *iface,                  \
+            struct ICompositionPropertySet **value )                                                \
+    {                                                                                              \
+        impl_type *impl = impl_from_##pfx( iface );                                                \
+        TRACE( "iface %p, value %p.\n", iface, value );                                            \
+        if (!value) return E_POINTER;                                                              \
+        if (!impl->properties && !(impl->properties = prop_set_create( impl->compositor )))        \
+            return E_OUTOFMEMORY;                                                                  \
+        *value = prop_set_get_iface( impl->properties );                                           \
+        IInspectable_AddRef( (IInspectable *)*value );                                             \
+        return S_OK;                                                                               \
+    }                                                                                              \
+    static HRESULT WINAPI pfx##_StartAnimation( struct ICompositionObject *iface, HSTRING name,    \
+            struct ICompositionAnimation *animation )                                               \
+    {                                                                                              \
+        TRACE( "iface %p, name %s, animation %p stub!\n", iface,                                   \
+                debugstr_hstring( name ), animation );                                             \
+        return S_OK;                                                                               \
+    }                                                                                              \
+    static HRESULT WINAPI pfx##_StopAnimation( struct ICompositionObject *iface, HSTRING name )    \
+    {                                                                                              \
+        TRACE( "iface %p, name %s stub!\n", iface, debugstr_hstring( name ) );                     \
+        return S_OK;                                                                               \
+    }
+
+/* IClosable implementation shared by composition object files. */
+#define COMP_CLOSABLE_IMPL( pfx, impl_type )                                                       \
+    static HRESULT WINAPI pfx##_Close( struct IClosable *iface )                                   \
+    {                                                                                              \
+        TRACE( "iface %p stub!\n", iface );                                                        \
+        return S_OK;                                                                               \
+    }
+
 #endif /* __WINE_WINDOWS_UI_COMPOSITION_PRIVATE_H */

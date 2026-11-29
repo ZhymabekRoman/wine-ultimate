@@ -491,6 +491,21 @@ void uwp_compute_uniform_to_fill_uv( int dst_w, int dst_h, int src_w, int src_h,
     }
 }
 
+void uwp_compute_uniform_fit_rect( const RECT *rc, int src_w, int src_h, RECT *out_dst )
+{
+    int bw = rc->right - rc->left, bh = rc->bottom - rc->top;
+    int dw = src_w, dh = src_h, dx, dy;
+
+    if (bw > 0 && bh > 0 && dw > 0 && dh > 0)
+    {
+        if (dw * bh > dh * bw) { dh = MulDiv( dh, bw, dw ); dw = bw; }
+        else { dw = MulDiv( dw, bh, dh ); dh = bh; }
+    }
+    dx = rc->left + (bw - dw) / 2;
+    dy = rc->top + (bh - dh) / 2;
+    SetRect( out_dst, dx, dy, dx + dw, dy + dh );
+}
+
 void uwp_resolve_and_load_image( struct uwp_element *el )
 {
     IInspectable *src_obj;

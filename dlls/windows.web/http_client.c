@@ -609,11 +609,12 @@ static HRESULT WINAPI client_SendRequestAsync2( IHttpClient *This, HttpRequestMe
 static HRESULT WINAPI client_get_DefaultRequestHeaders( IHttpClient *This, HttpRequestHeaderCollection **headers )
 {
     struct http_client *impl = impl_from_client( This );
+    HRESULT hr;
     if (!headers) return E_POINTER;
-    if (!impl->default_headers) create_http_headers( &IID_IHttpRequestHeaderCollection, &impl->default_headers );
-    IUnknown_AddRef( (IUnknown *)impl->default_headers );
-    *headers = impl->default_headers;
-    return S_OK;
+    *headers = NULL;
+    if (!impl->default_headers && FAILED(hr = create_http_headers( &IID_IHttpRequestHeaderCollection, &impl->default_headers )))
+        return hr;
+    return IUnknown_QueryInterface( (IUnknown *)impl->default_headers, &IID_IHttpRequestHeaderCollection, (void **)headers );
 }
 
 static const IHttpClientVtbl http_client_vtbl = {

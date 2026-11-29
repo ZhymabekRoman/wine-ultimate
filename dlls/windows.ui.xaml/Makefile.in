@@ -8,6 +8,7 @@ SOURCES = \
 	color_helper.c \
 	controls_menu_dialog.c \
 	controls_nav.c \
+	controls_selector.c \
 	controls_text_grid.c \
 	core_input.c \
 	core_window_wrap.c \
@@ -20,6 +21,7 @@ SOURCES = \
 	paint_common.c \
 	paint_gdi.c \
 	paint_gpu.c \
+	paint_gpu_controls.c \
 	pri.c \
 	resource_dict.c \
 	swapchain_panel.c \

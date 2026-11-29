@@ -73,6 +73,8 @@ extern IActivationFactory *property_set_factory;
 extern IActivationFactory *string_map_factory;
 extern IActivationFactory *uri_activation_factory;
 extern IActivationFactory *www_form_url_decoder_factory;
+extern IActivationFactory *property_value_statics_factory;
+extern HRESULT diagnostics_get_activation_factory( const WCHAR *class_name, IActivationFactory **factory );
 extern HRESULT create_double_property_value( double val, IInspectable **out );
 extern HRESULT create_boolean_property_value( boolean val, IInspectable **out );
 

@@ -49,23 +49,20 @@ static void uwp_paint_element( HDC hdc, struct uwp_element *el )
 
     if (el->kind == UWP_KIND_IMAGE)
     {
-        uwp_load_image_asset( el );
+        uwp_resolve_and_load_image( el );
         if (el->media && el->media->img_pixels && el->media->img_w > 0 && el->media->img_h > 0)
         {
             struct uwp_media_ext *m = el->media;
-            RECT rc = el->bounds;
-            int bw = rc.right - rc.left, bh = rc.bottom - rc.top;
-            int dw = (int)m->img_w, dh = (int)m->img_h;
-            int dx, dy;
+            RECT rc = el->bounds, dst;
+            int dw, dh, dx, dy;
             BITMAPINFO bmi = {0};
             void *dib_bits = NULL;
             HDC memdc = CreateCompatibleDC( hdc );
             HBITMAP hbm;
 
-            if (dw > bw && bw > 0) { dh = MulDiv( dh, bw, dw ); dw = bw; }
-            if (dh > bh && bh > 0) { dw = MulDiv( dw, bh, dh ); dh = bh; }
-            dx = rc.left + (bw - dw) / 2;
-            dy = rc.top + (bh - dh) / 2;
+            uwp_compute_uniform_fit_rect( &rc, (int)m->img_w, (int)m->img_h, &dst );
+            dx = dst.left; dy = dst.top;
+            dw = dst.right - dst.left; dh = dst.bottom - dst.top;
             bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
             bmi.bmiHeader.biWidth = (LONG)m->img_w;
             bmi.bmiHeader.biHeight = -(LONG)m->img_h;
