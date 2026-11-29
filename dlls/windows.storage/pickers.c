@@ -1706,10 +1706,14 @@ static BOOL try_portal_pick( int mode, const WCHAR *title_w, HSTRING accept_labe
     char out_buf[16384];
     char *accept_utf8 = NULL, *name_utf8 = NULL, *folder_utf8 = NULL, *title_utf8 = NULL;
     WCHAR *start_w = NULL;
+    WCHAR env_w[8];
     NTSTATUS status;
 
     *out_paths = NULL;
     *out_count = 0;
+
+    if (GetEnvironmentVariableW( L"WINE_USE_PORTAL_PICKER", env_w, ARRAY_SIZE(env_w) ) == 1 && env_w[0] == '0')
+        return FALSE;
 
     if (__wine_init_unix_call()) return FALSE;
     if (WINE_UNIX_CALL( unix_portal_is_enabled, NULL ) != STATUS_SUCCESS) return FALSE;

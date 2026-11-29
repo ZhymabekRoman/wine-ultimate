@@ -70,8 +70,14 @@ static void test_dialog( IFileOpenPicker *open_picker )
     IStorageFile *file = NULL;
     HANDLE thread;
     HWND dlg = NULL;
+    WCHAR prev_env[16];
+    DWORD prev_len;
     int i;
     HRESULT hr;
+
+    prev_len = GetEnvironmentVariableW( L"WINE_USE_PORTAL_PICKER", prev_env, ARRAY_SIZE(prev_env) );
+    if (!getenv( "WINE_STORAGE_TEST_PORTAL" ))
+        SetEnvironmentVariableW( L"WINE_USE_PORTAL_PICKER", L"0" );
 
     /* PickSingleFileAsync is modal-synchronous: run it on a worker thread,
      * wait for the common dialog window, cancel it, expect a null StorageFile. */
@@ -99,6 +105,9 @@ static void test_dialog( IFileOpenPicker *open_picker )
     if (file) IStorageFile_Release( file );
     IAsyncOperation_StorageFile_Release( dialog_op );
     dialog_op = NULL;
+
+    if (!getenv( "WINE_STORAGE_TEST_PORTAL" ))
+        SetEnvironmentVariableW( L"WINE_USE_PORTAL_PICKER", prev_len ? prev_env : NULL );
 }
 
 static void test_pickers(void)

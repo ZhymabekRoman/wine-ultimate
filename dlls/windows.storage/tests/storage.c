@@ -251,7 +251,7 @@ static void test_DataReader_DataWriter(void)
     ok( hr == S_OK && b_val == 0x42, "ReadByte failed, hr %#lx, val %#x\n", hr, b_val );
 
     hr = IDataReader_ReadInt32( reader, &i32_val );
-    ok( hr == S_OK && i32_val == 123456, "ReadInt32 failed, hr %#lx, val %ld\n", hr, i32_val );
+    ok( hr == S_OK && i32_val == 123456, "ReadInt32 failed, hr %#lx, val %d\n", hr, i32_val );
 
     hr = IDataReader_ReadString( reader, 12, &read_str );
     ok( hr == S_OK, "ReadString failed, hr %#lx\n", hr );
@@ -610,6 +610,7 @@ static void test_CollisionOptions_StreamContentType(void)
     IStorageFile_Release( file );
 
     /* GetFileAsync fails cleanly for a missing file (method hr or op result hr) */
+    file = NULL;
     WindowsCreateString( L"wns_missing_file.dat", 20, &str );
     hr = IStorageFolder_GetFileAsync( folder, str, &file_op );
     WindowsDeleteString( str );

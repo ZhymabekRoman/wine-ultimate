@@ -41,6 +41,8 @@
 #include "async_private.h"
 
 HRESULT async_action_create( IUnknown *invoker, async_operation_callback callback, IAsyncAction **out );
+HRESULT async_action_create_ex( IUnknown *invoker, async_operation_callback callback,
+                               void (*post_complete)( IUnknown *invoker ), IAsyncAction **out );
 
 /* Returns a handle a consumer can block on to be woken when the queue has work
  * enqueued.  Backed by a wait completion packet, so no polling is required. */

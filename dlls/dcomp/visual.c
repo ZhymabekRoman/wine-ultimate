@@ -82,6 +82,7 @@ static ULONG STDMETHODCALLTYPE visual_Release(IDCompositionVisualUnknown *iface)
         IDCompositionClip *clip = visual->clip;
         IDCompositionEffect *effect = visual->effect;
         IUnknown *content = visual->content;
+        struct composition_visual *tmp;
 
         visual->interop = NULL;
         visual->device_context = NULL;
@@ -93,7 +94,7 @@ static ULONG STDMETHODCALLTYPE visual_Release(IDCompositionVisualUnknown *iface)
         dcomp_lock();
         if (visual->is_child)
             list_remove(&visual->entry);
-        LIST_FOR_EACH_ENTRY(child, &visual->child_visuals, struct composition_visual, entry)
+        LIST_FOR_EACH_ENTRY_SAFE(child, tmp, &visual->child_visuals, struct composition_visual, entry)
         {
             list_remove(&child->entry);
             child->is_child = FALSE;

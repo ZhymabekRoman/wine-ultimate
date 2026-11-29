@@ -175,6 +175,7 @@ static const struct IActivationFactoryVtbl factory_vtbl =
 #define DQMSG_SHUTDOWN (WM_USER + 0x12)
 #define DQMSG_DESTROY  (WM_USER + 0x13)
 #define DQMSG_TIMER_HI (WM_USER + 0x14)
+#define DQMSG_SHUTDOWN_COMPLETED (WM_USER + 0x15)
 
 /* High-resolution waitable timer pacing.  WM_TIMER is quantised to the ~15.6 ms
  * system clock; Chromium/WebView2 script pacing wants 1 ms ticks, so short
@@ -227,6 +228,7 @@ struct dispatcher_queue
     IInspectable IMicrosoftUiDispatcherQueueInternal_iface;
     LONG ref;
     DWORD tid;
+    BOOL dedicated;
     struct list tid_entry;
     HWND hwnd;
     CRITICAL_SECTION cs;
@@ -437,11 +439,11 @@ static ULONG WINAPI dispatcher_queue_Release( IDispatcherQueue *iface )
     {
         if (impl->hwnd)
         {
-            PostMessageW( impl->hwnd, DQMSG_DESTROY, 0, 0 );
-            if (impl->tid) PostThreadMessageW( impl->tid, WM_QUIT, 0, 0 );
             EnterCriticalSection( &dispatcher_queue_list_lock );
             list_remove( &impl->tid_entry );
             LeaveCriticalSection( &dispatcher_queue_list_lock );
+            SendMessageW( impl->hwnd, DQMSG_DESTROY, 0, 0 );
+            if (impl->dedicated && impl->tid) PostThreadMessageW( impl->tid, WM_QUIT, 0, 0 );
         }
         dispatcher_queue_destroy_wake( impl );
         DeleteCriticalSection( &impl->cs );
@@ -994,7 +996,7 @@ static void dispatcher_queue_fire_shutdown_events( struct dispatcher_queue *queu
     IDispatcherQueue_Release( iface );
 }
 
-static HRESULT dispatcher_queue_shutdown( struct dispatcher_queue *queue )
+static HRESULT dispatcher_queue_shutdown_drain( struct dispatcher_queue *queue )
 {
     if (!queue) return S_OK;
     EnterCriticalSection( &queue->cs );
@@ -1009,6 +1011,32 @@ static HRESULT dispatcher_queue_shutdown( struct dispatcher_queue *queue )
     return S_OK;
 }
 
+static void dispatcher_queue_shutdown_complete( struct dispatcher_queue *queue )
+{
+    if (!queue) return;
+    if (queue->hwnd) SendMessageW( queue->hwnd, DQMSG_SHUTDOWN_COMPLETED, 0, 0 );
+}
+
+static HRESULT dispatcher_queue_shutdown( struct dispatcher_queue *queue )
+{
+    if (!queue) return S_OK;
+    EnterCriticalSection( &queue->cs );
+    if (queue->shutdown)
+    {
+        LeaveCriticalSection( &queue->cs );
+        return S_OK;
+    }
+    queue->shutdown = TRUE;
+    LeaveCriticalSection( &queue->cs );
+    if (queue->hwnd)
+    {
+        SendMessageW( queue->hwnd, DQMSG_SHUTDOWN, 0, 0 );
+        SendMessageW( queue->hwnd, DQMSG_SHUTDOWN_COMPLETED, 0, 0 );
+    }
+    if (queue->dedicated && queue->tid) PostThreadMessageW( queue->tid, WM_QUIT, 0, 0 );
+    return S_OK;
+}
+
 static LRESULT WINAPI dispatcher_queue_wndproc( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam )
 {
     struct dispatcher_queue *queue = (struct dispatcher_queue *)GetWindowLongPtrW( hwnd, GWLP_USERDATA );
@@ -1016,7 +1044,7 @@ static LRESULT WINAPI dispatcher_queue_wndproc( HWND hwnd, UINT msg, WPARAM wpar
     switch (msg)
     {
     case DQMSG_RUN:
-        TRACE( "run tid %04x\n", GetCurrentThreadId() );
+        TRACE( "run tid %04lx\n", GetCurrentThreadId() );
         dispatcher_queue_run_next( queue );
         /* One DQMSG_RUN is posted per enqueue; keep the pump running while the
          * priority bands still hold work. */
@@ -1026,6 +1054,9 @@ static LRESULT WINAPI dispatcher_queue_wndproc( HWND hwnd, UINT msg, WPARAM wpar
     case DQMSG_SHUTDOWN:
         dispatcher_queue_fire_shutdown_events( queue, TRUE );
         dispatcher_queue_drain( queue );
+        return 0;
+
+    case DQMSG_SHUTDOWN_COMPLETED:
         dispatcher_queue_fire_shutdown_events( queue, FALSE );
         return 0;
 
@@ -1042,6 +1073,7 @@ static LRESULT WINAPI dispatcher_queue_wndproc( HWND hwnd, UINT msg, WPARAM wpar
                 IDispatcherQueueHandler_Release( item->handler );
                 free( item );
             }
+            queue->hwnd = NULL;
             DestroyWindow( hwnd );
         }
         return 0;
@@ -1089,7 +1121,7 @@ static HRESULT dispatcher_queue_bind_thread( struct dispatcher_queue *queue )
     queue->hwnd = CreateWindowExW( 0, class_name, NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL );
     if (!queue->hwnd) return E_FAIL;
     SetWindowLongPtrW( queue->hwnd, GWLP_USERDATA, (LPARAM)queue );
-    TRACE( "bind tid %04x hwnd %p\n", GetCurrentThreadId(), queue->hwnd );
+    TRACE( "bind tid %04lx hwnd %p\n", GetCurrentThreadId(), queue->hwnd );
 
     InitOnceExecuteOnce( &dispatcher_queue_init_once, dispatcher_queue_init_once_cb, NULL, NULL );
     EnterCriticalSection( &dispatcher_queue_list_lock );
@@ -1130,9 +1162,11 @@ struct dq_dedicated_thread_init
 static DWORD WINAPI dispatcher_queue_thread_proc( void *param )
 {
     struct dq_dedicated_thread_init *init = param;
+    struct dispatcher_queue *queue = init->queue;
     MSG msg;
 
-    init->hr = dispatcher_queue_bind_thread( init->queue );
+    init->hr = dispatcher_queue_bind_thread( queue );
+    if (SUCCEEDED( init->hr )) IDispatcherQueue_AddRef( &queue->IDispatcherQueue_iface );
     SetEvent( init->ready );
     if (FAILED( init->hr )) return 0;
 
@@ -1141,6 +1175,8 @@ static DWORD WINAPI dispatcher_queue_thread_proc( void *param )
         TranslateMessage( &msg );
         DispatchMessageW( &msg );
     }
+    if (queue->hwnd) SendMessageW( queue->hwnd, DQMSG_DESTROY, 0, 0 );
+    IDispatcherQueue_Release( &queue->IDispatcherQueue_iface );
     return 0;
 }
 
@@ -1151,6 +1187,7 @@ static HRESULT dispatcher_queue_create_dedicated( struct dispatcher_queue **out 
     DWORD tid;
 
     if (!(*out = dispatcher_queue_alloc())) return E_OUTOFMEMORY;
+    (*out)->dedicated = TRUE;
     init.queue = *out;
     init.hr = E_FAIL;
     if (!(init.ready = CreateEventW( NULL, TRUE, FALSE, NULL )))
@@ -1542,6 +1579,7 @@ struct dispatcher_queue_controller
     IDispatcherQueueController IDispatcherQueueController_iface;
     const void *IDispatcherQueueController2_vtbl;
     struct dispatcher_queue *queue;
+    IAsyncAction *shutdown_action;
     DispatcherQueueOptions options;
     LONG ref;
 };
@@ -1648,6 +1686,7 @@ static ULONG WINAPI dispatcher_queue_controller_Release( IDispatcherQueueControl
 
     if (!ref)
     {
+        if (impl->shutdown_action) IAsyncAction_Release( impl->shutdown_action );
         if (impl->queue)
         {
             dispatcher_queue_shutdown( impl->queue );
@@ -1699,19 +1738,37 @@ static HRESULT WINAPI dispatcher_queue_controller_get_DispatcherQueue( IDispatch
 
 static HRESULT shutdown_queue_async( IUnknown *invoker, IUnknown *param, PROPVARIANT *result, BOOL called_async )
 {
-    struct dispatcher_queue_controller *impl = impl_from_IDispatcherQueueController( (IDispatcherQueueController *)invoker );
+    struct dispatcher_queue *queue = invoker ? impl_from_IDispatcherQueue( (IDispatcherQueue *)invoker ) : NULL;
     if (!called_async) return STATUS_PENDING;
-    return dispatcher_queue_shutdown( impl->queue );
+    return dispatcher_queue_shutdown_drain( queue );
+}
+
+static void shutdown_queue_post_complete( IUnknown *invoker )
+{
+    struct dispatcher_queue *queue = invoker ? impl_from_IDispatcherQueue( (IDispatcherQueue *)invoker ) : NULL;
+    dispatcher_queue_shutdown_complete( queue );
 }
 
 static HRESULT WINAPI dispatcher_queue_controller_ShutdownQueueAsync( IDispatcherQueueController *iface, IAsyncAction **operation )
 {
+    struct dispatcher_queue_controller *impl = impl_from_IDispatcherQueueController( iface );
+    HRESULT hr;
+
     TRACE( "iface %p, operation %p\n", iface, operation );
 
     if (!operation) return E_POINTER;
     *operation = NULL;
 
-    return async_action_create( (IUnknown *)iface, shutdown_queue_async, operation );
+    if (!impl->shutdown_action)
+    {
+        IUnknown *queue_unk = impl->queue ? (IUnknown *)&impl->queue->IDispatcherQueue_iface : NULL;
+        hr = async_action_create_ex( queue_unk, shutdown_queue_async, shutdown_queue_post_complete, &impl->shutdown_action );
+        if (FAILED( hr )) return hr;
+    }
+
+    IAsyncAction_AddRef( impl->shutdown_action );
+    *operation = impl->shutdown_action;
+    return S_OK;
 }
 
 static const struct IDispatcherQueueControllerVtbl dispatcher_queue_controller_vtbl =

@@ -277,7 +277,6 @@ static void check_create_dispatcher_queue_controller_( unsigned int line, DWORD 
     if (hr == E_INVALIDARG) return;
 
     hr = IDispatcherQueueController_get_DispatcherQueue( dispatcher_queue_controller, &dispatcher_queue );
-    todo_wine
     ok_(__FILE__, line)( hr == S_OK, "got IDispatcherQueueController_get_DispatcherQueue hr %#lx.\n", hr );
     if (FAILED(hr)) goto done;
 
@@ -319,7 +318,7 @@ static void check_create_dispatcher_queue_controller_( unsigned int line, DWORD 
     /* shutdown waits for queued handlers */
     if (winetest_platform_is_wine) Sleep( 200 );
     ret = WaitForSingleObject( event_handler->event, 100 );
-    todo_wine ok_(__FILE__, line)( ret == WAIT_TIMEOUT, "Unexpected wait result %lu.\n", ret );
+    ok_(__FILE__, line)( ret == WAIT_TIMEOUT, "Unexpected wait result %lu.\n", ret );
     SetEvent( queue_handler->event );
 
     /* queue uses the message loop when dispatched on current thread */
@@ -448,18 +447,14 @@ static void test_DispatcherQueueController_Statics(void)
     ok( hr == S_OK, "got hr %#lx.\n", hr );
 
     hr = IDispatcherQueueControllerStatics_CreateOnDedicatedThread( dispatcher_queue_controller_statics, NULL );
-    todo_wine
     ok( hr == E_POINTER || hr == 0x80000005 /* win10 22h2 */, "got hr %#lx.\n", hr );
     hr = IDispatcherQueueControllerStatics_CreateOnDedicatedThread( dispatcher_queue_controller_statics, &dispatcher_queue_controller );
-    todo_wine
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     if (FAILED(hr)) goto done;
 
     hr = IDispatcherQueueController_get_DispatcherQueue( dispatcher_queue_controller, NULL );
-    todo_wine
     ok( hr == E_POINTER || hr == 0x80000005 /* win10 22h2 */, "got hr %#lx.\n", hr );
     hr = IDispatcherQueueController_get_DispatcherQueue( dispatcher_queue_controller, &dispatcher_queue );
-    todo_wine
     ok( hr == S_OK, "got hr %#lx.\n", hr );
 
     check_interface( dispatcher_queue, &IID_IUnknown );
@@ -510,7 +505,7 @@ static void test_DispatcherQueueController_Statics(void)
     /* shutdown waits for queued handlers */
     if (winetest_platform_is_wine) Sleep( 200 );
     ret = WaitForSingleObject( event_handler->event, 100 );
-    todo_wine ok( ret == WAIT_TIMEOUT, "Unexpected wait result %lu.\n", ret );
+    ok( ret == WAIT_TIMEOUT, "Unexpected wait result %lu.\n", ret );
 
     SetEvent( queue_handler->event );
     ret = WaitForSingleObject( event_handler->event, 5000 );
@@ -549,7 +544,16 @@ done:
 static void test_coreuicall_session( void )
 {
     void *session = NULL, *session2 = NULL;
+    HMODULE cmxp;
     HRESULT hr;
+
+    cmxp = LoadLibraryW( L"CoreMessagingXP.dll" );
+    if (!cmxp)
+    {
+        skip( "CoreMessagingXP.dll not available, skipping CoreUICall session tests.\n" );
+        return;
+    }
+    FreeLibrary( cmxp );
 
     hr = CoreMsgCreateSession( 0, &session );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
@@ -579,7 +583,16 @@ static void test_coreuicall_conversation( void )
     ULONG max = 0, val = 7;
     void *slots[] = {&val};
     void *addr = NULL;
+    HMODULE cmxp;
     HRESULT hr;
+
+    cmxp = LoadLibraryW( L"CoreMessagingXP.dll" );
+    if (!cmxp)
+    {
+        skip( "CoreMessagingXP.dll not available, skipping CoreUICall conversation tests.\n" );
+        return;
+    }
+    FreeLibrary( cmxp );
 
     hr = CoreMsgCreateSession( 0, &session );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
@@ -593,11 +606,11 @@ static void test_coreuicall_conversation( void )
 
     hr = CoreUICallComputeMaximumMessageSize( send, tds, 1, 0, 0, 0, &max );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
-    ok( max == 16, "got max %u.\n", max );
+    ok( max == 16, "got max %lu.\n", max );
 
     hr = CoreUICallComputeMaximumMessageSize( send, tds2, 1, 0, 0, 0, &max );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
-    ok( max == 24, "got max %u.\n", max );
+    ok( max == 24, "got max %lu.\n", max );
 
     /* 8 byte header + [u32 size=4][u32] + [u32 size=2][u16][pad] */
     {
@@ -630,7 +643,7 @@ static void test_coreuicall_conversation( void )
     ok( !!peer_send, "got NULL host.\n" );
     hr = CoreUICallSendVaList( peer_send, 0, 0, 1, 1, td_dword, slots );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
-    ok( val == 7, "got val %u.\n", val );
+    ok( val == 7, "got val %lu.\n", val );
 
     hr = CoreUICallSendVaList( NULL, 0, 0, 1, 1, td_dword, slots );
     ok( hr == E_INVALIDARG, "got hr %#lx.\n", hr );
@@ -928,7 +941,7 @@ static void test_DispatcherQueueTimer( void )
 
     ret = WaitForSingleObject( handler->event, 5000 );
     ok( !ret, "got tick wait result %lu.\n", ret );
-    ok( handler->tid == queue_tid, "got tick tid %04x, queue tid %04x.\n", handler->tid, queue_tid );
+    ok( handler->tid == queue_tid, "got tick tid %04lx, queue tid %04lx.\n", handler->tid, queue_tid );
 
     /* Non-repeating: a single tick, then IsRunning drops back to FALSE. */
     hr = IDispatcherQueueTimer_get_IsRunning( timer, &result );

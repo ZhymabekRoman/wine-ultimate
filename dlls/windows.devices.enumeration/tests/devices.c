@@ -686,12 +686,12 @@ static void test_DeviceInformation_obj( int line, IDeviceInformation *info )
     hr = IDeviceInformation_get_Id( info, &id );
     ok_(__FILE__, line)( hr == S_OK, "get_Id failed, got hr %#lx\n", hr );
     hr = IDeviceInformation_get_Name( info, &str );
-    todo_wine ok_(__FILE__, line)( hr == S_OK, "get_Name failed, got hr %#lx\n", hr );
+    ok_(__FILE__, line)( hr == S_OK, "get_Name failed, got hr %#lx\n", hr );
     WindowsDeleteString( str );
     hr = IDeviceInformation_get_IsEnabled( info, &bool_val );
-    todo_wine ok_(__FILE__, line)( hr == S_OK, "get_IsEnabled failed, got hr %#lx\n", hr );
+    ok_(__FILE__, line)( hr == S_OK, "get_IsEnabled failed, got hr %#lx\n", hr );
     hr = IDeviceInformation_get_IsDefault( info, &bool_val );
-    todo_wine ok_(__FILE__, line)( hr == S_OK, "get_IsDefault failed, got hr %#lx\n", hr );
+    ok_(__FILE__, line)( hr == S_OK, "get_IsDefault failed, got hr %#lx\n", hr );
 }
 
 static void test_DeviceInformation_properties( IDeviceInformation *info, const struct device_property *exp_props, SIZE_T exp_props_len )

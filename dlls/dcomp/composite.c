@@ -621,6 +621,12 @@ static HRESULT composite_surface_to_backbuffer(struct composition_target *target
         viewport.MaxDepth = 1;
         ID3D11DeviceContext_RSSetViewports(d3d11_device_context, 1, &viewport);
         ID3D11DeviceContext_Draw(d3d11_device_context, 4, 0);
+        {
+            ID3D11ShaderResourceView *null_srv = NULL;
+            ID3D11DeviceContext_PSSetShaderResources(d3d11_device_context, 0, 1, &null_srv);
+            ID3D11DeviceContext_OMSetRenderTargets(d3d11_device_context, 0, NULL, NULL);
+            ID3D11DeviceContext_Flush(d3d11_device_context);
+        }
         hr = S_OK;
         goto done;
     }
@@ -1779,6 +1785,9 @@ static void snapshot_device_targets(struct composition_device *device, BOOL *has
     dcomp_lock();
     LIST_FOR_EACH_ENTRY(target, &device->targets, struct composition_target, entry)
     {
+        if (!target->committed)
+            continue;
+
         if (!(snap = device_alloc_snapshot(device)))
             continue;
 
@@ -2532,6 +2541,9 @@ static BOOL device_check_swapchains(struct composition_device *device, BOOL *has
     LIST_FOR_EACH_ENTRY(target, &device->targets, struct composition_target, entry)
     {
         RECT rc;
+        if (!target->committed)
+            continue;
+
         if (target->hwnd && IsWindow(target->hwnd))
         {
             BOOL vis = IsWindowVisible(target->hwnd) && !IsIconic(target->hwnd);

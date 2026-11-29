@@ -38,6 +38,7 @@ struct async_info
     LONG ref;
 
     async_operation_callback callback;
+    void (*post_complete)( IUnknown *invoker );
     TP_WORK *async_run_work;
     IUnknown *invoker;
     IUnknown *param;
@@ -178,6 +179,8 @@ static HRESULT WINAPI async_impl_get_Result( IAsyncInfoImpl *iface, PROPVARIANT 
 static BOOL async_info_complete( struct async_info *impl, BOOL called_async )
 {
     IInspectable *operation = impl->IInspectable_outer;
+    void (*post_complete)( IUnknown *invoker );
+    IUnknown *invoker;
     PROPVARIANT result = {0};
     HRESULT hr;
 
@@ -201,8 +204,16 @@ static BOOL async_info_complete( struct async_info *impl, BOOL called_async )
     }
     else LeaveCriticalSection( &impl->cs );
 
+    post_complete = impl->post_complete;
+    invoker = post_complete ? impl->invoker : NULL;
+
+    if (invoker) IUnknown_AddRef( invoker );
+
     /* release refcount acquired in Start */
     IInspectable_Release( operation );
+
+    if (post_complete) post_complete( invoker );
+    if (invoker) IUnknown_Release( invoker );
 
     PropVariantClear( &result );
     return TRUE;
@@ -343,6 +354,7 @@ static void CALLBACK async_info_callback( TP_CALLBACK_INSTANCE *instance, void *
 }
 
 static HRESULT async_info_create( IUnknown *invoker, IUnknown *param, async_operation_callback callback,
+                                  void (*post_complete)( IUnknown *invoker ),
                                   IInspectable *outer, IAsyncInfoImpl **out )
 {
     struct async_info *impl;
@@ -355,6 +367,7 @@ static HRESULT async_info_create( IUnknown *invoker, IUnknown *param, async_oper
     impl->ref = 1;
 
     impl->callback = callback;
+    impl->post_complete = post_complete;
     impl->handler = HANDLER_NOT_SET;
     impl->status = Started;
     if (!(impl->async_run_work = CreateThreadpoolWork( async_info_callback, &impl->IAsyncInfoImpl_iface, NULL )))
@@ -512,7 +525,7 @@ HRESULT async_operation_boolean_create( IUnknown *invoker, IUnknown *param, asyn
     impl->IAsyncOperation_boolean_iface.lpVtbl = &async_bool_vtbl;
     impl->ref = 1;
 
-    if (FAILED(hr = async_info_create( invoker, param, callback, (IInspectable *)&impl->IAsyncOperation_boolean_iface, &impl->IAsyncInfoImpl_inner )) ||
+    if (FAILED(hr = async_info_create( invoker, param, callback, NULL, (IInspectable *)&impl->IAsyncOperation_boolean_iface, &impl->IAsyncInfoImpl_inner )) ||
         FAILED(hr = IAsyncInfoImpl_Start( impl->IAsyncInfoImpl_inner )))
     {
         if (impl->IAsyncInfoImpl_inner) IAsyncInfoImpl_Release( impl->IAsyncInfoImpl_inner );
@@ -651,7 +664,8 @@ static const struct IAsyncActionVtbl async_action_vtbl =
     async_action_GetResults,
 };
 
-HRESULT async_action_create( IUnknown *invoker, async_operation_callback callback, IAsyncAction **out )
+HRESULT async_action_create_ex( IUnknown *invoker, async_operation_callback callback,
+                               void (*post_complete)( IUnknown *invoker ), IAsyncAction **out )
 {
     struct async_action *impl;
     HRESULT hr;
@@ -661,7 +675,7 @@ HRESULT async_action_create( IUnknown *invoker, async_operation_callback callbac
     impl->IAsyncAction_iface.lpVtbl = &async_action_vtbl;
     impl->ref = 1;
 
-    if (FAILED(hr = async_info_create( invoker, NULL, callback, (IInspectable *)&impl->IAsyncAction_iface, &impl->IAsyncInfoImpl_inner )) ||
+    if (FAILED(hr = async_info_create( invoker, NULL, callback, post_complete, (IInspectable *)&impl->IAsyncAction_iface, &impl->IAsyncInfoImpl_inner )) ||
         FAILED(hr = IAsyncInfoImpl_Start( impl->IAsyncInfoImpl_inner )))
     {
         if (impl->IAsyncInfoImpl_inner) IAsyncInfoImpl_Release( impl->IAsyncInfoImpl_inner );
@@ -672,4 +686,9 @@ HRESULT async_action_create( IUnknown *invoker, async_operation_callback callbac
     *out = &impl->IAsyncAction_iface;
     TRACE( "created IAsyncAction %p\n", *out );
     return S_OK;
+}
+
+HRESULT async_action_create( IUnknown *invoker, async_operation_callback callback, IAsyncAction **out )
+{
+    return async_action_create_ex( invoker, callback, NULL, out );
 }

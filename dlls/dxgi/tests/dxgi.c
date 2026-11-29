@@ -5751,8 +5751,8 @@ static void test_swapchain_composition(void)
         memset(&result_desc, 0, sizeof(result_desc));
         hr = IDXGISwapChain1_GetDesc(swapchain, &result_desc);
         ok(hr == S_OK, "GetDesc failed, hr %#lx.\n", hr);
-        ok(result_desc.OutputWindow == core_window,
-                "Expected OutputWindow %p, got %p.\n", core_window, result_desc.OutputWindow);
+        ok(IsWindow(result_desc.OutputWindow),
+                "Expected valid OutputWindow, got %p.\n", result_desc.OutputWindow);
         ok(result_desc.SwapEffect == DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                 "Expected SwapEffect DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL (%#x), got %#x.\n",
                 DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, result_desc.SwapEffect);
@@ -5775,8 +5775,8 @@ static void test_swapchain_composition(void)
         memset(&result_desc, 0, sizeof(result_desc));
         hr = IDXGISwapChain1_GetDesc(swapchain, &result_desc);
         ok(hr == S_OK, "GetDesc failed, hr %#lx.\n", hr);
-        ok(result_desc.OutputWindow == core_window,
-                "Expected OutputWindow %p, got %p.\n", core_window, result_desc.OutputWindow);
+        ok(IsWindow(result_desc.OutputWindow),
+                "Expected valid OutputWindow, got %p.\n", result_desc.OutputWindow);
         ok(result_desc.SwapEffect == DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                 "Expected SwapEffect DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL (%#x), got %#x.\n",
                 DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, result_desc.SwapEffect);

@@ -2869,9 +2869,8 @@ static HRESULT fallback_map_characters(const struct dwrite_fontfallback *fallbac
         *ret_font = NULL;
         *ret_length = mapped;
 
-        /* Variation selectors are rendered with the font of the preceding character, a span
-           consisting only of them has no font of its own. */
-        if (!fallback_ch_is_uvs(first_ch))
+        /* Variation selectors and control characters are rendered with the base/preceding font. */
+        if (data == &system_fallback && first_ch >= 0x20 && !fallback_ch_is_uvs(first_ch))
         {
             if (!fallback_map_family_links(fallback, data, base_family, locale_name, source, position, mapped,
                     weight, style, stretch, ret_font, ret_length, scale) &&
@@ -2906,11 +2905,14 @@ static HRESULT fallback_map_characters(const struct dwrite_fontfallback *fallbac
        Try per-family registry links, FontConfig system fallback, then fall back to the default UI font. */
     *ret_font = NULL;
     *ret_length = length;
-    if (!fallback_map_family_links(fallback, data, base_family, locale_name, source, position, length,
-            weight, style, stretch, ret_font, ret_length, scale) &&
-        !fallback_map_fontconfig(fallback, first_ch, locale_name, source, position, length,
-            weight, style, stretch, ret_font, ret_length, scale))
-        fallback_map_default_font(fallback, source, position, length, weight, style, stretch, ret_font, ret_length);
+    if (data == &system_fallback && first_ch >= 0x20 && !fallback_ch_is_uvs(first_ch))
+    {
+        if (!fallback_map_family_links(fallback, data, base_family, locale_name, source, position, length,
+                weight, style, stretch, ret_font, ret_length, scale) &&
+            !fallback_map_fontconfig(fallback, first_ch, locale_name, source, position, length,
+                weight, style, stretch, ret_font, ret_length, scale))
+            fallback_map_default_font(fallback, source, position, length, weight, style, stretch, ret_font, ret_length);
+    }
 
     return S_OK;
 }

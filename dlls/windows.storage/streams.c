@@ -3787,7 +3787,7 @@ static struct random_access_stream_reference_statics stream_ref_statics_obj =
 {
     {&stream_ref_factory_vtbl},
     {&stream_ref_statics_vtbl},
-    {&sr_def_v}, 1,
+    {&sr_def_v}, 0,
 };
 
 IActivationFactory *random_access_stream_reference_factory = &stream_ref_statics_obj.IActivationFactory_iface;

@@ -174,6 +174,7 @@ struct composition_target
     IDCompositionDevice *device;
     IDCompositionVisual *root;
     BOOL topmost;
+    BOOL committed;
     HWND hwnd;
     HANDLE shared_visual_handle;
     HANDLE last_published_surface;

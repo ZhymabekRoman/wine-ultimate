@@ -379,6 +379,7 @@ static HRESULT STDMETHODCALLTYPE device_Commit(IDCompositionDevice *iface)
     dcomp_lock();
     LIST_FOR_EACH_ENTRY(t, &device->targets, struct composition_target, entry)
     {
+        t->committed = TRUE;
         TRACE("DCOMP: device_Commit device %p has target %p hwnd %p root %p\n",
             device, t, t->hwnd, t->root);
         if (t->shared_visual_handle && t->root && n_republish < (int)ARRAY_SIZE(to_republish))
