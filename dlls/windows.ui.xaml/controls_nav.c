@@ -1291,12 +1291,52 @@ void uwp_combobox_get_item_label( struct uwp_element *cb, IInspectable *item, WC
                 if (uwp_unbox_string( iel->content, buf, buf_len ) && buf[0])
                     return;
             }
+            uwp_paint_first_subtree_text( iel, buf, (size_t)buf_len, 0 );
+            if (buf[0]) return;
+            if (iel->dp_cnt > 0 && iel->dp_store)
+            {
+                int di;
+                AcquireSRWLockShared( &iel->dp_lock );
+                for (di = 0; di < iel->dp_cnt && !buf[0]; di++)
+                {
+                    const WCHAR *dpn = xaml_dp_get_name( iel->dp_store[di].dp );
+                    if (iel->dp_store[di].value && (!wcscmp( dpn, L"Content" ) || !wcscmp( dpn, L"Text" )))
+                    {
+                        if (!uwp_unbox_string( iel->dp_store[di].value, buf, buf_len ))
+                        {
+                            struct uwp_element *vel = uwp_elem_from_any( iel->dp_store[di].value );
+                            if (vel) uwp_paint_first_subtree_text( vel, buf, (size_t)buf_len, 0 );
+                        }
+                    }
+                }
+                ReleaseSRWLockShared( &iel->dp_lock );
+                if (buf[0]) return;
+            }
+            if (iel->data_context)
+            {
+                uwp_combobox_get_item_label( cb, iel->data_context, buf, buf_len );
+                if (buf[0]) return;
+            }
+        }
+    }
+    if (cb && cb->children_coll)
+    {
+        struct uwp_vec_view *cv = CONTAINING_RECORD( cb->children_coll, struct uwp_vec_view, IInspectable_iface );
+        unsigned int k;
+        for (k = 0; k < cv->count; k++)
+        {
+            struct uwp_element *ch = uwp_elem_from_any( cv->items[k] );
+            if (ch && ch->data_context && uwp_items_equal( ch->data_context, item ))
+            {
+                uwp_paint_first_subtree_text( ch, buf, (size_t)buf_len, 0 );
+                if (buf[0]) return;
+            }
         }
     }
     if (uwp_unbox_string( item, buf, buf_len ) && buf[0])
         return;
     {
-        static const WCHAR *const cb_props[] = { L"DisplayName", L"Name", L"Title", L"Header", L"Label", L"Text", L"Content" };
+        static const WCHAR *const cb_props[] = { L"DisplayName", L"Name", L"Title", L"Header", L"Label", L"Text", L"Content", L"Value" };
         if (uwp_vm_query_string_prop( item, cb_props, ARRAY_SIZE(cb_props), buf, buf_len ) && buf[0])
             return;
     }
@@ -1400,6 +1440,11 @@ void uwp_combobox_set_open( struct uwp_element *cb, BOOL open )
         uwp_fire_cb_event( cb, UWP_EV_REG( cb, cb_closed_reg ) );
     }
     TRACE( "uwp_combobox_set_open(%s) -> %d\n", debugstr_w(cb->name), (int)open );
+    if (open && cb->items_source && (cb->item_template || cb->item_template_selector) &&
+        (!cb->children_coll || CONTAINING_RECORD( cb->children_coll, struct uwp_vec_view, IInspectable_iface )->count == 0))
+    {
+        uwp_items_ctrl_materialize_source( cb, cb->items_source );
+    }
     uwp_invalidate_window();
 }
 
@@ -1474,6 +1519,14 @@ void uwp_selector_set_selection( struct uwp_element *impl, INT32 new_idx, IInspe
         struct uwp_element *ce = (cv && cv->count > 0) ? uwp_elem_from_any( cv->items[0] ) : NULL;
         if (changed && ce && ce->dt_binding_connector && resolved_item)
             uwp_fe_put_DataContext( &ce->IInspectable_iface, resolved_item );
+    }
+    if (impl->class_flags & UWP_CF_RADIO_BUTTON)
+    {
+        for (i = 0; i < count; i++)
+        {
+            struct uwp_element *ri = uwp_elem_from_any( items[i] );
+            if (ri) uwp_toggle_button_set_checked( ri, (i == resolved_idx) ? 1 : 0, FALSE );
+        }
     }
 
     /* Synchronize SelectedItem / SelectedIndex DPs through SetValue when changed

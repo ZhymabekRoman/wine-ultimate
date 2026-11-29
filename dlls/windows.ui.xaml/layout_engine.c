@@ -1343,6 +1343,7 @@ static double uwp_measure_natural_height_uncached( const struct uwp_element *el,
         if (el->media && el->media->img_h > 0) best = (double)el->media->img_h;
     }
     else if ((el->kind == UWP_KIND_STACK_PANEL ||
+              (el->kind == UWP_KIND_GENERIC && wcsstr( el->class_name, L"Panel" )) ||
               ((el->class_flags & UWP_CF_RADIO_BUTTON) && el->kind != UWP_KIND_TOGGLE_BUTTON)) && el->children_coll)
     {
         struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
@@ -2699,6 +2700,11 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
         if (ch && ch != el) uwp_arrange_element( ch, rc );
     }
     if (el->kind == UWP_KIND_WRAP_PANEL && el->children_coll) { arrange_wrap_panel( el, rc ); return; }
+    if (el->kind == UWP_KIND_GENERIC && wcsstr( el->class_name, L"Panel" ) && el->children_coll)
+    {
+        arrange_stack_panel( el, rc, w, h );
+        return;
+    }
     if (el->kind != UWP_KIND_GRID && el->kind != UWP_KIND_STACK_PANEL && el->kind != UWP_KIND_WRAP_PANEL &&
         !uwp_is_combobox( el ) && !uwp_is_autosuggest( el ) && el->children_coll)
         arrange_generic_children( el, rc );
