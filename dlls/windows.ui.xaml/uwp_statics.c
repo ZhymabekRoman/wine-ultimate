@@ -1416,13 +1416,56 @@ const void *uwp_uielement_routed_statics_vtbl[32] =
     [6 ... 31] = uwp_cf_routed_event_other,
 };
 
-static HRESULT WINAPI uwp_grid_statics_SetProp( void *iface, void *elem, INT32 val )
+static HRESULT WINAPI uwp_grid_statics_GetRow( void *iface, void *elem, INT32 *out )
 {
+    struct uwp_element *el = uwp_elem_from_any( elem );
+    if (!out) return E_POINTER;
+    *out = el ? el->grid_row : 0;
     return S_OK;
 }
-static HRESULT WINAPI uwp_grid_statics_GetProp( void *iface, void *elem, INT32 *out )
+static HRESULT WINAPI uwp_grid_statics_SetRow( void *iface, void *elem, INT32 val )
 {
-    if (out) *out = 0;
+    struct uwp_element *el = uwp_elem_from_any( elem );
+    if (el) el->grid_row = max( 0, val );
+    return S_OK;
+}
+static HRESULT WINAPI uwp_grid_statics_GetColumn( void *iface, void *elem, INT32 *out )
+{
+    struct uwp_element *el = uwp_elem_from_any( elem );
+    if (!out) return E_POINTER;
+    *out = el ? el->grid_col : 0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_grid_statics_SetColumn( void *iface, void *elem, INT32 val )
+{
+    struct uwp_element *el = uwp_elem_from_any( elem );
+    if (el) el->grid_col = max( 0, val );
+    return S_OK;
+}
+static HRESULT WINAPI uwp_grid_statics_GetRowSpan( void *iface, void *elem, INT32 *out )
+{
+    struct uwp_element *el = uwp_elem_from_any( elem );
+    if (!out) return E_POINTER;
+    *out = (el && el->grid_row_span > 0) ? el->grid_row_span : 1;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_grid_statics_SetRowSpan( void *iface, void *elem, INT32 val )
+{
+    struct uwp_element *el = uwp_elem_from_any( elem );
+    if (el) el->grid_row_span = max( 1, val );
+    return S_OK;
+}
+static HRESULT WINAPI uwp_grid_statics_GetColumnSpan( void *iface, void *elem, INT32 *out )
+{
+    struct uwp_element *el = uwp_elem_from_any( elem );
+    if (!out) return E_POINTER;
+    *out = (el && el->grid_col_span > 0) ? el->grid_col_span : 1;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_grid_statics_SetColumnSpan( void *iface, void *elem, INT32 val )
+{
+    struct uwp_element *el = uwp_elem_from_any( elem );
+    if (el) el->grid_col_span = max( 1, val );
     return S_OK;
 }
 const void *uwp_grid_statics_vtbl[24] =
@@ -1433,18 +1476,18 @@ const void *uwp_grid_statics_vtbl[24] =
     [3] = uwp_cf_GetIids,
     [4] = uwp_cf_GetRuntimeClassName,
     [5] = uwp_cf_GetTrustLevel,
-    [6] = uwp_cf_dp_prop,             /* RowProperty */
-    [7] = uwp_grid_statics_GetProp,   /* GetRow */
-    [8] = uwp_grid_statics_SetProp,   /* SetRow */
-    [9] = uwp_cf_dp_prop,             /* ColumnProperty */
-    [10] = uwp_grid_statics_GetProp,  /* GetColumn */
-    [11] = uwp_grid_statics_SetProp,  /* SetColumn */
-    [12] = uwp_cf_dp_prop,            /* RowSpanProperty */
-    [13] = uwp_grid_statics_GetProp,  /* GetRowSpan */
-    [14] = uwp_grid_statics_SetProp,  /* SetRowSpan */
-    [15] = uwp_cf_dp_prop,            /* ColumnSpanProperty */
-    [16] = uwp_grid_statics_GetProp,  /* GetColumnSpan */
-    [17] = uwp_grid_statics_SetProp,  /* SetColumnSpan */
+    [6] = uwp_cf_dp_prop,                 /* RowProperty */
+    [7] = uwp_grid_statics_GetRow,        /* GetRow */
+    [8] = uwp_grid_statics_SetRow,        /* SetRow */
+    [9] = uwp_cf_dp_prop,                 /* ColumnProperty */
+    [10] = uwp_grid_statics_GetColumn,    /* GetColumn */
+    [11] = uwp_grid_statics_SetColumn,    /* SetColumn */
+    [12] = uwp_cf_dp_prop,                /* RowSpanProperty */
+    [13] = uwp_grid_statics_GetRowSpan,   /* GetRowSpan */
+    [14] = uwp_grid_statics_SetRowSpan,   /* SetRowSpan */
+    [15] = uwp_cf_dp_prop,                /* ColumnSpanProperty */
+    [16] = uwp_grid_statics_GetColumnSpan,/* GetColumnSpan */
+    [17] = uwp_grid_statics_SetColumnSpan,/* SetColumnSpan */
     [18 ... 23] = uwp_generic_noop,
 };
 

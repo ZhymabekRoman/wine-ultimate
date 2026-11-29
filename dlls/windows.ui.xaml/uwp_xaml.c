@@ -114,7 +114,7 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
     if (wcsstr( cls, L"DropDownButton" )) flags |= UWP_CF_DROP_DOWN_BUTTON;
     if (wcsstr( cls, L"InfoBadge" )) flags |= UWP_CF_INFO_BADGE;
     if (wcsstr( cls, L"Flyout" )) flags |= UWP_CF_FLYOUT;
-    if (wcsstr( cls, L"TabView" ) && !wcsstr( cls, L"TabViewItem" )) flags |= UWP_CF_TABVIEW;
+    if (wcsstr( cls, L"TabView" ) && !wcsstr( cls, L"TabViewItem" ) && !wcsstr( cls, L"TabViewListView" )) flags |= UWP_CF_TABVIEW;
     if (wcsstr( cls, L"ToolTip" )) flags |= UWP_CF_TOOLTIP;
     if (wcsstr( cls, L"Separator" )) flags |= UWP_CF_SEPARATOR;
     if (wcsstr( cls, L"Accelerator" )) flags |= UWP_CF_ACCELERATOR;

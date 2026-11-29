@@ -359,9 +359,17 @@ BOOL uwp_fire_preview_keydown_tree( struct uwp_element *el, struct uwp_key_route
     return FALSE;
 }
 
+static struct uwp_element *g_focused_element = NULL;
+static struct uwp_element *g_last_island_root = NULL;
+
+void uwp_set_island_root( struct uwp_element *root_el )
+{
+    g_last_island_root = root_el;
+}
+
 BOOL uwp_fire_key_bubble( BOOL is_down, UINT32 vk, LPARAM lparam )
 {
-    struct uwp_element *target = g_focused_textbox ? g_focused_textbox : g_navigated_page_el;
+    struct uwp_element *target = g_focused_textbox ? g_focused_textbox : (g_focused_element ? g_focused_element : (g_navigated_page_el ? g_navigated_page_el : g_last_island_root));
     struct uwp_key_routed_args *kargs;
     struct uwp_element *cur;
     BOOL fired = FALSE;
@@ -387,6 +395,59 @@ BOOL uwp_fire_key_bubble( BOOL is_down, UINT32 vk, LPARAM lparam )
             struct xaml_event_registry *reg = is_down ? &cur->events->keydown_reg : &cur->events->keyup_reg;
             void **handlers = NULL;
             unsigned int hcnt = xaml_event_registry_snapshot_alloc( reg, &handlers );
+            if (hcnt > 0)
+            {
+                IInspectable *sender = cur->outer ? cur->outer : &cur->IInspectable_iface;
+                unsigned int hi;
+                for (hi = 0; hi < hcnt; hi++)
+                {
+                    struct xaml_event_handler *h = (struct xaml_event_handler *)handlers[hi];
+                    if (h)
+                    {
+                        __TRY { h->lpVtbl->Invoke( h, sender, &kargs->IInspectable_iface ); fired = TRUE; }
+                        __EXCEPT_ALL { WARN( "%s: exception 0x%08lx\n", __func__, (unsigned long)GetExceptionCode() ); }
+                        __ENDTRY;
+                        IUnknown_Release( (IUnknown *)handlers[hi] );
+                    }
+                }
+                free( handlers );
+            }
+        }
+    }
+    {
+        BOOL handled = kargs->handled;
+        uwp_key_args_Release( &kargs->IInspectable_iface );
+        return fired && handled;
+    }
+}
+
+BOOL uwp_fire_char_received( struct uwp_element *root_el, WCHAR ch, LPARAM lparam )
+{
+    struct uwp_element *target = g_focused_element ? g_focused_element : (root_el ? root_el : g_last_island_root);
+    struct uwp_key_routed_args *kargs;
+    struct uwp_element *cur;
+    BOOL fired = FALSE;
+
+    if (!target || !ch) return FALSE;
+    kargs = calloc( 1, sizeof(*kargs) );
+    if (!kargs) return FALSE;
+    kargs->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_key_args_vtbl;
+    kargs->ref = 1;
+    kargs->vk = (UINT32)ch;
+    kargs->handled = FALSE;
+    kargs->status.RepeatCount = (UINT32)(lparam & 0xffff) ? (UINT32)(lparam & 0xffff) : 1;
+    kargs->status.ScanCode = ((lparam >> 16) & 0xff) ? (UINT32)((lparam >> 16) & 0xff) : 1;
+    kargs->status.IsExtendedKey = (lparam & (1 << 24)) != 0;
+    kargs->status.IsMenuKeyDown = (GetKeyState( VK_MENU ) & 0x8000) != 0;
+    kargs->status.WasKeyDown = (lparam & (1 << 30)) != 0;
+    kargs->status.IsKeyReleased = FALSE;
+
+    for (cur = target; cur && !kargs->handled; cur = cur->parent)
+    {
+        if (cur->events)
+        {
+            void **handlers = NULL;
+            unsigned int hcnt = xaml_event_registry_snapshot_alloc( &cur->events->char_received_reg, &handlers );
             if (hcnt > 0)
             {
                 IInspectable *sender = cur->outer ? cur->outer : &cur->IInspectable_iface;
@@ -1329,6 +1390,15 @@ static BOOL uwp_handle_lbutton_down( HWND hwnd, struct uwp_element *root_el, int
     {
         uwp_clear_focused_textbox( hwnd );
         return FALSE;
+    }
+    if (path.count > 0)
+    {
+        struct uwp_element *prev = g_focused_element;
+        g_focused_element = path.nodes[path.count - 1];
+        if (prev && prev != g_focused_element)
+            uwp_ui_fire_lost_focus( prev );
+        if (g_focused_element && g_focused_element != prev)
+            uwp_ui_fire_got_focus( g_focused_element );
     }
 
     for (i = path.count - 1; i >= 0; i--)

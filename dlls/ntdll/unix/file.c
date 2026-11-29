@@ -7699,7 +7699,7 @@ static NTSTATUS server_ioctl_file( HANDLE handle, HANDLE event,
 
     if ((code == 0x50000f || code == 0x500013) && in_buffer && in_size == 24)
     {
-        struct { ULONG_PTR id; ULONG offset; ULONG size; void *buf; } *cd = (void *)in_buffer;
+        struct { ULONG_PTR id; void *buf; ULONG size; ULONG offset; } *cd = (void *)in_buffer;
         if (code == 0x50000f && cd->buf && cd->size)
         {
             out_buffer = cd->buf;
@@ -7716,6 +7716,25 @@ static NTSTATUS server_ioctl_file( HANDLE handle, HANDLE event,
                 wine_server_add_data( req, cd->buf, cd->size );
             if (out_buffer && out_size)
                 wine_server_set_reply( req, out_buffer, out_size );
+            status = virtual_locked_server_call( req );
+            wait_handle = wine_server_ptr_handle( reply->wait );
+            options     = reply->options;
+            if (wait_handle && status != STATUS_PENDING)
+                set_sync_iosb( io, status, wine_server_reply_size( reply ), options );
+        }
+        SERVER_END_REQ;
+    }
+    else if ((code == 0x50000b || code == 0x500006) && in_buffer && in_size == 40)
+    {
+        struct { ULONG_PTR id; ULONG status; ULONG pad; ULONG_PTR info; const void *write_buf; ULONG write_len; ULONG pad2; } *cc = (void *)in_buffer;
+        SERVER_START_REQ( ioctl )
+        {
+            req->code  = code;
+            req->async = server_async( handle, &async->io, event, apc, apc_context, iosb_client_ptr(io) );
+            wine_server_add_data( req, in_buffer, in_size );
+            if (cc->write_buf && cc->write_len && cc->write_len <= 65536)
+                wine_server_add_data( req, cc->write_buf, cc->write_len );
+            wine_server_set_reply( req, out_buffer, out_size );
             status = virtual_locked_server_call( req );
             wait_handle = wine_server_ptr_handle( reply->wait );
             options     = reply->options;

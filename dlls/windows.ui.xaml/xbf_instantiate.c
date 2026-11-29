@@ -2223,9 +2223,6 @@ static int xbf_exec_meta_ops( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_o
     switch (op)
     {
     case 0x12:
-        if (st->end_p - st->p < 6) return 0;
-        st->p += 6;
-        return 1;
     case 0x03:
     {
         DWORD plen;

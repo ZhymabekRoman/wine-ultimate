@@ -381,6 +381,7 @@ struct uwp_event_bag
     struct xaml_event_registry preview_keydown_reg;
     struct xaml_event_registry keydown_reg;
     struct xaml_event_registry keyup_reg;
+    struct xaml_event_registry char_received_reg;
     struct xaml_event_registry asb_text_changed_reg;
     struct xaml_event_registry asb_query_submitted_reg;
     struct xaml_event_registry asb_suggestion_chosen_reg;

@@ -1071,6 +1071,10 @@ static double uwp_measure_natural_width_uncached( const struct uwp_element *el, 
         if (ch && ch != el)
             best = uwp_measure_natural_width( ch, depth + 1 );
     }
+    else if (el->template_root && el->template_root != el)
+    {
+        best = uwp_measure_natural_width( el->template_root, depth + 1 );
+    }
     if (el->min_width > 0.0 && !isnan( el->min_width ) && best < el->min_width)
         best = el->min_width;
     if (el->max_width > 0.0 && !isnan( el->max_width ) && best > el->max_width)
@@ -2598,7 +2602,8 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
         el->kind == UWP_KIND_FLYOUT || el->kind == UWP_KIND_POPUP || el->kind == UWP_KIND_DEFERRED ||
         el->kind == UWP_KIND_RESOURCE_DICT || el->kind == UWP_KIND_COLOR ||
         el->kind == UWP_KIND_ACCELERATOR || el->kind == UWP_KIND_XAML_COMMAND ||
-        (uwp_is_teaching_tip( el ) && !el->is_open) || uwp_is_zero_layout_anchor( el ))
+        ((uwp_is_teaching_tip( el ) || (el->class_flags & UWP_CF_TOOLTIP) || (el->class_flags2 & UWP_CF2_CONTENT_DIALOG)) && !el->is_open) ||
+        uwp_is_zero_layout_anchor( el ))
     {
         uwp_clear_bounds_tree( el );
         return;

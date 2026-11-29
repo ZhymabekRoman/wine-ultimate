@@ -1739,7 +1739,10 @@ static const struct ICoreWindowVtbl core_window_vtbl =
     core_window_get_Bounds,
     core_window_get_CustomProperties,
     core_window_get_Dispatcher,
-    core_window_get_InputProperties,
+    core_window_get_FlowDirection,
+    core_window_put_FlowDirection,
+    core_window_get_IsInputEnabled,
+    core_window_put_IsInputEnabled,
     core_window_get_PointerCursor,
     core_window_put_PointerCursor,
     core_window_get_PointerPosition,
@@ -1784,11 +1787,7 @@ static const struct ICoreWindowVtbl core_window_vtbl =
     core_window_remove_VisibilityChanged,
     core_window_add_TouchHitTesting,
     core_window_remove_TouchHitTesting,
-    /* appended versions */
-    core_window_get_FlowDirection,
-    core_window_put_FlowDirection,
-    core_window_get_IsInputEnabled,
-    core_window_put_IsInputEnabled,};
+};
 
 #define WM_COREWINDOW_EXTEND_TITLEBAR (WM_APP + 0x42)
 #define CSD_BG_SAMPLE_TIMER_ID 1

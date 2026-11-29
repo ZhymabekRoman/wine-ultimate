@@ -152,12 +152,6 @@ static HRESULT WINAPI xaml_cw_get_Dispatcher( ICoreWindow *iface, ICoreDispatche
     struct xaml_core_window *impl = impl_from_cw_ICoreWindow( iface );
     return impl->inner ? ICoreWindow_get_Dispatcher( impl->inner, value ) : E_NOTIMPL;
 }
-static HRESULT WINAPI xaml_cw_get_InputProperties( ICoreWindow *iface,
-    __x_ABI_CWindows_CUI_CCore_CICoreWindowInputProperties **value )
-{
-    struct xaml_core_window *impl = impl_from_cw_ICoreWindow( iface );
-    return impl->inner ? ICoreWindow_get_InputProperties( impl->inner, value ) : E_NOTIMPL;
-}
 static HRESULT WINAPI xaml_cw_get_FlowDirection( ICoreWindow *iface, CoreWindowFlowDirection *value )
 {
     struct xaml_core_window *impl = impl_from_cw_ICoreWindow( iface );
@@ -544,7 +538,9 @@ static const ICoreWindowVtbl xaml_cw_vtbl =
     xaml_cw_get_Bounds,
     xaml_cw_get_CustomProperties,
     xaml_cw_get_Dispatcher,
-    xaml_cw_get_InputProperties,    xaml_cw_get_PointerCursor,
+    xaml_cw_get_FlowDirection,      xaml_cw_put_FlowDirection,
+    xaml_cw_get_IsInputEnabled,     xaml_cw_put_IsInputEnabled,
+    xaml_cw_get_PointerCursor,
     xaml_cw_put_PointerCursor,
     xaml_cw_get_PointerPosition,
     xaml_cw_get_Visible,
@@ -587,10 +583,6 @@ static const ICoreWindowVtbl xaml_cw_vtbl =
     xaml_cw_remove_VisibilityChanged,
     xaml_cw_add_TouchHitTesting,
     xaml_cw_remove_TouchHitTesting,
-    xaml_cw_get_FlowDirection,
-    xaml_cw_put_FlowDirection,
-    xaml_cw_get_IsInputEnabled,
-    xaml_cw_put_IsInputEnabled,
 };
 
 static HRESULT WINAPI xaml_cw_interop_QueryInterface( ICoreWindowInterop *iface, REFIID iid, void **out )

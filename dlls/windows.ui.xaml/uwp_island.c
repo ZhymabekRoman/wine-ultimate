@@ -263,6 +263,55 @@ void uwp_debug_dump_root( IInspectable *root )
     if (root) uwp_debug_dump_tree( uwp_elem_from_any( root ), 0, &rem );
 }
 
+static void uwp_ensure_island_core_window( void )
+{
+    static BOOL done = FALSE;
+    HMODULE hwui;
+    typedef HRESULT (WINAPI *fn_pccw)( DWORD, const WCHAR *, int, int, UINT, UINT, DWORD, void *, void *, void ** );
+    if (done) return;
+    done = TRUE;
+    hwui = GetModuleHandleW( L"windows.ui.dll" );
+    if (!hwui) hwui = LoadLibraryW( L"windows.ui.dll" );
+    if (hwui)
+    {
+        static const GUID IID_ICoreWindowStatic_UWP =
+            { 0x4d239005, 0x3c2a, 0x41b1, { 0x90, 0x22, 0x53, 0x6b, 0xb9, 0xcf, 0x93, 0xb1 } };
+        ICoreWindowStatic *cws = NULL;
+        HSTRING hs = NULL;
+        if (SUCCEEDED(WindowsCreateString( L"Windows.UI.Core.CoreWindow", 26, &hs )))
+        {
+            if (SUCCEEDED(RoGetActivationFactory( hs, &IID_ICoreWindowStatic_UWP, (void **)&cws )) && cws)
+            {
+                ICoreWindow *cw = NULL;
+                if (SUCCEEDED(ICoreWindowStatic_GetForCurrentThread( cws, &cw )) && !cw)
+                {
+                    fn_pccw pccw = (fn_pccw)GetProcAddress( hwui, (LPCSTR)1500 );
+                    void *new_cw = NULL;
+                    if (pccw && SUCCEEDED(pccw( 1, L"", -32000, -32000, 1, 1, 0, NULL, NULL, &new_cw )) && new_cw)
+                    {
+                        static const GUID IID_ICoreWindowInterop_UWP =
+                            { 0x45d64a29, 0xa63e, 0x4cb6, { 0xb4, 0x98, 0x57, 0x81, 0xd2, 0x98, 0xcb, 0x4f } };
+                        IUnknown *interop = NULL;
+                        if (SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)new_cw, &IID_ICoreWindowInterop_UWP, (void **)&interop )) && interop)
+                        {
+                            typedef HRESULT (WINAPI *fn_get_hwnd)( IUnknown *, HWND * );
+                            HWND cw_hwnd = NULL;
+                            fn_get_hwnd get_hwnd = ((fn_get_hwnd **)interop)[0][3];
+                            if (get_hwnd && SUCCEEDED(get_hwnd( interop, &cw_hwnd )) && cw_hwnd)
+                                ShowWindow( cw_hwnd, SW_HIDE );
+                            IUnknown_Release( interop );
+                        }
+                    }
+                }
+                else if (cw)
+                    ICoreWindow_Release( cw );
+                ICoreWindowStatic_Release( cws );
+            }
+            WindowsDeleteString( hs );
+        }
+    }
+}
+
 static LRESULT CALLBACK uwp_island_wndproc( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp )
 {
     struct uwp_element *impl = (struct uwp_element *)GetWindowLongPtrW( hwnd, GWLP_USERDATA );
@@ -488,15 +537,33 @@ static LRESULT CALLBACK uwp_island_wndproc( HWND hwnd, UINT msg, WPARAM wp, LPAR
         if (hwnd) InvalidateRect( hwnd, NULL, FALSE );
         return 0;
     }
+    if (msg == WM_CHAR && impl && impl->content)
+    {
+        struct uwp_element *root_el = uwp_elem_from_any( impl->content );
+        uwp_ensure_island_core_window();
+        uwp_set_island_root( root_el );
+        if (uwp_fire_char_received( root_el, (WCHAR)wp, lp ))
+            return 0;
+    }
     if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && impl && impl->content)
     {
         struct uwp_element *root_el = uwp_elem_from_any( impl->content );
-        if (uwp_dispatch_keydown( hwnd, (UINT)wp, lp, root_el ))
+        uwp_ensure_island_core_window();
+        uwp_set_island_root( root_el );
+        if (uwp_dispatch_keydown( hwnd, (UINT)wp, lp, root_el ) ||
+            uwp_fire_key_bubble( TRUE, (UINT)wp, lp ))
         {
             InvalidateRect( hwnd, NULL, FALSE );
             uwp_invalidate_window();
             return 0;
         }
+    }
+    if ((msg == WM_KEYUP || msg == WM_SYSKEYUP) && impl && impl->content)
+    {
+        struct uwp_element *root_el = uwp_elem_from_any( impl->content );
+        uwp_set_island_root( root_el );
+        if (uwp_fire_key_bubble( FALSE, (UINT)wp, lp ))
+            return 0;
     }
     return DefWindowProcW( hwnd, msg, wp, lp );
 }

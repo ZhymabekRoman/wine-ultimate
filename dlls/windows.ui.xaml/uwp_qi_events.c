@@ -622,7 +622,8 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
                     ok = uwp_is_toggle_switch( impl );
                     break;
                 case QI_GUARD_COLLECTION:
-                    ok = !impl->delegating || (impl->class_flags2 & UWP_CF2_COLLECTION) != 0;
+                    ok = !impl->delegating || (impl->class_flags2 & UWP_CF2_COLLECTION) != 0 ||
+                         (impl->class_flags & UWP_CF_LISTVIEW) != 0;
                     break;
                 }
                 if (ok) *out = (char *)impl + chosen_off;
@@ -685,6 +686,7 @@ void uwp_event_bag_destroy( struct uwp_event_bag *ev )
     xaml_event_registry_clear( &ev->preview_keydown_reg );
     xaml_event_registry_clear( &ev->keydown_reg );
     xaml_event_registry_clear( &ev->keyup_reg );
+    xaml_event_registry_clear( &ev->char_received_reg );
     xaml_event_registry_clear( &ev->asb_text_changed_reg );
     xaml_event_registry_clear( &ev->asb_query_submitted_reg );
     xaml_event_registry_clear( &ev->asb_suggestion_chosen_reg );

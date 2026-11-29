@@ -1087,6 +1087,22 @@ HRESULT WINAPI uwp_ui7_remove_PreviewKeyDown( void *iface, EventRegistrationToke
     if (!impl->events) return S_OK;
     return xaml_event_registry_remove( &impl->events->preview_keydown_reg, tok );
 }
+static HRESULT WINAPI uwp_ui7_add_CharacterReceived( void *iface, void *handler, EventRegistrationToken *tok )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_event_bag *ev;
+    if (!impl) { if (tok) tok->value = 0; return E_NOINTERFACE; }
+    ev = uwp_elem_ensure_events( impl );
+    if (!ev) return E_OUTOFMEMORY;
+    return xaml_event_registry_add( &ev->char_received_reg, handler, tok );
+}
+static HRESULT WINAPI uwp_ui7_remove_CharacterReceived( void *iface, EventRegistrationToken tok )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!impl) return E_INVALIDARG;
+    if (!impl->events) return S_OK;
+    return xaml_event_registry_remove( &impl->events->char_received_reg, tok );
+}
 const void *uwp_ui7_vtbl[32] =
 {
     [0] = uwp_sub_QueryInterface,
@@ -1096,7 +1112,9 @@ const void *uwp_ui7_vtbl[32] =
     [4] = uwp_sub_GetRuntimeClassName,
     [5] = uwp_sub_GetTrustLevel,
     [6] = uwp_ui7_get_KeyboardAccelerators,
-    [7 ... 10] = uwp_generic_noop,
+    [7] = uwp_ui7_add_CharacterReceived,
+    [8] = uwp_ui7_remove_CharacterReceived,
+    [9 ... 10] = uwp_generic_noop,
     [11] = uwp_ui7_add_PreviewKeyDown,
     [12] = uwp_ui7_remove_PreviewKeyDown,
     [13 ... 31] = uwp_generic_noop,

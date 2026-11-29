@@ -1984,16 +1984,21 @@ const void *uwp_icm_vtbl[12] =
     [10 ... 11] = uwp_generic_noop,
 };
 
+static const GUID IID_ICharacterReceivedRoutedEventArgs_UWP =
+    { 0x1b02d57a, 0x9634, 0x4f14, { 0x91, 0xb2, 0x13, 0x3e, 0x42, 0xfd, 0xb3, 0xcd } };
+
 static HRESULT WINAPI uwp_key_args_QI( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IKeyRoutedEventArgs_UWP ))
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IKeyRoutedEventArgs_UWP ) ||
+        IsEqualGUID( iid, &IID_ICharacterReceivedRoutedEventArgs_UWP ))
     {
         *out = iface;
         InterlockedIncrement( &((struct uwp_key_routed_args *)iface)->ref );
         return S_OK;
     }
+    TRACE( "uwp_key_args_QI miss %s\n", debugstr_guid(iid) );
     *out = NULL;
     return E_NOINTERFACE;
 }
