@@ -315,13 +315,53 @@ static LRESULT CALLBACK uwp_island_wndproc( HWND hwnd, UINT msg, WPARAM wp, LPAR
     if (msg == WM_SIZE)
     {
         if (st) st->valid = FALSE;
+        if (IsWindowVisible( hwnd ))
+        {
+            SetTimer( hwnd, 99, 100, NULL );
+            InvalidateRect( hwnd, NULL, FALSE );
+        }
+        else
+            PostMessageW( hwnd, WM_APP + 10, 0, 0 );
+        return 0;
+    }
+    if (msg == WM_TIMER && wp == 99 && impl && impl->content && IsWindowVisible( hwnd ))
+    {
+        if (st) st->valid = FALSE;
         InvalidateRect( hwnd, NULL, FALSE );
+        return 0;
+    }
+    if (msg == WM_APP + 10 && impl && impl->content && !IsWindowVisible( hwnd ))
+    {
+        RECT rc;
+        int w, h;
+        GetClientRect( hwnd, &rc );
+        w = rc.right - rc.left;
+        h = rc.bottom - rc.top;
+        if (w > 0 && h > 0)
+        {
+            if (st && uwp_island_ensure_gpu( hwnd, st, w, h ) && st->is_child)
+            {
+                xaml_layout_render_gpu_rtv( hwnd, w, h, impl->content,
+                                            g_island_d3d11_dev, g_island_d3d11_ctx, st->rtv );
+                st->valid = TRUE;
+            }
+            else
+            {
+                HDC hdc = GetDC( hwnd );
+                if (hdc)
+                {
+                    xaml_layout_render( hwnd, hdc, w, h, impl->content );
+                    ReleaseDC( hwnd, hdc );
+                }
+            }
+        }
         return 0;
     }
     if (msg == WM_PAINT)
     {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint( hwnd, &ps );
+        SetTimer( hwnd, 99, 100, NULL );
         if (hdc && impl && impl->content)
         {
             RECT rc;
@@ -898,3 +938,149 @@ BOOL uwp_dispatch_keydown( HWND hwnd, UINT vk, LPARAM lparam, void *island_root_
 
     return FALSE;
 }
+
+static const GUID IID_IWindowsXamlManager_UWP =
+    { 0x56096c31, 0x1aa0, 0x5288, { 0x88, 0x18, 0x6e, 0x74, 0xa2, 0xdc, 0xaf, 0xf5 } };
+static const GUID IID_IWindowsXamlManagerStatics_UWP =
+    { 0x28258a12, 0x7d82, 0x505b, { 0xb2, 0x10, 0x71, 0x2b, 0x04, 0xa5, 0x88, 0x82 } };
+static const GUID IID_IClosable_wxm =
+    { 0x30d5a829, 0x7fa4, 0x4026, { 0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e } };
+
+struct uwp_wxm_obj
+{
+    const void *lpVtbl;
+    const void *lpVtbl_closable;
+    LONG ref;
+    IUnknown *dq_controller;
+};
+
+static inline struct uwp_wxm_obj *wxm_from_closable( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct uwp_wxm_obj, lpVtbl_closable );
+}
+
+static HRESULT WINAPI uwp_wxm_QI( void *iface, REFIID iid, void **out )
+{
+    struct uwp_wxm_obj *impl = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IWindowsXamlManager_UWP ))
+    {
+        *out = &impl->lpVtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IClosable_wxm ))
+    {
+        *out = &impl->lpVtbl_closable;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI uwp_wxm_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct uwp_wxm_obj *)iface)->ref );
+}
+static ULONG WINAPI uwp_wxm_Release( void *iface )
+{
+    struct uwp_wxm_obj *impl = iface;
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref)
+    {
+        if (impl->dq_controller) IUnknown_Release( impl->dq_controller );
+        free( impl );
+    }
+    return ref;
+}
+static HRESULT WINAPI uwp_wxm_GetIids( void *iface, ULONG *cnt, IID **iids )
+{
+    if (cnt) *cnt = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_wxm_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.UI.Xaml.Hosting.WindowsXamlManager", 42, name );
+}
+static HRESULT WINAPI uwp_wxm_GetTrustLevel( void *iface, TrustLevel *lvl )
+{
+    if (lvl) *lvl = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_wxm_closable_QI( void *iface, REFIID iid, void **out )
+{
+    return uwp_wxm_QI( wxm_from_closable( iface ), iid, out );
+}
+static ULONG WINAPI uwp_wxm_closable_AddRef( void *iface )
+{
+    return uwp_wxm_AddRef( wxm_from_closable( iface ) );
+}
+static ULONG WINAPI uwp_wxm_closable_Release( void *iface )
+{
+    return uwp_wxm_Release( wxm_from_closable( iface ) );
+}
+static HRESULT WINAPI uwp_wxm_closable_Close( void *iface )
+{
+    return S_OK;
+}
+static const void *uwp_wxm_vtbl[] =
+{
+    uwp_wxm_QI, uwp_wxm_AddRef, uwp_wxm_Release,
+    uwp_wxm_GetIids, uwp_wxm_GetRuntimeClassName, uwp_wxm_GetTrustLevel,
+};
+static const void *uwp_wxm_closable_vtbl[] =
+{
+    uwp_wxm_closable_QI, uwp_wxm_closable_AddRef, uwp_wxm_closable_Release,
+    uwp_wxm_GetIids, uwp_wxm_GetRuntimeClassName, uwp_wxm_GetTrustLevel,
+    uwp_wxm_closable_Close,
+};
+
+static HRESULT WINAPI uwp_wxm_statics_QI( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IWindowsXamlManagerStatics_UWP ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI uwp_wxm_statics_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI uwp_wxm_statics_Release( void *iface ) { return 1; }
+static HRESULT WINAPI uwp_wxm_statics_InitializeForCurrentThread( void *iface, void **out )
+{
+    struct uwp_wxm_obj *impl;
+    HMODULE cm;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    impl = calloc( 1, sizeof(*impl) );
+    if (!impl) return E_OUTOFMEMORY;
+    impl->lpVtbl = uwp_wxm_vtbl;
+    impl->lpVtbl_closable = uwp_wxm_closable_vtbl;
+    impl->ref = 1;
+    cm = LoadLibraryW( L"coremessaging.dll" );
+    if (cm)
+    {
+        struct dq_opts { DWORD size; int thread_type; int apt_type; } opts = { sizeof(opts), 2, 2 };
+        typedef HRESULT (WINAPI *pCreateDQ)( struct dq_opts, void ** );
+        pCreateDQ pfn = (pCreateDQ)GetProcAddress( cm, "CreateDispatcherQueueController" );
+        if (pfn) pfn( opts, (void **)&impl->dq_controller );
+    }
+    *out = &impl->lpVtbl;
+    return S_OK;
+}
+static const void *uwp_wxm_statics_vtbl[] =
+{
+    uwp_wxm_statics_QI, uwp_wxm_statics_AddRef, uwp_wxm_statics_Release,
+    uwp_wxm_GetIids, uwp_wxm_GetRuntimeClassName, uwp_wxm_GetTrustLevel,
+    uwp_wxm_statics_InitializeForCurrentThread,
+};
+const void *uwp_wxm_statics_obj = uwp_wxm_statics_vtbl;

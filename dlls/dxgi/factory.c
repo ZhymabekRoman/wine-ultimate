@@ -67,6 +67,13 @@ static HRESULT STDMETHODCALLTYPE dxgi_factory_QueryInterface(IWineDXGIFactory *i
         return S_OK;
     }
 
+    if (IsEqualGUID(iid, &IID_IDXGIFactoryMedia))
+    {
+        *out = &factory->IDXGIFactoryMedia_iface;
+        IWineDXGIFactory_AddRef(iface);
+        return S_OK;
+    }
+
     WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
 
     *out = NULL;
@@ -573,7 +580,6 @@ static HRESULT STDMETHODCALLTYPE dxgi_factory_CreateSwapChainForComposition(IWin
 {
     DXGI_SWAP_CHAIN_DESC1 swapchain_desc;
     HWND hwnd = FindWindowW(L"Windows.UI.Core.CoreWindow", NULL);
-    BOOL core_window = FALSE;
 
     TRACE("iface %p, device %p, desc %p, output %p, swapchain %p.\n",
             iface, device, desc, output, swapchain);
@@ -586,11 +592,7 @@ static HRESULT STDMETHODCALLTYPE dxgi_factory_CreateSwapChainForComposition(IWin
 
     swapchain_desc = *desc;
 
-    if (is_current_process_window(hwnd))
-    {
-        core_window = TRUE;
-    }
-    else
+    if (!is_current_process_window(hwnd))
     {
         hwnd = FindWindowW(L"WinUIDesktopWin32WindowClass", NULL);
         if (!is_current_process_window(hwnd))
@@ -614,7 +616,6 @@ static HRESULT STDMETHODCALLTYPE dxgi_factory_CreateSwapChainForComposition(IWin
             0, 0, swapchain_desc.Width > 0 ? swapchain_desc.Width : 1,
             swapchain_desc.Height > 0 ? swapchain_desc.Height : 1,
             NULL, NULL, NULL, NULL);
-    core_window = FALSE;
 
     if (hwnd)
     {
@@ -805,6 +806,119 @@ static const struct IWineDXGIFactoryVtbl dxgi_factory_vtbl =
     dxgi_factory_UnregisterAdaptersChangedEvent,
 };
 
+static inline struct dxgi_factory *impl_from_IDXGIFactoryMedia(IDXGIFactoryMedia *iface)
+{
+    return CONTAINING_RECORD(iface, struct dxgi_factory, IDXGIFactoryMedia_iface);
+}
+
+static HRESULT STDMETHODCALLTYPE dxgi_factory_media_QueryInterface(IDXGIFactoryMedia *iface,
+        REFIID iid, void **out)
+{
+    struct dxgi_factory *factory = impl_from_IDXGIFactoryMedia(iface);
+    return dxgi_factory_QueryInterface(&factory->IWineDXGIFactory_iface, iid, out);
+}
+
+static ULONG STDMETHODCALLTYPE dxgi_factory_media_AddRef(IDXGIFactoryMedia *iface)
+{
+    struct dxgi_factory *factory = impl_from_IDXGIFactoryMedia(iface);
+    return IWineDXGIFactory_AddRef(&factory->IWineDXGIFactory_iface);
+}
+
+static ULONG STDMETHODCALLTYPE dxgi_factory_media_Release(IDXGIFactoryMedia *iface)
+{
+    struct dxgi_factory *factory = impl_from_IDXGIFactoryMedia(iface);
+    return IWineDXGIFactory_Release(&factory->IWineDXGIFactory_iface);
+}
+
+static CRITICAL_SECTION comp_surface_cs = { NULL, -1, 0, 0, 0, 0 };
+static struct
+{
+    HANDLE handle;
+    IDXGISwapChain1 *swapchain;
+} comp_surface_map[32];
+
+static void register_composition_swapchain(HANDLE surface, IDXGISwapChain1 *swapchain)
+{
+    unsigned int i;
+    EnterCriticalSection(&comp_surface_cs);
+    for (i = 0; i < ARRAY_SIZE(comp_surface_map); i++)
+    {
+        if (comp_surface_map[i].handle == surface || !comp_surface_map[i].handle)
+        {
+            comp_surface_map[i].handle = surface;
+            comp_surface_map[i].swapchain = swapchain;
+            break;
+        }
+    }
+    LeaveCriticalSection(&comp_surface_cs);
+}
+
+IDXGISwapChain1 * CDECL wine_dxgi_lookup_composition_swapchain(HANDLE surface)
+{
+    typedef BOOL (WINAPI *fn_compare_handles)(HANDLE, HANDLE);
+    static fn_compare_handles pCompareObjectHandles;
+    IDXGISwapChain1 *ret = NULL;
+    unsigned int i;
+    if (!surface) return NULL;
+    if (!pCompareObjectHandles)
+    {
+        HMODULE hkb = GetModuleHandleW(L"kernelbase.dll");
+        if (hkb) pCompareObjectHandles = (fn_compare_handles)GetProcAddress(hkb, "CompareObjectHandles");
+    }
+    EnterCriticalSection(&comp_surface_cs);
+    for (i = 0; i < ARRAY_SIZE(comp_surface_map); i++)
+    {
+        if (comp_surface_map[i].handle &&
+            (comp_surface_map[i].handle == surface ||
+             (pCompareObjectHandles && pCompareObjectHandles(comp_surface_map[i].handle, surface))))
+        {
+            ret = comp_surface_map[i].swapchain;
+            if (ret) IDXGISwapChain1_AddRef(ret);
+            break;
+        }
+    }
+    LeaveCriticalSection(&comp_surface_cs);
+    return ret;
+}
+
+static HRESULT STDMETHODCALLTYPE dxgi_factory_media_CreateSwapChainForCompositionSurfaceHandle(
+        IDXGIFactoryMedia *iface, IUnknown *device, HANDLE surface, const DXGI_SWAP_CHAIN_DESC1 *desc,
+        IDXGIOutput *restrict_to_output, IDXGISwapChain1 **swapchain)
+{
+    struct dxgi_factory *factory = impl_from_IDXGIFactoryMedia(iface);
+    HRESULT hr;
+
+    TRACE("iface %p, device %p, surface %p, desc %p, restrict_to_output %p, swapchain %p.\n",
+            iface, device, surface, desc, restrict_to_output, swapchain);
+
+    if (!surface)
+        return DXGI_ERROR_INVALID_CALL;
+
+    hr = dxgi_factory_CreateSwapChainForComposition(&factory->IWineDXGIFactory_iface,
+            device, desc, restrict_to_output, swapchain);
+    if (SUCCEEDED(hr) && swapchain && *swapchain)
+        register_composition_swapchain(surface, *swapchain);
+    return hr;
+}
+
+static HRESULT STDMETHODCALLTYPE dxgi_factory_media_CreateDecodeSwapChainForCompositionSurfaceHandle(
+        IDXGIFactoryMedia *iface, IUnknown *device, HANDLE surface, DXGI_DECODE_SWAP_CHAIN_DESC *desc,
+        IDXGIResource *yuv_decode_buffers, IDXGIOutput *restrict_to_output, IDXGIDecodeSwapChain **swapchain)
+{
+    FIXME("iface %p, device %p, surface %p, desc %p, yuv_decode_buffers %p, restrict_to_output %p, swapchain %p stub!\n",
+            iface, device, surface, desc, yuv_decode_buffers, restrict_to_output, swapchain);
+    return E_NOTIMPL;
+}
+
+static const struct IDXGIFactoryMediaVtbl dxgi_factory_media_vtbl =
+{
+    dxgi_factory_media_QueryInterface,
+    dxgi_factory_media_AddRef,
+    dxgi_factory_media_Release,
+    dxgi_factory_media_CreateSwapChainForCompositionSurfaceHandle,
+    dxgi_factory_media_CreateDecodeSwapChainForCompositionSurfaceHandle,
+};
+
 struct dxgi_factory *unsafe_impl_from_IDXGIFactory(IDXGIFactory *iface)
 {
     IWineDXGIFactory *wine_factory;
@@ -827,6 +941,7 @@ struct dxgi_factory *unsafe_impl_from_IDXGIFactory(IDXGIFactory *iface)
 static HRESULT dxgi_factory_init(struct dxgi_factory *factory, BOOL extended)
 {
     factory->IWineDXGIFactory_iface.lpVtbl = &dxgi_factory_vtbl;
+    factory->IDXGIFactoryMedia_iface.lpVtbl = &dxgi_factory_media_vtbl;
     factory->refcount = 1;
     wined3d_private_store_init(&factory->private_store);
     InitializeCriticalSection(&factory->occlusion_cs);

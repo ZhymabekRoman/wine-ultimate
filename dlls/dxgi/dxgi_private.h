@@ -116,6 +116,7 @@ struct dxgi_occlusion_registration;
 struct dxgi_factory
 {
     IWineDXGIFactory IWineDXGIFactory_iface;
+    IDXGIFactoryMedia IDXGIFactoryMedia_iface;
     LONG refcount;
     struct wined3d_private_store private_store;
     struct wined3d *wined3d;

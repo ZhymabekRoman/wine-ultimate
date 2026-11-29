@@ -110,6 +110,9 @@ struct console_host_ioctl
     int                   output;      /* output id for screen buffer ioctls */
     struct async         *async;       /* ioctl async */
     struct list           entry;       /* list entry */
+    client_ptr_t          win_id;      /* Windows condrv identifier */
+    void                 *win_out_buf; /* buffered output from WRITE_OUTPUT */
+    data_size_t           win_out_len;
 };
 
 struct console_server
@@ -120,8 +123,14 @@ struct console_server
     struct console       *console;        /* attached console */
     struct list           queue;          /* ioctl queue */
     struct list           read_queue;     /* blocking read queue */
+    struct list           win_pending;    /* in-flight Windows condrv ioctls */
+    struct async         *win_read_async; /* pending READ_IO async */
     unsigned int          busy : 1;       /* flag if server processing an ioctl */
     unsigned int          once_input : 1; /* flag if input thread has already been requested */
+    unsigned int          win_condrv : 1; /* flag if server uses Windows condrv IOCTLs */
+    unsigned int          win_init_step : 2; /* 0=need connect, 1=need input, 2=need output, 3=ready */
+    client_ptr_t          win_input_obj;  /* OpenConsole input object handle */
+    client_ptr_t          win_output_obj; /* OpenConsole output object handle */
     int                   term_fd;        /* UNIX terminal fd */
     struct termios        termios;        /* original termios */
 };
@@ -151,9 +160,10 @@ static void console_server_ioctl( struct fd *fd, ioctl_code_t code, struct async
 
 static const struct fd_ops console_server_fd_ops =
 {
-    .get_fd_type = console_get_fd_type,
-    .ioctl       = console_server_ioctl,
-    .queue_async = default_fd_queue_async,
+    .get_fd_type     = console_get_fd_type,
+    .get_volume_info = console_get_volume_info,
+    .ioctl           = console_server_ioctl,
+    .queue_async     = default_fd_queue_async,
 };
 
 struct font_info
@@ -433,7 +443,68 @@ static void console_host_ioctl_terminate( struct console_host_ioctl *call, unsig
         async_terminate( call->async, status );
         release_object( call->async );
     }
+    free( call->win_out_buf );
     free( call );
+}
+
+struct win_cd_io_msg
+{
+    client_ptr_t identifier;
+    client_ptr_t process;
+    client_ptr_t object;
+    unsigned int function;
+    unsigned int input_size;
+    unsigned int output_size;
+    unsigned int reserved;
+    unsigned int api_number;
+    unsigned int api_desc_size;
+    unsigned char payload[96];
+};
+
+static int format_win_condrv_msg( struct console_server *server, struct console_host_ioctl *ioctl, struct win_cd_io_msg *msg )
+{
+    struct iosb *iosb = ioctl->async ? async_get_iosb( ioctl->async ) : NULL;
+    memset( msg, 0, sizeof(*msg) );
+    msg->identifier = (client_ptr_t)(ULONG_PTR)ioctl;
+    ioctl->win_id = msg->identifier;
+    msg->process = 1;
+
+    switch (ioctl->code)
+    {
+    case IOCTL_CONDRV_WRITE_FILE:
+        msg->object = server->win_output_obj;
+        msg->function = 5; /* CONSOLE_IO_RAW_WRITE */
+        msg->input_size = iosb ? iosb->in_size : 0;
+        break;
+    case IOCTL_CONDRV_READ_FILE:
+        msg->object = server->win_input_obj;
+        msg->function = 6; /* CONSOLE_IO_RAW_READ */
+        msg->output_size = iosb ? iosb->out_size : 0;
+        break;
+    case IOCTL_CONDRV_WRITE_CONSOLE:
+        msg->object = server->win_output_obj;
+        msg->function = 7; /* CONSOLE_IO_USER_DEFINED */
+        msg->input_size = iosb ? iosb->in_size : 0;
+        msg->api_number = 0x01000006; /* ConsolepWriteConsole */
+        msg->api_desc_size = 8;
+        *(unsigned int *)&msg->payload[0] = msg->input_size;
+        msg->payload[4] = 1; /* Unicode */
+        break;
+    case IOCTL_CONDRV_READ_CONSOLE:
+        msg->object = server->win_input_obj;
+        msg->function = 7; /* CONSOLE_IO_USER_DEFINED */
+        msg->output_size = iosb ? iosb->out_size : 0;
+        msg->api_number = 0x01000005; /* ConsolepReadConsole */
+        msg->api_desc_size = 24;
+        msg->payload[0] = 1; /* Unicode */
+        *(unsigned int *)&msg->payload[4] = msg->output_size;
+        break;
+    default:
+        if (iosb) release_object( iosb );
+        return 0;
+    }
+    if (iosb) release_object( iosb );
+    return 1;
 }
 
 static int queue_host_ioctl( struct console_server *server, unsigned int code, unsigned int output,
@@ -441,14 +512,89 @@ static int queue_host_ioctl( struct console_server *server, unsigned int code, u
 {
     struct console_host_ioctl *ioctl;
 
+    if (server->win_condrv)
+    {
+        if (!async) return 1;
+        switch (code)
+        {
+        case IOCTL_CONDRV_WRITE_FILE:
+        case IOCTL_CONDRV_READ_FILE:
+        case IOCTL_CONDRV_WRITE_CONSOLE:
+        case IOCTL_CONDRV_READ_CONSOLE:
+            break;
+        case IOCTL_CONDRV_GET_MODE:
+            if (get_reply_max_size() >= sizeof(unsigned int))
+            {
+                unsigned int mode = output ? 0x3 : 0x7;
+                set_reply_data( &mode, sizeof(mode) );
+            }
+            return 1;
+        case IOCTL_CONDRV_GET_INPUT_INFO:
+            if (get_reply_max_size() >= sizeof(struct condrv_input_info))
+            {
+                struct condrv_input_info ii = { 65001, 65001 };
+                set_reply_data( &ii, sizeof(ii) );
+            }
+            return 1;
+        case IOCTL_CONDRV_GET_OUTPUT_INFO:
+            if (get_reply_max_size() >= sizeof(struct condrv_output_info))
+            {
+                struct condrv_output_info oi;
+                memset( &oi, 0, sizeof(oi) );
+                oi.cursor_size = 25;
+                oi.cursor_visible = 1;
+                oi.width = 120;
+                oi.height = 30;
+                oi.attr = 7;
+                oi.win_right = 119;
+                oi.win_bottom = 29;
+                oi.max_width = 120;
+                oi.max_height = 30;
+                oi.font_width = 8;
+                oi.font_height = 16;
+                set_reply_data( &oi, sizeof(oi) );
+            }
+            return 1;
+        case IOCTL_CONDRV_IS_UNIX:
+        case IOCTL_CONDRV_GET_INPUT_COUNT:
+            if (get_reply_max_size() >= sizeof(unsigned int))
+            {
+                unsigned int val = 0;
+                set_reply_data( &val, sizeof(val) );
+            }
+            return 1;
+        default:
+            return 1;
+        }
+    }
+
     if (!(ioctl = mem_alloc( sizeof(*ioctl) ))) return 0;
     ioctl->code   = code;
     ioctl->output = output;
     ioctl->async  = NULL;
+    ioctl->win_id = 0;
+    ioctl->win_out_buf = NULL;
+    ioctl->win_out_len = 0;
     if (async)
     {
         ioctl->async = (struct async *)grab_object( async );
         queue_async( queue, async );
+    }
+    if (server->win_condrv)
+    {
+        struct win_cd_io_msg msg;
+        format_win_condrv_msg( server, ioctl, &msg );
+        /* Wake up a pending READ_IO if one is waiting and objects are ready */
+        if (server->win_init_step == 3 && server->win_read_async)
+        {
+            struct async *read_async = server->win_read_async;
+            server->win_read_async = NULL;
+            list_add_tail( &server->win_pending, &ioctl->entry );
+            async_request_complete_alloc( read_async, STATUS_SUCCESS, sizeof(msg), sizeof(msg), &msg );
+            release_object( read_async );
+            if (async) set_error( STATUS_PENDING );
+            return 1;
+        }
     }
     list_add_tail( &server->queue, &ioctl->entry );
     signal_sync( server->sync );
@@ -760,8 +906,20 @@ static void console_server_dump( struct object *obj, int verbose )
 static void console_server_destroy( struct object *obj )
 {
     struct console_server *server = (struct console_server *)obj;
+    struct console_host_ioctl *call, *next;
     assert( obj->ops == &console_server_ops );
     disconnect_console_server( server );
+    if (server->win_read_async)
+    {
+        async_terminate( server->win_read_async, STATUS_CANCELLED );
+        release_object( server->win_read_async );
+        server->win_read_async = NULL;
+    }
+    LIST_FOR_EACH_ENTRY_SAFE( call, next, &server->win_pending, struct console_host_ioctl, entry )
+    {
+        list_remove( &call->entry );
+        console_host_ioctl_terminate( call, STATUS_CANCELLED );
+    }
     if (server->sync) release_object( server->sync );
     if (server->fd) release_object( server->fd );
 }
@@ -777,6 +935,12 @@ static struct object *console_server_lookup_name( struct object *obj, struct uni
     {
         set_error( STATUS_NOT_FOUND );
         return NULL;
+    }
+
+    if (name->len >= sizeof(WCHAR) && name->str[0] == '\\')
+    {
+        name->str++;
+        name->len -= sizeof(WCHAR);
     }
 
     if (name->len == sizeof(referenceW) && !memcmp( name->str, referenceW, name->len ))
@@ -833,11 +997,17 @@ static struct object *create_console_server( void )
     server->sync       = NULL;
     server->fd         = NULL;
     server->console    = NULL;
-    server->busy       = 0;
-    server->once_input = 0;
-    server->term_fd    = -1;
+    server->busy          = 0;
+    server->once_input    = 0;
+    server->win_condrv    = 0;
+    server->win_init_step = 0;
+    server->win_input_obj = 0;
+    server->win_output_obj = 0;
+    server->term_fd       = -1;
     list_init( &server->queue );
     list_init( &server->read_queue );
+    list_init( &server->win_pending );
+    server->win_read_async = NULL;
 
     if (!(server->sync = create_internal_sync( 1, 1 ))) goto error;
     if (!(server->fd = alloc_pseudo_fd( &console_server_fd_ops, &server->obj, FILE_SYNCHRONOUS_IO_NONALERT ))) goto error;
@@ -1051,7 +1221,7 @@ static void console_server_ioctl( struct fd *fd, ioctl_code_t code, struct async
             return;
         }
 
-    case IOCTL_CONDRV_SETUP_INPUT:
+        case IOCTL_CONDRV_SETUP_INPUT:
         {
             struct termios term;
             obj_handle_t handle;
@@ -1094,6 +1264,209 @@ static void console_server_ioctl( struct fd *fd, ioctl_code_t code, struct async
                 file_set_error();
             return;
         }
+
+    case 0x50001f: /* IOCTL_CONDRV_SET_SERVER_INFORMATION */
+        server->win_condrv = 1;
+        if (server->console && !server->console->renderer)
+            server->console->renderer = current;
+        if (list_empty( &server->queue )) reset_sync( server->sync );
+        return;
+
+    case 0x50000b: /* IOCTL_CONDRV_COMPLETE_IO */
+        if (get_req_data_size() >= 24)
+        {
+            const client_ptr_t *in = get_req_data();
+            client_ptr_t id = in[0];
+            unsigned int status = *(const unsigned int *)&in[1];
+            data_size_t info = (data_size_t)in[2];
+            if (id == 2) server->win_input_obj = in[2];
+            else if (id == 3) server->win_output_obj = in[2];
+            else if (id > 3)
+            {
+                struct console_host_ioctl *call, *next;
+                LIST_FOR_EACH_ENTRY_SAFE( call, next, &server->win_pending, struct console_host_ioctl, entry )
+                {
+                    if (call->win_id == id)
+                    {
+                        list_remove( &call->entry );
+                        if (call->async)
+                        {
+                            struct iosb *iosb = async_get_iosb( call->async );
+                            if (iosb && iosb->status == STATUS_PENDING)
+                            {
+                                data_size_t out_len = min( iosb->out_size, call->win_out_len );
+                                async_request_complete_alloc( call->async, status, info, out_len, call->win_out_buf );
+                            }
+                            if (iosb) release_object( iosb );
+                            release_object( call->async );
+                        }
+                        free( call->win_out_buf );
+                        free( call );
+                        break;
+                    }
+                }
+            }
+        }
+        return;
+
+    case 0x500006: /* IOCTL_CONDRV_READ_IO */
+        if (get_req_data_size() >= 40)
+        {
+            const client_ptr_t *in = get_req_data();
+            client_ptr_t id = in[0];
+            if (id == 2) server->win_input_obj = in[2];
+            else if (id == 3) server->win_output_obj = in[2];
+            else if (id > 3)
+            {
+                unsigned int status = *(const unsigned int *)&in[1];
+                data_size_t info = (data_size_t)in[2];
+                struct console_host_ioctl *call, *next;
+                LIST_FOR_EACH_ENTRY_SAFE( call, next, &server->win_pending, struct console_host_ioctl, entry )
+                {
+                    if (call->win_id == id)
+                    {
+                        list_remove( &call->entry );
+                        if (call->async)
+                        {
+                            struct iosb *iosb = async_get_iosb( call->async );
+                            if (iosb && iosb->status == STATUS_PENDING)
+                            {
+                                data_size_t out_len = min( iosb->out_size, call->win_out_len );
+                                async_request_complete_alloc( call->async, status, info, out_len, call->win_out_buf );
+                            }
+                            if (iosb) release_object( iosb );
+                            release_object( call->async );
+                        }
+                        free( call->win_out_buf );
+                        free( call );
+                        break;
+                    }
+                }
+            }
+        }
+        if (server->win_init_step < 3 && server->console)
+        {
+            struct win_cd_io_msg msg;
+            memset( &msg, 0, sizeof(msg) );
+            msg.process = 1;
+            if (server->win_init_step == 0)
+            {
+                msg.identifier = 1;
+                msg.function = 1; /* CONSOLE_IO_CONNECT */
+                msg.input_size = 0xc00;
+                server->win_init_step = 1;
+            }
+            else if (server->win_init_step == 1)
+            {
+                msg.identifier = 2;
+                msg.function = 3; /* CONSOLE_IO_CREATE_OBJECT */
+                msg.api_number = 0; /* CD_IO_OBJECT_TYPE_CURRENT_INPUT */
+                msg.api_desc_size = 3; /* FILE_SHARE_READ | FILE_SHARE_WRITE */
+                *(unsigned int *)&msg.payload[0] = 0xc0000000; /* GENERIC_READ | GENERIC_WRITE */
+                server->win_init_step = 2;
+            }
+            else
+            {
+                msg.identifier = 3;
+                msg.function = 3; /* CONSOLE_IO_CREATE_OBJECT */
+                msg.api_number = 1; /* CD_IO_OBJECT_TYPE_CURRENT_OUTPUT */
+                msg.api_desc_size = 3;
+                *(unsigned int *)&msg.payload[0] = 0xc0000000;
+                server->win_init_step = 3;
+            }
+            set_reply_data( &msg, min( sizeof(msg), get_reply_max_size() ) );
+            return;
+        }
+        while (!list_empty( &server->queue ))
+        {
+            struct console_host_ioctl *call = LIST_ENTRY( list_head( &server->queue ), struct console_host_ioctl, entry );
+            struct win_cd_io_msg msg;
+            list_remove( &call->entry );
+            if (format_win_condrv_msg( server, call, &msg ))
+            {
+                list_add_tail( &server->win_pending, &call->entry );
+                set_reply_data( &msg, min( sizeof(msg), get_reply_max_size() ) );
+                return;
+            }
+            console_host_ioctl_terminate( call, STATUS_SUCCESS );
+        }
+        reset_sync( server->sync );
+        if (server->win_read_async)
+        {
+            async_terminate( server->win_read_async, STATUS_CANCELLED );
+            release_object( server->win_read_async );
+        }
+        server->win_read_async = (struct async *)grab_object( async );
+        fd_queue_async( fd, async, ASYNC_TYPE_WAIT );
+        set_error( STATUS_PENDING );
+        return;
+
+    case 0x50000f: /* IOCTL_CONDRV_READ_INPUT */
+        if (get_req_data_size() >= 24)
+        {
+            const client_ptr_t *in = get_req_data();
+            client_ptr_t id = in[0];
+            unsigned int offset = *(const unsigned int *)&in[1];
+            unsigned int req_size = *((const unsigned int *)&in[1] + 1);
+            if (id == 1)
+            {
+                static unsigned char connect_buf[0xc00];
+                data_size_t len = (offset < sizeof(connect_buf)) ? min( req_size, sizeof(connect_buf) - offset ) : 0;
+                len = min( len, get_reply_max_size() );
+                if (len)
+                {
+                    memset( connect_buf, 0, sizeof(connect_buf) );
+                    /* ScreenBufferSize={120,30} at +0x10, WindowSize={120,30} at +0x14, CodePage=65001 at +0xe0 */
+                    *(short *)&connect_buf[0x10] = 120;
+                    *(short *)&connect_buf[0x12] = 30;
+                    *(short *)&connect_buf[0x14] = 120;
+                    *(short *)&connect_buf[0x16] = 30;
+                    *(unsigned int *)&connect_buf[0xe0] = 65001;
+                    set_reply_data( connect_buf + offset, len );
+                }
+                return;
+            }
+            {
+                struct console_host_ioctl *call;
+                LIST_FOR_EACH_ENTRY( call, &server->win_pending, struct console_host_ioctl, entry )
+                {
+                    if (call->win_id == id && call->async)
+                    {
+                        struct iosb *iosb = async_get_iosb( call->async );
+                        if (iosb && iosb->in_data && offset < iosb->in_size)
+                        {
+                            data_size_t len = min( req_size, iosb->in_size - offset );
+                            len = min( len, get_reply_max_size() );
+                            set_reply_data( (const char *)iosb->in_data + offset, len );
+                        }
+                        if (iosb) release_object( iosb );
+                        break;
+                    }
+                }
+            }
+        }
+        return;
+
+    case 0x500013: /* IOCTL_CONDRV_WRITE_OUTPUT */
+        if (get_req_data_size() >= 24)
+        {
+            const client_ptr_t *in = get_req_data();
+            client_ptr_t id = in[0];
+            data_size_t payload_len = get_req_data_size() - 24;
+            const void *payload = (const char *)get_req_data() + 24;
+            struct console_host_ioctl *call;
+            LIST_FOR_EACH_ENTRY( call, &server->win_pending, struct console_host_ioctl, entry )
+            {
+                if (call->win_id == id)
+                {
+                    free( call->win_out_buf );
+                    call->win_out_buf = memdup( payload, payload_len );
+                    call->win_out_len = call->win_out_buf ? payload_len : 0;
+                    break;
+                }
+            }
+        }
+        return;
 
     default:
         set_error( STATUS_INVALID_HANDLE );

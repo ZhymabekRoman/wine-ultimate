@@ -566,6 +566,7 @@ struct uwp_element
     IInspectable IFrameworkElement3_iface;
     IInspectable IFrameworkElement7_iface;
     IInspectable IControl_iface;
+    IInspectable IControlBg_iface;
     IInspectable IControlProtected_iface;
     IInspectable IContentControl_iface;
     IInspectable IUserControl_iface;
@@ -672,6 +673,8 @@ struct uwp_element
     LONG ref;
     struct uwp_weak_ctrl *weak_ctrl;
     IDCompositionVisual2 *scp_visual;
+    IDXGISwapChain *scp_swapchain;
+    UINT32 scp_seq;
     HWND island_hwnd;
     IInspectable *outer;
     BOOL delegating;             /* outer is a real app-side element (answers IUIElement): refcounts delegate to it */

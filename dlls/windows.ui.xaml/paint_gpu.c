@@ -109,6 +109,61 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
         return;
     }
 
+    if (el->scp_swapchain)
+    {
+        ID3D11Texture2D *src_tex = NULL;
+        if (SUCCEEDED(IDXGISwapChain_GetBuffer( el->scp_swapchain, 0, &IID_ID3D11Texture2D, (void **)&src_tex )) && src_tex)
+        {
+            D3D11_TEXTURE2D_DESC sdesc;
+            ID3D11Device *sdev = NULL;
+            ID3D11DeviceContext *sctx = NULL;
+            ID3D11Texture2D *staging = NULL;
+            ID3D11Texture2D_GetDesc( src_tex, &sdesc );
+            ID3D11Texture2D_GetDevice( src_tex, &sdev );
+            if (sdev && sdesc.Width > 0 && sdesc.Height > 0)
+            {
+                D3D11_TEXTURE2D_DESC st_desc = sdesc;
+                ID3D11Device_GetImmediateContext( sdev, &sctx );
+                st_desc.Usage = D3D11_USAGE_STAGING;
+                st_desc.BindFlags = 0;
+                st_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                st_desc.MiscFlags = 0;
+                st_desc.MipLevels = 1;
+                st_desc.ArraySize = 1;
+                st_desc.SampleDesc.Count = 1;
+                st_desc.SampleDesc.Quality = 0;
+                if (sctx && SUCCEEDED(ID3D11Device_CreateTexture2D( sdev, &st_desc, NULL, &staging )) && staging)
+                {
+                    D3D11_MAPPED_SUBRESOURCE mapped;
+                    ID3D11DeviceContext_CopyResource( sctx, (ID3D11Resource *)staging, (ID3D11Resource *)src_tex );
+                    if (SUCCEEDED(ID3D11DeviceContext_Map( sctx, (ID3D11Resource *)staging, 0, D3D11_MAP_READ, 0, &mapped )))
+                    {
+                        BYTE *px = malloc( (size_t)sdesc.Width * sdesc.Height * 4 );
+                        if (px)
+                        {
+                            UINT y;
+                            float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+                            for (y = 0; y < sdesc.Height; y++)
+                            {
+                                const BYTE *src_row = (const BYTE *)mapped.pData + y * mapped.RowPitch;
+                                BYTE *dst_row = px + (size_t)y * sdesc.Width * 4;
+                                memcpy( dst_row, src_row, sdesc.Width * 4 );
+                            }
+                            xaml_gpu_push_image_uv( ctx, (UINT64)(ULONG_PTR)el, px, sdesc.Width, sdesc.Height,
+                                                    ++el->scp_seq, &el->bounds, uv, &el->bounds );
+                            free( px );
+                        }
+                        ID3D11DeviceContext_Unmap( sctx, (ID3D11Resource *)staging, 0 );
+                    }
+                    ID3D11Texture2D_Release( staging );
+                }
+                if (sctx) ID3D11DeviceContext_Release( sctx );
+            }
+            if (sdev) ID3D11Device_Release( sdev );
+            ID3D11Texture2D_Release( src_tex );
+        }
+    }
+
     if (uwp_is_combobox( el ))
     {
         paint_gpu_combobox( ctx, el, surface_bg );

@@ -1871,13 +1871,8 @@ static HRESULT WINAPI dispatcher_queue_statics_GetForCurrentThread( void *iface,
     struct dispatcher_queue *queue = dispatcher_queue_from_thread( GetCurrentThreadId() );
 
     if (!result) return E_POINTER;
-    if (!queue)
-    {
-        HRESULT hr = dispatcher_queue_create_current( &queue );
-        if (FAILED(hr)) return hr;
-    }
-    *result = &queue->IDispatcherQueue_iface;
-    IDispatcherQueue_AddRef( *result );
+    *result = queue ? &queue->IDispatcherQueue_iface : NULL;
+    if (*result) IDispatcherQueue_AddRef( *result );
     TRACE( "statics GetForCurrentThread returning queue %p for tid %lu.\n", *result, GetCurrentThreadId() );
     return S_OK;
 }
@@ -1951,6 +1946,16 @@ HRESULT WINAPI CreateDispatcherQueueController( DispatcherQueueOptions options, 
     impl->IDispatcherQueueController2_vtbl = dispatcher_queue_controller2_vtbl_array;
     impl->options = options;
     impl->ref = 1;
+
+    if (options.threadType == DQTYPE_THREAD_CURRENT && !dispatcher_queue_from_thread( GetCurrentThreadId() ))
+    {
+        HRESULT hr = dispatcher_queue_create_current( &impl->queue );
+        if (FAILED( hr ))
+        {
+            free( impl );
+            return hr;
+        }
+    }
 
     *queue_controller = &impl->IDispatcherQueueController_iface;
     TRACE( "created IDispatcherQueueController %p, threadType %d.\n", *queue_controller, options.threadType );

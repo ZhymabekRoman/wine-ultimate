@@ -46,6 +46,7 @@ struct xaml_resource_dictionary
 {
     IInspectable IInspectable_iface; /* IResourceDictionary face */
     IInspectable IMap_iface;          /* IMap / IDictionary face */
+    IInspectable IIterable_iface;     /* IIterable<IKeyValuePair<Object,Object>> face */
     LONG ref;
     struct { WCHAR *key_str; void *key_ptr; IInspectable *val; } entries[32];
     int entry_count;
@@ -102,6 +103,10 @@ static inline struct xaml_resource_dictionary *impl_from_rd_map( void *iface )
 {
     return CONTAINING_RECORD( iface, struct xaml_resource_dictionary, IMap_iface );
 }
+static inline struct xaml_resource_dictionary *impl_from_rd_iter( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct xaml_resource_dictionary, IIterable_iface );
+}
 
 static HRESULT WINAPI rd_generic_slot( void *iface, ... )
 {
@@ -137,10 +142,27 @@ static ULONG WINAPI rd_map_Release( void *iface )
     struct xaml_resource_dictionary *impl = impl_from_rd_map( iface );
     return rd_Release( &impl->IInspectable_iface );
 }
+static HRESULT WINAPI rd_iter_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct xaml_resource_dictionary *impl = impl_from_rd_iter( iface );
+    return rd_QueryInterface( &impl->IInspectable_iface, iid, out );
+}
+static ULONG WINAPI rd_iter_AddRef( void *iface )
+{
+    struct xaml_resource_dictionary *impl = impl_from_rd_iter( iface );
+    return rd_AddRef( &impl->IInspectable_iface );
+}
+static ULONG WINAPI rd_iter_Release( void *iface )
+{
+    struct xaml_resource_dictionary *impl = impl_from_rd_iter( iface );
+    return rd_Release( &impl->IInspectable_iface );
+}
 
 static HRESULT WINAPI rd_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
     struct xaml_resource_dictionary *impl = impl_from_rd( iface );
+    static const GUID IID_IIterable_KVP_Object_Object =
+        { 0x33ac68f0, 0x1084, 0x529a, { 0x8a, 0x17, 0x4e, 0x7c, 0x8a, 0xdb, 0x7a, 0x0c } };
     TRACE( "rd_QueryInterface %p, iid %s\n", iface, debugstr_guid( iid ) );
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
@@ -161,6 +183,12 @@ static HRESULT WINAPI rd_QueryInterface( IInspectable *iface, REFIID iid, void *
         IsEqualGUID( iid, &IID_IMapView_Object_Object_Old ))
     {
         *out = &impl->IMap_iface;
+        rd_AddRef( iface );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IIterable_KVP_Object_Object ))
+    {
+        *out = &impl->IIterable_iface;
         rd_AddRef( iface );
         return S_OK;
     }
@@ -346,6 +374,72 @@ static const void *rd_map_vtbl[256] =
     [10] = rd_map_Insert,
 };
 
+static HRESULT WINAPI rd_empty_iter_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = iface;
+    return S_OK;
+}
+static ULONG WINAPI rd_empty_iter_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI rd_empty_iter_Release( void *iface ) { return 1; }
+static HRESULT WINAPI rd_empty_iter_get_Current( void *iface, void **cur )
+{
+    if (cur) *cur = NULL;
+    return 0x8000000b; /* E_BOUNDS */
+}
+static HRESULT WINAPI rd_empty_iter_get_HasCurrent( void *iface, boolean *has )
+{
+    if (has) *has = FALSE;
+    return S_OK;
+}
+static HRESULT WINAPI rd_empty_iter_MoveNext( void *iface, boolean *has )
+{
+    if (has) *has = FALSE;
+    return S_OK;
+}
+static HRESULT WINAPI rd_empty_iter_GetMany( void *iface, UINT32 cap, void **items, UINT32 *actual )
+{
+    if (actual) *actual = 0;
+    return S_OK;
+}
+static const void *rd_empty_iter_vtbl[] =
+{
+    rd_empty_iter_QueryInterface,
+    rd_empty_iter_AddRef,
+    rd_empty_iter_Release,
+    rd_GetIids,
+    rd_GetRuntimeClassName,
+    rd_GetTrustLevel,
+    rd_empty_iter_get_Current,
+    rd_empty_iter_get_HasCurrent,
+    rd_empty_iter_MoveNext,
+    rd_empty_iter_GetMany,
+};
+static const void *rd_empty_iter_obj = rd_empty_iter_vtbl;
+
+static HRESULT WINAPI rd_iter_First( void *iface, void **out )
+{
+    if (!out) return E_POINTER;
+    *out = (void *)&rd_empty_iter_obj;
+    return S_OK;
+}
+
+static const void *rd_iter_vtbl[] =
+{
+    rd_iter_QueryInterface,
+    rd_iter_AddRef,
+    rd_iter_Release,
+    rd_GetIids,
+    rd_GetRuntimeClassName,
+    rd_GetTrustLevel,
+    rd_iter_First,
+};
+
 HRESULT xaml_resource_dictionary_create( void **out )
 {
     struct xaml_resource_dictionary *impl;
@@ -353,6 +447,7 @@ HRESULT xaml_resource_dictionary_create( void **out )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)rd_vtbl;
     impl->IMap_iface.lpVtbl = (const struct IInspectableVtbl *)rd_map_vtbl;
+    impl->IIterable_iface.lpVtbl = (const struct IInspectableVtbl *)rd_iter_vtbl;
     impl->ref = 1;
     *out = &impl->IInspectable_iface;
     return S_OK;

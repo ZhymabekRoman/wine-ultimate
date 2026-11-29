@@ -497,6 +497,222 @@ static const void *uwp_lis_statics_vtbl[] =
 };
 static const void *uwp_lis_statics_obj = uwp_lis_statics_vtbl;
 
+static const GUID IID_IDurationHelperStatics_UWP =
+    { 0xbc88093e, 0x3547, 0x4ec0, { 0xb5, 0x19, 0xff, 0xa8, 0xf9, 0xc4, 0x83, 0x8c } };
+static const GUID IID_IWindowsXamlManagerStatics_UWP =
+    { 0x28258a12, 0x7d82, 0x505b, { 0xb2, 0x10, 0x71, 0x2b, 0x04, 0xa5, 0x88, 0x82 } };
+static const GUID IID_IGridLengthHelperStatics_UWP =
+    { 0x9d457b9b, 0x019f, 0x4266, { 0x88, 0x72, 0x21, 0x5f, 0x19, 0x8f, 0x6a, 0x9d } };
+static const GUID IID_IStackPanelFactory_UWP =
+    { 0x63d8248a, 0x8b34, 0x445a, { 0x80, 0x8f, 0xb6, 0xec, 0xd6, 0x2a, 0x27, 0xd9 } };
+static const GUID IID_IPanelStatics_UWP =
+    { 0xf23d6b5d, 0x8330, 0x47a6, { 0xa0, 0x46, 0x25, 0xf5, 0x09, 0xb2, 0x52, 0x32 } };
+static const GUID IID_IMenuFlyoutFactory_UWP =
+    { 0x644533ab, 0xbbb9, 0x499b, { 0x9f, 0xf3, 0x30, 0xd4, 0x0e, 0x2c, 0x56, 0xd8 } };
+static const GUID IID_IBitmapIconSourceFactory_UWP =
+    { 0x6509e5c6, 0x44b6, 0x4cd1, { 0x86, 0xcd, 0xc3, 0x18, 0x9b, 0x12, 0xc4, 0x3c } };
+static const GUID IID_IIconSourceElementFactory_UWP =
+    { 0x26b59fab, 0x2092, 0x5b95, { 0xb5, 0x9e, 0xf2, 0x7f, 0x21, 0x06, 0x89, 0xe7 } };
+static const GUID IID_ITimelineStatics_UWP =
+    { 0xa902ed4e, 0xef10, 0x4d6f, { 0x9a, 0x40, 0x93, 0xcb, 0x88, 0x95, 0xf4, 0xe5 } };
+static const GUID IID_IListViewBaseStatics_UWP =
+    { 0x8532b8f7, 0x3e16, 0x455b, { 0x89, 0xa8, 0xc1, 0x34, 0x62, 0x23, 0xf6, 0xd3 } };
+static const GUID IID_IAppBarButtonStatics_UWP =
+    { 0x1c0ae26a, 0xc755, 0x4fe6, { 0xa3, 0xb6, 0x0e, 0x33, 0x94, 0xe9, 0x52, 0xc0 } };
+static const GUID IID_IAppBarToggleButtonStatics_UWP =
+    { 0xa478b984, 0xe916, 0x4137, { 0xbd, 0xbd, 0x95, 0xbd, 0x46, 0xff, 0x3c, 0xe6 } };
+static const GUID IID_IBitmapIconStatics_UWP =
+    { 0xe072d117, 0xe4e7, 0x4e0c, { 0x94, 0x70, 0x53, 0xff, 0x1c, 0xe8, 0x4f, 0x67 } };
+static const GUID IID_IBitmapIconStatics2_UWP =
+    { 0x46d64b1d, 0x7a49, 0x4f66, { 0x97, 0x29, 0x28, 0x48, 0xc7, 0x88, 0xe4, 0x02 } };
+
+struct uwp_xaml_duration
+{
+    INT64 time_span;
+    INT32 type;
+    INT32 pad;
+};
+
+static HRESULT WINAPI uwp_duration_helper_QI( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IDurationHelperStatics_UWP ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static HRESULT WINAPI uwp_duration_helper_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.UI.Xaml.DurationHelper", 30, name );
+}
+static HRESULT WINAPI uwp_duration_helper_get_Automatic( void *iface, struct uwp_xaml_duration *out )
+{
+    if (!out) return E_POINTER;
+    out->time_span = 0; out->type = 0; out->pad = 0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_duration_helper_get_Forever( void *iface, struct uwp_xaml_duration *out )
+{
+    if (!out) return E_POINTER;
+    out->time_span = 0; out->type = 2; out->pad = 0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_duration_helper_Compare( void *iface, struct uwp_xaml_duration d1, struct uwp_xaml_duration d2, INT32 *res )
+{
+    if (!res) return E_POINTER;
+    if (d1.type != d2.type) *res = (d1.type < d2.type) ? -1 : 1;
+    else if (d1.type == 1) *res = (d1.time_span < d2.time_span) ? -1 : (d1.time_span > d2.time_span ? 1 : 0);
+    else *res = 0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_duration_helper_FromTimeSpan( void *iface, INT64 ts, struct uwp_xaml_duration *out )
+{
+    if (!out) return E_POINTER;
+    out->time_span = ts; out->type = 1; out->pad = 0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_duration_helper_GetHasTimeSpan( void *iface, struct uwp_xaml_duration d, boolean *out )
+{
+    if (!out) return E_POINTER;
+    *out = (d.type == 1);
+    return S_OK;
+}
+static HRESULT WINAPI uwp_duration_helper_Add( void *iface, struct uwp_xaml_duration d1, struct uwp_xaml_duration d2, struct uwp_xaml_duration *out )
+{
+    if (!out) return E_POINTER;
+    out->time_span = (d1.type == 1 && d2.type == 1) ? (d1.time_span + d2.time_span) : 0;
+    out->type = (d1.type == 1 && d2.type == 1) ? 1 : max( d1.type, d2.type );
+    out->pad = 0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_duration_helper_Equals( void *iface, struct uwp_xaml_duration d1, struct uwp_xaml_duration d2, boolean *out )
+{
+    if (!out) return E_POINTER;
+    *out = (d1.type == d2.type && (d1.type != 1 || d1.time_span == d2.time_span));
+    return S_OK;
+}
+static HRESULT WINAPI uwp_duration_helper_Subtract( void *iface, struct uwp_xaml_duration d1, struct uwp_xaml_duration d2, struct uwp_xaml_duration *out )
+{
+    if (!out) return E_POINTER;
+    out->time_span = (d1.type == 1 && d2.type == 1) ? (d1.time_span - d2.time_span) : 0;
+    out->type = (d1.type == 1 && d2.type == 1) ? 1 : d1.type;
+    out->pad = 0;
+    return S_OK;
+}
+static const void *uwp_duration_helper_statics_vtbl[] =
+{
+    uwp_duration_helper_QI, ecp_AddRef, ecp_Release, ecp_GetIids, uwp_duration_helper_GetRuntimeClassName, ecp_GetTrustLevel,
+    uwp_duration_helper_get_Automatic,
+    uwp_duration_helper_get_Forever,
+    uwp_duration_helper_Compare,
+    uwp_duration_helper_FromTimeSpan,
+    uwp_duration_helper_GetHasTimeSpan,
+    uwp_duration_helper_Add,
+    uwp_duration_helper_Equals,
+    uwp_duration_helper_Subtract,
+};
+static const void *uwp_duration_helper_statics_obj = uwp_duration_helper_statics_vtbl;
+
+struct uwp_xaml_grid_length
+{
+    double value;
+    INT32 type;
+    INT32 pad;
+};
+
+static HRESULT WINAPI uwp_gl_helper_QI( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IGridLengthHelperStatics_UWP ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static HRESULT WINAPI uwp_gl_helper_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.UI.Xaml.GridLengthHelper", 32, name );
+}
+static HRESULT WINAPI uwp_gl_helper_get_Auto( void *iface, struct uwp_xaml_grid_length *out )
+{
+    if (!out) return E_POINTER;
+    out->value = 1.0; out->type = 0; out->pad = 0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_gl_helper_FromPixels( void *iface, double px, struct uwp_xaml_grid_length *out )
+{
+    if (!out) return E_POINTER;
+    out->value = px; out->type = 1; out->pad = 0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_gl_helper_FromValueAndType( void *iface, double val, INT32 type, struct uwp_xaml_grid_length *out )
+{
+    if (!out) return E_POINTER;
+    out->value = val; out->type = type; out->pad = 0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_gl_helper_GetIsAbsolute( void *iface, struct uwp_xaml_grid_length gl, boolean *out )
+{
+    if (!out) return E_POINTER;
+    *out = (gl.type == 1);
+    return S_OK;
+}
+static HRESULT WINAPI uwp_gl_helper_GetIsAuto( void *iface, struct uwp_xaml_grid_length gl, boolean *out )
+{
+    if (!out) return E_POINTER;
+    *out = (gl.type == 0);
+    return S_OK;
+}
+static HRESULT WINAPI uwp_gl_helper_GetIsStar( void *iface, struct uwp_xaml_grid_length gl, boolean *out )
+{
+    if (!out) return E_POINTER;
+    *out = (gl.type == 2);
+    return S_OK;
+}
+static HRESULT WINAPI uwp_gl_helper_Equals( void *iface, struct uwp_xaml_grid_length a, struct uwp_xaml_grid_length b, boolean *out )
+{
+    if (!out) return E_POINTER;
+    *out = (a.type == b.type && a.value == b.value);
+    return S_OK;
+}
+static const void *uwp_gl_helper_statics_vtbl[] =
+{
+    uwp_gl_helper_QI, ecp_AddRef, ecp_Release, ecp_GetIids, uwp_gl_helper_GetRuntimeClassName, ecp_GetTrustLevel,
+    uwp_gl_helper_get_Auto,
+    uwp_gl_helper_FromPixels,
+    uwp_gl_helper_FromValueAndType,
+    uwp_gl_helper_GetIsAbsolute,
+    uwp_gl_helper_GetIsAuto,
+    uwp_gl_helper_GetIsStar,
+    uwp_gl_helper_Equals,
+};
+static const void *uwp_gl_helper_statics_obj = uwp_gl_helper_statics_vtbl;
+
+static HRESULT WINAPI uwp_cf_dp_prop( void *iface, void **out );
+static const void *uwp_flyout_base_statics_vtbl[16] =
+{
+    [0] = uwp_cf_QI,
+    [1] = uwp_cf_AddRef,
+    [2] = uwp_cf_Release,
+    [3] = uwp_cf_GetIids,
+    [4] = uwp_cf_GetRuntimeClassName,
+    [5] = uwp_cf_GetTrustLevel,
+    [6] = uwp_cf_dp_prop,
+    [7 ... 15] = uwp_generic_noop,
+};
+static const void *uwp_flyout_base_statics_obj = uwp_flyout_base_statics_vtbl;
+
 static const void *comp_target_statics_obj;
 struct uwp_fm4_statics_s { const void **vtbl; };
 static struct uwp_fm4_statics_s uwp_fm4_statics_obj;
@@ -619,6 +835,32 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             *out = f->IThicknessHelperStatics_iface.lpVtbl ? (void *)&f->IThicknessHelperStatics_iface : (void *)&f->IStatics_iface;
             return S_OK;
         }
+        if (IsEqualGUID( iid, &IID_IDurationHelperStatics_UWP ))
+        {
+            *out = (void *)&uwp_duration_helper_statics_obj;
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_IWindowsXamlManagerStatics_UWP ))
+        {
+            *out = (void *)&uwp_wxm_statics_obj;
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_IGridLengthHelperStatics_UWP ))
+        {
+            *out = (void *)&uwp_gl_helper_statics_obj;
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_IPanelStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_ITimelineStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IListViewBaseStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IAppBarButtonStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IAppBarToggleButtonStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IBitmapIconStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IBitmapIconStatics2_UWP ))
+        {
+            *out = (void *)&f->IStatics_iface;
+            return S_OK;
+        }
         if (IsEqualGUID( iid, &IID_IToggleButtonFactory2_UWP ) || /* ISelectorStatics {13300b06-...} */
             IsEqualGUID( iid, &IID_ISelectorStatics_UWP_Real ))
         {
@@ -630,6 +872,11 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             IsEqualGUID( iid, &IID_IButtonBaseStatics_UWP_Real ))
         {
             *out = f->IButtonBaseStatics_iface.lpVtbl ? (void *)&f->IButtonBaseStatics_iface : (void *)&f->IStatics_iface;
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_IButtonFactory_UWP ) && wcsstr( f->class_name, L"FlyoutBase" ))
+        {
+            *out = (void *)&uwp_flyout_base_statics_obj;
             return S_OK;
         }
         if (IsEqualGUID( iid, &IID_IToggleButtonStatics_UWP ) ||
@@ -777,6 +1024,23 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             }
         }
     }
+{
+    static const GUID IID_IFlyoutBaseFactory_UWP_Real =
+        { 0x1c3363d7, 0xfca7, 0x407e, { 0x92, 0x0e, 0x70, 0xe1, 0x5e, 0x9f, 0x0b, 0xf1 } };
+    static const GUID IID_IVisualStateManagerFactory_UWP_Real =
+        { 0x85e598fd, 0xa575, 0x47b6, { 0x9e, 0x30, 0x38, 0x3c, 0xd0, 0x85, 0x85, 0xf2 } };
+    static const GUID IID_IAppBarButtonFactory_UWP =
+        { 0x7ccd13e6, 0x5301, 0x407f, { 0x87, 0x4e, 0xdc, 0x91, 0x60, 0xaa, 0x07, 0xaf } };
+    static const GUID IID_IAppBarToggleButtonFactory_UWP =
+        { 0xfe5aaf96, 0x7929, 0x4da1, { 0xaa, 0x67, 0xcd, 0xdf, 0x73, 0xa3, 0xe4, 0xb5 } };
+    static const GUID IID_IListViewItemFactory_UWP =
+        { 0xf431073d, 0x9cac, 0x42a2, { 0x82, 0xdf, 0x0f, 0x44, 0x90, 0xbc, 0x4e, 0x2e } };
+    static const GUID IID_ISelectorItemFactory_UWP =
+        { 0x2a353ab8, 0xcbe9, 0x4303, { 0x92, 0xe7, 0xc8, 0x90, 0x6e, 0x21, 0x83, 0x92 } };
+    static const GUID IID_IThemeShadowFactory_UWP =
+        { 0x2e71465d, 0x0f67, 0x590e, { 0x83, 0x1b, 0x7e, 0x5e, 0x2a, 0x32, 0xb7, 0x78 } };
+    static const GUID IID_IBitmapIconFactory_UWP =
+        { 0x9745026b, 0xb742, 0x4a89, { 0xa5, 0xd7, 0xa0, 0xe5, 0xfb, 0x80, 0x9a, 0xf1 } };
     if (IsEqualGUID( iid, &IID_IFrameFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IPageFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IUserControlFactory_UWP ) ||
@@ -792,6 +1056,7 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         IsEqualGUID( iid, &IID_IPanelFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IPanelFactory_UWP2 ) ||
         IsEqualGUID( iid, &IID_IGridFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IStackPanelFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IListViewFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IComboBoxFactory_local ) ||
         IsEqualGUID( iid, &IID_ISolidColorBrushFactory_local ) ||
@@ -799,6 +1064,10 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         IsEqualGUID( iid, &IID_IContentPresenterFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IXamlCompositionBrushBaseFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IFlyoutBaseFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IFlyoutBaseFactory_UWP_Real ) ||
+        IsEqualGUID( iid, &IID_IMenuFlyoutFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IBitmapIconSourceFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IIconSourceElementFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IStateTriggerBaseFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IMenuFlyoutItemBaseFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IMenuFlyoutItemFactory_UWP ) ||
@@ -812,6 +1081,13 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         IsEqualGUID( iid, &IID_IPropertyPathFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IDependencyObjectCollectionFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IVisualStateManagerFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IVisualStateManagerFactory_UWP_Real ) ||
+        IsEqualGUID( iid, &IID_IAppBarButtonFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IAppBarToggleButtonFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IListViewItemFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_ISelectorItemFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IThemeShadowFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IBitmapIconFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IDataTemplateSelectorFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IStyleSelectorFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IStyleSelectorFactory_UWP2 ) ||
@@ -824,6 +1100,7 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         *out = (void *)&f->IComposableFactory_iface;
         return S_OK;
     }
+}
     if (IsEqualGUID( iid, &IID_ISwapChainPanelNative_UWP ) ||
         IsEqualGUID( iid, &IID_ISwapChainPanelNative2_UWP ))
     {

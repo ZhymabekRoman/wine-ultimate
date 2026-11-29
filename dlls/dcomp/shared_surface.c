@@ -671,6 +671,26 @@ HRESULT dcomp_create_surface_from_handle(struct composition_device *device,
     return hr;
 }
 
+HRESULT WINAPI DCompositionCreateSurfaceHandle(DWORD desired_access,
+        SECURITY_ATTRIBUTES *security_attributes, HANDLE *surface_handle)
+{
+    HANDLE h;
+
+    TRACE("desired_access %#lx, security_attributes %p, surface_handle %p.\n",
+            desired_access, security_attributes, surface_handle);
+
+    if (!surface_handle)
+        return E_INVALIDARG;
+    *surface_handle = NULL;
+
+    h = CreateEventW(security_attributes, FALSE, FALSE, NULL);
+    if (!h)
+        return HRESULT_FROM_WIN32(GetLastError());
+
+    *surface_handle = h;
+    return S_OK;
+}
+
 BOOL CALLBACK dcomp_enforce_own_captured_cb(HWND hwnd, LPARAM lparam)
 {
     DWORD wpid = 0;

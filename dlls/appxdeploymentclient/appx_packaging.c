@@ -53,6 +53,14 @@ static const GUID IID_IAppxManifestReader =
     { 0x4e1bd148, 0x55a0, 0x4480, { 0xa3, 0xd1, 0x15, 0x54, 0x47, 0x10, 0x63, 0x7c } };
 static const GUID IID_IAppxManifestPackageId =
     { 0x283ce2d7, 0x7153, 0x4a91, { 0x96, 0x49, 0x7a, 0x0f, 0x72, 0x40, 0x94, 0x5f } };
+static const GUID IID_IAppxBundleReader =
+    { 0xdd75b8c0, 0xba76, 0x43b0, { 0xae, 0x0f, 0x68, 0x65, 0x6a, 0x1d, 0xc5, 0xc8 } };
+static const GUID IID_IAppxBundleManifestReader =
+    { 0xcf0ebbc1, 0xcc99, 0x4106, { 0x91, 0xeb, 0xe6, 0x74, 0x62, 0xe0, 0x4f, 0xb0 } };
+static const GUID IID_IAppxBundleManifestPackageInfoEnumerator =
+    { 0xf9b856ee, 0x49a6, 0x4e19, { 0xb2, 0xb0, 0x6a, 0x24, 0x06, 0xd6, 0x3a, 0x32 } };
+static const GUID IID_IAppxBundleManifestPackageInfo =
+    { 0x54cd06c1, 0x268f, 0x40bb, { 0x8e, 0xd2, 0x75, 0x7a, 0x9e, 0xba, 0xec, 0x8d } };
 
 /* --- Minimal ZIP archive reader over IStream --- */
 
@@ -953,9 +961,655 @@ static HRESULT WINAPI bundle_factory_CreateBundleWriter( void *iface, IStream *s
     if (w) *w = NULL;
     return E_NOTIMPL;
 }
+/* --- IAppxBundleReader / IAppxBundleManifestReader --- */
+
+struct bundle_pkg_info
+{
+    const void *lpVtbl;
+    const void *lpVtbl_pkgid;
+    LONG ref;
+    UINT32 pkg_type; /* 0 = APPLICATION, 1 = RESOURCE */
+    WCHAR name[256];
+    WCHAR publisher[512];
+    WCHAR arch[64];
+    WCHAR resource_id[128];
+    WCHAR file_name[512];
+    UINT64 version;
+    UINT64 offset;
+    UINT64 size;
+};
+
+struct bundle_pkg_enum
+{
+    const void *lpVtbl;
+    LONG ref;
+    struct bundle_pkg_info **items;
+    UINT32 count;
+    UINT32 index;
+};
+
+struct bundle_manifest
+{
+    const void *lpVtbl;
+    const void *lpVtbl_pkgid;
+    LONG ref;
+    BYTE *xml_bytes;
+    SIZE_T xml_len;
+    WCHAR name[256];
+    WCHAR publisher[512];
+    WCHAR arch[64];
+    WCHAR resource_id[128];
+    UINT64 version;
+    struct bundle_pkg_info **pkgs;
+    UINT32 pkg_count;
+};
+
+struct bundle_reader
+{
+    const void *lpVtbl;
+    LONG ref;
+    struct zip_archive *zip;
+    struct bundle_manifest *manifest;
+};
+
+static inline struct bundle_pkg_info *bpi_from_pkgid( void *iface )
+{
+    return (struct bundle_pkg_info *)((BYTE *)iface - offsetof(struct bundle_pkg_info, lpVtbl_pkgid));
+}
+
+static HRESULT WINAPI bpi_pkgid_QI( void *iface, REFIID iid, void **out )
+{
+    struct bundle_pkg_info *impl = bpi_from_pkgid( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxManifestPackageId ))
+    {
+        *out = iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI bpi_pkgid_AddRef( void *iface )
+{
+    return InterlockedIncrement( &bpi_from_pkgid( iface )->ref );
+}
+static ULONG WINAPI bpi_pkgid_Release( void *iface )
+{
+    struct bundle_pkg_info *impl = bpi_from_pkgid( iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref) free( impl );
+    return ref;
+}
+static HRESULT WINAPI bpi_pkgid_GetName( void *iface, LPWSTR *name )
+{
+    if (!name) return E_POINTER;
+    *name = co_strdupW( bpi_from_pkgid( iface )->name );
+    return *name ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI bpi_pkgid_GetArchitecture( void *iface, UINT32 *arch )
+{
+    const WCHAR *a = bpi_from_pkgid( iface )->arch;
+    if (!arch) return E_POINTER;
+    if (!wcsicmp( a, L"x86" )) *arch = 0;
+    else if (!wcsicmp( a, L"arm" )) *arch = 5;
+    else if (!wcsicmp( a, L"x64" )) *arch = 9;
+    else if (!wcsicmp( a, L"arm64" )) *arch = 12;
+    else *arch = 11;
+    return S_OK;
+}
+static HRESULT WINAPI bpi_pkgid_GetPublisher( void *iface, LPWSTR *pub )
+{
+    if (!pub) return E_POINTER;
+    *pub = co_strdupW( bpi_from_pkgid( iface )->publisher );
+    return *pub ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI bpi_pkgid_GetVersion( void *iface, UINT64 *ver )
+{
+    if (!ver) return E_POINTER;
+    *ver = bpi_from_pkgid( iface )->version;
+    return S_OK;
+}
+static HRESULT WINAPI bpi_pkgid_GetResourceId( void *iface, LPWSTR *res )
+{
+    if (!res) return E_POINTER;
+    *res = co_strdupW( bpi_from_pkgid( iface )->resource_id );
+    return *res ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI bpi_pkgid_ComparePublisher( void *iface, LPCWSTR other, BOOL *same )
+{
+    if (!same) return E_POINTER;
+    *same = other && !wcscmp( bpi_from_pkgid( iface )->publisher, other );
+    return S_OK;
+}
+static HRESULT WINAPI bpi_pkgid_GetPackageFullName( void *iface, LPWSTR *full )
+{
+    struct bundle_pkg_info *impl = bpi_from_pkgid( iface );
+    WCHAR buf[512];
+    if (!full) return E_POINTER;
+    swprintf( buf, ARRAY_SIZE(buf), L"%s_%u.%u.%u.%u_%s_%s_8wekyb3d8bbwe",
+              impl->name,
+              (UINT)(impl->version >> 48), (UINT)((impl->version >> 32) & 0xffff),
+              (UINT)((impl->version >> 16) & 0xffff), (UINT)(impl->version & 0xffff),
+              impl->arch[0] ? impl->arch : L"neutral",
+              impl->resource_id );
+    *full = co_strdupW( buf );
+    return *full ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI bpi_pkgid_GetPackageFamilyName( void *iface, LPWSTR *fam )
+{
+    WCHAR buf[384];
+    if (!fam) return E_POINTER;
+    swprintf( buf, ARRAY_SIZE(buf), L"%s_8wekyb3d8bbwe", bpi_from_pkgid( iface )->name );
+    *fam = co_strdupW( buf );
+    return *fam ? S_OK : E_OUTOFMEMORY;
+}
+static const void *bpi_pkgid_vtbl[] =
+{
+    bpi_pkgid_QI,
+    bpi_pkgid_AddRef,
+    bpi_pkgid_Release,
+    bpi_pkgid_GetName,
+    bpi_pkgid_GetArchitecture,
+    bpi_pkgid_GetPublisher,
+    bpi_pkgid_GetVersion,
+    bpi_pkgid_GetResourceId,
+    bpi_pkgid_ComparePublisher,
+    bpi_pkgid_GetPackageFullName,
+    bpi_pkgid_GetPackageFamilyName,
+};
+
+static HRESULT WINAPI bpi_QI( void *iface, REFIID iid, void **out )
+{
+    struct bundle_pkg_info *impl = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxBundleManifestPackageInfo ))
+    {
+        *out = iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI bpi_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct bundle_pkg_info *)iface)->ref );
+}
+static ULONG WINAPI bpi_Release( void *iface )
+{
+    struct bundle_pkg_info *impl = iface;
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref) free( impl );
+    return ref;
+}
+static HRESULT WINAPI bpi_GetPackageType( void *iface, UINT32 *pkg_type )
+{
+    if (!pkg_type) return E_POINTER;
+    *pkg_type = ((struct bundle_pkg_info *)iface)->pkg_type;
+    return S_OK;
+}
+static HRESULT WINAPI bpi_GetPackageId( void *iface, void **pkgid )
+{
+    struct bundle_pkg_info *impl = iface;
+    if (!pkgid) return E_POINTER;
+    *pkgid = &impl->lpVtbl_pkgid;
+    InterlockedIncrement( &impl->ref );
+    return S_OK;
+}
+static HRESULT WINAPI bpi_GetFileName( void *iface, LPWSTR *file_name )
+{
+    if (!file_name) return E_POINTER;
+    *file_name = co_strdupW( ((struct bundle_pkg_info *)iface)->file_name );
+    return *file_name ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI bpi_GetOffset( void *iface, UINT64 *offset )
+{
+    if (!offset) return E_POINTER;
+    *offset = ((struct bundle_pkg_info *)iface)->offset;
+    return S_OK;
+}
+static HRESULT WINAPI bpi_GetSize( void *iface, UINT64 *size )
+{
+    if (!size) return E_POINTER;
+    *size = ((struct bundle_pkg_info *)iface)->size;
+    return S_OK;
+}
+static HRESULT WINAPI bpi_GetResources( void *iface, void **res )
+{
+    FIXME( "stub\n" );
+    if (res) *res = NULL;
+    return E_NOTIMPL;
+}
+static const void *bundle_pkg_info_vtbl[] =
+{
+    bpi_QI,
+    bpi_AddRef,
+    bpi_Release,
+    bpi_GetPackageType,
+    bpi_GetPackageId,
+    bpi_GetFileName,
+    bpi_GetOffset,
+    bpi_GetSize,
+    bpi_GetResources,
+};
+
+static HRESULT WINAPI bpe_QI( void *iface, REFIID iid, void **out )
+{
+    struct bundle_pkg_enum *impl = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxBundleManifestPackageInfoEnumerator ))
+    {
+        *out = iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI bpe_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct bundle_pkg_enum *)iface)->ref );
+}
+static ULONG WINAPI bpe_Release( void *iface )
+{
+    struct bundle_pkg_enum *impl = iface;
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref)
+    {
+        UINT32 i;
+        for (i = 0; i < impl->count; i++) bpi_Release( impl->items[i] );
+        free( impl->items );
+        free( impl );
+    }
+    return ref;
+}
+static HRESULT WINAPI bpe_GetCurrent( void *iface, void **info )
+{
+    struct bundle_pkg_enum *impl = iface;
+    if (!info) return E_POINTER;
+    if (impl->index >= impl->count) { *info = NULL; return E_BOUNDS; }
+    *info = impl->items[impl->index];
+    bpi_AddRef( *info );
+    return S_OK;
+}
+static HRESULT WINAPI bpe_GetHasCurrent( void *iface, BOOL *has )
+{
+    struct bundle_pkg_enum *impl = iface;
+    if (!has) return E_POINTER;
+    *has = impl->index < impl->count;
+    return S_OK;
+}
+static HRESULT WINAPI bpe_MoveNext( void *iface, BOOL *has )
+{
+    struct bundle_pkg_enum *impl = iface;
+    if (impl->index < impl->count) impl->index++;
+    if (has) *has = impl->index < impl->count;
+    return S_OK;
+}
+static const void *bundle_pkg_enum_vtbl[] =
+{
+    bpe_QI,
+    bpe_AddRef,
+    bpe_Release,
+    bpe_GetCurrent,
+    bpe_GetHasCurrent,
+    bpe_MoveNext,
+};
+
+static inline struct bundle_manifest *bm_from_pkgid( void *iface )
+{
+    return (struct bundle_manifest *)((BYTE *)iface - offsetof(struct bundle_manifest, lpVtbl_pkgid));
+}
+static HRESULT WINAPI bm_pkgid_QI( void *iface, REFIID iid, void **out )
+{
+    struct bundle_manifest *impl = bm_from_pkgid( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxManifestPackageId ))
+    {
+        *out = iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI bm_pkgid_AddRef( void *iface )
+{
+    return InterlockedIncrement( &bm_from_pkgid( iface )->ref );
+}
+static ULONG WINAPI bm_pkgid_Release( void *iface )
+{
+    struct bundle_manifest *impl = bm_from_pkgid( iface );
+    return ((ULONG (WINAPI *)(void *))((void **)impl->lpVtbl)[2])( impl );
+}
+static HRESULT WINAPI bm_pkgid_GetName( void *iface, LPWSTR *name )
+{
+    if (!name) return E_POINTER;
+    *name = co_strdupW( bm_from_pkgid( iface )->name );
+    return *name ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI bm_pkgid_GetArchitecture( void *iface, UINT32 *arch )
+{
+    if (!arch) return E_POINTER;
+    *arch = 11; /* neutral */
+    return S_OK;
+}
+static HRESULT WINAPI bm_pkgid_GetPublisher( void *iface, LPWSTR *pub )
+{
+    if (!pub) return E_POINTER;
+    *pub = co_strdupW( bm_from_pkgid( iface )->publisher );
+    return *pub ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI bm_pkgid_GetVersion( void *iface, UINT64 *ver )
+{
+    if (!ver) return E_POINTER;
+    *ver = bm_from_pkgid( iface )->version;
+    return S_OK;
+}
+static HRESULT WINAPI bm_pkgid_GetResourceId( void *iface, LPWSTR *res )
+{
+    if (!res) return E_POINTER;
+    *res = co_strdupW( L"" );
+    return *res ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI bm_pkgid_ComparePublisher( void *iface, LPCWSTR other, BOOL *same )
+{
+    if (!same) return E_POINTER;
+    *same = other && !wcscmp( bm_from_pkgid( iface )->publisher, other );
+    return S_OK;
+}
+static HRESULT WINAPI bm_pkgid_GetPackageFullName( void *iface, LPWSTR *full )
+{
+    struct bundle_manifest *impl = bm_from_pkgid( iface );
+    WCHAR buf[512];
+    if (!full) return E_POINTER;
+    swprintf( buf, ARRAY_SIZE(buf), L"%s_%u.%u.%u.%u_neutral_~_8wekyb3d8bbwe",
+              impl->name,
+              (UINT)(impl->version >> 48), (UINT)((impl->version >> 32) & 0xffff),
+              (UINT)((impl->version >> 16) & 0xffff), (UINT)(impl->version & 0xffff) );
+    *full = co_strdupW( buf );
+    return *full ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI bm_pkgid_GetPackageFamilyName( void *iface, LPWSTR *fam )
+{
+    WCHAR buf[384];
+    if (!fam) return E_POINTER;
+    swprintf( buf, ARRAY_SIZE(buf), L"%s_8wekyb3d8bbwe", bm_from_pkgid( iface )->name );
+    *fam = co_strdupW( buf );
+    return *fam ? S_OK : E_OUTOFMEMORY;
+}
+static const void *bm_pkgid_vtbl[] =
+{
+    bm_pkgid_QI,
+    bm_pkgid_AddRef,
+    bm_pkgid_Release,
+    bm_pkgid_GetName,
+    bm_pkgid_GetArchitecture,
+    bm_pkgid_GetPublisher,
+    bm_pkgid_GetVersion,
+    bm_pkgid_GetResourceId,
+    bm_pkgid_ComparePublisher,
+    bm_pkgid_GetPackageFullName,
+    bm_pkgid_GetPackageFamilyName,
+};
+
+static HRESULT WINAPI bm_QI( void *iface, REFIID iid, void **out )
+{
+    struct bundle_manifest *impl = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxBundleManifestReader ))
+    {
+        *out = iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI bm_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct bundle_manifest *)iface)->ref );
+}
+static ULONG WINAPI bm_Release( void *iface )
+{
+    struct bundle_manifest *impl = iface;
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref)
+    {
+        UINT32 i;
+        for (i = 0; i < impl->pkg_count; i++) bpi_Release( impl->pkgs[i] );
+        free( impl->pkgs );
+        free( impl->xml_bytes );
+        free( impl );
+    }
+    return ref;
+}
+static HRESULT WINAPI bm_GetPackageId( void *iface, void **pkgid )
+{
+    struct bundle_manifest *impl = iface;
+    if (!pkgid) return E_POINTER;
+    *pkgid = &impl->lpVtbl_pkgid;
+    InterlockedIncrement( &impl->ref );
+    return S_OK;
+}
+static HRESULT WINAPI bm_GetPackageInfoItems( void *iface, void **items_out )
+{
+    struct bundle_manifest *impl = iface;
+    struct bundle_pkg_enum *en;
+    UINT32 i;
+    if (!items_out) return E_POINTER;
+    en = calloc( 1, sizeof(*en) );
+    if (!en) return E_OUTOFMEMORY;
+    en->lpVtbl = bundle_pkg_enum_vtbl;
+    en->ref = 1;
+    en->count = impl->pkg_count;
+    if (en->count)
+    {
+        en->items = malloc( en->count * sizeof(*en->items) );
+        if (!en->items) { free( en ); return E_OUTOFMEMORY; }
+        for (i = 0; i < en->count; i++)
+        {
+            en->items[i] = impl->pkgs[i];
+            bpi_AddRef( en->items[i] );
+        }
+    }
+    *items_out = en;
+    return S_OK;
+}
+static HRESULT WINAPI bm_GetStream( void *iface, IStream **stream )
+{
+    struct bundle_manifest *impl = iface;
+    HGLOBAL hmem;
+    void *ptr;
+    if (!stream) return E_POINTER;
+    hmem = GlobalAlloc( GMEM_MOVEABLE, impl->xml_len );
+    if (!hmem) return E_OUTOFMEMORY;
+    ptr = GlobalLock( hmem );
+    memcpy( ptr, impl->xml_bytes, impl->xml_len );
+    GlobalUnlock( hmem );
+    return CreateStreamOnHGlobal( hmem, TRUE, stream );
+}
+static const void *bundle_manifest_vtbl[] =
+{
+    bm_QI,
+    bm_AddRef,
+    bm_Release,
+    bm_GetPackageId,
+    bm_GetPackageInfoItems,
+    bm_GetStream,
+};
+
+static struct bundle_manifest *bundle_manifest_parse( const BYTE *bytes, SIZE_T len )
+{
+    struct bundle_manifest *m = calloc( 1, sizeof(*m) );
+    char *xml;
+    WCHAR ver_str[64] = {0};
+    const char *cur;
+    UINT32 cap = 0;
+
+    if (!m) return NULL;
+    m->lpVtbl = bundle_manifest_vtbl;
+    m->lpVtbl_pkgid = bm_pkgid_vtbl;
+    m->ref = 1;
+    m->xml_bytes = malloc( len );
+    if (!m->xml_bytes) { free( m ); return NULL; }
+    memcpy( m->xml_bytes, bytes, len );
+    m->xml_len = len;
+
+    xml = malloc( len + 1 );
+    if (!xml) { bm_Release( m ); return NULL; }
+    memcpy( xml, bytes, len );
+    xml[len] = 0;
+
+    extract_xml_attr( xml, "<Identity", "Name", m->name, ARRAY_SIZE(m->name) );
+    extract_xml_attr( xml, "<Identity", "Publisher", m->publisher, ARRAY_SIZE(m->publisher) );
+    if (extract_xml_attr( xml, "<Identity", "Version", ver_str, ARRAY_SIZE(ver_str) ))
+        m->version = parse_version_str( ver_str );
+
+    cur = xml;
+    while ((cur = strstr( cur, "Package " )) != NULL)
+    {
+        const char *tag_start = cur;
+        WCHAR type_w[32] = {0}, pver[64] = {0}, off_w[32] = {0}, sz_w[32] = {0};
+        struct bundle_pkg_info *pi;
+        while (tag_start > xml && *tag_start != '<') tag_start--;
+        if (*tag_start != '<' || (tag_start[1] == '/')) { cur += 8; continue; }
+        if (!strstr( tag_start, "FileName=\"" ) || strstr( tag_start, "FileName=\"" ) > strchr( tag_start, '>' ))
+        {
+            cur += 8;
+            continue;
+        }
+        pi = calloc( 1, sizeof(*pi) );
+        if (!pi) break;
+        pi->lpVtbl = bundle_pkg_info_vtbl;
+        pi->lpVtbl_pkgid = bpi_pkgid_vtbl;
+        pi->ref = 1;
+        lstrcpynW( pi->name, m->name, ARRAY_SIZE(pi->name) );
+        lstrcpynW( pi->publisher, m->publisher, ARRAY_SIZE(pi->publisher) );
+        extract_xml_attr( tag_start, "<", "Type", type_w, ARRAY_SIZE(type_w) );
+        pi->pkg_type = !wcsicmp( type_w, L"resource" ) ? 1 : 0;
+        if (extract_xml_attr( tag_start, "<", "Version", pver, ARRAY_SIZE(pver) ))
+            pi->version = parse_version_str( pver );
+        extract_xml_attr( tag_start, "<", "Architecture", pi->arch, ARRAY_SIZE(pi->arch) );
+        extract_xml_attr( tag_start, "<", "ResourceId", pi->resource_id, ARRAY_SIZE(pi->resource_id) );
+        extract_xml_attr( tag_start, "<", "FileName", pi->file_name, ARRAY_SIZE(pi->file_name) );
+        if (extract_xml_attr( tag_start, "<", "Offset", off_w, ARRAY_SIZE(off_w) ))
+            pi->offset = _wcstoui64( off_w, NULL, 10 );
+        if (extract_xml_attr( tag_start, "<", "Size", sz_w, ARRAY_SIZE(sz_w) ))
+            pi->size = _wcstoui64( sz_w, NULL, 10 );
+
+        if (m->pkg_count == cap)
+        {
+            UINT32 ncap = cap ? cap * 2 : 16;
+            struct bundle_pkg_info **np = realloc( m->pkgs, ncap * sizeof(*np) );
+            if (!np) { bpi_Release( pi ); break; }
+            m->pkgs = np;
+            cap = ncap;
+        }
+        m->pkgs[m->pkg_count++] = pi;
+        cur += 8;
+    }
+
+    free( xml );
+    return m;
+}
+
+static HRESULT WINAPI bundle_reader_QI( void *iface, REFIID iid, void **out )
+{
+    struct bundle_reader *impl = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxBundleReader ))
+    {
+        *out = iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI bundle_reader_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct bundle_reader *)iface)->ref );
+}
+static ULONG WINAPI bundle_reader_Release( void *iface )
+{
+    struct bundle_reader *impl = iface;
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref)
+    {
+        if (impl->manifest) bm_Release( impl->manifest );
+        if (impl->zip) zip_free( impl->zip );
+        free( impl );
+    }
+    return ref;
+}
+static HRESULT WINAPI bundle_reader_GetFootprintFile( void *iface, UINT32 file_type, void **file_out )
+{
+    struct bundle_reader *impl = iface;
+    const WCHAR *name = NULL;
+    const struct zip_entry *e;
+    if (!file_out) return E_POINTER;
+    *file_out = NULL;
+    if (file_type == 0) name = L"AppxMetadata/AppxBundleManifest.xml";
+    else if (file_type == 1) name = L"AppxBlockMap.xml";
+    else if (file_type == 2) name = L"AppxSignature.p7x";
+    if (!name) return E_INVALIDARG;
+    e = zip_find( impl->zip, name );
+    if (!e) return APPX_E_MISSING_REQUIRED_FILE;
+    return appx_file_create_from_entry( impl->zip, e, file_out );
+}
+static HRESULT WINAPI bundle_reader_GetBlockMap( void *iface, void **bm )
+{
+    FIXME( "stub\n" );
+    if (bm) *bm = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI bundle_reader_GetManifest( void *iface, void **manifest_out )
+{
+    struct bundle_reader *impl = iface;
+    if (!manifest_out) return E_POINTER;
+    *manifest_out = impl->manifest;
+    bm_AddRef( impl->manifest );
+    return S_OK;
+}
+static HRESULT WINAPI bundle_reader_GetPayloadPackages( void *iface, void **enum_out )
+{
+    FIXME( "stub\n" );
+    if (enum_out) *enum_out = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI bundle_reader_GetPayloadPackage( void *iface, LPCWSTR file_name, void **pkg_out )
+{
+    struct bundle_reader *impl = iface;
+    const struct zip_entry *e;
+    if (!pkg_out) return E_POINTER;
+    *pkg_out = NULL;
+    if (!file_name) return E_INVALIDARG;
+    e = zip_find( impl->zip, file_name );
+    if (!e) return HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND );
+    return appx_file_create_from_entry( impl->zip, e, pkg_out );
+}
+static const void *appx_bundle_reader_vtbl[] =
+{
+    bundle_reader_QI,
+    bundle_reader_AddRef,
+    bundle_reader_Release,
+    bundle_reader_GetFootprintFile,
+    bundle_reader_GetBlockMap,
+    bundle_reader_GetManifest,
+    bundle_reader_GetPayloadPackages,
+    bundle_reader_GetPayloadPackage,
+};
+
 static HRESULT WINAPI bundle_factory_CreateBundleReader( void *iface, IStream *stream, void **reader_out )
 {
     struct zip_archive *z = NULL;
+    const struct zip_entry *entry;
+    BYTE *mbytes = NULL;
+    SIZE_T mlen = 0;
+    struct bundle_manifest *m;
+    struct bundle_reader *r;
     HRESULT hr;
 
     TRACE( "stream %p\n", stream );
@@ -963,20 +1617,64 @@ static HRESULT WINAPI bundle_factory_CreateBundleReader( void *iface, IStream *s
     *reader_out = NULL;
     hr = zip_open_stream( stream, &z );
     if (FAILED(hr)) return hr;
-    if (!zip_find( z, L"AppxMetadata/AppxBundleManifest.xml" ))
+    entry = zip_find( z, L"AppxMetadata/AppxBundleManifest.xml" );
+    if (!entry)
     {
         zip_free( z );
         return APPX_E_MISSING_REQUIRED_FILE;
     }
-    zip_free( z );
-    FIXME( "bundle reader not implemented\n" );
-    return E_NOTIMPL;
+    hr = zip_extract( z, entry, &mbytes, &mlen );
+    if (FAILED(hr)) { zip_free( z ); return hr; }
+    m = bundle_manifest_parse( mbytes, mlen );
+    free( mbytes );
+    if (!m) { zip_free( z ); return E_OUTOFMEMORY; }
+    r = calloc( 1, sizeof(*r) );
+    if (!r) { bm_Release( m ); zip_free( z ); return E_OUTOFMEMORY; }
+    r->lpVtbl = appx_bundle_reader_vtbl;
+    r->ref = 1;
+    r->zip = z;
+    r->manifest = m;
+    *reader_out = r;
+    return S_OK;
 }
-static HRESULT WINAPI bundle_factory_CreateBundleManifestReader( void *iface, IStream *s, void **m )
+static HRESULT WINAPI bundle_factory_CreateBundleManifestReader( void *iface, IStream *stream, void **manifest_out )
 {
-    FIXME( "stub\n" );
-    if (m) *m = NULL;
-    return E_NOTIMPL;
+    BYTE *buf = NULL;
+    SIZE_T len = 0, cap = 0;
+    BYTE tmp[4096];
+    ULONG rd = 0;
+    STATSTG st;
+    LARGE_INTEGER zero = {{0}};
+    struct bundle_manifest *m;
+
+    if (!manifest_out) return E_POINTER;
+    *manifest_out = NULL;
+    if (!stream) return E_INVALIDARG;
+    IStream_Seek( stream, zero, STREAM_SEEK_SET, NULL );
+    if (SUCCEEDED(IStream_Stat( stream, &st, STATFLAG_NONAME )) && st.cbSize.QuadPart > 0)
+    {
+        cap = (SIZE_T)st.cbSize.QuadPart;
+        buf = malloc( cap );
+    }
+    while (SUCCEEDED(IStream_Read( stream, tmp, sizeof(tmp), &rd )) && rd > 0)
+    {
+        if (len + rd > cap)
+        {
+            SIZE_T ncap = max( cap * 2, len + rd );
+            BYTE *nb = realloc( buf, ncap );
+            if (!nb) { free( buf ); return E_OUTOFMEMORY; }
+            buf = nb;
+            cap = ncap;
+        }
+        memcpy( buf + len, tmp, rd );
+        len += rd;
+    }
+    if (!buf || !len) { free( buf ); return E_FAIL; }
+    m = bundle_manifest_parse( buf, len );
+    free( buf );
+    if (!m) return E_OUTOFMEMORY;
+    *manifest_out = m;
+    return S_OK;
 }
 
 static const void *appx_bundle_factory_vtbl[] =

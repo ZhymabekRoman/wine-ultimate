@@ -2072,6 +2072,9 @@ static HRESULT WINAPI uwp_scp_native_SetSwapChain( void *iface, void *sc )
     HRESULT hr;
     TRACE( "uwp_scp_native_SetSwapChain iface=%p sc=%p\n", iface, sc );
     xaml_set_active_swapchain_panel( impl, sc );
+    if (impl->scp_swapchain) IDXGISwapChain_Release( impl->scp_swapchain );
+    impl->scp_swapchain = sc;
+    if (sc) IDXGISwapChain_AddRef( sc );
     hr = xaml_attach_swapchain_panel_content( (IUnknown *)sc, &impl->scp_visual );
     if (sc)
     {
@@ -2091,7 +2094,22 @@ static HRESULT WINAPI uwp_scp_native_SetSwapChain( void *iface, void *sc )
 static HRESULT WINAPI uwp_scp_native_SetSwapChainHandle( void *iface, HANDLE h )
 {
     struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, ISwapChainPanelNative2_iface );
-    TRACE( "uwp_scp_native_SetSwapChainHandle iface=%p h=%p\n", iface, h );
+    typedef IDXGISwapChain1 * (CDECL *fn_lookup)( HANDLE );
+    HMODULE hdxgi = GetModuleHandleW( L"dxgi.dll" );
+    fn_lookup lookup = hdxgi ? (fn_lookup)GetProcAddress( hdxgi, "wine_dxgi_lookup_composition_swapchain" ) : NULL;
+    IDXGISwapChain1 *sc1 = (lookup && h) ? lookup( h ) : NULL;
+
+    TRACE( "uwp_scp_native_SetSwapChainHandle iface=%p h=%p sc1=%p\n", iface, h, sc1 );
+    if (impl->scp_swapchain)
+    {
+        IDXGISwapChain_Release( impl->scp_swapchain );
+        impl->scp_swapchain = NULL;
+    }
+    if (sc1)
+    {
+        impl->scp_swapchain = (IDXGISwapChain *)sc1; /* already AddRef'd by lookup */
+        g_layout_dirty = TRUE;
+    }
     return xaml_attach_swapchain_panel_handle( h, &impl->scp_visual );
 }
 static const void *uwp_scp_native_vtbl[8] =
@@ -2163,6 +2181,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_fe6_vtbl, ILoadedImageSurface_iface );
     VMAP( uwp_fe7_vtbl, IFrameworkElement7_iface );
     VMAP( uwp_ctrl_vtbl, IControl_iface );
+    VMAP( uwp_ctrl_bg23_vtbl, IControlBg_iface );
     VMAP( uwp_ctrl_prot_vtbl, IControlProtected_iface );
     VMAP( uwp_cc_vtbl, IContentControl_iface );
     VMAP( uwp_cc_vtbl, IUserControl_iface );
@@ -2185,6 +2204,8 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_run_vtbl, IRun_iface );
     VMAP( &uwp_binding_vtbl, IBinding_iface );
     VMAP( &uwp_pp_vtbl, IPropertyPath_iface );
+    VMAP( uwp_bis_vtbl, IStyle_iface );
+    VMAP( uwp_symbol_icon_vtbl, IStyle_iface );
     VMAP( uwp_rowcol_vtbl, IRowDefinition_iface );
     VMAP( uwp_rowcol_vtbl, IColumnDefinition_iface );
     VMAP( uwp_visual_state_vtbl, IStyle_iface );
@@ -2326,6 +2347,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IFrameworkElement3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_fe3_vtbl;
     impl->IFrameworkElement7_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_fe7_vtbl;
     impl->IControl_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ctrl_vtbl;
+    impl->IControlBg_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ctrl_bg23_vtbl;
     impl->IControlProtected_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ctrl_prot_vtbl;
     impl->IContentControl_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cc_vtbl;
     impl->IUserControl_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cc_vtbl;
@@ -2338,6 +2360,10 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IToggleButton_iface.lpVtbl = (const struct IInspectableVtbl *)(uwp_is_toggle_switch( impl )
         ? uwp_toggle_switch_vtbl : uwp_tbtn_vtbl);
     impl->IPanel_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_panel_vtbl;
+    if (wcsstr( impl->class_name, L"BitmapIconSource" ) || wcsstr( impl->class_name, L"IconSourceElement" ))
+        impl->IStyle_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_bis_vtbl;
+    else if (impl->class_flags2 & UWP_CF2_SYMBOL_ICON_EXACT)
+        impl->IStyle_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_symbol_icon_vtbl;
     impl->IGrid_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_grid_vtbl;
     impl->IGrid3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_grid3_vtbl;
     impl->IBorder_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_border_vtbl;
@@ -2556,14 +2582,19 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         *instance = &impl->IContentDialog_iface;
     else if (impl->class_flags2 & UWP_CF2_DISPATCHER_TIMER)
         *instance = &impl->IInspectable_iface;
-    else if (impl->class_flags2 & (UWP_CF2_BINDING | UWP_CF2_REL_SOURCE | UWP_CF2_SYMBOL_ICON_EXACT))
+    else if (!wcscmp( impl->class_name, L"Windows.UI.Xaml.Controls.MenuFlyout" ) ||
+             !wcscmp( impl->class_name, L"Microsoft.UI.Xaml.Controls.MenuFlyout" ))
+        *instance = &impl->IMenuFlyout_iface;
+    else if (wcsstr( impl->class_name, L"BitmapIconSource" ) ||
+             wcsstr( impl->class_name, L"IconSourceElement" ) ||
+             (impl->class_flags2 & (UWP_CF2_BINDING | UWP_CF2_REL_SOURCE | UWP_CF2_SYMBOL_ICON_EXACT)))
         *instance = &impl->IStyle_iface;
     else
         *instance = &impl->IFrameworkElement_iface;
 
     return S_OK;
 }
-C_ASSERT(sizeof(struct uwp_element) <= 2520);
+C_ASSERT(sizeof(struct uwp_element) <= 2544);
 
 
 

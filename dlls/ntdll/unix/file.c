@@ -5012,8 +5012,6 @@ static NTSTATUS nt_to_unix_file_name( OBJECT_ATTRIBUTES *attr, UNICODE_STRING *n
     name     = attr->ObjectName->Buffer;
     name_len = attr->ObjectName->Length / sizeof(WCHAR);
 
-    if (name_len && name[0] == '\\') return STATUS_INVALID_PARAMETER;
-
     unix_len = name_len * 3 + MAX_DIR_ENTRY_LEN + 3;
     if (!(unix_name = malloc( unix_len ))) return STATUS_NO_MEMORY;
     unix_name[0] = '.';
@@ -5025,6 +5023,11 @@ static NTSTATUS nt_to_unix_file_name( OBJECT_ATTRIBUTES *attr, UNICODE_STRING *n
             if (needs_close) close( root_fd );
             status = STATUS_BAD_DEVICE_TYPE;
         }
+        else if (name_len && name[0] == '\\')
+        {
+            if (needs_close) close( root_fd );
+            status = STATUS_INVALID_PARAMETER;
+        }
         else
         {
             status = lookup_unix_name( root_fd, attr, nt_name, 0, &unix_name, unix_len,
@@ -5032,7 +5035,8 @@ static NTSTATUS nt_to_unix_file_name( OBJECT_ATTRIBUTES *attr, UNICODE_STRING *n
             if (needs_close) close( root_fd );
         }
     }
-    else if (status == STATUS_OBJECT_TYPE_MISMATCH) status = STATUS_BAD_DEVICE_TYPE;
+    else if (status == STATUS_OBJECT_TYPE_MISMATCH || status == STATUS_BAD_DEVICE_TYPE) status = STATUS_BAD_DEVICE_TYPE;
+    else if (name_len && name[0] == '\\') status = STATUS_INVALID_PARAMETER;
 
     if (status == STATUS_SUCCESS || status == STATUS_NO_SUCH_FILE)
     {
@@ -7693,20 +7697,50 @@ static NTSTATUS server_ioctl_file( HANDLE handle, HANDLE event,
     async->buffer  = out_buffer;
     async->size    = out_size;
 
-    SERVER_START_REQ( ioctl )
+    if ((code == 0x50000f || code == 0x500013) && in_buffer && in_size == 24)
     {
-        req->code        = code;
-        req->async       = server_async( handle, &async->io, event, apc, apc_context, iosb_client_ptr(io) );
-        wine_server_add_data( req, in_buffer, in_size );
-        if ((code & 3) != METHOD_BUFFERED) wine_server_add_data( req, out_buffer, out_size );
-        wine_server_set_reply( req, out_buffer, out_size );
-        status = virtual_locked_server_call( req );
-        wait_handle = wine_server_ptr_handle( reply->wait );
-        options     = reply->options;
-        if (wait_handle && status != STATUS_PENDING)
-            set_sync_iosb( io, status, wine_server_reply_size( reply ), options );
+        struct { ULONG_PTR id; ULONG offset; ULONG size; void *buf; } *cd = (void *)in_buffer;
+        if (code == 0x50000f && cd->buf && cd->size)
+        {
+            out_buffer = cd->buf;
+            out_size = cd->size;
+            async->buffer = out_buffer;
+            async->size = out_size;
+        }
+        SERVER_START_REQ( ioctl )
+        {
+            req->code  = code;
+            req->async = server_async( handle, &async->io, event, apc, apc_context, iosb_client_ptr(io) );
+            wine_server_add_data( req, in_buffer, in_size );
+            if (code == 0x500013 && cd->buf && cd->size)
+                wine_server_add_data( req, cd->buf, cd->size );
+            if (out_buffer && out_size)
+                wine_server_set_reply( req, out_buffer, out_size );
+            status = virtual_locked_server_call( req );
+            wait_handle = wine_server_ptr_handle( reply->wait );
+            options     = reply->options;
+            if (wait_handle && status != STATUS_PENDING)
+                set_sync_iosb( io, status, wine_server_reply_size( reply ), options );
+        }
+        SERVER_END_REQ;
     }
-    SERVER_END_REQ;
+    else
+    {
+        SERVER_START_REQ( ioctl )
+        {
+            req->code        = code;
+            req->async       = server_async( handle, &async->io, event, apc, apc_context, iosb_client_ptr(io) );
+            wine_server_add_data( req, in_buffer, in_size );
+            if ((code & 3) != METHOD_BUFFERED) wine_server_add_data( req, out_buffer, out_size );
+            wine_server_set_reply( req, out_buffer, out_size );
+            status = virtual_locked_server_call( req );
+            wait_handle = wine_server_ptr_handle( reply->wait );
+            options     = reply->options;
+            if (wait_handle && status != STATUS_PENDING)
+                set_sync_iosb( io, status, wine_server_reply_size( reply ), options );
+        }
+        SERVER_END_REQ;
+    }
 
     if (status == STATUS_NOT_SUPPORTED)
         WARN("Unsupported ioctl %x (device=%x access=%x func=%x method=%x)\n",

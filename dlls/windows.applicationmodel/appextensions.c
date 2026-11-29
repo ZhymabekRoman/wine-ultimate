@@ -295,8 +295,8 @@ static HRESULT WINAPI ext_async_put_Completed( void *iface, IUnknown *handler )
     {
         void **vtbl = *(void ***)handler;
         IUnknown_AddRef( handler );
-        if (vtbl && vtbl[6])
-            ((void (WINAPI *)( void *, void *, enum AsyncStatus ))vtbl[6])( handler, iface, Completed );
+        if (vtbl && vtbl[3])
+            ((HRESULT (WINAPI *)( void *, void *, enum AsyncStatus ))vtbl[3])( handler, iface, Completed );
     }
     return S_OK;
 }

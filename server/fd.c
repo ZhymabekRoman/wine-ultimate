@@ -3261,6 +3261,12 @@ DECL_HANDLER(open_file_object)
     struct async *async;
 
     if (req->rootdir && !(params.root = get_handle_obj( current->process, req->rootdir, 0, NULL ))) return;
+    if (params.root && params.root->ops->type == &file_type &&
+        params.name.len >= sizeof(WCHAR) && params.name.str[0] == '\\')
+    {
+        params.name.str++;
+        params.name.len -= sizeof(WCHAR);
+    }
 
     obj = open_named_object( &params );
     if (params.root) release_object( params.root );

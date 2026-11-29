@@ -169,7 +169,13 @@ HRESULT WINAPI uwp_cc_put_Content( void *iface, void *val )
         uwp_sync_template_presenter( impl, L"Content", (IInspectable *)val );
     }
     uwp_vsm_invalidate_eval_chain( impl );
-    if (impl->island_hwnd) InvalidateRect( impl->island_hwnd, NULL, FALSE );
+    if (impl->island_hwnd)
+    {
+        if (IsWindowVisible( impl->island_hwnd ))
+            InvalidateRect( impl->island_hwnd, NULL, FALSE );
+        else
+            PostMessageW( impl->island_hwnd, WM_APP + 10, 0, 0 );
+    }
     uwp_invalidate_window();
     return S_OK;
 }
@@ -630,6 +636,62 @@ const void *uwp_border_vtbl[32] =
     [16] = uwp_cc_get_Content,
     [17] = uwp_cc_put_Content,
     [18 ... 31] = uwp_generic_noop,
+};
+
+const void *uwp_ctrl_bg23_vtbl[32] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6 ... 21] = uwp_generic_noop,
+    [22] = uwp_bg_get_Background,
+    [23] = uwp_bg_put_Background,
+    [24 ... 31] = uwp_generic_noop,
+};
+
+const void *uwp_bis_vtbl[16] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6 ... 15] = uwp_generic_noop,
+};
+
+static HRESULT WINAPI uwp_symbol_icon_get_Symbol( void *iface, UINT32 *out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    *out = (impl && uwp_elem_text( impl )[0]) ? (UINT32)uwp_elem_text( impl )[0] : 0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_symbol_icon_put_Symbol( void *iface, UINT32 sym )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (impl)
+    {
+        WCHAR buf[2] = { (WCHAR)sym, 0 };
+        uwp_elem_set_text_n( impl, buf, 1 );
+        uwp_invalidate_window();
+    }
+    return S_OK;
+}
+const void *uwp_symbol_icon_vtbl[16] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_symbol_icon_get_Symbol,
+    [7] = uwp_symbol_icon_put_Symbol,
+    [8 ... 15] = uwp_generic_noop,
 };
 
 const void *uwp_btn_vtbl[32] =

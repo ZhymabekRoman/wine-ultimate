@@ -4,6 +4,7 @@
 @ stdcall DXGID3D10CreateDevice(ptr ptr ptr long ptr long ptr)
 @ stdcall DXGID3D10RegisterLayers(ptr long)
 @ stdcall DXGIGetDebugInterface1(long ptr ptr)
+@ cdecl wine_dxgi_lookup_composition_swapchain(ptr)
 @ stdcall DXGIDisableVBlankVirtualization()
 @ stdcall dxgi_get_wined3d_swapchain(ptr)
 @ stdcall dxgi_bind_external_memory(ptr ptr int64)

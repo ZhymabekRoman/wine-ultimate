@@ -17,7 +17,7 @@
 @ stdcall DCompositionCreateDevice2(ptr ptr ptr)
 @ stdcall DCompositionCreateDevice3(ptr ptr ptr)
 @ stdcall DCompositionCreateDevice(ptr ptr ptr)
-@ stub DCompositionCreateSurfaceHandle
+@ stdcall DCompositionCreateSurfaceHandle(long ptr ptr)
 @ stdcall DCompositionGetFrameId(ptr)
 @ stdcall DCompositionGetStatistics(ptr ptr)
 @ stdcall DCompositionWaitForCompositorClock(long ptr long)

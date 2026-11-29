@@ -41,6 +41,8 @@ static const GUID IID_IContentControlFactory =
     { 0x3dea958e, 0x5acd, 0x5f80, { 0x89, 0x38, 0x38, 0x63, 0x4f, 0x51, 0x49, 0x3a } };
 static const GUID IID_IGridStatics =
     { 0xef9cf81d, 0xa431, 0x50f4, { 0xab, 0xf5, 0x30, 0x23, 0xfe, 0x44, 0x77, 0x04 } };
+static const GUID IID_IStackPanelFactory_UWP =
+    { 0x63d8248a, 0x8b34, 0x445a, { 0x80, 0x8f, 0xb6, 0xec, 0xd6, 0x2a, 0x27, 0xd9 } };
 const GUID IID_IControl_g =
     { 0xedf04eb1, 0x37d1, 0x471f, { 0x85, 0x70, 0x38, 0x29, 0xee, 0x5b, 0x2b, 0xc6 } };
 const GUID IID_IGrid =
@@ -698,6 +700,7 @@ HRESULT WINAPI frame_factory_QueryInterface( IActivationFactory *iface, REFIID i
     if (IsEqualGUID( iid, &IID_IFrameFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IPageFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IGridFactory ) ||
+        IsEqualGUID( iid, &IID_IStackPanelFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IPanelFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IPanelFactory_UWP2 ) ||
         IsEqualGUID( iid, &IID_IPanelFactory_WinUI3 ) ||

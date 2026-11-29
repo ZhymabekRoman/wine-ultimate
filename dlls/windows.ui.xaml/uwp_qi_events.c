@@ -221,6 +221,26 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     static const GUID p_IPropertyPath   = { 0x300e5d8a, 0x1ff3, 0x4d2c, { 0 } };
     size_t k;
 
+    static const GUID IID_IControlBg23_UWP =
+        { 0x997b1b17, 0x3bf8, 0x432b, { 0x8f, 0xd9, 0x68, 0xc7, 0xba, 0xb2, 0x1f, 0x9d } };
+    static const GUID IID_ITextElement_UWP =
+        { 0xe83b0062, 0xd776, 0x4f92, { 0xba, 0xea, 0x40, 0xe7, 0x7d, 0x47, 0x91, 0xd5 } };
+    static const GUID IID_ISymbolIcon_UWP =
+        { 0x7a4774c9, 0xa6a3, 0x4b30, { 0x8f, 0xf1, 0x90, 0x81, 0xd7, 0x0e, 0x9a, 0x5c } };
+    static const GUID IID_IClosable_UWP =
+        { 0x30d5a829, 0x7fa4, 0x4026, { 0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e } };
+    static const GUID IID_IPath_UWP =
+        { 0x78883609, 0x3d57, 0x4f3c, { 0xb8, 0xa5, 0x6c, 0xab, 0xca, 0xc9, 0x71, 0x1f } };
+    static const GUID IID_IScrollBar_UWP =
+        { 0xfa002c1a, 0x494e, 0x46cf, { 0x91, 0xd4, 0xe1, 0x4a, 0x8d, 0x79, 0x86, 0x75 } };
+    static const GUID IID_IBitmapIconSource_UWP =
+        { 0x92ec8d55, 0x45eb, 0x47a4, { 0x86, 0x3c, 0x91, 0xb2, 0x24, 0x04, 0x4f, 0x9b } };
+    static const GUID IID_ILineBreak_UWP =
+        { 0x645589c4, 0xf769, 0x41ed, { 0x89, 0x5b, 0x8a, 0x1b, 0x2f, 0xb3, 0x15, 0x62 } };
+    static const GUID IID_ISelectorItem_Real_UWP =
+        { 0x541c8d6c, 0x0283, 0x4581, { 0xb9, 0x45, 0x2a, 0x64, 0xc2, 0x8a, 0x06, 0x46 } };
+    static const GUID IID_IItemContainerMapping_Real_UWP =
+        { 0x9d9a089e, 0xf954, 0x4ede, { 0xb0, 0x7f, 0x6b, 0x06, 0x9a, 0x9c, 0x01, 0x80 } };
 #define QI_ADD( g, field ) \
     qi_map_put( &(g), offsetof( struct uwp_element, field ), 0, QI_GUARD_NONE, 0 )
 #define QI_ADD_G( g, field, grd ) \
@@ -234,6 +254,16 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     QI_ADD( IID_IFrameworkElement2_UWP, IFrameworkElement2_iface );
     QI_ADD( IID_IFrameworkElement3_UWP, IFrameworkElement3_iface );
     QI_ADD( IID_IControl_UWP, IControl_iface );
+    QI_ADD( IID_ITextElement_UWP, IControl_iface );
+    QI_ADD( IID_IControlBg23_UWP, IControlBg_iface );
+    QI_ADD( IID_ISymbolIcon_UWP, IStyle_iface );
+    QI_ADD( IID_IClosable_UWP, IStyle_iface );
+    QI_ADD( IID_IPath_UWP, IStyle_iface );
+    QI_ADD( IID_IScrollBar_UWP, IStyle_iface );
+    QI_ADD( IID_IBitmapIconSource_UWP, IStyle_iface );
+    QI_ADD( IID_ILineBreak_UWP, IStyle_iface );
+    QI_ADD( IID_ISelectorItem_Real_UWP, IStyle_iface );
+    QI_ADD( IID_IItemContainerMapping_Real_UWP, IStyle_iface );
     QI_ADD( IID_IControlProtected_UWP, IControlProtected_iface );
     QI_ADD( IID_IContentControl_UWP, IContentControl_iface );
     QI_ADD_ALT( IID_INavigationView_UWP, IStyle_iface, IContentControl_iface, QI_GUARD_NAVVIEW_ALT );
