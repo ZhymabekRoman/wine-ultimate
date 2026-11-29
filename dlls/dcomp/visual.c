@@ -1627,6 +1627,8 @@ static HRESULT content_get_shared_handle(struct composition_visual *visual, IUnk
             ID3D11Texture2D_QueryInterface(surface_impl->draw_surface, &IID_IUnknown, (void **)&physical);
         IDCompositionSurface_Release(surface);
         hr = physical ? IUnknown_QueryInterface(physical, &IID_IDXGIResource, (void **)&dxgi_resource) : E_FAIL;
+        if (physical)
+            IUnknown_Release(physical);
     }
     else if (SUCCEEDED(IUnknown_QueryInterface(content, &IID_IDXGISwapChain, (void **)&swapchain)))
     {

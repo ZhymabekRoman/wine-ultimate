@@ -360,7 +360,6 @@ HRESULT create_target(struct composition_device *device, HWND hwnd, BOOL topmost
 
             if (topmost)
             {
-                style |= WS_VISIBLE;
                 if (GetClientRect(hwnd, &rc) && rc.right > 0 && rc.bottom > 0)
                 {
                     cw = rc.right;
