@@ -1452,6 +1452,8 @@ void uwp_refresh_element_bindings( struct uwp_element *el );
 HANDLE get_xaml_window_ready_event( void );
 HRESULT xaml_async_action_create( IAsyncAction **out );
 HRESULT uwp_get_fallback_dispatcher( ICoreDispatcher **value );
+HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid, void **out );
+void uwp_event_bag_destroy( struct uwp_event_bag *ev );
 void **vtbl_dup( const void *src );
 
 /* Shared COM sub-interface and generic/noop handlers */

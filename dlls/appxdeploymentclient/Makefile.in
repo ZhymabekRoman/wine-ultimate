@@ -8,4 +8,7 @@ SOURCES = \
 	classes.idl \
 	main.c \
 	manifest.c \
-	package.c
+	package.c \
+	package_catalog.c \
+	package_depgraph.c \
+	package_manager.c

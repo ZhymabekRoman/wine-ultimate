@@ -35,6 +35,7 @@ SOURCES = \
 	uwp_input.c \
 	uwp_island.c \
 	uwp_media.c \
+	uwp_qi_events.c \
 	uwp_reflection.c \
 	uwp_resources.c \
 	uwp_statics.c \

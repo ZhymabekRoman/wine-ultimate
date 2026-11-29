@@ -5,6 +5,7 @@ SOURCES = \
 	accessibilitysettings.c \
 	classes.idl \
 	corewindow.c \
+	corewindow_input.c \
 	fontweights.c \
 	gesturerecognizer.c \
 	inputpane.c \

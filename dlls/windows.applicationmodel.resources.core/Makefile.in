@@ -4,4 +4,7 @@ IMPORTS = combase uuid kernelbase
 SOURCES = \
 	classes.idl \
 	main.c \
-	pri.c
+	pri.c \
+	pri_core.c \
+	resource_context.c \
+	resource_map.c
