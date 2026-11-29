@@ -1747,14 +1747,189 @@ HRESULT WINAPI uwp_do_ClearValue( void *iface, void *dp )
     return S_OK;
 }
 
+#define WM_XAML_DISP_RUN (WM_APP + 101)
+
+struct uwp_fallback_dispatcher
+{
+    ICoreDispatcher ICoreDispatcher_iface;
+    LONG ref;
+    DWORD ui_tid;
+    HWND msg_hwnd;
+};
+
+static LRESULT CALLBACK uwp_core_disp_wndproc( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp )
+{
+    if (msg == WM_XAML_DISP_RUN && lp)
+    {
+        IDispatchedHandler *cb = (IDispatchedHandler *)lp;
+        __TRY
+        {
+            IDispatchedHandler_Invoke( cb );
+        }
+        __EXCEPT_ALL
+        {
+            WARN( "fallback CoreDispatcher callback %p faulted\n", cb );
+        }
+        __ENDTRY;
+        IDispatchedHandler_Release( cb );
+        return 0;
+    }
+    return DefWindowProcW( hwnd, msg, wp, lp );
+}
+
+static HRESULT WINAPI uwp_core_disp_QueryInterface( ICoreDispatcher *iface, REFIID iid, void **out )
+{
+    static const GUID IID_ICoreDispatcher2_loc =
+        { 0x6f5e63c7, 0xe3aa, 0x4eae, { 0xb0, 0xe0, 0xdc, 0xf3, 0x21, 0xca, 0x4b, 0x2f } };
+    static const GUID IID_ICoreDispatcherWithTaskPriority_loc =
+        { 0xbaafa942, 0x054c, 0x4c3c, { 0xa2, 0xc3, 0xa9, 0xb8, 0x0c, 0x0d, 0x68, 0xc7 } };
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_ICoreDispatcher ) ||
+        IsEqualGUID( iid, &IID_ICoreDispatcher2_loc ) ||
+        IsEqualGUID( iid, &IID_ICoreDispatcherWithTaskPriority_loc ))
+    {
+        *out = iface;
+        ICoreDispatcher_AddRef( iface );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI uwp_core_disp_AddRef( ICoreDispatcher *iface )
+{
+    struct uwp_fallback_dispatcher *impl = CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreDispatcher_iface );
+    return InterlockedIncrement( &impl->ref );
+}
+
+static ULONG WINAPI uwp_core_disp_Release( ICoreDispatcher *iface )
+{
+    return 1;
+}
+
+static HRESULT WINAPI uwp_core_disp_GetIids( ICoreDispatcher *iface, ULONG *count, IID **iids )
+{
+    if (!count || !iids) return E_POINTER;
+    *count = 0;
+    *iids = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_core_disp_GetRuntimeClassName( ICoreDispatcher *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.UI.Core.CoreDispatcher", 30, name );
+}
+
+static HRESULT WINAPI uwp_core_disp_GetTrustLevel( ICoreDispatcher *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_core_disp_get_HasThreadAccess( ICoreDispatcher *iface, boolean *value )
+{
+    struct uwp_fallback_dispatcher *impl = CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreDispatcher_iface );
+    if (!value) return E_POINTER;
+    *value = (GetCurrentThreadId() == impl->ui_tid) ? TRUE : FALSE;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_core_disp_ProcessEvents( ICoreDispatcher *iface, CoreProcessEventsOption options )
+{
+    MSG msg;
+    while (PeekMessageW( &msg, NULL, 0, 0, PM_REMOVE ))
+    {
+        TranslateMessage( &msg );
+        DispatchMessageW( &msg );
+        if (options == CoreProcessEventsOption_ProcessOneAndAllPending) break;
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_core_disp_RunAsync( ICoreDispatcher *iface, CoreDispatcherPriority priority,
+                                              IDispatchedHandler *callback, IAsyncAction **action )
+{
+    struct uwp_fallback_dispatcher *impl = CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreDispatcher_iface );
+    if (action) *action = NULL;
+    if (!callback) return E_INVALIDARG;
+    if (impl->msg_hwnd)
+    {
+        IDispatchedHandler_AddRef( callback );
+        if (!PostMessageW( impl->msg_hwnd, WM_XAML_DISP_RUN, 0, (LPARAM)callback ))
+        {
+            IDispatchedHandler_Release( callback );
+            return HRESULT_FROM_WIN32( GetLastError() );
+        }
+    }
+    else
+    {
+        IDispatchedHandler_Invoke( callback );
+    }
+    return action ? xaml_async_action_create( action ) : S_OK;
+}
+
+static HRESULT WINAPI uwp_core_disp_RunIdleAsync( ICoreDispatcher *iface, IIdleDispatchedHandler *callback,
+                                                  IAsyncAction **action )
+{
+    if (action) *action = NULL;
+    if (!callback) return E_INVALIDARG;
+    return action ? xaml_async_action_create( action ) : S_OK;
+}
+
+static const ICoreDispatcherVtbl uwp_core_disp_vtbl =
+{
+    uwp_core_disp_QueryInterface,
+    uwp_core_disp_AddRef,
+    uwp_core_disp_Release,
+    uwp_core_disp_GetIids,
+    uwp_core_disp_GetRuntimeClassName,
+    uwp_core_disp_GetTrustLevel,
+    uwp_core_disp_get_HasThreadAccess,
+    uwp_core_disp_ProcessEvents,
+    uwp_core_disp_RunAsync,
+    uwp_core_disp_RunIdleAsync,
+};
+
+static struct uwp_fallback_dispatcher g_fallback_disp = { { &uwp_core_disp_vtbl }, 1, 0, NULL };
+static CRITICAL_SECTION g_fallback_disp_cs = { NULL, -1, 0, 0, 0, 0 };
+
+HRESULT uwp_get_fallback_dispatcher( ICoreDispatcher **value )
+{
+    if (!value) return E_POINTER;
+    EnterCriticalSection( &g_fallback_disp_cs );
+    if (!g_fallback_disp.msg_hwnd)
+    {
+        WNDCLASSEXW wc = { sizeof(wc) };
+        wc.lpfnWndProc = uwp_core_disp_wndproc;
+        wc.hInstance = GetModuleHandleW( NULL );
+        wc.lpszClassName = L"WineXamlFallbackDispatcher";
+        RegisterClassExW( &wc );
+        g_fallback_disp.ui_tid = GetCurrentThreadId();
+        g_fallback_disp.msg_hwnd = CreateWindowExW( 0, wc.lpszClassName, L"", 0,
+                                                    0, 0, 0, 0, HWND_MESSAGE, NULL, wc.hInstance, NULL );
+    }
+    LeaveCriticalSection( &g_fallback_disp_cs );
+    *value = &g_fallback_disp.ICoreDispatcher_iface;
+    ICoreDispatcher_AddRef( *value );
+    return S_OK;
+}
+
 HRESULT WINAPI uwp_do_get_Dispatcher( void *iface, void **value )
 {
     ICoreWindow *cw;
     if (!value) return E_POINTER;
     *value = NULL;
     cw = get_current_core_window();
-    if (cw) return ICoreWindow_get_Dispatcher( cw, (ICoreDispatcher **)value );
-    return S_OK;
+    if (cw)
+    {
+        HRESULT hr = ICoreWindow_get_Dispatcher( cw, (ICoreDispatcher **)value );
+        ICoreWindow_Release( cw );
+        if (SUCCEEDED(hr) && *value) return hr;
+    }
+    return uwp_get_fallback_dispatcher( (ICoreDispatcher **)value );
 }
 
 static IInspectable *g_cached_ui_dispatcher_queue;

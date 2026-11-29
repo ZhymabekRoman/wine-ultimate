@@ -1451,6 +1451,7 @@ void uwp_update_binding_source( IInspectable *src, const WCHAR *path, IInspectab
 void uwp_refresh_element_bindings( struct uwp_element *el );
 HANDLE get_xaml_window_ready_event( void );
 HRESULT xaml_async_action_create( IAsyncAction **out );
+HRESULT uwp_get_fallback_dispatcher( ICoreDispatcher **value );
 void **vtbl_dup( const void *src );
 
 /* Shared COM sub-interface and generic/noop handlers */

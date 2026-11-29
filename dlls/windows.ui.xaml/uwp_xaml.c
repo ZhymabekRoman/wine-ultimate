@@ -2448,11 +2448,7 @@ static HRESULT WINAPI ciis_GetTrustLevel( void *iface, TrustLevel *lvl )
 
 static HRESULT WINAPI ciis_get_Dispatcher( void *iface, ICoreDispatcher **out )
 {
-    ICoreWindow *cw = get_current_core_window();
-    if (!out) return E_POINTER;
-    *out = NULL;
-    if (cw) return ICoreWindow_get_Dispatcher( cw, out );
-    return S_OK;
+    return uwp_do_get_Dispatcher( iface, (void **)out );
 }
 static HRESULT WINAPI ciis_get_IsInputEnabled( void *iface, boolean *val )
 { if (val) *val = ciis_from_base( iface )->input_enabled; return S_OK; }

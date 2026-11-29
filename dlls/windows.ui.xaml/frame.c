@@ -532,8 +532,7 @@ static HRESULT WINAPI frame_do_GetAnimationBaseValue( void *iface, void *dp, IIn
 
 static HRESULT WINAPI frame_do_get_Dispatcher( void *iface, void **value )
 {
-    if (value) *value = NULL;
-    return S_OK;
+    return uwp_do_get_Dispatcher( iface, value );
 }
 
 static HRESULT WINAPI frame_do_RegisterPropertyChangedCallback( void *iface, void *dp, void *cb, INT64 *token )
