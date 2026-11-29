@@ -564,7 +564,6 @@ static HRESULT completed_null_op( const IID *iid, const WCHAR *class_name, void 
     if (!op) return E_POINTER;
     if (!(impl = create_async_op( iid, class_name, NULL ))) return E_OUTOFMEMORY;
     *op = async_op_iface( impl );
-    async_op_release( impl );
     return S_OK;
 }
 
@@ -726,12 +725,10 @@ static HRESULT WINAPI launcher2_QueryFileSupportWithPackageFamilyNameAsync( void
 }
 
 static HRESULT WINAPI launcher2_FindUriSchemeHandlersAsync( void *iface, HSTRING uri_scheme,
-                                                            enum LaunchQuerySupportType type,
-                                                            HSTRING package_family_name,
                                                             void **op )
 {
-    TRACE( "iface %p, uri_scheme %s, type %d, package_family_name %s, op %p.\n",
-           iface, debugstr_hstring( uri_scheme ), type, debugstr_hstring( package_family_name ), op );
+    TRACE( "iface %p, uri_scheme %s, op %p.\n",
+           iface, debugstr_hstring( uri_scheme ), op );
 
     return completed_null_op( &IID_op_scheme_entries,
                               L"Windows.Foundation.IAsyncOperation`1<Windows.Foundation.Collections.IVectorView`1<Windows.System.LaunchableSchemeEntry>>",

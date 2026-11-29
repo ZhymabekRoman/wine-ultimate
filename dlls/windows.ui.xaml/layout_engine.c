@@ -196,34 +196,9 @@ static void uwp_invoke_winui_measure_arrange( struct uwp_element *el, int w, int
                     uwp_fire_evc_if_needed( el );
                     hr = measure_ovr( fe_ovr, avail, &desired );
                 }
-                if (w >= 480)
-                {
-                    WARN( "MeasureOverride(%s %s %dx%d) -> hr %#lx desired=(%.0f,%.0f) kids=%u dp_cnt=%d\n",
-                          debugstr_w(el->class_name), debugstr_w(el->name), w, h, hr,
-                          desired.width, desired.height,
-                          el->children_coll ? CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface )->count : 0,
-                          el->dp_cnt );
-                    if (desired.width == 1.0f && desired.height == 1.0f)
-                    {
-                        int di;
-                        for (di = 0; di < el->dp_cnt && di < 8; di++)
-                        {
-                            HSTRING hc = NULL;
-                            UINT32 vsz = 0xffffffffu;
-                            struct uwp_element *de = uwp_elem_from_any( el->dp_store[di].value );
-                            if (el->dp_store[di].value)
-                            {
-                                IInspectable_GetRuntimeClassName( el->dp_store[di].value, &hc );
-                                vsz = uwp_winrt_vec_count( el->dp_store[di].value );
-                            }
-                            WARN( "  dp[%d] val=%p cls=%s uwp=%s sz=%u\n", di,
-                                  el->dp_store[di].value,
-                                  hc ? debugstr_w(WindowsGetStringRawBuffer(hc, NULL)) : "\"null\"",
-                                  de ? debugstr_w(de->class_name) : "\"-\"", vsz );
-                            if (hc) WindowsDeleteString( hc );
-                        }
-                    }
-                }
+                TRACE( "MeasureOverride(%s %s %dx%d) -> hr %#lx desired=(%.0f,%.0f)\n",
+                       debugstr_w(el->class_name), debugstr_w(el->name), w, h, hr,
+                       desired.width, desired.height );
             }
             if (arrange_ovr)
             {
@@ -2371,6 +2346,81 @@ static void arrange_items_repeater( struct uwp_element *el, RECT rc )
     }
 }
 
+static struct uwp_element *uwp_two_pane_get_pane( struct uwp_element *el, const WCHAR *dp_name )
+{
+    int i;
+    if (!el || !el->dp_store || !dp_name) return NULL;
+    for (i = 0; i < el->dp_cnt; i++)
+    {
+        const WCHAR *dpn = xaml_dp_get_name( el->dp_store[i].dp );
+        if (dpn && !wcscmp( dpn, dp_name ) && el->dp_store[i].value)
+            return uwp_elem_from_any( el->dp_store[i].value );
+    }
+    return NULL;
+}
+
+static void arrange_two_pane_view( struct uwp_element *el, RECT rc )
+{
+    struct uwp_element *p1 = uwp_two_pane_get_pane( el, L"Pane1" );
+    struct uwp_element *p2 = uwp_two_pane_get_pane( el, L"Pane2" );
+    double min_wide = 641.0, min_tall = 641.0;
+    int w = max( 0, rc.right - rc.left );
+    int h = max( 0, rc.bottom - rc.top );
+    int i;
+
+    for (i = 0; i < el->dp_cnt; i++)
+    {
+        const WCHAR *dpn = xaml_dp_get_name( el->dp_store[i].dp );
+        double v;
+        if (!dpn || !el->dp_store[i].value) continue;
+        if (!wcscmp( dpn, L"MinWideModeWidth" ) && uwp_unbox_double( el->dp_store[i].value, &v ))
+            min_wide = v;
+        else if (!wcscmp( dpn, L"MinTallModeHeight" ) && uwp_unbox_double( el->dp_store[i].value, &v ))
+            min_tall = v;
+    }
+
+    if (p1 && p1 != el)
+    {
+        p1->parent = el;
+        if (!el->content)
+        {
+            el->content = p1->outer ? p1->outer : &p1->IInspectable_iface;
+            IInspectable_AddRef( el->content );
+        }
+    }
+    if (p2 && p2 != el)
+    {
+        p2->parent = el;
+        if (!el->pane)
+        {
+            el->pane = p2->outer ? p2->outer : &p2->IInspectable_iface;
+            IInspectable_AddRef( el->pane );
+        }
+    }
+
+    if (p1 && p1 != el && p2 && p2 != el && (double)w >= min_wide)
+    {
+        RECT r1 = rc, r2 = rc;
+        r1.right = rc.left + w / 2;
+        r2.left = r1.right;
+        uwp_arrange_element( p1, r1 );
+        uwp_arrange_element( p2, r2 );
+    }
+    else if (p1 && p1 != el && p2 && p2 != el && (double)h >= min_tall)
+    {
+        RECT r1 = rc, r2 = rc;
+        r1.bottom = rc.top + h / 2;
+        r2.top = r1.bottom;
+        uwp_arrange_element( p1, r1 );
+        uwp_arrange_element( p2, r2 );
+    }
+    else
+    {
+        if (p1 && p1 != el) uwp_arrange_element( p1, rc );
+        if (p2 && p2 != el) { p2->has_bounds = FALSE; SetRectEmpty( &p2->bounds ); }
+    }
+}
+
 static BOOL arrange_list_or_grid_view( struct uwp_element *el, RECT rc )
 {
     struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
@@ -2593,6 +2643,7 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
     else if (uwp_is_pivot( el ) && el->children_coll) { arrange_pivot( el, rc, h ); return; }
 
     if (uwp_is_nav_view( el )) { arrange_nav_view( el, rc ); return; }
+    if (uwp_is_two_pane_view( el )) { arrange_two_pane_view( el, rc ); return; }
     if (uwp_is_items_repeater( el ) && el->children_coll) { arrange_items_repeater( el, rc ); return; }
     if ((el->class_flags & (UWP_CF_LISTVIEW | UWP_CF_GRIDVIEW)) && el->children_coll && arrange_list_or_grid_view( el, rc ))
         return;

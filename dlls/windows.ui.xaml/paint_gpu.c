@@ -2305,6 +2305,12 @@ recurse_children:
         else if (!out_of_view && el->kind == UWP_KIND_CONTENT_CONTROL && !uwp_is_card( el ) &&
                  (!el->children_coll || CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface )->count == 0))
             paint_gpu_content_control_vm( ctx, el, surface_bg );
+        if (uwp_is_two_pane_view( el ) && el->pane)
+        {
+            struct uwp_element *p2 = uwp_elem_from_any( el->pane );
+            if (p2 && p2 != el && p2->has_bounds)
+                uwp_gpu_paint_element( ctx, p2 );
+        }
     }
     else if (!out_of_view && (el->class_flags & UWP_CF_CONTENT_PRESENTER) &&
              (!el->children_coll || CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface )->count == 0))

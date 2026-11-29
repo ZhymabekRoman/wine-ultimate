@@ -1819,10 +1819,25 @@ static void xbf_parse_style_setter_sub( struct xbf_ctx *ctx, int sub_idx, DWORD 
     }
 }
 
+static BOOL xbf_vsm_is_valid_next_op( const BYTE *nodes, DWORD next_p, DWORD end_p )
+{
+    BYTE op;
+    if (next_p == end_p) return TRUE;
+    if (next_p > end_p) return FALSE;
+    op = nodes[next_p];
+    return op == 0x07 || op == 0x08 || op == 0x09 || op == 0x0a ||
+           op == 0x0c || op == 0x0e || op == 0x0f || op == 0x13 ||
+           op == 0x14 || op == 0x15 || op == 0x16 || op == 0x17 ||
+           op == 0x1a || op == 0x1b || op == 0x1c || op == 0x1d ||
+           op == 0x1e || op == 0x20 || op == 0x21 || op == 0x24 ||
+           op == 0x26 || op == 0x27;
+}
+
 BOOL xbf_read_vsm_defer_header( const BYTE *nodes, DWORD *io_p, DWORD end_p,
                                        DWORD def_sub_sz, int *io_prop_sp )
 {
-    DWORD p = *io_p, n_states = 0, s_idx;
+    DWORD p = *io_p, n_states = 0, ns2 = 0, s_idx;
+
     if (!xbf_read_uleb( nodes, &p, end_p, &n_states ) || n_states > end_p - p || n_states > def_sub_sz)
         return FALSE;
     for (s_idx = 0; s_idx < n_states; s_idx++)
@@ -1831,80 +1846,62 @@ BOOL xbf_read_vsm_defer_header( const BYTE *nodes, DWORD *io_p, DWORD end_p,
         if (!xbf_read_uleb( nodes, &p, end_p, &st_off ) || st_off > def_sub_sz)
             return FALSE;
     }
+    if (!xbf_read_uleb( nodes, &p, end_p, &ns2 ) || ns2 != n_states)
+        return FALSE;
+
+    for (s_idx = 0; s_idx < ns2; s_idx++)
     {
-        DWORD sp = p, ns2 = 0, si;
-        BOOL struct_ok = xbf_read_uleb( nodes, &sp, end_p, &ns2 ) && (ns2 == n_states);
-        for (si = 0; struct_ok && si < ns2; si++)
+        DWORD tmp = 0, sc = 0, c0 = 0, i, fi;
+        if (end_p - p < 2) return FALSE;
+        p += 2; /* state_name_id */
+        if (!xbf_read_uleb( nodes, &p, end_p, &tmp ) ||
+            !xbf_read_uleb( nodes, &p, end_p, &tmp ) ||
+            !xbf_read_uleb( nodes, &p, end_p, &sc ))
+            return FALSE;
+        for (i = 0; i < sc; i++)
+            if (!xbf_read_uleb( nodes, &p, end_p, &tmp )) return FALSE;
+
+        /* Child table 0: nested count + sub-count ULEBs (e.g. dynamic trigger args) */
+        if (!xbf_read_uleb( nodes, &p, end_p, &c0 )) return FALSE;
+        for (i = 0; i < c0; i++)
         {
-            DWORD tmp = 0, sc = 0, zi;
-            if (end_p - sp < 2) { struct_ok = FALSE; break; }
-            sp += 2; /* state_name_id */
-            if (!xbf_read_uleb( nodes, &sp, end_p, &tmp ) ||
-                !xbf_read_uleb( nodes, &sp, end_p, &tmp ) ||
-                !xbf_read_uleb( nodes, &sp, end_p, &sc ) ||
-                sc > (end_p - sp) / 2)
-            { struct_ok = FALSE; break; }
-            sp += sc * 2;
-            for (zi = 0; zi < 4; zi++)
-            {
-                if (!xbf_read_uleb( nodes, &sp, end_p, &tmp ) || tmp != 0)
-                { struct_ok = FALSE; break; }
-            }
+            DWORD subc = 0, j;
+            if (!xbf_read_uleb( nodes, &p, end_p, &subc )) return FALSE;
+            for (j = 0; j < subc; j++)
+                if (!xbf_read_uleb( nodes, &p, end_p, &tmp )) return FALSE;
         }
-        if (struct_ok && sp < end_p)
+        /* Child tables 1..3: trigger / storyboard / transition ULEB offset lists */
+        for (fi = 0; fi < 3; fi++)
         {
-            if (nodes[sp] == 0x01 && end_p - sp >= 4 && nodes[sp + 3] == 0x02)
-            {
-                if (io_prop_sp && *io_prop_sp > 0) (*io_prop_sp)--;
-                *io_p = sp + 4;
-                return TRUE;
-            }
-            if (nodes[sp] == 0x02)
-                p = sp;
+            DWORD c = 0;
+            if (!xbf_read_uleb( nodes, &p, end_p, &c )) return FALSE;
+            for (i = 0; i < c; i++)
+                if (!xbf_read_uleb( nodes, &p, end_p, &tmp )) return FALSE;
         }
     }
-    /* Find VisualStateGroups footer: [00] 00 01 <cnt_uleb> <cnt*u16> 02 */
+
+    /* p is now positioned at the VisualStateGroups group/footer section. */
     while (p < end_p)
     {
-        DWORD op_off = 0;
-        if (end_p - p >= 5 && nodes[p] == 0x00 && nodes[p + 1] == 0x00 && nodes[p + 2] == 0x01)
-            op_off = p + 3;
-        else if (end_p - p >= 4 && nodes[p] == 0x00 && nodes[p + 1] == 0x01)
-            op_off = p + 2;
-        if (op_off)
+        if (nodes[p] == 0x01)
         {
-            DWORD q = op_off, cnt = 0;
-            if (xbf_read_uleb( nodes, &q, end_p, &cnt ) &&
-                (op_off != p + 2 || cnt > 0) &&
-                cnt <= (end_p - q) / 2 &&
-                q + cnt * 2 < end_p && nodes[q + cnt * 2] == 0x02)
+            DWORD q = p + 1, cnt = 0;
+            if (xbf_read_uleb( nodes, &q, end_p, &cnt ) && cnt > 0 &&
+                cnt <= (end_p - q) / 2 && q + cnt * 2 < end_p &&
+                nodes[q + cnt * 2] == 0x02)
             {
                 DWORD next_p = q + cnt * 2 + 1;
-                if (next_p == end_p ||
-                    nodes[next_p] == 0x13 || nodes[next_p] == 0x14 ||
-                    nodes[next_p] == 0x15 || nodes[next_p] == 0x16 ||
-                    nodes[next_p] == 0x17 || nodes[next_p] == 0x21 ||
-                    nodes[next_p] == 0x01 || nodes[next_p] == 0x02 ||
-                    nodes[next_p] == 0x07 || nodes[next_p] == 0x08 ||
-                    nodes[next_p] == 0x09 || nodes[next_p] == 0x0a ||
-                    nodes[next_p] == 0x0c || nodes[next_p] == 0x0e ||
-                    nodes[next_p] == 0x0f || nodes[next_p] == 0x1a ||
-                    nodes[next_p] == 0x1b || nodes[next_p] == 0x1c ||
-                    nodes[next_p] == 0x1d || nodes[next_p] == 0x1e ||
-                    nodes[next_p] == 0x20 || nodes[next_p] == 0x24 ||
-                    nodes[next_p] == 0x26 || nodes[next_p] == 0x27)
+                if (xbf_vsm_is_valid_next_op( nodes, next_p, end_p ))
                 {
-                    p = next_p;
                     if (io_prop_sp && *io_prop_sp > 0) (*io_prop_sp)--;
-                    *io_p = p;
+                    *io_p = next_p;
                     return TRUE;
                 }
             }
         }
         p++;
     }
-    *io_p = p;
-    return TRUE;
+    return FALSE;
 }
 
 BOOL xbf_read_style_defer_table( struct xbf_ctx *ctx, DWORD *io_p, DWORD end_p,

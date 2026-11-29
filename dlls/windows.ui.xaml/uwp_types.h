@@ -1390,6 +1390,11 @@ static inline BOOL uwp_is_expander( const struct uwp_element *el )
     return el && (el->class_flags2 & UWP_CF2_EXPANDER) != 0;
 }
 
+static inline BOOL uwp_is_two_pane_view( const struct uwp_element *el )
+{
+    return el && !wcscmp( el->class_name, L"Microsoft.UI.Xaml.Controls.TwoPaneView" );
+}
+
 static inline BOOL uwp_is_toggle_switch( const struct uwp_element *el )
 {
     return el && (el->class_flags2 & UWP_CF2_TOGGLE_SWITCH) != 0;

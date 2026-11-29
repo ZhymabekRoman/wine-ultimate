@@ -90,7 +90,10 @@ static BOOL uwp_is_expander_header_hit( struct uwp_element *el, int x, int y )
 
 static BOOL uwp_is_transparent_container( const struct uwp_element *el )
 {
-    if (!el || el->has_bg || el->comp_brush || el->fill_brush)
+    BOOL has_vis_bg;
+    if (!el) return FALSE;
+    has_vis_bg = (el->has_bg && el->bg_alpha > 0) || el->comp_brush || el->fill_brush;
+    if (has_vis_bg)
         return FALSE;
     if (el->kind == UWP_KIND_USER_CONTROL || el->kind == UWP_KIND_PAGE ||
         el->kind == UWP_KIND_FRAME || (el->class_flags & UWP_CF_CONTENT_PRESENTER))
@@ -102,7 +105,7 @@ static BOOL uwp_is_transparent_container( const struct uwp_element *el )
         !uwp_is_expander( el ) && !uwp_is_focusable_textbox( el ))
         return TRUE;
     return (el->kind == UWP_KIND_BORDER || el->kind == UWP_KIND_GRID ||
-            el->kind == UWP_KIND_STACK_PANEL) &&
+            el->kind == UWP_KIND_STACK_PANEL || (el->class_flags & UWP_CF_RECTANGLE)) &&
            !UWP_EV_ANY( el, tapped_reg ) &&
            !UWP_EV_ANY( el, ptr_pressed_reg ) &&
            !UWP_EV_ANY( el, ptr_released_reg ) &&
@@ -1630,17 +1633,27 @@ static BOOL uwp_handle_lbutton_up( HWND hwnd, struct uwp_element *root_el, int x
             struct uwp_element *nav_item = uwp_hit_test_nav_item( nav, x, y );
             if (nav_item)
             {
-                IInspectable *item_obj = nav_item->content ? nav_item->content
-                    : (nav_item->outer ? nav_item->outer : &nav_item->IInspectable_iface);
-                uwp_nav_select_item( nav, nav_item );
-                if (UWP_EV_ANY( nav, nav_sel_changed_reg ))
-                    uwp_nav_fire( nav, &nav->events->nav_sel_changed_reg, item_obj );
-                if (UWP_EV_ANY( nav, nav_item_invoked_reg ))
-                    uwp_nav_fire( nav, &nav->events->nav_item_invoked_reg, item_obj );
-                uwp_nav_set_pane_open( nav, FALSE );
-                if (hwnd) InvalidateRect( hwnd, NULL, FALSE );
-                uwp_invalidate_window();
-                return TRUE;
+                if (nav->class_flags2 & UWP_CF2_NAVVIEW_WINUI)
+                {
+                    uwp_fire_tapped_bubble( nav_item, x, y );
+                    uwp_nav_set_pane_open( nav, FALSE );
+                    if (hwnd) InvalidateRect( hwnd, NULL, FALSE );
+                    uwp_invalidate_window();
+                    return TRUE;
+                }
+                {
+                    IInspectable *item_obj = nav_item->content ? nav_item->content
+                        : (nav_item->outer ? nav_item->outer : &nav_item->IInspectable_iface);
+                    uwp_nav_select_item( nav, nav_item );
+                    if (UWP_EV_ANY( nav, nav_sel_changed_reg ))
+                        uwp_nav_fire( nav, &nav->events->nav_sel_changed_reg, item_obj );
+                    if (UWP_EV_ANY( nav, nav_item_invoked_reg ))
+                        uwp_nav_fire( nav, &nav->events->nav_item_invoked_reg, item_obj );
+                    uwp_nav_set_pane_open( nav, FALSE );
+                    if (hwnd) InvalidateRect( hwnd, NULL, FALSE );
+                    uwp_invalidate_window();
+                    return TRUE;
+                }
             }
         }
     }

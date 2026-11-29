@@ -195,7 +195,8 @@ static void uwp_apply_template_if_needed( struct uwp_element *el )
 {
     BOOL has_children = FALSE;
     if (!el || el->template_applied || !el->outer) return;
-    if (el->parent && (el->parent->class_flags & UWP_CF_WINUI_PREFIX))
+    if (el->parent && (el->parent->class_flags & UWP_CF_WINUI_PREFIX) &&
+        (!el->parent->content || uwp_elem_from_any( el->parent->content ) != el))
         return;
     if (!el->template_inflated)
         uwp_inflate_control_template( el );

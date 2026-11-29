@@ -1836,10 +1836,11 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
                     __EXCEPT_ALL { phr = E_FAIL; provided = NULL; }
                     __ENDTRY;
                 }
+                TRACE( "IMarkupExtensionOverrides::ProvideValue(pid=%#x) -> hr %#lx provided=%p\n", pid, phr, provided );
                 IUnknown_Release( (IUnknown *)me_ovr );
                 if (SUCCEEDED(phr) && provided)
                 {
-                    const WCHAR *pname = (!(pid & 0x8000) && pid < ctx->prop_cnt) ? ctx->props[pid].name : L"";
+                    const WCHAR *pname = (!(pid & 0x8000) && pid < ctx->prop_cnt) ? ctx->props[pid].name : xbf_bprop_to_name( pid );
                     if (pname[0] && !(pid & 0x8000) && ctx->props[pid].owner_tid < ctx->type_cnt)
                     {
                         const WCHAR *owner_cls = ctx->types[ctx->props[pid].owner_tid].full_name;
@@ -1847,6 +1848,40 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
                         if (owner_cls[0] && target)
                             uwp_set_custom_xaml_member_obj( ctx->app_outer ? ctx->app_outer : uwp_get_app_outer(),
                                                             owner_cls, pname, target, provided );
+                    }
+                    if (target_el)
+                    {
+                        WCHAR pv_str[512] = {0};
+                        if (uwp_unbox_string( provided, pv_str, ARRAY_SIZE(pv_str) ))
+                        {
+                            if (pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
+                                pid == XBF_PROP_FLYOUT_CONTENT ||
+                                pid == XBF_PROP_TEXTBLOCK_TEXT || pid == XBF_PROP_RUN_TEXT ||
+                                pid == XBF_PROP_FONTICON_GLYPH ||
+                                !wcscmp( pname, L"Text" ) || !wcscmp( pname, L"Content" ) ||
+                                !wcscmp( pname, L"Header" ) || !wcscmp( pname, L"PlaceholderText" ) ||
+                                !wcscmp( pname, L"Glyph" ))
+                            {
+                                uwp_elem_set_text( target_el, pv_str );
+                                if ((pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
+                                     pid == XBF_PROP_FLYOUT_CONTENT || !wcscmp( pname, L"Content" )) &&
+                                    !target_el->content)
+                                {
+                                    target_el->content = provided;
+                                    target_el->content_kind = UWP_CONTENT_TEXT;
+                                    IInspectable_AddRef( provided );
+                                }
+                            }
+                        }
+                        else if ((pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
+                                  pid == XBF_PROP_FLYOUT_CONTENT || !wcscmp( pname, L"Content" )) &&
+                                 !target_el->content)
+                        {
+                            struct uwp_element *cel = uwp_elem_from_any( provided );
+                            target_el->content = provided;
+                            IInspectable_AddRef( provided );
+                            if (cel) cel->parent = target_el;
+                        }
                     }
                     IInspectable_Release( provided );
                 }

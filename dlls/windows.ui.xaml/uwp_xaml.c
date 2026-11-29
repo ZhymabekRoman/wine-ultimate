@@ -1184,6 +1184,7 @@ enum uwp_qi_guard
     QI_GUARD_TABVIEW,
     QI_GUARD_NOT_LOADED_SURFACE,
     QI_GUARD_TOGGLE_SWITCH,
+    QI_GUARD_COLLECTION,
 };
 
 #define UWP_QI_MAP_SIZE 512
@@ -1597,17 +1598,17 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
         QI_ADD( IID_IInputScopeName_UWP, IInputScopeName_iface );
     }
     QI_ADD( IID_IXamlRoot_UWP, IXamlRoot_iface );
-    QI_ADD( IID_IObservableVector_DO, IObservableVector_iface );
-    QI_ADD( IID_IObservableVector_ICBE, IObservableVector_iface );
-    QI_ADD( IID_IVector_DO, IVector_iface );
-    QI_ADD( IID_IVector_IInspectable_UWP, IVector_iface );
-    QI_ADD( IID_IVector_MBI, IVector_iface );
-    QI_ADD( IID_IVector_MFIB, IVector_iface );
-    QI_ADD( IID_IVector_GradientStop_UWP, IVector_iface );
-    QI_ADD( IID_IIterable_DO, IIterable_iface );
-    QI_ADD( IID_IIterable_GradientStop_UWP, IIterable_iface );
-    QI_ADD( IID_IVectorView_DO, IVectorView_iface );
-    QI_ADD( IID_IVectorView_GradientStop_UWP, IVectorView_iface );
+    QI_ADD_G( IID_IObservableVector_DO, IObservableVector_iface, QI_GUARD_COLLECTION );
+    QI_ADD_G( IID_IObservableVector_ICBE, IObservableVector_iface, QI_GUARD_COLLECTION );
+    QI_ADD_G( IID_IVector_DO, IVector_iface, QI_GUARD_COLLECTION );
+    QI_ADD_G( IID_IVector_IInspectable_UWP, IVector_iface, QI_GUARD_COLLECTION );
+    QI_ADD_G( IID_IVector_MBI, IVector_iface, QI_GUARD_COLLECTION );
+    QI_ADD_G( IID_IVector_MFIB, IVector_iface, QI_GUARD_COLLECTION );
+    QI_ADD_G( IID_IVector_GradientStop_UWP, IVector_iface, QI_GUARD_COLLECTION );
+    QI_ADD_G( IID_IIterable_DO, IIterable_iface, QI_GUARD_COLLECTION );
+    QI_ADD_G( IID_IIterable_GradientStop_UWP, IIterable_iface, QI_GUARD_COLLECTION );
+    QI_ADD_G( IID_IVectorView_DO, IVectorView_iface, QI_GUARD_COLLECTION );
+    QI_ADD_G( IID_IVectorView_GradientStop_UWP, IVectorView_iface, QI_GUARD_COLLECTION );
 
     for (k = 0; k < ARRAY_SIZE(IID_IUIE_Extra); k++)
         QI_ADD( IID_IUIE_Extra[k], IStyle_iface );
@@ -1745,6 +1746,9 @@ static HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REF
                     break;
                 case QI_GUARD_TOGGLE_SWITCH:
                     ok = uwp_is_toggle_switch( impl );
+                    break;
+                case QI_GUARD_COLLECTION:
+                    ok = !impl->delegating || (impl->class_flags2 & UWP_CF2_COLLECTION) != 0;
                     break;
                 }
                 if (ok) *out = (char *)impl + chosen_off;
