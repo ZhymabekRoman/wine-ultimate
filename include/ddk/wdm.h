@@ -313,6 +313,18 @@ typedef enum _POOL_TYPE {
   MaxPoolType
 } POOL_TYPE;
 
+typedef enum _EX_POOL_PRIORITY {
+  LowPoolPriority = 0,
+  LowPoolPrioritySpecialPoolOverrun = 8,
+  LowPoolPrioritySpecialPoolUnderrun = 9,
+  NormalPoolPriority = 16,
+  NormalPoolPrioritySpecialPoolOverrun = 24,
+  NormalPoolPrioritySpecialPoolUnderrun = 25,
+  HighPoolPriority = 32,
+  HighPoolPrioritySpecialPoolOverrun = 40,
+  HighPoolPrioritySpecialPoolUnderrun = 41
+} EX_POOL_PRIORITY;
+
 typedef ULONG64 POOL_FLAGS;
 
 #define POOL_FLAG_REQUIRED_START        0x00000001
@@ -1472,19 +1484,19 @@ typedef struct _KUSER_SHARED_DATA {
     LARGE_INTEGER TimeZoneBiasEffectiveStart;              /* 0x3c8 */
     LARGE_INTEGER TimeZoneBiasEffectiveEnd;                /* 0x3d0 */
     XSTATE_CONFIGURATION XState;                           /* 0x3d8 */
-    KSYSTEM_TIME FeatureConfigurationChangeStamp;          /* 0x720 */
-    ULONG Spare;
     ULONG64 UserPointerAuthMask;                           /* 0x730 */
-    ULONG64 Reserved_0x738;                                /* 0x738 */
-    ULONG CaseSensitiveDrivesMask; /* bit 0..25 for drives A..Z: 1 = sensitive, 0 = casefold/insensitive */ /* 0x740 */
-    ULONG ValidDrivesMask;         /* bit 0..25 */         /* 0x744 */
-    ULONG DriveFsAttributes[26];   /* 104 bytes: precomputed FILE_CASE_PRESERVED_NAMES, etc. */ /* 0x748 */
+    XSTATE_CONFIGURATION XStateArm64;                      /* 0x738 */
+    KSYSTEM_TIME FeatureConfigurationChangeStamp;          /* 0xa90 */
+    ULONG Spare;                                           /* 0xa9c */
+    ULONG CaseSensitiveDrivesMask; /* bit 0..25 for drives A..Z: 1 = sensitive, 0 = casefold/insensitive */ /* 0xaa0 */
+    ULONG ValidDrivesMask;         /* bit 0..25 */         /* 0xaa4 */
+    ULONG DriveFsAttributes[26];   /* 104 bytes: precomputed FILE_CASE_PRESERVED_NAMES, etc. */ /* 0xaa8 */
 } KUSER_SHARED_DATA, *PKUSER_SHARED_DATA;
 
-C_ASSERT( FIELD_OFFSET(KUSER_SHARED_DATA, CaseSensitiveDrivesMask) == 0x740 );
-C_ASSERT( FIELD_OFFSET(KUSER_SHARED_DATA, ValidDrivesMask) == 0x744 );
-C_ASSERT( FIELD_OFFSET(KUSER_SHARED_DATA, DriveFsAttributes) == 0x748 );
-C_ASSERT( sizeof(KUSER_SHARED_DATA) == 0x7b0 );
+C_ASSERT( FIELD_OFFSET(KUSER_SHARED_DATA, CaseSensitiveDrivesMask) == 0xaa0 );
+C_ASSERT( FIELD_OFFSET(KUSER_SHARED_DATA, ValidDrivesMask) == 0xaa4 );
+C_ASSERT( FIELD_OFFSET(KUSER_SHARED_DATA, DriveFsAttributes) == 0xaa8 );
+C_ASSERT( sizeof(KUSER_SHARED_DATA) == 0xb10 );
 
 #define SHARED_GLOBAL_FLAGS_QPC_BYPASS_ENABLED 0x01
 #define SHARED_GLOBAL_FLAGS_QPC_BYPASS_USE_HV_PAGE 0x02
@@ -1868,6 +1880,7 @@ PVOID     WINAPI ExAllocatePool2(POOL_FLAGS,SIZE_T,ULONG) __WINE_ALLOC_SIZE(2) _
 PVOID     WINAPI ExAllocatePoolWithQuota(POOL_TYPE,SIZE_T) __WINE_ALLOC_SIZE(2) __WINE_DEALLOC(ExFreePool) __WINE_MALLOC;
 void      WINAPI ExFreePoolWithTag(PVOID,ULONG);
 PVOID     WINAPI ExAllocatePoolWithTag(POOL_TYPE,SIZE_T,ULONG) __WINE_ALLOC_SIZE(2) __WINE_DEALLOC(ExFreePoolWithTag) __WINE_MALLOC;
+PVOID     WINAPI ExAllocatePoolWithTagPriority(POOL_TYPE,SIZE_T,ULONG,EX_POOL_PRIORITY) __WINE_ALLOC_SIZE(2) __WINE_DEALLOC(ExFreePoolWithTag) __WINE_MALLOC;
 PVOID     WINAPI ExAllocatePoolWithQuotaTag(POOL_TYPE,SIZE_T,ULONG) __WINE_ALLOC_SIZE(2) __WINE_DEALLOC(ExFreePoolWithTag) __WINE_MALLOC;
 void      WINAPI ExDeleteNPagedLookasideList(PNPAGED_LOOKASIDE_LIST);
 void      WINAPI ExDeletePagedLookasideList(PPAGED_LOOKASIDE_LIST);

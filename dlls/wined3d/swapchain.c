@@ -225,6 +225,7 @@ HRESULT CDECL wined3d_swapchain_present(struct wined3d_swapchain *swapchain,
 {
     const struct wined3d_swapchain_desc *desc = &swapchain->state.desc;
     HWND target_window = dst_window_override;
+    HRESULT hr;
     RECT s, d;
 
     TRACE("swapchain %p, src_rect %s, dst_rect %s, dst_window_override %p, swap_interval %u, flags %#x.\n",
@@ -294,12 +295,12 @@ HRESULT CDECL wined3d_swapchain_present(struct wined3d_swapchain *swapchain,
         dst_rect = &d;
     }
 
-    wined3d_cs_emit_present(swapchain->device->cs, swapchain, src_rect,
+    hr = wined3d_cs_emit_present(swapchain->device->cs, swapchain, src_rect,
             dst_rect, dst_window_override, swap_interval, flags);
 
     wined3d_mutex_unlock();
 
-    return WINED3D_OK;
+    return hr;
 }
 
 HRESULT CDECL wined3d_swapchain_get_front_buffer_data(const struct wined3d_swapchain *swapchain,
@@ -623,6 +624,9 @@ static void wined3d_swapchain_gl_rotate(struct wined3d_swapchain *swapchain, str
     wined3d_texture_invalidate_location(&texture_prev->t, 0, ~(locations0 & supported_locations));
 
     device_invalidate_state(swapchain->device, STATE_FRAMEBUFFER);
+
+    swapchain->current_buffer_index++;
+    swapchain->current_buffer_index %= swapchain->state.desc.backbuffer_count;
 }
 
 static bool swapchain_present_is_partial_copy(struct wined3d_swapchain *swapchain, const RECT *dst_rect)
@@ -1312,6 +1316,9 @@ static void wined3d_swapchain_vk_rotate(struct wined3d_swapchain *swapchain, str
     wined3d_texture_invalidate_location(&texture_prev->t, 0, ~(locations0 & supported_locations));
 
     device_invalidate_state(swapchain->device, STATE_FRAMEBUFFER);
+
+    swapchain->current_buffer_index++;
+    swapchain->current_buffer_index %= swapchain->state.desc.backbuffer_count;
 }
 
 static void swapchain_vk_present(struct wined3d_swapchain *swapchain, const RECT *src_rect,

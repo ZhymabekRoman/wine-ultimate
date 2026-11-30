@@ -1170,8 +1170,11 @@ static HRESULT d3d11_swapchain_present(struct d3d11_swapchain *swapchain,
         return S_OK;
     }
 
-    if (SUCCEEDED(hr = wined3d_swapchain_present(swapchain->wined3d_swapchain,
-            NULL, NULL, NULL, sync_interval, 0)))
+    hr = wined3d_swapchain_present(swapchain->wined3d_swapchain,
+            NULL, NULL, NULL, sync_interval, 0);
+    if (hr == WINED3DOK_PRESENT_OCCLUDED)
+        return DXGI_STATUS_OCCLUDED;
+    if (SUCCEEDED(hr))
     {
         if (!(flags & DXGI_PRESENT_DO_NOT_SEQUENCE))
         {
