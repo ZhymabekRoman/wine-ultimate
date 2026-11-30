@@ -2836,11 +2836,7 @@ void uwp_realize_deferred_entry( struct uwp_defer_entry *de )
     de->realized = TRUE;
 
     TRACE( "Realizing deferred substream %d for '%s'\n", de->sub_idx, debugstr_w(de->name) );
-    if (xaml_get_app_caps()->winui3 &&
-        SUCCEEDED(IInspectable_QueryInterface( de->root_component, &IID_IComponentConnector_WinUI, &conn )) && conn)
-        is_uwp_conn = FALSE;
-    else
-        IInspectable_QueryInterface( de->root_component, &IID_IComponentConnector_UWP_g, &conn );
+    uwp_qi_component_connector( de->root_component, &conn, &is_uwp_conn );
     uwp_parse_and_build_xbf( de->xbf_data, de->xbf_size, de->root_component,
                              conn, is_uwp_conn, uwp_get_app_outer(),
                              de->sub_idx, uwp_elem_from_any( de->root_component ), &created );
@@ -2896,13 +2892,7 @@ IInspectable *uwp_instantiate_xbf_substream_rd( const BYTE *xbf_data, DWORD xbf_
     BOOL is_uwp_conn = TRUE;
     if (!xbf_data || !xbf_size) return NULL;
     if (owner_comp)
-    {
-        if (xaml_get_app_caps()->winui3 &&
-            SUCCEEDED(IInspectable_QueryInterface( owner_comp, &IID_IComponentConnector_WinUI, &conn )) && conn)
-            is_uwp_conn = FALSE;
-        else
-            IInspectable_QueryInterface( owner_comp, &IID_IComponentConnector_UWP_g, &conn );
-    }
+        uwp_qi_component_connector( owner_comp, &conn, &is_uwp_conn );
     uwp_ensure_app_resources_loaded();
     uwp_parse_xbf_internal( xbf_data, xbf_size, owner_comp, conn, is_uwp_conn, uwp_get_app_outer(),
                             (int)sub_idx, NULL, &created, NULL, rd_bucket, FALSE );
@@ -2932,24 +2922,8 @@ BOOL uwp_try_load_xbf_component( void *component, void *resourceLocator, void *a
     BOOL is_uwp_conn = TRUE;
 
     if (!component || !resourceLocator) return FALSE;
-    if (xaml_get_app_caps()->winui3)
-    {
-        if (SUCCEEDED(IInspectable_QueryInterface( (IInspectable *)component, &IID_IComponentConnector_WinUI, &conn )) && conn)
-            is_uwp_conn = FALSE;
-        else if (SUCCEEDED(IInspectable_QueryInterface( (IInspectable *)component, &IID_IComponentConnector_UWP_g, &conn )) && conn)
-            is_uwp_conn = TRUE;
-        else
-            return FALSE;
-    }
-    else
-    {
-        if (SUCCEEDED(IInspectable_QueryInterface( (IInspectable *)component, &IID_IComponentConnector_UWP_g, &conn )) && conn)
-            is_uwp_conn = TRUE;
-        else if (SUCCEEDED(IInspectable_QueryInterface( (IInspectable *)component, &IID_IComponentConnector_WinUI, &conn )) && conn)
-            is_uwp_conn = FALSE;
-        else
-            return FALSE;
-    }
+    if (!uwp_qi_component_connector( (IInspectable *)component, &conn, &is_uwp_conn ))
+        return FALSE;
 
     if (SUCCEEDED(IInspectable_QueryInterface( (IInspectable *)resourceLocator, &IID_IUriRuntimeClass_g, &uri_rt )) && uri_rt)
     {

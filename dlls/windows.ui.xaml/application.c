@@ -1349,20 +1349,8 @@ static HRESULT xaml_create_instance_from_provider( const WCHAR *full_name, void 
 
     if (current_application && current_application->outer)
     {
-        if (!xaml_get_app_caps()->winui3)
-        {
-            hr = IInspectable_QueryInterface( current_application->outer, &IID_IXamlMetadataProvider_UWP, &provider );
-            if (SUCCEEDED(hr) && provider) is_uwp = TRUE;
-        }
-        else
-        {
-            hr = IInspectable_QueryInterface( current_application->outer, &IID_IXamlMetadataProvider_WinUI, &provider );
-            if (FAILED(hr) || !provider)
-            {
-                hr = IInspectable_QueryInterface( current_application->outer, &IID_IXamlMetadataProvider_UWP, &provider );
-                if (SUCCEEDED(hr) && provider) is_uwp = TRUE;
-            }
-        }
+        hr = uwp_qi_metadata_provider( current_application->outer, &provider );
+        if (SUCCEEDED(hr) && provider) is_uwp = !xaml_get_app_caps()->winui3;
         if (SUCCEEDED(hr) && provider)
         {
             const struct abi_xaml_metadata_provider *mp = (const struct abi_xaml_metadata_provider *)provider;
@@ -1881,8 +1869,7 @@ HRESULT xaml_create_page( void *type_name_ptr, IInspectable **out )
 
     if (current_application && current_application->outer)
     {
-        hr = IInspectable_QueryInterface( current_application->outer,
-                                          &IID_IXamlMetadataProvider_UWP, &provider );
+        hr = uwp_qi_metadata_provider( current_application->outer, &provider );
         TRACE( "QI IXamlMetadataProvider on outer %p returned hr %#lx, provider %p\n",
                current_application->outer, hr, provider );
         if (SUCCEEDED(hr) && provider)

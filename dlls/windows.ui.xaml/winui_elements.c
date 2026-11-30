@@ -371,7 +371,25 @@ HRESULT WINAPI element_QueryInterface( IInspectable *iface, REFIID iid, void **o
     {
         static const GUID IID_IStoryboard_WinUI3 =
             { 0x04d41bb3, 0x8721, 0x519e, { 0x8e, 0x53, 0xfb, 0x8b, 0x34, 0x92, 0x03, 0x05 } };
-        if (IsEqualGUID( iid, &IID_IStoryboard_WinUI3 ))
+        static const GUID IID_IProgressBar_WinUI =
+            { 0x87555c8c, 0x0aaf, 0x52c1, { 0x83, 0x90, 0x0d, 0xb1, 0x7f, 0x40, 0x43, 0x8e } };
+        static const GUID IID_IListView_WinUI =
+            { 0xf6015db1, 0xdf63, 0x52fd, { 0xa1, 0x64, 0x0d, 0xf4, 0x47, 0x15, 0xee, 0x0a } };
+        static const GUID IID_IRun_WinUI =
+            { 0x1f905239, 0x37cb, 0x590b, { 0x91, 0x32, 0x3f, 0xfb, 0x77, 0x41, 0x90, 0x6e } };
+        static const GUID IID_IFlyout_WinUI =
+            { 0xd4a1eb7d, 0x59b8, 0x5df9, { 0x87, 0xc3, 0xbd, 0x5e, 0x38, 0x56, 0x92, 0x3f } };
+        static const GUID IID_IControl_UWP_compat =
+            { 0xa8912263, 0x2951, 0x4f58, { 0xa9, 0xc5, 0x5a, 0x13, 0x4e, 0xaa, 0x7f, 0x07 } };
+        static const GUID IID_IColumnDefinition_UWP_compat =
+            { 0xf7f1b229, 0xf024, 0x467f, { 0x97, 0x0a, 0x7e, 0x70, 0x56, 0x15, 0xdb, 0x7b } };
+        if (IsEqualGUID( iid, &IID_IStoryboard_WinUI3 ) ||
+            IsEqualGUID( iid, &IID_IProgressBar_WinUI ) ||
+            IsEqualGUID( iid, &IID_IListView_WinUI ) ||
+            IsEqualGUID( iid, &IID_IRun_WinUI ) ||
+            IsEqualGUID( iid, &IID_IFlyout_WinUI ) ||
+            IsEqualGUID( iid, &IID_IControl_UWP_compat ) ||
+            IsEqualGUID( iid, &IID_IColumnDefinition_UWP_compat ))
         {
             *out = &impl->IInspectable_iface;
             element_AddRef( &impl->IInspectable_iface );

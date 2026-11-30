@@ -677,6 +677,16 @@ HRESULT WINAPI frame_factory_QueryInterface( IActivationFactory *iface, REFIID i
         IActivationFactory_AddRef( iface );
         return S_OK;
     }
+    {
+        static const GUID IID_ITextBlockStatics_WinUI =
+            { 0x3187104b, 0x65c2, 0x5e53, { 0xb8, 0x89, 0xc8, 0x27, 0x2b, 0x13, 0x14, 0xcd } };
+        if (IsEqualGUID( iid, &IID_ITextBlockStatics_WinUI ))
+        {
+            *out = &impl->IActivationFactory_iface;
+            IActivationFactory_AddRef( iface );
+            return S_OK;
+        }
+    }
 
     if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))

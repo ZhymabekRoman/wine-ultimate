@@ -381,13 +381,7 @@ BOOL uwp_populate_element_from_pri_xbf( struct uwp_element *el, const WCHAR *sho
         BOOL is_uwp_conn = TRUE;
         IInspectable *comp = el->outer ? el->outer : &el->IInspectable_iface;
         if (el->outer)
-        {
-            if (xaml_get_app_caps()->winui3 &&
-                SUCCEEDED(IInspectable_QueryInterface( el->outer, &IID_IComponentConnector_WinUI, &conn )) && conn)
-                is_uwp_conn = FALSE;
-            else
-                IInspectable_QueryInterface( el->outer, &IID_IComponentConnector_UWP_g, &conn );
-        }
+            uwp_qi_component_connector( el->outer, &conn, &is_uwp_conn );
         TRACE( "uwp_populate_element_from_pri_xbf: parsing %s.xbf (%lu bytes) into %p\n",
                debugstr_w(lookup), (unsigned long)xbf_sz, el );
         uwp_parse_and_build_xbf( xbf, xbf_sz, comp, conn, is_uwp_conn, uwp_get_app_outer(), -1, el, NULL );
