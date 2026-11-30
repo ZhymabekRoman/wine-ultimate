@@ -238,7 +238,14 @@ static UINT32 subtree_count;
 static CRITICAL_SECTION subtree_cs;
 static volatile LONG cs_done;
 
-struct res_map main_map = { NULL, NULL, NULL, NULL, 1, NULL };
+struct res_map main_map = { NULL, NULL, NULL, NULL, 1, NULL, NULL };
+
+static inline pri_index *map_pri( struct res_map *m )
+{
+    if (m && m->pri) return m->pri;
+    init_pri();
+    return the_index;
+}
 
 static inline struct res_map *map_from( void *iface ) { return (struct res_map *)iface; }
 static inline struct res_map *map2_from( void *iface ) { return (struct res_map *)((BYTE *)iface - sizeof(void *)); }
@@ -307,22 +314,53 @@ static HRESULT create_builtin_candidate( const WCHAR *full, const struct builtin
 HRESULT map_lookup_ctx( struct res_map *map, const WCHAR *key, const pri_qual *ctx, UINT32 ctxcount,
                         struct res_candidate **out )
 {
-    WCHAR full[2048], namebuf[2048];
+    WCHAR full[2048], namebuf[2048], stripped[2048];
     WCHAR *value = NULL;
     pri_qual *quals = NULL;
     UINT32 qcount = 0;
+    pri_index *idx = map_pri( map );
 
-    init_pri();
+    if (!wcsnicmp( key, L"ms-resource:", 12 ))
+    {
+        const WCHAR *p = key + 12;
+        WCHAR *q;
+        if (p[0] == L'/' && p[1] == L'/' && p[2] == L'/')
+            p += 3;
+        else if (p[0] == L'/' && p[1] == L'/')
+        {
+            p += 2;
+            while (*p && *p != L'/') p++;
+            if (*p == L'/') p++;
+        }
+        while (*p == L'/' || *p == L'\\') p++;
+        lstrcpynW( stripped, p, ARRAYSIZE( stripped ) );
+        for (q = stripped; *q; q++) if (*q == L'/') *q = L'\\';
+        key = stripped;
+    }
+
     full[0] = 0;
     if (map->prefix) lstrcpynW( full, map->prefix, ARRAYSIZE( full ));
     lstrcatW( full, key );
 
-    if (the_index && pri_lookup( the_index, full, ctx, ctxcount, namebuf, ARRAYSIZE( namebuf ),
-                                 &value, &quals, &qcount ))
+    if (idx && pri_lookup( idx, full, ctx, ctxcount, namebuf, ARRAYSIZE( namebuf ),
+                           &value, &quals, &qcount ))
     {
         HRESULT hr = create_candidate( full, value, quals, qcount, out );
         pri_free_result( NULL, quals );
         return hr;
+    }
+    if (idx && (!map->prefix || !map->prefix[0]) && wcsnicmp( key, L"Resources\\", 10 ))
+    {
+        lstrcpynW( full, L"Resources\\", ARRAYSIZE( full ) );
+        lstrcatW( full, key );
+        if (pri_lookup( idx, full, ctx, ctxcount, namebuf, ARRAYSIZE( namebuf ),
+                        &value, &quals, &qcount ))
+        {
+            HRESULT hr = create_candidate( full, value, quals, qcount, out );
+            pri_free_result( NULL, quals );
+            return hr;
+        }
+        lstrcpynW( full, key, ARRAYSIZE( full ) );
     }
     {
         const struct builtin_entry *e = builtin_find( full[0] ? full : key );
@@ -411,11 +449,11 @@ HRESULT WINAPI map_QualifierValues( void *iface, void **out )
 static HRESULT WINAPI map_ResourceCount( void *iface, UINT32 *count )
 {
     struct res_map *impl = map_from( iface );
+    pri_index *idx = map_pri( impl );
 
     TRACE( "map get_ResourceCount\n" );
-    init_pri();
     if (!count) return E_POINTER;
-    *count = the_index ? pri_map_count( the_index, impl->prefix ) : 0;
+    *count = idx ? pri_map_count( idx, impl->prefix ) : 0;
     if (!*count) *count = builtin_map_count( impl->prefix );
     if (!*count) *count = 1;
     TRACE( "map get_ResourceCount -> %u\n", *count );
@@ -496,7 +534,7 @@ static HRESULT WINAPI map_GetSubtree( void *iface, HSTRING name, void **out )
     EnterCriticalSection( &subtree_cs );
     for (i = 0; i < subtree_count; i++)
     {
-        if (!lstrcmpiW( subtree_maps[i]->prefix, prefix ))
+        if (subtree_maps[i]->pri == impl->pri && !lstrcmpiW( subtree_maps[i]->prefix, prefix ))
         {
             *out = &subtree_maps[i]->vt_map;
             incr( &subtree_maps[i]->ref );
@@ -515,6 +553,7 @@ static HRESULT WINAPI map_GetSubtree( void *iface, HSTRING name, void **out )
             sub->vt_mapiter = res_mapiter_vtbl;
             sub->ref = 2;
             sub->prefix = lstrdupW( prefix );
+            sub->pri = impl->pri;
             subtree_maps[subtree_count++] = sub;
             *out = &sub->vt_map;
             LeaveCriticalSection( &subtree_cs );
@@ -551,20 +590,21 @@ static HRESULT WINAPI map2_GetByIndex( void *iface, UINT32 index, void **out )
     UINT32 qcount = 0;
     struct res_candidate *cand;
     UINT32 ctxcount;
+    pri_index *idx;
 
     TRACE( "map2 GetByIndex %u\n", index );
     if (!out) return E_POINTER;
     *out = NULL;
-    init_pri();
-    if (the_index && pri_map_get( the_index, impl->prefix, index, default_pri_ctx( &ctxcount ), ctxcount,
-                                  namebuf, ARRAYSIZE( namebuf ), &value, &quals, &qcount ))
+    idx = map_pri( impl );
+    if (idx && pri_map_get( idx, impl->prefix, index, default_pri_ctx( &ctxcount ), ctxcount,
+                            namebuf, ARRAYSIZE( namebuf ), &value, &quals, &qcount ))
     {
         HRESULT hr = create_candidate( namebuf, value, quals, qcount, &cand );
         pri_free_result( NULL, quals );
         if (SUCCEEDED( hr )) *out = &cand->vt_cand;
         return hr;
     }
-    if (the_index && index < pri_map_count( the_index, impl->prefix )) return E_FAIL;
+    if (idx && index < pri_map_count( idx, impl->prefix )) return E_FAIL;
     {
         const struct builtin_entry *e = builtin_at( impl->prefix, index, namebuf, ARRAYSIZE( namebuf ));
         if (e)
@@ -580,10 +620,10 @@ static HRESULT WINAPI map2_GetByIndex( void *iface, UINT32 index, void **out )
 static HRESULT WINAPI map2_GetCount( void *iface, UINT32 *count )
 {
     struct res_map *impl = map2_from( iface );
+    pri_index *idx = map_pri( impl );
     TRACE( "map2 GetCount\n" );
-    init_pri();
     if (!count) return E_POINTER;
-    *count = the_index ? pri_map_count( the_index, impl->prefix ) : 0;
+    *count = idx ? pri_map_count( idx, impl->prefix ) : 0;
     if (!*count) *count = builtin_map_count( impl->prefix );
     TRACE( "map2 GetCount -> %u\n", *count );
     return S_OK;
@@ -648,22 +688,23 @@ static HRESULT WINAPI mapview_HasKey( void *iface, HSTRING key, boolean *found )
     WCHAR *value = NULL;
     pri_qual *quals = NULL;
     UINT32 qcount = 0, ctxcount;
+    pri_index *idx;
     if (!found) return E_POINTER;
     *found = FALSE;
     if (!key_decode( key, &raw, &tmp, &owned )) return S_OK;
-    init_pri();
+    idx = map_pri( impl );
     full[0] = 0;
     if (impl->prefix) lstrcpynW( full, impl->prefix, ARRAYSIZE( full ) );
     lstrcatW( full, raw );
-    if (the_index && pri_lookup( the_index, full, default_pri_ctx( &ctxcount ), ctxcount,
-                                 namebuf, ARRAYSIZE( namebuf ), &value, &quals, &qcount ))
+    if (idx && pri_lookup( idx, full, default_pri_ctx( &ctxcount ), ctxcount,
+                           namebuf, ARRAYSIZE( namebuf ), &value, &quals, &qcount ))
     {
         *found = TRUE;
         pri_free_result( value, quals );
     }
     else if (builtin_find( full[0] ? full : raw ))
         *found = TRUE;
-    TRACE( "mapview_HasKey: full=%s found=%d (idx=%p)\n", debugstr_w(full), *found, the_index );
+    TRACE( "mapview_HasKey: full=%s found=%d (idx=%p)\n", debugstr_w(full), *found, idx );
     key_release( tmp, owned );
     return S_OK;
 }
@@ -762,9 +803,12 @@ static HRESULT WINAPI mapnriter_get_Current( void *iface, void **out )
     *out = NULL;
     if (it->idx >= it->count) return E_BOUNDS;
     ctx = default_pri_ctx( &ctxcount );
-    if (!the_index || !pri_map_get( the_index, it->map->prefix, it->idx, ctx, ctxcount,
-                                     namebuf, ARRAYSIZE( namebuf ), &value, &quals, &qcount ))
-        return E_BOUNDS;
+    {
+        pri_index *idx = map_pri( it->map );
+        if (!idx || !pri_map_get( idx, it->map->prefix, it->idx, ctx, ctxcount,
+                                  namebuf, ARRAYSIZE( namebuf ), &value, &quals, &qcount ))
+            return E_BOUNDS;
+    }
     if (FAILED( create_candidate( namebuf, value, quals, qcount, &cand ) )) { pri_free_result( value, quals ); return E_OUTOFMEMORY; }
     pri_free_result( NULL, quals );
     nr = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*nr) );
@@ -799,9 +843,10 @@ static HRESULT WINAPI mapiter_First( void *iface, void **out )
     struct res_map *m = mapiter_from( iface );
     struct map_nr_iter *it;
     UINT32 cnt = 0;
+    pri_index *idx;
     if (!out) return E_POINTER;
-    init_pri();
-    cnt = the_index ? pri_map_count( the_index, m->prefix ) : 0;
+    idx = map_pri( m );
+    cnt = idx ? pri_map_count( idx, m->prefix ) : 0;
     it = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*it) );
     if (!it) return E_OUTOFMEMORY;
     it->vt = mapnriter_vtbl; it->ref = 1; it->map = m; it->idx = 0; it->count = cnt;

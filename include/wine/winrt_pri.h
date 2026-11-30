@@ -58,6 +58,7 @@ void pri_release( pri_index *index );
 
 UINT32 pri_top_count( pri_index *index );
 BOOL pri_top_name( pri_index *index, UINT32 index_, WCHAR *buffer, DWORD len );
+const WCHAR *pri_schema_name( pri_index *index );
 
 UINT32 pri_name_count( pri_index *index );
 BOOL pri_name( pri_index *index, UINT32 index_, WCHAR *buffer, DWORD len );
@@ -145,6 +146,7 @@ struct pri_index
     UINT32 item_count;
     WCHAR **tops;                    /* top-level scope full names */
     UINT32 top_count;
+    WCHAR *schema_name;              /* simple schema/map name (e.g. package name) */
 
     struct winrt_pri_cand *cands;    /* resmap2 candidate table */
     UINT32 cand_count;
@@ -322,6 +324,13 @@ static inline BOOL winrt_pri_parse_schema( pri_index *idx )
 
     names_at = 44 + ulen * 2 + nlen * 2;
     if (names_at + 6 + 12 + 4 > size) return FALSE;
+    if (nlen > 0 && !idx->schema_name)
+    {
+        DWORD chars = nlen;
+        const BYTE *sn = d + 44 + ulen * 2;
+        while (chars && !winrt_pri_get16( sn + (chars - 1) * 2 )) chars--;
+        if (chars) idx->schema_name = winrt_pri_dup_utf16( sn, chars );
+    }
     cnt_all = winrt_pri_get32( d + names_at + 6 );
     cnt_sc  = winrt_pri_get32( d + names_at + 10 );
     cnt_it  = winrt_pri_get32( d + names_at + 14 );
@@ -715,6 +724,7 @@ static inline void winrt_pri_release( pri_index *index )
         }
         HeapFree( GetProcessHeap(), 0, index->entries );
     }
+    HeapFree( GetProcessHeap(), 0, index->schema_name );
     HeapFree( GetProcessHeap(), 0, index->items );
     HeapFree( GetProcessHeap(), 0, index->tops );
     HeapFree( GetProcessHeap(), 0, index->cands );
@@ -789,6 +799,11 @@ static inline BOOL winrt_pri_top_name( pri_index *index, UINT32 index_, WCHAR *b
     if (!index || index_ >= index->top_count) return FALSE;
     if (buffer && len) lstrcpynW( buffer, index->tops[index_], len );
     return TRUE;
+}
+
+static inline const WCHAR *winrt_pri_schema_name( pri_index *index )
+{
+    return index ? index->schema_name : NULL;
 }
 
 static inline UINT32 winrt_pri_name_count( pri_index *index )

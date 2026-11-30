@@ -175,7 +175,7 @@ static HRESULT WINAPI rm_MainResourceMap( void *iface, void **out )
     incr( &main_map.ref );
     return S_OK;
 }
-static struct rm_map_entry all_maps_entries[1];
+static struct rm_map_entry all_maps_entries[64];
 static struct rm_map_view all_maps_view = { NULL, 1, all_maps_entries, 1 };
 static INIT_ONCE all_maps_init_once = INIT_ONCE_STATIC_INIT;
 
@@ -203,12 +203,90 @@ static HRESULT WINAPI rm_DefaultContext( void *iface, void **out )
 }
 static HRESULT WINAPI rm_LoadPriFiles( void *iface, void *files )
 {
-    TRACE( "stub\n" );
+    static const GUID IID_IIterable_StorageFile_loc =
+        { 0x9ac00304, 0x83ea, 0x5688, { 0x87, 0xb6, 0xae, 0x38, 0xaa, 0xb6, 0x5d, 0x0b } };
+    static const GUID IID_IStorageItem_loc =
+        { 0x4207a996, 0xca2f, 0x42f7, { 0xbd, 0xe8, 0x8b, 0x10, 0x45, 0x7a, 0x7f, 0x30 } };
+    void *iterable = NULL, *iter = NULL;
+    boolean has = FALSE;
+    HRESULT hr;
+
+    TRACE( "iface %p, files %p\n", iface, files );
+    if (!files) return E_INVALIDARG;
+    InitOnceExecuteOnce( &all_maps_init_once, init_all_maps, NULL, NULL );
+
+    if (FAILED( IUnknown_QueryInterface( (IUnknown *)files, &IID_IIterable_StorageFile_loc, &iterable ) ) || !iterable)
+    {
+        iterable = files;
+        IUnknown_AddRef( (IUnknown *)iterable );
+    }
+    hr = ((HRESULT (STDMETHODCALLTYPE *)( void *, void ** ))(*(void ***)iterable)[6])( iterable, &iter );
+    IUnknown_Release( (IUnknown *)iterable );
+    if (FAILED( hr ) || !iter) return hr;
+
+    while (SUCCEEDED( ((HRESULT (STDMETHODCALLTYPE *)( void *, boolean * ))(*(void ***)iter)[7])( iter, &has ) ) && has)
+    {
+        void *sf = NULL, *si = NULL;
+        HSTRING path_hstr = NULL;
+        if (SUCCEEDED( ((HRESULT (STDMETHODCALLTYPE *)( void *, void ** ))(*(void ***)iter)[6])( iter, &sf ) ) && sf)
+        {
+            if (SUCCEEDED( IUnknown_QueryInterface( (IUnknown *)sf, &IID_IStorageItem_loc, &si ) ) && si)
+            {
+                if (SUCCEEDED( ((HRESULT (STDMETHODCALLTYPE *)( void *, HSTRING * ))(*(void ***)si)[12])( si, &path_hstr ) ) && path_hstr)
+                {
+                    const WCHAR *path = WindowsGetStringRawBuffer( path_hstr, NULL );
+                    if (path && *path)
+                    {
+                        pri_index *idx = pri_load( path );
+                        const WCHAR *sname = pri_schema_name( idx );
+                        TRACE( "pri_load(%s) -> %p (schema=%s tops=%u)\n", debugstr_w( path ), idx, debugstr_w( sname ), idx ? pri_top_count( idx ) : 0 );
+                        if (idx && sname && sname[0] && all_maps_view.count < ARRAY_SIZE(all_maps_entries))
+                        {
+                            struct res_map *rm = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*rm) );
+                            if (rm)
+                            {
+                                UINT32 k;
+                                BOOL updated = FALSE;
+                                rm->vt_map = res_map_vtbl;
+                                rm->vt_map2 = res_map2_vtbl;
+                                rm->vt_mapview = res_mapview_vtbl;
+                                rm->vt_mapiter = res_mapiter_vtbl;
+                                rm->ref = 1;
+                                rm->pri = idx;
+                                for (k = 0; k < all_maps_view.count; k++)
+                                {
+                                    if (all_maps_entries[k].key && !lstrcmpiW( all_maps_entries[k].key, sname ))
+                                    {
+                                        all_maps_entries[k].map = &rm->vt_map;
+                                        updated = TRUE;
+                                        break;
+                                    }
+                                }
+                                if (!updated)
+                                {
+                                    all_maps_entries[all_maps_view.count].key = lstrdupW( sname );
+                                    all_maps_entries[all_maps_view.count].map = &rm->vt_map;
+                                    all_maps_view.count++;
+                                }
+                            }
+                        }
+                    }
+                    WindowsDeleteString( path_hstr );
+                }
+                IUnknown_Release( (IUnknown *)si );
+            }
+            IUnknown_Release( (IUnknown *)sf );
+        }
+        has = FALSE;
+        if (FAILED( ((HRESULT (STDMETHODCALLTYPE *)( void *, boolean * ))(*(void ***)iter)[8])( iter, &has ) ) || !has)
+            break;
+    }
+    IUnknown_Release( (IUnknown *)iter );
     return S_OK;
 }
 static HRESULT WINAPI rm_UnloadPriFiles( void *iface, void *files )
 {
-    TRACE( "stub\n" );
+    TRACE( "iface %p, files %p\n", iface, files );
     return S_OK;
 }
 static const void *res_manager_vtbl[] =
@@ -313,13 +391,17 @@ static const void *wasdk_res_manager_vtbl[] =
 static struct res_manager res_manager_inst = { res_manager_vtbl, res_manager2_vtbl, wasdk_res_manager_vtbl, 1,
     { rc_tracker_vtbl, offsetof( struct res_manager, rt ), 0, 0, 0 } };
 
+static const GUID IID_IResourceLoader_WinAppSDK =
+    { 0xbc3f76bf, 0xda46, 0x54cd, { 0x87, 0x15, 0x8b, 0x8a, 0xaf, 0x16, 0xea, 0x13 } };
+
 /* ---- ResourceLoader faces (see the struct res_loader note) ---- */
 static HRESULT WINAPI loader_QueryInterface( void *iface, REFIID iid, void **out )
 {
     TRACE( "loader_QueryInterface enter\n" );
 
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IResourceLoader_g ))
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IResourceLoader_g ) ||
+        IsEqualGUID( iid, &IID_IResourceLoader_WinAppSDK ))
     {
         *out = &res_loader_inst.vt_loader;
         incr( &res_loader_inst.ref );
@@ -331,6 +413,7 @@ static HRESULT WINAPI loader_QueryInterface( void *iface, REFIID iid, void **out
         incr( &res_loader_inst.ref );
         return S_OK;
     }
+    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -453,6 +536,94 @@ static HRESULT WINAPI rmf_ActivateInstance( void *iface, void **instance )
     incr( &res_manager_inst.ref );
     return S_OK;
 }
+static const GUID IID_IResourceLoaderStatics_WinAppSDK =
+    { 0xec9c894a, 0x1466, 0x5f2f, { 0x8e, 0xee, 0xa7, 0x0c, 0xbd, 0x2b, 0x51, 0xbb } };
+static const GUID IID_IResourceLoaderFactory_WinAppSDK =
+    { 0x871f83aa, 0xfb34, 0x50d6, { 0xb9, 0xb9, 0x2c, 0x35, 0xf3, 0xff, 0xc0, 0x04 } };
+
+struct rl_factory { const void *vt_act; const void *vt_rlf; const void *vt_stat; };
+static struct rl_factory rl_factory_inst;
+
+static HRESULT WINAPI rlf_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory_g_ ))
+    {
+        *out = &rl_factory_inst.vt_act;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IResourceLoaderFactory_WinAppSDK ))
+    {
+        *out = &rl_factory_inst.vt_rlf;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IResourceLoaderStatics_WinAppSDK ))
+    {
+        *out = &rl_factory_inst.vt_stat;
+        return S_OK;
+    }
+    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static HRESULT WINAPI rlf_ActivateInstance( void *iface, void **instance )
+{
+    TRACE( "iface %p, instance %p\n", iface, instance );
+    if (!instance) return E_POINTER;
+    *instance = &res_loader_inst.vt_loader;
+    incr( &res_loader_inst.ref );
+    return S_OK;
+}
+static HRESULT WINAPI rlf_CreateInstance( void *iface, HSTRING file_name, void **instance )
+{
+    TRACE( "iface %p, file_name %p, instance %p\n", iface, file_name, instance );
+    if (!instance && file_name) return rlf_ActivateInstance( iface, (void **)file_name );
+    return rlf_ActivateInstance( iface, instance );
+}
+static HRESULT WINAPI rlf_CreateInstance2( void *iface, HSTRING file_name, HSTRING resource_map, void **instance )
+{
+    TRACE( "iface %p, file_name %p, resource_map %p, instance %p\n", iface, file_name, resource_map, instance );
+    return rlf_ActivateInstance( iface, instance );
+}
+static HRESULT WINAPI rls_GetDefaultResourceFilePath( void *iface, HSTRING *out )
+{
+    WCHAR path[MAX_PATH], *slash;
+    DWORD len;
+
+    TRACE( "iface %p, out %p\n", iface, out );
+    if (!out) return E_POINTER;
+    len = GetModuleFileNameW( NULL, path, ARRAY_SIZE( path ) );
+    if (len && len < ARRAY_SIZE( path ) - 16 && (slash = wcsrchr( path, '\\' )))
+    {
+        wcscpy( slash + 1, L"resources.pri" );
+        TRACE( "returning %s\n", debugstr_w( path ) );
+        return WindowsCreateString( path, wcslen( path ), out );
+    }
+    TRACE( "returning resources.pri\n" );
+    return WindowsCreateString( L"resources.pri", 13, out );
+}
+static const void *rl_factory_vtbl[] =
+{
+    rlf_QueryInterface, rmf_AddRef, rmf_Release, rmf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
+    rlf_CreateInstance,
+    rlf_CreateInstance2,
+};
+static const void *rl_act_factory_vtbl[] =
+{
+    rlf_QueryInterface, rmf_AddRef, rmf_Release, rmf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
+    rlf_ActivateInstance,
+};
+static const void *rl_stat_vtbl[] =
+{
+    rlf_QueryInterface, rmf_AddRef, rmf_Release, rmf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
+    rls_GetDefaultResourceFilePath,
+};
+static struct rl_factory rl_factory_inst =
+{
+    rl_act_factory_vtbl, rl_factory_vtbl, rl_stat_vtbl
+};
+
 static const void *rm_factory_vtbl[] =
 {
     rmf_QueryInterface, rmf_AddRef, rmf_Release, rmf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
@@ -879,7 +1050,7 @@ HRESULT WINAPI DllGetActivationFactory(HSTRING classid, void **factory)
         main_map.vt_map2 = res_map2_vtbl;
         main_map.vt_mapview = res_mapview_vtbl;
         main_map.vt_mapiter = res_mapiter_vtbl;
-        *factory = (void *)&rm_factory_inst.vt_primary;
+        *factory = (void *)&rl_factory_inst.vt_act;
         return S_OK;
     }
     if (mrt && !wcscmp( mrt, L"KnownResourceQualifierName" ))

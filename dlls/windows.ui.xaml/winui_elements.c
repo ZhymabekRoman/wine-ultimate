@@ -397,6 +397,8 @@ HRESULT WINAPI element_QueryInterface( IInspectable *iface, REFIID iid, void **o
             { 0xab8a0a51, 0x44cf, 0x5337, { 0xad, 0x77, 0x8e, 0xda, 0x17, 0x95, 0xe9, 0xf6 } };
         static const GUID IID_IWindow_WinUI =
             { 0x61f0ec79, 0x5d52, 0x56b5, { 0x86, 0xfb, 0x40, 0xfa, 0x4a, 0xf2, 0x88, 0xb0 } };
+        static const GUID IID_IControlOverrides_WinUI =
+            { 0x5c750339, 0x1789, 0x5095, { 0xa2, 0x14, 0xdd, 0x9d, 0x05, 0x64, 0xe5, 0x79 } };
         if (IsEqualGUID( iid, &IID_IStoryboard_WinUI3 ) ||
             IsEqualGUID( iid, &IID_IBrush_WinUI ) ||
             IsEqualGUID( iid, &IID_IProgressBar_WinUI ) ||
@@ -410,7 +412,8 @@ HRESULT WINAPI element_QueryInterface( IInspectable *iface, REFIID iid, void **o
             IsEqualGUID( iid, &IID_IHyperlinkButton_WinUI ) ||
             IsEqualGUID( iid, &IID_IScrollViewer_WinUI ) ||
             IsEqualGUID( iid, &IID_IUserControl_WinUI ) ||
-            IsEqualGUID( iid, &IID_IWindow_WinUI ))
+            IsEqualGUID( iid, &IID_IWindow_WinUI ) ||
+            IsEqualGUID( iid, &IID_IControlOverrides_WinUI ))
         {
             *out = &impl->IInspectable_iface;
             element_AddRef( &impl->IInspectable_iface );

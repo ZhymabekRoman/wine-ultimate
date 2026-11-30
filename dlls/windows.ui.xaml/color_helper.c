@@ -21,6 +21,9 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
+static const GUID IID_IColorHelperStatics_WinUI =
+    { 0x1d1d85a1, 0xeb63, 0x538a, { 0x84, 0xf0, 0x01, 0x92, 0x10, 0xbc, 0x40, 0x6b } };
+
 struct color_helper_statics
 {
     IActivationFactory IActivationFactory_iface;
@@ -49,7 +52,8 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IColorHelperStatics ))
+    if (IsEqualGUID( iid, &IID_IColorHelperStatics ) ||
+        IsEqualGUID( iid, &IID_IColorHelperStatics_WinUI ))
     {
         *out = &impl->IColorHelperStatics_iface;
         IInspectable_AddRef( *out );

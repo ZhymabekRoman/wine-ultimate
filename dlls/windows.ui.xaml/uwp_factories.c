@@ -101,6 +101,9 @@ HRESULT uwp_get_activation_factory( HSTRING classid, IActivationFactory **factor
            !wcscmp( buf, L"Windows.UI.Xaml.DispatcherTimer" ) ||
            !wcscmp( buf, L"Microsoft.UI.Xaml.Data.Binding" ) ||
            !wcscmp( buf, L"Microsoft.UI.Xaml.Media.Imaging.BitmapImage" ) ||
+           !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.ContentDialog" ) ||
+           !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.DataTemplateSelector" ) ||
+           !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.Page" ) ||
            !wcsncmp( buf, L"Microsoft.UI.Xaml.Automation.", 29 ))) &&
         (!wcsncmp( buf, L"Windows.UI.Xaml.", 16 ) || !wcsncmp( buf, L"Microsoft.UI.Xaml.", 18 )) &&
         wcscmp( buf, L"Windows.UI.Xaml.Application" ) != 0 &&

@@ -32,6 +32,7 @@
 #include "objbase.h"
 #include "shlwapi.h"
 #include "wine/debug.h"
+#include "appx_private.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(appx);
 
@@ -577,14 +578,16 @@ static HRESULT WINAPI pkgid_ComparePublisher( void *iface, LPCWSTR other, BOOL *
 static HRESULT WINAPI pkgid_GetPackageFullName( void *iface, LPWSTR *full )
 {
     struct appx_manifest *impl = (struct appx_manifest *)((BYTE *)iface - offsetof(struct appx_manifest, lpVtbl_pkgid));
-    WCHAR buf[512];
+    WCHAR buf[512], pub_id[64];
     if (!full) return E_POINTER;
-    swprintf( buf, ARRAY_SIZE(buf), L"%s_%u.%u.%u.%u_%s_%s_8wekyb3d8bbwe",
+    if (!appx_derive_publisher_id( impl->publisher, pub_id, ARRAY_SIZE(pub_id) ))
+        lstrcpyW( pub_id, L"8wekyb3d8bbwe" );
+    swprintf( buf, ARRAY_SIZE(buf), L"%s_%u.%u.%u.%u_%s_%s_%s",
               impl->name,
               (UINT)(impl->version >> 48), (UINT)((impl->version >> 32) & 0xffff),
               (UINT)((impl->version >> 16) & 0xffff), (UINT)(impl->version & 0xffff),
               impl->arch[0] ? impl->arch : L"neutral",
-              impl->resource_id );
+              impl->resource_id, pub_id );
     *full = co_strdupW( buf );
     return *full ? S_OK : E_OUTOFMEMORY;
 }
@@ -592,9 +595,11 @@ static HRESULT WINAPI pkgid_GetPackageFullName( void *iface, LPWSTR *full )
 static HRESULT WINAPI pkgid_GetPackageFamilyName( void *iface, LPWSTR *fam )
 {
     struct appx_manifest *impl = (struct appx_manifest *)((BYTE *)iface - offsetof(struct appx_manifest, lpVtbl_pkgid));
-    WCHAR buf[384];
+    WCHAR buf[384], pub_id[64];
     if (!fam) return E_POINTER;
-    swprintf( buf, ARRAY_SIZE(buf), L"%s_8wekyb3d8bbwe", impl->name );
+    if (!appx_derive_publisher_id( impl->publisher, pub_id, ARRAY_SIZE(pub_id) ))
+        lstrcpyW( pub_id, L"8wekyb3d8bbwe" );
+    swprintf( buf, ARRAY_SIZE(buf), L"%s_%s", impl->name, pub_id );
     *fam = co_strdupW( buf );
     return *fam ? S_OK : E_OUTOFMEMORY;
 }
@@ -737,10 +742,16 @@ static HRESULT WINAPI props_GetStringValue( void *iface, LPCWSTR name, LPWSTR *v
 
     if (!name || !value) return E_POINTER;
     *value = NULL;
+    TRACE( "name %s\n", debugstr_w( name ) );
     WideCharToMultiByte( CP_UTF8, 0, name, -1, name_utf8, sizeof(name_utf8), NULL, NULL );
     if (extract_xml_elem( impl->xml_bytes, impl->xml_len, name_utf8, val, ARRAY_SIZE(val) ))
     {
         *value = co_strdupW( val );
+        return *value ? S_OK : E_OUTOFMEMORY;
+    }
+    if (!wcscmp( name, L"Publisher" ) && impl->publisher[0])
+    {
+        *value = co_strdupW( impl->publisher );
         return *value ? S_OK : E_OUTOFMEMORY;
     }
     return S_OK;

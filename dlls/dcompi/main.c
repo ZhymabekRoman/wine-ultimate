@@ -211,6 +211,51 @@ HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
     return CLASS_E_CLASSNOTAVAILABLE;
 }
 
+static const GUID IID_ICompositionEngineStatics =
+    { 0x6ccf1385, 0xc6c7, 0x54d8, { 0xac, 0xa1, 0xe7, 0xd6, 0x6c, 0xfe, 0xe7, 0x04 } };
+
+static HRESULT WINAPI comp_engine_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
+        IsEqualGUID( iid, &IID_ICompositionEngineStatics ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI comp_engine_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI comp_engine_Release( void *iface ) { return 1; }
+static HRESULT WINAPI comp_engine_GetIids( void *iface, ULONG *c, IID **i )
+{
+    if (!c || !i) return E_POINTER;
+    *c = 0; *i = NULL; return S_OK;
+}
+static HRESULT WINAPI comp_engine_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Microsoft.UI.Composition.CompositionEngine", 42, n );
+}
+static HRESULT WINAPI comp_engine_GetTrustLevel( void *iface, TrustLevel *l )
+{
+    if (l) *l = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI comp_engine_IsSupported( void *iface, INT32 feature, boolean *supported )
+{
+    if (supported) *supported = TRUE;
+    return S_OK;
+}
+static const void *comp_engine_vtbl[] =
+{
+    comp_engine_QueryInterface, comp_engine_AddRef, comp_engine_Release,
+    comp_engine_GetIids, comp_engine_GetRuntimeClassName, comp_engine_GetTrustLevel,
+    comp_engine_IsSupported,
+};
+static IActivationFactory comp_engine_factory_obj = { (const struct IActivationFactoryVtbl *)comp_engine_vtbl };
+
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
 {
     const WCHAR *name = WindowsGetStringRawBuffer( classid, NULL );
@@ -220,6 +265,12 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     if (!factory) return E_POINTER;
     *factory = NULL;
     if (!name) return E_INVALIDARG;
+
+    if (!wcscmp( name, L"Microsoft.UI.Composition.CompositionEngine" ))
+    {
+        *factory = &comp_engine_factory_obj;
+        return S_OK;
+    }
 
     if (!wcscmp( name, dcompi_compositor_class ))
     {

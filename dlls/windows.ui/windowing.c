@@ -20,6 +20,7 @@
 #include "winuser.h"
 #include "winerror.h"
 
+#include "private.h"
 #include "wine/debug.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(ui);
@@ -205,3 +206,796 @@ HRESULT WINAPI Windowing_GetMonitorFromDisplayId( const WINDISPLAYID *id, HMONIT
     *monitor = info.monitor;
     return S_OK;
 }
+
+/* Microsoft.UI.Windowing.AppWindow */
+static const GUID IID_IAppWindowStatics =
+    { 0x3c315c24, 0xd540, 0x5d72, { 0xb5, 0x18, 0xb2, 0x26, 0xb8, 0x36, 0x27, 0xcb } };
+static const GUID IID_IAppWindowStatics2 =
+    { 0x386d3cf5, 0x40f1, 0x5b97, { 0xa2, 0x43, 0x4e, 0x05, 0xcd, 0xfe, 0x25, 0x57 } };
+static const GUID IID_IAppWindow =
+    { 0xcfa788b3, 0x643b, 0x5c5e, { 0xad, 0x4e, 0x32, 0x1d, 0x48, 0xa8, 0x2a, 0x23 } };
+static const GUID IID_IAppWindow_v2 =
+    { 0x6cd41292, 0x794c, 0x5cac, { 0x89, 0x61, 0x21, 0x0d, 0x01, 0x2c, 0x6e, 0xbc } };
+static const GUID IID_IAppWindow2 =
+    { 0x6b89d91f, 0xd8d8, 0x5d5f, { 0xb9, 0x27, 0x4e, 0x9a, 0xc6, 0xc8, 0xc5, 0x7b } };
+static const GUID IID_IAppWindowTitleBar =
+    { 0x5574efa2, 0xc91c, 0x5700, { 0xa3, 0x63, 0x53, 0x9c, 0x71, 0xa7, 0xaa, 0xf4 } };
+static const GUID IID_IAppWindowTitleBar2 =
+    { 0x86faed38, 0x748a, 0x5b4b, { 0x9c, 0xcf, 0x3b, 0xa0, 0x49, 0x6c, 0x90, 0x41 } };
+
+struct app_window_titlebar
+{
+    const void *vtbl;
+    const void *vtbl2;
+    LONG ref;
+    HWND hwnd;
+    boolean extends_content;
+    INT32 height;
+};
+
+static inline struct app_window_titlebar *titlebar_from_vt1( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct app_window_titlebar, vtbl );
+}
+
+static inline struct app_window_titlebar *titlebar_from_vt2( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct app_window_titlebar, vtbl2 );
+}
+
+static HRESULT WINAPI titlebar_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct app_window_titlebar *impl = titlebar_from_vt1( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAppWindowTitleBar ))
+    {
+        *out = &impl->vtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IAppWindowTitleBar2 ))
+    {
+        *out = &impl->vtbl2;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI titlebar_AddRef( void *iface )
+{
+    return InterlockedIncrement( &titlebar_from_vt1( iface )->ref );
+}
+
+static ULONG WINAPI titlebar_Release( void *iface )
+{
+    struct app_window_titlebar *impl = titlebar_from_vt1( iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref) HeapFree( GetProcessHeap(), 0, impl );
+    return ref;
+}
+
+static HRESULT WINAPI titlebar_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI titlebar_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Microsoft.UI.Windowing.AppWindowTitleBar", 40, name );
+}
+
+static HRESULT WINAPI titlebar_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+
+static HRESULT WINAPI titlebar_get_Color( void *iface, void *value ) { if (value) memset( value, 0, 8 ); return S_OK; }
+static HRESULT WINAPI titlebar_put_Color( void *iface, void *value ) { return S_OK; }
+static HRESULT WINAPI titlebar_get_ExtendsContentIntoTitleBar( void *iface, boolean *value )
+{
+    struct app_window_titlebar *impl = iface;
+    if (value) *value = impl->extends_content;
+    return S_OK;
+}
+static HRESULT WINAPI titlebar_put_ExtendsContentIntoTitleBar( void *iface, boolean value )
+{
+    struct app_window_titlebar *impl = iface;
+    impl->extends_content = value;
+    return S_OK;
+}
+static HRESULT WINAPI titlebar_get_Height( void *iface, INT32 *value )
+{
+    struct app_window_titlebar *impl = iface;
+    if (value) *value = impl->height;
+    return S_OK;
+}
+static HRESULT WINAPI titlebar_get_IconShowOptions( void *iface, INT32 *value ) { if (value) *value = 0; return S_OK; }
+static HRESULT WINAPI titlebar_put_IconShowOptions( void *iface, INT32 value ) { return S_OK; }
+static HRESULT WINAPI titlebar_get_LeftInset( void *iface, INT32 *value ) { if (value) *value = 0; return S_OK; }
+static HRESULT WINAPI titlebar_get_RightInset( void *iface, INT32 *value ) { if (value) *value = 0; return S_OK; }
+static HRESULT WINAPI titlebar_ResetToDefault( void *iface ) { return S_OK; }
+static HRESULT WINAPI titlebar_SetDragRectangles( void *iface, UINT32 count, void *rects ) { return S_OK; }
+static HRESULT WINAPI titlebar_get_PreferredHeightOption( void *iface, INT32 *value ) { if (value) *value = 0; return S_OK; }
+static HRESULT WINAPI titlebar_put_PreferredHeightOption( void *iface, INT32 value ) { return S_OK; }
+
+static const void *titlebar_vtbl[] =
+{
+    titlebar_QueryInterface,                        /* 0 */
+    titlebar_AddRef,                                /* 1 */
+    titlebar_Release,                               /* 2 */
+    titlebar_GetIids,                               /* 3 */
+    titlebar_GetRuntimeClassName,                   /* 4 */
+    titlebar_GetTrustLevel,                         /* 5 */
+    titlebar_get_Color,                             /* 6: BackgroundColor */
+    titlebar_put_Color,                             /* 7: BackgroundColor */
+    titlebar_get_Color,                             /* 8: ButtonBackgroundColor */
+    titlebar_put_Color,                             /* 9 */
+    titlebar_get_Color,                             /* 10: ButtonForegroundColor */
+    titlebar_put_Color,                             /* 11 */
+    titlebar_get_Color,                             /* 12: ButtonHoverBackgroundColor */
+    titlebar_put_Color,                             /* 13 */
+    titlebar_get_Color,                             /* 14: ButtonHoverForegroundColor */
+    titlebar_put_Color,                             /* 15 */
+    titlebar_get_Color,                             /* 16: ButtonInactiveBackgroundColor */
+    titlebar_put_Color,                             /* 17 */
+    titlebar_get_Color,                             /* 18: ButtonInactiveForegroundColor */
+    titlebar_put_Color,                             /* 19 */
+    titlebar_get_Color,                             /* 20: ButtonPressedBackgroundColor */
+    titlebar_put_Color,                             /* 21 */
+    titlebar_get_Color,                             /* 22: ButtonPressedForegroundColor */
+    titlebar_put_Color,                             /* 23 */
+    titlebar_get_ExtendsContentIntoTitleBar,        /* 24 */
+    titlebar_put_ExtendsContentIntoTitleBar,        /* 25 */
+    titlebar_get_Color,                             /* 26: ForegroundColor */
+    titlebar_put_Color,                             /* 27 */
+    titlebar_get_Height,                            /* 28 */
+    titlebar_get_IconShowOptions,                   /* 29 */
+    titlebar_put_IconShowOptions,                   /* 30 */
+    titlebar_get_Color,                             /* 31: InactiveBackgroundColor */
+    titlebar_put_Color,                             /* 32 */
+    titlebar_get_Color,                             /* 33: InactiveForegroundColor */
+    titlebar_put_Color,                             /* 34 */
+    titlebar_get_LeftInset,                         /* 35 */
+    titlebar_get_RightInset,                        /* 36 */
+    titlebar_ResetToDefault,                        /* 37 */
+    titlebar_SetDragRectangles,                     /* 38 */
+};
+
+static HRESULT WINAPI titlebar2_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return titlebar_QueryInterface( &titlebar_from_vt2( iface )->vtbl, iid, out );
+}
+static ULONG WINAPI titlebar2_AddRef( void *iface ) { return titlebar_AddRef( &titlebar_from_vt2( iface )->vtbl ); }
+static ULONG WINAPI titlebar2_Release( void *iface ) { return titlebar_Release( &titlebar_from_vt2( iface )->vtbl ); }
+static HRESULT WINAPI titlebar2_get_PreferredHeightOption( void *iface, INT32 *value ) { return titlebar_get_PreferredHeightOption( &titlebar_from_vt2( iface )->vtbl, value ); }
+static HRESULT WINAPI titlebar2_put_PreferredHeightOption( void *iface, INT32 value ) { return titlebar_put_PreferredHeightOption( &titlebar_from_vt2( iface )->vtbl, value ); }
+
+static const void *titlebar2_vtbl[] =
+{
+    titlebar2_QueryInterface,                       /* 0 */
+    titlebar2_AddRef,                               /* 1 */
+    titlebar2_Release,                              /* 2 */
+    titlebar_GetIids,                               /* 3 */
+    titlebar_GetRuntimeClassName,                   /* 4 */
+    titlebar_GetTrustLevel,                         /* 5 */
+    titlebar2_get_PreferredHeightOption,            /* 6 */
+    titlebar2_put_PreferredHeightOption,            /* 7 */
+};
+
+static const GUID IID_IAppWindowPresenter =
+    { 0x5ae9ed73, 0xe1fd, 0x5317, { 0xad, 0x78, 0x5a, 0x3e, 0xf2, 0x71, 0xbb, 0xde } };
+static const GUID IID_IOverlappedPresenter =
+    { 0x21693970, 0x4f4c, 0x5172, { 0x9e, 0x9d, 0x68, 0x2a, 0x2d, 0x17, 0x48, 0x84 } };
+static const GUID IID_IOverlappedPresenter2 =
+    { 0x5c6447fa, 0xe04c, 0x5f63, { 0x91, 0x9b, 0x3e, 0x0d, 0x62, 0x72, 0xe3, 0x1d } };
+
+struct overlapped_presenter
+{
+    const void *vt_base;
+    const void *vt_overlapped;
+    const void *vt_overlapped2;
+    LONG ref;
+    HWND hwnd;
+    boolean has_border;
+    boolean has_titlebar;
+    boolean is_always_on_top;
+    boolean is_maximizable;
+    boolean is_minimizable;
+    boolean is_modal;
+    boolean is_resizable;
+};
+
+static inline struct overlapped_presenter *pres_from_base( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct overlapped_presenter, vt_base );
+}
+static inline struct overlapped_presenter *pres_from_ov( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct overlapped_presenter, vt_overlapped );
+}
+static inline struct overlapped_presenter *pres_from_ov2( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct overlapped_presenter, vt_overlapped2 );
+}
+
+static HRESULT WINAPI pres_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct overlapped_presenter *impl = pres_from_base( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAppWindowPresenter ))
+    {
+        *out = &impl->vt_base;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IOverlappedPresenter ))
+    {
+        *out = &impl->vt_overlapped;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IOverlappedPresenter2 ))
+    {
+        *out = &impl->vt_overlapped2;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI pres_AddRef( void *iface ) { return InterlockedIncrement( &pres_from_base( iface )->ref ); }
+static ULONG WINAPI pres_Release( void *iface )
+{
+    struct overlapped_presenter *impl = pres_from_base( iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref) HeapFree( GetProcessHeap(), 0, impl );
+    return ref;
+}
+static HRESULT WINAPI pres_GetIids( void *iface, ULONG *c, IID **i )
+{
+    if (c) *c = 0;
+    if (i) *i = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI pres_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Microsoft.UI.Windowing.OverlappedPresenter", 42, n );
+}
+static HRESULT WINAPI pres_GetTrustLevel( void *iface, TrustLevel *l )
+{
+    if (l) *l = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI pres_get_Kind( void *iface, INT32 *kind )
+{
+    if (kind) *kind = 2; /* AppWindowPresenterKind_Overlapped */
+    return S_OK;
+}
+static const void *pres_base_vtbl[] =
+{
+    pres_QueryInterface, pres_AddRef, pres_Release,
+    pres_GetIids, pres_GetRuntimeClassName, pres_GetTrustLevel,
+    pres_get_Kind,
+};
+
+static HRESULT WINAPI ov_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return pres_QueryInterface( &pres_from_ov( iface )->vt_base, iid, out );
+}
+static ULONG WINAPI ov_AddRef( void *iface ) { return pres_AddRef( &pres_from_ov( iface )->vt_base ); }
+static ULONG WINAPI ov_Release( void *iface ) { return pres_Release( &pres_from_ov( iface )->vt_base ); }
+static HRESULT WINAPI ov_get_HasBorder( void *iface, boolean *v ) { if (v) *v = pres_from_ov( iface )->has_border; return S_OK; }
+static HRESULT WINAPI ov_get_HasTitleBar( void *iface, boolean *v ) { if (v) *v = pres_from_ov( iface )->has_titlebar; return S_OK; }
+static HRESULT WINAPI ov_get_IsAlwaysOnTop( void *iface, boolean *v ) { if (v) *v = pres_from_ov( iface )->is_always_on_top; return S_OK; }
+static HRESULT WINAPI ov_put_IsAlwaysOnTop( void *iface, boolean v ) { pres_from_ov( iface )->is_always_on_top = v; return S_OK; }
+static HRESULT WINAPI ov_get_IsMaximizable( void *iface, boolean *v ) { if (v) *v = pres_from_ov( iface )->is_maximizable; return S_OK; }
+static HRESULT WINAPI ov_put_IsMaximizable( void *iface, boolean v ) { pres_from_ov( iface )->is_maximizable = v; return S_OK; }
+static HRESULT WINAPI ov_get_IsMinimizable( void *iface, boolean *v ) { if (v) *v = pres_from_ov( iface )->is_minimizable; return S_OK; }
+static HRESULT WINAPI ov_put_IsMinimizable( void *iface, boolean v ) { pres_from_ov( iface )->is_minimizable = v; return S_OK; }
+static HRESULT WINAPI ov_get_IsModal( void *iface, boolean *v ) { if (v) *v = pres_from_ov( iface )->is_modal; return S_OK; }
+static HRESULT WINAPI ov_put_IsModal( void *iface, boolean v ) { pres_from_ov( iface )->is_modal = v; return S_OK; }
+static HRESULT WINAPI ov_get_IsResizable( void *iface, boolean *v ) { if (v) *v = pres_from_ov( iface )->is_resizable; return S_OK; }
+static HRESULT WINAPI ov_put_IsResizable( void *iface, boolean v ) { pres_from_ov( iface )->is_resizable = v; return S_OK; }
+static HRESULT WINAPI ov_get_State( void *iface, INT32 *v )
+{
+    HWND hwnd = pres_from_ov( iface )->hwnd;
+    if (v) *v = (hwnd && IsZoomed( hwnd )) ? 0 : (hwnd && IsIconic( hwnd )) ? 1 : 2; /* Restored=2 */
+    return S_OK;
+}
+static HRESULT WINAPI ov_Maximize( void *iface )
+{
+    HWND hwnd = pres_from_ov( iface )->hwnd;
+    if (hwnd) ShowWindow( hwnd, SW_MAXIMIZE );
+    return S_OK;
+}
+static HRESULT WINAPI ov_Minimize( void *iface )
+{
+    HWND hwnd = pres_from_ov( iface )->hwnd;
+    if (hwnd) ShowWindow( hwnd, SW_MINIMIZE );
+    return S_OK;
+}
+static HRESULT WINAPI ov_Restore( void *iface )
+{
+    HWND hwnd = pres_from_ov( iface )->hwnd;
+    if (hwnd) ShowWindow( hwnd, SW_RESTORE );
+    return S_OK;
+}
+static HRESULT WINAPI ov_SetBorderAndTitleBar( void *iface, boolean border, boolean titlebar )
+{
+    struct overlapped_presenter *impl = pres_from_ov( iface );
+    impl->has_border = border;
+    impl->has_titlebar = titlebar;
+    return S_OK;
+}
+static const void *pres_ov_vtbl[] =
+{
+    ov_QueryInterface, ov_AddRef, ov_Release,
+    pres_GetIids, pres_GetRuntimeClassName, pres_GetTrustLevel,
+    ov_get_HasBorder, ov_get_HasTitleBar,
+    ov_get_IsAlwaysOnTop, ov_put_IsAlwaysOnTop,
+    ov_get_IsMaximizable, ov_put_IsMaximizable,
+    ov_get_IsMinimizable, ov_put_IsMinimizable,
+    ov_get_IsModal, ov_put_IsModal,
+    ov_get_IsResizable, ov_put_IsResizable,
+    ov_get_State, ov_Maximize, ov_Minimize, ov_Restore, ov_SetBorderAndTitleBar,
+};
+
+static HRESULT WINAPI ov2_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return pres_QueryInterface( &pres_from_ov2( iface )->vt_base, iid, out );
+}
+static ULONG WINAPI ov2_AddRef( void *iface ) { return pres_AddRef( &pres_from_ov2( iface )->vt_base ); }
+static ULONG WINAPI ov2_Release( void *iface ) { return pres_Release( &pres_from_ov2( iface )->vt_base ); }
+static HRESULT WINAPI ov2_get_OptSize( void *iface, void *v ) { return S_OK; }
+static HRESULT WINAPI ov2_put_OptSize( void *iface, void *v ) { return S_OK; }
+static HRESULT WINAPI ov2_MinimizeWithActivation( void *iface, boolean activate )
+{
+    return ov_Minimize( &pres_from_ov2( iface )->vt_overlapped );
+}
+static HRESULT WINAPI ov2_RestoreWithActivation( void *iface, boolean activate )
+{
+    return ov_Restore( &pres_from_ov2( iface )->vt_overlapped );
+}
+static const void *pres_ov2_vtbl[] =
+{
+    ov2_QueryInterface, ov2_AddRef, ov2_Release,
+    pres_GetIids, pres_GetRuntimeClassName, pres_GetTrustLevel,
+    ov2_get_OptSize, ov2_put_OptSize,
+    ov2_get_OptSize, ov2_put_OptSize,
+    ov2_MinimizeWithActivation, ov2_RestoreWithActivation,
+};
+
+struct app_window
+{
+    const void *vt_app_window;
+    const void *vt_app_window2;
+    LONG ref;
+    HWND hwnd;
+    struct app_window_titlebar *titlebar;
+    struct overlapped_presenter *presenter;
+};
+
+static inline struct app_window *appwin_from_vt1( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct app_window, vt_app_window );
+}
+
+static inline struct app_window *appwin_from_vt2( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct app_window, vt_app_window2 );
+}
+
+static HRESULT WINAPI appwin_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAppWindow ) ||
+        IsEqualGUID( iid, &IID_IAppWindow_v2 ))
+    {
+        *out = &impl->vt_app_window;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IAppWindow2 ))
+    {
+        *out = &impl->vt_app_window2;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI appwin_AddRef( void *iface )
+{
+    return InterlockedIncrement( &appwin_from_vt1( iface )->ref );
+}
+
+static ULONG WINAPI appwin_Release( void *iface )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref)
+    {
+        if (impl->titlebar) titlebar_Release( impl->titlebar );
+        if (impl->presenter) pres_Release( impl->presenter );
+        HeapFree( GetProcessHeap(), 0, impl );
+    }
+    return ref;
+}
+
+static HRESULT WINAPI appwin_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI appwin_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Microsoft.UI.Windowing.AppWindow", 32, name );
+}
+
+static HRESULT WINAPI appwin_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+
+static HRESULT WINAPI appwin_get_Id( void *iface, WINWINDOWID *value )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    if (!value) return E_POINTER;
+    value->value = (UINT64)(UINT_PTR)impl->hwnd;
+    return S_OK;
+}
+static HRESULT WINAPI appwin_get_IsShownInSwitchers( void *iface, boolean *value ) { if (value) *value = TRUE; return S_OK; }
+static HRESULT WINAPI appwin_put_IsShownInSwitchers( void *iface, boolean value ) { return S_OK; }
+static HRESULT WINAPI appwin_get_IsVisible( void *iface, boolean *value )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    if (value) *value = impl->hwnd ? IsWindowVisible( impl->hwnd ) : FALSE;
+    return S_OK;
+}
+static HRESULT WINAPI appwin_get_OwnerWindowId( void *iface, WINWINDOWID *value ) { if (value) value->value = 0; return S_OK; }
+static HRESULT WINAPI appwin_get_Position( void *iface, POINT *value )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    RECT rc = {0};
+    if (!value) return E_POINTER;
+    if (impl->hwnd) GetWindowRect( impl->hwnd, &rc );
+    value->x = rc.left;
+    value->y = rc.top;
+    return S_OK;
+}
+static HRESULT WINAPI appwin_get_Presenter( void *iface, void **value )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    if (!value) return E_POINTER;
+    if (!impl->presenter)
+    {
+        impl->presenter = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl->presenter) );
+        if (!impl->presenter) return E_OUTOFMEMORY;
+        impl->presenter->vt_base = pres_base_vtbl;
+        impl->presenter->vt_overlapped = pres_ov_vtbl;
+        impl->presenter->vt_overlapped2 = pres_ov2_vtbl;
+        impl->presenter->ref = 1;
+        impl->presenter->hwnd = impl->hwnd;
+        impl->presenter->has_border = TRUE;
+        impl->presenter->has_titlebar = TRUE;
+        impl->presenter->is_maximizable = TRUE;
+        impl->presenter->is_minimizable = TRUE;
+        impl->presenter->is_resizable = TRUE;
+    }
+    *value = &impl->presenter->vt_base;
+    pres_AddRef( &impl->presenter->vt_base );
+    return S_OK;
+}
+static HRESULT WINAPI appwin_get_Size( void *iface, SIZE *value )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    RECT rc = {0};
+    if (!value) return E_POINTER;
+    if (impl->hwnd) GetWindowRect( impl->hwnd, &rc );
+    value->cx = rc.right - rc.left;
+    value->cy = rc.bottom - rc.top;
+    return S_OK;
+}
+static HRESULT WINAPI appwin_get_Title( void *iface, HSTRING *value )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    WCHAR buf[256];
+    int len = impl->hwnd ? GetWindowTextW( impl->hwnd, buf, ARRAY_SIZE( buf ) ) : 0;
+    return WindowsCreateString( buf, len, value );
+}
+static HRESULT WINAPI appwin_put_Title( void *iface, HSTRING value )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    const WCHAR *buf = WindowsGetStringRawBuffer( value, NULL );
+    if (impl->hwnd && buf) SetWindowTextW( impl->hwnd, buf );
+    return S_OK;
+}
+static HRESULT WINAPI appwin_get_TitleBar( void *iface, void **value )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    if (!value) return E_POINTER;
+    if (!impl->titlebar)
+    {
+        impl->titlebar = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl->titlebar) );
+        if (!impl->titlebar) return E_OUTOFMEMORY;
+        impl->titlebar->vtbl = titlebar_vtbl;
+        impl->titlebar->vtbl2 = titlebar2_vtbl;
+        impl->titlebar->ref = 1;
+        impl->titlebar->hwnd = impl->hwnd;
+        impl->titlebar->height = 32;
+    }
+    *value = impl->titlebar;
+    titlebar_AddRef( impl->titlebar );
+    return S_OK;
+}
+static HRESULT WINAPI appwin_Destroy( void *iface )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    if (impl->hwnd) DestroyWindow( impl->hwnd );
+    return S_OK;
+}
+static HRESULT WINAPI appwin_Hide( void *iface )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    if (impl->hwnd) ShowWindow( impl->hwnd, SW_HIDE );
+    return S_OK;
+}
+static HRESULT WINAPI appwin_Move( void *iface, POINT pos )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    if (impl->hwnd) SetWindowPos( impl->hwnd, NULL, pos.x, pos.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE );
+    return S_OK;
+}
+static HRESULT WINAPI appwin_MoveAndResize( void *iface, RECT rc )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    if (impl->hwnd) SetWindowPos( impl->hwnd, NULL, rc.left, rc.top, rc.right, rc.bottom, SWP_NOZORDER | SWP_NOACTIVATE );
+    return S_OK;
+}
+static HRESULT WINAPI appwin_MoveAndResizeWithDisplayArea( void *iface, RECT rc, void *area )
+{
+    return appwin_MoveAndResize( iface, rc );
+}
+static HRESULT WINAPI appwin_Resize( void *iface, SIZE sz )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    if (impl->hwnd) SetWindowPos( impl->hwnd, NULL, 0, 0, sz.cx, sz.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE );
+    return S_OK;
+}
+static HRESULT WINAPI appwin_SetIcon( void *iface, HSTRING path ) { return S_OK; }
+static HRESULT WINAPI appwin_SetIconWithIconId( void *iface, WINICONID id ) { return S_OK; }
+static HRESULT WINAPI appwin_SetPresenter( void *iface, void *presenter ) { return S_OK; }
+static HRESULT WINAPI appwin_SetPresenterByKind( void *iface, INT32 kind ) { return S_OK; }
+static HRESULT WINAPI appwin_Show( void *iface )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    if (impl->hwnd) ShowWindow( impl->hwnd, SW_SHOW );
+    return S_OK;
+}
+static HRESULT WINAPI appwin_ShowWithActivation( void *iface, boolean activate )
+{
+    struct app_window *impl = appwin_from_vt1( iface );
+    if (impl->hwnd) ShowWindow( impl->hwnd, activate ? SW_SHOW : SW_SHOWNOACTIVATE );
+    return S_OK;
+}
+static HRESULT WINAPI appwin_add_event( void *iface, void *handler, EventRegistrationToken *token )
+{
+    if (token) token->value = 1;
+    return S_OK;
+}
+static HRESULT WINAPI appwin_remove_event( void *iface, EventRegistrationToken token ) { return S_OK; }
+
+static HRESULT WINAPI appwin2_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return appwin_QueryInterface( &appwin_from_vt2( iface )->vt_app_window, iid, out );
+}
+static ULONG WINAPI appwin2_AddRef( void *iface ) { return appwin_AddRef( &appwin_from_vt2( iface )->vt_app_window ); }
+static ULONG WINAPI appwin2_Release( void *iface ) { return appwin_Release( &appwin_from_vt2( iface )->vt_app_window ); }
+static HRESULT WINAPI appwin2_get_ClientSize( void *iface, SIZE *value )
+{
+    struct app_window *impl = appwin_from_vt2( iface );
+    RECT rc = {0};
+    if (!value) return E_POINTER;
+    if (impl->hwnd) GetClientRect( impl->hwnd, &rc );
+    value->cx = rc.right - rc.left;
+    value->cy = rc.bottom - rc.top;
+    return S_OK;
+}
+static HRESULT WINAPI appwin2_ResizeClient( void *iface, SIZE sz )
+{
+    return appwin_Resize( &appwin_from_vt2( iface )->vt_app_window, sz );
+}
+
+static const void *app_window_vtbl[] =
+{
+    appwin_QueryInterface,                  /* 0 */
+    appwin_AddRef,                          /* 1 */
+    appwin_Release,                         /* 2 */
+    appwin_GetIids,                         /* 3 */
+    appwin_GetRuntimeClassName,             /* 4 */
+    appwin_GetTrustLevel,                   /* 5 */
+    appwin_get_Id,                          /* 6 */
+    appwin_get_IsShownInSwitchers,          /* 7 */
+    appwin_put_IsShownInSwitchers,          /* 8 */
+    appwin_get_IsVisible,                   /* 9 */
+    appwin_get_OwnerWindowId,               /* 10 */
+    appwin_get_Position,                    /* 11 */
+    appwin_get_Presenter,                   /* 12 */
+    appwin_get_Size,                        /* 13 */
+    appwin_get_Title,                       /* 14 */
+    appwin_put_Title,                       /* 15 */
+    appwin_get_TitleBar,                    /* 16 */
+    appwin_Destroy,                         /* 17 */
+    appwin_Hide,                            /* 18 */
+    appwin_Move,                            /* 19 */
+    appwin_MoveAndResize,                   /* 20 */
+    appwin_MoveAndResizeWithDisplayArea,    /* 21 */
+    appwin_Resize,                          /* 22 */
+    appwin_SetIcon,                         /* 23 */
+    appwin_SetIconWithIconId,               /* 24 */
+    appwin_SetPresenter,                    /* 25 */
+    appwin_SetPresenterByKind,              /* 26 */
+    appwin_Show,                            /* 27 */
+    appwin_ShowWithActivation,              /* 28 */
+    appwin_add_event,                       /* 29: add_Changed */
+    appwin_remove_event,                    /* 30: remove_Changed */
+    appwin_add_event,                       /* 31: add_Closing */
+    appwin_remove_event,                    /* 32: remove_Closing */
+    appwin_add_event,                       /* 33: add_Destroying */
+    appwin_remove_event,                    /* 34: remove_Destroying */
+};
+
+static const void *app_window2_vtbl[] =
+{
+    appwin2_QueryInterface,                 /* 0 */
+    appwin2_AddRef,                         /* 1 */
+    appwin2_Release,                        /* 2 */
+    appwin_GetIids,                         /* 3 */
+    appwin_GetRuntimeClassName,             /* 4 */
+    appwin_GetTrustLevel,                   /* 5 */
+    appwin2_get_ClientSize,                 /* 6 */
+    appwin2_ResizeClient,                   /* 7 */
+};
+
+struct app_window_factory
+{
+    IActivationFactory IActivationFactory_iface;
+    const void *vt_statics;
+    LONG ref;
+};
+
+static struct app_window_factory *awf_from_act( IActivationFactory *iface )
+{
+    return CONTAINING_RECORD( iface, struct app_window_factory, IActivationFactory_iface );
+}
+
+static struct app_window_factory *awf_from_stat( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct app_window_factory, vt_statics );
+}
+
+static HRESULT WINAPI awf_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+{
+    struct app_window_factory *impl = awf_from_act( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = &impl->IActivationFactory_iface;
+        IActivationFactory_AddRef( *out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IAppWindowStatics ) || IsEqualGUID( iid, &IID_IAppWindowStatics2 ))
+    {
+        *out = &impl->vt_statics;
+        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
+        return S_OK;
+    }
+    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI awf_AddRef( IActivationFactory *iface )
+{
+    return InterlockedIncrement( &awf_from_act( iface )->ref );
+}
+
+static ULONG WINAPI awf_Release( IActivationFactory *iface )
+{
+    return InterlockedDecrement( &awf_from_act( iface )->ref );
+}
+
+static HRESULT WINAPI awf_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI awf_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Microsoft.UI.Windowing.AppWindow", 32, name );
+}
+
+static HRESULT WINAPI awf_GetTrustLevel( IActivationFactory *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+
+static HRESULT WINAPI awf_ActivateInstance( IActivationFactory *iface, IInspectable **out )
+{
+    return E_NOTIMPL;
+}
+
+static const struct IActivationFactoryVtbl awf_vtbl =
+{
+    awf_QueryInterface, awf_AddRef, awf_Release,
+    awf_GetIids, awf_GetRuntimeClassName, awf_GetTrustLevel,
+    awf_ActivateInstance,
+};
+
+static HRESULT WINAPI aws_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return awf_QueryInterface( &awf_from_stat( iface )->IActivationFactory_iface, iid, out );
+}
+
+static HRESULT appwin_create_for_hwnd( HWND hwnd, void **out )
+{
+    struct app_window *aw;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    aw = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*aw) );
+    if (!aw) return E_OUTOFMEMORY;
+    aw->vt_app_window = app_window_vtbl;
+    aw->vt_app_window2 = app_window2_vtbl;
+    aw->ref = 1;
+    aw->hwnd = hwnd;
+    *out = &aw->vt_app_window;
+    return S_OK;
+}
+
+static HRESULT WINAPI aws_Create( void *iface, void **out ) { return appwin_create_for_hwnd( NULL, out ); }
+static HRESULT WINAPI aws_CreateWithPresenter( void *iface, void *presenter, void **out ) { return appwin_create_for_hwnd( NULL, out ); }
+static HRESULT WINAPI aws_CreateWithPresenterAndOwner( void *iface, void *presenter, WINWINDOWID owner, void **out ) { return appwin_create_for_hwnd( NULL, out ); }
+static HRESULT WINAPI aws_GetFromWindowId( void *iface, WINWINDOWID id, void **out )
+{
+    TRACE( "iface %p, id %s, out %p\n", iface, wine_dbgstr_longlong( id.value ), out );
+    return appwin_create_for_hwnd( (HWND)(UINT_PTR)id.value, out );
+}
+
+static const void *aws_vtbl[] =
+{
+    aws_QueryInterface, awf_AddRef, awf_Release,
+    awf_GetIids, awf_GetRuntimeClassName, awf_GetTrustLevel,
+    aws_Create,
+    aws_CreateWithPresenter,
+    aws_CreateWithPresenterAndOwner,
+    aws_GetFromWindowId,
+};
+
+static struct app_window_factory app_window_factory_inst =
+{
+    { &awf_vtbl },
+    aws_vtbl,
+    1,
+};
+
+IActivationFactory *appwindow_factory = &app_window_factory_inst.IActivationFactory_iface;

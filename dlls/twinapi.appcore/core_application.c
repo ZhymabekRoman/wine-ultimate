@@ -411,6 +411,7 @@ static HRESULT WINAPI core_application_view_get_CoreWindow( ICoreApplicationView
 }
 static const GUID IID_ILaunchActivatedEventArgs = {0xfbc93e26, 0xa14a, 0x4b4f, {0x82, 0xb0, 0x33, 0xbe, 0xd9, 0x20, 0xaf, 0x52}};
 static const GUID IID_ILaunchActivatedEventArgs_WinUI = {0xd505cea9, 0x1bcb, 0x5b29, {0xa8, 0xbe, 0x94, 0x4e, 0x00, 0xf0, 0x6f, 0x78}};
+static const GUID IID_ILaunchActivatedEventArgs_WinUI2 = {0x11ccfae3, 0xf90a, 0x51ff, {0x90, 0x36, 0x41, 0x35, 0xac, 0x81, 0xa7, 0x14}};
 static const GUID IID_IActivatedEventArgsWithUser = {0x1cf09b9e, 0x9962, 0x4936, {0x80, 0xff, 0xaf, 0xc8, 0xe8, 0xae, 0x5c, 0x8c}};
 static const GUID IID_ILaunchActivatedEventArgs2 = {0x0fd37ebc, 0x9dc9, 0x46b5, {0x9a, 0xce, 0xbd, 0x95, 0xd4, 0x56, 0x53, 0x45}};
 static const GUID IID_IPrelaunchActivatedEventArgs = {0x0c44717b, 0x19f7, 0x48d6, {0xb0, 0x46, 0xcf, 0x22, 0x82, 0x6e, 0xaa, 0x74}};
@@ -422,6 +423,8 @@ static const GUID IID_ISplashScreen = {0xca4d975c, 0xd4d6, 0x43f0, {0x97, 0xc0, 
 static const GUID IID_IProtocolActivatedEventArgs = {0x6095f4dd, 0xb7c0, 0x46ab, {0x81, 0xfe, 0xd9, 0x0f, 0x36, 0xd0, 0x0d, 0x24}};
 /* Windows.ApplicationModel.Activation.IFileActivatedEventArgs */
 static const GUID IID_IFileActivatedEventArgs = {0xbb2afc33, 0x93b1, 0x42ed, {0x8b, 0x26, 0x23, 0x6d, 0xd9, 0xc7, 0x84, 0x96}};
+static const GUID IID_IAppActivationArguments = {0xd84a0c12, 0x5c8f, 0x438c, {0x83, 0xcb, 0xc2, 0x8f, 0xcc, 0x0b, 0x2f, 0xdb}};
+static const GUID IID_IIterable_HSTRING_IInspectable = {0xfe2f3d47, 0x5d47, 0x5499, {0x83, 0x74, 0x43, 0x0c, 0x7c, 0xda, 0x02, 0x04}};
 
 struct activated_event_args
 {
@@ -434,7 +437,9 @@ struct activated_event_args
     const void *IViewSwitcherProvider_vtbl;
     const void *IProtocolActivatedEventArgs_vtbl;
     const void *IFileActivatedEventArgs_vtbl;
+    const void *IAppActivationArguments_vtbl;
     void *splash;
+    IInspectable *prop_set;
     LONG ref;
     HSTRING uri; /* set for ActivationKind_Protocol; source for IProtocolActivatedEventArgs::Uri */
     HSTRING file_path; /* set for ActivationKind_File; source for IFileActivatedEventArgs::Files */
@@ -498,7 +503,8 @@ static HRESULT WINAPI activated_event_args_QueryInterface( __x_ABI_CWindows_CApp
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_ILaunchActivatedEventArgs ) ||
-        IsEqualGUID( iid, &IID_ILaunchActivatedEventArgs_WinUI ))
+        IsEqualGUID( iid, &IID_ILaunchActivatedEventArgs_WinUI ) ||
+        IsEqualGUID( iid, &IID_ILaunchActivatedEventArgs_WinUI2 ))
     {
         InterlockedIncrement( &impl->ref );
         *out = &impl->ILaunchActivatedEventArgs_vtbl;
@@ -565,6 +571,26 @@ static HRESULT WINAPI activated_event_args_QueryInterface( __x_ABI_CWindows_CApp
             return S_OK;
         }
     }
+    if (IsEqualGUID( iid, &IID_IAppActivationArguments ))
+    {
+        InterlockedIncrement( &impl->ref );
+        *out = &impl->IAppActivationArguments_vtbl;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IIterable_HSTRING_IInspectable ))
+    {
+        if (!impl->prop_set)
+        {
+            HSTRING cls = NULL;
+            if (SUCCEEDED(WindowsCreateString( L"Windows.Foundation.Collections.PropertySet", 42, &cls )) && cls)
+            {
+                RoActivateInstance( cls, &impl->prop_set );
+                WindowsDeleteString( cls );
+            }
+        }
+        if (impl->prop_set)
+            return IInspectable_QueryInterface( impl->prop_set, iid, out );
+    }
     FIXME( "activated_event_args: %s not implemented.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -581,6 +607,7 @@ static ULONG WINAPI activated_event_args_Release( __x_ABI_CWindows_CApplicationM
     if (!ref)
     {
         if (impl->splash) splash_Release( impl->splash );
+        if (impl->prop_set) IInspectable_Release( impl->prop_set );
         WindowsDeleteString( impl->uri );
         WindowsDeleteString( impl->file_path );
         free( impl );
@@ -1359,6 +1386,43 @@ static const void *file_activated_vtbl_array[] =
     file_activated_get_Files, file_activated_get_Verb,
 };
 
+static inline struct activated_event_args *impl_from_IAppActivationArguments( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct activated_event_args, IAppActivationArguments_vtbl );
+}
+static HRESULT WINAPI app_act_args_QI( void *iface, REFIID iid, void **out )
+{
+    return activated_event_args_QueryInterface( &impl_from_IAppActivationArguments( iface )->IActivatedEventArgs_iface, iid, out );
+}
+static ULONG WINAPI app_act_args_AddRef( void *iface )
+{
+    return activated_event_args_AddRef( &impl_from_IAppActivationArguments( iface )->IActivatedEventArgs_iface );
+}
+static ULONG WINAPI app_act_args_Release( void *iface )
+{
+    return activated_event_args_Release( &impl_from_IAppActivationArguments( iface )->IActivatedEventArgs_iface );
+}
+static HRESULT WINAPI app_act_args_get_Kind( void *iface, INT32 *kind )
+{
+    struct activated_event_args *impl = impl_from_IAppActivationArguments( iface );
+    if (kind) *kind = impl->kind;
+    return S_OK;
+}
+static HRESULT WINAPI app_act_args_get_Data( void *iface, IInspectable **data )
+{
+    struct activated_event_args *impl = impl_from_IAppActivationArguments( iface );
+    if (!data) return E_POINTER;
+    *data = (IInspectable *)&impl->IActivatedEventArgs_iface;
+    IInspectable_AddRef( *data );
+    return S_OK;
+}
+static const void *app_act_args_vtbl[] =
+{
+    app_act_args_QI, app_act_args_AddRef, app_act_args_Release,
+    activated_event_args_GetIids, activated_event_args_GetRuntimeClassName, activated_event_args_GetTrustLevel,
+    app_act_args_get_Kind, app_act_args_get_Data,
+};
+
 static const struct __x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgsVtbl activated_event_args_vtbl =
 {
     activated_event_args_QueryInterface,
@@ -1385,6 +1449,7 @@ static __x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgs *acti
     impl->IViewSwitcherProvider_vtbl = viewswitch_vtbl_array;
     impl->IProtocolActivatedEventArgs_vtbl = protocol_vtbl_array;
     impl->IFileActivatedEventArgs_vtbl = file_activated_vtbl_array;
+    impl->IAppActivationArguments_vtbl = app_act_args_vtbl;
     impl->splash = create_splash_screen();
     impl->ref = 1;
     impl->kind = kind;

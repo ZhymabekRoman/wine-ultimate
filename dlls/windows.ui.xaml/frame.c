@@ -726,6 +726,20 @@ HRESULT WINAPI frame_factory_QueryInterface( IActivationFactory *iface, REFIID i
         return S_OK;
     }
 
+    {
+        static const GUID IID_IControlFactory_WinUI =
+            { 0x25159233, 0x9438, 0x5534, { 0xae, 0xb9, 0x00, 0xeb, 0x05, 0x9c, 0xf7, 0x3f } };
+        static const GUID IID_IFrameworkElementFactory_WinUI =
+            { 0x894e2704, 0x14e7, 0x569a, { 0xb2, 0x1e, 0xaf, 0xc7, 0xdf, 0x71, 0x45, 0xa1 } };
+        if (IsEqualGUID( iid, &IID_IControlFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IFrameworkElementFactory_WinUI ))
+        {
+            *out = &impl->IComposableFactory_iface;
+            IInspectable_AddRef( (IInspectable *)*out );
+            return S_OK;
+        }
+    }
+
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -833,6 +847,8 @@ struct xaml_page
 {
     IInspectable IInspectable_iface;
     const void *IDependencyObject_iface;
+    IWeakReferenceSource IWeakReferenceSource_iface;
+    IWeakReference IWeakReference_iface;
     LONG ref;
     IInspectable *outer;
     IInspectable *content;
@@ -989,11 +1005,17 @@ static HRESULT WINAPI page_QueryInterface( IInspectable *iface, REFIID iid, void
     if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_WinUI ) ||
-        IsEqualGUID( iid, &IID_IWeakReferenceSource ) ||
         IsEqualGUID( iid, &IID_IMarshal ))
     {
         *out = NULL;
         return E_NOINTERFACE;
+    }
+
+    if (IsEqualGUID( iid, &IID_IWeakReferenceSource ))
+    {
+        *out = &impl->IWeakReferenceSource_iface;
+        IInspectable_AddRef( &impl->IInspectable_iface );
+        return S_OK;
     }
 
     if (IsEqualGUID( iid, &IID_IDependencyObject_UWP ) ||
@@ -1127,6 +1149,59 @@ static const void *page_vtbl[] =
     frame_generic_slot, frame_generic_slot, frame_generic_slot, frame_generic_slot,
 };
 
+static inline struct xaml_page *impl_from_page_ws( IWeakReferenceSource *iface )
+{
+    return CONTAINING_RECORD( iface, struct xaml_page, IWeakReferenceSource_iface );
+}
+static HRESULT WINAPI page_ws_QueryInterface( IWeakReferenceSource *iface, REFIID iid, void **out )
+{
+    return page_QueryInterface( &impl_from_page_ws( iface )->IInspectable_iface, iid, out );
+}
+static ULONG WINAPI page_ws_AddRef( IWeakReferenceSource *iface ) { return page_AddRef( &impl_from_page_ws( iface )->IInspectable_iface ); }
+static ULONG WINAPI page_ws_Release( IWeakReferenceSource *iface ) { return page_Release( &impl_from_page_ws( iface )->IInspectable_iface ); }
+static HRESULT WINAPI page_ws_GetWeakReference( IWeakReferenceSource *iface, IWeakReference **out )
+{
+    struct xaml_page *impl = impl_from_page_ws( iface );
+    if (!out) return E_POINTER;
+    *out = &impl->IWeakReference_iface;
+    IWeakReference_AddRef( *out );
+    return S_OK;
+}
+static const IWeakReferenceSourceVtbl page_ws_vtbl =
+{
+    page_ws_QueryInterface, page_ws_AddRef, page_ws_Release, page_ws_GetWeakReference,
+};
+
+static inline struct xaml_page *impl_from_page_wr( IWeakReference *iface )
+{
+    return CONTAINING_RECORD( iface, struct xaml_page, IWeakReference_iface );
+}
+static HRESULT WINAPI page_wr_QueryInterface( IWeakReference *iface, REFIID iid, void **out )
+{
+    struct xaml_page *impl = impl_from_page_wr( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IWeakReference ))
+    {
+        *out = iface;
+        page_AddRef( &impl->IInspectable_iface );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI page_wr_AddRef( IWeakReference *iface ) { return page_AddRef( &impl_from_page_wr( iface )->IInspectable_iface ); }
+static ULONG WINAPI page_wr_Release( IWeakReference *iface ) { return page_Release( &impl_from_page_wr( iface )->IInspectable_iface ); }
+static HRESULT WINAPI page_wr_Resolve( IWeakReference *iface, REFIID iid, IInspectable **out )
+{
+    struct xaml_page *impl = impl_from_page_wr( iface );
+    if (impl->outer) return IInspectable_QueryInterface( impl->outer, iid, (void **)out );
+    return page_QueryInterface( &impl->IInspectable_iface, iid, (void **)out );
+}
+static const IWeakReferenceVtbl page_wr_vtbl =
+{
+    page_wr_QueryInterface, page_wr_AddRef, page_wr_Release, page_wr_Resolve,
+};
+
 static HRESULT page_create( IInspectable *outer, IInspectable **inner, void **instance )
 {
     struct xaml_page *impl;
@@ -1136,6 +1211,8 @@ static HRESULT page_create( IInspectable *outer, IInspectable **inner, void **in
 
     impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)page_vtbl;
     impl->IDependencyObject_iface = page_depobj_vtbl;
+    impl->IWeakReferenceSource_iface.lpVtbl = &page_ws_vtbl;
+    impl->IWeakReference_iface.lpVtbl = &page_wr_vtbl;
     impl->ref = 1;
     impl->outer = outer;
     xaml_create_dcomp_visual( &impl->visual );
@@ -1161,6 +1238,9 @@ static inline struct page_factory *impl_from_page_factory( IActivationFactory *i
     return CONTAINING_RECORD( iface, struct page_factory, IActivationFactory_iface );
 }
 
+static const GUID IID_IPageFactory_WinUI =
+    { 0xff4357d5, 0xddcd, 0x5129, { 0x9d, 0x0f, 0xd8, 0xae, 0xd2, 0xad, 0xc1, 0xa9 } };
+
 static HRESULT WINAPI page_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct page_factory *impl = impl_from_page_factory( iface );
@@ -1183,7 +1263,8 @@ static HRESULT WINAPI page_factory_QueryInterface( IActivationFactory *iface, RE
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
         IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IPageFactory_UWP ))
+        IsEqualGUID( iid, &IID_IPageFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IPageFactory_WinUI ))
     {
         *out = &impl->IActivationFactory_iface;
         IActivationFactory_AddRef( iface );

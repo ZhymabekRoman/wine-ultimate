@@ -1784,7 +1784,8 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     if (SUCCEEDED(uwp_get_activation_factory( classid, factory )) && *factory)
         return S_OK;
 
-    if (!wcscmp( buffer, RuntimeClass_Windows_UI_ColorHelper ))
+    if (!wcscmp( buffer, RuntimeClass_Windows_UI_ColorHelper ) ||
+        !wcscmp( buffer, L"Microsoft.UI.ColorHelper" ))
         IActivationFactory_QueryInterface( color_helper_factory, &IID_IActivationFactory, (void **)factory );
     else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.SwapChainPanel" ))
         IActivationFactory_QueryInterface( swapchain_panel_factory, &IID_IActivationFactory, (void **)factory );
@@ -1822,7 +1823,7 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
              !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Frame" ))
         IActivationFactory_QueryInterface( frame_factory, &IID_IActivationFactory, (void **)factory );
     else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.Page" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Page" ))
+             (!xaml_get_app_caps()->winui3 && !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Page" )))
         IActivationFactory_QueryInterface( page_factory, &IID_IActivationFactory, (void **)factory );
     else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.RowDefinitionCollection" ) ||
              !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.RowDefinitionCollection" ) ||

@@ -58,6 +58,7 @@ extern IActivationFactory *popup_factory;
 #define AsyncStatus_Closed ((AsyncStatus)4)
 extern IActivationFactory *uicmd_separator_factory;
 extern IActivationFactory *popupmenu_factory;
+extern IActivationFactory *appwindow_factory;
 extern __x_ABI_CWindows_CUI_CCore_CICoreWindow *core_window_create(void);
 extern HRESULT PrivateCreateCoreWindow( DWORD window_type, const WCHAR *title, INT x, INT y,
                                         UINT width, UINT height, DWORD flags, HWND parent,

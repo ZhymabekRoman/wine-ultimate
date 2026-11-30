@@ -2169,6 +2169,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_do_winui_vtbl, IDependencyObject_WinUI_iface );
     VMAP( uwp_do2_vtbl, IDependencyObject2_iface );
     VMAP( uwp_ui_vtbl, IUIElement_iface );
+    VMAP( uwp_ui_winui_vtbl, IUIElement_WinUI_iface );
     VMAP( uwp_fe_vtbl, IFrameworkElement_iface );
     VMAP( uwp_fe2_vtbl, IFrameworkElement2_iface );
     VMAP( uwp_fe3_vtbl, IFrameworkElement3_iface );
@@ -2339,6 +2340,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IDependencyObject_WinUI_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_do_winui_vtbl;
     impl->IDependencyObject2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_do2_vtbl;
     impl->IUIElement_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ui_vtbl;
+    impl->IUIElement_WinUI_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ui_winui_vtbl;
     impl->IFrameworkElement_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_fe_vtbl;
     impl->IFrameworkElement2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_fe2_vtbl;
     impl->IFrameworkElement3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_fe3_vtbl;
@@ -2599,7 +2601,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
 
     return S_OK;
 }
-C_ASSERT(sizeof(struct uwp_element) <= 2552);
+C_ASSERT(sizeof(struct uwp_element) <= 2560);
 
 
 

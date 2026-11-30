@@ -1232,6 +1232,137 @@ static struct sys_diag_factory sys_diag_factory_obj =
     sdi_statics2_vtbl,
 };
 
+/* Windows.System.Diagnostics.ProcessDiagnosticInfo */
+static const GUID IID_IProcessDiagnosticInfoStatics =
+    { 0x2f41b260, 0xb49f, 0x428c, { 0xaa, 0x0e, 0x84, 0x74, 0x4f, 0x49, 0xca, 0x95 } };
+static const GUID IID_IProcessDiagnosticInfo =
+    { 0xe830b04b, 0x300e, 0x4ee6, { 0xa0, 0xab, 0x5b, 0x5f, 0x52, 0x31, 0xb4, 0x34 } };
+
+struct proc_diag_info
+{
+    const void *vtbl;
+    LONG ref;
+    UINT32 pid;
+};
+
+static HRESULT WINAPI pdi_QI( void *iface, REFIID iid, void **out )
+{
+    struct proc_diag_info *impl = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IProcessDiagnosticInfo ))
+    {
+        *out = iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI pdi_AddRef( void *iface ) { return InterlockedIncrement( &((struct proc_diag_info *)iface)->ref ); }
+static ULONG WINAPI pdi_Release( void *iface )
+{
+    struct proc_diag_info *impl = iface;
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref) free( impl );
+    return ref;
+}
+static HRESULT WINAPI pdi_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.System.Diagnostics.ProcessDiagnosticInfo", 48, n );
+}
+static HRESULT WINAPI pdi_get_ProcessId( void *iface, UINT32 *pid )
+{
+    if (pid) *pid = ((struct proc_diag_info *)iface)->pid;
+    return S_OK;
+}
+static HRESULT WINAPI pdi_get_ExecutableFileName( void *iface, HSTRING *name )
+{
+    WCHAR path[MAX_PATH], *base;
+    DWORD len = GetModuleFileNameW( NULL, path, ARRAY_SIZE( path ) );
+    if (!name) return E_POINTER;
+    if (!len) return WindowsCreateString( L"", 0, name );
+    base = wcsrchr( path, '\\' );
+    base = base ? base + 1 : path;
+    return WindowsCreateString( base, wcslen( base ), name );
+}
+static HRESULT WINAPI pdi_get_Parent( void *iface, void **out ) { if (out) *out = NULL; return S_OK; }
+static HRESULT WINAPI pdi_get_ProcessStartTime( void *iface, INT64 *t ) { if (t) *t = 0; return S_OK; }
+static HRESULT WINAPI pdi_get_Report( void *iface, void **out ) { if (out) *out = NULL; return E_NOTIMPL; }
+static const void * const pdi_vtbl[] =
+{
+    pdi_QI, pdi_AddRef, pdi_Release,
+    sdi_fac_GetIids, pdi_GetRuntimeClassName, sdi_fac_GetTrustLevel,
+    pdi_get_ProcessId,
+    pdi_get_ExecutableFileName,
+    pdi_get_Parent,
+    pdi_get_ProcessStartTime,
+    pdi_get_Report, /* DiskUsage */
+    pdi_get_Report, /* MemoryUsage */
+    pdi_get_Report, /* CpuUsage */
+};
+
+struct proc_diag_factory
+{
+    const void *const *lpVtbl_factory;
+    const void *const *lpVtbl_statics;
+};
+static struct proc_diag_factory proc_diag_factory_obj;
+
+static HRESULT WINAPI pdi_fac_QI( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = &proc_diag_factory_obj.lpVtbl_factory;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IProcessDiagnosticInfoStatics ))
+    {
+        *out = &proc_diag_factory_obj.lpVtbl_statics;
+        return S_OK;
+    }
+    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static HRESULT WINAPI pdi_statics_GetForProcesses( void *iface, void **out )
+{
+    if (out) *out = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI pdi_statics_GetForCurrentProcess( void *iface, void **out )
+{
+    struct proc_diag_info *impl;
+    if (!out) return E_POINTER;
+    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
+    impl->vtbl = pdi_vtbl;
+    impl->ref = 1;
+    impl->pid = GetCurrentProcessId();
+    *out = impl;
+    return S_OK;
+}
+static const void * const pdi_factory_vtbl[] =
+{
+    pdi_fac_QI, sdi_fac_AddRef, sdi_fac_Release,
+    sdi_fac_GetIids, pdi_GetRuntimeClassName, sdi_fac_GetTrustLevel,
+    sdi_fac_ActivateInstance,
+};
+static const void * const pdi_statics_vtbl[] =
+{
+    pdi_fac_QI, sdi_fac_AddRef, sdi_fac_Release,
+    sdi_fac_GetIids, pdi_GetRuntimeClassName, sdi_fac_GetTrustLevel,
+    pdi_statics_GetForProcesses,
+    pdi_statics_GetForCurrentProcess,
+};
+static struct proc_diag_factory proc_diag_factory_obj =
+{
+    pdi_factory_vtbl,
+    pdi_statics_vtbl,
+};
+
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
 {
     const WCHAR *name = WindowsGetStringRawBuffer( classid, NULL );
@@ -1256,6 +1387,9 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     }
     else if (!wcscmp( name, L"Windows.System.Diagnostics.SystemDiagnosticInfo" ))
         IActivationFactory_QueryInterface( (IActivationFactory *)&sys_diag_factory_obj.lpVtbl_factory,
+                                           &IID_IActivationFactory, (void **)factory );
+    else if (!wcscmp( name, L"Windows.System.Diagnostics.ProcessDiagnosticInfo" ))
+        IActivationFactory_QueryInterface( (IActivationFactory *)&proc_diag_factory_obj.lpVtbl_factory,
                                            &IID_IActivationFactory, (void **)factory );
     else if (!wcscmp( name, L"Windows.Management.Policies.NamedPolicy" ))
         IActivationFactory_QueryInterface( (IActivationFactory *)&named_policy_statics_obj.vtbl_factory,

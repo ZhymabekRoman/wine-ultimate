@@ -183,6 +183,8 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
         { 0xa5f04119, 0x0cd9, 0x49f1, { 0xa2, 0x3f, 0x44, 0xe5, 0x47, 0xab, 0x9f, 0x1a } };
     static const GUID IID_IBitmapImage_UWP =
         { 0x31af3271, 0xe3b4, 0x442d, { 0xa3, 0x41, 0x4c, 0x02, 0x26, 0xb2, 0x72, 0x5b } };
+    static const GUID IID_IBitmapImage_WinUI =
+        { 0x5cc29916, 0xa411, 0x5bc2, { 0xa3, 0xc5, 0xa0, 0x0d, 0x99, 0xa5, 0x9d, 0xa8 } };
     static const GUID IID_IBitmapImage2_UWP =
         { 0x1abaee23, 0x74ee, 0x4cc7, { 0x99, 0xba, 0xb1, 0x71, 0xe3, 0xcd, 0xa6, 0x1e } };
     static const GUID IID_IBitmapImage2_Real_UWP =
@@ -193,6 +195,8 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
         { 0x23d86411, 0x202f, 0x41b2, { 0x8c, 0x5b, 0xa8, 0xa3, 0xb3, 0x33, 0x80, 0x0b } };
     static const GUID IID_IImageSource_WinUI =
         { 0x6c2038f6, 0xd6d5, 0x55e9, { 0x9b, 0x9e, 0x08, 0x2f, 0x12, 0xdb, 0xff, 0x60 } };
+    static const GUID IID_IImageSource_Real_WinUI =
+        { 0x8424269d, 0x9b82, 0x534f, { 0x8f, 0xea, 0xaf, 0x5b, 0x5e, 0xf9, 0x6b, 0xf2 } };
     static const GUID IID_IAnimatedVisualPlayer_WinUI =
         { 0xbf7f8865, 0x7b79, 0x5354, { 0x97, 0x88, 0xc2, 0x1e, 0x52, 0x35, 0x91, 0xea } };
     static const GUID IID_IObservableVector_DO =
@@ -500,8 +504,10 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
 
     QI_ADD( IID_IListViewBase_UWP, IFlyout_iface );
     QI_ADD( IID_IBitmapImage_UWP, IBitmapImage_iface );
+    QI_ADD( IID_IBitmapImage_WinUI, IBitmapImage_iface );
     QI_ADD( IID_IBitmapSource_UWP, IBitmapSource_iface );
     QI_ADD( IID_IImageSource_WinUI, IBitmapSource_iface );
+    QI_ADD( IID_IImageSource_Real_WinUI, IBitmapSource_iface );
     QI_ADD( IID_IStateTrigger_UWP, IStateTriggerPub_iface );
     QI_ADD( IID_IAdaptiveTrigger_UWP, IStateTriggerPub_iface );
     QI_ADD( IID_IShape_UWP, IShape_iface );
@@ -608,9 +614,10 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
             *out = &impl->IDependencyObject_iface;
         else if (IsEqualGUID( iid, &IID_IDependencyObject_WinUI ))
             *out = &impl->IDependencyObject_WinUI_iface;
-        else if (IsEqualGUID( iid, &IID_IUIElement_UWP ) ||
-                 IsEqualGUID( iid, &IID_IUIElement_WinUI ))
+        else if (IsEqualGUID( iid, &IID_IUIElement_UWP ))
             *out = &impl->IUIElement_iface;
+        else if (IsEqualGUID( iid, &IID_IUIElement_WinUI ))
+            *out = &impl->IUIElement_WinUI_iface;
         else if (IsEqualGUID( iid, &IID_IFrameworkElement_UWP ) ||
                  IsEqualGUID( iid, &IID_IFrameworkElement_WinUI ))
             *out = &impl->IFrameworkElement_iface;

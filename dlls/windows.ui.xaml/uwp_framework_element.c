@@ -2008,7 +2008,13 @@ static HRESULT WINAPI uwp_ui_remove_KeyDown( void *iface, EventRegistrationToken
     return xaml_event_registry_remove( &impl->events->keydown_reg, tok );
 }
 
-const void *uwp_ui_vtbl[128] =
+static HRESULT WINAPI uwp_ui_Focus_WinUI( void *iface, INT32 state, boolean *ok )
+{
+    if (ok) *ok = TRUE;
+    return S_OK;
+}
+
+const void *uwp_ui_vtbl[256] =
 {
     [0] = uwp_sub_QueryInterface,
     [1] = uwp_sub_AddRef,
@@ -2065,7 +2071,72 @@ const void *uwp_ui_vtbl[128] =
     [99] = uwp_ui_InvalidateLayout,  /* InvalidateMeasure */
     [100] = uwp_ui_InvalidateLayout, /* InvalidateArrange */
     [101] = uwp_ui_UpdateLayout,     /* UpdateLayout */
-    [102 ... 127] = uwp_generic_noop,
+    [102 ... 225] = uwp_generic_noop,
+    [226] = uwp_ui_Focus_WinUI,      /* WinUI 3 IUIElement::Focus */
+    [227 ... 255] = uwp_generic_noop,
+};
+
+const void *uwp_ui_winui_vtbl[256] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_ui_get_DesiredSize,
+    [7 ... 8] = uwp_generic_noop,
+    [9] = uwp_ui_get_Opacity,
+    [10] = uwp_ui_put_Opacity,
+    [11 ... 18] = uwp_generic_noop,
+    [19] = uwp_ui_get_IsHitTestVisible,
+    [20] = uwp_ui_put_IsHitTestVisible,
+    [21 ... 22] = uwp_generic_noop,
+    [23] = uwp_ui_get_Visibility,
+    [24] = uwp_ui_put_Visibility,
+    [25] = uwp_ui_get_RenderSize,
+    [26 ... 40] = uwp_generic_noop,
+    [41] = uwp_ui_add_KeyUp,
+    [42] = uwp_ui_remove_KeyUp,
+    [43] = uwp_ui_add_KeyDown,
+    [44] = uwp_ui_remove_KeyDown,
+    [45] = uwp_ui_add_GotFocus,
+    [46] = uwp_ui_remove_GotFocus,
+    [47] = uwp_ui_add_LostFocus,
+    [48] = uwp_ui_remove_LostFocus,
+    [49 ... 56] = uwp_ui_event_add,
+    [57] = uwp_ui_add_PointerPressed,
+    [58] = uwp_ui_remove_PointerPressed,
+    [59] = uwp_ui_add_PointerMoved,
+    [60] = uwp_ui_remove_PointerMoved,
+    [61] = uwp_ui_add_PointerReleased,
+    [62] = uwp_ui_remove_PointerReleased,
+    [63] = uwp_ui_add_PointerEntered,
+    [64] = uwp_ui_remove_PointerEntered,
+    [65] = uwp_ui_add_PointerExited,
+    [66] = uwp_ui_remove_PointerExited,
+    [67] = uwp_ui_add_PointerCaptureLost,
+    [68] = uwp_ui_remove_PointerCaptureLost,
+    [69] = uwp_ui_add_PointerCanceled,
+    [70] = uwp_ui_remove_PointerCanceled,
+    [71] = uwp_ui_add_PointerWheelChanged,
+    [72] = uwp_ui_remove_PointerWheelChanged,
+    [73] = uwp_ui_add_Tapped,
+    [74] = uwp_ui_remove_Tapped,
+    [75 ... 85] = uwp_ui_event_add,
+    [86 ... 92] = uwp_generic_noop,
+    [93] = uwp_ui_CapturePointer,
+    [94] = uwp_ui_ReleasePointerCapture,
+    [95] = uwp_ui_ReleasePointerCaptures,
+    [96] = uwp_ui_AddHandler,
+    [97] = uwp_generic_noop,
+    [98] = uwp_ui_TransformToVisual,
+    [99] = uwp_ui_InvalidateLayout,
+    [100] = uwp_ui_InvalidateLayout,
+    [101] = uwp_ui_UpdateLayout,
+    [102 ... 225] = uwp_generic_noop,
+    [226] = uwp_ui_Focus_WinUI,
+    [227 ... 255] = uwp_generic_noop,
 };
 
 static HRESULT WINAPI uwp_fe_get_FlowDirection( void *iface, int *dir )

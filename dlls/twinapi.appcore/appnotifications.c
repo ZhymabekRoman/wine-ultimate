@@ -1737,11 +1737,16 @@ static HRESULT WINAPI app_notification_factory_QueryInterface( IActivationFactor
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IAppNotificationFactory ))
     {
-        IUnknown_AddRef( (IUnknown *)iface );
-        *out = &impl->IAppNotificationFactory_iface;
-        return S_OK;
+        static const GUID IID_IAppNotificationFactory_v2 =
+            { 0x9ffee485, 0x184a, 0x5c65, { 0x87, 0xa9, 0xc1, 0xd9, 0x44, 0x69, 0xdb, 0xe7 } };
+        if (IsEqualGUID( iid, &IID_IAppNotificationFactory ) ||
+            IsEqualGUID( iid, &IID_IAppNotificationFactory_v2 ))
+        {
+            IUnknown_AddRef( (IUnknown *)iface );
+            *out = &impl->IAppNotificationFactory_iface;
+            return S_OK;
+        }
     }
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );

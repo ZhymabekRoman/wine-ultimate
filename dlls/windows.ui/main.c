@@ -2162,6 +2162,9 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     if (!wcscmp( buffer, L"Windows.UI.Core.Preview.SystemNavigationManagerPreview" ))
         IActivationFactory_QueryInterface( sys_nav_preview_factory, &IID_IActivationFactory, (void **)factory );
 
+    if (!wcscmp( buffer, L"Microsoft.UI.Windowing.AppWindow" ))
+        IActivationFactory_QueryInterface( appwindow_factory, &IID_IActivationFactory, (void **)factory );
+
     if (!wcscmp( buffer, L"Windows.UI.Core.SystemNavigationManager" ))
         IActivationFactory_QueryInterface( sys_nav_factory, &IID_IActivationFactory, (void **)factory );
 

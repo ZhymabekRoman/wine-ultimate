@@ -792,6 +792,8 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0xe155ef73, 0x95a0, 0x4aab, { 0x8c, 0x7d, 0x2a, 0x47, 0xda, 0x07, 0x3c, 0x79 } };
         static const GUID IID_IThicknessHelperStatics_UWP =
             { 0xc0991a7c, 0x070c, 0x4da6, { 0x87, 0x84, 0x01, 0xca, 0x80, 0x0e, 0xb7, 0x3a } };
+        static const GUID IID_IThicknessHelperStatics_WinUI =
+            { 0x0e3b81ce, 0xd278, 0x577f, { 0x98, 0xea, 0x1b, 0x60, 0x10, 0xf8, 0x6d, 0x7f } };
         static const GUID IID_ILayoutInformationStatics_UWP =
             { 0xcf06cf99, 0x58e9, 0x4682, { 0x83, 0x26, 0x50, 0xca, 0xab, 0x65, 0xed, 0x7c } };
         static const GUID IID_IStoryboardStatics_UWP =
@@ -835,7 +837,8 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             *out = f->IBindingOpsStatics_iface.lpVtbl ? (void *)&f->IBindingOpsStatics_iface : (void *)&f->IStatics_iface;
             return S_OK;
         }
-        if (IsEqualGUID( iid, &IID_IThicknessHelperStatics_UWP ))
+        if (IsEqualGUID( iid, &IID_IThicknessHelperStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IThicknessHelperStatics_WinUI ))
         {
             *out = f->IThicknessHelperStatics_iface.lpVtbl ? (void *)&f->IThicknessHelperStatics_iface : (void *)&f->IStatics_iface;
             return S_OK;
@@ -1128,12 +1131,21 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         return S_OK;
     }
     {
+        static const GUID IID_IContentDialogFactory_WinUI =
+            { 0xa05b3ad7, 0xc60e, 0x545a, { 0x9e, 0xe4, 0xf0, 0x98, 0x22, 0x0e, 0xd8, 0x16 } };
         static const GUID IID_IDispatcherTimerFactory_WinUI =
             { 0x1bcb3166, 0x22e4, 0x50bf, { 0xa5, 0xa2, 0xb7, 0x8c, 0xa4, 0x37, 0x7b, 0xd0 } };
         static const GUID IID_IBindingFactory_WinUI =
             { 0xcb2de749, 0xb115, 0x5f67, { 0xb6, 0x4a, 0x79, 0x7d, 0x54, 0x88, 0x5d, 0x5c } };
+        static const GUID IID_IDataTemplateSelectorFactory_WinUI =
+            { 0x43217eda, 0x6f7f, 0x5b80, { 0xa7, 0x0b, 0x94, 0x45, 0x11, 0xb3, 0x54, 0xab } };
+        static const GUID IID_IPageFactory_WinUI_loc =
+            { 0xff4357d5, 0xddcd, 0x5129, { 0x9d, 0x0f, 0xd8, 0xae, 0xd2, 0xad, 0xc1, 0xa9 } };
         if (IsEqualGUID( iid, &IID_IDispatcherTimerFactory_WinUI ) ||
-            IsEqualGUID( iid, &IID_IBindingFactory_WinUI ))
+            IsEqualGUID( iid, &IID_IContentDialogFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IBindingFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IDataTemplateSelectorFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IPageFactory_WinUI_loc ))
         {
             *out = (void *)&f->IComposableFactory_iface;
             return S_OK;

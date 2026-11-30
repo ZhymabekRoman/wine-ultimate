@@ -40,6 +40,7 @@ WINE_DEFAULT_DEBUG_CHANNEL(appx);
 struct deployment_result
 {
     IDeploymentResult IDeploymentResult_iface;
+    IInspectable IDeploymentResult2_iface;
     LONG ref;
 };
 
@@ -48,15 +49,30 @@ static inline struct deployment_result *impl_from_IDeploymentResult( IDeployment
     return CONTAINING_RECORD( iface, struct deployment_result, IDeploymentResult_iface );
 }
 
+static inline struct deployment_result *impl_from_IDeploymentResult2( IInspectable *iface )
+{
+    return CONTAINING_RECORD( iface, struct deployment_result, IDeploymentResult2_iface );
+}
+
+static const GUID IID_IDeploymentResult2 =
+    { 0xfc0e715c, 0x5a01, 0x4bd7, { 0xbc, 0xf1, 0x38, 0x1c, 0x8c, 0x82, 0xe0, 0x4a } };
+
 static HRESULT WINAPI deployment_result_QueryInterface( IDeploymentResult *iface, REFIID iid, void **out )
 {
     struct deployment_result *impl = impl_from_IDeploymentResult( iface );
 
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
         IsEqualGUID( iid, &IID_IDeploymentResult ))
     {
         *out = &impl->IDeploymentResult_iface;
         IDeploymentResult_AddRef( *out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IDeploymentResult2 ))
+    {
+        *out = &impl->IDeploymentResult2_iface;
+        IDeploymentResult_AddRef( &impl->IDeploymentResult_iface );
         return S_OK;
     }
     *out = NULL;
@@ -128,6 +144,46 @@ static const struct IDeploymentResultVtbl deployment_result_vtbl =
     deployment_result_get_ExtendedErrorCode,
 };
 
+static HRESULT WINAPI deployment_result2_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+{
+    return deployment_result_QueryInterface( &impl_from_IDeploymentResult2( iface )->IDeploymentResult_iface, iid, out );
+}
+static ULONG WINAPI deployment_result2_AddRef( IInspectable *iface )
+{
+    return deployment_result_AddRef( &impl_from_IDeploymentResult2( iface )->IDeploymentResult_iface );
+}
+static ULONG WINAPI deployment_result2_Release( IInspectable *iface )
+{
+    return deployment_result_Release( &impl_from_IDeploymentResult2( iface )->IDeploymentResult_iface );
+}
+static HRESULT WINAPI deployment_result2_GetIids( IInspectable *iface, ULONG *count, IID **iids )
+{
+    return deployment_result_GetIids( &impl_from_IDeploymentResult2( iface )->IDeploymentResult_iface, count, iids );
+}
+static HRESULT WINAPI deployment_result2_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
+{
+    return deployment_result_GetRuntimeClassName( &impl_from_IDeploymentResult2( iface )->IDeploymentResult_iface, name );
+}
+static HRESULT WINAPI deployment_result2_GetTrustLevel( IInspectable *iface, TrustLevel *level )
+{
+    return deployment_result_GetTrustLevel( &impl_from_IDeploymentResult2( iface )->IDeploymentResult_iface, level );
+}
+static HRESULT WINAPI deployment_result2_get_IsRegistered( IInspectable *iface, boolean *value )
+{
+    if (value) *value = TRUE;
+    return S_OK;
+}
+static const void *deployment_result2_vtbl[] =
+{
+    deployment_result2_QueryInterface,
+    deployment_result2_AddRef,
+    deployment_result2_Release,
+    deployment_result2_GetIids,
+    deployment_result2_GetRuntimeClassName,
+    deployment_result2_GetTrustLevel,
+    deployment_result2_get_IsRegistered,
+};
+
 struct register_async_op
 {
     IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress iface;
@@ -158,6 +214,7 @@ static HRESULT WINAPI async_op_QueryInterface( IAsyncOperationWithProgress_Deplo
     TRACE( "iid %s, out %p.\n", debugstr_guid( iid ), out );
 
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
         IsEqualGUID( iid, &IID_IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress ))
     {
         *out = &impl->iface;
@@ -407,6 +464,7 @@ static HRESULT register_async_op_create( IAsyncOperationWithProgress_DeploymentR
         return E_OUTOFMEMORY;
     }
     impl->result->IDeploymentResult_iface.lpVtbl = &deployment_result_vtbl;
+    impl->result->IDeploymentResult2_iface.lpVtbl = (const struct IInspectableVtbl *)deployment_result2_vtbl;
     impl->result->ref = 1;
     *out = &impl->iface;
     return S_OK;
@@ -955,6 +1013,8 @@ static const GUID IID_IPackageManager3 =
     { 0xdaad9948, 0x36f1, 0x41a7, { 0x91, 0x88, 0xbc, 0x26, 0x3e, 0x0d, 0xcb, 0x72 } };
 static const GUID IID_IPackageManager9 =
     { 0x0847e909, 0x53cd, 0x4e4f, { 0x83, 0x2e, 0x57, 0xd1, 0x80, 0xf6, 0xe4, 0x47 } };
+static const GUID IID_IPackageManagerWithOptions =
+    { 0x1aa79035, 0xcc71, 0x4b2e, { 0x80, 0xa6, 0xc7, 0x04, 0x1d, 0x85, 0x79, 0xa7 } };
 
 struct package_manager
 {
@@ -964,6 +1024,7 @@ struct package_manager
     IPackageManager4 IPackageManager4_iface;
     IPackageManager5 IPackageManager5_iface;
     IInspectable IPackageManager9_iface;
+    IInspectable IPackageManagerWithOptions_iface;
     LONG ref;
 };
 
@@ -1019,6 +1080,13 @@ static HRESULT WINAPI package_manager_QueryInterface( IPackageManager *iface, RE
     if (IsEqualGUID( iid, &IID_IPackageManager9 ))
     {
         *out = &impl->IPackageManager9_iface;
+        IInspectable_AddRef( *out );
+        return S_OK;
+    }
+
+    if (IsEqualGUID( iid, &IID_IPackageManagerWithOptions ))
+    {
+        *out = &impl->IPackageManagerWithOptions_iface;
         IInspectable_AddRef( *out );
         return S_OK;
     }
@@ -2993,6 +3061,62 @@ static const void *package_manager9_vtbl[] =
     package_manager9_stub,
 };
 
+static inline struct package_manager *impl_from_IPackageManagerWithOptions( IInspectable *iface )
+{
+    return CONTAINING_RECORD( iface, struct package_manager, IPackageManagerWithOptions_iface );
+}
+static HRESULT WINAPI package_manager_wo_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+{
+    return package_manager_QueryInterface( &impl_from_IPackageManagerWithOptions( iface )->IPackageManager_iface, iid, out );
+}
+static ULONG WINAPI package_manager_wo_AddRef( IInspectable *iface )
+{
+    return package_manager_AddRef( &impl_from_IPackageManagerWithOptions( iface )->IPackageManager_iface );
+}
+static ULONG WINAPI package_manager_wo_Release( IInspectable *iface )
+{
+    return package_manager_Release( &impl_from_IPackageManagerWithOptions( iface )->IPackageManager_iface );
+}
+static HRESULT WINAPI package_manager_wo_GetIids( IInspectable *iface, ULONG *count, IID **iids )
+{
+    return package_manager_GetIids( &impl_from_IPackageManagerWithOptions( iface )->IPackageManager_iface, count, iids );
+}
+static HRESULT WINAPI package_manager_wo_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
+{
+    return package_manager_GetRuntimeClassName( &impl_from_IPackageManagerWithOptions( iface )->IPackageManager_iface, name );
+}
+static HRESULT WINAPI package_manager_wo_GetTrustLevel( IInspectable *iface, TrustLevel *level )
+{
+    return package_manager_GetTrustLevel( &impl_from_IPackageManagerWithOptions( iface )->IPackageManager_iface, level );
+}
+static HRESULT WINAPI package_manager_wo_AddPackageByUriAsync( IInspectable *iface, IUriRuntimeClass *uri, void *options,
+                                                              IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **op )
+{
+    struct package_manager *impl = impl_from_IPackageManagerWithOptions( iface );
+    TRACE( "iface %p, uri %p, options %p, op %p\n", iface, uri, options, op );
+    return package_manager_AddPackageAsync( &impl->IPackageManager_iface, uri, NULL, 0, op );
+}
+static HRESULT WINAPI package_manager_wo_stub( IInspectable *iface )
+{
+    FIXME( "stub iface %p\n", iface );
+    return E_NOTIMPL;
+}
+static const void *package_manager_wo_vtbl[] =
+{
+    package_manager_wo_QueryInterface,
+    package_manager_wo_AddRef,
+    package_manager_wo_Release,
+    package_manager_wo_GetIids,
+    package_manager_wo_GetRuntimeClassName,
+    package_manager_wo_GetTrustLevel,
+    package_manager_wo_stub, /* 6 */
+    package_manager_wo_AddPackageByUriAsync, /* 7 */
+    package_manager_wo_stub, /* 8 */
+    package_manager_wo_stub, /* 9 */
+    package_manager_wo_stub, /* 10 */
+    package_manager_wo_stub, /* 11 */
+};
+
 HRESULT package_manager_create( IPackageManager **out )
 {
     struct package_manager *impl;
@@ -3006,6 +3130,7 @@ HRESULT package_manager_create( IPackageManager **out )
     impl->IPackageManager4_iface.lpVtbl = &package_manager4_vtbl;
     impl->IPackageManager5_iface.lpVtbl = &package_manager5_vtbl;
     impl->IPackageManager9_iface.lpVtbl = (const struct IInspectableVtbl *)package_manager9_vtbl;
+    impl->IPackageManagerWithOptions_iface.lpVtbl = (const struct IInspectableVtbl *)package_manager_wo_vtbl;
     impl->ref = 1;
     *out = &impl->IPackageManager_iface;
     return S_OK;
@@ -3031,3 +3156,247 @@ static struct package_manager_statics package_manager_statics =
 };
 
 IActivationFactory *package_manager_factory = &package_manager_statics.IActivationFactory_iface;
+
+static const GUID IID_IAddPackageOptions =
+    { 0x05cee018, 0xf68f, 0x422b, { 0x95, 0xa4, 0x66, 0x67, 0x9e, 0xc7, 0x7f, 0xc0 } };
+static const GUID IID_IAddPackageOptions2 =
+    { 0xee515828, 0xbf33, 0x40f7, { 0x84, 0xaf, 0x1b, 0x6f, 0xad, 0x29, 0x19, 0xd7 } };
+
+struct add_package_options
+{
+    IInspectable IAddPackageOptions_iface;
+    IInspectable IAddPackageOptions2_iface;
+    LONG ref;
+    boolean force_app_shutdown;
+    boolean force_target_app_shutdown;
+    boolean force_update_from_any_version;
+    boolean limit_to_existing_packages;
+};
+
+static inline struct add_package_options *impl_from_IAddPackageOptions( IInspectable *iface )
+{
+    return CONTAINING_RECORD( iface, struct add_package_options, IAddPackageOptions_iface );
+}
+static inline struct add_package_options *impl_from_IAddPackageOptions2( IInspectable *iface )
+{
+    return CONTAINING_RECORD( iface, struct add_package_options, IAddPackageOptions2_iface );
+}
+static HRESULT WINAPI apo_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+{
+    struct add_package_options *impl = impl_from_IAddPackageOptions( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAddPackageOptions ))
+    {
+        *out = &impl->IAddPackageOptions_iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IAddPackageOptions2 ))
+    {
+        *out = &impl->IAddPackageOptions2_iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI apo_AddRef( IInspectable *iface )
+{
+    return InterlockedIncrement( &impl_from_IAddPackageOptions( iface )->ref );
+}
+static ULONG WINAPI apo_Release( IInspectable *iface )
+{
+    struct add_package_options *impl = impl_from_IAddPackageOptions( iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref) free( impl );
+    return ref;
+}
+static HRESULT WINAPI apo_GetIids( IInspectable *iface, ULONG *count, IID **iids )
+{
+    if (!count || !iids) return E_POINTER;
+    *count = 0;
+    *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI apo_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.Management.Deployment.AddPackageOptions", 47, name );
+}
+static HRESULT WINAPI apo_GetTrustLevel( IInspectable *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI apo_get_bool( IInspectable *iface, boolean *val ) { if (val) *val = FALSE; return S_OK; }
+static HRESULT WINAPI apo_put_bool( IInspectable *iface, boolean val ) { return S_OK; }
+static HRESULT WINAPI apo_get_ptr( IInspectable *iface, void **val ) { if (val) *val = NULL; return S_OK; }
+static HRESULT WINAPI apo_put_ptr( IInspectable *iface, void *val ) { return S_OK; }
+static HRESULT WINAPI apo_put_ForceAppShutdown( IInspectable *iface, boolean val )
+{
+    impl_from_IAddPackageOptions( iface )->force_app_shutdown = val;
+    return S_OK;
+}
+static HRESULT WINAPI apo_put_ForceTargetAppShutdown( IInspectable *iface, boolean val )
+{
+    impl_from_IAddPackageOptions( iface )->force_target_app_shutdown = val;
+    return S_OK;
+}
+static HRESULT WINAPI apo_put_ForceUpdateFromAnyVersion( IInspectable *iface, boolean val )
+{
+    impl_from_IAddPackageOptions( iface )->force_update_from_any_version = val;
+    return S_OK;
+}
+static const void *apo_vtbl[] =
+{
+    apo_QueryInterface, apo_AddRef, apo_Release,
+    apo_GetIids, apo_GetRuntimeClassName, apo_GetTrustLevel,
+    apo_get_ptr,  /* 6: TargetVolume */
+    apo_put_ptr,  /* 7 */
+    apo_get_ptr,  /* 8: DependencyPackageUris */
+    apo_get_ptr,  /* 9: OptionalPackageFamilyNames */
+    apo_get_ptr,  /* 10: OptionalPackageUris */
+    apo_get_ptr,  /* 11: RelatedPackageUris */
+    apo_get_ptr,  /* 12: ExternalLocationUri */
+    apo_put_ptr,  /* 13 */
+    apo_get_bool, /* 14: AllowUnsigned */
+    apo_put_bool, /* 15 */
+    apo_get_bool, /* 16: DeveloperMode */
+    apo_put_bool, /* 17 */
+    apo_get_bool, /* 18: ForceAppShutdown */
+    apo_put_ForceAppShutdown, /* 19 */
+    apo_get_bool, /* 20: ForceTargetAppShutdown */
+    apo_put_ForceTargetAppShutdown, /* 21 */
+    apo_get_bool, /* 22: ForceUpdateFromAnyVersion */
+    apo_put_ForceUpdateFromAnyVersion, /* 23 */
+    apo_get_bool, /* 24: InstallAllResources */
+    apo_put_bool, /* 25 */
+    apo_get_bool, /* 26: RequiredContentGroupOnly */
+    apo_put_bool, /* 27 */
+    apo_get_bool, /* 28: RetainFilesOnFailure */
+    apo_put_bool, /* 29 */
+    apo_get_bool, /* 30: StageInPlace */
+    apo_put_bool, /* 31 */
+    apo_get_bool, /* 32: StubPackageOption */
+    apo_put_bool, /* 33 */
+};
+
+static HRESULT WINAPI apo2_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+{
+    return apo_QueryInterface( &impl_from_IAddPackageOptions2( iface )->IAddPackageOptions_iface, iid, out );
+}
+static ULONG WINAPI apo2_AddRef( IInspectable *iface )
+{
+    return apo_AddRef( &impl_from_IAddPackageOptions2( iface )->IAddPackageOptions_iface );
+}
+static ULONG WINAPI apo2_Release( IInspectable *iface )
+{
+    return apo_Release( &impl_from_IAddPackageOptions2( iface )->IAddPackageOptions_iface );
+}
+static HRESULT WINAPI ed_map_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+{
+    static const GUID IID_IMap_Uri_HSTRING =
+        { 0xac7f26f2, 0xfeb7, 0x5b2a, { 0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde } };
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMap_Uri_HSTRING ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI ed_map_AddRef( IInspectable *iface ) { return 2; }
+static ULONG WINAPI ed_map_Release( IInspectable *iface ) { return 1; }
+static HRESULT WINAPI ed_map_Lookup( IInspectable *iface, void *k, HSTRING *v )
+{
+    if (v) *v = NULL;
+    return E_BOUNDS;
+}
+static HRESULT WINAPI ed_map_get_Size( IInspectable *iface, UINT32 *s ) { if (s) *s = 0; return S_OK; }
+static HRESULT WINAPI ed_map_HasKey( IInspectable *iface, void *k, boolean *f ) { if (f) *f = FALSE; return S_OK; }
+static HRESULT WINAPI ed_map_GetView( IInspectable *iface, void **v ) { if (v) *v = NULL; return E_NOTIMPL; }
+static HRESULT WINAPI ed_map_Insert( IInspectable *iface, void *k, HSTRING v, boolean *replaced )
+{
+    if (replaced) *replaced = FALSE;
+    return S_OK;
+}
+static HRESULT WINAPI ed_map_Remove( IInspectable *iface, void *k ) { return S_OK; }
+static HRESULT WINAPI ed_map_Clear( IInspectable *iface ) { return S_OK; }
+static const void *ed_map_vtbl[] =
+{
+    ed_map_QueryInterface, ed_map_AddRef, ed_map_Release,
+    apo_GetIids, apo_GetRuntimeClassName, apo_GetTrustLevel,
+    ed_map_Lookup, ed_map_get_Size, ed_map_HasKey, ed_map_GetView,
+    ed_map_Insert, ed_map_Remove, ed_map_Clear,
+};
+static IInspectable ed_map_obj = { (const struct IInspectableVtbl *)ed_map_vtbl };
+
+static HRESULT WINAPI apo2_get_ExpectedDigests( IInspectable *iface, void **out )
+{
+    if (!out) return E_POINTER;
+    *out = &ed_map_obj;
+    return S_OK;
+}
+static HRESULT WINAPI apo2_put_LimitToExistingPackages( IInspectable *iface, boolean val )
+{
+    impl_from_IAddPackageOptions2( iface )->limit_to_existing_packages = val;
+    return S_OK;
+}
+static const void *apo2_vtbl[] =
+{
+    apo2_QueryInterface, apo2_AddRef, apo2_Release,
+    apo_GetIids, apo_GetRuntimeClassName, apo_GetTrustLevel,
+    apo2_get_ExpectedDigests, /* 6: ExpectedDigests */
+    apo_get_bool, /* 7: LimitToExistingPackages */
+    apo2_put_LimitToExistingPackages, /* 8 */
+};
+
+static HRESULT WINAPI apo_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI apo_factory_AddRef( IActivationFactory *iface ) { return 2; }
+static ULONG WINAPI apo_factory_Release( IActivationFactory *iface ) { return 1; }
+static HRESULT WINAPI apo_factory_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    if (!c || !i) return E_POINTER;
+    *c = 0; *i = NULL; return S_OK;
+}
+static HRESULT WINAPI apo_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.Management.Deployment.AddPackageOptions", 47, n );
+}
+static HRESULT WINAPI apo_factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *l )
+{
+    if (l) *l = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI apo_factory_ActivateInstance( IActivationFactory *iface, IInspectable **out )
+{
+    struct add_package_options *impl;
+    if (!out) return E_POINTER;
+    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
+    impl->IAddPackageOptions_iface.lpVtbl = (const struct IInspectableVtbl *)apo_vtbl;
+    impl->IAddPackageOptions2_iface.lpVtbl = (const struct IInspectableVtbl *)apo2_vtbl;
+    impl->ref = 1;
+    *out = &impl->IAddPackageOptions_iface;
+    return S_OK;
+}
+static const struct IActivationFactoryVtbl apo_factory_vtbl =
+{
+    apo_factory_QueryInterface, apo_factory_AddRef, apo_factory_Release,
+    apo_factory_GetIids, apo_factory_GetRuntimeClassName, apo_factory_GetTrustLevel,
+    apo_factory_ActivateInstance,
+};
+static IActivationFactory add_package_options_factory_obj = { &apo_factory_vtbl };
+IActivationFactory *add_package_options_factory = &add_package_options_factory_obj;

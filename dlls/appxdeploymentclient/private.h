@@ -54,6 +54,7 @@
 #endif
 
 extern IActivationFactory *package_manager_factory;
+extern IActivationFactory *add_package_options_factory;
 extern IActivationFactory *package_catalog_factory;
 
 #ifndef RuntimeClass_Windows_ApplicationModel_PackageCatalog

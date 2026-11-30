@@ -48,6 +48,11 @@ BOOL pri_top_name( pri_index *index, UINT32 index_, WCHAR *buffer, DWORD len )
     return winrt_pri_top_name( index, index_, buffer, len );
 }
 
+const WCHAR *pri_schema_name( pri_index *index )
+{
+    return winrt_pri_schema_name( index );
+}
+
 UINT32 pri_name_count( pri_index *index )
 {
     return winrt_pri_name_count( index );

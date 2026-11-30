@@ -19,6 +19,7 @@
 
 #include "initguid.h"
 #include "private.h"
+#include "weakreference.h"
 
 #include "wine/debug.h"
 
@@ -57,6 +58,9 @@ struct print_manager
     IPrintManagerStatics IPrintManagerStatics_iface;
     IPrintManagerStatics2 IPrintManagerStatics2_iface;
     IPrintManager IPrintManager_iface;
+    const void *IPrintManagerInterop_vtbl;
+    IWeakReferenceSource IWeakReferenceSource_iface;
+    IWeakReference IWeakReference_iface;
     LONG ref;
     struct print_manager_handler *handlers;
     LONG next_token;
@@ -89,6 +93,11 @@ static void print_manager_destroy( struct print_manager *impl )
     }
     free( impl );
 }
+
+static const GUID IID_IPrintManager_WinSDK =
+    { 0xff2a9694, 0x8c99, 0x44fd, { 0xae, 0x4a, 0x19, 0xd9, 0xaa, 0x9a, 0x0f, 0x0a } };
+static const GUID IID_IPrintManagerInterop =
+    { 0xc5435a42, 0x8d43, 0x4e7b, { 0xa6, 0x8a, 0xef, 0x31, 0x1e, 0x39, 0x20, 0x87 } };
 
 static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
@@ -123,10 +132,25 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     /* The class surface is served out of the same object: an app that casts the
      * factory to IPrintManager (the C++/CX projection does this for a
      * RoActivateInstance'd PrintManager) gets the manager it expects. */
-    if (IsEqualGUID( iid, &IID_IPrintManager ))
+    if (IsEqualGUID( iid, &IID_IPrintManager ) ||
+        IsEqualGUID( iid, &IID_IPrintManager_WinSDK ))
     {
         *out = &impl->IPrintManager_iface;
         IInspectable_AddRef( *out );
+        return S_OK;
+    }
+
+    if (IsEqualGUID( iid, &IID_IPrintManagerInterop ))
+    {
+        *out = &impl->IPrintManagerInterop_vtbl;
+        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
+        return S_OK;
+    }
+
+    if (IsEqualGUID( iid, &IID_IWeakReferenceSource ))
+    {
+        *out = &impl->IWeakReferenceSource_iface;
+        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
         return S_OK;
     }
 
@@ -157,11 +181,11 @@ static ULONG WINAPI factory_Release( IActivationFactory *iface )
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    static const IID * const iids_array[] =
+    static const IID iids_array[] =
     {
-        &IID_IPrintManager,
-        &IID_IPrintManagerStatics,
-        &IID_IPrintManagerStatics2,
+        { 0xef224959, 0xbaf9, 0x486b, { 0x93, 0xcc, 0xee, 0x76, 0x93, 0x09, 0x48, 0x51 } }, /* IPrintManager */
+        { 0x58185dcd, 0xe634, 0x4654, { 0x84, 0xf0, 0x09, 0x39, 0x87, 0x64, 0x38, 0x64 } }, /* IPrintManagerStatics */
+        { 0x35a99955, 0x0e60, 0x4544, { 0x84, 0x1d, 0x3d, 0x98, 0xd0, 0x7a, 0xbb, 0x41 } }, /* IPrintManagerStatics2 */
     };
     ULONG size, count = ARRAYSIZE( iids_array );
     IID *array;
@@ -226,6 +250,96 @@ DEFINE_IINSPECTABLE( statics, IPrintManagerStatics, struct print_manager, IActiv
 DEFINE_IINSPECTABLE( statics2, IPrintManagerStatics2, struct print_manager, IActivationFactory_iface )
 DEFINE_IINSPECTABLE( manager, IPrintManager, struct print_manager, IActivationFactory_iface )
 
+static struct print_manager *create_print_manager( void );
+
+static inline struct print_manager *impl_from_interop( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct print_manager, IPrintManagerInterop_vtbl );
+}
+static HRESULT WINAPI interop_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return factory_QueryInterface( &impl_from_interop( iface )->IActivationFactory_iface, iid, out );
+}
+static ULONG WINAPI interop_AddRef( void *iface ) { return factory_AddRef( &impl_from_interop( iface )->IActivationFactory_iface ); }
+static ULONG WINAPI interop_Release( void *iface ) { return factory_Release( &impl_from_interop( iface )->IActivationFactory_iface ); }
+static HRESULT WINAPI interop_GetIids( void *iface, ULONG *c, IID **i ) { return factory_GetIids( &impl_from_interop( iface )->IActivationFactory_iface, c, i ); }
+static HRESULT WINAPI interop_GetRuntimeClassName( void *iface, HSTRING *n ) { return factory_GetRuntimeClassName( &impl_from_interop( iface )->IActivationFactory_iface, n ); }
+static HRESULT WINAPI interop_GetTrustLevel( void *iface, TrustLevel *t ) { return factory_GetTrustLevel( &impl_from_interop( iface )->IActivationFactory_iface, t ); }
+static HRESULT WINAPI interop_GetForWindow( void *iface, HWND hwnd, REFIID iid, void **out )
+{
+    struct print_manager *mgr = create_print_manager();
+    HRESULT hr;
+    TRACE( "iface %p, hwnd %p, iid %s, out %p\n", iface, hwnd, debugstr_guid( iid ), out );
+    if (!out) return E_POINTER;
+    if (!mgr) return E_OUTOFMEMORY;
+    hr = factory_QueryInterface( &mgr->IActivationFactory_iface, iid, out );
+    factory_Release( &mgr->IActivationFactory_iface );
+    return hr;
+}
+static HRESULT WINAPI interop_ShowPrintUIForWindowAsync( void *iface, HWND hwnd, REFIID iid, void **out )
+{
+    FIXME( "iface %p, hwnd %p, iid %s stub!\n", iface, hwnd, debugstr_guid( iid ) );
+    if (out) *out = NULL;
+    return E_NOTIMPL;
+}
+static const void *interop_vtbl[] =
+{
+    interop_QueryInterface, interop_AddRef, interop_Release,
+    interop_GetIids, interop_GetRuntimeClassName, interop_GetTrustLevel,
+    interop_GetForWindow, interop_ShowPrintUIForWindowAsync,
+};
+
+static inline struct print_manager *impl_from_ws( IWeakReferenceSource *iface )
+{
+    return CONTAINING_RECORD( iface, struct print_manager, IWeakReferenceSource_iface );
+}
+static HRESULT WINAPI pm_ws_QueryInterface( IWeakReferenceSource *iface, REFIID iid, void **out )
+{
+    return factory_QueryInterface( &impl_from_ws( iface )->IActivationFactory_iface, iid, out );
+}
+static ULONG WINAPI pm_ws_AddRef( IWeakReferenceSource *iface ) { return factory_AddRef( &impl_from_ws( iface )->IActivationFactory_iface ); }
+static ULONG WINAPI pm_ws_Release( IWeakReferenceSource *iface ) { return factory_Release( &impl_from_ws( iface )->IActivationFactory_iface ); }
+static HRESULT WINAPI pm_ws_GetWeakReference( IWeakReferenceSource *iface, IWeakReference **out )
+{
+    struct print_manager *impl = impl_from_ws( iface );
+    if (!out) return E_POINTER;
+    *out = &impl->IWeakReference_iface;
+    IWeakReference_AddRef( *out );
+    return S_OK;
+}
+static const IWeakReferenceSourceVtbl pm_ws_vtbl =
+{
+    pm_ws_QueryInterface, pm_ws_AddRef, pm_ws_Release, pm_ws_GetWeakReference,
+};
+
+static inline struct print_manager *impl_from_wr( IWeakReference *iface )
+{
+    return CONTAINING_RECORD( iface, struct print_manager, IWeakReference_iface );
+}
+static HRESULT WINAPI pm_wr_QueryInterface( IWeakReference *iface, REFIID iid, void **out )
+{
+    struct print_manager *impl = impl_from_wr( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IWeakReference ))
+    {
+        *out = iface;
+        factory_AddRef( &impl->IActivationFactory_iface );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI pm_wr_AddRef( IWeakReference *iface ) { return factory_AddRef( &impl_from_wr( iface )->IActivationFactory_iface ); }
+static ULONG WINAPI pm_wr_Release( IWeakReference *iface ) { return factory_Release( &impl_from_wr( iface )->IActivationFactory_iface ); }
+static HRESULT WINAPI pm_wr_Resolve( IWeakReference *iface, REFIID iid, IInspectable **out )
+{
+    return factory_QueryInterface( &impl_from_wr( iface )->IActivationFactory_iface, iid, (void **)out );
+}
+static const IWeakReferenceVtbl pm_wr_vtbl =
+{
+    pm_wr_QueryInterface, pm_wr_AddRef, pm_wr_Release, pm_wr_Resolve,
+};
+
 static struct print_manager *create_print_manager( void )
 {
     struct print_manager *impl;
@@ -237,6 +351,9 @@ static struct print_manager *create_print_manager( void )
         impl->IPrintManagerStatics_iface.lpVtbl = &statics_vtbl;
         impl->IPrintManagerStatics2_iface.lpVtbl = &statics2_vtbl;
         impl->IPrintManager_iface.lpVtbl = &manager_vtbl;
+        impl->IPrintManagerInterop_vtbl = interop_vtbl;
+        impl->IWeakReferenceSource_iface.lpVtbl = &pm_ws_vtbl;
+        impl->IWeakReference_iface.lpVtbl = &pm_wr_vtbl;
     }
     return impl;
 }
@@ -319,13 +436,14 @@ static HRESULT WINAPI statics_ShowPrintUIAsync( IPrintManagerStatics *iface,
 {
     struct print_manager *impl = current_view_manager ? current_view_manager : statics_impl_from( iface );
     WCHAR printer[256];
+    DWORD size;
     HRESULT hr;
 
     TRACE( "iface %p, operation %p.\n", iface, operation );
 
     if (!operation) return E_POINTER;
 
-    DWORD size = ARRAYSIZE( printer );
+    size = ARRAYSIZE( printer );
     hr = printing_get_default_printer( printer, &size );
     if (SUCCEEDED( hr ))
         TRACE( "Printing to default queue %s, %lu queue(s) available.\n",
@@ -463,6 +581,9 @@ static struct print_manager print_manager_statics =
     { &statics_vtbl },
     { &statics2_vtbl },
     { &manager_vtbl },
+    interop_vtbl,
+    { &pm_ws_vtbl },
+    { &pm_wr_vtbl },
     1,
 };
 

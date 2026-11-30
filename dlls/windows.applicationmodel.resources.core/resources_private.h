@@ -204,6 +204,7 @@ struct res_map
     const void *vt_mapiter;
     LONG ref;
     WCHAR *prefix;
+    pri_index *pri;
 };
 
 struct res_context

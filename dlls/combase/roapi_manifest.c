@@ -584,6 +584,7 @@ static BOOL WINAPI init_class_lib_cache( INIT_ONCE *once, void *param, void **ct
         { L"Windows.ApplicationModel.StartupTask",                      L"twinapi.appcore.dll" },
         { L"Windows.UI.Xaml",                                           L"windows.ui.xaml.dll" },
         { L"Windows.UI.ColorHelper",                                    L"windows.ui.xaml.dll" },
+        { L"Microsoft.UI.ColorHelper",                                  L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml",                                         L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Application",                             L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Window",                                  L"windows.ui.xaml.dll" },
@@ -595,7 +596,12 @@ static BOOL WINAPI init_class_lib_cache( INIT_ONCE *once, void *param, void **ct
         { L"Microsoft.UI.Xaml.Data.CollectionViewSource",               L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.PropertyPath",                            L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.SizeHelper",                              L"windows.ui.xaml.dll" },
+        { L"Microsoft.UI.Xaml.ThicknessHelper",                         L"windows.ui.xaml.dll" },
+        { L"Microsoft.UI.Xaml.Settings.XamlOptionalChanges",            L"windows.ui.xaml.dll" },
+        { L"Microsoft.UI.Xaml.Media.MicaBackdrop",                      L"windows.ui.xaml.dll" },
+        { L"Microsoft.UI.Xaml.Printing.PrintDocument",                  L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Controls.Frame",                          L"windows.ui.xaml.dll" },
+        { L"Microsoft.UI.Xaml.Controls.DataTemplateSelector",           L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Controls.Page",                           L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Controls.Grid",                           L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Controls.Canvas",                         L"windows.ui.xaml.dll" },
@@ -629,6 +635,7 @@ static BOOL WINAPI init_class_lib_cache( INIT_ONCE *once, void *param, void **ct
         { L"Windows.UI.Composition.Compositor",                         L"windows.ui.composition.dll" },
         { L"Microsoft.UI.Composition.Compositor",                       L"dcompi.dll" },
         { L"Microsoft.UI.Composition.CompositionEasingFunction",        L"dcompi.dll" },
+        { L"Microsoft.UI.Composition.CompositionEngine",                L"dcompi.dll" },
         { L"Windows.Storage.StorageFile",                               L"windows.storage.dll" },
         { L"Windows.Storage.StorageFolder",                             L"windows.storage.dll" },
         { L"Windows.Storage.FileIO",                                    L"windows.storage.dll" },
@@ -989,6 +996,9 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
         !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.Viewbox") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml.Shapes.Rectangle") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml.Style") ||
+        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.DataTemplateSelector") ||
+        !wcscmp(classid, L"Microsoft.UI.Xaml.Media.MicaBackdrop") ||
+        !wcscmp(classid, L"Microsoft.UI.Xaml.Printing.PrintDocument") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml"))
     {
@@ -997,7 +1007,8 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
     }
 
     if (!wcsncmp(classid, L"Windows.UI.ViewManagement.", 26) ||
-        !wcsncmp(classid, L"Windows.UI.Core.", 16))
+        !wcsncmp(classid, L"Windows.UI.Core.", 16) ||
+        !wcscmp(classid, L"Microsoft.UI.Windowing.AppWindow"))
     {
         *out = wcsdup(L"windows.ui.dll");
         return S_OK;
