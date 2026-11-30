@@ -107,7 +107,9 @@ void xaml_gpu_push_gradient_rect( float x0, float y0, float x1, float y1, const 
                                   float start_x, float start_y, float end_x, float end_y,
                                   float stop0, float stop1, float opacity );
 void xaml_gpu_push_ring( float x0, float y0, float x1, float y1, const RECT *clip_rc,
-                         UINT32 color_argb, float thickness, BOOL arc_quadrant );
+                         UINT32 color_argb, float thickness, BOOL arc_mode,
+                         float start_angle, float sweep_angle );
+extern volatile LONG g_xaml_has_active_progress_ring;
 void xaml_gpu_push_text( ID3D11DeviceContext *ctx, const WCHAR *text, int font_height, int font_weight,
                          UINT dt_flags, const RECT *rc, const RECT *clip_rc, COLORREF color, float opacity );
 void xaml_gpu_push_text_font( ID3D11DeviceContext *ctx, const WCHAR *text, const WCHAR *font_family,

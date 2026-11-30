@@ -48,6 +48,7 @@ static struct http_headers *req_hdr_impl( void *iface )
 
 static const void *const http_headers_imap_vtbl[];
 static const void *const http_req_headers_vtbl[];
+static HRESULT WINAPI headers_get_CacheControl( void *iface, void **out );
 
 static HRESULT WINAPI headers_QueryInterface( IHttpHeaderCollection *This, REFIID iid, void **out )
 {
@@ -88,6 +89,14 @@ static HRESULT WINAPI headers_QueryInterface( IHttpHeaderCollection *This, REFII
         *out = &impl->vtbl_req_headers;
         InterlockedIncrement( &impl->ref );
         return S_OK;
+    }
+    {
+        static const GUID IID_IHttpCacheDirectiveHeaderValueCollection =
+            { 0x9a586b89, 0xd5d0, 0x4fbe, { 0xbd, 0x9d, 0xb5, 0xb3, 0x63, 0x68, 0x11, 0xb4 } };
+        if (IsEqualGUID( iid, &IID_IHttpCacheDirectiveHeaderValueCollection ))
+        {
+            return headers_get_CacheControl( (void *)This, out );
+        }
     }
     if (IsEqualGUID( iid, &IID_IMap_HSTRING_HSTRING_h ))
     {
@@ -443,7 +452,6 @@ static HRESULT WINAPI headers_stub_ok( void *iface ) { TRACE( "headers_stub_ok\n
 
 static const GUID header_val_coll_iids[] =
 {
-    { 0x9a586b89, 0xd5d0, 0x4fbe, { 0xbd, 0x9d, 0xb5, 0xb3, 0x63, 0x68, 0x11, 0xb4 } }, /* IHttpCacheDirectiveHeaderValueCollection */
     { 0xe4f56c1d, 0x5142, 0x4e00, { 0x8e, 0x0f, 0x01, 0x95, 0x09, 0x33, 0x76, 0x29 } }, /* IHttpConnectionOptionHeaderValueCollection */
     { 0x7c0d753e, 0xe899, 0x4378, { 0xb5, 0xc8, 0x41, 0x2d, 0x82, 0x07, 0x11, 0xcc } }, /* IHttpContentCodingWithQualityHeaderValueCollection */
     { 0xf3f44350, 0x581e, 0x4ecc, { 0x9f, 0x59, 0xe5, 0x07, 0xd0, 0x4f, 0x06, 0xe6 } }, /* IHttpCookiePairHeaderValueCollection */
@@ -454,11 +462,119 @@ static const GUID header_val_coll_iids[] =
     { 0x202c8c34, 0x2c03, 0x49b8, { 0x96, 0x65, 0x73, 0xe2, 0x7c, 0xb2, 0xfc, 0x79 } }, /* IHttpTransferCodingHeaderValueCollection */
 };
 
-struct header_subcol { const void *lpVtbl; LONG ref; const WCHAR *cls_name; };
+struct header_subcol
+{
+    const void *lpVtbl;
+    const void *lpVtbl_cache_dir;
+    LONG ref;
+    const WCHAR *cls_name;
+};
+
+static inline struct header_subcol *subcol_from_cache_dir( void *iface )
+{
+    return (struct header_subcol *)((char *)iface - offsetof( struct header_subcol, lpVtbl_cache_dir ));
+}
+
+static HRESULT WINAPI subcol_QI( void *iface, REFIID iid, void **out );
+static ULONG WINAPI subcol_AddRef( void *iface );
+static ULONG WINAPI subcol_Release( void *iface );
+static HRESULT WINAPI subcol_GetIids( void *iface, ULONG *c, IID **i );
+static HRESULT WINAPI subcol_GetRuntimeClassName( void *iface, HSTRING *n );
+static HRESULT WINAPI subcol_GetTrustLevel( void *iface, TrustLevel *l );
+
+static HRESULT WINAPI cache_dir_QI( void *iface, REFIID iid, void **out )
+{
+    struct header_subcol *impl = subcol_from_cache_dir( iface );
+    return subcol_QI( impl, iid, out );
+}
+static ULONG WINAPI cache_dir_AddRef( void *iface )
+{
+    return subcol_AddRef( subcol_from_cache_dir( iface ) );
+}
+static ULONG WINAPI cache_dir_Release( void *iface )
+{
+    return subcol_Release( subcol_from_cache_dir( iface ) );
+}
+static HRESULT WINAPI cache_dir_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return subcol_GetIids( subcol_from_cache_dir( iface ), c, i );
+}
+static HRESULT WINAPI cache_dir_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return subcol_GetRuntimeClassName( subcol_from_cache_dir( iface ), n );
+}
+static HRESULT WINAPI cache_dir_GetTrustLevel( void *iface, TrustLevel *l )
+{
+    return subcol_GetTrustLevel( subcol_from_cache_dir( iface ), l );
+}
+static HRESULT WINAPI cache_dir_get_MaxAge( void *iface, void **val )
+{
+    if (val) *val = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI cache_dir_put_MaxAge( void *iface, void *val )
+{
+    return S_OK;
+}
+static HRESULT WINAPI cache_dir_get_MaxStale( void *iface, void **val )
+{
+    if (val) *val = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI cache_dir_put_MaxStale( void *iface, void *val )
+{
+    return S_OK;
+}
+static HRESULT WINAPI cache_dir_get_MinFresh( void *iface, void **val )
+{
+    if (val) *val = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI cache_dir_put_MinFresh( void *iface, void *val )
+{
+    return S_OK;
+}
+static HRESULT WINAPI cache_dir_get_SharedMaxAge( void *iface, void **val )
+{
+    if (val) *val = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI cache_dir_put_SharedMaxAge( void *iface, void *val )
+{
+    return S_OK;
+}
+static HRESULT WINAPI cache_dir_ParseAdd( void *iface, HSTRING input )
+{
+    return S_OK;
+}
+static HRESULT WINAPI cache_dir_TryParseAdd( void *iface, HSTRING input, boolean *succeeded )
+{
+    if (succeeded) *succeeded = TRUE;
+    return S_OK;
+}
+
+static const void * const cache_dir_vtbl[16] =
+{
+    cache_dir_QI, cache_dir_AddRef, cache_dir_Release, cache_dir_GetIids, cache_dir_GetRuntimeClassName, cache_dir_GetTrustLevel,
+    cache_dir_get_MaxAge,
+    cache_dir_put_MaxAge,
+    cache_dir_get_MaxStale,
+    cache_dir_put_MaxStale,
+    cache_dir_get_MinFresh,
+    cache_dir_put_MinFresh,
+    cache_dir_get_SharedMaxAge,
+    cache_dir_put_SharedMaxAge,
+    cache_dir_ParseAdd,
+    cache_dir_TryParseAdd,
+};
+
 static HRESULT WINAPI subcol_QI( void *iface, REFIID iid, void **out )
 {
     struct header_subcol *impl = iface;
     size_t i;
+    static const GUID IID_IHttpCacheDirectiveHeaderValueCollection =
+        { 0x9a586b89, 0xd5d0, 0x4fbe, { 0xbd, 0x9d, 0xb5, 0xb3, 0x63, 0x68, 0x11, 0xb4 } };
+
     TRACE( "subcol_QI %s (%s)\n", debugstr_guid( iid ), debugstr_w( impl->cls_name ) );
     if (!out) return E_POINTER;
     if (!iid)
@@ -471,6 +587,12 @@ static HRESULT WINAPI subcol_QI( void *iface, REFIID iid, void **out )
         IsEqualGUID( iid, &IID_IAgileObject ))
     {
         *out = iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IHttpCacheDirectiveHeaderValueCollection ))
+    {
+        *out = (void *)&impl->lpVtbl_cache_dir;
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
@@ -504,6 +626,15 @@ static HRESULT WINAPI subcol_GetRuntimeClassName( void *iface, HSTRING *n )
     return WindowsCreateString( cls, wcslen( cls ), n );
 }
 static HRESULT WINAPI subcol_GetTrustLevel( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI subcol_ParseAdd( void *iface, HSTRING input )
+{
+    return S_OK;
+}
+static HRESULT WINAPI subcol_TryParseAdd( void *iface, HSTRING input, boolean *succeeded )
+{
+    if (succeeded) *succeeded = TRUE;
+    return S_OK;
+}
 static HRESULT WINAPI subcol_GetAt( void *iface, UINT32 index, void **out )
 {
     TRACE( "subcol_GetAt index=%u\n", index );
@@ -586,6 +717,8 @@ static HRESULT WINAPI subcol_notimpl( void *iface )
 static const void * const subcol_vtbl[24] =
 {
     subcol_QI, subcol_AddRef, subcol_Release, subcol_GetIids, subcol_GetRuntimeClassName, subcol_GetTrustLevel,
+    subcol_ParseAdd,   /* slot 6 */
+    subcol_TryParseAdd, /* slot 7 */
     subcol_GetAt,
     subcol_get_Size,
     subcol_GetView,
@@ -602,8 +735,6 @@ static const void * const subcol_vtbl[24] =
     subcol_notimpl,
     subcol_notimpl,
     subcol_notimpl,
-    subcol_notimpl,
-    subcol_notimpl,
 };
 
 static HRESULT headers_make_subcol( const WCHAR *cls_name, void **out )
@@ -613,6 +744,7 @@ static HRESULT headers_make_subcol( const WCHAR *cls_name, void **out )
     if (!out) return E_POINTER;
     if (!(sc = calloc( 1, sizeof(*sc) ))) return E_OUTOFMEMORY;
     sc->lpVtbl = subcol_vtbl;
+    sc->lpVtbl_cache_dir = cache_dir_vtbl;
     sc->ref = 1;
     sc->cls_name = cls_name;
     *out = sc;

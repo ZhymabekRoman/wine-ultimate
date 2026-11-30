@@ -293,12 +293,20 @@ static HRESULT WINAPI wasdk_rm_remove_ResourceNotFound( void *iface, INT64 token
 {
     return S_OK;
 }
+static HRESULT WINAPI wasdk_rm_MainResourceMap( void *iface, void **out )
+{
+    return rm_MainResourceMap( wasdk_rm_from( iface ), out );
+}
+static HRESULT WINAPI wasdk_rm_CreateResourceContext( void *iface, void **out )
+{
+    return rm_DefaultContext( wasdk_rm_from( iface ), out );
+}
 static const void *wasdk_res_manager_vtbl[] =
 {
     wasdk_rm_QueryInterface, wasdk_rm_AddRef, wasdk_rm_Release,
     wasdk_rm_GetIids, wasdk_rm_GetRuntimeClassName, wasdk_rm_GetTrustLevel,
-    rm_MainResourceMap,
-    rm_DefaultContext,
+    wasdk_rm_MainResourceMap,
+    wasdk_rm_CreateResourceContext,
     wasdk_rm_add_ResourceNotFound,
     wasdk_rm_remove_ResourceNotFound,
 };

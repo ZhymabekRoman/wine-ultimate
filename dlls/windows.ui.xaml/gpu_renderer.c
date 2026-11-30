@@ -285,8 +285,11 @@ static const char xaml_uber_hlsl[] =
     "        if (ring_a <= 0.001) discard;\n"
     "        if (inp.params.w > 0.5)\n"
     "        {\n"
-    "            /* Top-left quadrant arc */\n"
-    "            if (p.x > 0.0 || p.y > 0.0) discard;\n"
+    "            float ang = atan2(p.y, p.x);\n"
+    "            float rel = ang - inp.uv_coord.x;\n"
+    "            if (rel < 0.0) rel += 6.2831853;\n"
+    "            if (rel >= 6.2831853) rel -= 6.2831853;\n"
+    "            if (rel > inp.uv_coord.y) discard;\n"
     "        }\n"
     "        float a = inp.fill_color.a * ring_a * opacity;\n"
     "        return float4(inp.fill_color.rgb * a, a);\n"
@@ -965,7 +968,8 @@ void xaml_gpu_push_gradient_rect( float x0, float y0, float x1, float y1, const 
 }
 
 void xaml_gpu_push_ring( float x0, float y0, float x1, float y1, const RECT *clip_rc,
-                         UINT32 color_argb, float thickness, BOOL arc_quadrant )
+                         UINT32 color_argb, float thickness, BOOL arc_mode,
+                         float start_angle, float sweep_angle )
 {
     struct xaml_gpu_instance *inst;
     float clip[4];
@@ -985,10 +989,12 @@ void xaml_gpu_push_ring( float x0, float y0, float x1, float y1, const RECT *cli
     rgba_to_float4( color_argb, inst->fill_color );
     memset( inst->border_color, 0, sizeof(inst->border_color) );
     memset( inst->uv, 0, sizeof(inst->uv) );
+    inst->uv[0] = start_angle;
+    inst->uv[1] = sweep_angle;
     inst->params[0] = thickness;
     inst->params[1] = 2.0f; /* SDF ring */
     inst->params[2] = 1.0f;
-    inst->params[3] = arc_quadrant ? 1.0f : 0.0f;
+    inst->params[3] = arc_mode ? 1.0f : 0.0f;
 }
 
 void xaml_gpu_push_text_font( ID3D11DeviceContext *ctx, const WCHAR *text, const WCHAR *font_family,

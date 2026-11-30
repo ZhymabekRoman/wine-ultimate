@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "private.h"
 #include "uwp_private.h"
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
@@ -103,14 +104,29 @@ static void uwp_paint_element( HDC hdc, struct uwp_element *el )
         HBRUSH null_br = GetStockObject( NULL_BRUSH );
         HGDIOBJ old_pen, old_br;
         BOOL eok, aok;
+        ULONGLONG ticks;
+        double a_start, a_end;
+        int sx, sy, ex, ey;
+
         uwp_paint_resolve_progress_ring_colors( el, surface_bg, &track_cr, &arc_cr );
+
+        ticks = GetTickCount64();
+        a_start = (double)((ticks % 1200) * (2.0 * 3.141592653589793 / 1200.0)) - 3.14159265;
+        a_end = a_start + 1.8;
+        g_xaml_has_active_progress_ring = 1;
+
+        sx = cx + (int)(r * cos( a_start ) + 0.5);
+        sy = cy + (int)(r * sin( a_start ) + 0.5);
+        ex = cx + (int)(r * cos( a_end ) + 0.5);
+        ey = cy + (int)(r * sin( a_end ) + 0.5);
+
         track_pen = CreatePen( PS_SOLID, 3, track_cr );
         arc_pen = CreatePen( PS_SOLID, 3, arc_cr );
         old_pen = SelectObject( hdc, track_pen );
         old_br = SelectObject( hdc, null_br );
         eok = Ellipse( hdc, cx - r, cy - r, cx + r, cy + r );
         SelectObject( hdc, arc_pen );
-        aok = Arc( hdc, cx - r, cy - r, cx + r, cy + r, cx, cy - r, cx - r, cy );
+        aok = Arc( hdc, cx - r, cy - r, cx + r, cy + r, sx, sy, ex, ey );
         TRACE( "uwp_paint PROGRESS_RING (%d,%d r=%d) eok=%d aok=%d top_px=%06lx\n",
                cx, cy, r, eok, aok, GetPixel( hdc, cx, cy - r ) );
         SelectObject( hdc, old_br );

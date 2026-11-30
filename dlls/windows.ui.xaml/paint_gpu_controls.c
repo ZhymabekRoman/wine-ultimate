@@ -493,14 +493,22 @@ void paint_gpu_progress_ring( struct uwp_element *el, COLORREF surface_bg )
     RECT rc = el->bounds;
     int cx, cy, r = 18;
     COLORREF track_cr, arc_cr;
+    float start_angle, sweep_angle = 1.8f;
+    ULONGLONG ticks;
+
     if (!el->is_active || !el->has_bounds ||
         rc.right <= rc.left || rc.bottom <= rc.top)
         return;
     cx = (rc.left + rc.right) / 2;
     cy = (rc.top + rc.bottom) / 2;
     uwp_paint_resolve_progress_ring_colors( el, surface_bg, &track_cr, &arc_cr );
-    xaml_gpu_push_ring( (float)(cx - r), (float)(cy - r), (float)(cx + r), (float)(cy + r), NULL, cr_to_argb( track_cr ), 3.0f, FALSE );
-    xaml_gpu_push_ring( (float)(cx - r), (float)(cy - r), (float)(cx + r), (float)(cy + r), NULL, cr_to_argb( arc_cr ), 3.0f, TRUE );
+
+    ticks = GetTickCount64();
+    start_angle = (float)((ticks % 1200) * (2.0 * 3.141592653589793 / 1200.0)) - 3.14159265f;
+    g_xaml_has_active_progress_ring = 1;
+
+    xaml_gpu_push_ring( (float)(cx - r), (float)(cy - r), (float)(cx + r), (float)(cy + r), NULL, cr_to_argb( track_cr ), 3.0f, FALSE, 0.0f, 0.0f );
+    xaml_gpu_push_ring( (float)(cx - r), (float)(cy - r), (float)(cx + r), (float)(cy + r), NULL, cr_to_argb( arc_cr ), 3.0f, TRUE, start_angle, sweep_angle );
 }
 
 void paint_gpu_progress_bar( struct uwp_element *el, COLORREF surface_bg )

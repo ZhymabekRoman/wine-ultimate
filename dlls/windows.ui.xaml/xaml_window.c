@@ -49,6 +49,7 @@ const GUID IID_IWindow_Mcg =
 
 static IInspectable *global_window_outer = NULL;
 static WCHAR xaml_explicit_title[128];
+volatile LONG g_xaml_has_active_progress_ring = 0;
 
 /* Windows.UI.Xaml.Window implementation */
 const GUID IID_IWindowStatics =
@@ -952,8 +953,14 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
     }
     if (msg == WM_TIMER && wparam == XAML_SCP_DIRTY_TIMER_ID)
     {
-        if (!g_in_xaml_present && InterlockedCompareExchange( &g_xaml_window_dirty, 0, 0 ))
+        if (!g_in_xaml_present &&
+            (InterlockedCompareExchange( &g_xaml_window_dirty, 0, 0 ) ||
+             __atomic_load_n( &g_xaml_has_active_progress_ring, __ATOMIC_ACQUIRE )))
+        {
+            if (__atomic_load_n( &g_xaml_has_active_progress_ring, __ATOMIC_ACQUIRE ))
+                InterlockedExchange( &g_xaml_window_dirty, 1 );
             xaml_window_present( &global_xaml_window );
+        }
         return 0;
     }
     if (msg == WM_APP_WV2_START)
@@ -1515,6 +1522,7 @@ static HRESULT xaml_window_present( struct xaml_window *impl )
             BOOL size_changed = (width != prev_width || height != prev_height || !impl->gpu_rendered_once);
             if (dirty || size_changed)
             {
+                __atomic_store_n( &g_xaml_has_active_progress_ring, 0, __ATOMIC_RELEASE );
                 gpu_ok = xaml_layout_render_gpu( hwnd, (int)width, (int)height, impl->content,
                                                  impl->d3d11_dev, impl->d3d11_ctx, impl->swapchain );
                 if (gpu_ok)
@@ -1540,6 +1548,7 @@ static HRESULT xaml_window_present( struct xaml_window *impl )
         if (!gpu_ok)
         {
             impl->gpu_active = FALSE;
+            __atomic_store_n( &g_xaml_has_active_progress_ring, 0, __ATOMIC_RELEASE );
             rendered = xaml_render_retained_if_dirty( impl, hwnd, width, height, &dirty_rc );
             QueryPerformanceCounter( &t1 );
             if (rendered && impl->swapchain && impl->d3d11_ctx && !xaml_get_app_caps()->winui3)
