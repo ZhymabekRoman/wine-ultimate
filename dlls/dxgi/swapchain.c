@@ -1123,15 +1123,14 @@ static HRESULT d3d11_swapchain_present(struct d3d11_swapchain *swapchain,
         }
     }
 
-    if (IsIconic(d3d11_swapchain_get_hwnd(swapchain)))
-        return DXGI_STATUS_OCCLUDED;
-
     if (flags & ~(DXGI_PRESENT_TEST | DXGI_PRESENT_ALLOW_TEARING
             | DXGI_PRESENT_DO_NOT_SEQUENCE | DXGI_PRESENT_DO_NOT_WAIT
             | DXGI_PRESENT_RESTART | DXGI_PRESENT_USE_DURATION))
         FIXME("Unimplemented flags %#x.\n", flags);
     if (flags & DXGI_PRESENT_TEST)
     {
+        if (IsIconic(d3d11_swapchain_get_hwnd(swapchain)))
+            return DXGI_STATUS_OCCLUDED;
         TRACE("Returning S_OK for DXGI_PRESENT_TEST.\n");
         return S_OK;
     }

@@ -6912,7 +6912,7 @@ static HRESULT STDMETHODCALLTYPE d2d_device_forwarder_CreateDeviceContext_1(ID2D
     if (FAILED(hr = d2d_device_forwarder_get_device(forwarder, &device)))
         return hr;
 
-    return device->lpVtbl->CreateDeviceContext(device, options, context);
+    return device->lpVtbl->ID2D1Device_CreateDeviceContext(device, options, context);
 }
 
 static HRESULT STDMETHODCALLTYPE d2d_device_forwarder_CreateDeviceContext1(ID2D1Device1 *iface,
@@ -6976,19 +6976,18 @@ static UINT64 STDMETHODCALLTYPE name##_get_max_texture_memory(iface_type *iface)
 
 FORWARDER_TEXTURE_MEMORY(d2d_device_forwarder1, forwarder_from_ID2D1Device1, ID2D1Device1)
 
-static HRESULT STDMETHODCALLTYPE d2d_device_forwarder_ClearResources1(ID2D1Device1 *iface,
-        UINT msec_since_use)
+static void STDMETHODCALLTYPE d2d_device_forwarder_ClearResources1(ID2D1Device1 *iface,
+        UINT32 msec_since_use)
 {
     struct d2d_device_forwarder *forwarder = forwarder_from_ID2D1Device1(iface);
     ID2D1Device6 *device;
-    HRESULT hr;
 
     TRACE("iface %p, msec_since_use %u.\n", iface, msec_since_use);
 
-    if (FAILED(hr = d2d_device_forwarder_get_device(forwarder, &device)))
-        return hr;
+    if (FAILED(d2d_device_forwarder_get_device(forwarder, &device)))
+        return;
 
-    return device->lpVtbl->ClearResources(device, msec_since_use);
+    device->lpVtbl->ClearResources(device, msec_since_use);
 }
 
 static D2D1_RENDERING_PRIORITY STDMETHODCALLTYPE d2d_device_forwarder_GetRenderingPriority(

@@ -1498,13 +1498,13 @@ static void test_visual_SetClipObject(void)
 
     /* Chromium's DCLayerTree::VisualTree::BuildTree COM_CHECKs SetClipObject; a NULL
      * clip removes the clip and must succeed. */
-    hr = IDCompositionVisual_SetClipObject((IDCompositionVisual *)visual, NULL);
+    hr = IDCompositionVisual_SetClip_1((IDCompositionVisual *)visual, NULL);
     ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
 
     hr = IDCompositionDesktopDevice_CreateRectangleClip(dcomp_device, &clip);
     ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
 
-    hr = IDCompositionVisual_SetClipObject((IDCompositionVisual *)visual, (IDCompositionClip *)clip);
+    hr = IDCompositionVisual_SetClip_1((IDCompositionVisual *)visual, (IDCompositionClip *)clip);
     ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
 
     /* Setting a rectangle clip clears the clip object and succeeds. */
@@ -1512,7 +1512,7 @@ static void test_visual_SetClipObject(void)
     ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
 
     /* Clear both. */
-    hr = IDCompositionVisual_SetClipObject((IDCompositionVisual *)visual, NULL);
+    hr = IDCompositionVisual_SetClip_1((IDCompositionVisual *)visual, NULL);
     ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
 
     refcount = IDCompositionRectangleClip_Release(clip);
@@ -1592,12 +1592,12 @@ static void test_visual_SetOffsetXAnimation(void)
         goto done;
 
     /* NULL animation pointer */
-    hr = IDCompositionVisual_SetOffsetXAnimation(visual, NULL);
+    hr = IDCompositionVisual_SetOffsetX_1(visual, NULL);
     todo_wine
     ok(hr == E_INVALIDARG, "Got unexpected hr %#lx.\n", hr);
 
     /* An animation which didn't end */
-    hr = IDCompositionVisual_SetOffsetXAnimation(visual, animation);
+    hr = IDCompositionVisual_SetOffsetX_1(visual, animation);
     todo_wine
     ok(hr == E_INVALIDARG, "Got unexpected hr %#lx.\n", hr);
 
@@ -1606,7 +1606,7 @@ static void test_visual_SetOffsetXAnimation(void)
     todo_wine
     ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
 
-    hr = IDCompositionVisual_SetOffsetXAnimation(visual, animation);
+    hr = IDCompositionVisual_SetOffsetX_1(visual, animation);
     todo_wine
     ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
 

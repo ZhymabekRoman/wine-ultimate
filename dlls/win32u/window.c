@@ -56,7 +56,7 @@ static void *client_objects[MAX_USER_HANDLES];
 struct other_win_rects_slot
 {
     DWORD tick;
-    struct ratio dpi;
+    UINT  dpi;
     BOOL  valid;
     struct window_rects rects;
 };
@@ -1195,8 +1195,8 @@ struct win_tree_shm_node
     uint32_t ex_style;
     uint32_t pid;
     uint32_t tid;
-    struct ratio dpi;
-    struct ratio monitor_dpi;
+    uint32_t dpi;
+    uint32_t monitor_dpi;
     uint32_t flags;
     uint32_t reserved;
     struct win_tree_shm_rect window_rect;
@@ -1782,17 +1782,17 @@ static BOOL win_tree_shm_get_class_windows( HWND parent, HWND child, atom_t atom
 }
 
 static inline int win_tree_shm_point_in_node( const struct win_tree_shm_node *node,
-                                              int *x, int *y, struct ratio dpi )
+                                              int *x, int *y, UINT dpi )
 {
-    struct ratio from_dpi, to_dpi;
+    UINT from_dpi, to_dpi;
     RECT r;
 
     if (!(node->style & WS_VISIBLE)) return 0;
     if ((node->style & (WS_POPUP|WS_CHILD|WS_DISABLED)) == (WS_CHILD|WS_DISABLED)) return 0;
     if ((node->ex_style & (WS_EX_LAYERED|WS_EX_TRANSPARENT)) == (WS_EX_LAYERED|WS_EX_TRANSPARENT)) return 0;
-    from_dpi = dpi.num ? dpi : node->monitor_dpi;
-    to_dpi   = node->dpi.num ? node->dpi : node->monitor_dpi;
-    if (from_dpi.num != to_dpi.num || from_dpi.den != to_dpi.den)
+    from_dpi = dpi ? dpi : node->monitor_dpi;
+    to_dpi   = node->dpi ? node->dpi : node->monitor_dpi;
+    if (from_dpi != to_dpi)
     {
         POINT p = map_dpi_point( (POINT){ *x, *y }, from_dpi, to_dpi );
         *x = p.x;
@@ -1808,8 +1808,8 @@ static inline int win_tree_shm_point_in_node( const struct win_tree_shm_node *no
 }
 
 static int win_tree_shm_collect_point( const struct win_tree_shm *shm, uint32_t count,
-                                       uint32_t parent_idx, int x, int y, struct ratio parent_dpi,
-                                       HWND *buf, uint32_t *styles, struct ratio *dpis,
+                                       uint32_t parent_idx, int x, int y, UINT parent_dpi,
+                                       HWND *buf, uint32_t *styles, UINT *dpis,
                                        int *buf_count, int max_buf, int depth )
 {
     uint32_t cidx;
@@ -1837,7 +1837,7 @@ static int win_tree_shm_collect_point( const struct win_tree_shm *shm, uint32_t 
             if (*buf_count >= max_buf) return -1;
             buf[*buf_count] = wine_server_ptr_handle( cn->hwnd );
             if (styles) styles[*buf_count] = cn->style;
-            if (dpis) dpis[*buf_count] = cn->dpi.num ? cn->dpi : cn->monitor_dpi;
+            if (dpis) dpis[*buf_count] = cn->dpi ? cn->dpi : cn->monitor_dpi;
             (*buf_count)++;
         }
         cidx = cn->next_sib_idx;
@@ -1845,8 +1845,8 @@ static int win_tree_shm_collect_point( const struct win_tree_shm *shm, uint32_t 
     return 0;
 }
 
-static BOOL win_tree_shm_children_from_point_buf( HWND hwnd, POINT pt, struct ratio dpi,
-                                                  HWND *buf, uint32_t *styles, struct ratio *dpis,
+static BOOL win_tree_shm_children_from_point_buf( HWND hwnd, POINT pt, UINT dpi,
+                                                  HWND *buf, uint32_t *styles, UINT *dpis,
                                                   int max_buf, int *out_count )
 {
     const struct win_tree_shm *shm = get_win_tree_shm();
@@ -1894,7 +1894,7 @@ static BOOL win_tree_shm_children_from_point_buf( HWND hwnd, POINT pt, struct ra
                         {
                             buf[buf_count] = wine_server_ptr_handle( top->hwnd );
                             if (styles) styles[buf_count] = top->style;
-                            if (dpis) dpis[buf_count] = top->dpi.num ? top->dpi : top->monitor_dpi;
+                            if (dpis) dpis[buf_count] = top->dpi ? top->dpi : top->monitor_dpi;
                             buf_count++;
                             ok = TRUE;
                         }
@@ -1913,7 +1913,7 @@ static BOOL win_tree_shm_children_from_point_buf( HWND hwnd, POINT pt, struct ra
     return FALSE;
 }
 
-static BOOL win_tree_shm_children_from_point( HWND hwnd, POINT pt, struct ratio dpi, HWND **out_list )
+static BOOL win_tree_shm_children_from_point( HWND hwnd, POINT pt, UINT dpi, HWND **out_list )
 {
     HWND local_buf[256];
     int buf_count = 0;
@@ -3405,8 +3405,7 @@ other_process:
             pthread_rwlock_rdlock( &other_win_cache_lock );
             if (other_win_cache[idx].hwnd == full && other_win_cache[idx].uniq == entry.uniq &&
                 other_win_cache[idx].rects[relative].valid &&
-                other_win_cache[idx].rects[relative].dpi.num == dpi.num &&
-                other_win_cache[idx].rects[relative].dpi.den == dpi.den &&
+                other_win_cache[idx].rects[relative].dpi == dpi &&
                 (DWORD)(now - other_win_cache[idx].rects[relative].tick) < OTHER_WIN_CACHE_TTL_MS)
             {
                 *rects = other_win_cache[idx].rects[relative].rects;
@@ -4311,7 +4310,7 @@ HWND window_from_point( HWND hwnd, POINT pt, INT *hittest, BOOL send_nchittest )
     HWND ret, *list;
     HWND stack_list[256];
     uint32_t stack_styles[256];
-    struct ratio stack_dpis[256];
+    UINT stack_dpis[256];
     POINT win_pt;
     UINT dpi = get_thread_dpi();
 

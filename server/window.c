@@ -411,8 +411,8 @@ struct win_tree_shm_node
     uint32_t ex_style;
     uint32_t pid;
     uint32_t tid;
-    struct ratio dpi;
-    struct ratio monitor_dpi;
+    uint32_t dpi;
+    uint32_t monitor_dpi;
     uint32_t flags;
     uint32_t reserved;
     struct win_tree_shm_rect window_rect;
@@ -499,7 +499,7 @@ static uint32_t win_tree_shm_add_subtree( struct window *win, uint32_t parent_id
     node->ex_style        = win->shared ? win->shared->info.style.ex : 0;
     node->pid             = (win->thread && win->thread->process) ? get_process_id( win->thread->process ) : 0;
     node->tid             = win->thread ? get_thread_id( win->thread ) : 0;
-    node->dpi             = win->shared ? get_window_dpi( win ) : (struct ratio){ USER_DEFAULT_SCREEN_DPI, 1 };
+    node->dpi             = win->shared ? get_window_dpi( win ) : USER_DEFAULT_SCREEN_DPI;
     node->monitor_dpi     = get_monitor_dpi( win );
     node->flags           = (win->win_region ? WIN_TREE_NODE_HAS_REGION : 0) |
                             (win->is_layered ? WIN_TREE_NODE_LAYERED : 0) |
@@ -2581,7 +2581,7 @@ DECL_HANDLER(create_window)
     reply->parent      = win->parent ? win->parent->handle : 0;
     reply->owner       = win->owner;
     reply->class_ptr   = get_class_client_ptr( win->class );
-    fprintf( stderr, "CWQ ok handle=%p class_ptr=%p\n", (void *)(ULONG_PTR)win->handle, reply->class_ptr );
+    fprintf( stderr, "CWQ ok handle=%p class_ptr=%p\n", (void *)(ULONG_PTR)win->handle, (void *)(ULONG_PTR)reply->class_ptr );
 }
 
 
