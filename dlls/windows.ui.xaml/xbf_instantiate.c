@@ -2831,13 +2831,18 @@ void uwp_realize_deferred_entry( struct uwp_defer_entry *de )
 {
     void *conn = NULL;
     struct uwp_element *created = NULL;
+    BOOL is_uwp_conn = TRUE;
     if (!de || de->realized || !de->xbf_data || !de->root_component) return;
     de->realized = TRUE;
 
     TRACE( "Realizing deferred substream %d for '%s'\n", de->sub_idx, debugstr_w(de->name) );
-    IInspectable_QueryInterface( de->root_component, &IID_IComponentConnector_UWP_g, &conn );
+    if (xaml_get_app_caps()->winui3 &&
+        SUCCEEDED(IInspectable_QueryInterface( de->root_component, &IID_IComponentConnector_WinUI, &conn )) && conn)
+        is_uwp_conn = FALSE;
+    else
+        IInspectable_QueryInterface( de->root_component, &IID_IComponentConnector_UWP_g, &conn );
     uwp_parse_and_build_xbf( de->xbf_data, de->xbf_size, de->root_component,
-                             conn, TRUE, uwp_get_app_outer(),
+                             conn, is_uwp_conn, uwp_get_app_outer(),
                              de->sub_idx, uwp_elem_from_any( de->root_component ), &created );
     if (conn) IUnknown_Release( (IUnknown *)conn );
 
@@ -2888,11 +2893,18 @@ IInspectable *uwp_instantiate_xbf_substream_rd( const BYTE *xbf_data, DWORD xbf_
 {
     struct uwp_element *created = NULL;
     void *conn = NULL;
+    BOOL is_uwp_conn = TRUE;
     if (!xbf_data || !xbf_size) return NULL;
     if (owner_comp)
-        IInspectable_QueryInterface( owner_comp, &IID_IComponentConnector_UWP_g, &conn );
+    {
+        if (xaml_get_app_caps()->winui3 &&
+            SUCCEEDED(IInspectable_QueryInterface( owner_comp, &IID_IComponentConnector_WinUI, &conn )) && conn)
+            is_uwp_conn = FALSE;
+        else
+            IInspectable_QueryInterface( owner_comp, &IID_IComponentConnector_UWP_g, &conn );
+    }
     uwp_ensure_app_resources_loaded();
-    uwp_parse_xbf_internal( xbf_data, xbf_size, owner_comp, conn, TRUE, uwp_get_app_outer(),
+    uwp_parse_xbf_internal( xbf_data, xbf_size, owner_comp, conn, is_uwp_conn, uwp_get_app_outer(),
                             (int)sub_idx, NULL, &created, NULL, rd_bucket, FALSE );
     if (conn) IUnknown_Release( (IUnknown *)conn );
     if (!created) return NULL;
