@@ -1108,6 +1108,18 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         *out = (void *)&f->IComposableFactory_iface;
         return S_OK;
     }
+    {
+        static const GUID IID_IDispatcherTimerFactory_WinUI =
+            { 0x1bcb3166, 0x22e4, 0x50bf, { 0xa5, 0xa2, 0xb7, 0x8c, 0xa4, 0x37, 0x7b, 0xd0 } };
+        static const GUID IID_IBindingFactory_WinUI =
+            { 0xcb2de749, 0xb115, 0x5f67, { 0xb6, 0x4a, 0x79, 0x7d, 0x54, 0x88, 0x5d, 0x5c } };
+        if (IsEqualGUID( iid, &IID_IDispatcherTimerFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IBindingFactory_WinUI ))
+        {
+            *out = (void *)&f->IComposableFactory_iface;
+            return S_OK;
+        }
+    }
 }
     if (IsEqualGUID( iid, &IID_ISwapChainPanelNative_UWP ) ||
         IsEqualGUID( iid, &IID_ISwapChainPanelNative2_UWP ))

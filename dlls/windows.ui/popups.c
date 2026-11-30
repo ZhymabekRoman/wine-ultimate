@@ -673,10 +673,28 @@ static HRESULT dialog_op_create( struct cmd_list *commands, UINT32 default_index
  * MessageDialog
  */
 
+static const GUID IID_IInitializeWithWindow_local =
+    { 0x3e68d4bd, 0x7135, 0x4d10, { 0x80, 0x18, 0x9f, 0xb6, 0xd9, 0xf3, 0x3f, 0xa1 } };
+
+struct message_dialog_init_window_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *iface, REFIID iid, void **out );
+    ULONG (WINAPI *AddRef)( void *iface );
+    ULONG (WINAPI *Release)( void *iface );
+    HRESULT (WINAPI *Initialize)( void *iface, HWND hwnd );
+};
+
+struct message_dialog_init_window
+{
+    const struct message_dialog_init_window_vtbl *lpVtbl;
+};
+
 struct message_dialog
 {
     IMessageDialog IMessageDialog_iface;
+    struct message_dialog_init_window IInitializeWithWindow_iface;
     LONG ref;
+    HWND hwnd;
     struct cmd_list *commands;
     HSTRING content;
     HSTRING title;
@@ -690,6 +708,11 @@ static inline struct message_dialog *message_dialog_from_iface( IMessageDialog *
     return CONTAINING_RECORD( iface, struct message_dialog, IMessageDialog_iface );
 }
 
+static inline struct message_dialog *message_dialog_from_init_window( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct message_dialog, IInitializeWithWindow_iface );
+}
+
 static HRESULT WINAPI message_dialog_QueryInterface( IMessageDialog *iface, REFIID iid, void **out )
 {
     struct message_dialog *This = message_dialog_from_iface( iface );
@@ -697,10 +720,13 @@ static HRESULT WINAPI message_dialog_QueryInterface( IMessageDialog *iface, REFI
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
             || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMessageDialog ))
         *out = &This->IMessageDialog_iface;
+    else if (IsEqualGUID( iid, &IID_IInitializeWithWindow_local ))
+        *out = &This->IInitializeWithWindow_iface;
     else if (IsEqualGUID( iid, &IID_IIterable_IUICommand ))
         *out = &This->commands->IIterable_IUICommand_iface;
     else
     {
+        FIXME( "unknown iid %s, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
         *out = NULL;
         return E_NOINTERFACE;
     }
@@ -881,6 +907,40 @@ static const struct IMessageDialogVtbl message_dialog_vtbl =
     message_dialog_put_Options,
 };
 
+static HRESULT WINAPI message_dialog_init_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct message_dialog *This = message_dialog_from_init_window( iface );
+    return message_dialog_QueryInterface( &This->IMessageDialog_iface, iid, out );
+}
+
+static ULONG WINAPI message_dialog_init_AddRef( void *iface )
+{
+    struct message_dialog *This = message_dialog_from_init_window( iface );
+    return IMessageDialog_AddRef( &This->IMessageDialog_iface );
+}
+
+static ULONG WINAPI message_dialog_init_Release( void *iface )
+{
+    struct message_dialog *This = message_dialog_from_init_window( iface );
+    return IMessageDialog_Release( &This->IMessageDialog_iface );
+}
+
+static HRESULT WINAPI message_dialog_init_Initialize( void *iface, HWND hwnd )
+{
+    struct message_dialog *This = message_dialog_from_init_window( iface );
+    TRACE( "iface %p, hwnd %p.\n", iface, hwnd );
+    This->hwnd = hwnd;
+    return S_OK;
+}
+
+static const struct message_dialog_init_window_vtbl message_dialog_init_window_vtbl =
+{
+    message_dialog_init_QueryInterface,
+    message_dialog_init_AddRef,
+    message_dialog_init_Release,
+    message_dialog_init_Initialize,
+};
+
 static HRESULT message_dialog_create( HSTRING content, HSTRING title, IMessageDialog **out )
 {
     struct message_dialog *dialog;
@@ -892,7 +952,9 @@ static HRESULT message_dialog_create( HSTRING content, HSTRING title, IMessageDi
         return E_OUTOFMEMORY;
     }
     dialog->IMessageDialog_iface.lpVtbl = &message_dialog_vtbl;
+    dialog->IInitializeWithWindow_iface.lpVtbl = &message_dialog_init_window_vtbl;
     dialog->ref = 1;
+    dialog->hwnd = NULL;
     dialog->content = hstring_dup( content );
     dialog->title = hstring_dup( title );
     dialog->default_index = 0;
@@ -1049,10 +1111,8 @@ struct popup_factory
     const void **vtbl_cmd;
 };
 
-static HRESULT WINAPI popup_factory_QueryInterface( void *iface, REFIID iid, void **out )
+static HRESULT popup_factory_qi( struct popup_factory *This, REFIID iid, void **out )
 {
-    struct popup_factory *This = iface;
-
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
             || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
         *out = &This->vtbl_act;
@@ -1062,10 +1122,26 @@ static HRESULT WINAPI popup_factory_QueryInterface( void *iface, REFIID iid, voi
         *out = &This->vtbl_cmd;
     else
     {
+        FIXME( "unknown iid %s, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
         *out = NULL;
         return E_NOINTERFACE;
     }
     return S_OK;
+}
+
+static HRESULT WINAPI popup_factory_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return popup_factory_qi( CONTAINING_RECORD( iface, struct popup_factory, vtbl_act ), iid, out );
+}
+
+static HRESULT WINAPI dialog_factory_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return popup_factory_qi( CONTAINING_RECORD( iface, struct popup_factory, vtbl_dialog ), iid, out );
+}
+
+static HRESULT WINAPI cmd_factory_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return popup_factory_qi( CONTAINING_RECORD( iface, struct popup_factory, vtbl_cmd ), iid, out );
 }
 
 static ULONG WINAPI popup_factory_AddRef( void *iface ) { return 2; }
@@ -1213,7 +1289,7 @@ static const void *popup_factory_act_vtbl[] =
 
 static const void *dialog_factory_vtbl[] =
 {
-    popup_factory_QueryInterface,
+    dialog_factory_QueryInterface,
     popup_factory_AddRef,
     popup_factory_Release,
     popup_factory_GetIids,
@@ -1225,7 +1301,7 @@ static const void *dialog_factory_vtbl[] =
 
 static const void *cmd_factory_vtbl[] =
 {
-    popup_factory_QueryInterface,
+    cmd_factory_QueryInterface,
     popup_factory_AddRef,
     popup_factory_Release,
     popup_factory_GetIids,

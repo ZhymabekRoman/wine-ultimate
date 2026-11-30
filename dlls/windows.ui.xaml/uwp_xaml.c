@@ -150,7 +150,8 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
     if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.NavigationViewItem" )) flags2 |= UWP_CF2_NAVVIEW_ITEM_WINUI;
     if (wcsstr( cls, L"Grid" )) flags2 |= UWP_CF2_GRID;
     if (!wcscmp( cls, L"Windows.UI.Xaml.VisualState" )) flags2 |= UWP_CF2_VISUAL_STATE;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Data.Binding" )) flags2 |= UWP_CF2_BINDING;
+    if (!wcscmp( cls, L"Windows.UI.Xaml.Data.Binding" ) ||
+        !wcscmp( cls, L"Microsoft.UI.Xaml.Data.Binding" )) flags2 |= UWP_CF2_BINDING;
     if (!wcscmp( cls, L"Windows.UI.Xaml.Data.TemplateBinding" )) flags2 |= UWP_CF2_TEMPLATE_BINDING;
     if (!wcscmp( cls, L"Windows.UI.Xaml.NullExtension" )) flags2 |= UWP_CF2_NULL_EXT;
     if (wcsstr( cls, L"GradientStop" )) flags2 |= UWP_CF2_GRADIENT_STOP;

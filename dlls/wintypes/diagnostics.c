@@ -557,14 +557,19 @@ static HRESULT WINAPI logging_options_QueryInterface( void *iface, REFIID iid, v
 
     TRACE( "iface %p, iid %s.\n", iface, debugstr_guid( iid ) );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ILoggingOptions ))
     {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
+        static const GUID IID_ILoggingOptions_Real =
+            { 0x90bc7850, 0x0192, 0x4f5d, { 0xac, 0x26, 0x00, 0x6a, 0xda, 0xca, 0x12, 0xd8 } };
+        if (IsEqualGUID( iid, &IID_IUnknown ) ||
+            IsEqualGUID( iid, &IID_IInspectable ) ||
+            IsEqualGUID( iid, &IID_IAgileObject ) ||
+            IsEqualGUID( iid, &IID_ILoggingOptions ) ||
+            IsEqualGUID( iid, &IID_ILoggingOptions_Real ))
+        {
+            *out = iface;
+            InterlockedIncrement( &impl->ref );
+            return S_OK;
+        }
     }
     FIXME( "logging_options: unknown iid %s\n", debugstr_guid(iid) );
     *out = NULL;

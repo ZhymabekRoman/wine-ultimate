@@ -597,6 +597,8 @@ static BOOL WINAPI init_class_lib_cache( INIT_ONCE *once, void *param, void **ct
         { L"Microsoft.UI.Xaml",                                         L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Application",                             L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Window",                                  L"windows.ui.xaml.dll" },
+        { L"Microsoft.UI.Xaml.DispatcherTimer",                         L"windows.ui.xaml.dll" },
+        { L"Microsoft.UI.Xaml.Data.Binding",                            L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.PropertyMetadata",                        L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.DependencyProperty",                      L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Data.CollectionViewSource",               L"windows.ui.xaml.dll" },
