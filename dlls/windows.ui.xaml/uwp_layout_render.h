@@ -240,6 +240,7 @@ void uwp_resolve_and_load_image( struct uwp_element *el );
 UINT32 uwp_cr_to_argb( COLORREF cr );
 BOOL uwp_is_nav_settings_item( const struct uwp_element *el );
 BOOL uwp_is_skeleton_subtree( const struct uwp_element *el, int depth );
+BOOL uwp_subtree_has_content( struct uwp_element *el );
 BOOL uwp_is_zero_layout_anchor( const struct uwp_element *el );
 BOOL uwp_paint_is_invisible_shortcut_button( const struct uwp_element *el );
 BOOL uwp_paint_is_nav_toggle_item( const struct uwp_element *el );

@@ -105,6 +105,7 @@ extern const void *uwp_fe6_vtbl[12];
 extern const void *uwp_fe7_vtbl[32];
 extern const void *uwp_visual_state_vtbl[32];
 extern const void *uwp_noop_vtbl[128];
+extern const void *uwp_winui_navview_vtbl[128];
 
 /* Class factory & statics vtables */
 extern const void *uwp_cf_act_vtbl[16];
@@ -249,6 +250,7 @@ extern struct uwp_class_factory vth_factory_obj;
 extern struct uwp_class_factory ap_factory_obj;
 extern struct uwp_class_factory feap_factory_obj;
 extern struct uwp_class_factory th_factory_obj;
+extern struct uwp_class_factory akm_factory_obj;
 extern struct xbh_factory_obj_s xbh_factory_obj;
 
 #endif /* __WINE_WINDOWS_UI_XAML_UWP_VTABLES_H */

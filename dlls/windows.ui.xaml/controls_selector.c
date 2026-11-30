@@ -152,7 +152,7 @@ void uwp_combobox_get_item_label( struct uwp_element *cb, IInspectable *item, WC
     if (uwp_unbox_string( item, buf, buf_len ) && buf[0])
         return;
     {
-        static const WCHAR *const cb_props[] = { L"DisplayName", L"Name", L"Title", L"Header", L"Label", L"Text", L"Content", L"Value" };
+        static const WCHAR *const cb_props[] = { L"DisplayName", L"Title", L"Label", L"Header", L"Text", L"Content", L"Name", L"Value" };
         if (uwp_vm_query_string_prop( item, cb_props, ARRAY_SIZE(cb_props), buf, buf_len ) && buf[0])
             return;
     }

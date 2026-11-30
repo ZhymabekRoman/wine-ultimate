@@ -3102,3 +3102,28 @@ const void *uwp_noop_vtbl[128] =
     [63] = uwp_ui_remove_SelectionChanged,
     [64 ... 127] = uwp_generic_noop,
 };
+
+/* Microsoft.UI.Xaml.Controls.INavigationView (WinUI 2.8 winmd MethodDef order):
+ * IInspectable(6) + own[0]=IsPaneOpen(6), own[6]=FooterMenuItems(12),
+ * own[46]=SelectionChanged(52), own[48]=ItemInvoked(54). */
+const void *uwp_winui_navview_vtbl[128] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_nav_get_IsPaneOpen,
+    [7] = uwp_nav_put_IsPaneOpen,
+    [8 ... 11] = uwp_generic_noop,
+    [12] = uwp_nav_get_FooterMenuItems,
+    [13 ... 35] = uwp_generic_noop,
+    [36] = uwp_nav_get_FooterMenuItems,
+    [37 ... 51] = uwp_generic_noop,
+    [52] = uwp_ui_add_SelectionChanged,
+    [53] = uwp_ui_remove_SelectionChanged,
+    [54] = uwp_ui_add_ItemInvoked,
+    [55] = uwp_ui_remove_ItemInvoked,
+    [56 ... 127] = uwp_generic_noop,
+};

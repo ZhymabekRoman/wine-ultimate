@@ -53,6 +53,8 @@ static inline struct uwp_class_factory *uwp_cf_from_any( void *iface )
         return &sb_factory_winui3_obj;
     if ((char *)iface >= (char *)&th_factory_obj && (char *)iface < (char *)(&th_factory_obj + 1))
         return &th_factory_obj;
+    if ((char *)iface >= (char *)&akm_factory_obj && (char *)iface < (char *)(&akm_factory_obj + 1))
+        return &akm_factory_obj;
     AcquireSRWLockShared( &g_dyn_factories_lock );
     for (i = 0; i < g_dyn_factory_cnt; i++)
     {
@@ -1153,6 +1155,27 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         if (IsEqualGUID( iid, &IID_ILoadedImageSurfaceStatics_UWP ))
         {
             *out = (void *)&uwp_lis_statics_obj;
+            return S_OK;
+        }
+    }
+    {
+        static const GUID IID_IAccessKeyManagerStatics_UWP =
+            { 0x4ca0efe6, 0xd9c8, 0x4ebc, { 0xb4, 0xc7, 0x30, 0xd1, 0x83, 0x8a, 0x81, 0xf1 } };
+        static const GUID IID_IAccessKeyManagerStatics2_UWP =
+            { 0x9b9f1b90, 0x3f2d, 0x45d2, { 0x91, 0x3d, 0x47, 0x88, 0x76, 0xa2, 0xe8, 0x95 } };
+        static const GUID IID_ITabViewStatics_WinUI =
+            { 0xe7e83685, 0xeedf, 0x5106, { 0x94, 0x29, 0x88, 0x44, 0x35, 0xab, 0x16, 0x6b } };
+        static const GUID IID_ITeachingTipStatics_WinUI =
+            { 0xa3ecd47d, 0x2972, 0x5d19, { 0xa6, 0x2e, 0xdd, 0xfb, 0xc5, 0xe1, 0xad, 0x57 } };
+        static const GUID IID_ITabViewItemStatics_WinUI =
+            { 0xb64c2423, 0x7e56, 0x5d41, { 0x8a, 0x84, 0x1e, 0xe2, 0x8f, 0x98, 0x26, 0xa4 } };
+        if (IsEqualGUID( iid, &IID_IAccessKeyManagerStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IAccessKeyManagerStatics2_UWP ) ||
+            IsEqualGUID( iid, &IID_ITabViewStatics_WinUI ) ||
+            IsEqualGUID( iid, &IID_ITeachingTipStatics_WinUI ) ||
+            IsEqualGUID( iid, &IID_ITabViewItemStatics_WinUI ))
+        {
+            *out = (void *)&f->IStatics_iface;
             return S_OK;
         }
     }

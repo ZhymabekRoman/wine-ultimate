@@ -988,14 +988,22 @@ void paint_gpu_button( ID3D11DeviceContext *ctx, struct uwp_element *el, COLORRE
                 uwp_load_image_asset( el );
             if (el->media && el->media->img_pixels && el->media->img_w > 0 && el->media->img_h > 0)
             {
-                BOOL light = uwp_is_light_theme( el );
-                RECT irc = brc;
-                InflateRect( &irc, -2, -2 );
-                xaml_gpu_push_rect( (float)brc.left, (float)brc.top, (float)brc.right, (float)brc.bottom, NULL,
-                                    6.0f, cr_to_argb( light ? RGB( 240, 240, 240 ) : RGB( 32, 32, 32 ) ),
-                                    cr_to_argb( light ? RGB( 218, 218, 218 ) : RGB( 68, 68, 68 ) ), 1.0f, 1.0f );
-                xaml_gpu_push_image( ctx, (UINT64)(ULONG_PTR)el, el->media->img_pixels, el->media->img_w, el->media->img_h, &irc, NULL );
-                return;
+                if (label[0] && (brc.right - brc.left) >= 140 && (brc.bottom - brc.top) >= 56)
+                {
+                    paint_gpu_vm_card( ctx, el );
+                    return;
+                }
+                else
+                {
+                    BOOL light = uwp_is_light_theme( el );
+                    RECT irc = brc;
+                    InflateRect( &irc, -2, -2 );
+                    xaml_gpu_push_rect( (float)brc.left, (float)brc.top, (float)brc.right, (float)brc.bottom, NULL,
+                                        6.0f, cr_to_argb( light ? RGB( 240, 240, 240 ) : RGB( 32, 32, 32 ) ),
+                                        cr_to_argb( light ? RGB( 218, 218, 218 ) : RGB( 68, 68, 68 ) ), 1.0f, 1.0f );
+                    xaml_gpu_push_image( ctx, (UINT64)(ULONG_PTR)el, el->media->img_pixels, el->media->img_w, el->media->img_h, &irc, NULL );
+                    return;
+                }
             }
         }
     }
@@ -1462,8 +1470,6 @@ void paint_gpu_nav_item( ID3D11DeviceContext *ctx, struct uwp_element *el )
         uwp_combobox_get_item_label( NULL, el->data_context, label, ARRAY_SIZE(label) );
     if (!label[0] && uwp_is_nav_settings_item( el ))
         lstrcpynW( label, L"Settings", ARRAY_SIZE(label) );
-    if (label[0] && !uwp_has_text( el ))
-        uwp_elem_set_text( el, label );
 
     if (uwp_is_nav_header( el ))
     {

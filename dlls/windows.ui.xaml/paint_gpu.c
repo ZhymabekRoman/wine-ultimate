@@ -342,7 +342,8 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
     }
 
     if ((el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON) &&
-        !(el->content && !uwp_elem_from_any( el->content ) && el->content_kind != UWP_CONTENT_TEXT &&
+        !((el->data_context || (el->content && !uwp_elem_from_any( el->content ) && el->content_kind != UWP_CONTENT_TEXT)) &&
+          !(el->content && uwp_elem_from_any( el->content )) &&
           !el->template_root && !el->children_coll &&
           (el->bounds.right - el->bounds.left) >= 140 && (el->bounds.bottom - el->bounds.top) >= 56) &&
         !(el->kind == UWP_KIND_TOGGLE_BUTTON && (el->class_flags & UWP_CF_RADIO_BUTTON) && el->children_coll))
@@ -414,7 +415,7 @@ recurse_children:
         (el->data_context || (el->content && !uwp_elem_from_any( el->content ))) &&
         !(el->content && uwp_elem_from_any( el->content )) &&
         (el->kind != UWP_KIND_CONTENT_CONTROL &&
-         (el->kind != UWP_KIND_BUTTON || (el->content && el->content_kind != UWP_CONTENT_TEXT))) &&
+         (el->kind != UWP_KIND_BUTTON || el->data_context || (el->content && el->content_kind != UWP_CONTENT_TEXT))) &&
         (el->bounds.right - el->bounds.left) >= 140 && (el->bounds.bottom - el->bounds.top) >= 56)
     {
         paint_gpu_vm_card( ctx, el );
@@ -434,10 +435,29 @@ recurse_children:
     {
         struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
         unsigned int k;
+        BOOL has_hydrated = FALSE;
+        if (children->count >= 2 && (el->kind == UWP_KIND_GRID || uwp_is_items_repeater( el )))
+        {
+            for (k = 0; k < children->count; k++)
+            {
+                struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
+                if (ch && ch != el && ch->visibility == 0 &&
+                    !uwp_is_skeleton_subtree( ch, 0 ) && uwp_subtree_has_content( ch ))
+                {
+                    has_hydrated = TRUE;
+                    break;
+                }
+            }
+        }
         for (k = 0; k < children->count; k++)
         {
             struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
-            if (ch && ch != el) uwp_gpu_paint_element( ctx, ch );
+            if (ch && ch != el)
+            {
+                if (has_hydrated && uwp_is_skeleton_subtree( ch, 0 ))
+                    continue;
+                uwp_gpu_paint_element( ctx, ch );
+            }
         }
     }
 }

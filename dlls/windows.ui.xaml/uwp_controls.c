@@ -64,6 +64,18 @@ static HRESULT WINAPI uwp_cc_get_Content( void *iface, void **out )
         *out = box_string_value( uwp_elem_text( impl ) );
         if (g_in_tap_diag) WARN( "TAP uwp_cc_get_Content(%s) -> boxed %p\n", debugstr_w(uwp_elem_text( impl )), *out );
     }
+    else if (impl && impl->data_context && uwp_is_nav_item( impl ))
+    {
+        static const WCHAR *const nav_key_props[] = { L"Name", L"Id", L"Key", L"Tag" };
+        WCHAR kbuf[128] = {0};
+        if (uwp_vm_query_string_prop( impl->data_context, nav_key_props, ARRAY_SIZE(nav_key_props), kbuf, ARRAY_SIZE(kbuf) ) && kbuf[0])
+            *out = box_string_value( kbuf );
+        else
+        {
+            *out = impl->data_context;
+            IInspectable_AddRef( (IInspectable *)*out );
+        }
+    }
     return S_OK;
 }
 

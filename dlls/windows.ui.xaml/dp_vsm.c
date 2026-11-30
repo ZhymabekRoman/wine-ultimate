@@ -1872,6 +1872,42 @@ static const void *ap_statics_vtbl[16] =
 struct uwp_class_factory ap_factory_obj =
     { {(const struct IActivationFactoryVtbl *)ap_statics_vtbl}, {(const struct IInspectableVtbl *)ap_statics_vtbl}, {(const struct IInspectableVtbl *)ap_statics_vtbl}, L"Windows.UI.Xaml.Automation.Peers.AutomationPeer", { NULL } };
 
+static HRESULT WINAPI akm_get_IsDisplayModeEnabled( void *iface, boolean *val )
+{
+    if (!val) return E_POINTER;
+    *val = FALSE;
+    return S_OK;
+}
+static HRESULT WINAPI akm_add_IsDisplayModeEnabledChanged( void *iface, void *handler, EventRegistrationToken *tok )
+{
+    if (tok) tok->value = 1;
+    return S_OK;
+}
+static HRESULT WINAPI akm_remove_IsDisplayModeEnabledChanged( void *iface, EventRegistrationToken tok )
+{
+    return S_OK;
+}
+static HRESULT WINAPI akm_ExitDisplayMode( void *iface )
+{
+    return S_OK;
+}
+static const void *akm_statics_vtbl[16] =
+{
+    [0] = uwp_cf_QI,
+    [1] = uwp_cf_AddRef,
+    [2] = uwp_cf_Release,
+    [3] = uwp_cf_GetIids,
+    [4] = uwp_cf_GetRuntimeClassName,
+    [5] = uwp_cf_GetTrustLevel,
+    [6] = akm_get_IsDisplayModeEnabled,
+    [7] = akm_add_IsDisplayModeEnabledChanged,
+    [8] = akm_remove_IsDisplayModeEnabledChanged,
+    [9] = akm_ExitDisplayMode,
+    [10 ... 15] = uwp_generic_noop,
+};
+struct uwp_class_factory akm_factory_obj =
+    { {(const struct IActivationFactoryVtbl *)akm_statics_vtbl}, {(const struct IInspectableVtbl *)akm_statics_vtbl}, {(const struct IInspectableVtbl *)akm_statics_vtbl}, L"Windows.UI.Xaml.Input.AccessKeyManager", { NULL } };
+
 const struct xaml_static_factory xaml_static_factories[] =
 {
     { L"Windows.UI.Xaml.ThicknessHelper",                                (IActivationFactory *)&th_factory_obj.IActivationFactory_iface },
@@ -1894,6 +1930,8 @@ const struct xaml_static_factory xaml_static_factories[] =
     { L"Windows.UI.Xaml.Controls.ToolTipService",                        (IActivationFactory *)&auto_props_factory_obj.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Media.Animation.Storyboard",                     (IActivationFactory *)&sb_factory_obj.IActivationFactory_iface },
     { L"Microsoft.UI.Xaml.Media.Animation.Storyboard",                   (IActivationFactory *)&sb_factory_winui3_obj.IActivationFactory_iface },
+    { L"Windows.UI.Xaml.Input.AccessKeyManager",                         (IActivationFactory *)&akm_factory_obj.IActivationFactory_iface },
+    { L"Microsoft.UI.Xaml.Input.AccessKeyManager",                       (IActivationFactory *)&akm_factory_obj.IActivationFactory_iface },
 };
 const size_t xaml_static_factories_count = ARRAY_SIZE( xaml_static_factories );
 

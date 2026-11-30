@@ -2203,6 +2203,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_rowcol_vtbl, IColumnDefinition_iface );
     VMAP( uwp_visual_state_vtbl, IStyle_iface );
     VMAP( uwp_theme_shadow_vtbl, IStyle_iface );
+    VMAP( uwp_winui_navview_vtbl, IStyle_iface );
     VMAP( uwp_noop_vtbl, IStyle_iface );
     VMAP( uwp_data_template_vtbl, IDataTemplate_iface );
     VMAP( uwp_dts_vtbl, IDataTemplateSelector_iface );
@@ -2373,6 +2374,8 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         ? (const struct IInspectableVtbl *)uwp_visual_state_vtbl
         : (!wcscmp( class_name, L"Windows.UI.Xaml.Media.ThemeShadow" ))
         ? (const struct IInspectableVtbl *)uwp_theme_shadow_vtbl
+        : (impl->class_flags2 & UWP_CF2_NAVVIEW_WINUI)
+        ? (const struct IInspectableVtbl *)uwp_winui_navview_vtbl
         : (const struct IInspectableVtbl *)uwp_noop_vtbl;
     impl->IDataTemplate_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_data_template_vtbl;
     impl->IDataTemplateSelector_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_dts_vtbl;

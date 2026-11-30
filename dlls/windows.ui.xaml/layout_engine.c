@@ -309,7 +309,7 @@ static BOOL uwp_scroll_child_has_content_ex( struct uwp_element *el, int depth, 
 {
     BOOL res = FALSE, child_trunc = FALSE;
     if (!el || el->visibility != 0) return FALSE;
-    if (depth > 14) { if (trunc) *trunc = TRUE; return FALSE; }
+    if (depth > 24) { if (trunc) *trunc = TRUE; return FALSE; }
     if (el->content_flags_gen == g_layout_gen && (el->cached_content_flags & UWP_MEMO_SCROLL_VALID))
         return (el->cached_content_flags & UWP_MEMO_SCROLL_VAL) != 0;
     if (uwp_has_shimmer_descendant_ex( el, 0, &child_trunc ) && el->kind == UWP_KIND_BORDER)
@@ -365,6 +365,12 @@ static BOOL uwp_scroll_child_has_content_ex( struct uwp_element *el, int depth, 
 static BOOL uwp_scroll_child_has_content( struct uwp_element *el, int depth )
 {
     return uwp_scroll_child_has_content_ex( el, depth, NULL );
+}
+
+BOOL uwp_subtree_has_content( struct uwp_element *el )
+{
+    if (++g_layout_gen == 0) g_layout_gen = 1;
+    return uwp_scroll_child_has_content_ex( el, 0, NULL );
 }
 
 static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc );

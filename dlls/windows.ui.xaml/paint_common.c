@@ -43,40 +43,50 @@ BOOL uwp_is_nav_settings_item( const struct uwp_element *el )
 
 BOOL uwp_is_skeleton_subtree( const struct uwp_element *el, int depth )
 {
-    if (!el || depth > 6) return FALSE;
-    if (uwp_has_text( el ) || uwp_elem_image_src( el )[0]) return FALSE;
-    if (depth > 0 && ((el->class_flags & UWP_CF_RECTANGLE) ||
-                      (el->kind == UWP_KIND_GENERIC && !el->content && !el->children_coll)))
-        return TRUE;
-    if (el->kind == UWP_KIND_GRID || el->kind == UWP_KIND_STACK_PANEL ||
-        el->kind == UWP_KIND_BORDER || el->kind == UWP_KIND_CONTENT_CONTROL ||
-        el->kind == UWP_KIND_USER_CONTROL)
+    BOOL any_vis = FALSE;
+    BOOL is_placeholder_txt = FALSE;
+    if (!el || depth > 16) return FALSE;
+    if (uwp_has_text( el ))
     {
-        BOOL any_vis = FALSE;
-        if (el->content)
-        {
-            struct uwp_element *ch = uwp_elem_from_any( el->content );
-            if (ch && ch != el && ch->visibility == 0)
-            {
-                any_vis = TRUE;
-                if (!uwp_is_skeleton_subtree( ch, depth + 1 )) return FALSE;
-            }
-        }
-        if (el->children_coll)
-        {
-            struct uwp_vec_view *v = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
-            unsigned int i;
-            for (i = 0; v && i < v->count; i++)
-            {
-                struct uwp_element *ch = uwp_elem_from_any( v->items[i] );
-                if (!ch || ch == el || ch->visibility != 0) continue;
-                any_vis = TRUE;
-                if (!uwp_is_skeleton_subtree( ch, depth + 1 )) return FALSE;
-            }
-        }
-        return any_vis;
+        const WCHAR *t = uwp_elem_text( el );
+        if (el->opacity <= 0.01 || (el->has_fg && el->fg_alpha == 0) ||
+            !_wcsnicmp( t, L"placeholder text", 16 ))
+            is_placeholder_txt = TRUE;
+        else
+            return FALSE;
     }
-    return FALSE;
+    if (uwp_elem_image_src( el )[0] || el->inlines_coll) return FALSE;
+    if (el->media && (el->media->img_pixels || el->media->img_loaded)) return FALSE;
+    if (el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON ||
+        uwp_is_text_input( el ) || uwp_is_combobox( el ) || uwp_is_nav_item( el ) ||
+        uwp_is_nav_view( el ) || uwp_is_scroll_viewer( el ))
+        return FALSE;
+    if (depth > 0 && !el->content && !el->children_coll)
+        return TRUE;
+    if (is_placeholder_txt && depth == 0 && !el->content && !el->children_coll)
+        return TRUE;
+    if (el->content)
+    {
+        struct uwp_element *ch = uwp_elem_from_any( el->content );
+        if (ch && ch != el && ch->visibility == 0)
+        {
+            any_vis = TRUE;
+            if (!uwp_is_skeleton_subtree( ch, depth + 1 )) return FALSE;
+        }
+    }
+    if (el->children_coll)
+    {
+        struct uwp_vec_view *v = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+        unsigned int i;
+        for (i = 0; v && i < v->count; i++)
+        {
+            struct uwp_element *ch = uwp_elem_from_any( v->items[i] );
+            if (!ch || ch == el || ch->visibility != 0) continue;
+            any_vis = TRUE;
+            if (!uwp_is_skeleton_subtree( ch, depth + 1 )) return FALSE;
+        }
+    }
+    return any_vis;
 }
 
 BOOL uwp_is_zero_layout_anchor( const struct uwp_element *el )
