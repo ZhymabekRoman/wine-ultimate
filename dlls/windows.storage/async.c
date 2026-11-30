@@ -30,6 +30,7 @@ enum async_kind
     ASYNC_BOOLEAN,
     ASYNC_PROGRESS_BUFFER,
     ASYNC_PROGRESS_UINT32,
+    ASYNC_PROGRESS_UINT64,
 };
 
 struct async_op
@@ -50,6 +51,7 @@ struct async_op
         IInspectable *inspectable;
         HSTRING hstr;
         UINT32 u32;
+        UINT64 u64;
         boolean b;
     } result;
 };
@@ -249,6 +251,15 @@ static HRESULT WINAPI async_op_GetResults_UInt32( IInspectable *iface, UINT32 *r
 
     if (!results) return E_POINTER;
     *results = impl->result.u32;
+    return impl->hr;
+}
+
+static HRESULT WINAPI async_op_GetResults_UInt64( IInspectable *iface, UINT64 *results )
+{
+    struct async_op *impl = impl_from_IInspectable( iface );
+
+    if (!results) return E_POINTER;
+    *results = impl->result.u64;
     return impl->hr;
 }
 
@@ -515,6 +526,21 @@ static const void *async_op_vtbl_progress_uint32[] =
     async_op_QueryInterface,
 };
 
+static const void *async_op_vtbl_progress_uint64[] =
+{
+    async_op_QueryInterface,
+    async_op_AddRef,
+    async_op_Release,
+    async_op_GetIids,
+    async_op_GetRuntimeClassName,
+    async_op_GetTrustLevel,
+    async_op_put_Progress,              /* 6 */
+    async_op_get_Progress,              /* 7 */
+    async_op_put_Completed,             /* 8 */
+    async_op_get_Completed,             /* 9 */
+    async_op_GetResults_UInt64,         /* 10 */
+};
+
 static struct async_op *async_op_alloc( const GUID *iid, const WCHAR *class_name, enum async_kind kind, const void *vtbl )
 {
     struct async_op *impl;
@@ -661,5 +687,24 @@ HRESULT async_operation_progress_uint32_create( UINT32 result, IAsyncOperationWi
 
     impl->result.u32 = result;
     *out = (IAsyncOperationWithProgress_UINT32_UINT32 *)&impl->IInspectable_iface;
+    return S_OK;
+}
+
+HRESULT async_operation_progress_uint64_create( UINT64 result, void **out )
+{
+    static const GUID IID_IAsyncOpProgress_UInt64_UInt64 =
+        { 0x8f1db6e3, 0x6556, 0x5516, { 0x82, 0x5c, 0x10, 0x21, 0xee, 0x27, 0xcd, 0x0c } };
+    struct async_op *impl;
+
+    if (!out) return E_POINTER;
+    *out = NULL;
+
+    if (!(impl = async_op_alloc( &IID_IAsyncOpProgress_UInt64_UInt64,
+                                 L"Windows.Foundation.IAsyncOperationWithProgress`2<UInt64, UInt64>",
+                                 ASYNC_PROGRESS_UINT64, async_op_vtbl_progress_uint64 )))
+        return E_OUTOFMEMORY;
+
+    impl->result.u64 = result;
+    *out = &impl->IInspectable_iface;
     return S_OK;
 }

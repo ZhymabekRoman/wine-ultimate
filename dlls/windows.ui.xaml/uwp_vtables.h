@@ -96,6 +96,7 @@ extern const void *uwp_ccc_vtbl[];
 extern const void *uwp_tap_vtbl[];
 extern const void *uwp_tap_routed_vtbl[];
 extern const void *uwp_do_vtbl[16];
+extern const void *uwp_do_winui_vtbl[16];
 extern const void *uwp_do2_vtbl[16];
 extern const void *uwp_ui_vtbl[128];
 extern const void *uwp_fe_vtbl[112];
@@ -251,6 +252,7 @@ extern struct uwp_class_factory ap_factory_obj;
 extern struct uwp_class_factory feap_factory_obj;
 extern struct uwp_class_factory th_factory_obj;
 extern struct uwp_class_factory akm_factory_obj;
+extern struct uwp_class_factory dt_factory_obj;
 extern struct xbh_factory_obj_s xbh_factory_obj;
 
 #endif /* __WINE_WINDOWS_UI_XAML_UWP_VTABLES_H */

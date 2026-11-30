@@ -3062,6 +3062,17 @@ static HRESULT WINAPI fras_op_GetResults( void *iface, void *results )
         *(UINT32 *)results = impl->val_u32;
     return S_OK;
 }
+static HRESULT WINAPI fras_action_GetResults( void *iface )
+{
+    return S_OK;
+}
+/* IAsyncAction vtbl (slots 6=put_Completed, 7=get_Completed, 8=GetResults) */
+static const void *const fras_action_op_vtbl[] =
+{
+    fras_op_QueryInterface, fras_op_AddRef, fras_op_Release,
+    fras_op_GetIids, fras_op_GetRuntimeClassName, fras_op_GetTrustLevel,
+    fras_op_put_Completed, fras_op_get_Completed, fras_action_GetResults,
+};
 /* Plain IAsyncOperation<T> vtbl (slots 6=put_Completed, 7=get_Completed, 8=GetResults) */
 static const void *const fras_plain_op_vtbl[] =
 {
@@ -3111,6 +3122,18 @@ static HRESULT create_fras_op( BOOL with_progress, void *obj, UINT32 u32, BOOL i
     op->val_u32 = u32;
     op->is_bool = is_bool;
     op->val_bool = bval;
+    *out = &op->vtbl_op;
+    return S_OK;
+}
+
+static HRESULT create_fras_action_op( void **out )
+{
+    struct file_ras_u32_op *op;
+    if (!out) return E_POINTER;
+    if (!(op = calloc( 1, sizeof(*op) ))) return E_OUTOFMEMORY;
+    op->vtbl_op = fras_action_op_vtbl;
+    op->vtbl_info = &fras_info_vtbl;
+    op->ref = 1;
     *out = &op->vtbl_op;
     return S_OK;
 }
@@ -3472,7 +3495,7 @@ static HRESULT WINAPI file_item_Delete1( IStorageItem *iface, IAsyncAction **op 
     struct storage_file *impl = file_impl_from_IStorageItem( iface );
     TRACE( "iface %p, path %s\n", iface, debugstr_w( impl->path ) );
     DeleteFileW( impl->path );
-    return create_fras_op( FALSE, NULL, 0, FALSE, FALSE, (void **)op );
+    return create_fras_action_op( (void **)op );
 }
 static HRESULT WINAPI file_item_Delete2( IStorageItem *iface, StorageDeleteOption opt, IAsyncAction **op )
 {

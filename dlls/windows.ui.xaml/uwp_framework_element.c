@@ -1577,6 +1577,26 @@ const void *uwp_do_vtbl[16] =
     [13 ... 15] = uwp_generic_noop,
 };
 
+const void *uwp_do_winui_vtbl[16] =
+{
+    uwp_sub_QueryInterface,
+    uwp_sub_AddRef,
+    uwp_sub_Release,
+    uwp_sub_GetIids,
+    uwp_sub_GetRuntimeClassName,
+    uwp_sub_GetTrustLevel,
+    uwp_do_GetValue,                           /* 6: GetValue */
+    uwp_do_SetValue,                           /* 7: SetValue */
+    uwp_do_ClearValue,                         /* 8: ClearValue */
+    uwp_do_GetValue,                           /* 9: ReadLocalValue */
+    uwp_do_GetValue,                           /* 10: GetAnimationBaseValue */
+    uwp_do2_RegisterPropertyChangedCallback,   /* 11: RegisterPropertyChangedCallback */
+    uwp_do2_UnregisterPropertyChangedCallback, /* 12: UnregisterPropertyChangedCallback */
+    uwp_do_get_Dispatcher,                     /* 13: get_Dispatcher */
+    uwp_do_get_DispatcherQueue,                /* 14: get_DispatcherQueue */
+    [15] = uwp_generic_noop,
+};
+
 const void *uwp_do2_vtbl[16] =
 {
     uwp_sub_QueryInterface,

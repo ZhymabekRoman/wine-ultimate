@@ -1015,22 +1015,6 @@ static BOOL xbf_exec_push_object( struct xbf_sub_state *st, BYTE op, DWORD cur_r
             ctx->target_rd->owner_el = el;
         }
     }
-    else if (!ctx->is_uwp_conn && ctx->connector)
-    {
-        if (is_builtin)
-            element_create_typed( cls_name, (void **)&inst );
-        else if (is_app_type)
-        {
-            if (no_provider ||
-                !wcsncmp( cls_name, L"Microsoft.UI.Xaml.", 18 ) ||
-                !wcsncmp( cls_name, L"Windows.UI.Xaml.", 16 ))
-                element_create_typed( cls_name, (void **)&inst );
-            else if (FAILED(uwp_create_instance_from_provider( cls_name, (void **)&inst )) || !inst)
-                element_create_typed( cls_name, (void **)&inst );
-        }
-        else
-            element_create_typed( cls_name, (void **)&inst );
-    }
     else if (is_builtin)
     {
         uwp_element_create( cls_name, NULL, NULL, (void **)&inst );
@@ -1624,6 +1608,20 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
                 }
                 if (provided) IInspectable_Release( provided );
             }
+        }
+    }
+    if (!parent_el && !handled_custom_obj && parent_raw && child_raw &&
+        (pid == XBF_PROP_CONTENT || pid == XBF_PROP_WINDOW_CONTENT ||
+         (!(pid & 0x8000) && pid < ctx->prop_cnt && !wcscmp( ctx->props[pid].name, L"Content" ))))
+    {
+        static const GUID IID_IWindow_WinUI_local =
+            { 0x61f0ec79, 0x5d52, 0x56b5, { 0x86, 0xfb, 0x40, 0xfa, 0x4a, 0xf2, 0x88, 0xb0 } };
+        struct { HRESULT (WINAPI *const *lpVtbl)( void *, ... ); } *win = NULL;
+        if (SUCCEEDED(IInspectable_QueryInterface( parent_raw, &IID_IWindow_WinUI_local, (void **)&win )) && win)
+        {
+            typedef HRESULT (WINAPI *put_content_fn)( void *, void *, void * );
+            ((put_content_fn)win->lpVtbl[9])( win, child_raw, NULL );
+            IInspectable_Release( (IInspectable *)win );
         }
     }
     if (handled_custom_obj || !parent_el) return;
@@ -2448,6 +2446,10 @@ static BOOL xbf_exec_defer_substream( struct xbf_sub_state *st, DWORD cur_rel_of
             de->root_component = ctx->root_comp;
             de->realized = FALSE;
         }
+        else if (!ctx->rd_only && def_sub > 0)
+        {
+            xbf_exec_substream( st->ec, (int)def_sub, FALSE, NULL, st->active_rd_el, FALSE );
+        }
         return TRUE;
     }
     if (def_kind == 0x05)
@@ -2486,6 +2488,14 @@ static BOOL xbf_exec_defer_substream( struct xbf_sub_state *st, DWORD cur_rel_of
         xbf_exec_substream( st->ec, (int)def_sub, FALSE, &tbl, sub_rd_el, st->vsm_collect );
         ctx->rd_only = prev_rd_only;
         if (tbl.heap_owned) free( tbl.items );
+        return TRUE;
+    }
+
+    if (def_kind == 0x0b)
+    {
+        if (!ctx->rd_only && def_sub > 0)
+            xbf_exec_substream( st->ec, (int)def_sub, FALSE, NULL, st->active_rd_el, FALSE );
+        if (xbf_sub_seek_next_rd_entry( st, cur_rel_off )) return TRUE;
         return TRUE;
     }
 

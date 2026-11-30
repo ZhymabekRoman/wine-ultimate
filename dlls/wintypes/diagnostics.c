@@ -313,6 +313,7 @@ static HRESULT WINAPI logging_channel_QueryInterface( void *iface, REFIID iid, v
         IsEqualGUID( iid, &IID_ILoggingChannel3 ))
     {
         *out = iface;
+        IInspectable_AddRef( (IInspectable *)iface );
         return S_OK;
     }
     FIXME( "logging_channel: unknown iid %s\n", debugstr_guid(iid) );

@@ -48,6 +48,7 @@ const GUID IID_IWindow_Mcg =
     { 0xb775ad7c, 0x18b8, 0x45ca, { 0xa1, 0xb0, 0xdc, 0x48, 0x3e, 0x4b, 0x10, 0x28 } };
 
 static IInspectable *global_window_outer = NULL;
+static IInspectable *activated_window_pin = NULL;
 static WCHAR xaml_explicit_title[128];
 volatile LONG g_xaml_has_active_progress_ring = 0;
 
@@ -125,7 +126,7 @@ ICoreWindow *ensure_core_window( struct xaml_window *impl )
     return impl->core_window;
 }
 
-static HRESULT WINAPI xaml_window_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+static HRESULT WINAPI xaml_window_QueryInterface_inner( IInspectable *iface, REFIID iid, void **out )
 {
     struct xaml_window *impl = &global_xaml_window;
 
@@ -212,6 +213,19 @@ static HRESULT WINAPI xaml_window_QueryInterface( IInspectable *iface, REFIID ii
         return S_OK;
     }
 
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static HRESULT WINAPI xaml_window_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+{
+    HRESULT hr = xaml_window_QueryInterface_inner( iface, iid, out );
+    if (SUCCEEDED( hr )) return hr;
+    if (global_window_outer && !IsEqualGUID( iid, &IID_IUnknown ) && !IsEqualGUID( iid, &IID_IInspectable ))
+    {
+        hr = IInspectable_QueryInterface( global_window_outer, iid, out );
+        if (SUCCEEDED( hr )) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -872,7 +886,7 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
                 xaml_corewindow_sync_size( hwnd );
             }
         }
-        if (!xaml_get_app_caps()->winui3)
+        if (!xaml_get_app_caps()->winui3 || global_xaml_window.content)
         {
             RECT rc, dirty_rc;
             HWND top = GetAncestor( hwnd, GA_ROOT );
@@ -2080,6 +2094,11 @@ static HRESULT WINAPI xaml_window_Activate( IInspectable *iface )
         }
     }
     impl->is_active = TRUE;
+    if (global_window_outer && !activated_window_pin)
+    {
+        activated_window_pin = global_window_outer;
+        IInspectable_AddRef( activated_window_pin );
+    }
     for (i = 0; i < impl->visibility_handler_count; i++)
     {
         void *h = impl->visibility_handlers[i];
@@ -2129,6 +2148,12 @@ static HRESULT WINAPI xaml_window_Close( IInspectable *iface )
     if (!impl->core_window) impl->core_window = get_current_core_window();
     cw = impl->core_window;
     if (cw) ICoreWindow_Close( cw );
+    if (activated_window_pin)
+    {
+        IInspectable *pin = activated_window_pin;
+        activated_window_pin = NULL;
+        IInspectable_Release( pin );
+    }
     return S_OK;
 }
 
@@ -2438,25 +2463,8 @@ static HRESULT WINAPI xaml_window_setter_noop( void *iface, void *a2 )
 
 static HRESULT WINAPI ms_xaml_window_get_DispatcherQueue( void *iface, void **value )
 {
-    static const WCHAR name[] = L"Microsoft.UI.Dispatching.DispatcherQueue";
-    HSTRING hstr;
-    IActivationFactory *af = NULL;
-    HRESULT hr;
-
-    if (!value) return E_POINTER;
-    *value = NULL;
-
-    hr = WindowsCreateString( name, ARRAY_SIZE(name) - 1, &hstr );
-    if (FAILED(hr)) return hr;
-    hr = RoGetActivationFactory( hstr, &IID_IActivationFactory, (void **)&af );
-    WindowsDeleteString( hstr );
-    if (SUCCEEDED(hr) && af)
-    {
-        const struct abi_dispatcher_queue_statics *dqs = (const struct abi_dispatcher_queue_statics *)af;
-        hr = dqs->lpVtbl->GetForCurrentThread( af, value );
-        IActivationFactory_Release( af );
-    }
-    TRACE( "get_DispatcherQueue -> hr %#lx, value %p\n", hr, *value );
+    HRESULT hr = uwp_do_get_DispatcherQueue( NULL, value );
+    TRACE( "get_DispatcherQueue -> hr %#lx, value %p\n", hr, value ? *value : NULL );
     return hr;
 }
 
@@ -2773,6 +2781,29 @@ struct window_statics
 };
 static struct window_statics window_statics_obj;
 
+static HRESULT WINAPI xaml_window_nd_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+{
+    return xaml_window_QueryInterface_inner( iface, iid, out );
+}
+static ULONG WINAPI xaml_window_nd_AddRef( IInspectable *iface )
+{
+    return xaml_window_AddRef( &global_xaml_window.IInspectable_iface );
+}
+static ULONG WINAPI xaml_window_nd_Release( IInspectable *iface )
+{
+    return xaml_window_Release( &global_xaml_window.IInspectable_iface );
+}
+static const IInspectableVtbl xaml_window_nd_vtbl =
+{
+    xaml_window_nd_QueryInterface,
+    xaml_window_nd_AddRef,
+    xaml_window_nd_Release,
+    xaml_window2_GetIids,
+    xaml_window2_GetRuntimeClassName,
+    xaml_window2_GetTrustLevel,
+};
+static IInspectable global_xaml_window_nd = { &xaml_window_nd_vtbl };
+
 static HRESULT WINAPI window_statics_CreateInstance( void *iface, void *outer, void **inner, void **instance )
 {
     TRACE( "iface %p, outer %p, inner %p, instance %p\n", iface, outer, inner, instance );
@@ -2780,7 +2811,7 @@ static HRESULT WINAPI window_statics_CreateInstance( void *iface, void *outer, v
     TRACE( "stored global_window_outer = %p\n", global_window_outer );
     if (inner && (void *)inner != (void *)outer)
     {
-        *inner = (void *)&global_xaml_window.IInspectable_iface;
+        *inner = (void *)&global_xaml_window_nd;
         IInspectable_AddRef( (IInspectable *)*inner );
     }
     if (instance && (void *)instance != (void *)outer)

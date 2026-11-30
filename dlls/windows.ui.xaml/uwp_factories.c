@@ -94,6 +94,9 @@ HRESULT uwp_get_activation_factory( HSTRING classid, IActivationFactory **factor
            !wcscmp( buf, L"Windows.UI.Xaml.Controls.Button" ) ||
            !wcscmp( buf, L"Windows.UI.Xaml.Controls.TextBlock" ) ||
            !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.Primitives.Popup" ) ||
+           !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.ProgressBar" ) ||
+           !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.ProgressRing" ) ||
+           !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.Primitives.RangeBase" ) ||
            !wcscmp( buf, L"Microsoft.UI.Xaml.DispatcherTimer" ) ||
            !wcscmp( buf, L"Windows.UI.Xaml.DispatcherTimer" ) ||
            !wcscmp( buf, L"Microsoft.UI.Xaml.Data.Binding" ) ||

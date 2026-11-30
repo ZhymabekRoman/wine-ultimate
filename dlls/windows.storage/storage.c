@@ -182,6 +182,20 @@ static HRESULT WINAPI storage_file_QueryInterface( IStorageFile *iface, REFIID i
         return S_OK;
     }
 
+    {
+        static const GUID IID_IStorageItemProperties_loc = {0x86664478, 0x8029, 0x464b, {0xac, 0x98, 0x22, 0xe2, 0x59, 0x09, 0x14, 0x72}};
+        static const GUID IID_IStorageItemProperties2_loc = {0x8e86374e, 0x4e00, 0x4ba4, {0xb4, 0x23, 0x25, 0xd0, 0xf7, 0x50, 0x9d, 0x3c}};
+        static const GUID IID_IStorageItemPropertiesWithProvider_loc = {0x86141e14, 0x4e09, 0x4ba4, {0xb4, 0x23, 0x25, 0xd0, 0xf7, 0x50, 0x9d, 0x3c}};
+        if (IsEqualGUID( iid, &IID_IStorageItemProperties_loc ) ||
+            IsEqualGUID( iid, &IID_IStorageItemProperties2_loc ) ||
+            IsEqualGUID( iid, &IID_IStorageItemPropertiesWithProvider_loc ))
+        {
+            *out = &impl->IStorageItem_iface;
+            IInspectable_AddRef( *out );
+            return S_OK;
+        }
+    }
+
     WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -567,11 +581,127 @@ static HRESULT WINAPI storage_item_file_DeleteAsync( IStorageItem *iface, Storag
     return async_action_create( L"Windows.Foundation.IAsyncAction", S_OK, operation );
 }
 
+struct basic_properties
+{
+    IInspectable IInspectable_iface;
+    LONG ref;
+    UINT64 size;
+    DateTime date_modified;
+};
+
+static inline struct basic_properties *impl_from_IBasicProperties( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct basic_properties, IInspectable_iface );
+}
+
+static HRESULT WINAPI basic_props_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+{
+    static const GUID IID_IBasicProperties_loc = {0xd05d55db, 0x785e, 0x4a66, {0xbe, 0x02, 0x9b, 0xee, 0xc5, 0x8a, 0xea, 0x81}};
+    struct basic_properties *impl = impl_from_IBasicProperties( iface );
+
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IBasicProperties_loc ))
+    {
+        *out = &impl->IInspectable_iface;
+        IInspectable_AddRef( *out );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI basic_props_AddRef( IInspectable *iface )
+{
+    return InterlockedIncrement( &impl_from_IBasicProperties( iface )->ref );
+}
+static ULONG WINAPI basic_props_Release( IInspectable *iface )
+{
+    struct basic_properties *impl = impl_from_IBasicProperties( iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref) free( impl );
+    return ref;
+}
+static HRESULT WINAPI basic_props_GetIids( IInspectable *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI basic_props_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.Storage.FileProperties.BasicProperties", 44, name );
+}
+static HRESULT WINAPI basic_props_GetTrustLevel( IInspectable *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI basic_props_get_Size( void *iface, UINT64 *value )
+{
+    struct basic_properties *impl = impl_from_IBasicProperties( iface );
+    if (!value) return E_POINTER;
+    *value = impl->size;
+    return S_OK;
+}
+static HRESULT WINAPI basic_props_get_DateModified( void *iface, DateTime *value )
+{
+    struct basic_properties *impl = impl_from_IBasicProperties( iface );
+    if (!value) return E_POINTER;
+    *value = impl->date_modified;
+    return S_OK;
+}
+static HRESULT WINAPI basic_props_get_ItemDate( void *iface, DateTime *value )
+{
+    return basic_props_get_DateModified( iface, value );
+}
+
+static const void *basic_properties_vtbl[] =
+{
+    basic_props_QueryInterface,
+    basic_props_AddRef,
+    basic_props_Release,
+    basic_props_GetIids,
+    basic_props_GetRuntimeClassName,
+    basic_props_GetTrustLevel,
+    basic_props_get_Size,
+    basic_props_get_DateModified,
+    basic_props_get_ItemDate,
+};
+
 static HRESULT WINAPI storage_item_file_GetBasicPropertiesAsync( IStorageItem *iface,
                                                                 IAsyncOperation_BasicProperties **operation )
 {
-    FIXME( "iface %p, operation %p stub!\n", iface, operation );
-    return E_NOTIMPL;
+    static const GUID IID_IAsyncOperation_BasicProperties_loc = {0x025e1a74, 0xb8fb, 0x5156, {0x85, 0x18, 0x61, 0x82, 0xd0, 0x5b, 0x93, 0x22}};
+    struct storage_file *impl = impl_from_IStorageItem_File( iface );
+    struct basic_properties *props;
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    ULARGE_INTEGER uli;
+    HRESULT hr;
+
+    if (!operation) return E_POINTER;
+    *operation = NULL;
+
+    if (!(props = calloc( 1, sizeof(*props) ))) return E_OUTOFMEMORY;
+    props->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)basic_properties_vtbl;
+    props->ref = 1;
+
+    if (GetFileAttributesExW( impl->path, GetFileExInfoStandard, &data ))
+    {
+        uli.LowPart = data.nFileSizeLow;
+        uli.HighPart = data.nFileSizeHigh;
+        props->size = uli.QuadPart;
+        uli.LowPart = data.ftLastWriteTime.dwLowDateTime;
+        uli.HighPart = data.ftLastWriteTime.dwHighDateTime;
+        props->date_modified.UniversalTime = uli.QuadPart;
+    }
+
+    hr = async_operation_inspectable_create( &IID_IAsyncOperation_BasicProperties_loc,
+                                            L"Windows.Foundation.IAsyncOperation`1<Windows.Storage.FileProperties.BasicProperties>",
+                                            &props->IInspectable_iface, (void **)operation );
+    IInspectable_Release( &props->IInspectable_iface );
+    return hr;
 }
 
 static HRESULT WINAPI storage_item_file_get_Name( IStorageItem *iface, HSTRING *value )
@@ -614,8 +744,19 @@ static HRESULT WINAPI storage_item_file_get_Attributes( IStorageItem *iface, Fil
 
 static HRESULT WINAPI storage_item_file_get_DateCreated( IStorageItem *iface, DateTime *value )
 {
-    FIXME( "iface %p, value %p stub!\n", iface, value );
-    return E_NOTIMPL;
+    struct storage_file *impl = impl_from_IStorageItem_File( iface );
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    ULARGE_INTEGER uli;
+
+    if (!value) return E_POINTER;
+    value->UniversalTime = 0;
+    if (GetFileAttributesExW( impl->path, GetFileExInfoStandard, &data ))
+    {
+        uli.LowPart = data.ftCreationTime.dwLowDateTime;
+        uli.HighPart = data.ftCreationTime.dwHighDateTime;
+        value->UniversalTime = uli.QuadPart;
+    }
+    return S_OK;
 }
 
 static HRESULT WINAPI storage_item_file_IsOfType( IStorageItem *iface, StorageItemTypes type, boolean *value )

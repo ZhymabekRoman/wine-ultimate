@@ -1369,7 +1369,7 @@ static HRESULT WINAPI vth_QI( IActivationFactory *iface, REFIID iid, void **out 
         *out = &vth2_obj;
         return S_OK;
     }
-    *out = &vth_factory_obj.IActivationFactory_iface;
+    *out = &vth_factory_obj.IStatics_iface;
     return S_OK;
 }
 static const void *vth_vtbl[16] =
@@ -1436,7 +1436,7 @@ void uwp_vsm_free_groups( struct uwp_element *el )
     el->vsm_group_cnt = 0;
     el->vsm_group_cap = 0;
 }
-static const void *attached_statics_vtbl[64] =
+static const void *attached_statics_vtbl[128] =
 {
     [0] = uwp_cf_QI,
     [1] = uwp_cf_AddRef,
@@ -1463,7 +1463,7 @@ static const void *attached_statics_vtbl[64] =
     [30] = attached_prop_get_dp,
     [31] = auto_props_GetName,
     [32] = auto_props_SetName,
-    [33 ... 63] = uwp_generic_noop,
+    [33 ... 127] = uwp_generic_noop,
 };
 struct uwp_class_factory auto_props_factory_obj =
     { {(const struct IActivationFactoryVtbl *)attached_statics_vtbl}, {(const struct IInspectableVtbl *)attached_statics_vtbl}, {(const struct IInspectableVtbl *)attached_statics_vtbl}, L"Windows.UI.Xaml.Automation.AutomationProperties", { NULL } };
@@ -1908,6 +1908,62 @@ static const void *akm_statics_vtbl[16] =
 struct uwp_class_factory akm_factory_obj =
     { {(const struct IActivationFactoryVtbl *)akm_statics_vtbl}, {(const struct IInspectableVtbl *)akm_statics_vtbl}, {(const struct IInspectableVtbl *)akm_statics_vtbl}, L"Windows.UI.Xaml.Input.AccessKeyManager", { NULL } };
 
+static IDependencyProperty *g_dt_dp_ext = NULL;
+static HRESULT WINAPI dt_get_ExtensionInstanceProperty( void *iface, void **out )
+{
+    if (!out) return E_POINTER;
+    if (!g_dt_dp_ext)
+    {
+        HRESULT hr = dependency_property_create( NULL, &g_dt_dp_ext );
+        if (FAILED(hr) || !g_dt_dp_ext) { *out = NULL; return hr; }
+        xaml_dp_set_name( g_dt_dp_ext, L"ExtensionInstance" );
+    }
+    *out = g_dt_dp_ext;
+    IDependencyProperty_AddRef( g_dt_dp_ext );
+    return S_OK;
+}
+static HRESULT WINAPI dt_GetExtensionInstance( void *iface, void *element, void **out )
+{
+    struct uwp_element *el = uwp_elem_from_any( element );
+    IDependencyProperty *dp = NULL;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!el) return S_OK;
+    if (SUCCEEDED(dt_get_ExtensionInstanceProperty( iface, (void **)&dp )) && dp)
+    {
+        uwp_do_GetValue( &el->IDependencyObject_iface, dp, (IInspectable **)out );
+        IDependencyProperty_Release( dp );
+    }
+    return S_OK;
+}
+static HRESULT WINAPI dt_SetExtensionInstance( void *iface, void *element, void *val )
+{
+    struct uwp_element *el = uwp_elem_from_any( element );
+    IDependencyProperty *dp = NULL;
+    if (!el) return S_OK;
+    if (SUCCEEDED(dt_get_ExtensionInstanceProperty( iface, (void **)&dp )) && dp)
+    {
+        uwp_do_SetValue( &el->IDependencyObject_iface, dp, (IInspectable *)val );
+        IDependencyProperty_Release( dp );
+    }
+    return S_OK;
+}
+static const void *dt_statics_vtbl[16] =
+{
+    [0] = uwp_cf_QI,
+    [1] = uwp_cf_AddRef,
+    [2] = uwp_cf_Release,
+    [3] = uwp_cf_GetIids,
+    [4] = uwp_cf_GetRuntimeClassName,
+    [5] = uwp_cf_GetTrustLevel,
+    [6] = dt_get_ExtensionInstanceProperty,
+    [7] = dt_GetExtensionInstance,
+    [8] = dt_SetExtensionInstance,
+    [9 ... 15] = uwp_generic_noop,
+};
+struct uwp_class_factory dt_factory_obj =
+    { {(const struct IActivationFactoryVtbl *)dt_statics_vtbl}, {(const struct IInspectableVtbl *)dt_statics_vtbl}, {(const struct IInspectableVtbl *)dt_statics_vtbl}, L"Windows.UI.Xaml.DataTemplate", { NULL } };
+
 const struct xaml_static_factory xaml_static_factories[] =
 {
     { L"Windows.UI.Xaml.ThicknessHelper",                                (IActivationFactory *)&th_factory_obj.IActivationFactory_iface },
@@ -1932,6 +1988,8 @@ const struct xaml_static_factory xaml_static_factories[] =
     { L"Microsoft.UI.Xaml.Media.Animation.Storyboard",                   (IActivationFactory *)&sb_factory_winui3_obj.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Input.AccessKeyManager",                         (IActivationFactory *)&akm_factory_obj.IActivationFactory_iface },
     { L"Microsoft.UI.Xaml.Input.AccessKeyManager",                       (IActivationFactory *)&akm_factory_obj.IActivationFactory_iface },
+    { L"Windows.UI.Xaml.DataTemplate",                                   (IActivationFactory *)&dt_factory_obj.IActivationFactory_iface },
+    { L"Microsoft.UI.Xaml.DataTemplate",                                 (IActivationFactory *)&dt_factory_obj.IActivationFactory_iface },
 };
 const size_t xaml_static_factories_count = ARRAY_SIZE( xaml_static_factories );
 

@@ -625,10 +625,10 @@ static HRESULT WINAPI mapview_Lookup( void *iface, HSTRING key, void **out )
     HRESULT hr;
     if (!out) return E_POINTER;
     *out = NULL;
-    if (!key_decode( key, &raw, &tmp, &owned )) return ELEMENT_NOT_FOUND_E;
+    if (!key_decode( key, &raw, &tmp, &owned )) return E_BOUNDS;
     hr = map_lookup( impl, raw, &cand );
     key_release( tmp, owned );
-    if (FAILED( hr ) || !cand) return ELEMENT_NOT_FOUND_E;
+    if (FAILED( hr ) || !cand) return E_BOUNDS;
     nr = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*nr) );
     if (!nr) { decr( &cand->ref ); return E_OUTOFMEMORY; }
     nr->vt_named = named_resource_vtbl;

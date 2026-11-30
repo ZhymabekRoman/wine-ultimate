@@ -55,6 +55,8 @@ static inline struct uwp_class_factory *uwp_cf_from_any( void *iface )
         return &th_factory_obj;
     if ((char *)iface >= (char *)&akm_factory_obj && (char *)iface < (char *)(&akm_factory_obj + 1))
         return &akm_factory_obj;
+    if ((char *)iface >= (char *)&dt_factory_obj && (char *)iface < (char *)(&dt_factory_obj + 1))
+        return &dt_factory_obj;
     AcquireSRWLockShared( &g_dyn_factories_lock );
     for (i = 0; i < g_dyn_factory_cnt; i++)
     {
@@ -999,6 +1001,12 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
     {
         static const GUID IID_IRangeBaseFactory_UWP =
             { 0x389b7c71, 0x5220, 0x42b2, { 0x99, 0x92, 0x26, 0x90, 0xc1, 0xa6, 0x70, 0x30 } };
+        static const GUID IID_IRangeBaseFactory_WinUI =
+            { 0x41c205e2, 0x4422, 0x5dca, { 0x9b, 0x49, 0xe3, 0x12, 0x10, 0xea, 0x39, 0x6c } };
+        static const GUID IID_IProgressBarFactory_WinUI =
+            { 0x189826ad, 0xf6f2, 0x533e, { 0x9d, 0xdb, 0xb6, 0x60, 0x0e, 0x88, 0x67, 0x5b } };
+        static const GUID IID_IProgressRingFactory_WinUI =
+            { 0x092fa98c, 0x62a7, 0x5dbc, { 0x9a, 0x85, 0x3e, 0x55, 0x6b, 0xa8, 0x1f, 0x79 } };
         static const GUID IID_IMediaPlayerElementFactory_UWP =
             { 0x77e525c3, 0xeb17, 0x4b8d, { 0x88, 0x9d, 0x1e, 0xa8, 0xab, 0xdb, 0xd4, 0xef } };
         static const GUID IID_ISwapChainPanelFactory_UWP =
@@ -1006,6 +1014,9 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         static const GUID IID_IFontIconFactory_UWP =
             { 0x1c781b6b, 0x37bf, 0x4ddc, { 0xa1, 0xa8, 0x1b, 0x77, 0xdb, 0x3c, 0xf0, 0xea } };
         if (IsEqualGUID( iid, &IID_IRangeBaseFactory_UWP ) ||
+            IsEqualGUID( iid, &IID_IRangeBaseFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IProgressBarFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IProgressRingFactory_WinUI ) ||
             IsEqualGUID( iid, &IID_IMediaPlayerElementFactory_UWP ) ||
             IsEqualGUID( iid, &IID_ISwapChainPanelFactory_UWP ) ||
             IsEqualGUID( iid, &IID_IFontIconFactory_UWP ))
@@ -1169,11 +1180,17 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0xa3ecd47d, 0x2972, 0x5d19, { 0xa6, 0x2e, 0xdd, 0xfb, 0xc5, 0xe1, 0xad, 0x57 } };
         static const GUID IID_ITabViewItemStatics_WinUI =
             { 0xb64c2423, 0x7e56, 0x5d41, { 0x8a, 0x84, 0x1e, 0xe2, 0x8f, 0x98, 0x26, 0xa4 } };
+        static const GUID IID_IToggleMenuFlyoutItemStatics_UWP =
+            { 0xa151966f, 0x3bf7, 0x46b6, { 0xb6, 0x1c, 0x9b, 0x2c, 0x1b, 0xa6, 0x88, 0x43 } };
+        static const GUID IID_IDataTemplateStatics_UWP =
+            { 0x8af77d73, 0xaa01, 0x471e, { 0xbe, 0xdd, 0x8b, 0xad, 0x86, 0x21, 0x9b, 0x77 } };
         if (IsEqualGUID( iid, &IID_IAccessKeyManagerStatics_UWP ) ||
             IsEqualGUID( iid, &IID_IAccessKeyManagerStatics2_UWP ) ||
             IsEqualGUID( iid, &IID_ITabViewStatics_WinUI ) ||
             IsEqualGUID( iid, &IID_ITeachingTipStatics_WinUI ) ||
-            IsEqualGUID( iid, &IID_ITabViewItemStatics_WinUI ))
+            IsEqualGUID( iid, &IID_ITabViewItemStatics_WinUI ) ||
+            IsEqualGUID( iid, &IID_IToggleMenuFlyoutItemStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IDataTemplateStatics_UWP ))
         {
             *out = (void *)&f->IStatics_iface;
             return S_OK;

@@ -268,6 +268,7 @@ static HRESULT WINAPI app_activation_args_GetTrustLevel( void *iface, TrustLevel
  * While an AppInstance.Activated event handler runs, g_current_uri overrides it
  * with the redirected event's URI, matching Windows' "current" semantics. */
 static HSTRING g_cmdline_uri;
+static HSTRING g_cmdline_file;
 static BOOL g_cmdline_uri_done;
 static HSTRING g_current_uri;
 
@@ -287,6 +288,12 @@ static void app_inst_init_cmdline_uri( void )
                 WindowsCreateString( argv[i], wcslen( argv[i] ), &g_cmdline_uri );
                 break;
             }
+            else if (!g_cmdline_file && argv[i][0] != '-')
+            {
+                DWORD attrs = GetFileAttributesW( argv[i] );
+                if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY))
+                    WindowsCreateString( argv[i], wcslen( argv[i] ), &g_cmdline_file );
+            }
         }
         LocalFree( argv );
     }
@@ -298,6 +305,16 @@ const WCHAR *app_activation_current_uri( void )
 
     app_inst_init_cmdline_uri();
     if (!(raw = WindowsGetStringRawBuffer( g_current_uri ? g_current_uri : g_cmdline_uri, NULL ))) return NULL;
+    return raw[0] ? raw : NULL;
+}
+
+const WCHAR *app_activation_current_file( void )
+{
+    const WCHAR *raw;
+
+    app_inst_init_cmdline_uri();
+    if (g_current_uri || g_cmdline_uri) return NULL;
+    if (!(raw = WindowsGetStringRawBuffer( g_cmdline_file, NULL ))) return NULL;
     return raw[0] ? raw : NULL;
 }
 
@@ -313,16 +330,19 @@ static HRESULT WINAPI app_activation_args_get_Kind( void *iface, UINT32 *kind )
 {
     TRACE( "app_activation_args_get_Kind called\n" );
     if (kind) *kind = app_activation_current_uri() ? 4 /* ExtendedActivationKind_Protocol */
-                                                   : 0 /* ExtendedActivationKind_Launch */;
+                    : app_activation_current_file() ? 3 /* ExtendedActivationKind_File */
+                                                    : 0 /* ExtendedActivationKind_Launch */;
     return S_OK;
 }
 static HRESULT WINAPI app_activation_args_get_Data( void *iface, void **data )
 {
     const WCHAR *uri = app_activation_current_uri();
+    const WCHAR *file = uri ? NULL : app_activation_current_file();
 
-    TRACE( "app_activation_args_get_Data called, uri %s\n", debugstr_w( uri ) );
+    TRACE( "app_activation_args_get_Data called, uri %s file %s\n", debugstr_w( uri ), debugstr_w( file ) );
     if (!data) return E_POINTER;
-    *data = activated_event_args_create_for_uri( uri );
+    *data = file ? activated_event_args_create_for_file( file )
+                 : activated_event_args_create_for_uri( uri );
     return S_OK;
 }
 static const void *app_activation_args_vtbl[] =
@@ -333,8 +353,8 @@ static const void *app_activation_args_vtbl[] =
     app_activation_args_GetIids,
     app_activation_args_GetRuntimeClassName,
     app_activation_args_GetTrustLevel,
-    app_activation_args_get_Data,
     app_activation_args_get_Kind,
+    app_activation_args_get_Data,
 };
 static struct { const void *vtbl; } app_activation_args_obj = { app_activation_args_vtbl };
 

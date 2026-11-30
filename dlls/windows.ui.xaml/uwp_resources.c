@@ -1176,6 +1176,35 @@ static void uwp_seed_theme_fallback_buckets( struct uwp_rd_bucket *theme_b )
             el->opacity = 1.0;
         }
     }
+    {
+        static const struct { const WCHAR *name; double val; } double_defaults[] = {
+            { L"TabViewItemMaxWidth", 240.0 },
+            { L"TabViewItemMinWidth", 100.0 },
+            { L"TabViewItemHeaderMinHeight", 32.0 },
+            { L"TabViewItemAddButtonWidth", 32.0 },
+        };
+        static const struct { const WCHAR *name; double v[4]; } thickness_defaults[] = {
+            { L"TabViewItemAddButtonContainerPadding", { 4.0, 4.0, 4.0, 4.0 } },
+        };
+        for (i = 0; i < ARRAY_SIZE(double_defaults); i++)
+        {
+            struct uwp_rd_entry *e = rd_bucket_upsert( fb, double_defaults[i].name );
+            if (e)
+            {
+                e->kind = UWP_RD_DOUBLE;
+                e->dval = double_defaults[i].val;
+            }
+        }
+        for (i = 0; i < ARRAY_SIZE(thickness_defaults); i++)
+        {
+            struct uwp_rd_entry *e = rd_bucket_upsert( fb, thickness_defaults[i].name );
+            if (e)
+            {
+                e->kind = UWP_RD_THICKNESS;
+                memcpy( e->vec4, thickness_defaults[i].v, sizeof(e->vec4) );
+            }
+        }
+    }
     uwp_rd_link_theme( fb, L"Dark", fb_dark );
     uwp_rd_link_theme( fb, L"Light", fb_light );
     uwp_rd_link_merged( theme_b, fb );

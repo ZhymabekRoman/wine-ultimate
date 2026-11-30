@@ -385,14 +385,32 @@ HRESULT WINAPI element_QueryInterface( IInspectable *iface, REFIID iid, void **o
             { 0xf7f1b229, 0xf024, 0x467f, { 0x97, 0x0a, 0x7e, 0x70, 0x56, 0x15, 0xdb, 0x7b } };
         static const GUID IID_IGrid_WinUI3 =
             { 0xc4496219, 0x9014, 0x58a1, { 0xb4, 0xad, 0xc5, 0x04, 0x49, 0x13, 0xa5, 0xbb } };
+        static const GUID IID_ICheckBox_WinUI =
+            { 0xc5830000, 0x4c9d, 0x5fdd, { 0x93, 0x46, 0x67, 0x4c, 0x71, 0xcd, 0x80, 0xc5 } };
+        static const GUID IID_IHyperlinkButton_WinUI =
+            { 0x6dbee605, 0x8df0, 0x50cc, { 0x9a, 0x42, 0x25, 0x0e, 0xb1, 0x38, 0xf0, 0xc6 } };
+        static const GUID IID_IScrollViewer_WinUI =
+            { 0x1dc28c2e, 0x996c, 0x5394, { 0x89, 0xc3, 0x4d, 0xc6, 0x56, 0xb4, 0xad, 0x46 } };
+        static const GUID IID_IBrush_WinUI =
+            { 0x2de3cb83, 0x1329, 0x5679, { 0x88, 0xf8, 0xc8, 0x22, 0xbc, 0x54, 0x42, 0xcb } };
+        static const GUID IID_IUserControl_WinUI =
+            { 0xab8a0a51, 0x44cf, 0x5337, { 0xad, 0x77, 0x8e, 0xda, 0x17, 0x95, 0xe9, 0xf6 } };
+        static const GUID IID_IWindow_WinUI =
+            { 0x61f0ec79, 0x5d52, 0x56b5, { 0x86, 0xfb, 0x40, 0xfa, 0x4a, 0xf2, 0x88, 0xb0 } };
         if (IsEqualGUID( iid, &IID_IStoryboard_WinUI3 ) ||
+            IsEqualGUID( iid, &IID_IBrush_WinUI ) ||
             IsEqualGUID( iid, &IID_IProgressBar_WinUI ) ||
             IsEqualGUID( iid, &IID_IListView_WinUI ) ||
             IsEqualGUID( iid, &IID_IRun_WinUI ) ||
             IsEqualGUID( iid, &IID_IFlyout_WinUI ) ||
             IsEqualGUID( iid, &IID_IControl_UWP_compat ) ||
             IsEqualGUID( iid, &IID_IColumnDefinition_UWP_compat ) ||
-            IsEqualGUID( iid, &IID_IGrid_WinUI3 ))
+            IsEqualGUID( iid, &IID_IGrid_WinUI3 ) ||
+            IsEqualGUID( iid, &IID_ICheckBox_WinUI ) ||
+            IsEqualGUID( iid, &IID_IHyperlinkButton_WinUI ) ||
+            IsEqualGUID( iid, &IID_IScrollViewer_WinUI ) ||
+            IsEqualGUID( iid, &IID_IUserControl_WinUI ) ||
+            IsEqualGUID( iid, &IID_IWindow_WinUI ))
         {
             *out = &impl->IInspectable_iface;
             element_AddRef( &impl->IInspectable_iface );
@@ -2444,14 +2462,8 @@ IActivationFactory *webview2_factory = &webview2_factory_obj.IActivationFactory_
 
 static HRESULT WINAPI user_control_factory_CreateInstance( void *iface, void *outer, void **inner, void **instance )
 {
-    struct xaml_element *impl = NULL;
-    HRESULT hr = element_create( (IInspectable *)outer, (IInspectable **)inner, (void **)&impl );
-    if (SUCCEEDED(hr) && impl)
-    {
-        impl->class_name = L"Microsoft.UI.Xaml.Controls.UserControl";
-        *instance = &impl->IInspectable_iface;
-    }
-    return hr;
+    return uwp_element_create( L"Microsoft.UI.Xaml.Controls.UserControl",
+                               (IInspectable *)outer, (IInspectable **)inner, instance );
 }
 
 static HRESULT WINAPI user_control_factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -2459,9 +2471,47 @@ static HRESULT WINAPI user_control_factory_ActivateInstance( IActivationFactory 
     return user_control_factory_CreateInstance( iface, NULL, NULL, (void **)instance );
 }
 
+static HRESULT WINAPI user_control_factory_QI( void *iface, REFIID iid, void **out )
+{
+    static const GUID IID_IUserControlFactory_WinUI =
+        { 0x61ac9074, 0xaab3, 0x50b8, { 0x8b, 0x18, 0xd4, 0xd2, 0x57, 0x3a, 0x52, 0x35 } };
+    static const GUID IID_IUserControlStatics_WinUI =
+        { 0x575e8fa1, 0x2e2d, 0x5857, { 0x9a, 0x93, 0x6b, 0x11, 0xe5, 0x43, 0x16, 0xba } };
+    struct frame_factory *impl = CONTAINING_RECORD( iface, struct frame_factory, IActivationFactory_iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = &impl->IActivationFactory_iface;
+        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IUserControlFactory_WinUI ))
+    {
+        *out = &impl->IComposableFactory_iface;
+        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IUserControlStatics_WinUI ))
+    {
+        *out = &impl->IActivationFactory_iface;
+        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
+        return S_OK;
+    }
+    return frame_factory_QueryInterface( iface, iid, out );
+}
+
+static HRESULT WINAPI user_control_composable_QI( void *iface, REFIID iid, void **out )
+{
+    struct frame_factory *impl = CONTAINING_RECORD( iface, struct frame_factory, IComposableFactory_iface );
+    return user_control_factory_QI( &impl->IActivationFactory_iface, iid, out );
+}
+
 static const void *user_control_factory_vtbl[] =
 {
-    frame_factory_QueryInterface,
+    user_control_factory_QI,
     frame_factory_AddRef,
     frame_factory_Release,
     frame_factory_GetIids,
@@ -2487,7 +2537,7 @@ static const void *user_control_factory_vtbl[] =
 
 static const void *user_control_composable_vtbl[] =
 {
-    composable_factory_QueryInterface,     /* 0: QI */
+    user_control_composable_QI,            /* 0: QI */
     composable_factory_AddRef,             /* 1: AddRef */
     composable_factory_Release,            /* 2: Release */
     frame_factory_GetIids,                 /* 3: GetIids */

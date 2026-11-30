@@ -2166,6 +2166,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_navview_vtbl, IInspectable_iface );
     VMAP( uwp_fe_vtbl, IInspectable_iface );
     VMAP( uwp_do_vtbl, IDependencyObject_iface );
+    VMAP( uwp_do_winui_vtbl, IDependencyObject_WinUI_iface );
     VMAP( uwp_do2_vtbl, IDependencyObject2_iface );
     VMAP( uwp_ui_vtbl, IUIElement_iface );
     VMAP( uwp_fe_vtbl, IFrameworkElement_iface );
@@ -2335,6 +2336,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         ? (const struct IInspectableVtbl *)uwp_navview_vtbl
         : (const struct IInspectableVtbl *)uwp_fe_vtbl;
     impl->IDependencyObject_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_do_vtbl;
+    impl->IDependencyObject_WinUI_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_do_winui_vtbl;
     impl->IDependencyObject2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_do2_vtbl;
     impl->IUIElement_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ui_vtbl;
     impl->IFrameworkElement_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_fe_vtbl;
@@ -2529,11 +2531,16 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
          * so the element's lifetime rides on it. */
         if (outer)
         {
+            extern const GUID IID_IUIElement_WinUI;
             __TRY
             {
                 qi_hr = IInspectable_QueryInterface( outer, &IID_IUIElement_UWP, &ui );
                 if (FAILED( qi_hr ) || !ui)
+                    qi_hr = IInspectable_QueryInterface( outer, &IID_IUIElement_WinUI, &ui );
+                if (FAILED( qi_hr ) || !ui)
                     qi_hr = IInspectable_QueryInterface( outer, &IID_IDependencyObject_UWP, &ui );
+                if (FAILED( qi_hr ) || !ui)
+                    qi_hr = IInspectable_QueryInterface( outer, &IID_IDependencyObject_WinUI, &ui );
             }
             __EXCEPT_ALL
             {
@@ -2566,7 +2573,9 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         *instance = &impl->IRowDefinition_iface;
     else if (impl->kind == UWP_KIND_COL_DEF)
         *instance = &impl->IColumnDefinition_iface;
-    else if (impl->kind == UWP_KIND_CONTENT_CONTROL || impl->kind == UWP_KIND_USER_CONTROL || impl->kind == UWP_KIND_PAGE)
+    else if (impl->kind == UWP_KIND_USER_CONTROL)
+        *instance = &impl->IUserControl_iface;
+    else if (impl->kind == UWP_KIND_CONTENT_CONTROL || impl->kind == UWP_KIND_PAGE)
         *instance = &impl->IContentControl_iface;
     else if (impl->kind == UWP_KIND_ACCELERATOR || uwp_is_accelerator( impl ))
         *instance = &impl->IKeyboardAccelerator_iface;
@@ -2590,7 +2599,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
 
     return S_OK;
 }
-C_ASSERT(sizeof(struct uwp_element) <= 2544);
+C_ASSERT(sizeof(struct uwp_element) <= 2552);
 
 
 

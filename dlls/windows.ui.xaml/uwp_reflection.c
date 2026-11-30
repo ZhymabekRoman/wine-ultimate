@@ -132,7 +132,12 @@ BOOL uwp_get_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
             struct xaml_type *xt = (struct xaml_type *)xaml_type;
             if (xt->lpVtbl->GetMember && SUCCEEDED(WindowsCreateString( prop_name, wcslen(prop_name), &h_prop )))
             {
-                xt->lpVtbl->GetMember( xt, h_prop, &xm );
+                __TRY
+                {
+                    xt->lpVtbl->GetMember( xt, h_prop, &xm );
+                }
+                __EXCEPT_ALL { xm = NULL; }
+                __ENDTRY;
                 WindowsDeleteString( h_prop );
             }
             IInspectable_Release( (IInspectable *)xaml_type );
@@ -210,7 +215,14 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
         struct xaml_type *xt = (struct xaml_type *)xaml_type;
         if (xt->lpVtbl->GetMember && SUCCEEDED(WindowsCreateString( prop_name, wcslen(prop_name), &h_prop )))
         {
-            if (SUCCEEDED(xt->lpVtbl->GetMember( xt, h_prop, (struct xaml_member **)&member )) && member)
+            HRESULT gm_hr = E_FAIL;
+            __TRY
+            {
+                gm_hr = xt->lpVtbl->GetMember( xt, h_prop, (struct xaml_member **)&member );
+            }
+            __EXCEPT_ALL { gm_hr = E_FAIL; member = NULL; }
+            __ENDTRY;
+            if (SUCCEEDED(gm_hr) && member)
             {
                 struct xaml_member *xm = (struct xaml_member *)member;
                 if (xm->lpVtbl->get_Type && SUCCEEDED(xm->lpVtbl->get_Type( xm, (struct xaml_type **)&member_type )) && member_type)
@@ -332,7 +344,14 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
         struct xaml_type *xt = (struct xaml_type *)xaml_type;
         if (xt->lpVtbl->GetMember && SUCCEEDED(WindowsCreateString( prop_name, wcslen(prop_name), &h_prop )))
         {
-            if (SUCCEEDED(xt->lpVtbl->GetMember( xt, h_prop, (struct xaml_member **)&member )) && member)
+            HRESULT gm_hr = E_FAIL;
+            __TRY
+            {
+                gm_hr = xt->lpVtbl->GetMember( xt, h_prop, (struct xaml_member **)&member );
+            }
+            __EXCEPT_ALL { gm_hr = E_FAIL; member = NULL; }
+            __ENDTRY;
+            if (SUCCEEDED(gm_hr) && member)
             {
                 struct xaml_member *xm = (struct xaml_member *)member;
                 BOOL type_mismatch = FALSE;
@@ -427,7 +446,14 @@ BOOL uwp_add_custom_xaml_collection_item( void *app_outer, const WCHAR *owner_ty
         struct xaml_type *xt = (struct xaml_type *)xaml_type;
         if (xt->lpVtbl->GetMember && SUCCEEDED(WindowsCreateString( prop_name, wcslen(prop_name), &h_prop )))
         {
-            if (SUCCEEDED(xt->lpVtbl->GetMember( xt, h_prop, (struct xaml_member **)&member )) && member)
+            HRESULT gm_hr = E_FAIL;
+            __TRY
+            {
+                gm_hr = xt->lpVtbl->GetMember( xt, h_prop, (struct xaml_member **)&member );
+            }
+            __EXCEPT_ALL { gm_hr = E_FAIL; member = NULL; }
+            __ENDTRY;
+            if (SUCCEEDED(gm_hr) && member)
             {
                 struct xaml_member *xm = (struct xaml_member *)member;
                 if (xm->lpVtbl->GetValue && xm->lpVtbl->get_Type)

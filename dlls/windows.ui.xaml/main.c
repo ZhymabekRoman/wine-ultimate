@@ -1774,6 +1774,12 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     if (!wcscmp( buffer, L"Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs" ) ||
         !wcscmp( buffer, L"Microsoft.UI.Xaml.Interop.NotifyCollectionChangedEventArgs" ))
         return IActivationFactory_QueryInterface( notify_collection_changed_factory, &IID_IActivationFactory, (void **)factory );
+    if (!wcscmp( buffer, L"Windows.UI.Xaml.PropertyMetadata" ) ||
+        !wcscmp( buffer, L"Microsoft.UI.Xaml.PropertyMetadata" ))
+        return IActivationFactory_QueryInterface( property_metadata_factory, &IID_IActivationFactory, (void **)factory );
+    if (!wcscmp( buffer, L"Windows.UI.Xaml.DependencyProperty" ) ||
+        !wcscmp( buffer, L"Microsoft.UI.Xaml.DependencyProperty" ))
+        return IActivationFactory_QueryInterface( dependency_property_factory, &IID_IActivationFactory, (void **)factory );
 
     if (SUCCEEDED(uwp_get_activation_factory( classid, factory )) && *factory)
         return S_OK;
@@ -1860,9 +1866,7 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
              !wcscmp( buffer, L"Windows.UI.Xaml.Controls.Button" ) ||
              !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Button" ) ||
              !wcscmp( buffer, L"Windows.UI.Xaml.Controls.Border" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Border" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Controls.UserControl" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.UserControl" ))
+             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Border" ))
         IActivationFactory_QueryInterface( content_control_factory, &IID_IActivationFactory, (void **)factory );
     else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.TextBlock" ) ||
              !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.TextBlock" ) ||

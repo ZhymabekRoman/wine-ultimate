@@ -420,6 +420,8 @@ static const GUID IID_IUserStandIn = {0xdf9a26c6, 0xe746, 0x4bcd, {0xb5, 0xd4, 0
 static const GUID IID_ISplashScreen = {0xca4d975c, 0xd4d6, 0x43f0, {0x97, 0xc0, 0x08, 0x33, 0xc6, 0x39, 0x1c, 0x24}};
 /* Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs */
 static const GUID IID_IProtocolActivatedEventArgs = {0x6095f4dd, 0xb7c0, 0x46ab, {0x81, 0xfe, 0xd9, 0x0f, 0x36, 0xd0, 0x0d, 0x24}};
+/* Windows.ApplicationModel.Activation.IFileActivatedEventArgs */
+static const GUID IID_IFileActivatedEventArgs = {0xbb2afc33, 0x93b1, 0x42ed, {0x8b, 0x26, 0x23, 0x6d, 0xd9, 0xc7, 0x84, 0x96}};
 
 struct activated_event_args
 {
@@ -431,9 +433,11 @@ struct activated_event_args
     const void *IApplicationViewActivatedEventArgs_vtbl;
     const void *IViewSwitcherProvider_vtbl;
     const void *IProtocolActivatedEventArgs_vtbl;
+    const void *IFileActivatedEventArgs_vtbl;
     void *splash;
     LONG ref;
     HSTRING uri; /* set for ActivationKind_Protocol; source for IProtocolActivatedEventArgs::Uri */
+    HSTRING file_path; /* set for ActivationKind_File; source for IFileActivatedEventArgs::Files */
     __x_ABI_CWindows_CApplicationModel_CActivation_CActivationKind kind;
     __x_ABI_CWindows_CApplicationModel_CActivation_CApplicationExecutionState prev_state;
 };
@@ -541,6 +545,17 @@ static HRESULT WINAPI activated_event_args_QueryInterface( __x_ABI_CWindows_CApp
         *out = NULL;
         return E_NOINTERFACE;
     }
+    if (IsEqualGUID( iid, &IID_IFileActivatedEventArgs ))
+    {
+        if (impl->kind == ActivationKind_File)
+        {
+            InterlockedIncrement( &impl->ref );
+            *out = &impl->IFileActivatedEventArgs_vtbl;
+            return S_OK;
+        }
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
     if (IsEqualGUID( iid, &IID_ISplashScreen ))
     {
         if (impl->splash)
@@ -567,6 +582,7 @@ static ULONG WINAPI activated_event_args_Release( __x_ABI_CWindows_CApplicationM
     {
         if (impl->splash) splash_Release( impl->splash );
         WindowsDeleteString( impl->uri );
+        WindowsDeleteString( impl->file_path );
         free( impl );
     }
     return ref;
@@ -577,6 +593,7 @@ static HRESULT WINAPI activated_event_args_GetRuntimeClassName( __x_ABI_CWindows
 {
     static const WCHAR launch_class[] = L"Windows.ApplicationModel.Activation.LaunchActivatedEventArgs";
     static const WCHAR protocol_class[] = L"Windows.ApplicationModel.Activation.ProtocolActivatedEventArgs";
+    static const WCHAR file_class[] = L"Windows.ApplicationModel.Activation.FileActivatedEventArgs";
     const WCHAR *str;
     UINT32 len;
 
@@ -585,6 +602,11 @@ static HRESULT WINAPI activated_event_args_GetRuntimeClassName( __x_ABI_CWindows
     {
         str = protocol_class;
         len = ARRAY_SIZE( protocol_class ) - 1;
+    }
+    else if (impl_from_IActivatedEventArgs( iface )->file_path)
+    {
+        str = file_class;
+        len = ARRAY_SIZE( file_class ) - 1;
     }
     else
     {
@@ -816,7 +838,19 @@ static ULONG WINAPI launch_activated_event_args_Release( void *iface )
 }
 static HRESULT WINAPI launch_activated_event_args_get_Arguments( void *iface, HSTRING *value )
 {
+    WCHAR **argv;
+    int argc;
     if (!value) return E_POINTER;
+    if ((argv = CommandLineToArgvW( GetCommandLineW(), &argc )))
+    {
+        if (argc >= 2 && argv[1] && argv[1][0])
+        {
+            HRESULT hr = WindowsCreateString( argv[1], wcslen( argv[1] ), value );
+            LocalFree( argv );
+            return hr;
+        }
+        LocalFree( argv );
+    }
     return WindowsCreateString( L"", 0, value );
 }
 static HRESULT WINAPI launch_activated_event_args_get_TileId( void *iface, HSTRING *value )
@@ -1061,6 +1095,270 @@ static const void *protocol_vtbl_array[] =
     protocol_get_Uri,
 };
 
+struct file_item_vecview
+{
+    const void *const *lpVtbl;
+    const void *const *iterable_vtbl;
+    LONG ref;
+    IUnknown *item;
+};
+
+struct file_item_iter
+{
+    const void *const *lpVtbl;
+    LONG ref;
+    IUnknown *item;
+    boolean has_current;
+};
+
+static HRESULT WINAPI file_iter_QI( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IIterator_IStorageItem ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct file_item_iter *)iface)->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI file_iter_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct file_item_iter *)iface)->ref );
+}
+static ULONG WINAPI file_iter_Release( void *iface )
+{
+    struct file_item_iter *it = (struct file_item_iter *)iface;
+    ULONG ref = InterlockedDecrement( &it->ref );
+    if (!ref)
+    {
+        if (it->item) IUnknown_Release( it->item );
+        free( it );
+    }
+    return ref;
+}
+static HRESULT WINAPI file_iter_GetIids( void *iface, ULONG *c, IID **iids ) { if (c) *c = 0; if (iids) *iids = NULL; return S_OK; }
+static HRESULT WINAPI file_iter_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.Collections.IIterator`1<Windows.Storage.IStorageItem>", 72, n ); }
+static HRESULT WINAPI file_iter_GetTL( void *iface, TrustLevel *t ) { if (t) *t = BaseTrust; return S_OK; }
+static HRESULT WINAPI file_iter_get_Current( void *iface, void **out )
+{
+    struct file_item_iter *it = (struct file_item_iter *)iface;
+    if (!out) return E_POINTER;
+    if (!it->has_current || !it->item) { *out = NULL; return E_BOUNDS; }
+    *out = it->item;
+    IUnknown_AddRef( it->item );
+    return S_OK;
+}
+static HRESULT WINAPI file_iter_get_HasCurrent( void *iface, boolean *has )
+{
+    struct file_item_iter *it = (struct file_item_iter *)iface;
+    if (has) *has = it->has_current;
+    return S_OK;
+}
+static HRESULT WINAPI file_iter_MoveNext( void *iface, boolean *has )
+{
+    struct file_item_iter *it = (struct file_item_iter *)iface;
+    it->has_current = FALSE;
+    if (has) *has = FALSE;
+    return S_OK;
+}
+static const void *const file_iter_vtbl[] =
+{
+    file_iter_QI, file_iter_AddRef, file_iter_Release,
+    file_iter_GetIids, file_iter_GetRCN, file_iter_GetTL,
+    file_iter_get_Current, file_iter_get_HasCurrent, file_iter_MoveNext,
+};
+
+static HRESULT WINAPI file_vec_QI( void *iface, REFIID iid, void **out )
+{
+    struct file_item_vecview *v = (struct file_item_vecview *)iface;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IVectorView_IStorageItem ))
+    {
+        *out = &v->lpVtbl;
+        InterlockedIncrement( &v->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IIterable_IStorageItem ))
+    {
+        *out = &v->iterable_vtbl;
+        InterlockedIncrement( &v->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI file_vec_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct file_item_vecview *)iface)->ref );
+}
+static ULONG WINAPI file_vec_Release( void *iface )
+{
+    struct file_item_vecview *v = (struct file_item_vecview *)iface;
+    ULONG ref = InterlockedDecrement( &v->ref );
+    if (!ref)
+    {
+        if (v->item) IUnknown_Release( v->item );
+        free( v );
+    }
+    return ref;
+}
+static HRESULT WINAPI file_vec_GetAt( void *iface, UINT32 idx, void **out )
+{
+    struct file_item_vecview *v = (struct file_item_vecview *)iface;
+    if (!out) return E_POINTER;
+    if (idx != 0 || !v->item) { *out = NULL; return E_BOUNDS; }
+    *out = v->item;
+    IUnknown_AddRef( v->item );
+    return S_OK;
+}
+static HRESULT WINAPI file_vec_get_Size( void *iface, UINT32 *size )
+{
+    struct file_item_vecview *v = (struct file_item_vecview *)iface;
+    if (size) *size = v->item ? 1 : 0;
+    return S_OK;
+}
+static HRESULT WINAPI file_vec_IndexOf( void *iface, void *item, UINT32 *idx, boolean *found )
+{
+    struct file_item_vecview *v = (struct file_item_vecview *)iface;
+    if (idx) *idx = 0;
+    if (found) *found = (v->item && item == v->item);
+    return S_OK;
+}
+static HRESULT WINAPI file_vec_GetMany( void *iface, UINT32 start, UINT32 cap, void **items, UINT32 *actual )
+{
+    struct file_item_vecview *v = (struct file_item_vecview *)iface;
+    if (start == 0 && cap >= 1 && v->item && items)
+    {
+        items[0] = v->item;
+        IUnknown_AddRef( v->item );
+        if (actual) *actual = 1;
+        return S_OK;
+    }
+    if (actual) *actual = 0;
+    return S_OK;
+}
+static HRESULT WINAPI file_iter_QI_wrap( void *iface, REFIID iid, void **out )
+{
+    struct file_item_vecview *v = CONTAINING_RECORD( iface, struct file_item_vecview, iterable_vtbl );
+    return file_vec_QI( &v->lpVtbl, iid, out );
+}
+static ULONG WINAPI file_iter_AddRef_wrap( void *iface )
+{
+    struct file_item_vecview *v = CONTAINING_RECORD( iface, struct file_item_vecview, iterable_vtbl );
+    return file_vec_AddRef( &v->lpVtbl );
+}
+static ULONG WINAPI file_iter_Release_wrap( void *iface )
+{
+    struct file_item_vecview *v = CONTAINING_RECORD( iface, struct file_item_vecview, iterable_vtbl );
+    return file_vec_Release( &v->lpVtbl );
+}
+static HRESULT WINAPI file_iterable_First( void *iface, void **out )
+{
+    struct file_item_vecview *v = CONTAINING_RECORD( iface, struct file_item_vecview, iterable_vtbl );
+    struct file_item_iter *it;
+    if (!out) return E_POINTER;
+    if (!(it = calloc( 1, sizeof(*it) ))) return E_OUTOFMEMORY;
+    it->lpVtbl = file_iter_vtbl;
+    it->ref = 1;
+    it->item = v->item;
+    if (it->item) IUnknown_AddRef( it->item );
+    it->has_current = (it->item != NULL);
+    *out = it;
+    return S_OK;
+}
+static const void *const file_vec_vtbl[] =
+{
+    file_vec_QI, file_vec_AddRef, file_vec_Release,
+    file_iter_GetIids, file_iter_GetRCN, file_iter_GetTL,
+    file_vec_GetAt, file_vec_get_Size, file_vec_IndexOf, file_vec_GetMany,
+};
+static const void *const file_iterable_vtbl[] =
+{
+    file_iter_QI_wrap, file_iter_AddRef_wrap, file_iter_Release_wrap,
+    file_iter_GetIids, file_iter_GetRCN, file_iter_GetTL,
+    file_iterable_First,
+};
+
+static inline struct activated_event_args *impl_from_IFileActivatedEventArgs( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct activated_event_args, IFileActivatedEventArgs_vtbl );
+}
+static HRESULT WINAPI file_activated_QI( void *iface, REFIID iid, void **out )
+{
+    struct activated_event_args *impl = impl_from_IFileActivatedEventArgs( iface );
+    return activated_event_args_QueryInterface( &impl->IActivatedEventArgs_iface, iid, out );
+}
+static ULONG WINAPI file_activated_AddRef( void *iface )
+{
+    struct activated_event_args *impl = impl_from_IFileActivatedEventArgs( iface );
+    return activated_event_args_AddRef( &impl->IActivatedEventArgs_iface );
+}
+static ULONG WINAPI file_activated_Release( void *iface )
+{
+    struct activated_event_args *impl = impl_from_IFileActivatedEventArgs( iface );
+    return activated_event_args_Release( &impl->IActivatedEventArgs_iface );
+}
+static HRESULT WINAPI file_activated_get_Files( void *iface, void **value )
+{
+    static const GUID IID_IStorageFileStatics_loc = {0x5984c710, 0xdaf2, 0x43c8, {0x8b, 0xb4, 0xa4, 0xd3, 0xea, 0xcf, 0xd0, 0x3f}};
+    static const GUID IID_IStorageItem_loc = {0x4207a996, 0xca2f, 0x42f7, {0xbd, 0xe8, 0x8b, 0x10, 0x45, 0x7a, 0x7f, 0x30}};
+    struct activated_event_args *impl = impl_from_IFileActivatedEventArgs( iface );
+    struct { HRESULT (WINAPI *const *lpVtbl)( void *, ... ); } *sf = NULL, *op = NULL;
+    IUnknown *sfile = NULL, *sitem = NULL;
+    struct file_item_vecview *v;
+    HSTRING cls;
+    HRESULT hr;
+
+    if (!value) return E_POINTER;
+    *value = NULL;
+    if (SUCCEEDED(WindowsCreateString( L"Windows.Storage.StorageFile", 27, &cls )) && cls)
+    {
+        hr = RoGetActivationFactory( cls, &IID_IStorageFileStatics_loc, (void **)&sf );
+        WindowsDeleteString( cls );
+        if (SUCCEEDED(hr) && sf)
+        {
+            typedef HRESULT (WINAPI *get_from_path_fn)( void *, HSTRING, void ** );
+            hr = ((get_from_path_fn)sf->lpVtbl[6])( sf, impl->file_path, (void **)&op );
+            ((ULONG (WINAPI *)( void * ))sf->lpVtbl[2])( sf );
+            if (SUCCEEDED(hr) && op)
+            {
+                typedef HRESULT (WINAPI *get_results_fn)( void *, IUnknown ** );
+                hr = ((get_results_fn)op->lpVtbl[8])( op, &sfile );
+                ((ULONG (WINAPI *)( void * ))op->lpVtbl[2])( op );
+                if (SUCCEEDED(hr) && sfile)
+                {
+                    if (FAILED(IUnknown_QueryInterface( sfile, &IID_IStorageItem_loc, (void **)&sitem )))
+                    {
+                        sitem = sfile;
+                        IUnknown_AddRef( sitem );
+                    }
+                    IUnknown_Release( sfile );
+                }
+            }
+        }
+    }
+    if (!(v = calloc( 1, sizeof(*v) ))) { if (sitem) IUnknown_Release( sitem ); return E_OUTOFMEMORY; }
+    v->lpVtbl = file_vec_vtbl;
+    v->iterable_vtbl = file_iterable_vtbl;
+    v->ref = 1;
+    v->item = sitem;
+    *value = v;
+    return S_OK;
+}
+static HRESULT WINAPI file_activated_get_Verb( void *iface, HSTRING *value )
+{
+    if (!value) return E_POINTER;
+    return WindowsCreateString( L"open", 4, value );
+}
+static const void *file_activated_vtbl_array[] =
+{
+    file_activated_QI, file_activated_AddRef, file_activated_Release,
+    activated_event_args_GetIids, activated_event_args_GetRuntimeClassName, activated_event_args_GetTrustLevel,
+    file_activated_get_Files, file_activated_get_Verb,
+};
+
 static const struct __x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgsVtbl activated_event_args_vtbl =
 {
     activated_event_args_QueryInterface,
@@ -1086,6 +1384,7 @@ static __x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgs *acti
     impl->IApplicationViewActivatedEventArgs_vtbl = appview_vtbl_array;
     impl->IViewSwitcherProvider_vtbl = viewswitch_vtbl_array;
     impl->IProtocolActivatedEventArgs_vtbl = protocol_vtbl_array;
+    impl->IFileActivatedEventArgs_vtbl = file_activated_vtbl_array;
     impl->splash = create_splash_screen();
     impl->ref = 1;
     impl->kind = kind;
@@ -3578,12 +3877,14 @@ static HRESULT WINAPI core_application_Run( ICoreApplication *iface, IFrameworkV
     if (!brokered && view_activated_handler)
     {
         const WCHAR *uri = app_activation_current_uri();
+        const WCHAR *file = uri ? NULL : app_activation_current_file();
         __x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgs *args =
             uri ? activated_event_args_create_protocol( uri )
-                : activated_event_args_create( 0 /* ActivationKind_Launch */ );
+                : file ? (__x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgs *)activated_event_args_create_for_file( file )
+                       : activated_event_args_create( 0 /* ActivationKind_Launch */ );
         if (args)
         {
-            TRACE( "invoking Activated handler %p (uri %s)\n", view_activated_handler, debugstr_w( uri ) );
+            TRACE( "invoking Activated handler %p (uri %s file %s)\n", view_activated_handler, debugstr_w( uri ), debugstr_w( file ) );
             __FITypedEventHandler_2_Windows__CApplicationModel__CCore__CCoreApplicationView_Windows__CApplicationModel__CActivation__CIActivatedEventArgs_Invoke(
                 view_activated_handler, app_view, args );
             __x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgs_Release( args );
@@ -3956,6 +4257,16 @@ void *activated_event_args_create_for_uri( const WCHAR *uri )
     return (void *)(uri ? activated_event_args_create_protocol( uri ) : activated_event_args_create( 0 ));
 }
 
+void *activated_event_args_create_for_file( const WCHAR *path )
+{
+    __x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgs *args;
+
+    if (!path || !path[0]) return (void *)activated_event_args_create( 0 );
+    if (!(args = activated_event_args_create( ActivationKind_File ))) return NULL;
+    WindowsCreateString( path, wcslen( path ), &impl_from_IActivatedEventArgs( args )->file_path );
+    return (void *)args;
+}
+
 void core_app_fire_view_activated( const WCHAR *uri )
 {
     __FITypedEventHandler_2_Windows__CApplicationModel__CCore__CCoreApplicationView_Windows__CApplicationModel__CActivation__CIActivatedEventArgs *handler = view_activated_handler;
@@ -3963,6 +4274,7 @@ void core_app_fire_view_activated( const WCHAR *uri )
     ICoreApplicationView *view = NULL;
 
     if (handler && (args = (uri && uri[0]) ? activated_event_args_create_protocol( uri )
+                                           : app_activation_current_file() ? (__x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgs *)activated_event_args_create_for_file( app_activation_current_file() )
                                            : activated_event_args_create( 0 )))
     {
         impl_from_IActivatedEventArgs( args )->prev_state = 1; /* ApplicationExecutionState_Running */

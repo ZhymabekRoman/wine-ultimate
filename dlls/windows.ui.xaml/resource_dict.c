@@ -287,10 +287,7 @@ static HRESULT WINAPI rd_map_Lookup( void *iface, void *key, void **value )
         }
         return S_OK;
     }
-    if (!xaml_get_app_caps()->winui3)
-        return uwp_rd_lookup( &impl->IInspectable_iface, key, value );
-    if (value) *value = NULL;
-    return 0x8000000b; /* E_BOUNDS */
+    return uwp_rd_lookup( &impl->IInspectable_iface, key, value );
 }
 static HRESULT WINAPI rd_map_get_Size( void *iface, UINT32 *size )
 {
@@ -306,12 +303,7 @@ static HRESULT WINAPI rd_map_HasKey( void *iface, void *key, boolean *found )
         if (found) *found = TRUE;
         return S_OK;
     }
-    if (!xaml_get_app_caps()->winui3)
-    {
-        if (found) *found = uwp_rd_haskey( &impl->IInspectable_iface, key );
-        return S_OK;
-    }
-    if (found) *found = FALSE;
+    if (found) *found = uwp_rd_haskey( &impl->IInspectable_iface, key );
     return S_OK;
 }
 static HRESULT WINAPI rd_map_GetView( void *iface, void **view )

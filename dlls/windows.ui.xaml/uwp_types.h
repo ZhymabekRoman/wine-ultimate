@@ -560,6 +560,7 @@ struct uwp_element
     IInspectable nondelegating_iface;
     IInspectable IInspectable_iface;
     IInspectable IDependencyObject_iface;
+    IInspectable IDependencyObject_WinUI_iface;
     IInspectable IDependencyObject2_iface;
     IInspectable IUIElement_iface;
     IInspectable IFrameworkElement_iface;

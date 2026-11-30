@@ -453,7 +453,39 @@ static HRESULT windows_uri_create( const WCHAR *raw, struct windows_uri **out )
     impl->IStringable_iface.lpVtbl = &uri_stringable_vtbl;
     impl->IWeakReferenceSource_iface.lpVtbl = &uri_weakref_source_vtbl;
     impl->ref = 1;
-    impl->raw = heap_strdup( raw );
+    if (((raw[0] >= 'A' && raw[0] <= 'Z') || (raw[0] >= 'a' && raw[0] <= 'z')) &&
+        raw[1] == ':' && (raw[2] == '\\' || raw[2] == '/'))
+    {
+        SIZE_T len = lstrlenW( raw ), k;
+        WCHAR *buf = heap_alloc( (8 + len + 1) * sizeof(WCHAR) );
+        if (!buf)
+        {
+            heap_free( impl );
+            return E_OUTOFMEMORY;
+        }
+        lstrcpyW( buf, L"file:///" );
+        for (k = 0; k < len; k++) buf[8 + k] = (raw[k] == '\\') ? '/' : raw[k];
+        buf[8 + len] = 0;
+        impl->raw = buf;
+    }
+    else if (raw[0] == '\\' && raw[1] == '\\')
+    {
+        SIZE_T len = lstrlenW( raw + 2 ), k;
+        WCHAR *buf = heap_alloc( (7 + len + 1) * sizeof(WCHAR) );
+        if (!buf)
+        {
+            heap_free( impl );
+            return E_OUTOFMEMORY;
+        }
+        lstrcpyW( buf, L"file://" );
+        for (k = 0; k < len; k++) buf[7 + k] = (raw[2 + k] == '\\') ? '/' : raw[2 + k];
+        buf[7 + len] = 0;
+        impl->raw = buf;
+    }
+    else
+    {
+        impl->raw = heap_strdup( raw );
+    }
     if (!impl->raw)
     {
         heap_free( impl );

@@ -2133,6 +2133,80 @@ BOOL uwp_has_open_teachingtip( struct uwp_element *el )
     return FALSE;
 }
 
+struct uwp_tt_event_args
+{
+    const void **vtbl;
+    LONG ref;
+    boolean cancel;
+};
+static HRESULT WINAPI uwp_tt_args_QI( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IMarshal ) ||
+        IsEqualGUID( iid, &IID_IReferenceTracker_UWP ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    *out = iface;
+    InterlockedIncrement( &((struct uwp_tt_event_args *)iface)->ref );
+    return S_OK;
+}
+static ULONG WINAPI uwp_tt_args_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct uwp_tt_event_args *)iface)->ref );
+}
+static ULONG WINAPI uwp_tt_args_Release( void *iface )
+{
+    struct uwp_tt_event_args *a = iface;
+    ULONG r = InterlockedDecrement( &a->ref );
+    if (!r) free( a );
+    return r;
+}
+static HRESULT WINAPI uwp_tt_args_get_Cancel( void *iface, boolean *val )
+{
+    struct uwp_tt_event_args *a = iface;
+    if (val) *val = a->cancel;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_tt_args_put_Cancel( void *iface, boolean val )
+{
+    struct uwp_tt_event_args *a = iface;
+    a->cancel = val;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_tt_args_get_Reason( void *iface, int *val )
+{
+    if (val) *val = 0;
+    return S_OK;
+}
+static const void *uwp_tt_closing_args_vtbl[16] =
+{
+    [0] = uwp_tt_args_QI,
+    [1] = uwp_tt_args_AddRef,
+    [2] = uwp_tt_args_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_tt_args_get_Reason,
+    [7] = uwp_tt_args_get_Cancel,
+    [8] = uwp_tt_args_put_Cancel,
+    [9 ... 15] = uwp_generic_noop,
+};
+static const void *uwp_tt_closed_args_vtbl[16] =
+{
+    [0] = uwp_tt_args_QI,
+    [1] = uwp_tt_args_AddRef,
+    [2] = uwp_tt_args_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_tt_args_get_Reason,
+    [7 ... 15] = uwp_generic_noop,
+};
+
 static HRESULT WINAPI uwp_tt_put_IsOpen( void *iface, boolean val )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
@@ -2158,12 +2232,21 @@ static HRESULT WINAPI uwp_tt_put_IsOpen( void *iface, boolean val )
     if (prev && !impl->is_open && (UWP_EV_CNT( impl, tip_closing_reg ) > 0 || UWP_EV_CNT( impl, tip_closed_reg ) > 0))
     {
         IInspectable *sender = impl->outer ? impl->outer : &impl->ITeachingTip_iface;
-        struct uwp_sel_changed_args *args = uwp_sel_args_create( NULL, NULL );
-        if (args)
+        struct uwp_tt_event_args *closing_args = calloc( 1, sizeof(*closing_args) );
+        struct uwp_tt_event_args *closed_args = calloc( 1, sizeof(*closed_args) );
+        if (closing_args)
         {
-            uwp_fire_event_registry( &impl->events->tip_closing_reg, sender, &args->IInspectable_iface, "TeachingTip::Closing" );
-            uwp_fire_event_registry( &impl->events->tip_closed_reg, sender, &args->IInspectable_iface, "TeachingTip::Closed" );
-            uwp_sel_args_Release( &args->IInspectable_iface );
+            closing_args->vtbl = uwp_tt_closing_args_vtbl;
+            closing_args->ref = 1;
+            uwp_fire_event_registry( &impl->events->tip_closing_reg, sender, (IInspectable *)closing_args, "TeachingTip::Closing" );
+            uwp_tt_args_Release( closing_args );
+        }
+        if (closed_args)
+        {
+            closed_args->vtbl = uwp_tt_closed_args_vtbl;
+            closed_args->ref = 1;
+            uwp_fire_event_registry( &impl->events->tip_closed_reg, sender, (IInspectable *)closed_args, "TeachingTip::Closed" );
+            uwp_tt_args_Release( closed_args );
         }
     }
     uwp_invalidate_window();

@@ -57,6 +57,7 @@ extern IActivationFactory *buffer_factory;
 extern IActivationFactory *data_reader_factory;
 extern IActivationFactory *data_writer_factory;
 extern IActivationFactory *in_memory_random_access_stream_factory;
+extern IActivationFactory *random_access_stream_factory;
 extern IActivationFactory *random_access_stream_reference_factory;
 extern IActivationFactory *file_open_picker_factory;
 extern IActivationFactory *file_save_picker_factory;
@@ -81,6 +82,7 @@ HRESULT async_operation_hstring_create( const WCHAR *class_name, HSTRING result,
 HRESULT async_action_create( const WCHAR *class_name, HRESULT hr_result, IAsyncAction **out );
 HRESULT async_operation_progress_buffer_create( IBuffer *result, IAsyncOperationWithProgress_IBuffer_UINT32 **out );
 HRESULT async_operation_progress_uint32_create( UINT32 result, IAsyncOperationWithProgress_UINT32_UINT32 **out );
+HRESULT async_operation_progress_uint64_create( UINT64 result, void **out );
 
 #define DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from, iface_mem, expr )             \
     static inline impl_type *impl_from( iface_type *iface )                                        \

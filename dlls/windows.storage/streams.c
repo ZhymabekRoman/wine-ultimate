@@ -3791,3 +3791,236 @@ static struct random_access_stream_reference_statics stream_ref_statics_obj =
 };
 
 IActivationFactory *random_access_stream_reference_factory = &stream_ref_statics_obj.IActivationFactory_iface;
+
+/* Windows.Storage.Streams.RandomAccessStream */
+static const GUID IID_IRandomAccessStreamStatics_loc =
+    { 0x524cedcf, 0x6e29, 0x4ce5, { 0x95, 0x73, 0x6b, 0x75, 0x3d, 0xb6, 0x6c, 0x3a } };
+
+struct random_access_stream_statics
+{
+    IActivationFactory IActivationFactory_iface;
+    IInspectable IRandomAccessStreamStatics_iface;
+    LONG ref;
+};
+
+static inline struct random_access_stream_statics *impl_from_IActivationFactory_ras( IActivationFactory *iface )
+{
+    return CONTAINING_RECORD( iface, struct random_access_stream_statics, IActivationFactory_iface );
+}
+
+static inline struct random_access_stream_statics *impl_from_IRandomAccessStreamStatics( IInspectable *iface )
+{
+    return CONTAINING_RECORD( iface, struct random_access_stream_statics, IRandomAccessStreamStatics_iface );
+}
+
+static HRESULT WINAPI ras_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+{
+    struct random_access_stream_statics *impl = impl_from_IActivationFactory_ras( iface );
+
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = &impl->IActivationFactory_iface;
+        IInspectable_AddRef( *out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IRandomAccessStreamStatics_loc ))
+    {
+        *out = &impl->IRandomAccessStreamStatics_iface;
+        IInspectable_AddRef( *out );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI ras_factory_AddRef( IActivationFactory *iface )
+{
+    return InterlockedIncrement( &impl_from_IActivationFactory_ras( iface )->ref );
+}
+
+static ULONG WINAPI ras_factory_Release( IActivationFactory *iface )
+{
+    return InterlockedDecrement( &impl_from_IActivationFactory_ras( iface )->ref );
+}
+
+static HRESULT WINAPI ras_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI ras_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.Storage.Streams.RandomAccessStream", 42, name );
+}
+
+static HRESULT WINAPI ras_factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+
+static HRESULT WINAPI ras_factory_ActivateInstance( IActivationFactory *iface, IInspectable **inst )
+{
+    if (inst) *inst = NULL;
+    return E_NOTIMPL;
+}
+
+static const struct IActivationFactoryVtbl ras_factory_vtbl =
+{
+    ras_factory_QueryInterface,
+    ras_factory_AddRef,
+    ras_factory_Release,
+    ras_factory_GetIids,
+    ras_factory_GetRuntimeClassName,
+    ras_factory_GetTrustLevel,
+    ras_factory_ActivateInstance,
+};
+
+static HRESULT WINAPI ras_statics_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+{
+    struct random_access_stream_statics *impl = impl_from_IRandomAccessStreamStatics( iface );
+    return ras_factory_QueryInterface( &impl->IActivationFactory_iface, iid, out );
+}
+
+static ULONG WINAPI ras_statics_AddRef( IInspectable *iface )
+{
+    return InterlockedIncrement( &impl_from_IRandomAccessStreamStatics( iface )->ref );
+}
+
+static ULONG WINAPI ras_statics_Release( IInspectable *iface )
+{
+    return InterlockedDecrement( &impl_from_IRandomAccessStreamStatics( iface )->ref );
+}
+
+static HRESULT WINAPI ras_statics_GetIids( IInspectable *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI ras_statics_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.Storage.Streams.RandomAccessStream", 42, name );
+}
+
+static HRESULT WINAPI ras_statics_GetTrustLevel( IInspectable *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+
+static HRESULT ras_copy_sync( IInputStream *src, IOutputStream *dst, UINT64 max_bytes, UINT64 *copied )
+{
+    IBuffer *buf = NULL;
+    UINT64 total = 0;
+    HRESULT hr = S_OK;
+
+    *copied = 0;
+    if (!src || !dst) return E_POINTER;
+    if (FAILED(hr = buffer_create( 65536, &buf ))) return hr;
+
+    while (total < max_bytes)
+    {
+        UINT32 chunk = (UINT32)min( (UINT64)65536, max_bytes - total );
+        IAsyncOperationWithProgress_IBuffer_UINT32 *rop = NULL;
+        IAsyncOperationWithProgress_UINT32_UINT32 *wop = NULL;
+        IBuffer *out_buf = NULL;
+        UINT32 got = 0, written = 0;
+
+        hr = IInputStream_ReadAsync( src, buf, chunk, InputStreamOptions_None, &rop );
+        if (FAILED(hr) || !rop) break;
+        hr = __FIAsyncOperationWithProgress_2_Windows__CStorage__CStreams__CIBuffer_UINT32_GetResults( rop, &out_buf );
+        __FIAsyncOperationWithProgress_2_Windows__CStorage__CStreams__CIBuffer_UINT32_Release( rop );
+        if (FAILED(hr) || !out_buf) break;
+        IBuffer_get_Length( out_buf, &got );
+        if (!got)
+        {
+            IBuffer_Release( out_buf );
+            break;
+        }
+        hr = IOutputStream_WriteAsync( dst, out_buf, &wop );
+        IBuffer_Release( out_buf );
+        if (FAILED(hr) || !wop) break;
+        hr = __FIAsyncOperationWithProgress_2_UINT32_UINT32_GetResults( wop, &written );
+        __FIAsyncOperationWithProgress_2_UINT32_UINT32_Release( wop );
+        if (FAILED(hr)) break;
+        total += got;
+    }
+
+    if (SUCCEEDED(hr))
+    {
+        IAsyncOperation_boolean *fop = NULL;
+        boolean flushed = FALSE;
+        if (SUCCEEDED(IOutputStream_FlushAsync( dst, &fop )) && fop)
+        {
+            __FIAsyncOperation_1_boolean_GetResults( fop, &flushed );
+            __FIAsyncOperation_1_boolean_Release( fop );
+        }
+    }
+
+    IBuffer_Release( buf );
+    *copied = total;
+    return hr;
+}
+
+static HRESULT WINAPI ras_statics_CopySizeAsync( IInspectable *iface, IInputStream *src, IOutputStream *dst,
+                                                 UINT64 bytes_to_copy, void **operation )
+{
+    UINT64 copied = 0;
+    HRESULT hr;
+
+    if (!operation) return E_POINTER;
+    hr = ras_copy_sync( src, dst, bytes_to_copy, &copied );
+    if (FAILED(hr)) return hr;
+    return async_operation_progress_uint64_create( copied, operation );
+}
+
+static HRESULT WINAPI ras_statics_CopyAsync( IInspectable *iface, IInputStream *src, IOutputStream *dst, void **operation )
+{
+    return ras_statics_CopySizeAsync( iface, src, dst, ~(UINT64)0, operation );
+}
+
+static HRESULT WINAPI ras_statics_CopyAndCloseAsync( IInspectable *iface, IInputStream *src, IOutputStream *dst, void **operation )
+{
+    IClosable *c;
+    HRESULT hr = ras_statics_CopyAsync( iface, src, dst, operation );
+    if (src && SUCCEEDED(IInputStream_QueryInterface( src, &IID_IClosable, (void **)&c )))
+    {
+        IClosable_Close( c );
+        IClosable_Release( c );
+    }
+    if (dst && SUCCEEDED(IOutputStream_QueryInterface( dst, &IID_IClosable, (void **)&c )))
+    {
+        IClosable_Close( c );
+        IClosable_Release( c );
+    }
+    return hr;
+}
+
+static const void *ras_statics_vtbl[] =
+{
+    ras_statics_QueryInterface,
+    ras_statics_AddRef,
+    ras_statics_Release,
+    ras_statics_GetIids,
+    ras_statics_GetRuntimeClassName,
+    ras_statics_GetTrustLevel,
+    ras_statics_CopyAsync,
+    ras_statics_CopySizeAsync,
+    ras_statics_CopyAndCloseAsync,
+};
+
+static struct random_access_stream_statics ras_statics_obj =
+{
+    {&ras_factory_vtbl},
+    {(const IInspectableVtbl *)ras_statics_vtbl},
+    1,
+};
+
+IActivationFactory *random_access_stream_factory = &ras_statics_obj.IActivationFactory_iface;

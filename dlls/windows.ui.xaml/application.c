@@ -800,7 +800,6 @@ static HRESULT WINAPI application_QueryInterface( IApplication *iface, REFIID ii
         !IsEqualGUID( iid, &IID_IApplication_WinUI3 ) &&
         !IsEqualGUID( iid, &IID_IApplicationInitializationCallbackParams_Mcg ) &&
         !IsEqualGUID( iid, &IID_IFrameworkElement2_Mcg ) &&
-        !IsEqualGUID( iid, &IID_IApplicationOverrides_WinUI ) &&
         !IsEqualGUID( iid, &IID_IXamlMetadataProvider_WinUI ) &&
         !IsEqualGUID( iid, &IID_IXamlMetadataProvider_UWP ) &&
         !IsEqualGUID( iid, &IID_IWindow_Mcg ) &&
@@ -981,7 +980,9 @@ static HRESULT WINAPI application_inner_QueryInterface( IInspectable *iface, REF
         IsEqualGUID( iid, &IID_IWindow_Mcg ) ||
         IsEqualGUID( iid, &IID_Windows_UI_Xaml_Application ))
     {
-        *out = &impl->inner_iface;
+        *out = (impl->outer && !IsEqualGUID( iid, &IID_IUnknown ))
+             ? (void *)&impl->IApplication_iface
+             : (void *)&impl->inner_iface;
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
@@ -1816,9 +1817,10 @@ static HRESULT WINAPI ms_application_statics_get_Current( IApplicationStatics *i
     }
     if (current_application->outer)
     {
-        *current = (IApplication *)current_application->outer;
-        IInspectable_AddRef( current_application->outer );
-        return S_OK;
+        if (SUCCEEDED(IInspectable_QueryInterface( current_application->outer, &IID_IApplication_WinUI, (void **)current )) && *current)
+            return S_OK;
+        if (SUCCEEDED(IInspectable_QueryInterface( current_application->outer, &IID_IApplication_WinUI3, (void **)current )) && *current)
+            return S_OK;
     }
     *current = (IApplication *)&current_application->ms_IApplication_iface;
     IInspectable_AddRef( &current_application->ms_IApplication_iface );

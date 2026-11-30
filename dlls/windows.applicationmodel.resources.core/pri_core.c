@@ -1536,7 +1536,7 @@ static HRESULT WINAPI rmv_Get( void *iface, HSTRING key, void **map )
     if (!map) return E_POINTER;
     *map = NULL;
     impl = rmv_from( iface );
-    if (!key_decode( key, &raw, &tmp, &owned )) return ELEMENT_NOT_FOUND_E;
+    if (!key_decode( key, &raw, &tmp, &owned )) return E_BOUNDS;
     TRACE( "rmv_Get Lookup %s\n", debugstr_w( raw ) );
     for (i = 0; raw && i < impl->count; i++)
         if (!lstrcmpiW( raw, impl->entries[i].key ))
@@ -1553,7 +1553,7 @@ static HRESULT WINAPI rmv_Get( void *iface, HSTRING key, void **map )
         return S_OK;
     }
     key_release( tmp, owned );
-    return ELEMENT_NOT_FOUND_E;
+    return E_BOUNDS;
 }
 static HRESULT WINAPI rmv_HasKey( void *iface, HSTRING key, INT32 *has )
 {

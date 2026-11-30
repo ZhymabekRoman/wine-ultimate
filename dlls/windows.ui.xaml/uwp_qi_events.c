@@ -434,10 +434,55 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
             { 0x87555c8c, 0x0aaf, 0x52c1, { 0x83, 0x90, 0x0d, 0xb1, 0x7f, 0x40, 0x43, 0x8e } };
         static const GUID IID_IGrid_WinUI3 =
             { 0xc4496219, 0x9014, 0x58a1, { 0xb4, 0xad, 0xc5, 0x04, 0x49, 0x13, 0xa5, 0xbb } };
+        static const GUID IID_ICheckBox_WinUI =
+            { 0xc5830000, 0x4c9d, 0x5fdd, { 0x93, 0x46, 0x67, 0x4c, 0x71, 0xcd, 0x80, 0xc5 } };
+        static const GUID IID_IHyperlinkButton_WinUI =
+            { 0x6dbee605, 0x8df0, 0x50cc, { 0x9a, 0x42, 0x25, 0x0e, 0xb1, 0x38, 0xf0, 0xc6 } };
+        static const GUID IID_IScrollViewer_WinUI =
+            { 0x1dc28c2e, 0x996c, 0x5394, { 0x89, 0xc3, 0x4d, 0xc6, 0x56, 0xb4, 0xad, 0x46 } };
+        static const GUID IID_IStackPanel_WinUI =
+            { 0x493ab00b, 0x3a6a, 0x5e4a, { 0x94, 0x52, 0x40, 0x7c, 0xd5, 0x19, 0x74, 0x06 } };
+        static const GUID IID_IButton_WinUI =
+            { 0x216c183d, 0xd07a, 0x5aa5, { 0xb8, 0xa4, 0x03, 0x00, 0xa2, 0x68, 0x3e, 0x87 } };
+        static const GUID IID_IImage_WinUI =
+            { 0x220d3d8d, 0x66de, 0x53a1, { 0xa2, 0x15, 0xba, 0x9c, 0x16, 0x55, 0x65, 0xab } };
+        static const GUID IID_ITextBlock_WinUI =
+            { 0x1ac8d84f, 0x392c, 0x5c7e, { 0x83, 0xf5, 0xa5, 0x3e, 0x3b, 0xf0, 0xab, 0xb0 } };
+        static const GUID IID_IRichTextBlock_WinUI =
+            { 0xd766e4db, 0xa684, 0x50b7, { 0xa2, 0x02, 0xc8, 0xe9, 0x1f, 0xa2, 0x6f, 0xf3 } };
+        static const GUID IID_IRun_WinUI2 =
+            { 0x07e81761, 0x11b2, 0x52ae, { 0x8f, 0x8b, 0x4d, 0x53, 0xd2, 0xb5, 0x90, 0x0a } };
+        static const GUID IID_IBrush_WinUI =
+            { 0x2de3cb83, 0x1329, 0x5679, { 0x88, 0xf8, 0xc8, 0x22, 0xbc, 0x54, 0x42, 0xcb } };
+        static const GUID IID_IBorder_WinUI =
+            { 0x1ca13b47, 0xff5c, 0x5abc, { 0xa4, 0x11, 0xa1, 0x77, 0xdf, 0x94, 0x82, 0xa9 } };
+        static const GUID IID_IButtonBase_WinUI =
+            { 0x65714269, 0x2473, 0x5327, { 0xa6, 0x52, 0x0e, 0xa6, 0xbc, 0xe7, 0xf4, 0x03 } };
+        static const GUID IID_IContentControl_WinUI2 =
+            { 0xe7beaee7, 0x160e, 0x50f7, { 0x87, 0x89, 0xd6, 0x34, 0x63, 0xf9, 0x79, 0xfa } };
+        static const GUID IID_IListView_WinUI =
+            { 0xf6015db1, 0xdf63, 0x52fd, { 0xa1, 0x64, 0x0d, 0xf4, 0x47, 0x15, 0xee, 0x0a } };
+        static const GUID IID_IUserControl_WinUI =
+            { 0xab8a0a51, 0x44cf, 0x5337, { 0xad, 0x77, 0x8e, 0xda, 0x17, 0x95, 0xe9, 0xf6 } };
         QI_ADD( IID_IFlyout_WinUI, IContentControl_iface );
         QI_ADD( IID_IRun_WinUI, IRun_iface );
+        QI_ADD( IID_IRun_WinUI2, IRun_iface );
         QI_ADD( IID_IProgressBar_WinUI, IProgressRing_iface );
         QI_ADD( IID_IGrid_WinUI3, IGrid_iface );
+        QI_ADD( IID_ICheckBox_WinUI, IToggleButton_iface );
+        QI_ADD( IID_IHyperlinkButton_WinUI, IButtonBase_iface );
+        QI_ADD( IID_IScrollViewer_WinUI, IScrollViewer_iface );
+        QI_ADD( IID_IStackPanel_WinUI, IGrid_iface );
+        QI_ADD( IID_IButton_WinUI, IButtonBase_iface );
+        QI_ADD( IID_IImage_WinUI, IImage_iface );
+        QI_ADD( IID_ITextBlock_WinUI, ITextBlock_iface );
+        QI_ADD( IID_IRichTextBlock_WinUI, IRichTextBlock_iface );
+        QI_ADD( IID_IBrush_WinUI, IBrush_iface );
+        QI_ADD( IID_IBorder_WinUI, IBorder_iface );
+        QI_ADD( IID_IButtonBase_WinUI, IButtonBase_iface );
+        QI_ADD( IID_IContentControl_WinUI2, IContentControl_iface );
+        QI_ADD( IID_IListView_WinUI, IStyle_iface );
+        QI_ADD( IID_IUserControl_WinUI, IUserControl_iface );
     }
     QI_ADD( IID_IProgressRing_UWP, IProgressRing_iface );
     QI_ADD( IID_IProgressRing_WinUI, IProgressRing_iface );
@@ -555,18 +600,29 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IDependencyObject_UWP ))
-        *out = &impl->IDependencyObject_iface;
-    else if (IsEqualGUID( iid, &IID_IUIElement_UWP ))
-        *out = &impl->IUIElement_iface;
-    else if (IsEqualGUID( iid, &IID_IFrameworkElement_UWP ))
-        *out = &impl->IFrameworkElement_iface;
-    else if (!wcscmp( impl->class_name, L"Windows.UI.Xaml.Media.ThemeShadow" ))
     {
-        static const GUID IID_IThemeShadow_local =
-            { 0x3eccad09, 0x7985, 0x5f39, { 0x8b, 0x62, 0x6c, 0x10, 0x69, 0x6d, 0xca, 0x6f } };
-        if (IsEqualGUID( iid, &IID_IThemeShadow_local ))
-            *out = &impl->IStyle_iface;
+        extern const GUID IID_IUIElement_WinUI;
+        extern const GUID IID_IFrameworkElement_WinUI;
+        extern const GUID IID_IControl_WinUI;
+        if (IsEqualGUID( iid, &IID_IDependencyObject_UWP ))
+            *out = &impl->IDependencyObject_iface;
+        else if (IsEqualGUID( iid, &IID_IDependencyObject_WinUI ))
+            *out = &impl->IDependencyObject_WinUI_iface;
+        else if (IsEqualGUID( iid, &IID_IUIElement_UWP ) ||
+                 IsEqualGUID( iid, &IID_IUIElement_WinUI ))
+            *out = &impl->IUIElement_iface;
+        else if (IsEqualGUID( iid, &IID_IFrameworkElement_UWP ) ||
+                 IsEqualGUID( iid, &IID_IFrameworkElement_WinUI ))
+            *out = &impl->IFrameworkElement_iface;
+        else if (IsEqualGUID( iid, &IID_IControl_WinUI ))
+            *out = &impl->IControl_iface;
+        else if (!wcscmp( impl->class_name, L"Windows.UI.Xaml.Media.ThemeShadow" ))
+        {
+            static const GUID IID_IThemeShadow_local =
+                { 0x3eccad09, 0x7985, 0x5f39, { 0x8b, 0x62, 0x6c, 0x10, 0x69, 0x6d, 0xca, 0x6f } };
+            if (IsEqualGUID( iid, &IID_IThemeShadow_local ))
+                *out = &impl->IStyle_iface;
+        }
     }
     if (!*out)
     {

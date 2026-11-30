@@ -492,10 +492,15 @@ static UINT64 parse_version_str( const WCHAR *s )
     return (a << 48) | (b << 32) | (c << 16) | d;
 }
 
+static const GUID IID_IAppxManifestPackageId2 =
+    { 0x2256999d, 0xd617, 0x42f1, { 0x88, 0x0e, 0x0b, 0xa4, 0x54, 0x23, 0x19, 0xd5 } };
+
 static HRESULT WINAPI pkgid_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct appx_manifest *impl = (struct appx_manifest *)((BYTE *)iface - offsetof(struct appx_manifest, lpVtbl_pkgid));
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxManifestPackageId ))
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IAppxManifestPackageId ) ||
+        IsEqualGUID( iid, &IID_IAppxManifestPackageId2 ))
     {
         *out = iface;
         InterlockedIncrement( &impl->ref );
@@ -607,13 +612,22 @@ static const void *appx_pkgid_vtbl[] =
     pkgid_ComparePublisher,
     pkgid_GetPackageFullName,
     pkgid_GetPackageFamilyName,
+    pkgid_GetArchitecture, /* IAppxManifestPackageId2::GetArchitecture2 */
 };
+
+static const GUID IID_IAppxManifestReader2 =
+    { 0xd06f67bc, 0xb31d, 0x4eba, { 0xa8, 0xaf, 0x63, 0x8e, 0x73, 0xe7, 0x7b, 0x4d } };
+static const GUID IID_IAppxManifestReader3 =
+    { 0xc43825ab, 0x69b7, 0x400a, { 0x97, 0x09, 0xcc, 0x37, 0xf5, 0xa7, 0x2d, 0x24 } };
 
 static HRESULT WINAPI manifest_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct appx_manifest *impl = iface;
     TRACE( "iid %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxManifestReader ))
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IAppxManifestReader ) ||
+        IsEqualGUID( iid, &IID_IAppxManifestReader2 ) ||
+        IsEqualGUID( iid, &IID_IAppxManifestReader3 ))
     {
         *out = iface;
         InterlockedIncrement( &impl->ref );
@@ -650,18 +664,133 @@ static HRESULT WINAPI manifest_GetPackageId( void *iface, void **pkgid )
     return S_OK;
 }
 
+static BOOL extract_xml_elem( const BYTE *xml_bytes, SIZE_T xml_len, const char *elem, WCHAR *out, SIZE_T out_cap )
+{
+    char open_tag[128], close_tag[128];
+    const char *xml = (const char *)xml_bytes;
+    const char *start, *end, *p;
+    int len;
+
+    if (!xml || !xml_len || !elem || !out || !out_cap) return FALSE;
+    out[0] = 0;
+    snprintf( open_tag, sizeof(open_tag), "<%s>", elem );
+    snprintf( close_tag, sizeof(close_tag), "</%s>", elem );
+    start = strstr( xml, open_tag );
+    if (!start) return FALSE;
+    start += strlen( open_tag );
+    end = strstr( start, close_tag );
+    if (!end || end < start) return FALSE;
+    p = start;
+    len = MultiByteToWideChar( CP_UTF8, 0, p, (int)(end - p), out, (int)(out_cap - 1) );
+    if (len < 0) len = 0;
+    out[len] = 0;
+    return TRUE;
+}
+
+static const GUID IID_IAppxManifestProperties =
+    { 0x03faf64d, 0xf26f, 0x4b2c, { 0xaa, 0xf7, 0x8f, 0xe7, 0x78, 0x9b, 0x8b, 0xca } };
+
+static HRESULT WINAPI props_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct appx_manifest *impl = (struct appx_manifest *)((BYTE *)iface - offsetof(struct appx_manifest, lpVtbl_props));
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxManifestProperties ))
+    {
+        *out = iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI props_AddRef( void *iface )
+{
+    struct appx_manifest *impl = (struct appx_manifest *)((BYTE *)iface - offsetof(struct appx_manifest, lpVtbl_props));
+    return InterlockedIncrement( &impl->ref );
+}
+
+static ULONG WINAPI props_Release( void *iface )
+{
+    struct appx_manifest *impl = (struct appx_manifest *)((BYTE *)iface - offsetof(struct appx_manifest, lpVtbl_props));
+    return ((ULONG (WINAPI *)(void *))((void **)impl->lpVtbl_reader)[2])( &impl->lpVtbl_reader );
+}
+
+static HRESULT WINAPI props_GetBoolValue( void *iface, LPCWSTR name, BOOL *value )
+{
+    struct appx_manifest *impl = (struct appx_manifest *)((BYTE *)iface - offsetof(struct appx_manifest, lpVtbl_props));
+    char name_utf8[128];
+    WCHAR val[64];
+
+    if (!name || !value) return E_POINTER;
+    *value = FALSE;
+    WideCharToMultiByte( CP_UTF8, 0, name, -1, name_utf8, sizeof(name_utf8), NULL, NULL );
+    if (extract_xml_elem( impl->xml_bytes, impl->xml_len, name_utf8, val, ARRAY_SIZE(val) ))
+        *value = !wcsicmp( val, L"true" ) || !wcscmp( val, L"1" );
+    return S_OK;
+}
+
+static HRESULT WINAPI props_GetStringValue( void *iface, LPCWSTR name, LPWSTR *value )
+{
+    struct appx_manifest *impl = (struct appx_manifest *)((BYTE *)iface - offsetof(struct appx_manifest, lpVtbl_props));
+    char name_utf8[128];
+    WCHAR val[512];
+
+    if (!name || !value) return E_POINTER;
+    *value = NULL;
+    WideCharToMultiByte( CP_UTF8, 0, name, -1, name_utf8, sizeof(name_utf8), NULL, NULL );
+    if (extract_xml_elem( impl->xml_bytes, impl->xml_len, name_utf8, val, ARRAY_SIZE(val) ))
+    {
+        *value = co_strdupW( val );
+        return *value ? S_OK : E_OUTOFMEMORY;
+    }
+    return S_OK;
+}
+
+static const void *appx_props_vtbl[] =
+{
+    props_QueryInterface,
+    props_AddRef,
+    props_Release,
+    props_GetBoolValue,
+    props_GetStringValue,
+};
+
+static HRESULT WINAPI empty_enum_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    *out = iface;
+    return S_OK;
+}
+static ULONG WINAPI empty_enum_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI empty_enum_Release( void *iface ) { return 1; }
+static HRESULT WINAPI empty_enum_GetCurrent( void *iface, void **cur ) { if (cur) *cur = NULL; return E_BOUNDS; }
+static HRESULT WINAPI empty_enum_GetHasCurrent( void *iface, BOOL *has ) { if (has) *has = FALSE; return S_OK; }
+static HRESULT WINAPI empty_enum_MoveNext( void *iface, BOOL *has ) { if (has) *has = FALSE; return S_OK; }
+
+static const void *empty_enum_vtbl[] =
+{
+    empty_enum_QueryInterface,
+    empty_enum_AddRef,
+    empty_enum_Release,
+    empty_enum_GetCurrent,
+    empty_enum_GetHasCurrent,
+    empty_enum_MoveNext,
+};
+static struct { const void *lpVtbl; } empty_enum_obj = { empty_enum_vtbl };
+
 static HRESULT WINAPI manifest_GetProperties( void *iface, void **props )
 {
-    FIXME( "stub\n" );
-    if (props) *props = NULL;
-    return E_NOTIMPL;
+    struct appx_manifest *impl = iface;
+    if (!props) return E_POINTER;
+    *props = &impl->lpVtbl_props;
+    InterlockedIncrement( &impl->ref );
+    return S_OK;
 }
 
 static HRESULT WINAPI manifest_GetPackageDependencies( void *iface, void **deps )
 {
-    FIXME( "stub\n" );
-    if (deps) *deps = NULL;
-    return E_NOTIMPL;
+    if (!deps) return E_POINTER;
+    *deps = &empty_enum_obj;
+    return S_OK;
 }
 
 static HRESULT WINAPI manifest_GetCapabilities( void *iface, UINT32 *caps )
@@ -672,16 +801,16 @@ static HRESULT WINAPI manifest_GetCapabilities( void *iface, UINT32 *caps )
 
 static HRESULT WINAPI manifest_GetResources( void *iface, void **res )
 {
-    FIXME( "stub\n" );
-    if (res) *res = NULL;
-    return E_NOTIMPL;
+    if (!res) return E_POINTER;
+    *res = &empty_enum_obj;
+    return S_OK;
 }
 
 static HRESULT WINAPI manifest_GetDeviceCapabilities( void *iface, void **dc )
 {
-    FIXME( "stub\n" );
-    if (dc) *dc = NULL;
-    return E_NOTIMPL;
+    if (!dc) return E_POINTER;
+    *dc = &empty_enum_obj;
+    return S_OK;
 }
 
 static HRESULT WINAPI manifest_GetPrerequisite( void *iface, LPCWSTR name, UINT64 *val )
@@ -692,9 +821,9 @@ static HRESULT WINAPI manifest_GetPrerequisite( void *iface, LPCWSTR name, UINT6
 
 static HRESULT WINAPI manifest_GetApplications( void *iface, void **apps )
 {
-    FIXME( "stub\n" );
-    if (apps) *apps = NULL;
-    return E_NOTIMPL;
+    if (!apps) return E_POINTER;
+    *apps = &empty_enum_obj;
+    return S_OK;
 }
 
 static HRESULT WINAPI manifest_GetStream( void *iface, IStream **stream )
@@ -702,6 +831,20 @@ static HRESULT WINAPI manifest_GetStream( void *iface, IStream **stream )
     struct appx_manifest *impl = iface;
     if (!stream) return E_POINTER;
     return make_mem_stream( impl->xml_bytes, impl->xml_len, stream );
+}
+
+static HRESULT WINAPI manifest_GetQualifiedResources( void *iface, void **res )
+{
+    if (!res) return E_POINTER;
+    *res = &empty_enum_obj;
+    return S_OK;
+}
+
+static HRESULT WINAPI manifest_GetTargetDeviceFamilies( void *iface, UINT32 filter, void **tdf )
+{
+    if (!tdf) return E_POINTER;
+    *tdf = &empty_enum_obj;
+    return S_OK;
 }
 
 static const void *appx_manifest_vtbl[] =
@@ -718,13 +861,19 @@ static const void *appx_manifest_vtbl[] =
     manifest_GetPrerequisite,
     manifest_GetApplications,
     manifest_GetStream,
+    manifest_GetQualifiedResources,
+    manifest_GetTargetDeviceFamilies,
 };
 
 /* --- IAppxPackageReader --- */
 
+static const GUID IID_IAppxDigestProvider =
+    { 0x9fe2702b, 0x7640, 0x4659, { 0x8e, 0x6c, 0x34, 0x9e, 0x43, 0xc4, 0xcd, 0xbd } };
+
 struct appx_package_reader
 {
     const void *lpVtbl;
+    const void *lpVtbl_digest;
     LONG ref;
     struct zip_archive *zip;
 };
@@ -734,7 +883,13 @@ static HRESULT WINAPI pkg_reader_QueryInterface( void *iface, REFIID iid, void *
     struct appx_package_reader *impl = iface;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxPackageReader ))
     {
-        *out = iface;
+        *out = &impl->lpVtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IAppxDigestProvider ))
+    {
+        *out = &impl->lpVtbl_digest;
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
@@ -837,6 +992,7 @@ static HRESULT WINAPI pkg_reader_GetManifest( void *iface, void **manifest_out )
     if (!m) { free( xml_str ); free( buf ); return E_OUTOFMEMORY; }
     m->lpVtbl_reader = appx_manifest_vtbl;
     m->lpVtbl_pkgid = appx_pkgid_vtbl;
+    m->lpVtbl_props = appx_props_vtbl;
     m->ref = 1;
     m->xml_bytes = buf;
     m->xml_len = len;
@@ -862,6 +1018,39 @@ static const void *appx_package_reader_vtbl[] =
     pkg_reader_GetPayloadFile,
     pkg_reader_GetPayloadFiles,
     pkg_reader_GetManifest,
+};
+
+static HRESULT WINAPI pkg_digest_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct appx_package_reader *impl = (struct appx_package_reader *)((BYTE *)iface - offsetof(struct appx_package_reader, lpVtbl_digest));
+    return pkg_reader_QueryInterface( impl, iid, out );
+}
+
+static ULONG WINAPI pkg_digest_AddRef( void *iface )
+{
+    struct appx_package_reader *impl = (struct appx_package_reader *)((BYTE *)iface - offsetof(struct appx_package_reader, lpVtbl_digest));
+    return pkg_reader_AddRef( impl );
+}
+
+static ULONG WINAPI pkg_digest_Release( void *iface )
+{
+    struct appx_package_reader *impl = (struct appx_package_reader *)((BYTE *)iface - offsetof(struct appx_package_reader, lpVtbl_digest));
+    return pkg_reader_Release( impl );
+}
+
+static HRESULT WINAPI pkg_digest_GetDigest( void *iface, LPWSTR *digest )
+{
+    if (!digest) return E_POINTER;
+    *digest = co_strdupW( L"0000000000000000000000000000000000000000000000000000000000000000" );
+    return *digest ? S_OK : E_OUTOFMEMORY;
+}
+
+static const void *appx_digest_vtbl[] =
+{
+    pkg_digest_QueryInterface,
+    pkg_digest_AddRef,
+    pkg_digest_Release,
+    pkg_digest_GetDigest,
 };
 
 /* --- IAppxFactory --- */
@@ -904,6 +1093,7 @@ static HRESULT WINAPI appx_factory_CreatePackageReader( void *iface, IStream *st
     r = calloc( 1, sizeof(*r) );
     if (!r) { zip_free( z ); return E_OUTOFMEMORY; }
     r->lpVtbl = appx_package_reader_vtbl;
+    r->lpVtbl_digest = appx_digest_vtbl;
     r->ref = 1;
     r->zip = z;
     *reader_out = r;

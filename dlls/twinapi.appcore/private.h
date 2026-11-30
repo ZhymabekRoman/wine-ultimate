@@ -153,7 +153,9 @@ void ensure_focus_watcher_started( void );
 void core_app_flush_properties( void );
 BOOL core_app_try_single_instance_redirect( void );
 const WCHAR *app_activation_current_uri( void );
+const WCHAR *app_activation_current_file( void );
 void *activated_event_args_create_for_uri( const WCHAR *uri );
+void *activated_event_args_create_for_file( const WCHAR *path );
 void core_app_fire_view_activated( const WCHAR *uri );
 
 /* Wine extension interfaces on the ToastNotification face, answered by
