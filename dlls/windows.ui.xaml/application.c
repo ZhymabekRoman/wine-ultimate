@@ -1518,12 +1518,23 @@ static HRESULT application_statics_start_impl( IApplicationInitializationCallbac
 {
     struct view_source *source;
     ICoreApplication *core_app = NULL;
+    IUnknown *dq_controller = NULL;
+    HMODULE cm;
     HSTRING class_name;
     HRESULT hr = S_OK;
 
-    /* Ensure the UI thread has a live CoreWindow before ApplicationInitializationCallback
-     * runs so .NET Native / UWP installs WinRTSynchronizationContext on this thread. */
+    /* Ensure the UI thread has a live CoreWindow and DispatcherQueue before
+     * ApplicationInitializationCallback runs so .NET Native / UWP / WinUI 3
+     * DispatcherQueue.GetForCurrentThread() succeeds on this thread. */
     ensure_core_window( &global_xaml_window );
+    cm = LoadLibraryW( L"coremessaging.dll" );
+    if (cm)
+    {
+        struct dq_opts { DWORD size; int thread_type; int apt_type; } opts = { sizeof(opts), 2, 2 };
+        typedef HRESULT (WINAPI *pCreateDQ)( struct dq_opts, void ** );
+        pCreateDQ pfn = (pCreateDQ)GetProcAddress( cm, "CreateDispatcherQueueController" );
+        if (pfn) pfn( opts, (void **)&dq_controller );
+    }
 
     if (callback)
     {
@@ -1532,7 +1543,12 @@ static HRESULT application_statics_start_impl( IApplicationInitializationCallbac
     }
 
     source = calloc( 1, sizeof(*source) );
-    if (!source) return E_OUTOFMEMORY;
+    if (!source)
+    {
+        if (dq_controller) IUnknown_Release( dq_controller );
+        if (cm) FreeLibrary( cm );
+        return E_OUTOFMEMORY;
+    }
     source->IFrameworkViewSource_iface.lpVtbl = &view_source_vtbl;
     source->ref = 1;
 
@@ -1572,6 +1588,8 @@ static HRESULT application_statics_start_impl( IApplicationInitializationCallbac
     }
 
     IFrameworkViewSource_Release( &source->IFrameworkViewSource_iface );
+    if (dq_controller) IUnknown_Release( dq_controller );
+    if (cm) FreeLibrary( cm );
     return hr;
 }
 

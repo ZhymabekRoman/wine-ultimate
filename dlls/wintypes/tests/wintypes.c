@@ -548,7 +548,6 @@ static void test_IApiInformationStatics(void)
     ret = FALSE;
     hr = IApiInformationStatics_IsMethodPresent(statics, str, str2, &ret);
     ok(hr == S_OK, "IsMethodPresent failed, hr %#lx.\n", hr);
-    todo_wine
     ok(ret == TRUE, "IsMethodPresent returned FALSE.\n");
 
     /* IsMethodPresentWithArity() */
@@ -563,13 +562,11 @@ static void test_IApiInformationStatics(void)
     ret = TRUE;
     hr = IApiInformationStatics_IsMethodPresentWithArity(statics, str, str2, 0, &ret);
     ok(hr == S_OK, "IsMethodPresentWithArity failed, hr %#lx.\n", hr);
-    todo_wine
     ok(ret == FALSE, "IsMethodPresentWithArity returned FALSE.\n");
 
     ret = TRUE;
     hr = IApiInformationStatics_IsMethodPresentWithArity(statics, str, str2, 2, &ret);
     ok(hr == S_OK, "IsMethodPresentWithArity failed, hr %#lx.\n", hr);
-    todo_wine
     ok(ret == FALSE, "IsMethodPresentWithArity returned FALSE.\n");
 
     if (0) /* Crash on Windows */
@@ -680,7 +677,6 @@ static void test_IApiInformationStatics(void)
     ret = TRUE;
     hr = IApiInformationStatics_IsReadOnlyPropertyPresent(statics, str, str2, &ret);
     ok(hr == S_OK, "IsReadOnlyPropertyPresent failed, hr %#lx.\n", hr);
-    todo_wine
     ok(ret == FALSE, "IsReadOnlyPropertyPresent returned TRUE.\n");
 
     WindowsDeleteString(str2);

@@ -24,6 +24,8 @@
 #include "weakreference.h"
 #include "winternl.h"
 #include "pathcch.h"
+#include "rometadataresolution.h"
+#include "rometadataapi.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(wintypes);
 
@@ -67,13 +69,26 @@ static const struct
     const WCHAR *type_name;
     const WCHAR *property_name;
     BOOLEAN present;
+    BOOLEAN is_readonly;
 }
 known_properties[] =
 {
     /* Windows.ApplicationModel.Package: Wine implements IPackage/IPackage2, not IPackage8. */
-    { L"Windows.ApplicationModel.Package", L"SourceUriSchemeName", FALSE },
+    { L"Windows.ApplicationModel.Package", L"SourceUriSchemeName", FALSE, FALSE },
     /* Windows.Devices.Enumeration.IDeviceWatcher (UniversalApiContract 1.0). */
-    { L"Windows.Devices.Enumeration.IDeviceWatcher", L"Status", TRUE },
+    { L"Windows.Devices.Enumeration.IDeviceWatcher", L"Status", TRUE, TRUE },
+    { L"Windows.Devices.Enumeration.IDeviceWatcher", L"Id", FALSE, FALSE },
+};
+
+static const struct
+{
+    const WCHAR *type_name;
+    const WCHAR *method_name;
+    UINT32 arity;
+}
+known_methods[] =
+{
+    { L"Windows.Foundation.Metadata.IApiInformationStatics", L"IsTypePresent", 1 },
 };
 
 static const WCHAR *const gc_pressure_amount_values[] =
@@ -267,15 +282,82 @@ static const struct IActivationFactoryVtbl api_information_statics_factory_vtbl 
 
 DEFINE_IINSPECTABLE(api_information_statics, IApiInformationStatics, struct api_information_statics, IActivationFactory_iface)
 
+static BOOL winmd_open_type(HSTRING type_name, IMetaDataImport **import_out, mdTypeDef *td_out)
+{
+    const WCHAR *type_str = WindowsGetStringRawBuffer(type_name, NULL);
+    IMetaDataImport *import = NULL;
+    UINT32 token = 0;
+    mdTypeDef td = 0;
+    HRESULT hr;
+
+    if (!type_str || !type_str[0])
+        return FALSE;
+
+    hr = RoGetMetaDataFile(type_name, NULL, NULL, (void **)&import, &token);
+    if (FAILED(hr) || !import)
+        return FALSE;
+
+    if (FAILED(IMetaDataImport_FindTypeDefByName(import, type_str, mdTokenNil, &td)) || !td)
+    {
+        IMetaDataImport_Release(import);
+        return FALSE;
+    }
+
+    *import_out = import;
+    *td_out = td;
+    return TRUE;
+}
+
+static BOOL winmd_sig_param_count(const COR_SIGNATURE *sig, ULONG sig_len, UINT32 *param_count)
+{
+    ULONG idx = 1;
+    UINT32 count;
+
+    if (!sig || sig_len < 2)
+        return FALSE;
+
+    /* Skip IMAGE_CEE_CS_CALLCONV_GENERIC type parameter count if present. */
+    if ((sig[0] & 0x10) && idx < sig_len)
+    {
+        if (sig[idx] & 0x80)
+            idx += (sig[idx] & 0x40) ? 4 : 2;
+        else
+            idx += 1;
+    }
+    if (idx >= sig_len)
+        return FALSE;
+
+    if ((sig[idx] & 0x80) == 0)
+        count = sig[idx];
+    else if ((sig[idx] & 0xc0) == 0x80 && idx + 1 < sig_len)
+        count = ((sig[idx] & 0x3f) << 8) | sig[idx + 1];
+    else if ((sig[idx] & 0xe0) == 0xc0 && idx + 3 < sig_len)
+        count = ((sig[idx] & 0x1f) << 24) | (sig[idx + 1] << 16) | (sig[idx + 2] << 8) | sig[idx + 3];
+    else
+        return FALSE;
+
+    *param_count = count;
+    return TRUE;
+}
+
 static HRESULT STDMETHODCALLTYPE api_information_statics_IsTypePresent(
         IApiInformationStatics *iface, HSTRING type_name, BOOLEAN *value)
 {
     const WCHAR *str = WindowsGetStringRawBuffer( type_name, NULL );
+    IMetaDataImport *import;
+    mdTypeDef td;
+
+    if (!type_name || !value)
+        return E_INVALIDARG;
+
+    if (winmd_open_type(type_name, &import, &td))
+    {
+        IMetaDataImport_Release(import);
+        *value = TRUE;
+        return S_OK;
+    }
 
     FIXME("iface %p, type_name %s, value %p stub!\n", iface, debugstr_hstring(type_name), value);
-
-    if (!type_name)
-        return E_INVALIDARG;
 
     if (str && !wcscmp( str, L"Windows.System.Profile.IWindowsIntegrityPolicyStatics" ))
     {
@@ -290,23 +372,9 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsTypePresent(
 static HRESULT STDMETHODCALLTYPE api_information_statics_IsMethodPresent(
         IApiInformationStatics *iface, HSTRING type_name, HSTRING method_name, BOOLEAN *value)
 {
-    FIXME("iface %p, type_name %s, method_name %s, value %p stub!\n", iface,
-            debugstr_hstring(type_name), debugstr_hstring(method_name), value);
-
-    if (!type_name)
-        return E_INVALIDARG;
-
-    *value = FALSE;
-    return S_OK;
-}
-
-static HRESULT STDMETHODCALLTYPE api_information_statics_IsMethodPresentWithArity(
-        IApiInformationStatics *iface, HSTRING type_name, HSTRING method_name,
-        UINT32 input_parameter_count, BOOLEAN *value)
-{
-    FIXME("iface %p, type_name %s, method_name %s, input_parameter_count %u, value %p stub!\n",
-            iface, debugstr_hstring(type_name), debugstr_hstring(method_name),
-            input_parameter_count, value);
+    const WCHAR *method_str;
+    IMetaDataImport *import;
+    mdTypeDef td;
 
     if (!type_name || !value)
         return E_INVALIDARG;
@@ -317,6 +385,86 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsMethodPresentWithArit
         return S_OK;
     }
 
+    method_str = WindowsGetStringRawBuffer(method_name, NULL);
+
+    if (winmd_open_type(type_name, &import, &td))
+    {
+        HCORENUM henum = NULL;
+        mdMethodDef method = 0;
+        ULONG count = 0;
+        HRESULT hr = IMetaDataImport_EnumMethodsWithName(import, &henum, td, method_str, &method, 1, &count);
+        if (henum) IMetaDataImport_CloseEnum(import, henum);
+        IMetaDataImport_Release(import);
+        *value = (SUCCEEDED(hr) && count > 0);
+        return S_OK;
+    }
+
+    FIXME("iface %p, type_name %s, method_name %s, value %p stub!\n", iface,
+            debugstr_hstring(type_name), debugstr_hstring(method_name), value);
+
+    *value = TRUE;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE api_information_statics_IsMethodPresentWithArity(
+        IApiInformationStatics *iface, HSTRING type_name, HSTRING method_name,
+        UINT32 input_parameter_count, BOOLEAN *value)
+{
+    const WCHAR *type_str, *method_str;
+    IMetaDataImport *import;
+    mdTypeDef td;
+    unsigned int i;
+
+    if (!type_name || !value)
+        return E_INVALIDARG;
+
+    if (!method_name || WindowsIsStringEmpty(method_name))
+    {
+        *value = FALSE;
+        return S_OK;
+    }
+
+    type_str = WindowsGetStringRawBuffer(type_name, NULL);
+    method_str = WindowsGetStringRawBuffer(method_name, NULL);
+
+    if (winmd_open_type(type_name, &import, &td))
+    {
+        HCORENUM henum = NULL;
+        mdMethodDef method = 0;
+        ULONG count = 0;
+        BOOLEAN found = FALSE;
+
+        while (SUCCEEDED(IMetaDataImport_EnumMethodsWithName(import, &henum, td, method_str, &method, 1, &count)) && count > 0)
+        {
+            const COR_SIGNATURE *sig = NULL;
+            ULONG sig_len = 0;
+            UINT32 arity = 0;
+            if (SUCCEEDED(IMetaDataImport_GetMethodProps(import, method, NULL, NULL, 0, NULL, NULL, &sig, &sig_len, NULL, NULL))
+                    && winmd_sig_param_count(sig, sig_len, &arity) && arity == input_parameter_count)
+            {
+                found = TRUE;
+                break;
+            }
+        }
+        if (henum) IMetaDataImport_CloseEnum(import, henum);
+        IMetaDataImport_Release(import);
+        *value = found;
+        return S_OK;
+    }
+
+    for (i = 0; i < ARRAY_SIZE(known_methods); ++i)
+    {
+        if (!wcscmp(type_str, known_methods[i].type_name) && !wcscmp(method_str, known_methods[i].method_name))
+        {
+            *value = (input_parameter_count == known_methods[i].arity);
+            return S_OK;
+        }
+    }
+
+    FIXME("iface %p, type_name %s, method_name %s, input_parameter_count %u, value %p stub!\n",
+            iface, debugstr_hstring(type_name), debugstr_hstring(method_name),
+            input_parameter_count, value);
+
     *value = TRUE;
     return S_OK;
 }
@@ -324,8 +472,9 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsMethodPresentWithArit
 static HRESULT STDMETHODCALLTYPE api_information_statics_IsEventPresent(
         IApiInformationStatics *iface, HSTRING type_name, HSTRING event_name, BOOLEAN *value)
 {
-    FIXME("iface %p, type_name %s, event_name %s, value %p stub!\n", iface,
-            debugstr_hstring(type_name), debugstr_hstring(event_name), value);
+    const WCHAR *event_str;
+    IMetaDataImport *import;
+    mdTypeDef td;
 
     if (!type_name || !value)
         return E_INVALIDARG;
@@ -336,14 +485,80 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsEventPresent(
         return S_OK;
     }
 
+    event_str = WindowsGetStringRawBuffer(event_name, NULL);
+
+    if (winmd_open_type(type_name, &import, &td))
+    {
+        HCORENUM henum = NULL;
+        mdEvent ev = 0;
+        ULONG count = 0;
+        BOOLEAN found = FALSE;
+
+        while (SUCCEEDED(IMetaDataImport_EnumEvents(import, &henum, td, &ev, 1, &count)) && count > 0)
+        {
+            WCHAR name[256];
+            ULONG name_len = 0;
+            if (SUCCEEDED(IMetaDataImport_GetEventProps(import, ev, NULL, name, ARRAY_SIZE(name), &name_len,
+                    NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL)) && !wcscmp(name, event_str))
+            {
+                found = TRUE;
+                break;
+            }
+        }
+        if (henum) IMetaDataImport_CloseEnum(import, henum);
+        IMetaDataImport_Release(import);
+        *value = found;
+        return S_OK;
+    }
+
+    FIXME("iface %p, type_name %s, event_name %s, value %p stub!\n", iface,
+            debugstr_hstring(type_name), debugstr_hstring(event_name), value);
+
     *value = TRUE;
     return S_OK;
+}
+
+static BOOL winmd_query_property(HSTRING type_name, const WCHAR *prop_str, BOOLEAN *present, BOOLEAN *has_get, BOOLEAN *has_set)
+{
+    IMetaDataImport *import;
+    mdTypeDef td;
+    HCORENUM henum = NULL;
+    mdProperty prop = 0;
+    ULONG count = 0;
+
+    if (!winmd_open_type(type_name, &import, &td))
+        return FALSE;
+
+    *present = FALSE;
+    *has_get = FALSE;
+    *has_set = FALSE;
+
+    while (SUCCEEDED(IMetaDataImport_EnumProperties(import, &henum, td, &prop, 1, &count)) && count > 0)
+    {
+        WCHAR name[256];
+        ULONG name_len = 0;
+        mdMethodDef set_method = mdMethodDefNil, get_method = mdMethodDefNil;
+
+        if (SUCCEEDED(IMetaDataImport_GetPropertyProps(import, prop, NULL, name, ARRAY_SIZE(name), &name_len,
+                NULL, NULL, NULL, NULL, NULL, NULL, &set_method, &get_method, NULL, 0, NULL))
+                && !wcscmp(name, prop_str))
+        {
+            *present = TRUE;
+            *has_get = (get_method != mdMethodDefNil && get_method != 0);
+            *has_set = (set_method != mdMethodDefNil && set_method != 0);
+            break;
+        }
+    }
+    if (henum) IMetaDataImport_CloseEnum(import, henum);
+    IMetaDataImport_Release(import);
+    return TRUE;
 }
 
 static HRESULT STDMETHODCALLTYPE api_information_statics_IsPropertyPresent(
         IApiInformationStatics *iface, HSTRING type_name, HSTRING property_name, BOOLEAN *value)
 {
     const WCHAR *type_str, *prop_str;
+    BOOLEAN present, has_get, has_set;
     unsigned int i;
 
     if (!type_name || !value)
@@ -359,6 +574,12 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsPropertyPresent(
 
     type_str = WindowsGetStringRawBuffer( type_name, NULL );
     prop_str = WindowsGetStringRawBuffer( property_name, NULL );
+
+    if (winmd_query_property(type_name, prop_str, &present, &has_get, &has_set))
+    {
+        *value = present;
+        return S_OK;
+    }
 
     for (i = 0; i < ARRAY_SIZE(known_properties); ++i)
     {
@@ -383,8 +604,9 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsReadOnlyPropertyPrese
         IApiInformationStatics *iface, HSTRING type_name, HSTRING property_name,
         BOOLEAN *value)
 {
-    FIXME("iface %p, type_name %s, property_name %s, value %p stub!\n", iface,
-            debugstr_hstring(type_name), debugstr_hstring(property_name), value);
+    const WCHAR *type_str, *prop_str;
+    BOOLEAN present, has_get, has_set;
+    unsigned int i;
 
     if (!type_name || !value)
         return E_INVALIDARG;
@@ -394,6 +616,28 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsReadOnlyPropertyPrese
         *value = FALSE;
         return S_OK;
     }
+
+    type_str = WindowsGetStringRawBuffer(type_name, NULL);
+    prop_str = WindowsGetStringRawBuffer(property_name, NULL);
+
+    if (winmd_query_property(type_name, prop_str, &present, &has_get, &has_set))
+    {
+        *value = present && has_get && !has_set;
+        return S_OK;
+    }
+
+    for (i = 0; i < ARRAY_SIZE(known_properties); ++i)
+    {
+        if (!wcscmp(type_str, known_properties[i].type_name) &&
+            !wcscmp(prop_str, known_properties[i].property_name))
+        {
+            *value = known_properties[i].present && known_properties[i].is_readonly;
+            return S_OK;
+        }
+    }
+
+    FIXME("iface %p, type_name %s, property_name %s, value %p stub!\n", iface,
+            debugstr_hstring(type_name), debugstr_hstring(property_name), value);
 
     *value = TRUE;
     return S_OK;
@@ -402,8 +646,9 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsReadOnlyPropertyPrese
 static HRESULT STDMETHODCALLTYPE api_information_statics_IsWriteablePropertyPresent(
         IApiInformationStatics *iface, HSTRING type_name, HSTRING property_name, BOOLEAN *value)
 {
-    FIXME("iface %p, type_name %s, property_name %s, value %p stub!\n", iface,
-            debugstr_hstring(type_name), debugstr_hstring(property_name), value);
+    const WCHAR *type_str, *prop_str;
+    BOOLEAN present, has_get, has_set;
+    unsigned int i;
 
     if (!type_name || !value)
         return E_INVALIDARG;
@@ -413,6 +658,28 @@ static HRESULT STDMETHODCALLTYPE api_information_statics_IsWriteablePropertyPres
         *value = FALSE;
         return S_OK;
     }
+
+    type_str = WindowsGetStringRawBuffer(type_name, NULL);
+    prop_str = WindowsGetStringRawBuffer(property_name, NULL);
+
+    if (winmd_query_property(type_name, prop_str, &present, &has_get, &has_set))
+    {
+        *value = present && has_set;
+        return S_OK;
+    }
+
+    for (i = 0; i < ARRAY_SIZE(known_properties); ++i)
+    {
+        if (!wcscmp(type_str, known_properties[i].type_name) &&
+            !wcscmp(prop_str, known_properties[i].property_name))
+        {
+            *value = known_properties[i].present && !known_properties[i].is_readonly;
+            return S_OK;
+        }
+    }
+
+    FIXME("iface %p, type_name %s, property_name %s, value %p stub!\n", iface,
+            debugstr_hstring(type_name), debugstr_hstring(property_name), value);
 
     *value = TRUE;
     return S_OK;

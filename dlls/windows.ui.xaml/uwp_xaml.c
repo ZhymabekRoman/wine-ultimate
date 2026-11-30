@@ -169,7 +169,8 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
     if (wcsstr( cls, L"XamlUICommand" )) flags2 |= UWP_CF2_XAML_UICOMMAND;
     if (wcsstr( cls, L"FlyoutItem" )) flags2 |= UWP_CF2_FLYOUT_ITEM;
     if (wcsstr( cls, L"ContentDialog" )) flags2 |= UWP_CF2_CONTENT_DIALOG;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.DispatcherTimer" )) flags2 |= UWP_CF2_DISPATCHER_TIMER;
+    if (!wcscmp( cls, L"Windows.UI.Xaml.DispatcherTimer" ) ||
+        !wcscmp( cls, L"Microsoft.UI.Xaml.DispatcherTimer" )) flags2 |= UWP_CF2_DISPATCHER_TIMER;
     if (!wcscmp( cls, L"Windows.UI.Xaml.Data.RelativeSource" )) flags2 |= UWP_CF2_REL_SOURCE;
     if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.SymbolIcon" )) flags2 |= UWP_CF2_SYMBOL_ICON_EXACT;
     if (wcsstr( cls, L"CircleEase" )) flags2 |= UWP_CF2_CIRCLE_EASE;
@@ -2334,7 +2335,8 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     if (!impl) return E_OUTOFMEMORY;
 
     impl->nondelegating_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_nondelegating_vtbl;
-    impl->IInspectable_iface.lpVtbl = (class_name && !wcscmp( class_name, L"Windows.UI.Xaml.DispatcherTimer" ))
+    impl->IInspectable_iface.lpVtbl = (class_name && (!wcscmp( class_name, L"Windows.UI.Xaml.DispatcherTimer" ) ||
+                                                      !wcscmp( class_name, L"Microsoft.UI.Xaml.DispatcherTimer" )))
         ? (const struct IInspectableVtbl *)uwp_timer_vtbl
         : (class_name && !wcscmp( class_name, L"Microsoft.UI.Xaml.Controls.NavigationView" ))
         ? (const struct IInspectableVtbl *)uwp_navview_vtbl

@@ -23,6 +23,8 @@
 #include "weakreference.h"
 #include "winternl.h"
 #include "pathcch.h"
+#include "rometadataapi.h"
+#include "rometadata.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(wintypes);
 
@@ -608,6 +610,53 @@ HRESULT WINAPI RoResolveNamespace(HSTRING name, HSTRING windowsMetaDataDir,
     return hr;
 }
 
+static HRESULT open_winmd_import(const WCHAR *winmd_path, const WCHAR *type_name,
+        void *dispenser_in, void **import_out, UINT32 *type_def_out)
+{
+    typedef HRESULT (WINAPI *pMetaDataGetDispenser)(REFCLSID, REFIID, void **);
+    static HMODULE rometadata_mod;
+    static pMetaDataGetDispenser p_get_dispenser;
+    IMetaDataDispenser *disp = dispenser_in;
+    IMetaDataDispenser *owned_disp = NULL;
+    IMetaDataImport *import = NULL;
+    HRESULT hr;
+
+    if (GetFileAttributesW(winmd_path) == INVALID_FILE_ATTRIBUTES)
+        return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+
+    if (!disp)
+    {
+        if (!rometadata_mod)
+            rometadata_mod = LoadLibraryW(L"rometadata.dll");
+        if (!rometadata_mod)
+            return E_NOINTERFACE;
+        if (!p_get_dispenser)
+            p_get_dispenser = (pMetaDataGetDispenser)GetProcAddress(rometadata_mod, "MetaDataGetDispenser");
+        if (!p_get_dispenser)
+            return E_NOINTERFACE;
+        hr = p_get_dispenser(&CLSID_CorMetaDataDispenser, &IID_IMetaDataDispenser, (void **)&owned_disp);
+        if (FAILED(hr))
+            return hr;
+        disp = owned_disp;
+    }
+
+    hr = IMetaDataDispenser_OpenScope(disp, winmd_path, 0 /* ofRead */, &IID_IMetaDataImport, (IUnknown **)&import);
+    if (owned_disp)
+        IMetaDataDispenser_Release(owned_disp);
+    if (FAILED(hr))
+        return hr;
+
+    if (type_def_out && type_name)
+    {
+        mdTypeDef td = 0;
+        if (SUCCEEDED(IMetaDataImport_FindTypeDefByName(import, type_name, mdTokenNil, &td)) && td)
+            *type_def_out = td;
+    }
+
+    *import_out = import;
+    return S_OK;
+}
+
 HRESULT WINAPI RoGetMetaDataFile(const HSTRING name, void *metaDataDispenser,
                                  HSTRING *metaDataFilePath, void **metaDataImport,
                                  UINT32 *typeDefToken)
@@ -629,9 +678,15 @@ HRESULT WINAPI RoGetMetaDataFile(const HSTRING name, void *metaDataDispenser,
 
     if (metadata_cache_lookup( raw_name, &found_winmd, &tid ) && found_winmd)
     {
+        if (typeDefToken) *typeDefToken = tid ? tid : 0x02000001;
+        if (metaDataImport)
+        {
+            const WCHAR *raw_winmd = WindowsGetStringRawBuffer( found_winmd, NULL );
+            if (raw_winmd)
+                open_winmd_import( raw_winmd, raw_name, metaDataDispenser, metaDataImport, typeDefToken );
+        }
         if (metaDataFilePath) *metaDataFilePath = found_winmd;
         else WindowsDeleteString( found_winmd );
-        if (typeDefToken) *typeDefToken = tid ? tid : 0x02000001;
         return S_OK;
     }
 

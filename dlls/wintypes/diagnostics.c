@@ -182,7 +182,7 @@ static struct { const void **vtbl; } async_causality_tracer_factory_obj = { asyn
 static const GUID IID_ILoggingChannelOptionsFactory =
     { 0xa93151da, 0x7faf, 0x4191, { 0x87, 0x55, 0x5e, 0x86, 0xdc, 0x65, 0xd8, 0x96 } };
 static const GUID IID_ILoggingChannelOptions =
-    { 0xe6f4e768, 0xd38b, 0x4013, { 0x96, 0x5e, 0x8b, 0x53, 0xe9, 0xe2, 0x9a, 0x3f } };
+    { 0xc3e847ff, 0x0ebb, 0x4a53, { 0x8c, 0x54, 0xde, 0xc2, 0x49, 0x26, 0xcb, 0x2c } };
 
 static HRESULT WINAPI logging_channel_options_QueryInterface( void *iface, REFIID iid, void **out )
 {
@@ -288,11 +288,15 @@ static struct logging_channel_options_factory logging_channel_options_factory_ob
 };
 
 /* Windows.Foundation.Diagnostics.LoggingChannel */
+static const GUID IID_ILoggingChannelFactory =
+    { 0x4f50731a, 0x89cf, 0x4782, { 0xb3, 0xe0, 0xdc, 0xe8, 0xc9, 0x04, 0x76, 0xba } };
 static const GUID IID_ILoggingChannelFactory2 =
     { 0x4c6ef5dd, 0x3b27, 0x4dc9, { 0x99, 0xf0, 0x29, 0x9c, 0x6e, 0x46, 0x03, 0xa1 } };
 static const GUID IID_ILoggingTarget =
     { 0xe9a50343, 0x11d7, 0x4f01, { 0xb5, 0xca, 0xcf, 0x49, 0x52, 0x78, 0xc0, 0xa8 } };
 
+static const GUID IID_ILoggingChannel2 =
+    { 0xd7f6b7af, 0x762d, 0x4579, { 0x83, 0xbd, 0x52, 0xc2, 0x3b, 0xc3, 0x33, 0xbc } };
 static const GUID IID_ILoggingChannel3 =
     { 0x65f16c35, 0xe388, 0x4e26, { 0xb1, 0x7a, 0xf5, 0x1c, 0xd3, 0xa8, 0x39, 0x16 } };
 
@@ -305,6 +309,7 @@ static HRESULT WINAPI logging_channel_QueryInterface( void *iface, REFIID iid, v
         IsEqualGUID( iid, &IID_IAgileObject ) ||
         IsEqualGUID( iid, &IID_IClosable ) ||
         IsEqualGUID( iid, &IID_ILoggingTarget ) ||
+        IsEqualGUID( iid, &IID_ILoggingChannel2 ) ||
         IsEqualGUID( iid, &IID_ILoggingChannel3 ))
     {
         *out = iface;
@@ -320,31 +325,110 @@ static HRESULT WINAPI logging_channel_GetRuntimeClassName( IInspectable *iface, 
     return WindowsCreateString( L"Windows.Foundation.Diagnostics.LoggingChannel", 45, name );
 }
 
+struct logging_channel
+{
+    const void **vtbl;
+    LONG ref;
+    HSTRING name;
+};
+
+static ULONG WINAPI logging_channel_AddRef( IInspectable *iface )
+{
+    struct logging_channel *ch = (struct logging_channel *)iface;
+    return InterlockedIncrement( &ch->ref );
+}
+
+static ULONG WINAPI logging_channel_Release( IInspectable *iface )
+{
+    struct logging_channel *ch = (struct logging_channel *)iface;
+    ULONG ref = InterlockedDecrement( &ch->ref );
+    if (!ref)
+    {
+        if (ch->name) WindowsDeleteString( ch->name );
+        free( ch );
+    }
+    return ref;
+}
+
+static HRESULT WINAPI logging_channel_get_Name( void *iface, HSTRING *value )
+{
+    struct logging_channel *ch = iface;
+    if (!value) return E_POINTER;
+    if (ch->name) return WindowsDuplicateString( ch->name, value );
+    return WindowsCreateString( L"", 0, value );
+}
+
+static HRESULT WINAPI logging_channel_get_Enabled( void *iface, BOOLEAN *value )
+{
+    if (!value) return E_POINTER;
+    *value = TRUE;
+    return S_OK;
+}
+
+static HRESULT logging_channel_create( HSTRING name, IInspectable **instance );
+
+static HRESULT WINAPI logging_channel_StartActivity( void *iface, HSTRING name, IInspectable **activity )
+{
+    return logging_channel_create( name, activity );
+}
+
+static HRESULT WINAPI logging_channel_StartActivityWithFields( void *iface, HSTRING name, void *fields, IInspectable **activity )
+{
+    return logging_channel_create( name, activity );
+}
+
+static HRESULT WINAPI logging_channel_StartActivityWithLevel( void *iface, HSTRING name, void *fields, UINT32 level, IInspectable **activity )
+{
+    return logging_channel_create( name, activity );
+}
+
+static HRESULT WINAPI logging_channel_StartActivityWithOptions( void *iface, HSTRING name, void *fields, UINT32 level, void *options, IInspectable **activity )
+{
+    return logging_channel_create( name, activity );
+}
+
 static HRESULT WINAPI logging_channel_stub_ok( void *iface, ... ) { return S_OK; }
 static const void *logging_channel_vtbl[] =
 {
     logging_channel_QueryInterface,
-    async_causality_tracer_AddRef,
-    async_causality_tracer_Release,
+    logging_channel_AddRef,
+    logging_channel_Release,
     async_causality_tracer_GetIids,
     logging_channel_GetRuntimeClassName,
     async_causality_tracer_GetTrustLevel,
+    logging_channel_get_Name,
+    logging_channel_get_Enabled,
     logging_channel_stub_ok, logging_channel_stub_ok,
     logging_channel_stub_ok, logging_channel_stub_ok,
-    logging_channel_stub_ok, logging_channel_stub_ok,
-    logging_channel_stub_ok, logging_channel_stub_ok,
-    logging_channel_stub_ok, logging_channel_stub_ok,
-    logging_channel_stub_ok, logging_channel_stub_ok,
+    logging_channel_stub_ok,
+    logging_channel_StartActivity,
+    logging_channel_StartActivityWithFields,
+    logging_channel_StartActivityWithLevel,
+    logging_channel_StartActivityWithOptions,
+    logging_channel_stub_ok,
     logging_channel_stub_ok, logging_channel_stub_ok,
     logging_channel_stub_ok, logging_channel_stub_ok,
     logging_channel_stub_ok, logging_channel_stub_ok,
     logging_channel_stub_ok, logging_channel_stub_ok,
 };
-static struct { const void **vtbl; } logging_channel_obj = { logging_channel_vtbl };
+
+static HRESULT logging_channel_create( HSTRING name, IInspectable **instance )
+{
+    struct logging_channel *ch;
+    if (!instance) return E_POINTER;
+    ch = calloc( 1, sizeof(*ch) );
+    if (!ch) return E_OUTOFMEMORY;
+    ch->vtbl = logging_channel_vtbl;
+    ch->ref = 1;
+    if (name) WindowsDuplicateString( name, &ch->name );
+    *instance = (IInspectable *)ch;
+    return S_OK;
+}
 
 struct logging_channel_factory
 {
     const void **vtbl_factory;
+    const void **vtbl_factory1;
     const void **vtbl_factory2;
 };
 static struct logging_channel_factory logging_channel_factory_obj;
@@ -360,6 +444,11 @@ static HRESULT WINAPI logging_channel_factory_QueryInterface( void *iface, REFII
         *out = &logging_channel_factory_obj.vtbl_factory;
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_ILoggingChannelFactory ))
+    {
+        *out = &logging_channel_factory_obj.vtbl_factory1;
+        return S_OK;
+    }
     if (IsEqualGUID( iid, &IID_ILoggingChannelFactory2 ))
     {
         *out = &logging_channel_factory_obj.vtbl_factory2;
@@ -372,23 +461,22 @@ static HRESULT WINAPI logging_channel_factory_QueryInterface( void *iface, REFII
 
 static HRESULT WINAPI logging_channel_factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
 {
-    if (!instance) return E_POINTER;
-    *instance = (IInspectable *)&logging_channel_obj;
-    return S_OK;
+    return logging_channel_create( NULL, instance );
+}
+
+static HRESULT WINAPI logging_channel_factory1_Create( void *iface, HSTRING name, IInspectable **instance )
+{
+    return logging_channel_create( name, instance );
 }
 
 static HRESULT WINAPI logging_channel_factory2_CreateWithOptions( void *iface, HSTRING name, void *options, IInspectable **instance )
 {
-    if (!instance) return E_POINTER;
-    *instance = (IInspectable *)&logging_channel_obj;
-    return S_OK;
+    return logging_channel_create( name, instance );
 }
 
 static HRESULT WINAPI logging_channel_factory2_CreateWithOptionsAndId( void *iface, HSTRING name, void *options, GUID id, IInspectable **instance )
 {
-    if (!instance) return E_POINTER;
-    *instance = (IInspectable *)&logging_channel_obj;
-    return S_OK;
+    return logging_channel_create( name, instance );
 }
 
 static const void *logging_channel_factory_vtbl[] =
@@ -400,6 +488,17 @@ static const void *logging_channel_factory_vtbl[] =
     logging_channel_GetRuntimeClassName,
     async_causality_tracer_GetTrustLevel,
     logging_channel_factory_ActivateInstance,
+};
+static const void *logging_channel_factory1_vtbl[] =
+{
+    logging_channel_factory_QueryInterface,
+    async_causality_tracer_AddRef,
+    async_causality_tracer_Release,
+    async_causality_tracer_GetIids,
+    logging_channel_GetRuntimeClassName,
+    async_causality_tracer_GetTrustLevel,
+    logging_channel_factory1_Create,
+    logging_channel_factory2_CreateWithOptions,
 };
 static const void *logging_channel_factory2_vtbl[] =
 {
@@ -415,6 +514,7 @@ static const void *logging_channel_factory2_vtbl[] =
 static struct logging_channel_factory logging_channel_factory_obj =
 {
     logging_channel_factory_vtbl,
+    logging_channel_factory1_vtbl,
     logging_channel_factory2_vtbl,
 };
 
