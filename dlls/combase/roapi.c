@@ -599,6 +599,7 @@ static BOOL WINAPI init_class_lib_cache( INIT_ONCE *once, void *param, void **ct
         { L"Microsoft.UI.Xaml.Window",                                  L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.DispatcherTimer",                         L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Data.Binding",                            L"windows.ui.xaml.dll" },
+        { L"Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer", L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.PropertyMetadata",                        L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.DependencyProperty",                      L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Data.CollectionViewSource",               L"windows.ui.xaml.dll" },
@@ -1309,6 +1310,13 @@ static HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
         if (r == ARRAY_SIZE(roots))
         {
             size_t len, i;
+
+            if (keep_builtin_winui_xaml() && !wcsncmp( classid, L"Microsoft.UI.Xaml.", 18 ))
+            {
+                *out = wcsdup( L"windows.ui.xaml.dll" );
+                class_lib_cache_store( classid, *out, S_OK );
+                return S_OK;
+            }
 
             /* Unpackaged apps ship their activatable classes side-by-side in a dll named
              * after the class namespace (e.g. Microsoft.Windows.ApplicationModel.Resources.ResourceManager

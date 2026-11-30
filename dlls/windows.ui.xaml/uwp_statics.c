@@ -961,6 +961,8 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0x280edc61, 0x207a, 0x4d7b, { 0xb9, 0x8f, 0xce, 0x16, 0x5e, 0x1b, 0x20, 0x15 } };
         static const GUID IID_IFocusManagerStatics6_UWP =
             { 0x95d6fa97, 0xf0fc, 0x5c32, { 0xb2, 0x9d, 0x07, 0xc0, 0x4e, 0xc9, 0x66, 0xb0 } };
+        static const GUID IID_IFocusManagerStatics7_UWP =
+            { 0x3546a1b6, 0x20bf, 0x5007, { 0x92, 0x9d, 0xe6, 0xd3, 0x2e, 0x16, 0xaf, 0xe4 } };
         if (IsEqualGUID( iid, &IID_IFocusManagerStatics_UWP ))
         {
             *out = f->IFocusManagerStatics_iface.lpVtbl ? (void *)&f->IFocusManagerStatics_iface : (void *)&f->IStatics_iface;
@@ -971,7 +973,8 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             *out = (void *)&uwp_fm4_statics_obj;
             return S_OK;
         }
-        if (IsEqualGUID( iid, &IID_IFocusManagerStatics6_UWP ))
+        if (IsEqualGUID( iid, &IID_IFocusManagerStatics6_UWP ) ||
+            IsEqualGUID( iid, &IID_IFocusManagerStatics7_UWP ))
         {
             *out = (void *)&uwp_fm6_statics_obj;
             return S_OK;
@@ -1735,6 +1738,8 @@ static HRESULT WINAPI uwp_fm4_QI( void *iface, REFIID iid, void **out )
         { 0x280edc61, 0x207a, 0x4d7b, { 0xb9, 0x8f, 0xce, 0x16, 0x5e, 0x1b, 0x20, 0x15 } };
     static const GUID IID_IFocusManagerStatics6_UWP =
         { 0x95d6fa97, 0xf0fc, 0x5c32, { 0xb2, 0x9d, 0x07, 0xc0, 0x4e, 0xc9, 0x66, 0xb0 } };
+    static const GUID IID_IFocusManagerStatics7_UWP =
+        { 0x3546a1b6, 0x20bf, 0x5007, { 0x92, 0x9d, 0xe6, 0xd3, 0x2e, 0x16, 0xaf, 0xe4 } };
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
@@ -1743,7 +1748,8 @@ static HRESULT WINAPI uwp_fm4_QI( void *iface, REFIID iid, void **out )
         *out = &uwp_fm4_statics_obj;
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IFocusManagerStatics6_UWP ))
+    if (IsEqualGUID( iid, &IID_IFocusManagerStatics6_UWP ) ||
+        IsEqualGUID( iid, &IID_IFocusManagerStatics7_UWP ))
     {
         *out = &uwp_fm6_statics_obj;
         return S_OK;
