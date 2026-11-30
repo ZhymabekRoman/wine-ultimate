@@ -282,6 +282,7 @@ static struct dispatcher_queue *dispatcher_queue_from_thread( DWORD tid )
     {
         if (queue->tid == tid)
         {
+            IDispatcherQueue_AddRef( &queue->IDispatcherQueue_iface );
             LeaveCriticalSection( &dispatcher_queue_list_lock );
             return queue;
         }
@@ -1868,11 +1869,11 @@ static HRESULT WINAPI dispatcher_queue_statics_GetTrustLevel( void *iface, Trust
 }
 static HRESULT WINAPI dispatcher_queue_statics_GetForCurrentThread( void *iface, IDispatcherQueue **result )
 {
-    struct dispatcher_queue *queue = dispatcher_queue_from_thread( GetCurrentThreadId() );
+    struct dispatcher_queue *queue;
 
     if (!result) return E_POINTER;
+    queue = dispatcher_queue_from_thread( GetCurrentThreadId() );
     *result = queue ? &queue->IDispatcherQueue_iface : NULL;
-    if (*result) IDispatcherQueue_AddRef( *result );
     TRACE( "statics GetForCurrentThread returning queue %p for tid %lu.\n", *result, GetCurrentThreadId() );
     return S_OK;
 }
@@ -1923,9 +1924,13 @@ HRESULT WINAPI GetDispatcherQueueForCurrentThread( IDispatcherQueue **dispatcher
     if (!(queue = dispatcher_queue_from_thread( GetCurrentThreadId() )))
     {
         if (FAILED( hr = dispatcher_queue_create_current( &queue ) )) return hr;
+        *dispatcher_queue = &queue->IDispatcherQueue_iface;
+        IDispatcherQueue_AddRef( *dispatcher_queue );
     }
-    *dispatcher_queue = &queue->IDispatcherQueue_iface;
-    IDispatcherQueue_AddRef( *dispatcher_queue );
+    else
+    {
+        *dispatcher_queue = &queue->IDispatcherQueue_iface;
+    }
     TRACE( "returning queue %p for tid %lu.\n", *dispatcher_queue, GetCurrentThreadId() );
     return S_OK;
 }
@@ -1947,13 +1952,21 @@ HRESULT WINAPI CreateDispatcherQueueController( DispatcherQueueOptions options, 
     impl->options = options;
     impl->ref = 1;
 
-    if (options.threadType == DQTYPE_THREAD_CURRENT && !dispatcher_queue_from_thread( GetCurrentThreadId() ))
+    if (options.threadType == DQTYPE_THREAD_CURRENT)
     {
-        HRESULT hr = dispatcher_queue_create_current( &impl->queue );
-        if (FAILED( hr ))
+        struct dispatcher_queue *existing = dispatcher_queue_from_thread( GetCurrentThreadId() );
+        if (existing)
         {
-            free( impl );
-            return hr;
+            IDispatcherQueue_Release( &existing->IDispatcherQueue_iface );
+        }
+        else
+        {
+            HRESULT hr = dispatcher_queue_create_current( &impl->queue );
+            if (FAILED( hr ))
+            {
+                free( impl );
+                return hr;
+            }
         }
     }
 

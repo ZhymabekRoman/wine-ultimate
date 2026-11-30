@@ -373,25 +373,32 @@ void xaml_package_warm( void )
     TRACE( "package warm: short name %s\n", debugstr_w( short_name ) );
 }
 
+static WCHAR xaml_short_name_aumid[128];
+
+static BOOL CALLBACK init_xaml_short_name_cb( INIT_ONCE *once, void *param, void **ctx )
+{
+    WCHAR buf[256];
+    UINT32 len = ARRAY_SIZE(buf);
+
+    if (GetCurrentApplicationUserModelId( &len, buf ) == ERROR_SUCCESS && buf[0])
+    {
+        WCHAR *p = wcschr( buf, L'!' );
+        lstrcpynW( xaml_short_name_aumid, p ? p + 1 : buf, ARRAY_SIZE(xaml_short_name_aumid) );
+    }
+    return TRUE;
+}
+
 /* Short app identity for window lookups: the package DisplayName, else the
  * current AUMID app id (the part after '!'), else nothing. Matches what
  * windows.ui/corewindow.c picks as the CoreWindow class name. */
 static const WCHAR *xaml_package_short_name( void )
 {
-    static WCHAR aumid_app[128];
+    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
     const WCHAR *name = xaml_package_display_name();
-    WCHAR buf[256];
-    UINT32 len = ARRAY_SIZE(buf);
 
     if (name) return name;
-    if (aumid_app[0]) return aumid_app;
-    if (GetCurrentApplicationUserModelId( &len, buf ) == ERROR_SUCCESS && buf[0])
-    {
-        WCHAR *p = wcschr( buf, L'!' );
-        lstrcpynW( aumid_app, p ? p + 1 : buf, ARRAY_SIZE(aumid_app) );
-        if (aumid_app[0]) return aumid_app;
-    }
-    return NULL;
+    InitOnceExecuteOnce( &once, init_xaml_short_name_cb, NULL, NULL );
+    return xaml_short_name_aumid[0] ? xaml_short_name_aumid : NULL;
 }
 
 HWND xaml_find_core_window( void )

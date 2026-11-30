@@ -688,7 +688,6 @@ static void uwp_neg_cache_store( void *ptr, const void *vtbl )
 
 static __thread struct
 {
-    struct uwp_element *last_created;
     struct uwp_element *prov_first;
     struct uwp_element *prov_uc;
     int prov_depth;
@@ -725,13 +724,6 @@ struct uwp_element *uwp_elem_from_any( void *ptr )
     /* Tier 1: zero-lock O(1) vtable->offset lookup for embedded COM sub-interfaces */
     el = uwp_elem_from_vtbl_fast( ptr );
     if (el) return el;
-
-    /* TLS last-created element fast path (zero lock) */
-    {
-        struct uwp_element *lc = g_tls_elem_create.last_created;
-        if (lc && (ptr == lc || ptr == lc->outer || ptr == lc->provider_inst))
-            return lc;
-    }
 
     /* Tier 2: shared-lock O(1) hash lookup for outer, provider_inst & base pointer */
     AcquireSRWLockShared( &g_all_uwp_elems_lock );
@@ -1205,7 +1197,6 @@ static void uwp_element_destroy( struct uwp_element *impl )
 
     if (!impl) return;
 
-    if (g_tls_elem_create.last_created == impl) g_tls_elem_create.last_created = NULL;
     if (g_tls_elem_create.prov_first == impl) g_tls_elem_create.prov_first = NULL;
     if (g_tls_elem_create.prov_uc == impl) g_tls_elem_create.prov_uc = NULL;
 
@@ -2484,7 +2475,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     }
     if (wcsstr( impl->class_name, L"LoadedImageSurface" ))
         impl->ILoadedImageSurface_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_lis_vtbl;
-    if (impl->kind == UWP_KIND_PAGE) g_last_created_page = impl;
+    if (impl->kind == UWP_KIND_PAGE) __atomic_store_n( &g_last_created_page, impl, __ATOMIC_RELEASE );
     impl->grid_row_span = 1;
     impl->grid_col_span = 1;
     impl->grid_len_type = 2; /* Star */
@@ -2517,7 +2508,6 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         xaml_create_dcomp_visual( &impl->visual );
 
     register_uwp_elem( impl );
-    g_tls_elem_create.last_created = impl;
     if (g_tls_elem_create.prov_depth > 0)
     {
         if (!g_tls_elem_create.prov_first)
@@ -2620,11 +2610,12 @@ HRESULT uwp_frame_navigate_impl( void *iface, void *type_name_ptr, void *param, 
         if (SUCCEEDED(hr) && page)
         {
             struct uwp_element *page_el = uwp_elem_from_any( page );
+            struct uwp_element *last_page = __atomic_load_n( &g_last_created_page, __ATOMIC_ACQUIRE );
             TRACE( "NAVIGATE probe: page=%p g_last_created_page=%p kind=%d\n",
-                   page, g_last_created_page, g_last_created_page ? g_last_created_page->kind : -1 );
-            if (!page_el && g_last_created_page)
+                   page, last_page, last_page ? last_page->kind : -1 );
+            if (!page_el && last_page)
             {
-                page_el = g_last_created_page;
+                page_el = last_page;
                 TRACE( "uwp_frame_navigate_impl: RCW page unresolvable, using last PAGE element %p\n", page_el );
             }
             TRACE( "uwp_frame_navigate_impl page_el=%p outer=%p\n", page_el, page_el ? page_el->outer : NULL );

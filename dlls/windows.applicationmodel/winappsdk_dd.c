@@ -239,9 +239,50 @@ static const void *deployment_result_vtbl[] =
 struct winappsdk_async
 {
     const void *vtbl;
+    const void *vtbl_async_info;
     LONG ref;
 };
 
+static inline struct winappsdk_async *winappsdk_async_from_info( void *iface )
+{
+    return (struct winappsdk_async *)((char *)iface - offsetof(struct winappsdk_async, vtbl_async_info));
+}
+
+static HRESULT WINAPI winappsdk_async_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    static const GUID IID_IReferenceTracker =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    static const GUID IID_IReferenceTrackerManager =
+        { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
+    static const GUID IID_IReferenceTrackerTarget =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IWeakReferenceSource =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    struct winappsdk_async *async = iface;
+
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
+        IsEqualGUID( iid, &IID_IMarshal ) ||
+        IsEqualGUID( iid, &IID_IWeakReferenceSource ))
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
+    {
+        *out = &async->vtbl_async_info;
+        return S_OK;
+    }
+    *out = &async->vtbl;
+    return S_OK;
+}
+static HRESULT WINAPI winappsdk_async_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    static const WCHAR cls[] = L"Windows.Foundation.IAsyncOperationWithProgress";
+    return WindowsCreateString( cls, ARRAYSIZE(cls) - 1, n );
+}
 static HRESULT WINAPI winappsdk_async_put_Completed( void *iface, void *handler )
 {
     if (handler)
@@ -260,17 +301,52 @@ static HRESULT WINAPI winappsdk_async_get_ErrorCode( void *iface, HRESULT *code 
 static HRESULT WINAPI winappsdk_async_Cancel( void *iface ) { return S_OK; }
 static HRESULT WINAPI winappsdk_async_Close( void *iface ) { return S_OK; }
 
+static HRESULT WINAPI winappsdk_async_info_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return winappsdk_async_QueryInterface( winappsdk_async_from_info( iface ), iid, out );
+}
+static ULONG WINAPI winappsdk_async_info_AddRef( void *iface )
+{
+    return winappsdk_AddRef( winappsdk_async_from_info( iface ) );
+}
+static ULONG WINAPI winappsdk_async_info_Release( void *iface )
+{
+    return winappsdk_Release( winappsdk_async_from_info( iface ) );
+}
+static HRESULT WINAPI winappsdk_async_info_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winappsdk_GetIids( winappsdk_async_from_info( iface ), c, i );
+}
+static HRESULT WINAPI winappsdk_async_info_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return winappsdk_async_GetRuntimeClassName( winappsdk_async_from_info( iface ), n );
+}
+static HRESULT WINAPI winappsdk_async_info_GetTrustLevel( void *iface, TrustLevel *l )
+{
+    return winappsdk_GetTrustLevel( winappsdk_async_from_info( iface ), l );
+}
+
 static const void *winappsdk_async_vtbl[] =
 {
-    winappsdk_QueryInterface,
+    winappsdk_async_QueryInterface,
     winappsdk_AddRef,
     winappsdk_Release,
     winappsdk_GetIids,
-    winappsdk_GetRuntimeClassName,
+    winappsdk_async_GetRuntimeClassName,
     winappsdk_GetTrustLevel,
     winappsdk_async_put_Completed,
     winappsdk_async_get_Completed,
     winappsdk_async_GetResults,
+};
+
+static const void *winappsdk_async_info_vtbl[] =
+{
+    winappsdk_async_info_QueryInterface,
+    winappsdk_async_info_AddRef,
+    winappsdk_async_info_Release,
+    winappsdk_async_info_GetIids,
+    winappsdk_async_info_GetRuntimeClassName,
+    winappsdk_async_info_GetTrustLevel,
     winappsdk_async_get_Id,
     winappsdk_async_get_Status,
     winappsdk_async_get_ErrorCode,
@@ -278,7 +354,7 @@ static const void *winappsdk_async_vtbl[] =
     winappsdk_async_Close,
 };
 
-static struct winappsdk_async deployment_async_inst = { winappsdk_async_vtbl, 1 };
+static struct winappsdk_async deployment_async_inst = { winappsdk_async_vtbl, winappsdk_async_info_vtbl, 1 };
 
 static HRESULT WINAPI deployment_manager_Ensure( void *iface, void **op ) { if (op) *op = &deployment_async_inst; return S_OK; }
 static HRESULT WINAPI deployment_manager_get_CurrentPackages( void *iface, void **op );

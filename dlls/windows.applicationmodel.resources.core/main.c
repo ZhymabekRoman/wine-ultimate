@@ -165,18 +165,21 @@ static HRESULT WINAPI rm_MainResourceMap( void *iface, void **out )
 }
 static struct rm_map_entry all_maps_entries[1];
 static struct rm_map_view all_maps_view = { NULL, 1, all_maps_entries, 1 };
-static struct res_map *all_maps_map;
+static INIT_ONCE all_maps_init_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK init_all_maps( INIT_ONCE *once, void *param, void **ctx )
+{
+    all_maps_entries[0].key = (WCHAR *)L"MainPkg";
+    all_maps_entries[0].map = &main_map.vt_map;
+    all_maps_view.vt_mv = rm_map_view_vtbl;
+    return TRUE;
+}
+
 static HRESULT WINAPI rm_AllResourceMaps( void *iface, void **out )
 {
     TRACE( "rm_AllResourceMaps enter\n" );
 
-    if (!all_maps_map)
-    {
-        all_maps_map = &main_map;
-        all_maps_entries[0].key = (WCHAR *)L"MainPkg";
-        all_maps_entries[0].map = &main_map.vt_map;
-        all_maps_view.vt_mv = rm_map_view_vtbl;
-    }
+    InitOnceExecuteOnce( &all_maps_init_once, init_all_maps, NULL, NULL );
     *out = &all_maps_view.vt_mv;
     incr( &all_maps_view.ref );
     return S_OK;

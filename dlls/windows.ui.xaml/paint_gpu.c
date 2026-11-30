@@ -29,8 +29,8 @@ static inline UINT32 cr_to_argb( COLORREF cr )
     return uwp_cr_to_argb( cr );
 }
 
-static struct uwp_element *g_paint_ancestors[48];
-static int g_paint_depth = 0;
+static __thread struct uwp_element *g_paint_ancestors[48];
+static __thread int g_paint_depth = 0;
 
 static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_element *el )
 {

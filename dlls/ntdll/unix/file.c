@@ -4586,7 +4586,6 @@ void wine_path_cache_dump_stats(void)
 }
 
 /* ELF destructors of ntdll.so do not run on every Wine exit path; atexit handlers do. */
-static uint64_t path_cache_gfi_calls;
 #if defined(__x86_64__) && defined(__linux__)
 typedef int (*vdso_clock_gettime_t)( clockid_t, struct timespec * );
 static vdso_clock_gettime_t p_vdso_clock_gettime;

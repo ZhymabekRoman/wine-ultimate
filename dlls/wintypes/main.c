@@ -802,125 +802,12 @@ HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **out)
     return CLASS_E_CLASSNOTAVAILABLE;
 }
 
-/* The Microsoft.UI.Xaml shader creates its heap (first block landing at the
- * head of the shared-heap region, observed base 0x6fff00000000) during XAML
- * startup, i.e. after this DLL is already loaded. CoreCLR's ComWrappers
- * tracker walks the shader composite wrapper vtable that the shader builds in
- * the head block, and every tracker cycle faults on the first-chance
- * 0x6fff0000003b load. Pre-grow the process heap head with a few committed,
- * touched blocks so the shader's first allocation lands in a fully committed
- * region behind them. Activation-factory calls happen on the startup thread
- * before XAML boots, so the one-shot guard needs no locking. */
-static void *heap_prewarm_blocks[4];
-
-/* Arm-2 (p210 SIGBUS: arm-1 blocks straddled the shared-heap ceiling, entries
- * past ~3072 spilled into unbacked pages and the tracker's tail reads faulted):
- * 4 blocks of 16 MB each, MEM_RESERVE | MEM_COMMIT up front and one qword
- * touched per 4096-byte page, so every block lands fully backed. */
-static void heap_prewarm( void )
-{
-    static BOOL done;
-    unsigned int i, j;
-    char *p;
-
-    if (done) return;
-    done = TRUE;
-    for (i = 0; i < ARRAYSIZE(heap_prewarm_blocks); i++)
-    {
-        if (!(p = VirtualAlloc( NULL, 0x1000000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE )))
-            continue;
-        for (j = 0; j < 0x1000000; j += 0x1000) p[j] = 1;
-        heap_prewarm_blocks[i] = p;
-    }
-    /* Reserve a privately committed heap ahead of the coreclr/shader
-     * allocation phase: its 8MB initial commit is one contiguous mapping, so
-     * the virtual free area serves the next region (coreclr's heap blocks,
-     * base observed 0x6fff00000000) with a fully mapped head page instead of
-     * the 1MB-grow block whose first page faults (CompositeVtableData chunk
-     * load [header+0x38], 0x6fff0000003b).
-     *
-     * Arm-3 first probe (s228): grow the reserve 8 MB -> 32 MB. The residual
-     * 0x80131506 TryGetOrCreateObjectForComInstanceInternal fatal (survives
-     * the IApplicationDataMethods projection face in s227d) is CoreCLR
-     * ComWrappers allocating the RCW vtable chunks in this private heap; a
-     * 4x reserve lets the whole chunk family land inside the pre-mapped
-     * region instead of crossing into 1MB-grow blocks. */
-    /* Arm-3 probe 10 (s241): drop the s228 HeapCreate reserve; cover the
-     * whole observed chunk family with one fixed window instead: 128 MB at
-     * 0x6ffffc000000 spans [0x6ffffc000000, 0x700004000000), containing the
-     * heap base 0x6ffffdc00000 with growth slack and the fault-spread top
-     * 0x6ffffe0a948f (sized per lane constraint: 64 MB topped out ~0xa948f
-     * short). Coreclr's heap block lands inside fully-mapped pages; if the
-     * census shows the base moved outside, relocate the window to cover it.
-     *
-     * s242: the s241 census (BORN 95->never when HeapCreate was dropped)
-     * shows the reserve contributes layout beyond mapping, so run both:
-     * the 32 MB HeapCreate reserve AND the 128 MB window. */
-    HeapCreate( 0, 0x100000, 0x2000000 );
-    /* s243: the s241/s242 census falsifies coverage-as-driver - the 128 MB
-     * window at 0x6ffffc000000 regresses BORN 95->never in both
-     * configurations, while the 32 MB window at 0x6ffffd000000 (s240) is
-     * the favorable placement. Restore it as the active second window;
-     * the 128 MB block stays as the census-tested alternative. */
-    if ((p = VirtualAlloc( (char *)0x6ffffd000000, 0x2000000,
-                           MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE )))
-    {
-        for (j = 0; j < 0x2000000; j += 0x1000) p[j] = 1;
-    }
-    if ((p = VirtualAlloc( (char *)0x6ffffc000000, 0x8000000,
-                           MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE )))
-    {
-        for (j = 0; j < 0x8000000; j += 0x1000) p[j] = 1;
-    }
-
-    /* Arm-3 probe 3 (s230): the three face arms (s224 projection face, s228
-     * reserve grow, s229 IReferenceTracker face) leave the 0x80131506
-     * TryGetOrCreateObjectForComInstanceInternal fatal invariant, so the
-     * composite-vtable chunk fetch at the observed shader heap base
-     * 0x6fff00000000 is independent of which face QI answers. Pin the region
-     * base itself: fixed-address 32 MB reserve+commit at the observed base
-     * with one qword touched per page, so the head page (the
-     * [header+0x38]/0x6fff0000003b load site) is committed before coreclr
-     * and the XAML shader walk it. */
-    if ((p = VirtualAlloc( (char *)0x6fff00000000, 0x2000000,
-                           MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE )))
-    {
-        for (j = 0; j < 0x2000000; j += 0x1000) p[j] = 1;
-    }
-
-    /* Arm-3 probe 3b (s231, subsumed by probe 10): the 32 MB window at
-     * 0x6ffffd000000 sits inside the 128 MB probe-10 window now; kept for
-     * the census record - a failed fixed overlap is a silent no-op. */
-    if ((p = VirtualAlloc( (char *)0x6ffffd000000, 0x2000000,
-                           MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE )))
-    {
-        for (j = 0; j < 0x2000000; j += 0x1000) p[j] = 1;
-    }
-
-    /* Probe 11 (s252): seed the propertyset (values) composite block at
-     * head+0xc0 with the same 4-pair array propertyset_GetIids hands back. */
-    propertyset_pair_array_seed( (void *)0x6fff000000c0 );
-
-    /* Load-order arm (p215): pull the XAML runtime chain in ahead of the
-     * first ApplicationDataContainer.get_Values RCW cycle. With
-     * Microsoft.UI.Xaml.dll resident before CoreCLR wraps the values
-     * container, its ComWrappers provider registers the XAML-aware tracker
-     * path and the shader composite scan that drives the 6.7M-iteration
-     * first-chance AV loop (35 fatal cycles per gate) runs against live
-     * runtime data instead of a half-initialized heap. */
-    LoadLibraryW( L"CoreMessagingXP.dll" );
-    LoadLibraryW( L"Microsoft.UI.Xaml.dll" );
-    LoadLibraryW( L"Microsoft.Web.WebView2.Core.dll" );
-}
-
-
 HRESULT WINAPI DllGetActivationFactory(HSTRING classid, IActivationFactory **factory)
 {
     const WCHAR *buffer = WindowsGetStringRawBuffer(classid, NULL);
 
     TRACE("classid %s, factory %p.\n", debugstr_hstring(classid), factory);
 
-    heap_prewarm();
     *factory = NULL;
 
     if (!wcscmp(buffer, L"Windows.Foundation.Metadata.ApiInformation"))

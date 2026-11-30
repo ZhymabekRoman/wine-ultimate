@@ -78,9 +78,14 @@ void shared_visual_cache_set(HANDLE handle, IDCompositionVisual *root)
     {
         if (entry->handle == handle)
         {
-            if (entry->root != root)
-                InterlockedIncrement(&dcomp_tree_version);
+            IDCompositionVisual *old_root = entry->root;
+
             entry->root = root;
+            if (old_root != root)
+            {
+                InterlockedIncrement(&dcomp_tree_version);
+                dcomp_reclaim_push((IUnknown *)old_root);
+            }
             return;
         }
     }

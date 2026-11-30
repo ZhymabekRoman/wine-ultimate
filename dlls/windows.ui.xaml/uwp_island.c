@@ -813,7 +813,26 @@ static HRESULT WINAPI uwp_disp_ti_GetTypeAttr( ITypeInfo *iface, TYPEATTR **attr
     if (attr) *attr = (TYPEATTR *)&uwp_disp_typeattr;
     return S_OK;
 }
-static HRESULT WINAPI uwp_disp_ti_Noop( ITypeInfo *iface, ... ) { return S_OK; }
+static HRESULT WINAPI uwp_disp_ti_GetTypeComp( ITypeInfo *iface, ITypeComp **tcomp )
+{
+    if (tcomp) *tcomp = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI uwp_disp_ti_GetFuncDesc( ITypeInfo *iface, UINT idx, FUNCDESC **desc )
+{
+    if (desc) *desc = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI uwp_disp_ti_GetVarDesc( ITypeInfo *iface, UINT idx, VARDESC **desc )
+{
+    if (desc) *desc = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI uwp_disp_ti_GetNames( ITypeInfo *iface, MEMBERID mid, BSTR *names, UINT max_names, UINT *count )
+{
+    if (count) *count = 0;
+    return E_NOTIMPL;
+}
 const ITypeInfoVtbl uwp_disp_ti_vtbl;
 static ITypeInfo uwp_disp_typeinfo = { &uwp_disp_ti_vtbl };
 static HRESULT WINAPI uwp_disp_ti_GetRefTypeOfImplType( ITypeInfo *iface, UINT idx, HREFTYPE *href )
@@ -822,57 +841,100 @@ static HRESULT WINAPI uwp_disp_ti_GetRefTypeOfImplType( ITypeInfo *iface, UINT i
     if (href) *href = 1;
     return idx ? DISP_E_BADINDEX : S_OK;
 }
+static HRESULT WINAPI uwp_disp_ti_GetImplTypeFlags( ITypeInfo *iface, UINT idx, INT *flags )
+{
+    if (flags) *flags = 0;
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI uwp_disp_ti_GetIDsOfNames( ITypeInfo *iface, LPOLESTR *names, UINT count, MEMBERID *ids )
+{
+    UINT i;
+    if (ids)
+        for (i = 0; i < count; i++) ids[i] = DISPID_UNKNOWN;
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI uwp_disp_ti_Invoke( ITypeInfo *iface, void *inst, MEMBERID mid, WORD flags,
+        DISPPARAMS *params, VARIANT *result, EXCEPINFO *excep, UINT *argerr )
+{
+    if (result) V_VT( result ) = VT_EMPTY;
+    return E_NOTIMPL;
+}
 static HRESULT WINAPI uwp_disp_ti_GetRefTypeInfo( ITypeInfo *iface, HREFTYPE href, ITypeInfo **info )
 {
     struct uwp_element *impl = uwp_elem_from_any( (IInspectable *)iface );
-    if (info) *info = impl ? &impl->ITypeInfo_iface : (ITypeInfo *)&uwp_disp_typeinfo;
+    if (!info) return E_POINTER;
+    *info = impl ? &impl->ITypeInfo_iface : (ITypeInfo *)&uwp_disp_typeinfo;
+    ITypeInfo_AddRef( *info );
     return S_OK;
 }
+static BSTR uwp_sys_alloc_string( const WCHAR *s )
+{
+    typedef BSTR (WINAPI *p_SysAllocString)( const OLECHAR * );
+    static p_SysAllocString fn;
+    p_SysAllocString f = __atomic_load_n( &fn, __ATOMIC_ACQUIRE );
+
+    if (!f)
+    {
+        HMODULE mod = LoadLibraryW( L"oleaut32.dll" );
+        if (mod)
+        {
+            f = (p_SysAllocString)GetProcAddress( mod, "SysAllocString" );
+            if (f) __atomic_store_n( &fn, f, __ATOMIC_RELEASE );
+        }
+    }
+    return f ? f( s ) : NULL;
+}
+
 static HRESULT WINAPI uwp_disp_ti_GetDocumentation( ITypeInfo *iface, MEMBERID mid,
         BSTR *name, BSTR *docstr, DWORD *hcontext, BSTR *helpfile )
 {
-    static SRWLOCK doc_lock = SRWLOCK_INIT;
-    static WCHAR cached_cls[128];
-    static OLECHAR cached_bstr[128];
     struct uwp_element *impl = uwp_elem_from_any( (IInspectable *)iface );
     const WCHAR *cls = (impl && impl->class_name[0]) ? impl->class_name : L"Windows.UI.Xaml.DependencyObject";
-    AcquireSRWLockExclusive( &doc_lock );
-    if (wcscmp( cached_cls, cls ))
+    if (name)
     {
-        lstrcpynW( cached_cls, cls, ARRAY_SIZE(cached_cls) );
-        lstrcpynW( cached_bstr, cls, ARRAY_SIZE(cached_bstr) );
+        *name = uwp_sys_alloc_string( cls );
+        if (!*name) return E_OUTOFMEMORY;
     }
-    if (name) *name = cached_bstr;
-    ReleaseSRWLockExclusive( &doc_lock );
     if (docstr) *docstr = NULL;
     if (hcontext) *hcontext = 0;
     if (helpfile) *helpfile = NULL;
     return S_OK;
 }
+static HRESULT WINAPI uwp_disp_ti_GetContainingTypeLib( ITypeInfo *iface, ITypeLib **tlib, UINT *idx )
+{
+    if (tlib) *tlib = NULL;
+    if (idx) *idx = 0;
+    return E_NOTIMPL;
+}
+static void WINAPI uwp_disp_ti_ReleaseTypeAttr( ITypeInfo *iface, TYPEATTR *attr ) {}
+static void WINAPI uwp_disp_ti_ReleaseFuncDesc( ITypeInfo *iface, FUNCDESC *desc ) {}
+static void WINAPI uwp_disp_ti_ReleaseVarDesc( ITypeInfo *iface, VARDESC *desc ) {}
 static HRESULT WINAPI uwp_disp_ti_QI( ITypeInfo *iface, REFIID iid, void **out )
 {
     return uwp_sub_QueryInterface( (IInspectable *)iface, iid, out );
 }
 static ULONG WINAPI uwp_disp_ti_AddRef( ITypeInfo *iface ) { return uwp_sub_AddRef( (IInspectable *)iface ); }
 static ULONG WINAPI uwp_disp_ti_Release( ITypeInfo *iface ) { return uwp_sub_Release( (IInspectable *)iface ); }
-#define TI_NOOP(...) ((HRESULT (WINAPI *)(ITypeInfo *, __VA_ARGS__))uwp_disp_ti_Noop)
 const ITypeInfoVtbl uwp_disp_ti_vtbl =
 {
     .QueryInterface = uwp_disp_ti_QI,
     .AddRef = uwp_disp_ti_AddRef,
     .Release = uwp_disp_ti_Release,
     .GetTypeAttr = uwp_disp_ti_GetTypeAttr,
-    .GetTypeComp = TI_NOOP(ITypeComp **),
-    .GetFuncDesc = TI_NOOP(UINT, FUNCDESC **),
-    .GetVarDesc = TI_NOOP(UINT, VARDESC **),
+    .GetTypeComp = uwp_disp_ti_GetTypeComp,
+    .GetFuncDesc = uwp_disp_ti_GetFuncDesc,
+    .GetVarDesc = uwp_disp_ti_GetVarDesc,
+    .GetNames = uwp_disp_ti_GetNames,
     .GetRefTypeOfImplType = uwp_disp_ti_GetRefTypeOfImplType,
-    .GetImplTypeFlags = TI_NOOP(UINT, INT *),
-    .GetIDsOfNames = TI_NOOP(OLECHAR **, UINT, MEMBERID *),
-    .Invoke = TI_NOOP(void *, MEMBERID, WORD, DISPPARAMS *, VARIANT *, EXCEPINFO *, UINT *),
+    .GetImplTypeFlags = uwp_disp_ti_GetImplTypeFlags,
+    .GetIDsOfNames = uwp_disp_ti_GetIDsOfNames,
+    .Invoke = uwp_disp_ti_Invoke,
     .GetDocumentation = uwp_disp_ti_GetDocumentation,
-    .GetNames = TI_NOOP(MEMBERID, BSTR *, UINT, UINT *),
-    .GetContainingTypeLib = TI_NOOP(ITypeLib **, UINT *),
+    .GetContainingTypeLib = uwp_disp_ti_GetContainingTypeLib,
     .GetRefTypeInfo = uwp_disp_ti_GetRefTypeInfo,
+    .ReleaseTypeAttr = uwp_disp_ti_ReleaseTypeAttr,
+    .ReleaseFuncDesc = uwp_disp_ti_ReleaseFuncDesc,
+    .ReleaseVarDesc = uwp_disp_ti_ReleaseVarDesc,
 };
 
 HRESULT WINAPI uwp_disp_GetTypeInfoCount( IDispatch *iface, UINT *count )
@@ -887,6 +949,7 @@ HRESULT WINAPI uwp_disp_GetTypeInfo( IDispatch *iface, UINT idx, LCID lcid, ITyp
     if (idx) return DISP_E_BADINDEX;
     impl = uwp_elem_from_any( (IInspectable *)iface );
     *info = impl ? &impl->ITypeInfo_iface : (ITypeInfo *)&uwp_disp_typeinfo;
+    ITypeInfo_AddRef( *info );
     return S_OK;
 }
 HRESULT WINAPI uwp_disp_GetIDsOfNames( IDispatch *iface, REFIID riid, LPOLESTR *names,
@@ -962,7 +1025,7 @@ BOOL uwp_dispatch_keydown( HWND hwnd, UINT vk, LPARAM lparam, void *island_root_
     if (g_focused_textbox && !(mods & 3))
         return FALSE;
     active_page = island_root ? uwp_find_owning_page( island_root )
-                              : (g_navigated_page_el ? g_navigated_page_el : g_last_created_page);
+                              : (g_navigated_page_el ? g_navigated_page_el : __atomic_load_n( &g_last_created_page, __ATOMIC_ACQUIRE ));
 
     for (pass = 0; pass < 2; pass++)
     {

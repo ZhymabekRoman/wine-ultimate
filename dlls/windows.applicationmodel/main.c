@@ -40,13 +40,43 @@ static const void *startup_task_factory = startup_task_factory_vtbl;
 struct startup_task_async
 {
     const void *vtbl;
+    const void *vtbl_async_info;
     LONG ref;
 };
 
+static inline struct startup_task_async *startup_task_async_from_info( void *iface )
+{
+    return (struct startup_task_async *)((char *)iface - offsetof(struct startup_task_async, vtbl_async_info));
+}
+
 static HRESULT WINAPI startup_task_async_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    static const GUID IID_IReferenceTracker =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    static const GUID IID_IReferenceTrackerManager =
+        { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
+    static const GUID IID_IReferenceTrackerTarget =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IWeakReferenceSource =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    struct startup_task_async *async = iface;
+
     if (!out) return E_POINTER;
-    *out = iface;
+    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
+        IsEqualGUID( iid, &IID_IMarshal ) ||
+        IsEqualGUID( iid, &IID_IWeakReferenceSource ))
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
+    {
+        *out = &async->vtbl_async_info;
+        return S_OK;
+    }
+    *out = &async->vtbl;
     return S_OK;
 }
 static ULONG WINAPI startup_task_async_AddRef( void *iface ) { return 2; }
@@ -93,6 +123,31 @@ static HRESULT WINAPI startup_task_async_get_ErrorCode( void *iface, HRESULT *co
 static HRESULT WINAPI startup_task_async_Cancel( void *iface ) { return S_OK; }
 static HRESULT WINAPI startup_task_async_Close( void *iface ) { return S_OK; }
 
+static HRESULT WINAPI startup_task_async_info_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return startup_task_async_QueryInterface( startup_task_async_from_info( iface ), iid, out );
+}
+static ULONG WINAPI startup_task_async_info_AddRef( void *iface )
+{
+    return startup_task_async_AddRef( startup_task_async_from_info( iface ) );
+}
+static ULONG WINAPI startup_task_async_info_Release( void *iface )
+{
+    return startup_task_async_Release( startup_task_async_from_info( iface ) );
+}
+static HRESULT WINAPI startup_task_async_info_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return startup_task_async_GetIids( startup_task_async_from_info( iface ), c, i );
+}
+static HRESULT WINAPI startup_task_async_info_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return startup_task_async_GetRuntimeClassName( startup_task_async_from_info( iface ), n );
+}
+static HRESULT WINAPI startup_task_async_info_GetTrustLevel( void *iface, TrustLevel *l )
+{
+    return startup_task_async_GetTrustLevel( startup_task_async_from_info( iface ), l );
+}
+
 static const void *startup_task_async_vtbl[] =
 {
     startup_task_async_QueryInterface,
@@ -104,6 +159,16 @@ static const void *startup_task_async_vtbl[] =
     startup_task_async_put_Completed,
     startup_task_async_get_Completed,
     startup_task_async_GetResults,
+};
+
+static const void *startup_task_async_info_vtbl[] =
+{
+    startup_task_async_info_QueryInterface,
+    startup_task_async_info_AddRef,
+    startup_task_async_info_Release,
+    startup_task_async_info_GetIids,
+    startup_task_async_info_GetRuntimeClassName,
+    startup_task_async_info_GetTrustLevel,
     startup_task_async_get_Id,
     startup_task_async_get_Status,
     startup_task_async_get_ErrorCode,
@@ -111,7 +176,7 @@ static const void *startup_task_async_vtbl[] =
     startup_task_async_Close,
 };
 
-static struct startup_task_async startup_task_async_inst = { startup_task_async_vtbl, 1 };
+static struct startup_task_async startup_task_async_inst = { startup_task_async_vtbl, startup_task_async_info_vtbl, 1 };
 
 static HRESULT WINAPI startup_task_QueryInterface( void *iface, REFIID iid, void **out )
 {

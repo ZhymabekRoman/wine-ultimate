@@ -1407,6 +1407,7 @@ static void console_server_ioctl( struct fd *fd, ioctl_code_t code, struct async
                             if (iosb) release_object( iosb );
                             release_object( call->async );
                         }
+                        free( call->win_in_buf );
                         free( call->win_out_buf );
                         free( call );
                         break;
@@ -1472,6 +1473,7 @@ static void console_server_ioctl( struct fd *fd, ioctl_code_t code, struct async
                             if (iosb) release_object( iosb );
                             release_object( call->async );
                         }
+                        free( call->win_in_buf );
                         free( call->win_out_buf );
                         free( call );
                         break;

@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "private.h"
+#include "appmodel.h"
 #include "winreg.h"
 #include "objbase.h"
 
@@ -774,6 +775,13 @@ static struct winrt_map_view *store_create_map_view( HSTRING *keys, IInspectable
     {
         impl->keys = calloc( count, sizeof(HSTRING) );
         impl->values = calloc( count, sizeof(IInspectable *) );
+        if (!impl->keys || !impl->values)
+        {
+            free( impl->keys );
+            free( impl->values );
+            free( impl );
+            return NULL;
+        }
         for (UINT32 i = 0; i < count; i++)
         {
             WindowsDuplicateString( keys[i], &impl->keys[i] );
@@ -3580,17 +3588,20 @@ static void get_app_store_products( const WCHAR *req_id, HSTRING *keys, IInspect
 
     if (!count)
     {
-        WCHAR buf[MAX_PATH];
-        const WCHAR *pkg_id = L"Microsoft.WindowsStore_8wekyb3d8bbwe";
-        struct store_product *prod;
-        if (package_get_reg_str( L"PackageName", buf, ARRAY_SIZE(buf) ))
-            pkg_id = buf;
-        prod = store_product_create( pkg_id, L"Microsoft Store", L"Microsoft Store", L"Application" );
-        if (prod)
+        WCHAR buf[MAX_PATH], disp[MAX_PATH];
+        UINT32 len = ARRAY_SIZE(buf);
+
+        if ((GetCurrentPackageFullName( &len, buf ) == ERROR_SUCCESS && buf[0]) ||
+            package_get_reg_str( L"PackageName", buf, ARRAY_SIZE(buf) ))
         {
-            WindowsCreateString( pkg_id, wcslen(pkg_id), &keys[count] );
-            vals[count] = (IInspectable *)&prod->vtbl;
-            count++;
+            const WCHAR *title = (package_get_reg_str( L"DisplayName", disp, ARRAY_SIZE(disp) ) && disp[0]) ? disp : buf;
+            struct store_product *prod = store_product_create( buf, title, title, L"Application" );
+            if (prod)
+            {
+                WindowsCreateString( buf, wcslen(buf), &keys[count] );
+                vals[count] = (IInspectable *)&prod->vtbl;
+                count++;
+            }
         }
     }
 
@@ -3630,6 +3641,7 @@ static HRESULT WINAPI store_ctx_GetStoreProductsAsync( void *iface, void *pk, vo
                         UINT32 added = 0;
                         get_app_store_products( raw_id, &keys[count], &vals[count], 1, &added );
                         count += added;
+                        WindowsDeleteString( cur_id );
                     }
                     if (FAILED(pMoveNext( iter_unk, &has ))) break;
                 }

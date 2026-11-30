@@ -81,7 +81,7 @@ struct uwp_element *uwp_find_owning_page( struct uwp_element *el )
         depth++;
     }
     if (el && el->owner_component) return el->owner_component;
-    return g_navigated_page_el ? g_navigated_page_el : g_last_created_page;
+    return g_navigated_page_el ? g_navigated_page_el : __atomic_load_n( &g_last_created_page, __ATOMIC_ACQUIRE );
 }
 
 void uwp_accel_register( struct uwp_element *accel_el, struct uwp_element *target_el,
@@ -163,7 +163,8 @@ void uwp_clear_global_elem_refs( struct uwp_element *el )
     if (g_captured_elem == el) g_captured_elem = NULL;
     if (g_hovered_elem == el) g_hovered_elem = NULL;
     if (g_focused_textbox == el) g_focused_textbox = NULL;
-    if (g_last_created_page == el) g_last_created_page = NULL;
+    if (__atomic_load_n( &g_last_created_page, __ATOMIC_RELAXED ) == el)
+        __atomic_store_n( &g_last_created_page, NULL, __ATOMIC_RELEASE );
     if (g_navigated_page_el == el) g_navigated_page_el = NULL;
     if (g_popup_owner_el == el) g_popup_owner_el = NULL;
     if (g_last_closed_flyout == el) g_last_closed_flyout = NULL;

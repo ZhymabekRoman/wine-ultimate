@@ -266,8 +266,8 @@ void uwp_combobox_set_open( struct uwp_element *cb, BOOL open )
 
 void uwp_selector_set_selection( struct uwp_element *impl, INT32 new_idx, IInspectable *new_item, BOOL by_index, BOOL fire_event )
 {
-    static struct uwp_element *sel_sync_stack[16];
-    static int sel_sync_depth = 0;
+    static __thread struct uwp_element *sel_sync_stack[16];
+    static __thread int sel_sync_depth = 0;
     IInspectable *items[256];
     int count, i, si;
     INT32 resolved_idx = -1;

@@ -2776,19 +2776,15 @@ static const ICoreWindowAdapterInteropVtbl core_window_adapter_vtbl =
  * then the GetCurrentApplicationUserModelId app id (the part after '!'), then the
  * classic name. windows.ui.xaml seeds ApplicationShortName from the manifest-resolved
  * DisplayName at package init; a XAML app therefore lands on its package display name. */
-static const WCHAR *core_window_class_name( void )
+static WCHAR core_window_class_cached[128];
+
+static BOOL CALLBACK core_window_class_init_cb( INIT_ONCE *once, void *param, void **context )
 {
-    static const WCHAR default_class[] = L"Windows.UI.Core.CoreWindow";
     static const WCHAR appmodel_key[] = L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\";
     static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
-    static WCHAR cached[128];
-    static BOOL done;
-    WCHAR full[330], sub[640], val[128];
+    WCHAR full[330], path[640], val[128];
     UINT32 len;
     SIZE_T i;
-
-    if (done) return cached[0] ? cached : default_class;
-    done = TRUE;
 
     len = ARRAY_SIZE( full );
     if (GetCurrentPackageFullName( &len, full ) == ERROR_SUCCESS && full[0])
@@ -2802,15 +2798,10 @@ static const WCHAR *core_window_class_name( void )
             {
                 SIZE_T k;
                 HKEY hkey;
-                lstrcpyW( sub, full );
-                lstrcatW( sub, subkeys[j] );
-                {
-                    WCHAR path[640];
-                    lstrcpyW( path, appmodel_key );
-                    lstrcatW( path, sub );
-                    if (RegOpenKeyExW( roots[i], path, 0, KEY_READ, &hkey ) != ERROR_SUCCESS)
-                        continue;
-                }
+                if (swprintf( path, ARRAY_SIZE( path ), L"%s%s%s", appmodel_key, full, subkeys[j] ) < 0)
+                    continue;
+                if (RegOpenKeyExW( roots[i], path, 0, KEY_READ, &hkey ) != ERROR_SUCCESS)
+                    continue;
                 for (k = 0; k < ARRAY_SIZE( values ); k++)
                 {
                     DWORD type = 0, size = sizeof(val);
@@ -2818,8 +2809,8 @@ static const WCHAR *core_window_class_name( void )
                     if (ret == ERROR_SUCCESS && type == REG_SZ && val[0])
                     {
                         RegCloseKey( hkey );
-                        lstrcpynW( cached, val, ARRAY_SIZE(cached) );
-                        return cached;
+                        lstrcpynW( core_window_class_cached, val, ARRAY_SIZE(core_window_class_cached) );
+                        return TRUE;
                     }
                 }
                 RegCloseKey( hkey );
@@ -2833,12 +2824,18 @@ static const WCHAR *core_window_class_name( void )
         WCHAR *p = wcschr( val, L'!' );
         const WCHAR *app = p ? p + 1 : val;
         if (*app)
-        {
-            lstrcpynW( cached, app, ARRAY_SIZE(cached) );
-            return cached;
-        }
+            lstrcpynW( core_window_class_cached, app, ARRAY_SIZE(core_window_class_cached) );
     }
-    return default_class;
+    return TRUE;
+}
+
+static const WCHAR *core_window_class_name( void )
+{
+    static const WCHAR default_class[] = L"Windows.UI.Core.CoreWindow";
+    static INIT_ONCE init_once = INIT_ONCE_STATIC_INIT;
+
+    InitOnceExecuteOnce( &init_once, core_window_class_init_cb, NULL, NULL );
+    return core_window_class_cached[0] ? core_window_class_cached : default_class;
 }
 
 /* Create a CoreWindow with its own dispatcher. The shell's window factory hands the window its

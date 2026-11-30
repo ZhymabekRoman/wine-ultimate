@@ -441,24 +441,51 @@ static HRESULT WINAPI headers_TryAppendWithoutValidation( IHttpHeaderCollection 
 }
 static HRESULT WINAPI headers_stub_ok( void *iface ) { TRACE( "headers_stub_ok\n" ); return S_OK; }
 
+static const GUID header_val_coll_iids[] =
+{
+    { 0x9a586b89, 0xd5d0, 0x4fbe, { 0xbd, 0x9d, 0xb5, 0xb3, 0x63, 0x68, 0x11, 0xb4 } }, /* IHttpCacheDirectiveHeaderValueCollection */
+    { 0xe4f56c1d, 0x5142, 0x4e00, { 0x8e, 0x0f, 0x01, 0x95, 0x09, 0x33, 0x76, 0x29 } }, /* IHttpConnectionOptionHeaderValueCollection */
+    { 0x7c0d753e, 0xe899, 0x4378, { 0xb5, 0xc8, 0x41, 0x2d, 0x82, 0x07, 0x11, 0xcc } }, /* IHttpContentCodingWithQualityHeaderValueCollection */
+    { 0xf3f44350, 0x581e, 0x4ecc, { 0x9f, 0x59, 0xe5, 0x07, 0xd0, 0x4f, 0x06, 0xe6 } }, /* IHttpCookiePairHeaderValueCollection */
+    { 0xe78521b3, 0xa0e2, 0x4ac4, { 0x9e, 0x66, 0x79, 0x70, 0x6c, 0xb9, 0xfd, 0x58 } }, /* IHttpExpectationHeaderValueCollection */
+    { 0x885d5abd, 0x4b4f, 0x480a, { 0x89, 0xce, 0x8a, 0xed, 0xce, 0xe6, 0xe3, 0xa0 } }, /* IHttpLanguageRangeWithQualityHeaderValueCollection */
+    { 0x3c0c6b73, 0x1342, 0x4587, { 0xa0, 0x56, 0x18, 0xd0, 0x2f, 0xf6, 0x71, 0x65 } }, /* IHttpMediaTypeWithQualityHeaderValueCollection */
+    { 0x877df74a, 0xd69b, 0x44f8, { 0xad, 0x4f, 0x45, 0x3a, 0xf9, 0xc4, 0x2e, 0xd0 } }, /* IHttpProductInfoHeaderValueCollection */
+    { 0x202c8c34, 0x2c03, 0x49b8, { 0x96, 0x65, 0x73, 0xe2, 0x7c, 0xb2, 0xfc, 0x79 } }, /* IHttpTransferCodingHeaderValueCollection */
+};
+
 struct header_subcol { const void *lpVtbl; LONG ref; const WCHAR *cls_name; };
 static HRESULT WINAPI subcol_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker_local =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
-    static const GUID IID_IMarshal_local =
-        { 0x00000003, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
     struct header_subcol *impl = iface;
+    size_t i;
     TRACE( "subcol_QI %s (%s)\n", debugstr_guid( iid ), debugstr_w( impl->cls_name ) );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ) || IsEqualGUID( iid, &IID_IMarshal_local ))
+    if (!iid)
     {
         *out = NULL;
-        return E_NOINTERFACE;
+        return E_INVALIDARG;
     }
-    *out = iface;
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ))
+    {
+        *out = iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    for (i = 0; i < ARRAY_SIZE(header_val_coll_iids); i++)
+    {
+        if (IsEqualGUID( iid, &header_val_coll_iids[i] ))
+        {
+            *out = iface;
+            InterlockedIncrement( &impl->ref );
+            return S_OK;
+        }
+    }
+    FIXME( "unsupported iid %s (%s)\n", debugstr_guid( iid ), debugstr_w( impl->cls_name ) );
+    *out = NULL;
+    return E_NOINTERFACE;
 }
 static ULONG WINAPI subcol_AddRef( void *iface ) { return InterlockedIncrement( &((struct header_subcol *)iface)->ref ); }
 static ULONG WINAPI subcol_Release( void *iface )
@@ -477,17 +504,106 @@ static HRESULT WINAPI subcol_GetRuntimeClassName( void *iface, HSTRING *n )
     return WindowsCreateString( cls, wcslen( cls ), n );
 }
 static HRESULT WINAPI subcol_GetTrustLevel( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
-static HRESULT WINAPI subcol_noop_ok( void *iface, void *a, void *b, void *c )
+static HRESULT WINAPI subcol_GetAt( void *iface, UINT32 index, void **out )
 {
-    TRACE( "subcol_noop_ok a=%p b=%p c=%p\n", a, b, c );
+    TRACE( "subcol_GetAt index=%u\n", index );
+    if (out) *out = NULL;
+    return E_BOUNDS;
+}
+static HRESULT WINAPI subcol_get_Size( void *iface, UINT32 *size )
+{
+    TRACE( "subcol_get_Size\n" );
+    if (!size) return E_POINTER;
+    *size = 0;
     return S_OK;
+}
+static HRESULT WINAPI subcol_GetView( void *iface, void **view )
+{
+    TRACE( "subcol_GetView\n" );
+    if (view) *view = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI subcol_IndexOf( void *iface, void *value, UINT32 *index, boolean *found )
+{
+    TRACE( "subcol_IndexOf value=%p\n", value );
+    if (index) *index = 0;
+    if (found) *found = FALSE;
+    return S_OK;
+}
+static HRESULT WINAPI subcol_SetAt( void *iface, UINT32 index, void *value )
+{
+    TRACE( "subcol_SetAt index=%u value=%p\n", index, value );
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI subcol_InsertAt( void *iface, UINT32 index, void *value )
+{
+    TRACE( "subcol_InsertAt index=%u value=%p\n", index, value );
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI subcol_RemoveAt( void *iface, UINT32 index )
+{
+    TRACE( "subcol_RemoveAt index=%u\n", index );
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI subcol_Append( void *iface, void *value )
+{
+    TRACE( "subcol_Append value=%p\n", value );
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI subcol_RemoveAtEnd( void *iface )
+{
+    TRACE( "subcol_RemoveAtEnd\n" );
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI subcol_Clear( void *iface )
+{
+    TRACE( "subcol_Clear\n" );
+    return S_OK;
+}
+static HRESULT WINAPI subcol_GetMany( void *iface, UINT32 start_index, UINT32 capacity, void **items, UINT32 *actual )
+{
+    TRACE( "subcol_GetMany start=%u cap=%u\n", start_index, capacity );
+    if (!actual) return E_POINTER;
+    *actual = 0;
+    return S_OK;
+}
+static HRESULT WINAPI subcol_ReplaceAll( void *iface, UINT32 count, void **items )
+{
+    TRACE( "subcol_ReplaceAll count=%u\n", count );
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI subcol_First( void *iface, void **out )
+{
+    TRACE( "subcol_First\n" );
+    if (out) *out = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI subcol_notimpl( void *iface )
+{
+    TRACE( "subcol_notimpl\n" );
+    return E_NOTIMPL;
 }
 static const void * const subcol_vtbl[24] =
 {
     subcol_QI, subcol_AddRef, subcol_Release, subcol_GetIids, subcol_GetRuntimeClassName, subcol_GetTrustLevel,
-    subcol_noop_ok, subcol_noop_ok, subcol_noop_ok, subcol_noop_ok, subcol_noop_ok, subcol_noop_ok,
-    subcol_noop_ok, subcol_noop_ok, subcol_noop_ok, subcol_noop_ok, subcol_noop_ok, subcol_noop_ok,
-    subcol_noop_ok, subcol_noop_ok, subcol_noop_ok, subcol_noop_ok, subcol_noop_ok, subcol_noop_ok,
+    subcol_GetAt,
+    subcol_get_Size,
+    subcol_GetView,
+    subcol_IndexOf,
+    subcol_SetAt,
+    subcol_InsertAt,
+    subcol_RemoveAt,
+    subcol_Append,
+    subcol_RemoveAtEnd,
+    subcol_Clear,
+    subcol_GetMany,
+    subcol_ReplaceAll,
+    subcol_First,
+    subcol_notimpl,
+    subcol_notimpl,
+    subcol_notimpl,
+    subcol_notimpl,
+    subcol_notimpl,
 };
 
 static HRESULT headers_make_subcol( const WCHAR *cls_name, void **out )

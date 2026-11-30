@@ -727,7 +727,12 @@ static ULONG WINAPI kfa6_Release( void *iface ) { return keyframe_Release( &impl
 static HRESULT WINAPI kfa6_GetIids( void *iface, ULONG *c, IID **i ) { return keyframe_GetIids( &impl_from_kfa6(iface)->ICompositionAnimation_iface, c, i ); }
 static HRESULT WINAPI kfa6_GetRuntimeClassName( void *iface, HSTRING *n ) { return keyframe_GetRuntimeClassName( &impl_from_kfa6(iface)->ICompositionAnimation_iface, n ); }
 static HRESULT WINAPI kfa6_GetTrustLevel( void *iface, TrustLevel *l ) { return keyframe_GetTrustLevel( &impl_from_kfa6(iface)->ICompositionAnimation_iface, l ); }
-static HRESULT WINAPI kfa6_stub( void *iface, void *a1, void *a2 ) { TRACE( "iface %p, a1 %p, a2 %p\n", iface, a1, a2 ); return S_OK; }
+static HRESULT WINAPI kfa6_slot6( void *iface ) { FIXME( "iface %p stub!\n", iface ); return E_NOTIMPL; }
+static HRESULT WINAPI kfa6_slot7( void *iface ) { FIXME( "iface %p stub!\n", iface ); return E_NOTIMPL; }
+static HRESULT WINAPI kfa6_slot8( void *iface ) { FIXME( "iface %p stub!\n", iface ); return E_NOTIMPL; }
+static HRESULT WINAPI kfa6_slot9( void *iface ) { FIXME( "iface %p stub!\n", iface ); return E_NOTIMPL; }
+static HRESULT WINAPI kfa6_slot10( void *iface ) { FIXME( "iface %p stub!\n", iface ); return E_NOTIMPL; }
+static HRESULT WINAPI kfa6_slot11( void *iface ) { FIXME( "iface %p stub!\n", iface ); return E_NOTIMPL; }
 static const void *kfa6_vtbl[] =
 {
     kfa6_QueryInterface,
@@ -736,12 +741,12 @@ static const void *kfa6_vtbl[] =
     kfa6_GetIids,
     kfa6_GetRuntimeClassName,
     kfa6_GetTrustLevel,
-    kfa6_stub,
-    kfa6_stub,
-    kfa6_stub,
-    kfa6_stub,
-    kfa6_stub,
-    kfa6_stub,
+    kfa6_slot6,
+    kfa6_slot7,
+    kfa6_slot8,
+    kfa6_slot9,
+    kfa6_slot10,
+    kfa6_slot11,
 };
 
 DEFINE_INHERITED_PROLOGUE( keyframe_object, ICompositionObject, struct keyframe_animation,
