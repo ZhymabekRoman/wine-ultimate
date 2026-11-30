@@ -7749,8 +7749,8 @@ static NTSTATUS server_ioctl_file( HANDLE handle, HANDLE event,
         {
             req->code        = code;
             req->async       = server_async( handle, &async->io, event, apc, apc_context, iosb_client_ptr(io) );
-            wine_server_add_data( req, in_buffer, in_size );
-            if ((code & 3) != METHOD_BUFFERED) wine_server_add_data( req, out_buffer, out_size );
+            if (code != 0x500006) wine_server_add_data( req, in_buffer, in_size );
+            if (code != 0x500006 && (code & 3) != METHOD_BUFFERED) wine_server_add_data( req, out_buffer, out_size );
             wine_server_set_reply( req, out_buffer, out_size );
             status = virtual_locked_server_call( req );
             wait_handle = wine_server_ptr_handle( reply->wait );

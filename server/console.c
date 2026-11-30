@@ -522,31 +522,36 @@ static int format_win_condrv_msg( struct console_server *server, struct console_
         }
         break;
     case IOCTL_CONDRV_READ_INPUT:
+    case IOCTL_CONDRV_PEEK:
         msg->object = server->win_input_obj;
         msg->function = 7; /* CONSOLE_IO_USER_DEFINED */
-        msg->input_size = 8;
-        msg->output_size = iosb ? iosb->out_size : 0;
+        msg->input_size = 16; /* 8-byte user-defined header + 8-byte CONSOLE_GETCONSOLEINPUT_MSG */
+        msg->output_size = 8 + (iosb ? iosb->out_size : 0);
         msg->api_number = 0x01000004; /* ConsolepGetConsoleInput */
         msg->api_desc_size = 8;
         if (iosb && iosb->in_data && iosb->in_size >= 2)
             *(unsigned short *)&msg->payload[4] = *(const unsigned short *)iosb->in_data;
+        else if (ioctl->code == IOCTL_CONDRV_PEEK)
+            *(unsigned short *)&msg->payload[4] = 3;
         msg->payload[6] = 1; /* Unicode */
         break;
     case IOCTL_CONDRV_READ_CONSOLE:
         msg->object = server->win_input_obj;
         msg->function = 7; /* CONSOLE_IO_USER_DEFINED */
-        msg->input_size = 24;
-        msg->output_size = iosb ? iosb->out_size : 0;
+        msg->input_size = 32; /* 8-byte user-defined header + 24-byte CONSOLE_READCONSOLE_MSG */
+        msg->output_size = 24 + (iosb ? iosb->out_size : 0);
         msg->api_number = 0x01000005; /* ConsolepReadConsole */
         msg->api_desc_size = 24;
         msg->payload[0] = 1; /* Unicode */
-        *(unsigned int *)&msg->payload[4] = msg->output_size;
+        *(unsigned int *)&msg->payload[4] = iosb ? iosb->out_size : 0;
         break;
     case IOCTL_CONDRV_READ_CONSOLE_CONTROL:
+    {
+        unsigned int out_sz = (iosb && iosb->out_size > 4) ? (iosb->out_size - 4) : 0;
         msg->object = server->win_input_obj;
         msg->function = 7; /* CONSOLE_IO_USER_DEFINED */
-        msg->input_size = 24;
-        msg->output_size = (iosb && iosb->out_size > 4) ? (iosb->out_size - 4) : 0;
+        msg->input_size = 32; /* 8-byte user-defined header + 24-byte CONSOLE_READCONSOLE_MSG */
+        msg->output_size = 24 + out_sz;
         msg->api_number = 0x01000005; /* ConsolepReadConsole */
         msg->api_desc_size = 24;
         msg->payload[0] = 1; /* Unicode */
@@ -558,6 +563,7 @@ static int format_win_condrv_msg( struct console_server *server, struct console_
             *(unsigned int *)&msg->payload[12] = ctl[3];
         }
         break;
+    }
     default:
         if (iosb) release_object( iosb );
         return 0;
@@ -580,6 +586,7 @@ static int queue_host_ioctl( struct console_server *server, unsigned int code, u
         case IOCTL_CONDRV_READ_FILE:
         case IOCTL_CONDRV_WRITE_CONSOLE:
         case IOCTL_CONDRV_READ_INPUT:
+        case IOCTL_CONDRV_PEEK:
         case IOCTL_CONDRV_READ_CONSOLE:
         case IOCTL_CONDRV_READ_CONSOLE_CONTROL:
             break;
@@ -1393,7 +1400,7 @@ static void console_server_ioctl( struct fd *fd, ioctl_code_t code, struct async
                                 }
                                 else
                                 {
-                                    data_size_t out_len = min( iosb->out_size, call->win_out_len );
+                                    data_size_t out_len = min( iosb->out_size, min( info, call->win_out_len ) );
                                     async_request_complete_alloc( call->async, status, info, out_len, call->win_out_buf );
                                 }
                             }
@@ -1412,7 +1419,7 @@ static void console_server_ioctl( struct fd *fd, ioctl_code_t code, struct async
     case 0x500006: /* IOCTL_CONDRV_READ_IO */
         if (server->console && !server->console->renderer)
             server->console->renderer = current;
-        if (get_req_data_size() == 40)
+        if (get_req_data_size() >= 40)
         {
             const client_ptr_t *in = get_req_data();
             client_ptr_t id = in[0];
@@ -1458,7 +1465,7 @@ static void console_server_ioctl( struct fd *fd, ioctl_code_t code, struct async
                                 }
                                 else
                                 {
-                                    data_size_t out_len = min( iosb->out_size, call->win_out_len );
+                                    data_size_t out_len = min( iosb->out_size, min( info, call->win_out_len ) );
                                     async_request_complete_alloc( call->async, status, info, out_len, call->win_out_buf );
                                 }
                             }
