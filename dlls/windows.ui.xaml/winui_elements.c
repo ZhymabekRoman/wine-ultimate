@@ -383,13 +383,16 @@ HRESULT WINAPI element_QueryInterface( IInspectable *iface, REFIID iid, void **o
             { 0xa8912263, 0x2951, 0x4f58, { 0xa9, 0xc5, 0x5a, 0x13, 0x4e, 0xaa, 0x7f, 0x07 } };
         static const GUID IID_IColumnDefinition_UWP_compat =
             { 0xf7f1b229, 0xf024, 0x467f, { 0x97, 0x0a, 0x7e, 0x70, 0x56, 0x15, 0xdb, 0x7b } };
+        static const GUID IID_IGrid_WinUI3 =
+            { 0xc4496219, 0x9014, 0x58a1, { 0xb4, 0xad, 0xc5, 0x04, 0x49, 0x13, 0xa5, 0xbb } };
         if (IsEqualGUID( iid, &IID_IStoryboard_WinUI3 ) ||
             IsEqualGUID( iid, &IID_IProgressBar_WinUI ) ||
             IsEqualGUID( iid, &IID_IListView_WinUI ) ||
             IsEqualGUID( iid, &IID_IRun_WinUI ) ||
             IsEqualGUID( iid, &IID_IFlyout_WinUI ) ||
             IsEqualGUID( iid, &IID_IControl_UWP_compat ) ||
-            IsEqualGUID( iid, &IID_IColumnDefinition_UWP_compat ))
+            IsEqualGUID( iid, &IID_IColumnDefinition_UWP_compat ) ||
+            IsEqualGUID( iid, &IID_IGrid_WinUI3 ))
         {
             *out = &impl->IInspectable_iface;
             element_AddRef( &impl->IInspectable_iface );
