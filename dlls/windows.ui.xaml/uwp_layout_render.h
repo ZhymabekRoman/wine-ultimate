@@ -230,6 +230,7 @@ void uwp_el_set_fg_argb( struct uwp_element *el, UINT32 argb );
 COLORREF uwp_paint_resolve_color( struct uwp_element *el, const WCHAR *key,
                                   COLORREF fallback, COLORREF surface_bg );
 void uwp_resolve_font_family( const WCHAR *raw_spec, WCHAR *out_face, size_t cap );
+void uwp_resolve_font_family_for_text( const WCHAR *raw_spec, const WCHAR *text, WCHAR *out_face, size_t cap );
 BOOL uwp_is_bundled_font_face( const WCHAR *face );
 const WCHAR *uwp_resolve_elem_font_family( const struct uwp_element *el, WCHAR *buf, size_t cap );
 void uwp_load_image_asset( struct uwp_element *el );

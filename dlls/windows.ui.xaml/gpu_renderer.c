@@ -621,7 +621,7 @@ static HFONT xaml_gpu_get_font( const WCHAR *face, int height, int weight )
 
 BOOL xaml_gpu_font_has_glyphs( const WCHAR *font_family, const WCHAR *text )
 {
-    WCHAR face[64] = {0};
+    WCHAR face[64] = {0}, actual_face[64] = {0};
     WORD glyphs[64];
     size_t i, len;
     HDC dc;
@@ -648,7 +648,11 @@ BOOL xaml_gpu_font_has_glyphs( const WCHAR *font_family, const WCHAR *text )
 
     hf = xaml_gpu_get_font( face, 16, FW_NORMAL );
     old_f = SelectObject( dc, hf );
-    if (GetGlyphIndicesW( dc, text, (int)len, glyphs, GGI_MARK_NONEXISTING_GLYPHS ) == GDI_ERROR)
+    if (!GetTextFaceW( dc, ARRAY_SIZE(actual_face), actual_face ) || wcsicmp( actual_face, face ) != 0)
+    {
+        ok = FALSE;
+    }
+    else if (GetGlyphIndicesW( dc, text, (int)len, glyphs, GGI_MARK_NONEXISTING_GLYPHS ) == GDI_ERROR)
     {
         ok = FALSE;
     }

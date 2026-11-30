@@ -1552,11 +1552,7 @@ void paint_gpu_nav_item( ID3D11DeviceContext *ctx, struct uwp_element *el )
         if (!gfont[0])
         {
             if (glyph[0] >= 0xE000 && glyph[0] <= 0xF8FF)
-            {
-                WCHAR tmp_ff[64] = {0};
-                uwp_resolve_font_family( L"Segoe MDL2 Assets", tmp_ff, ARRAY_SIZE(tmp_ff) );
-                lstrcpynW( gfont, tmp_ff[0] ? tmp_ff : L"Segoe MDL2 Assets", ARRAY_SIZE(gfont) );
-            }
+                uwp_resolve_font_family_for_text( L"SymbolThemeFontFamily", glyph, gfont, ARRAY_SIZE(gfont) );
             else
                 lstrcpynW( gfont, L"Segoe UI", ARRAY_SIZE(gfont) );
         }
