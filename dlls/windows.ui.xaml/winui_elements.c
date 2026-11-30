@@ -408,11 +408,16 @@ HRESULT WINAPI element_QueryInterface( IInspectable *iface, REFIID iid, void **o
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_ITextBlock ))
     {
-        *out = &impl->ITextBlock_iface;
-        element_AddRef( &impl->IInspectable_iface );
-        return S_OK;
+        static const GUID IID_IRichTextBlock_WinUI =
+            { 0xd766e4db, 0xa684, 0x50b7, { 0xa2, 0x02, 0xc8, 0xe9, 0x1f, 0xa2, 0x6f, 0xf3 } };
+        if (IsEqualGUID( iid, &IID_ITextBlock ) ||
+            IsEqualGUID( iid, &IID_IRichTextBlock_WinUI ))
+        {
+            *out = &impl->ITextBlock_iface;
+            element_AddRef( &impl->IInspectable_iface );
+            return S_OK;
+        }
     }
 
     if (IsEqualGUID( iid, &IID_IDCompositionVisual ) ||
