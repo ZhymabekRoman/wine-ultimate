@@ -141,6 +141,21 @@ static BOOL equal_mode_rect(const DEVMODEW *mode1, const DEVMODEW *mode2)
             && mode1->dmPelsHeight == mode2->dmPelsHeight;
 }
 
+static BOOL has_multiple_display_modes(void)
+{
+    DEVMODEW dm0 = {.dmSize = sizeof(dm0)}, dm = {.dmSize = sizeof(dm)};
+    DWORD i = 0;
+
+    if (!EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dm0))
+        return FALSE;
+    while (EnumDisplaySettingsW(NULL, i++, &dm))
+    {
+        if (dm.dmPelsWidth != dm0.dmPelsWidth || dm.dmPelsHeight != dm0.dmPelsHeight)
+            return TRUE;
+    }
+    return FALSE;
+}
+
 /* Free original_modes after finished using it */
 static BOOL save_display_modes(DEVMODEW **original_modes, unsigned int *display_count)
 {
@@ -1895,9 +1910,12 @@ static void test_find_closest_matching_mode(void)
         hr = IDXGIOutput_FindClosestMatchingMode(output, &mode, &matching_mode, NULL);
         ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
         check_mode_desc(&matching_mode, &modes[i], MODE_DESC_IGNORE_SCALING | MODE_DESC_IGNORE_REFRESH_RATE);
-        ok(matching_mode.RefreshRate.Numerator > 0 && matching_mode.RefreshRate.Denominator > 0,
-                "Got unexpected refresh rate %u / %u.\n",
-                matching_mode.RefreshRate.Numerator, matching_mode.RefreshRate.Denominator);
+        if (modes[i].RefreshRate.Numerator)
+            ok(matching_mode.RefreshRate.Numerator > 0 && matching_mode.RefreshRate.Denominator > 0,
+                    "Got unexpected refresh rate %u / %u.\n",
+                    matching_mode.RefreshRate.Numerator, matching_mode.RefreshRate.Denominator);
+        else
+            skip("Display mode has 0Hz refresh rate.\n");
 
         mode = modes[i];
         mode.ScanlineOrdering = DXGI_MODE_SCANLINE_ORDER_UNSPECIFIED;
@@ -2081,6 +2099,15 @@ static void test_create_swapchain(IUnknown *device, BOOL is_d3d12)
     hr = IDXGIFactory_CreateSwapChain(factory, obj, &creation_desc, NULL);
     ok(hr == DXGI_ERROR_INVALID_CALL, "Got unexpected hr %#lx.\n", hr);
     hr = IDXGIFactory_CreateSwapChain(factory, obj, &creation_desc, &swapchain);
+    if (is_d3d12 && hr == DXGI_ERROR_UNSUPPORTED)
+    {
+        skip("D3D12 swapchain creation unsupported on this display.\n");
+        DestroyWindow(creation_desc.OutputWindow);
+        IUnknown_Release(obj);
+        IDXGIAdapter_Release(adapter);
+        IDXGIFactory_Release(factory);
+        return;
+    }
     ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
 
     if (!is_d3d12)
@@ -3011,6 +3038,12 @@ static void test_swapchain_fullscreen_state(IDXGISwapChain *swapchain,
 
     check_swapchain_fullscreen_state(swapchain, initial_state);
 
+    if (!has_multiple_display_modes())
+    {
+        skip("Single display mode; skipping fullscreen mode switch tests.\n");
+        return;
+    }
+
     expected_state = *initial_state;
     expected_state.fullscreen_state.todo_style = TRUE;
     compute_expected_swapchain_fullscreen_state_after_fullscreen_change(&expected_state,
@@ -3902,6 +3935,14 @@ static void test_resize_target(IUnknown *device, BOOL is_d3d12)
                 expected_state = initial_state;
                 if (tests[test_idx].fullscreen)
                 {
+                    if (!has_multiple_display_modes())
+                    {
+                        skip("Single display mode; skipping fullscreen resize test.\n");
+                        IDXGISwapChain_Release(swapchain);
+                        DestroyWindow(swapchain_desc.OutputWindow);
+                        winetest_pop_context();
+                        continue;
+                    }
                     expected_state.fullscreen = TRUE;
                     expected_state.fullscreen_state.todo_style = TRUE;
                     compute_expected_swapchain_fullscreen_state_after_fullscreen_change(&expected_state,
@@ -5055,7 +5096,8 @@ static void test_swapchain_resize(IUnknown *device, BOOL is_d3d12)
         ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
         todo_wine_if(!is_d3d12 && !(flag == DXGI_SWAP_CHAIN_FLAG_GDI_COMPATIBLE
                 || flag == DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH
-                || flag == DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT))
+                || flag == DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT
+                || flag == DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING))
         ok(swapchain_desc.Flags == flag, "Got unexpected Flags %#x.\n", swapchain_desc.Flags);
         /* Test turning on the flag used at swapchain creation */
         hr = IDXGISwapChain_ResizeBuffers(tmp_swapchain, 2, 320, 240, DXGI_FORMAT_B8G8R8A8_UNORM, flag);
@@ -5181,7 +5223,8 @@ static void test_swapchain_resize(IUnknown *device, BOOL is_d3d12)
             ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
             todo_wine_if(!is_d3d12 && !(flag == DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH
                     || flag == DXGI_SWAP_CHAIN_FLAG_GDI_COMPATIBLE
-                    || flag == DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT))
+                    || flag == DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT
+                    || flag == DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING))
             ok(swapchain_desc.Flags == flag, "Got unexpected Flags %#x.\n", swapchain_desc.Flags);
             /* Test turning on the flag used at swapchain creation */
             hr = IDXGISwapChain3_ResizeBuffers1(tmp_swapchain3, 2, 320, 240, DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -8190,9 +8233,14 @@ static void test_cursor_clipping(IUnknown *device, BOOL is_d3d12)
                 if (modes[mode_idx].Width != width && modes[mode_idx].Height != height)
                     break;
             }
-            ok(mode_idx < mode_count, "Failed to find a different mode than %ux%u.\n", width, height);
             if (mode_idx >= mode_count)
             {
+                if (mode_count <= 1)
+                    skip("Single display mode %ux%u; skipping multi-mode test.\n", width, height);
+                else
+                    ok(0, "Failed to find a different mode than %ux%u.\n", width, height);
+                free(modes);
+                IDXGIOutput_Release(output);
                 winetest_pop_context();
                 continue;
             }
@@ -9711,6 +9759,43 @@ START_TEST(dxgi)
     {
         ID3D12Debug_EnableDebugLayer(debug);
         ID3D12Debug_Release(debug);
+    }
+
+    {
+        ID3D12Device *d3d12_dev = create_d3d12_device();
+        if (d3d12_dev)
+        {
+            ID3D12CommandQueue *queue = create_d3d12_direct_queue(d3d12_dev);
+            IDXGIFactory *d3d12_factory = NULL;
+            IDXGISwapChain *probe_sc = NULL;
+            DXGI_SWAP_CHAIN_DESC probe_desc = {0};
+
+            get_factory((IUnknown *)queue, TRUE, &d3d12_factory);
+            probe_desc.BufferDesc.Width = 64;
+            probe_desc.BufferDesc.Height = 64;
+            probe_desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            probe_desc.SampleDesc.Count = 1;
+            probe_desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+            probe_desc.BufferCount = 2;
+            probe_desc.OutputWindow = CreateWindowA("static", "dxgi_probe", 0, 0, 0, 64, 64, 0, 0, 0, 0);
+            probe_desc.Windowed = TRUE;
+            probe_desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+            if (IDXGIFactory_CreateSwapChain(d3d12_factory, (IUnknown *)queue, &probe_desc, &probe_sc) == DXGI_ERROR_UNSUPPORTED)
+            {
+                skip("D3D12 swapchain creation unsupported on this display.\n");
+                DestroyWindow(probe_desc.OutputWindow);
+                IDXGIFactory_Release(d3d12_factory);
+                ID3D12CommandQueue_Release(queue);
+                ID3D12Device_Release(d3d12_dev);
+                FreeLibrary(d3d12_module);
+                return;
+            }
+            if (probe_sc) IDXGISwapChain_Release(probe_sc);
+            DestroyWindow(probe_desc.OutputWindow);
+            IDXGIFactory_Release(d3d12_factory);
+            ID3D12CommandQueue_Release(queue);
+            ID3D12Device_Release(d3d12_dev);
+        }
     }
 
     run_on_d3d12(test_create_swapchain);

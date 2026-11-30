@@ -521,6 +521,17 @@ static int format_win_condrv_msg( struct console_server *server, struct console_
             }
         }
         break;
+    case IOCTL_CONDRV_READ_INPUT:
+        msg->object = server->win_input_obj;
+        msg->function = 7; /* CONSOLE_IO_USER_DEFINED */
+        msg->input_size = 8;
+        msg->output_size = iosb ? iosb->out_size : 0;
+        msg->api_number = 0x01000004; /* ConsolepGetConsoleInput */
+        msg->api_desc_size = 8;
+        if (iosb && iosb->in_data && iosb->in_size >= 2)
+            *(unsigned short *)&msg->payload[4] = *(const unsigned short *)iosb->in_data;
+        msg->payload[6] = 1; /* Unicode */
+        break;
     case IOCTL_CONDRV_READ_CONSOLE:
         msg->object = server->win_input_obj;
         msg->function = 7; /* CONSOLE_IO_USER_DEFINED */
@@ -568,6 +579,7 @@ static int queue_host_ioctl( struct console_server *server, unsigned int code, u
         case IOCTL_CONDRV_WRITE_FILE:
         case IOCTL_CONDRV_READ_FILE:
         case IOCTL_CONDRV_WRITE_CONSOLE:
+        case IOCTL_CONDRV_READ_INPUT:
         case IOCTL_CONDRV_READ_CONSOLE:
         case IOCTL_CONDRV_READ_CONSOLE_CONTROL:
             break;

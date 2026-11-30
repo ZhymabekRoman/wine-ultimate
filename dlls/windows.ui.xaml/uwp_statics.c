@@ -716,6 +716,7 @@ static const void *uwp_flyout_base_statics_obj = uwp_flyout_base_statics_vtbl;
 static const void *comp_target_statics_obj;
 struct uwp_fm4_statics_s { const void **vtbl; };
 static struct uwp_fm4_statics_s uwp_fm4_statics_obj;
+static struct uwp_fm4_statics_s uwp_fm6_statics_obj;
 static const GUID IID_IUIElementStatics4_UWP;
 static const GUID IID_IUIElementStatics6_UWP;
 static const GUID IID_IUIElementStatics7_UWP;
@@ -958,6 +959,8 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0x1eccd326, 0x8182, 0x4482, { 0x82, 0x6a, 0x09, 0x18, 0xe9, 0xed, 0x9a, 0xf7 } };
         static const GUID IID_IFocusManagerStatics4_UWP =
             { 0x280edc61, 0x207a, 0x4d7b, { 0xb9, 0x8f, 0xce, 0x16, 0x5e, 0x1b, 0x20, 0x15 } };
+        static const GUID IID_IFocusManagerStatics6_UWP =
+            { 0x95d6fa97, 0xf0fc, 0x5c32, { 0xb2, 0x9d, 0x07, 0xc0, 0x4e, 0xc9, 0x66, 0xb0 } };
         if (IsEqualGUID( iid, &IID_IFocusManagerStatics_UWP ))
         {
             *out = f->IFocusManagerStatics_iface.lpVtbl ? (void *)&f->IFocusManagerStatics_iface : (void *)&f->IStatics_iface;
@@ -966,6 +969,11 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         if (IsEqualGUID( iid, &IID_IFocusManagerStatics4_UWP ))
         {
             *out = (void *)&uwp_fm4_statics_obj;
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_IFocusManagerStatics6_UWP ))
+        {
+            *out = (void *)&uwp_fm6_statics_obj;
             return S_OK;
         }
     }
@@ -1701,20 +1709,31 @@ static HRESULT WINAPI uwp_fm4_FindNextElementWithOptions( void *iface, int dir, 
 static HRESULT WINAPI uwp_fm4_FindFirstLast( void *iface, void *scope, void **out )
 { if (out) *out = NULL; return S_OK; }
 static HRESULT WINAPI uwp_fm4_GetFocusedElementWithRoot( void *iface, void *root, void **out )
-{ if (out) *out = NULL; return S_OK; }
+{
+    return uwp_fm_GetFocusedElement( iface, out );
+}
 static const void *uwp_fm4_statics_vtbl[16];
 static struct uwp_fm4_statics_s uwp_fm4_statics_obj = { uwp_fm4_statics_vtbl };
+static const void *uwp_fm6_statics_vtbl[16];
+static struct uwp_fm4_statics_s uwp_fm6_statics_obj = { uwp_fm6_statics_vtbl };
 
 static HRESULT WINAPI uwp_fm4_QI( void *iface, REFIID iid, void **out )
 {
     static const GUID IID_IFocusManagerStatics4_UWP =
         { 0x280edc61, 0x207a, 0x4d7b, { 0xb9, 0x8f, 0xce, 0x16, 0x5e, 0x1b, 0x20, 0x15 } };
+    static const GUID IID_IFocusManagerStatics6_UWP =
+        { 0x95d6fa97, 0xf0fc, 0x5c32, { 0xb2, 0x9d, 0x07, 0xc0, 0x4e, 0xc9, 0x66, 0xb0 } };
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
         IsEqualGUID( iid, &IID_IFocusManagerStatics4_UWP ))
     {
-        *out = iface;
+        *out = &uwp_fm4_statics_obj;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IFocusManagerStatics6_UWP ))
+    {
+        *out = &uwp_fm6_statics_obj;
         return S_OK;
     }
     *out = NULL;
@@ -1744,6 +1763,18 @@ static const void *uwp_fm4_statics_vtbl[16] =
     [12] = uwp_fm4_FindFirstLast,
     [13] = uwp_fm4_GetFocusedElementWithRoot,
     [14 ... 15] = uwp_generic_noop,
+};
+
+static const void *uwp_fm6_statics_vtbl[16] =
+{
+    [0] = uwp_fm4_QI,
+    [1] = uwp_fm4_AddRef,
+    [2] = uwp_fm4_Release,
+    [3] = uwp_fm4_GetIids,
+    [4] = uwp_fm4_GetRuntimeClassName,
+    [5] = uwp_fm4_GetTrustLevel,
+    [6] = uwp_fm4_GetFocusedElementWithRoot,
+    [7 ... 15] = uwp_generic_noop,
 };
 
 static IDependencyProperty *g_ui_dp_visibility = NULL;

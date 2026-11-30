@@ -822,16 +822,154 @@ IActivationFactory *frame_factory = &frame_factory_obj.IActivationFactory_iface;
 struct xaml_page
 {
     IInspectable IInspectable_iface;
+    const void *IDependencyObject_iface;
     LONG ref;
     IInspectable *outer;
     IInspectable *content;
     IDCompositionVisual *visual;
+    struct xaml_frame_prop props[32];
+    int prop_count;
 };
 
 static inline struct xaml_page *impl_from_page( void *iface )
 {
     return CONTAINING_RECORD( iface, struct xaml_page, IInspectable_iface );
 }
+
+static inline struct xaml_page *impl_from_page_depobj( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct xaml_page, IDependencyObject_iface );
+}
+
+static HRESULT WINAPI page_QueryInterface( IInspectable *iface, REFIID iid, void **out );
+static ULONG WINAPI page_AddRef( IInspectable *iface );
+static ULONG WINAPI page_Release( IInspectable *iface );
+static HRESULT WINAPI page_GetIids( IInspectable *iface, ULONG *count, IID **iids );
+static HRESULT WINAPI page_GetRuntimeClassName( IInspectable *iface, HSTRING *name );
+static HRESULT WINAPI page_GetTrustLevel( IInspectable *iface, TrustLevel *level );
+
+static HRESULT WINAPI page_do_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct xaml_page *impl = impl_from_page_depobj( iface );
+    return page_QueryInterface( &impl->IInspectable_iface, iid, out );
+}
+
+static ULONG WINAPI page_do_AddRef( void *iface )
+{
+    struct xaml_page *impl = impl_from_page_depobj( iface );
+    return page_AddRef( &impl->IInspectable_iface );
+}
+
+static ULONG WINAPI page_do_Release( void *iface )
+{
+    struct xaml_page *impl = impl_from_page_depobj( iface );
+    return page_Release( &impl->IInspectable_iface );
+}
+
+static HRESULT WINAPI page_do_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    return page_GetIids( NULL, count, iids );
+}
+
+static HRESULT WINAPI page_do_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return page_GetRuntimeClassName( NULL, name );
+}
+
+static HRESULT WINAPI page_do_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    return page_GetTrustLevel( NULL, level );
+}
+
+static HRESULT WINAPI page_do_GetValue( void *iface, void *dp, IInspectable **value )
+{
+    struct xaml_page *impl = impl_from_page_depobj( iface );
+    int i;
+
+    TRACE( "iface %p, dp %p, value %p.\n", iface, dp, value );
+    if (!value) return E_POINTER;
+    *value = NULL;
+    for (i = 0; i < impl->prop_count; i++)
+    {
+        if (impl->props[i].dp == dp)
+        {
+            *value = impl->props[i].value;
+            if (*value) IInspectable_AddRef( *value );
+            return S_OK;
+        }
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI page_do_SetValue( void *iface, void *dp, IInspectable *value )
+{
+    struct xaml_page *impl = impl_from_page_depobj( iface );
+    int i;
+
+    TRACE( "iface %p, dp %p, value %p.\n", iface, dp, value );
+    for (i = 0; i < impl->prop_count; i++)
+    {
+        if (impl->props[i].dp == dp)
+        {
+            if (impl->props[i].value) IInspectable_Release( impl->props[i].value );
+            impl->props[i].value = value;
+            if (value) IInspectable_AddRef( value );
+            return S_OK;
+        }
+    }
+    if (impl->prop_count < (int)ARRAY_SIZE(impl->props))
+    {
+        impl->props[impl->prop_count].dp = dp;
+        impl->props[impl->prop_count].value = value;
+        if (value) IInspectable_AddRef( value );
+        impl->prop_count++;
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI page_do_ClearValue( void *iface, void *dp )
+{
+    return page_do_SetValue( iface, dp, NULL );
+}
+
+static HRESULT WINAPI page_do_GetAnimationBaseValue( void *iface, void *dp, IInspectable **value )
+{
+    return page_do_GetValue( iface, dp, value );
+}
+
+static HRESULT WINAPI page_do_get_Dispatcher( void *iface, void **value )
+{
+    return uwp_do_get_Dispatcher( iface, value );
+}
+
+static HRESULT WINAPI page_do_RegisterPropertyChangedCallback( void *iface, void *dp, void *cb, INT64 *token )
+{
+    if (token) *token = 1;
+    return S_OK;
+}
+
+static HRESULT WINAPI page_do_UnregisterPropertyChangedCallback( void *iface, void *dp, INT64 token )
+{
+    return S_OK;
+}
+
+static const void *page_depobj_vtbl[] =
+{
+    page_do_QueryInterface,
+    page_do_AddRef,
+    page_do_Release,
+    page_do_GetIids,
+    page_do_GetRuntimeClassName,
+    page_do_GetTrustLevel,
+    page_do_GetValue,
+    page_do_SetValue,
+    page_do_ClearValue,
+    page_do_GetValue, /* ReadLocalValue */
+    page_do_GetAnimationBaseValue,
+    page_do_get_Dispatcher,
+    page_do_RegisterPropertyChangedCallback,
+    page_do_UnregisterPropertyChangedCallback,
+};
 
 static HRESULT WINAPI page_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
@@ -848,13 +986,19 @@ static HRESULT WINAPI page_QueryInterface( IInspectable *iface, REFIID iid, void
         return E_NOINTERFACE;
     }
 
+    if (IsEqualGUID( iid, &IID_IDependencyObject_UWP ) ||
+        IsEqualGUID( iid, &IID_IDependencyObject_WinUI ))
+    {
+        *out = &impl->IDependencyObject_iface;
+        IInspectable_AddRef( &impl->IInspectable_iface );
+        return S_OK;
+    }
+
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
         IsEqualGUID( iid, &IID_IFrame_UWP ) ||
         IsEqualGUID( iid, &IID_INavigate_UWP ) ||
-        IsEqualGUID( iid, &IID_IDependencyObject_UWP ) ||
-        IsEqualGUID( iid, &IID_IDependencyObject_WinUI ) ||
         IsEqualGUID( iid, &IID_IUIElement_UWP ) ||
         IsEqualGUID( iid, &IID_IUIElement_WinUI ) ||
         IsEqualGUID( iid, &IID_IFrameworkElement_UWP ) ||
@@ -910,6 +1054,9 @@ static ULONG WINAPI page_Release( IInspectable *iface )
     ULONG ref = InterlockedDecrement( &impl->ref );
     if (!ref)
     {
+        int i;
+        for (i = 0; i < impl->prop_count; i++)
+            if (impl->props[i].value) IInspectable_Release( impl->props[i].value );
         if (impl->visual) IDCompositionVisual_Release( impl->visual );
         if (impl->content) IInspectable_Release( impl->content );
         free( impl );
@@ -978,6 +1125,7 @@ static HRESULT page_create( IInspectable *outer, IInspectable **inner, void **in
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
 
     impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)page_vtbl;
+    impl->IDependencyObject_iface = page_depobj_vtbl;
     impl->ref = 1;
     impl->outer = outer;
     xaml_create_dcomp_visual( &impl->visual );

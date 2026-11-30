@@ -1249,17 +1249,6 @@ static HRESULT STDMETHODCALLTYPE DECLSPEC_HOTPATCH d3d11_swapchain_SetFullscreen
             return DXGI_ERROR_INVALID_CALL;
     }
 
-    if (target)
-    {
-        IDXGIOutput_AddRef(target);
-    }
-    else if (FAILED(hr = IDXGISwapChain4_GetContainingOutput(iface, &target)))
-    {
-        WARN("Failed to get target output for swapchain, hr %#lx.\n", hr);
-        return hr;
-    }
-    dxgi_output = unsafe_impl_from_IDXGIOutput(target);
-
     /* DXGI catches nested SetFullscreenState invocations, earlier versions of d3d
      * do not. Final Fantasy XIV depends on this behavior. It tries to call SFS on
      * WM_WINDOWPOSCHANGED messages. */
@@ -1267,10 +1256,21 @@ static HRESULT STDMETHODCALLTYPE DECLSPEC_HOTPATCH d3d11_swapchain_SetFullscreen
     if (in_set_fullscreen_state)
     {
         WARN("Nested invocation of SetFullscreenState.\n");
-        IDXGIOutput_Release(target);
         IDXGISwapChain4_GetFullscreenState(iface, &old_fs, NULL);
         return old_fs == fullscreen ? S_OK : DXGI_STATUS_MODE_CHANGE_IN_PROGRESS;
     }
+
+    if (target)
+    {
+        IDXGIOutput_AddRef(target);
+    }
+    else if (FAILED(hr = IDXGISwapChain4_GetContainingOutput(iface, &target)))
+    {
+        WARN("Failed to get target output for swapchain, hr %#lx.\n", hr);
+        InterlockedExchange(&swapchain->in_set_fullscreen_state, 0);
+        return hr;
+    }
+    dxgi_output = unsafe_impl_from_IDXGIOutput(target);
 
     wined3d_mutex_lock();
     state = wined3d_swapchain_get_state(swapchain->wined3d_swapchain);
@@ -1313,10 +1313,13 @@ static HRESULT STDMETHODCALLTYPE d3d11_swapchain_GetFullscreenState(IDXGISwapCha
 
     if (fullscreen || target)
     {
-        wined3d_mutex_lock();
+        BOOL lock = !InterlockedCompareExchange(&swapchain->in_set_fullscreen_state, 0, 0);
+        if (lock)
+            wined3d_mutex_lock();
         state = wined3d_swapchain_get_state(swapchain->wined3d_swapchain);
         windowed = wined3d_swapchain_state_is_windowed(state);
-        wined3d_mutex_unlock();
+        if (lock)
+            wined3d_mutex_unlock();
     }
 
     if (fullscreen)
@@ -1354,9 +1357,14 @@ static HRESULT STDMETHODCALLTYPE d3d11_swapchain_GetDesc(IDXGISwapChain4 *iface,
         return E_INVALIDARG;
     }
 
-    wined3d_mutex_lock();
-    wined3d_swapchain_get_desc(swapchain->wined3d_swapchain, &wined3d_desc);
-    wined3d_mutex_unlock();
+    {
+        BOOL lock = !InterlockedCompareExchange(&swapchain->in_set_fullscreen_state, 0, 0);
+        if (lock)
+            wined3d_mutex_lock();
+        wined3d_swapchain_get_desc(swapchain->wined3d_swapchain, &wined3d_desc);
+        if (lock)
+            wined3d_mutex_unlock();
+    }
 
     FIXME("Ignoring ScanlineOrdering and Scaling.\n");
 
@@ -3435,6 +3443,14 @@ static HRESULT STDMETHODCALLTYPE DECLSPEC_HOTPATCH d3d12_swapchain_SetFullscreen
             return DXGI_ERROR_INVALID_CALL;
     }
 
+    in_set_fullscreen_state = InterlockedExchange(&swapchain->in_set_fullscreen_state, 1);
+    if (in_set_fullscreen_state)
+    {
+        WARN("Nested invocation of SetFullscreenState.\n");
+        IDXGISwapChain4_GetFullscreenState(iface, &old_fs, NULL);
+        return old_fs == fullscreen ? S_OK : DXGI_STATUS_MODE_CHANGE_IN_PROGRESS;
+    }
+
     if (target)
     {
         IDXGIOutput_AddRef(target);
@@ -3442,6 +3458,7 @@ static HRESULT STDMETHODCALLTYPE DECLSPEC_HOTPATCH d3d12_swapchain_SetFullscreen
     else if (FAILED(hr = IDXGISwapChain4_GetContainingOutput(iface, &target)))
     {
         WARN("Failed to get target output for swapchain, hr %#lx.\n", hr);
+        InterlockedExchange(&swapchain->in_set_fullscreen_state, 0);
         return hr;
     }
 
@@ -3449,16 +3466,8 @@ static HRESULT STDMETHODCALLTYPE DECLSPEC_HOTPATCH d3d12_swapchain_SetFullscreen
             fullscreen_desc)))
     {
         IDXGIOutput_Release(target);
+        InterlockedExchange(&swapchain->in_set_fullscreen_state, 0);
         return hr;
-    }
-
-    in_set_fullscreen_state = InterlockedExchange(&swapchain->in_set_fullscreen_state, 1);
-    if (in_set_fullscreen_state)
-    {
-        WARN("Nested invocation of SetFullscreenState.\n");
-        IDXGIOutput_Release(target);
-        IDXGISwapChain4_GetFullscreenState(iface, &old_fs, NULL);
-        return old_fs == fullscreen ? S_OK : DXGI_STATUS_MODE_CHANGE_IN_PROGRESS;
     }
 
     wined3d_mutex_lock();
@@ -3499,9 +3508,12 @@ static HRESULT STDMETHODCALLTYPE d3d12_swapchain_GetFullscreenState(IDXGISwapCha
 
     if (fullscreen || target)
     {
-        wined3d_mutex_lock();
+        BOOL lock = !InterlockedCompareExchange(&swapchain->in_set_fullscreen_state, 0, 0);
+        if (lock)
+            wined3d_mutex_lock();
         windowed = wined3d_swapchain_state_is_windowed(swapchain->state);
-        wined3d_mutex_unlock();
+        if (lock)
+            wined3d_mutex_unlock();
     }
 
     if (fullscreen)
@@ -3542,9 +3554,14 @@ static HRESULT STDMETHODCALLTYPE d3d12_swapchain_GetDesc(IDXGISwapChain4 *iface,
         return E_INVALIDARG;
     }
 
-    wined3d_mutex_lock();
-    windowed = wined3d_swapchain_state_is_windowed(swapchain->state);
-    wined3d_mutex_unlock();
+    {
+        BOOL lock = !InterlockedCompareExchange(&swapchain->in_set_fullscreen_state, 0, 0);
+        if (lock)
+            wined3d_mutex_lock();
+        windowed = wined3d_swapchain_state_is_windowed(swapchain->state);
+        if (lock)
+            wined3d_mutex_unlock();
+    }
 
     desc->BufferDesc.Width = swapchain_desc->Width;
     desc->BufferDesc.Height = swapchain_desc->Height;
@@ -3776,9 +3793,14 @@ static HRESULT STDMETHODCALLTYPE d3d12_swapchain_GetFullscreenDesc(IDXGISwapChai
         return E_INVALIDARG;
     }
 
-    wined3d_mutex_lock();
-    windowed = wined3d_swapchain_state_is_windowed(swapchain->state);
-    wined3d_mutex_unlock();
+    {
+        BOOL lock = !InterlockedCompareExchange(&swapchain->in_set_fullscreen_state, 0, 0);
+        if (lock)
+            wined3d_mutex_lock();
+        windowed = wined3d_swapchain_state_is_windowed(swapchain->state);
+        if (lock)
+            wined3d_mutex_unlock();
+    }
 
     *desc = swapchain->fullscreen_desc;
     desc->Windowed = windowed;

@@ -213,6 +213,8 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     static const GUID p_IRichTextBlock6 = { 0x394b0030, 0x9f4e, 0x41e6, { 0 } };
     static const GUID p_IStoryboard     = { 0x0bc465dc, 0xbe4d, 0x4d0d, { 0 } };
     static const GUID p_IStoryboard3    = { 0x04d41bb3, 0x8721, 0x519e, { 0 } };
+    static const GUID IID_IStoryboard_Real_UWP =
+        { 0xd45c1e6e, 0x3594, 0x460e, { 0x98, 0x1a, 0x32, 0x27, 0x1b, 0xd3, 0xaa, 0x06 } };
     static const GUID p_IParagraph      = { 0xf83ef59a, 0xfa61, 0x4bef, { 0 } };
     static const GUID p_ISpan           = { 0x54f03373, 0xc273, 0x4f3b, { 0 } };
     static const GUID p_ISpanUWP        = { 0x9839d4a9, 0x02af, 0x4811, { 0 } };
@@ -332,6 +334,7 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     QI_ADD( IID_ITextBlock6_UWP, ITextBlock6_iface );
     QI_ADD_P( p_ITextBlock6, ITextBlock6_iface );
     QI_ADD_P( p_IRichTextBlock6, ITextBlock6_iface );
+    QI_ADD( IID_IStoryboard_Real_UWP, IStoryboard_iface );
     QI_ADD_P( p_IStoryboard, IStoryboard_iface );
     QI_ADD_P( p_IStoryboard3, IStoryboard_iface );
     QI_ADD_P( p_IParagraph, IParagraph_iface );
