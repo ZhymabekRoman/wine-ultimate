@@ -1716,41 +1716,44 @@ static HRESULT WINAPI feap_CreatePeerForElement( void *iface, void *el, void **o
 {
     struct uwp_element *target = uwp_elem_from_any( el );
     struct uwp_auto_peer *peer;
-    IDependencyProperty *dp;
+    IDependencyProperty *dp = NULL;
     void *cached;
     if (!out) return E_POINTER;
     *out = NULL;
-    if (!target) return S_OK;
-    if ((cached = uwp_get_cached_auto_peer( target )))
+    if (!el) return E_INVALIDARG;
+    if (target)
     {
-        *out = cached;
-        return S_OK;
-    }
-    dp = uwp_get_auto_peer_dp();
-    if (target->outer)
-    {
-        IInspectable *ov = NULL;
-        HRESULT qhr = IInspectable_QueryInterface( target->outer, &IID_IUIElementOverrides_UWP, (void **)&ov );
-        if (SUCCEEDED( qhr ) && ov)
+        if ((cached = uwp_get_cached_auto_peer( target )))
         {
-            BOOL is_inner = ((ULONG_PTR)ov >= (ULONG_PTR)target && (ULONG_PTR)ov < (ULONG_PTR)(target + 1));
-            if (!is_inner)
+            *out = cached;
+            return S_OK;
+        }
+        dp = uwp_get_auto_peer_dp();
+        if (target->outer)
+        {
+            IInspectable *ov = NULL;
+            HRESULT qhr = IInspectable_QueryInterface( target->outer, &IID_IUIElementOverrides_UWP, (void **)&ov );
+            if (SUCCEEDED( qhr ) && ov)
             {
-                typedef HRESULT (WINAPI *fn_on_create_peer)(void *iface, void **out);
-                fn_on_create_peer *vt = *(fn_on_create_peer **)ov;
-                void *custom_peer = NULL;
-                HRESULT hr = vt[6]( ov, &custom_peer );
-                IInspectable_Release( ov );
-                if (SUCCEEDED( hr ) && custom_peer)
+                BOOL is_inner = ((ULONG_PTR)ov >= (ULONG_PTR)target && (ULONG_PTR)ov < (ULONG_PTR)(target + 1));
+                if (!is_inner)
                 {
-                    if (dp) uwp_do_SetValue( &target->IDependencyObject_iface, dp, (IInspectable *)custom_peer );
-                    *out = custom_peer;
-                    return S_OK;
+                    typedef HRESULT (WINAPI *fn_on_create_peer)(void *iface, void **out);
+                    fn_on_create_peer *vt = *(fn_on_create_peer **)ov;
+                    void *custom_peer = NULL;
+                    HRESULT hr = vt[6]( ov, &custom_peer );
+                    IInspectable_Release( ov );
+                    if (SUCCEEDED( hr ) && custom_peer)
+                    {
+                        if (dp) uwp_do_SetValue( &target->IDependencyObject_iface, dp, (IInspectable *)custom_peer );
+                        *out = custom_peer;
+                        return S_OK;
+                    }
                 }
-            }
-            else
-            {
-                IInspectable_Release( ov );
+                else
+                {
+                    IInspectable_Release( ov );
+                }
             }
         }
     }
@@ -1762,8 +1765,11 @@ static HRESULT WINAPI feap_CreatePeerForElement( void *iface, void *el, void **o
     peer->lpVtbl_feap = uwp_feap_vtbl;
     peer->ref = 1;
     peer->target = target;
-    IInspectable_AddRef( &target->IInspectable_iface );
-    if (dp) uwp_do_SetValue( &target->IDependencyObject_iface, dp, (IInspectable *)&peer->lpVtbl );
+    if (target)
+    {
+        IInspectable_AddRef( &target->IInspectable_iface );
+        if (dp) uwp_do_SetValue( &target->IDependencyObject_iface, dp, (IInspectable *)&peer->lpVtbl );
+    }
     *out = &peer->lpVtbl;
     return S_OK;
 }
@@ -1871,7 +1877,9 @@ const struct xaml_static_factory xaml_static_factories[] =
     { L"Windows.UI.Xaml.ThicknessHelper",                                (IActivationFactory *)&th_factory_obj.IActivationFactory_iface },
     { L"Microsoft.UI.Xaml.ThicknessHelper",                              (IActivationFactory *)&th_factory_obj.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Automation.Peers.AutomationPeer",                (IActivationFactory *)&ap_factory_obj.IActivationFactory_iface },
+    { L"Microsoft.UI.Xaml.Automation.Peers.AutomationPeer",              (IActivationFactory *)&ap_factory_obj.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer",(IActivationFactory *)&feap_factory_obj.IActivationFactory_iface },
+    { L"Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer",(IActivationFactory *)&feap_factory_obj.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Media.SolidColorBrush",                          (IActivationFactory *)&scb_factory_obj.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Markup.XamlBindingHelper",                       (IActivationFactory *)&xbh_factory_obj },
     { L"Microsoft.UI.Xaml.Markup.XamlBindingHelper",                     (IActivationFactory *)&xbh_factory_obj },
