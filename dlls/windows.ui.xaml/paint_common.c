@@ -44,6 +44,10 @@ BOOL uwp_is_nav_settings_item( const struct uwp_element *el )
 BOOL uwp_is_skeleton_subtree( const struct uwp_element *el, int depth )
 {
     if (!el || depth > 6) return FALSE;
+    if (uwp_has_text( el ) || uwp_elem_image_src( el )[0]) return FALSE;
+    if (depth > 0 && ((el->class_flags & UWP_CF_RECTANGLE) ||
+                      (el->kind == UWP_KIND_GENERIC && !el->content && !el->children_coll)))
+        return TRUE;
     if (el->kind == UWP_KIND_GRID || el->kind == UWP_KIND_STACK_PANEL ||
         el->kind == UWP_KIND_BORDER || el->kind == UWP_KIND_CONTENT_CONTROL ||
         el->kind == UWP_KIND_USER_CONTROL)

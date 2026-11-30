@@ -1703,27 +1703,18 @@ static BOOL uwp_handle_lbutton_up( HWND hwnd, struct uwp_element *root_el, int x
             struct uwp_element *nav_item = uwp_hit_test_nav_item( nav, x, y );
             if (nav_item)
             {
-                if (nav->class_flags2 & UWP_CF2_NAVVIEW_WINUI)
-                {
-                    uwp_fire_tapped_bubble( nav_item, x, y );
-                    uwp_nav_set_pane_open( nav, FALSE );
-                    if (hwnd) InvalidateRect( hwnd, NULL, FALSE );
-                    uwp_invalidate_window();
-                    return TRUE;
-                }
-                {
-                    IInspectable *item_obj = nav_item->content ? nav_item->content
-                        : (nav_item->outer ? nav_item->outer : &nav_item->IInspectable_iface);
-                    uwp_nav_select_item( nav, nav_item );
-                    if (UWP_EV_ANY( nav, nav_sel_changed_reg ))
-                        uwp_nav_fire( nav, &nav->events->nav_sel_changed_reg, item_obj );
-                    if (UWP_EV_ANY( nav, nav_item_invoked_reg ))
-                        uwp_nav_fire( nav, &nav->events->nav_item_invoked_reg, item_obj );
-                    uwp_nav_set_pane_open( nav, FALSE );
-                    if (hwnd) InvalidateRect( hwnd, NULL, FALSE );
-                    uwp_invalidate_window();
-                    return TRUE;
-                }
+                IInspectable *item_obj = nav_item->content ? nav_item->content
+                    : (nav_item->outer ? nav_item->outer : &nav_item->IInspectable_iface);
+                uwp_nav_select_item( nav, nav_item );
+                if (UWP_EV_ANY( nav, nav_sel_changed_reg ))
+                    uwp_nav_fire( nav, &nav->events->nav_sel_changed_reg, item_obj );
+                if (UWP_EV_ANY( nav, nav_item_invoked_reg ))
+                    uwp_nav_fire( nav, &nav->events->nav_item_invoked_reg, item_obj );
+                uwp_fire_tapped_bubble( nav_item, x, y );
+                uwp_nav_set_pane_open( nav, FALSE );
+                if (hwnd) InvalidateRect( hwnd, NULL, FALSE );
+                uwp_invalidate_window();
+                return TRUE;
             }
         }
     }
@@ -1735,6 +1726,25 @@ static BOOL uwp_handle_lbutton_up( HWND hwnd, struct uwp_element *root_el, int x
         for (i = path.count - 1; i >= 0; i--)
         {
             struct uwp_element *el = path.nodes[i];
+            if (uwp_is_nav_item( el ))
+            {
+                struct uwp_element *nav;
+                for (nav = el->parent; nav && !uwp_is_nav_view( nav ); nav = nav->parent);
+                if (nav)
+                {
+                    IInspectable *item_obj = el->content ? el->content
+                        : (el->outer ? el->outer : &el->IInspectable_iface);
+                    uwp_nav_select_item( nav, el );
+                    if (UWP_EV_ANY( nav, nav_sel_changed_reg ))
+                        uwp_nav_fire( nav, &nav->events->nav_sel_changed_reg, item_obj );
+                    if (UWP_EV_ANY( nav, nav_item_invoked_reg ))
+                        uwp_nav_fire( nav, &nav->events->nav_item_invoked_reg, item_obj );
+                    uwp_fire_tapped_bubble( el, x, y );
+                    if (hwnd) InvalidateRect( hwnd, NULL, FALSE );
+                    uwp_invalidate_window();
+                    return TRUE;
+                }
+            }
             if (uwp_is_pivot_item( el ) && el->parent && uwp_is_pivot( el->parent ) &&
                 el->parent->children_coll)
             {

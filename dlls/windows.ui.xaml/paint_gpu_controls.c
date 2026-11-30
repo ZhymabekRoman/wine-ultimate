@@ -1874,7 +1874,7 @@ void paint_gpu_vm_card( ID3D11DeviceContext *ctx, struct uwp_element *el )
         if (el->media && el->media->img_pixels && el->media->img_w > 0 && el->media->img_h > 0)
         {
             struct uwp_media_ext *m = el->media;
-            if (!nl && el->parent && (el->parent->class_flags & (UWP_CF_LISTVIEW | UWP_CF_GRIDVIEW)))
+            if (!nl && !tline[0] && el->parent && (el->parent->class_flags & (UWP_CF_LISTVIEW | UWP_CF_GRIDVIEW)))
             {
                 RECT irc = brc;
                 InflateRect( &irc, -2, -2 );
