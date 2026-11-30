@@ -192,6 +192,7 @@ extern DWORD g_winui_pri_size;
 extern int g_loaded_res_xbf_cnt;
 
 /* PRI / XBF decode, instantiation, deferred realization & metadata cache APIs */
+HRESULT uwp_qi_metadata_provider( void *app_outer, void **provider );
 void ensure_winui_pri_cat( void );
 BOOL xbf_is_immutable_pri_blob( const BYTE *xbf, DWORD xbf_sz );
 const BYTE *pri_get_data( DWORD *out_size );

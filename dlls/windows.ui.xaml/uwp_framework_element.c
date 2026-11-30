@@ -2130,7 +2130,7 @@ static IInspectable *uwp_resolve_binding_path( IInspectable *src, const WCHAR *p
     const WCHAR *p = path;
 
     if (!src || !path || !path[0] || !app_outer) return NULL;
-    if (FAILED(IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_UWP, &provider )) || !provider)
+    if (FAILED(uwp_qi_metadata_provider( app_outer, &provider )) || !provider)
         return NULL;
 
     __TRY
@@ -2262,7 +2262,7 @@ void uwp_update_binding_source( IInspectable *src, const WCHAR *path, IInspectab
         if (cur_owned && cur) IInspectable_Release( cur );
         return;
     }
-    if (SUCCEEDED(IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_UWP, &provider )) && provider)
+    if (SUCCEEDED(uwp_qi_metadata_provider( app_outer, &provider )) && provider)
     {
         __TRY
         {

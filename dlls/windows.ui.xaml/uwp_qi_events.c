@@ -428,8 +428,11 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
             { 0xd4a1eb7d, 0x59b8, 0x5df9, { 0x87, 0xc3, 0xbd, 0x5e, 0x38, 0x56, 0x92, 0x3f } };
         static const GUID IID_IRun_WinUI =
             { 0x1f905239, 0x37cb, 0x590b, { 0x91, 0x32, 0x3f, 0xfb, 0x77, 0x41, 0x90, 0x6e } };
+        static const GUID IID_IProgressBar_WinUI =
+            { 0x87555c8c, 0x0aaf, 0x52c1, { 0x83, 0x90, 0x0d, 0xb1, 0x7f, 0x40, 0x43, 0x8e } };
         QI_ADD( IID_IFlyout_WinUI, IContentControl_iface );
         QI_ADD( IID_IRun_WinUI, IRun_iface );
+        QI_ADD( IID_IProgressBar_WinUI, IProgressRing_iface );
     }
     QI_ADD( IID_IProgressRing_UWP, IProgressRing_iface );
     QI_ADD( IID_IProgressRing_WinUI, IProgressRing_iface );

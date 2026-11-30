@@ -29,6 +29,19 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
+HRESULT uwp_qi_metadata_provider( void *app_outer, void **provider )
+{
+    HRESULT hr;
+    if (!app_outer || !provider) return E_INVALIDARG;
+    *provider = NULL;
+    if (xaml_get_app_caps()->winui3)
+    {
+        hr = IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_WinUI, provider );
+        if (SUCCEEDED(hr) && *provider) return S_OK;
+    }
+    return IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_UWP, provider );
+}
+
 SRWLOCK xaml_meta_cache_lock = SRWLOCK_INIT;
 INIT_ONCE xaml_meta_cache_once = INIT_ONCE_STATIC_INIT;
 struct xaml_meta_cache_entry *xaml_meta_cache[XAML_META_CACHE_SIZE];
@@ -84,7 +97,7 @@ BOOL uwp_get_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
 
     if (!found_entry)
     {
-        if (FAILED(IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_UWP, &provider )) || !provider)
+        if (FAILED(uwp_qi_metadata_provider( app_outer, &provider )) || !provider)
             return FALSE;
         xaml_type = uwp_provider_get_xaml_type_cached( (struct xaml_metadata_provider *)provider, owner_type_name );
         if (xaml_type)
@@ -161,7 +174,7 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
     HRESULT hr = E_FAIL;
 
     if (!app_outer || !owner_type_name || !prop_name || !target_obj || !str_val) return;
-    if (FAILED(IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_UWP, &provider )) || !provider)
+    if (FAILED(uwp_qi_metadata_provider( app_outer, &provider )) || !provider)
         return;
 
     xaml_type = uwp_provider_get_xaml_type_cached( (struct xaml_metadata_provider *)provider, owner_type_name );
@@ -283,7 +296,7 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
     BOOL ok = FALSE;
 
     if (!app_outer || !owner_type_name || !prop_name || !target_obj || !val_obj) return FALSE;
-    if (FAILED(IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_UWP, &provider )) || !provider)
+    if (FAILED(uwp_qi_metadata_provider( app_outer, &provider )) || !provider)
         return FALSE;
 
     xaml_type = uwp_provider_get_xaml_type_cached( (struct xaml_metadata_provider *)provider, owner_type_name );
@@ -378,7 +391,7 @@ BOOL uwp_add_custom_xaml_collection_item( void *app_outer, const WCHAR *owner_ty
     BOOL ok = FALSE;
 
     if (!app_outer || !owner_type_name || !prop_name || !target_obj || !item_obj) return FALSE;
-    if (FAILED(IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_UWP, &provider )) || !provider)
+    if (FAILED(uwp_qi_metadata_provider( app_outer, &provider )) || !provider)
         return FALSE;
 
     xaml_type = uwp_provider_get_xaml_type_cached( (struct xaml_metadata_provider *)provider, owner_type_name );
