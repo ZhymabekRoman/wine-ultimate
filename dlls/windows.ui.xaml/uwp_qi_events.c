@@ -423,6 +423,14 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     QI_ADD_G( IID_IEntranceNavigationTransitionInfo_UWP, IStyle_iface, QI_GUARD_NAV_TRANSITION );
     QI_ADD_ALT( IID_IFlyoutBase5_UWP, IFlyout5_iface, IStyle_iface, QI_GUARD_FLYOUT_ALT );
     QI_ADD( IID_IFlyout_UWP, IContentControl_iface );
+    {
+        static const GUID IID_IFlyout_WinUI =
+            { 0xd4a1eb7d, 0x59b8, 0x5df9, { 0x87, 0xc3, 0xbd, 0x5e, 0x38, 0x56, 0x92, 0x3f } };
+        static const GUID IID_IRun_WinUI =
+            { 0x1f905239, 0x37cb, 0x590b, { 0x91, 0x32, 0x3f, 0xfb, 0x77, 0x41, 0x90, 0x6e } };
+        QI_ADD( IID_IFlyout_WinUI, IContentControl_iface );
+        QI_ADD( IID_IRun_WinUI, IRun_iface );
+    }
     QI_ADD( IID_IProgressRing_UWP, IProgressRing_iface );
     QI_ADD( IID_IProgressRing_WinUI, IProgressRing_iface );
     QI_ADD_G( IID_IImage2_UWP, IImage_iface, QI_GUARD_IMAGE );
