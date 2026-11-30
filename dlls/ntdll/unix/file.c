@@ -3228,7 +3228,8 @@ static void init_shm_dentry_cache(void)
         if (shm_dentry_cache->server_start == (uint64_t)server_start_time) return;
     }
 
-    snprintf( shm_path, sizeof(shm_path), "/dev/shm/wine-vfs-dentry-%u", (unsigned int)getuid() );
+    snprintf( shm_path, sizeof(shm_path), "/dev/shm/wine-vfs-dentry-%u-%llx",
+              (unsigned int)getuid(), (unsigned long long)server_start_time );
     fd = open( shm_path, O_RDWR | O_CREAT, 0600 );
     if (fd < 0) return;
 
@@ -3585,6 +3586,7 @@ static NTSTATUS find_file_in_dir( int root_fd, char *unix_name, int pos, const W
         {
             struct dentry_cache_dir *new_cache;
             struct shm_dentry_dir *new_sdir = NULL;
+            int sdir_truncated = 0;
             NTSTATUS found_status = STATUS_OBJECT_NAME_NOT_FOUND;
 
             if (i < dentry_dir_count) new_cache = &dentry_dirs[i];
@@ -3629,20 +3631,27 @@ static NTSTATUS find_file_in_dir( int root_fd, char *unix_name, int pos, const W
                     new_cache->buckets[dh] = node;
                 }
 
-                if (new_sdir && shm_dentry_cache->name_pool_used + dlen + 1 < SHM_NAME_POOL_SIZE
-                    && shm_dentry_cache->node_count < SHM_MAX_NODES - 1)
+                if (new_sdir && !sdir_truncated)
                 {
-                    uint32_t name_off = shm_dentry_cache->name_pool_used;
-                    uint16_t n_idx = shm_dentry_cache->node_count++;
-                    unsigned int sdh = dh % SHM_DENTRY_HASH_SIZE;
+                    if (shm_dentry_cache->name_pool_used + dlen + 1 < SHM_NAME_POOL_SIZE
+                        && shm_dentry_cache->node_count < SHM_MAX_NODES - 1)
+                    {
+                        uint32_t name_off = shm_dentry_cache->name_pool_used;
+                        uint16_t n_idx = shm_dentry_cache->node_count++;
+                        unsigned int sdh = dh % SHM_DENTRY_HASH_SIZE;
 
-                    memcpy( &shm_dentry_cache->name_pool[name_off], de->d_name, dlen + 1 );
-                    shm_dentry_cache->name_pool_used += dlen + 1;
+                        memcpy( &shm_dentry_cache->name_pool[name_off], de->d_name, dlen + 1 );
+                        shm_dentry_cache->name_pool_used += dlen + 1;
 
-                    shm_dentry_cache->nodes[n_idx].name_offset = name_off;
-                    shm_dentry_cache->nodes[n_idx].name_len = dlen;
-                    shm_dentry_cache->nodes[n_idx].next_idx = new_sdir->buckets[sdh];
-                    new_sdir->buckets[sdh] = n_idx;
+                        shm_dentry_cache->nodes[n_idx].name_offset = name_off;
+                        shm_dentry_cache->nodes[n_idx].name_len = dlen;
+                        shm_dentry_cache->nodes[n_idx].next_idx = new_sdir->buckets[sdh];
+                        new_sdir->buckets[sdh] = n_idx;
+                    }
+                    else
+                    {
+                        sdir_truncated = 1;
+                    }
                 }
 
                 if (found_status != STATUS_SUCCESS)
@@ -3658,7 +3667,10 @@ static NTSTATUS find_file_in_dir( int root_fd, char *unix_name, int pos, const W
             closedir( dir );
             if (new_sdir)
             {
-                __atomic_store_n( &new_sdir->ready, 1, __ATOMIC_RELEASE );
+                if (sdir_truncated)
+                    shm_dentry_cache->dir_count--;
+                else
+                    __atomic_store_n( &new_sdir->ready, 1, __ATOMIC_RELEASE );
                 shm_dentry_unlock( shm_dentry_cache );
             }
             else if (shm_dentry_cache)

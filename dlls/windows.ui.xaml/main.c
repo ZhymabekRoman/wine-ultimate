@@ -194,11 +194,18 @@ static const GUID IID_IPropertyMetadataStatics_WinUI =
 static const GUID IID_IDependencyPropertyStatics_WinUI =
     { 0x61ddc651, 0x0383, 0x5d6f, { 0x98, 0xce, 0x5c, 0x04, 0x6a, 0xaa, 0xaa, 0x8f } };
 
+struct factory_rt
+{
+    const void **vtbl;
+    IActivationFactory *outer;
+};
+
 struct property_metadata_factory
 {
     IActivationFactory IActivationFactory_iface;
     IPropertyMetadataFactory IPropertyMetadataFactory_iface;
     IPropertyMetadataStatics IPropertyMetadataStatics_iface;
+    struct factory_rt IReferenceTracker_iface;
     LONG ref;
 };
 
@@ -206,6 +213,41 @@ static inline struct property_metadata_factory *impl_from_pm_IActivationFactory(
 {
     return CONTAINING_RECORD( iface, struct property_metadata_factory, IActivationFactory_iface );
 }
+
+static const GUID IID_IReferenceTracker_local =
+    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+
+static HRESULT WINAPI factory_rt_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct factory_rt *rt = iface;
+    return IActivationFactory_QueryInterface( rt->outer, iid, out );
+}
+static ULONG WINAPI factory_rt_AddRef( void *iface )
+{
+    struct factory_rt *rt = iface;
+    return IActivationFactory_AddRef( rt->outer );
+}
+static ULONG WINAPI factory_rt_Release( void *iface )
+{
+    struct factory_rt *rt = iface;
+    return IActivationFactory_Release( rt->outer );
+}
+static HRESULT WINAPI factory_rt_ok( void *iface ) { return S_OK; }
+static HRESULT WINAPI factory_rt_find( void *iface, void **out ) { if (out) *out = NULL; return S_OK; }
+static HRESULT WINAPI factory_rt_mgr( void *iface, void **out ) { if (out) *out = NULL; return E_NOTIMPL; }
+static const void *factory_rt_vtbl[] =
+{
+    factory_rt_QueryInterface,
+    factory_rt_AddRef,
+    factory_rt_Release,
+    factory_rt_ok, /* ConnectFromTrackerSource */
+    factory_rt_ok, /* DisconnectFromTrackerSource */
+    factory_rt_find, /* FindTrackerTargets */
+    factory_rt_mgr, /* GetReferenceTrackerManager */
+    factory_rt_ok, /* AddRefFromTrackerSource */
+    factory_rt_ok, /* ReleaseFromTrackerSource */
+    factory_rt_ok, /* PegFromTrackerSource */
+};
 
 static HRESULT WINAPI pm_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
@@ -234,6 +276,12 @@ static HRESULT WINAPI pm_factory_QueryInterface( IActivationFactory *iface, REFI
     {
         *out = &impl->IPropertyMetadataStatics_iface;
         IInspectable_AddRef( (IInspectable *)*out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ))
+    {
+        *out = &impl->IReferenceTracker_iface;
+        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
         return S_OK;
     }
 
@@ -393,6 +441,7 @@ static struct property_metadata_factory property_metadata_factory_obj =
     {&pm_factory_vtbl},
     {&pm_metadata_factory_vtbl},
     {&pm_metadata_statics_vtbl},
+    {factory_rt_vtbl, &property_metadata_factory_obj.IActivationFactory_iface},
     1,
 };
 IActivationFactory *property_metadata_factory = &property_metadata_factory_obj.IActivationFactory_iface;
@@ -576,6 +625,7 @@ struct dependency_property_factory
 {
     IActivationFactory IActivationFactory_iface;
     IDependencyPropertyStatics IDependencyPropertyStatics_iface;
+    struct factory_rt IReferenceTracker_iface;
     LONG ref;
 };
 
@@ -604,6 +654,12 @@ static HRESULT WINAPI dp_factory_QueryInterface( IActivationFactory *iface, REFI
     {
         *out = &impl->IDependencyPropertyStatics_iface;
         IInspectable_AddRef( (IInspectable *)*out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ))
+    {
+        *out = &impl->IReferenceTracker_iface;
+        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
         return S_OK;
     }
 
@@ -787,6 +843,7 @@ static struct dependency_property_factory dependency_property_factory_obj =
 {
     {&dp_factory_vtbl},
     {&dp_statics_vtbl},
+    {factory_rt_vtbl, &dependency_property_factory_obj.IActivationFactory_iface},
     1,
 };
 IActivationFactory *dependency_property_factory = &dependency_property_factory_obj.IActivationFactory_iface;
