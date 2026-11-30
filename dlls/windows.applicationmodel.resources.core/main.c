@@ -94,11 +94,13 @@ struct res_manager
 {
     const void *vt_rm;
     const void *vt_rm2;
+    const void *vt_wasdk_rm;
     LONG ref;
     struct ref_tracker rt;
 };
 static inline struct res_manager *rm_from( void *iface ) { return (struct res_manager *)iface; }
 static inline struct res_manager *rm2_from( void *iface ) { return (struct res_manager *)((BYTE *)iface - sizeof(void *)); }
+static inline struct res_manager *wasdk_rm_from( void *iface ) { return CONTAINING_RECORD( iface, struct res_manager, vt_wasdk_rm ); }
 
 /* ResourceLoader: the app-facing facade over the main resource map. */
 struct res_loader
@@ -146,6 +148,16 @@ static HRESULT WINAPI rm_QueryInterface( void *iface, REFIID iid, void **out )
         *out = &res_loader_inst.vt_loader2;
         incr( &res_loader_inst.ref );
         return S_OK;
+    }
+    {
+        static const GUID IID_IResourceManager_WinAppSDK =
+            { 0xac2291ef, 0x81be, 0x5c99, { 0xa0, 0xae, 0xbc, 0xee, 0x01, 0x80, 0xb8, 0xa8 } };
+        if (IsEqualGUID( iid, &IID_IResourceManager_WinAppSDK ))
+        {
+            *out = &impl->vt_wasdk_rm;
+            incr( &impl->ref );
+            return S_OK;
+        }
     }
     FIXME( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -262,7 +274,35 @@ static const void *res_manager2_vtbl[] =
     rm2_CandidateLanguages, rm2_InsertResourceFile, rm2_InsertResourceStream,
     rm2_GetAllNamedResourcesForPackage, rm2_GetAllSubtreesForPackage,
 };
-static struct res_manager res_manager_inst = { res_manager_vtbl, res_manager2_vtbl, 1,
+static HRESULT WINAPI wasdk_rm_QueryInterface( void *iface, REFIID iid, void **out ) { return rm_QueryInterface( wasdk_rm_from( iface ), iid, out ); }
+static ULONG WINAPI wasdk_rm_AddRef( void *iface ) { return incr( &wasdk_rm_from( iface )->ref ); }
+static ULONG WINAPI wasdk_rm_Release( void *iface ) { return decr( &wasdk_rm_from( iface )->ref ); }
+static HRESULT WINAPI wasdk_rm_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static HRESULT WINAPI wasdk_rm_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    static const WCHAR mcg_key_rmwr[] = L"Microsoft.Windows.ApplicationModel.Resources.ResourceManager";
+    return className( mcg_key_rmwr, n );
+}
+static HRESULT WINAPI wasdk_rm_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
+static HRESULT WINAPI wasdk_rm_add_ResourceNotFound( void *iface, void *handler, INT64 *token )
+{
+    if (token) *token = 1;
+    return S_OK;
+}
+static HRESULT WINAPI wasdk_rm_remove_ResourceNotFound( void *iface, INT64 token )
+{
+    return S_OK;
+}
+static const void *wasdk_res_manager_vtbl[] =
+{
+    wasdk_rm_QueryInterface, wasdk_rm_AddRef, wasdk_rm_Release,
+    wasdk_rm_GetIids, wasdk_rm_GetRuntimeClassName, wasdk_rm_GetTrustLevel,
+    rm_MainResourceMap,
+    rm_DefaultContext,
+    wasdk_rm_add_ResourceNotFound,
+    wasdk_rm_remove_ResourceNotFound,
+};
+static struct res_manager res_manager_inst = { res_manager_vtbl, res_manager2_vtbl, wasdk_res_manager_vtbl, 1,
     { rc_tracker_vtbl, offsetof( struct res_manager, rt ), 0, 0, 0 } };
 
 /* ---- ResourceLoader faces (see the struct res_loader note) ---- */
