@@ -18,6 +18,7 @@ SOURCES = \
 	malloc.c \
 	marshal.c \
 	roapi.c \
+	roapi_manifest.c \
 	rpc.c \
 	string.c \
 	stubmanager.c \

@@ -24,8 +24,6 @@
 #include "winbase.h"
 #include "wine/debug.h"
 
-#include "pri.h"
-
 WINE_DEFAULT_DEBUG_CHANNEL(resources);
 
 #include "wine/winrt_pri.h"

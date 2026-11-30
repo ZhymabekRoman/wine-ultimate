@@ -922,7 +922,7 @@ static HRESULT WINAPI visual_reserved_slot34(IDCompositionVisualUnknown *iface)
 /* parameter1 is from the second parameter of NtCreateCompositionInputSink() */
 static HRESULT WINAPI visual_SetInputSink(IDCompositionVisualUnknown *iface, void *parameter1)
 {
-    FIXME("iface %p parameter1 %p stub!\n", iface, parameter1);
+    TRACE("iface %p, parameter1 %p stub.\n", iface, parameter1);
     return S_OK;
 }
 

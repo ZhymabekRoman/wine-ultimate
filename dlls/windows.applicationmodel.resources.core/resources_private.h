@@ -34,7 +34,8 @@
 #include "wine/exception.h"
 #include "wine/debug.h"
 
-#include "pri.h"
+#define WINRT_PRI_DECLS_ONLY
+#include "wine/winrt_pri.h"
 
 /* implemented in dlls/combase/roapi.c, exported by combase; not declared by
  * the generated roparameterizediid.h */

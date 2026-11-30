@@ -289,7 +289,14 @@ static HRESULT STDMETHODCALLTYPE device_QueryInterface(IDCompositionDevice *ifac
         *out = &device->IDCompositionDeviceUnknown_iface;
 
         if (is_partner_guid(iid))
-            FIXME("Returning undocumented interface %s %p.\n", wine_dbgstr_guid(iid), *out);
+        {
+            static BOOL once;
+            if (!once)
+            {
+                once = TRUE;
+                FIXME("Returning undocumented interface %s %p.\n", wine_dbgstr_guid(iid), *out);
+            }
+        }
         return S_OK;
     }
 
@@ -793,7 +800,13 @@ static HRESULT STDMETHODCALLTYPE device_CreateSurfaceFromHwnd(IDCompositionDevic
     UINT width, height;
     HRESULT hr;
 
-    FIXME("iface %p, hwnd %p, surface %p semi-stub!\n", iface, hwnd, surface);
+    static BOOL once;
+
+    if (!once)
+    {
+        once = TRUE;
+        FIXME("iface %p, hwnd %p, surface %p semi-stub!\n", iface, hwnd, surface);
+    }
 
     if (!surface)
         return E_POINTER;
@@ -1392,7 +1405,13 @@ static HRESULT STDMETHODCALLTYPE desktop_device_CreateSurfaceFromHwnd(IDComposit
     UINT width, height;
     HRESULT hr;
 
-    FIXME("iface %p, hwnd %p, surface %p semi-stub!\n", iface, hwnd, surface);
+    static BOOL once;
+
+    if (!once)
+    {
+        once = TRUE;
+        FIXME("iface %p, hwnd %p, surface %p semi-stub!\n", iface, hwnd, surface);
+    }
 
     if (!surface)
         return E_POINTER;

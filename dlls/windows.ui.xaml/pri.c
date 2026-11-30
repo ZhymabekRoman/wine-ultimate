@@ -26,7 +26,6 @@
 #include "winbase.h"
 #include "wine/debug.h"
 
-#include "pri.h"
 #include "private.h"
 #include "uwp_private.h"
 #include "xbf_private.h"

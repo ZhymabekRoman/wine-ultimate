@@ -29,7 +29,8 @@
 #include "wine/exception.h"
 #include "windows.applicationmodel.activation.h"
 #include "appmodel.h"
-#include "pri.h"
+#define WINRT_PRI_DECLS_ONLY
+#include "wine/winrt_pri.h"
 #include "wincodec.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);

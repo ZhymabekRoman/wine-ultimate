@@ -87,18 +87,18 @@ static WCHAR *get_manifest_path(void)
 {
     WCHAR buf[MAX_PATH], *dir = NULL, *path;
     UINT32 len = ARRAY_SIZE(buf);
+    size_t path_len;
 
     if (GetCurrentPackagePath( &len, buf ) == ERROR_SUCCESS && buf[0])
         dir = wcsdup( buf );
     if (!dir) return NULL;
-    if (!(path = malloc( (lstrlenW( dir ) + 2 + ARRAY_SIZE(manifest_name)) * sizeof(*path) )))
+    path_len = lstrlenW( dir ) + 2 + ARRAY_SIZE(manifest_name);
+    if (!(path = malloc( path_len * sizeof(*path) )))
     {
         free( dir );
         return NULL;
     }
-    wcscpy( path, dir );
-    if (path[lstrlenW( path ) - 1] != '\\') wcscat( path, L"\\" );
-    wcscat( path, manifest_name );
+    swprintf( path, path_len, L"%s%s%s", dir, dir[lstrlenW( dir ) - 1] == '\\' ? L"" : L"\\", manifest_name );
     free( dir );
     return path;
 }
@@ -527,11 +527,14 @@ static HRESULT create_package_stream_reference( const WCHAR *relative_path, IRan
     HSTRING str = NULL;
     HRESULT hr;
 
+    size_t buf_len;
+
     *out = NULL;
-    if (!(buffer = malloc( (lstrlenW( relative_path ) + ARRAY_SIZE(ms_appx_prefix)) * sizeof(*buffer) )))
+    buf_len = lstrlenW( relative_path ) + ARRAY_SIZE(ms_appx_prefix);
+    if (!(buffer = malloc( buf_len * sizeof(*buffer) )))
         return E_OUTOFMEMORY;
 
-    wcscpy( buffer, ms_appx_prefix );
+    swprintf( buffer, buf_len, L"%s", ms_appx_prefix );
     p = buffer + lstrlenW( ms_appx_prefix );
     for (; *relative_path; relative_path++) *p++ = (*relative_path == '\\') ? '/' : *relative_path;
     *p = 0;
@@ -669,6 +672,7 @@ static WCHAR *get_app_user_model_id(void)
     WCHAR buf[MAX_PATH], *aumid, *family, *id;
     UINT32 len = ARRAY_SIZE(buf);
 
+    size_t aumid_len;
     if (GetCurrentApplicationUserModelId( &len, buf ) == ERROR_SUCCESS && buf[0])
         return wcsdup( buf );
     if (!(family = get_package_family_name() )) return NULL;
@@ -677,12 +681,9 @@ static WCHAR *get_app_user_model_id(void)
         free( family );
         return NULL;
     }
-    if ((aumid = malloc( (lstrlenW( family ) + 1 + lstrlenW( id ) + 1) * sizeof(*aumid) )))
-    {
-        wcscpy( aumid, family );
-        wcscat( aumid, L"!" );
-        wcscat( aumid, id );
-    }
+    aumid_len = lstrlenW( family ) + 1 + lstrlenW( id ) + 1;
+    if ((aumid = malloc( aumid_len * sizeof(*aumid) )))
+        swprintf( aumid, aumid_len, L"%s!%s", family, id );
     free( family );
     free( id );
     return aumid;

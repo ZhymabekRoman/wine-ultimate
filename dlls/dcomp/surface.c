@@ -534,7 +534,7 @@ static HRESULT STDMETHODCALLTYPE surface_ResizePrivate(IDCompositionSurfaceUnkno
 {
     struct composition_surface *surface = impl_from_IDCompositionSurfaceUnknown(iface);
 
-    FIXME("iface %p width %d height %d!\n", iface, width, height);
+    TRACE("iface %p, width %u, height %u.\n", iface, width, height);
 
     return composition_surface_resize(surface, width, height);
 }
@@ -1481,7 +1481,7 @@ static HRESULT STDMETHODCALLTYPE factory_CreateSurface(IDCompositionSurfaceFacto
 {
     struct composition_surface_factory *factory = impl_from_IDCompositionSurfaceFactory(iface);
 
-    FIXME("iface %p, width %u, height %u, format %#x, alpha_mode %#x, surface %p semi-stub!\n", iface,
+    TRACE("iface %p, width %u, height %u, format %#x, alpha_mode %#x, surface %p.\n", iface,
             width, height, pixel_format, alpha_mode, surface);
 
     return create_surface(factory, width, height, pixel_format, alpha_mode, surface);

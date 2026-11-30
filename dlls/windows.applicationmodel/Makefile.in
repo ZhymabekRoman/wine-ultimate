@@ -8,6 +8,8 @@ SOURCES = \
 	designmode.c \
 	main.c \
 	package.c \
+	store_collections.c \
+	store_context.c \
 	store_fe3.c \
 	store_install.c \
 	winappsdk_dd.c
