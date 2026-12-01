@@ -458,7 +458,8 @@ static BOOL is_microsoft_ui_xaml_class( const WCHAR *classid )
     static const WCHAR prefix[] = L"Microsoft.UI.Xaml";
     static const WCHAR disp_prefix[] = L"Microsoft.UI.Dispatching.";
     return !wcsncmp( classid, prefix, ARRAY_SIZE( prefix ) - 1 ) ||
-           !wcsncmp( classid, disp_prefix, ARRAY_SIZE( disp_prefix ) - 1 );
+           !wcsncmp( classid, disp_prefix, ARRAY_SIZE( disp_prefix ) - 1 ) ||
+           !wcscmp( classid, L"Microsoft.UI.ColorHelper" );
 }
 
 /* WinAppSDK 2.x apps declare Microsoft.WindowsAppRuntime.2+ dependencies and

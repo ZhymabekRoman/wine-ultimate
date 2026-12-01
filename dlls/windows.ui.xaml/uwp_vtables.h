@@ -161,7 +161,7 @@ extern const void *uwp_pivot_item_vtbl[12];
 extern const void *uwp_cdp_vtbl[64];
 extern const void *uwp_uie10_vtbl[16];
 extern const void *uwp_xaml_root_vtbl[16];
-extern const void *uwp_tb_vtbl[64];
+extern const void *uwp_tb_vtbl[128];
 extern const void *uwp_tb2_vtbl[24];
 extern const void *uwp_tb6_vtbl[16];
 extern const void *uwp_rtb_vtbl[64];

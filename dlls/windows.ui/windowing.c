@@ -215,6 +215,8 @@ static const GUID IID_IAppWindowStatics2 =
 static const GUID IID_IAppWindow =
     { 0xcfa788b3, 0x643b, 0x5c5e, { 0xad, 0x4e, 0x32, 0x1d, 0x48, 0xa8, 0x2a, 0x23 } };
 static const GUID IID_IAppWindow_v2 =
+    { 0xcfa788b3, 0x643b, 0x5c5e, { 0xad, 0x4e, 0x32, 0x1d, 0x48, 0xa8, 0x2a, 0xcd } };
+static const GUID IID_IAppWindow2_WinUI =
     { 0x6cd41292, 0x794c, 0x5cac, { 0x89, 0x61, 0x21, 0x0d, 0x01, 0x2c, 0x6e, 0xbc } };
 static const GUID IID_IAppWindow2 =
     { 0x6b89d91f, 0xd8d8, 0x5d5f, { 0xb9, 0x27, 0x4e, 0x9a, 0xc6, 0xc8, 0xc5, 0x7b } };
@@ -395,6 +397,8 @@ static const GUID IID_IOverlappedPresenter =
     { 0x21693970, 0x4f4c, 0x5172, { 0x9e, 0x9d, 0x68, 0x2a, 0x2d, 0x17, 0x48, 0x84 } };
 static const GUID IID_IOverlappedPresenter2 =
     { 0x5c6447fa, 0xe04c, 0x5f63, { 0x91, 0x9b, 0x3e, 0x0d, 0x62, 0x72, 0xe3, 0x1d } };
+static const GUID IID_IOverlappedPresenter2_WinUI =
+    { 0x55d26138, 0x4c38, 0x57e7, { 0xa0, 0xc1, 0xd4, 0x67, 0xb7, 0x74, 0xdb, 0x8c } };
 
 struct overlapped_presenter
 {
@@ -442,7 +446,8 @@ static HRESULT WINAPI pres_QueryInterface( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IOverlappedPresenter2 ))
+    if (IsEqualGUID( iid, &IID_IOverlappedPresenter2 ) ||
+        IsEqualGUID( iid, &IID_IOverlappedPresenter2_WinUI ))
     {
         *out = &impl->vt_overlapped2;
         InterlockedIncrement( &impl->ref );
@@ -555,7 +560,7 @@ static HRESULT WINAPI ov2_QueryInterface( void *iface, REFIID iid, void **out )
 }
 static ULONG WINAPI ov2_AddRef( void *iface ) { return pres_AddRef( &pres_from_ov2( iface )->vt_base ); }
 static ULONG WINAPI ov2_Release( void *iface ) { return pres_Release( &pres_from_ov2( iface )->vt_base ); }
-static HRESULT WINAPI ov2_get_OptSize( void *iface, void *v ) { return S_OK; }
+static HRESULT WINAPI ov2_get_OptSize( void *iface, void **v ) { if (v) *v = NULL; return S_OK; }
 static HRESULT WINAPI ov2_put_OptSize( void *iface, void *v ) { return S_OK; }
 static HRESULT WINAPI ov2_MinimizeWithActivation( void *iface, boolean activate )
 {
@@ -569,9 +574,10 @@ static const void *pres_ov2_vtbl[] =
 {
     ov2_QueryInterface, ov2_AddRef, ov2_Release,
     pres_GetIids, pres_GetRuntimeClassName, pres_GetTrustLevel,
-    ov2_get_OptSize, ov2_put_OptSize,
-    ov2_get_OptSize, ov2_put_OptSize,
     ov2_MinimizeWithActivation, ov2_RestoreWithActivation,
+    ov2_get_OptSize, ov2_put_OptSize,
+    ov2_get_OptSize, ov2_put_OptSize,
+    ov2_get_OptSize, ov2_put_OptSize,
 };
 
 struct app_window
@@ -606,7 +612,8 @@ static HRESULT WINAPI appwin_QueryInterface( void *iface, REFIID iid, void **out
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IAppWindow2 ))
+    if (IsEqualGUID( iid, &IID_IAppWindow2 ) ||
+        IsEqualGUID( iid, &IID_IAppWindow2_WinUI ))
     {
         *out = &impl->vt_app_window2;
         InterlockedIncrement( &impl->ref );
@@ -861,6 +868,13 @@ static const void *app_window_vtbl[] =
     appwin_remove_event,                    /* 34: remove_Destroying */
 };
 
+static HRESULT WINAPI appwin2_noop( void *iface ) { return S_OK; }
+static HRESULT WINAPI appwin2_noop_arg( void *iface, void *arg ) { return S_OK; }
+static HRESULT WINAPI appwin2_ShowOnce( void *iface, boolean requested )
+{
+    return appwin_Show( &appwin_from_vt2( iface )->vt_app_window );
+}
+
 static const void *app_window2_vtbl[] =
 {
     appwin2_QueryInterface,                 /* 0 */
@@ -870,7 +884,11 @@ static const void *app_window2_vtbl[] =
     appwin_GetRuntimeClassName,             /* 4 */
     appwin_GetTrustLevel,                   /* 5 */
     appwin2_get_ClientSize,                 /* 6 */
-    appwin2_ResizeClient,                   /* 7 */
+    appwin2_noop,                           /* 7: MoveInZOrderAtBottom */
+    appwin2_noop,                           /* 8: MoveInZOrderAtTop */
+    appwin2_noop_arg,                       /* 9: MoveInZOrderBelow */
+    appwin2_ResizeClient,                   /* 10: ResizeClient */
+    appwin2_ShowOnce,                       /* 11: ShowOnceWithRequestedStartupState */
 };
 
 struct app_window_factory

@@ -1821,7 +1821,7 @@ static HRESULT WINAPI tb_GetTrustLevel( void *iface, TrustLevel *level )
     return element_GetTrustLevel( &impl->IInspectable_iface, level );
 }
 
-static const void *textblock_vtbl[64] =
+static const void *textblock_vtbl[128] =
 {
     [0] = tb_QueryInterface,
     [1] = tb_AddRef,
@@ -1829,7 +1829,12 @@ static const void *textblock_vtbl[64] =
     [3] = tb_GetIids,
     [4] = tb_GetRuntimeClassName,
     [5] = tb_GetTrustLevel,
-    [6 ... 63] = element_generic_slot,
+    [6 ... 62] = element_generic_slot,
+    [63] = element_add_event_generic,
+    [64] = element_remove_event_generic,
+    [65] = element_add_event_generic,
+    [66] = element_remove_event_generic,
+    [67 ... 127] = element_generic_slot,
 };
 
 static HRESULT element_create( IInspectable *outer, IInspectable **inner, void **instance )

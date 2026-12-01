@@ -175,7 +175,7 @@ static HRESULT WINAPI uwp_tb_put_FontWeight( void *iface, UINT16 val )
     return S_OK;
 }
 
-const void *uwp_tb_vtbl[64] =
+const void *uwp_tb_vtbl[128] =
 {
     [0] = uwp_sub_QueryInterface,
     [1] = uwp_sub_AddRef,
@@ -200,7 +200,7 @@ const void *uwp_tb_vtbl[64] =
     [28] = uwp_tb_get_Inlines,       /* get_Inlines */
     [29 ... 33] = uwp_generic_noop,
     [34] = uwp_tb_get_Inlines,
-    [35 ... 63] = uwp_generic_noop,
+    [35 ... 127] = uwp_generic_noop,
 };
 
 const void *uwp_rtb_vtbl[64] =
