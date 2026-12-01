@@ -2637,6 +2637,81 @@ static void test_HitTestAndRoutedBubbling( void )
     IInspectable_Release( win );
 }
 
+struct test_ff_factory_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)(void *, REFIID, void **);
+    ULONG (WINAPI *AddRef)(void *);
+    ULONG (WINAPI *Release)(void *);
+    HRESULT (WINAPI *GetIids)(void *, ULONG *, IID **);
+    HRESULT (WINAPI *GetRuntimeClassName)(void *, HSTRING *);
+    HRESULT (WINAPI *GetTrustLevel)(void *, TrustLevel *);
+    HRESULT (WINAPI *CreateInstanceWithName)(void *, HSTRING, IInspectable *, IInspectable **, void **);
+};
+struct test_ff_factory_iface { const struct test_ff_factory_vtbl *lpVtbl; };
+
+struct test_ff_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)(void *, REFIID, void **);
+    ULONG (WINAPI *AddRef)(void *);
+    ULONG (WINAPI *Release)(void *);
+    HRESULT (WINAPI *GetIids)(void *, ULONG *, IID **);
+    HRESULT (WINAPI *GetRuntimeClassName)(void *, HSTRING *);
+    HRESULT (WINAPI *GetTrustLevel)(void *, TrustLevel *);
+    HRESULT (WINAPI *get_Source)(void *, HSTRING *);
+};
+struct test_ff_iface { const struct test_ff_vtbl *lpVtbl; };
+
+static void test_FontFamily(void)
+{
+    static const GUID IID_IFontFamily_t = { 0x92467e64, 0xd66a, 0x4cf4, { 0x93, 0x22, 0x3d, 0x23, 0xb3, 0xc0, 0xc3, 0x61 } };
+    static const GUID IID_IFontFamilyFactory_t = { 0xd5603377, 0x3dae, 0x4dcd, { 0xaf, 0x09, 0xf9, 0x49, 0x8e, 0x9e, 0xc6, 0x59 } };
+    static const WCHAR * const cases[] = {
+        L"Segoe UI, Arial",
+        L"SymbolThemeFontFamily",
+        L"ms-appx:///Assets/MyFont.ttf#My Bundled Font",
+    };
+    struct test_ff_factory_iface *factory = NULL;
+    HSTRING cls = NULL;
+    HRESULT hr;
+    unsigned int i;
+
+    WindowsCreateString( L"Windows.UI.Xaml.Media.FontFamily", 32, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IFontFamilyFactory_t, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory != NULL, "RoGetActivationFactory(FontFamily) hr %#lx\n", hr );
+    if (FAILED(hr) || !factory) return;
+
+    for (i = 0; i < ARRAY_SIZE(cases); i++)
+    {
+        struct test_ff_iface *ff = NULL;
+        HSTRING in_h = NULL, out_h = NULL;
+        const WCHAR *raw;
+
+        WindowsCreateString( cases[i], wcslen(cases[i]), &in_h );
+        hr = factory->lpVtbl->CreateInstanceWithName( factory, in_h, NULL, NULL, (void **)&ff );
+        WindowsDeleteString( in_h );
+        ok( hr == S_OK && ff != NULL, "case %u: CreateInstanceWithName hr %#lx\n", i, hr );
+        if (ff)
+        {
+            struct test_ff_iface *ff2 = NULL;
+            hr = ff->lpVtbl->QueryInterface( ff, &IID_IFontFamily_t, (void **)&ff2 );
+            ok( hr == S_OK && ff2 != NULL, "case %u: QI IFontFamily hr %#lx\n", i, hr );
+            if (ff2)
+            {
+                hr = ff2->lpVtbl->get_Source( ff2, &out_h );
+                ok( hr == S_OK && out_h != NULL, "case %u: get_Source hr %#lx\n", i, hr );
+                raw = WindowsGetStringRawBuffer( out_h, NULL );
+                ok( !wcscmp( raw, cases[i] ), "case %u: got %s, expected %s\n", i, wine_dbgstr_w(raw), wine_dbgstr_w(cases[i]) );
+                WindowsDeleteString( out_h );
+                ff2->lpVtbl->Release( ff2 );
+            }
+            ff->lpVtbl->Release( ff );
+        }
+    }
+
+    factory->lpVtbl->Release( factory );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -2645,6 +2720,7 @@ START_TEST(xaml)
     ok( hr == S_OK, "RoInitialize failed, hr %#lx\n", hr );
 
     test_ColorHelper();
+    test_FontFamily();
     test_Application();
     test_SwapChainPanel();
     test_View_lifecycle();

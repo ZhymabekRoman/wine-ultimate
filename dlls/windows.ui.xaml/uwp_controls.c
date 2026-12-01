@@ -1252,7 +1252,7 @@ HRESULT WINAPI uwp_cd2_put_DefaultButton( void *iface, int val )
     if (d) d->dialog_default_btn = val;
     return S_OK;
 }
-static HRESULT WINAPI uwp_frame2_get_BackStack( void *iface, IInspectable **out )
+HRESULT WINAPI uwp_frame2_get_BackStack( void *iface, IInspectable **out )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     struct uwp_nav_ext *nav;
@@ -1317,21 +1317,21 @@ const void *uwp_frame3_vtbl[16] =
     [7 ... 15] = uwp_generic_noop,
 };
 
-static HRESULT WINAPI uwp_frame5_get_IsNavigationStackEnabled( void *iface, boolean *value )
+HRESULT WINAPI uwp_frame5_get_IsNavigationStackEnabled( void *iface, boolean *value )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     if (value) *value = (impl && impl->nav) ? impl->nav->nav_stack_enabled : TRUE;
     return S_OK;
 }
-static HRESULT WINAPI uwp_frame5_put_IsNavigationStackEnabled( void *iface, boolean value )
+HRESULT WINAPI uwp_frame5_put_IsNavigationStackEnabled( void *iface, boolean value )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     struct uwp_nav_ext *nav = uwp_elem_ensure_nav( impl );
     if (nav) nav->nav_stack_enabled = value;
     return S_OK;
 }
-static HRESULT WINAPI uwp_frame5_NavigateToType( void *iface, void *type_name_ptr, IInspectable *param,
-                                                  void *nav_options, boolean *result )
+HRESULT WINAPI uwp_frame5_NavigateToType( void *iface, void *type_name_ptr, IInspectable *param,
+                                          void *nav_options, boolean *result )
 {
     return uwp_frame_navigate_impl( iface, type_name_ptr, param, nav_options, result );
 }
@@ -2170,12 +2170,15 @@ static inline struct uwp_nav_event_args *impl_from_nav_args2( void *iface )
 
 static HRESULT WINAPI uwp_nea_QI( void *iface, REFIID iid, void **out )
 {
+    static const GUID IID_INavigationEventArgs_WinUI =
+        { 0x876b70b4, 0x2923, 0x5785, { 0x9c, 0xea, 0x2e, 0x44, 0xaa, 0x07, 0x61, 0xbd } };
     struct uwp_nav_event_args *a = impl_from_nav_args( iface );
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_INavigationEventArgs_UWP ))
+        IsEqualGUID( iid, &IID_INavigationEventArgs_UWP ) ||
+        IsEqualGUID( iid, &IID_INavigationEventArgs_WinUI ))
     {
         InterlockedIncrement( &a->ref );
         *out = &a->INavigationEventArgs_iface;

@@ -193,6 +193,7 @@ BOOL uwp_handle_overlay_mouse_input( HWND hwnd, UINT msg, int x, int y, int whee
                                      int width, int height, IInspectable *root_content );
 BOOL uwp_handle_mouse_input( HWND hwnd, UINT msg, int x, int y, int width, int height, IInspectable *root_content );
 HRESULT uwp_get_activation_factory( HSTRING classid, IActivationFactory **factory );
+HRESULT uwp_get_dynamic_activation_factory( const WCHAR *buf, IActivationFactory **factory );
 BOOL xaml_is_winui3( void );
 const WCHAR *xaml_dialect_window_class( void );
 const WCHAR *xaml_dialect_resource_dict_class( void );

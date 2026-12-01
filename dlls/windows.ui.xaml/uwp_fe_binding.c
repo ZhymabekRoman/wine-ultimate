@@ -564,7 +564,8 @@ static HRESULT WINAPI binding_npc_QI( void *iface, REFIID iid, void **out )
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IPropertyChangedEventHandler_UWP ))
+        IsEqualGUID( iid, &IID_IPropertyChangedEventHandler_UWP ) ||
+        IsEqualGUID( iid, &IID_IPropertyChangedEventHandler_WinUI ))
     {
         *out = iface;
         return S_OK;
@@ -587,7 +588,8 @@ static HRESULT WINAPI binding_npc_Invoke( void *iface, void *sender, void *args 
     if (args)
     {
         void *pcea = NULL;
-        if (SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)args, &IID_IPropertyChangedEventArgs_UWP, &pcea )) && pcea)
+        if ((SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)args, &IID_IPropertyChangedEventArgs_UWP, &pcea )) ||
+             SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)args, &IID_IPropertyChangedEventArgs_WinUI, &pcea ))) && pcea)
         {
             struct property_changed_args *pca = (struct property_changed_args *)pcea;
             if (pca->lpVtbl->get_PropertyName && SUCCEEDED(pca->lpVtbl->get_PropertyName( pca, &hprop )) && hprop)
@@ -688,7 +690,8 @@ static void uwp_binding_register_npc( struct uwp_element *tel, void *dp, IInspec
     if (!have_src)
     {
         void *npc = NULL;
-        if (SUCCEEDED(IInspectable_QueryInterface( src, &IID_INotifyPropertyChanged_UWP, &npc )) && npc)
+        if ((SUCCEEDED(IInspectable_QueryInterface( src, &IID_INotifyPropertyChanged_UWP, &npc )) ||
+             SUCCEEDED(IInspectable_QueryInterface( src, &IID_INotifyPropertyChanged_WinUI, &npc ))) && npc)
         {
             struct notify_property_changed *inpc = (struct notify_property_changed *)npc;
             EventRegistrationToken tok = {0};

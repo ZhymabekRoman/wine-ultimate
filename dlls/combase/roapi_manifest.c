@@ -139,6 +139,8 @@ struct class_lib_entry
 static RTL_SRWLOCK class_lib_cache_lock = RTL_SRWLOCK_INIT;
 static INIT_ONCE class_lib_cache_once = INIT_ONCE_STATIC_INIT;
 static struct class_lib_entry *class_lib_cache[CLASS_LIB_CACHE_SIZE];
+static BOOL g_defer_xaml;
+static BOOL g_native_winui3_xaml;
 
 static UINT32 class_lib_hash( const WCHAR *s )
 {
@@ -149,6 +151,17 @@ static UINT32 class_lib_hash( const WCHAR *s )
         h *= 16777619u;
     }
     return h;
+}
+
+static BOOL class_lib_has_locked( const WCHAR *classid )
+{
+    struct class_lib_entry *e;
+    for (e = class_lib_cache[class_lib_hash( classid ) & (CLASS_LIB_CACHE_SIZE - 1)];
+         e; e = e->next)
+    {
+        if (!wcscmp( e->classid, classid )) return TRUE;
+    }
+    return FALSE;
 }
 
 static void class_lib_insert_locked( const WCHAR *classid, const WCHAR *library, HRESULT hr )
@@ -209,6 +222,16 @@ static void scan_appx_manifest_file( const WCHAR *dir )
     }
     CloseHandle( hfile );
     buf[bytes_read] = '\0';
+
+    /* WinUI 2.x UWP framework packages (Microsoft.UI.Xaml.2.*) use the UWP
+     * Windows.UI.Xaml ABI and are binary-incompatible with WinAppSDK 2.x /
+     * WinUI 3 processes; skip them when scanning PATH for a WinUI 3 app. */
+    if (g_defer_xaml &&
+        (strstr( buf, "Name=\"Microsoft.UI.Xaml.2." ) || strstr( buf, "Name='Microsoft.UI.Xaml.2." )))
+    {
+        free( buf );
+        return;
+    }
 
     TRACE("Scanning AppxManifest %s (%lu bytes)\n", debugstr_w(manifest_path), bytes_read);
 
@@ -632,6 +655,7 @@ static BOOL WINAPI init_class_lib_cache( INIT_ONCE *once, void *param, void **ct
         { L"Microsoft.UI.Xaml.Controls.Viewbox",                        L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Shapes.Rectangle",                        L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Style",                                   L"windows.ui.xaml.dll" },
+        { L"Microsoft.UI.Xaml.ResourceDictionary",                      L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider", L"windows.ui.xaml.dll" },
         { L"Windows.UI.Composition.Compositor",                         L"windows.ui.composition.dll" },
         { L"Microsoft.UI.Composition.Compositor",                       L"dcompi.dll" },
@@ -655,6 +679,7 @@ static BOOL WINAPI init_class_lib_cache( INIT_ONCE *once, void *param, void **ct
     BOOL defer_xaml = !keep_builtin_winui_xaml();
 
     RtlAcquireSRWLockExclusive( &class_lib_cache_lock );
+    g_defer_xaml = defer_xaml;
 
     /* class_lib_insert_locked() is first-writer-wins, so the insert order sets the
      * priority between a hard-coded route and the app's own AppxManifest
@@ -683,6 +708,8 @@ static BOOL WINAPI init_class_lib_cache( INIT_ONCE *once, void *param, void **ct
     scan_appx_env_paths_locked( L"WINEPATH" );
     scan_appx_env_paths_locked( L"PATH" );
     scan_appmodel_registered_paths_locked();
+
+    g_native_winui3_xaml = defer_xaml && class_lib_has_locked( L"Microsoft.UI.Xaml.Application" );
 
     if (defer_xaml)
         for (i = 0; i < ARRAY_SIZE(static_exact_routes); i++)
@@ -997,6 +1024,7 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
         !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.Viewbox") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml.Shapes.Rectangle") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml.Style") ||
+        !wcscmp(classid, L"Microsoft.UI.Xaml.ResourceDictionary") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.DataTemplateSelector") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml.Media.MicaBackdrop") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml.Printing.PrintDocument") ||
@@ -1288,6 +1316,14 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
         return S_OK;
     }
 
+    if (g_defer_xaml && !g_native_winui3_xaml &&
+        (!wcsncmp( classid, L"Microsoft.UI.Xaml.", 18 ) || !wcscmp( classid, L"Microsoft.UI.Xaml" )))
+    {
+        *out = wcsdup( L"windows.ui.xaml.dll" );
+        class_lib_cache_store( classid, *out, S_OK );
+        return S_OK;
+    }
+
     /* Load class registry key.  The per-user hive wins over the machine hive:
      * per-user/packaged registration (RegisterPackageAsync, the AppModel identity
      * seeds) lands under HKCU, and Windows resolves the per-user ActivatableClassId
@@ -1313,7 +1349,7 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
         {
             size_t len, i;
 
-            if (keep_builtin_winui_xaml() && !wcsncmp( classid, L"Microsoft.UI.Xaml.", 18 ))
+            if (!g_native_winui3_xaml && !wcsncmp( classid, L"Microsoft.UI.Xaml.", 18 ))
             {
                 *out = wcsdup( L"windows.ui.xaml.dll" );
                 class_lib_cache_store( classid, *out, S_OK );

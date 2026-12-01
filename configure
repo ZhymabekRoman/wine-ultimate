@@ -1187,6 +1187,7 @@ enable_dxdiagn
 enable_dxgi
 enable_dxtrans
 enable_dxva2
+enable_elscore
 enable_esent
 enable_evr
 enable_explorerframe
@@ -22388,6 +22389,7 @@ wine_fn_config_makefile dlls/dxgi/tests enable_tests
 wine_fn_config_makefile dlls/dxtrans enable_dxtrans
 wine_fn_config_makefile dlls/dxva2 enable_dxva2
 wine_fn_config_makefile dlls/dxva2/tests enable_tests
+wine_fn_config_makefile dlls/elscore enable_elscore
 wine_fn_config_makefile dlls/esent enable_esent
 wine_fn_config_makefile dlls/evr enable_evr
 wine_fn_config_makefile dlls/evr/tests enable_tests

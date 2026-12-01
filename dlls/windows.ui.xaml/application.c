@@ -1364,13 +1364,25 @@ static HRESULT xaml_create_instance_from_provider( const WCHAR *full_name, void 
                 if (SUCCEEDED(hr) && xaml_type)
                 {
                     const struct abi_xaml_type *xt = (const struct abi_xaml_type *)xaml_type;
-                    /* IXamlType: slot 11 is IsConstructible on both UWP and WinUI 3;
-                     * ActivateInstance is slot 18 (UWP) / slot 19 (WinUI 3). */
+                    void *type2 = NULL;
+                    void *act_obj = xaml_type;
                     HRESULT (WINAPI *get_is_constructible)(void *, boolean *) = xt->lpVtbl->get_IsConstructible;
-                    HRESULT (WINAPI *activate)(void *, void **) = is_uwp ? xt->lpVtbl->ActivateInstance_UWP : xt->lpVtbl->ActivateInstance_WinUI;
+                    HRESULT (WINAPI *activate)(void *, void **) = xt->lpVtbl->ActivateInstance_UWP;
                     boolean constructible = TRUE;
+                    if (SUCCEEDED( IInspectable_QueryInterface( (IInspectable *)xaml_type,
+                                                                &IID_IXamlType_WinUI3_g, &type2 ) ) && type2)
+                    {
+                        const struct abi_xaml_type *xt2 = (const struct abi_xaml_type *)type2;
+                        act_obj = type2;
+                        get_is_constructible = xt2->lpVtbl->get_IsConstructible;
+                        activate = xt2->lpVtbl->ActivateInstance_WinUI;
+                    }
+                    else if (!is_uwp)
+                    {
+                        activate = xt->lpVtbl->ActivateInstance_WinUI;
+                    }
                     if (get_is_constructible)
-                        get_is_constructible( xaml_type, &constructible );
+                        get_is_constructible( act_obj, &constructible );
                     if (!constructible)
                     {
                         hr = E_NOTIMPL;
@@ -1382,7 +1394,7 @@ static HRESULT xaml_create_instance_from_provider( const WCHAR *full_name, void 
                         uwp_tls_provider_push( &saved_tls );
                         __TRY
                         {
-                            hr = activate( xaml_type, out );
+                            hr = activate( act_obj, out );
                         }
                         __EXCEPT_ALL
                         {
@@ -1401,6 +1413,21 @@ static HRESULT xaml_create_instance_from_provider( const WCHAR *full_name, void 
                         else
                             TRACE( "ActivateInstance(%s) -> hr %#lx, instance %p\n", debugstr_w(full_name), hr, *out );
                     }
+                    if (FAILED(hr) && SUCCEEDED(WindowsCreateString( full_name, wcslen(full_name), &hname )) && hname)
+                    {
+                        struct uwp_tls_prov_state saved_tls;
+                        struct uwp_element *direct_el = NULL;
+                        uwp_tls_provider_push( &saved_tls );
+                        hr = RoActivateInstance( hname, (IInspectable **)out );
+                        WindowsDeleteString( hname );
+                        if (SUCCEEDED(hr) && *out && out_el)
+                            direct_el = uwp_elem_from_any( *out );
+                        {
+                            struct uwp_element *popped = uwp_tls_provider_pop( &saved_tls, direct_el );
+                            if (out_el) *out_el = popped;
+                        }
+                    }
+                    if (type2) IInspectable_Release( (IInspectable *)type2 );
                     IInspectable_Release( (IInspectable *)xaml_type );
                 }
             }
@@ -1902,23 +1929,22 @@ HRESULT xaml_create_page( void *type_name_ptr, IInspectable **out )
             if (SUCCEEDED(hr) && xaml_type)
             {
                 const struct abi_xaml_type *xt = (const struct abi_xaml_type *)xaml_type;
-                /* Dispatch on the IXamlType face the returned type itself answers:
-                 * UWP IXamlType has ActivateInstance at slot 18; WinUI 3 IXamlType
-                 * merged get_BoxedType at slot 17, so ActivateInstance is at slot 19. */
                 void *type2 = NULL;
+                void *act_obj = xaml_type;
                 HRESULT (WINAPI *activate)(void *, void **) = xt->lpVtbl->ActivateInstance_UWP;
                 if (SUCCEEDED( IInspectable_QueryInterface( (IInspectable *)xaml_type,
                                                             &IID_IXamlType_WinUI3_g, &type2 ) ) && type2)
                 {
-                    activate = xt->lpVtbl->ActivateInstance_WinUI;
-                    IInspectable_Release( (IInspectable *)type2 );
+                    act_obj = type2;
+                    activate = ((const struct abi_xaml_type *)type2)->lpVtbl->ActivateInstance_WinUI;
                 }
-                TRACE( "calling IXamlType::ActivateInstance (%p)\n", activate );
+                TRACE( "calling IXamlType::ActivateInstance (%p on %p)\n", activate, act_obj );
                 if (activate)
                 {
-                    hr = activate( xaml_type, (void **)out );
+                    hr = activate( act_obj, (void **)out );
                     TRACE( "IXamlType::ActivateInstance returned hr %#lx, instance %p\n", hr, *out );
                 }
+                if (type2) IInspectable_Release( (IInspectable *)type2 );
                 IInspectable_Release( (IInspectable *)xaml_type );
             }
             IInspectable_Release( (IInspectable *)provider );

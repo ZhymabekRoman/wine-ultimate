@@ -454,7 +454,7 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
             { 0x1ac8d84f, 0x392c, 0x5c7e, { 0x83, 0xf5, 0xa5, 0x3e, 0x3b, 0xf0, 0xab, 0xb0 } };
         static const GUID IID_IRichTextBlock_WinUI =
             { 0xd766e4db, 0xa684, 0x50b7, { 0xa2, 0x02, 0xc8, 0xe9, 0x1f, 0xa2, 0x6f, 0xf3 } };
-        static const GUID IID_IRun_WinUI2 =
+        static const GUID IID_IContentControl_WinUI =
             { 0x07e81761, 0x11b2, 0x52ae, { 0x8f, 0x8b, 0x4d, 0x53, 0xd2, 0xb5, 0x90, 0x0a } };
         static const GUID IID_IBrush_WinUI =
             { 0x2de3cb83, 0x1329, 0x5679, { 0x88, 0xf8, 0xc8, 0x22, 0xbc, 0x54, 0x42, 0xcb } };
@@ -468,9 +468,105 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
             { 0xf6015db1, 0xdf63, 0x52fd, { 0xa1, 0x64, 0x0d, 0xf4, 0x47, 0x15, 0xee, 0x0a } };
         static const GUID IID_IUserControl_WinUI =
             { 0xab8a0a51, 0x44cf, 0x5337, { 0xad, 0x77, 0x8e, 0xda, 0x17, 0x95, 0xe9, 0xf6 } };
+        static const GUID IID_IFrame_WinUI =
+            { 0xe6d50443, 0x621e, 0x5360, { 0x85, 0x6a, 0x75, 0xb0, 0x1e, 0x1f, 0xcd, 0x22 } };
+        static const GUID IID_INavigate_WinUI =
+            { 0xdd06f030, 0x5d47, 0x533c, { 0x95, 0xcf, 0xde, 0x25, 0x6a, 0x0f, 0x37, 0x3a } };
+        static const GUID IID_IPanel_WinUI =
+            { 0x27a1b418, 0x56f3, 0x525e, { 0xb8, 0x83, 0xce, 0xfe, 0xd9, 0x05, 0xee, 0xd3 } };
+        static const GUID IID_IControlProtected_WinUI =
+            { 0x5c750339, 0x1789, 0x5095, { 0xa2, 0x14, 0xdd, 0x9d, 0x05, 0x64, 0xe5, 0x79 } };
+        static const GUID IID_IContentControlOverrides_WinUI =
+            { 0x2504174a, 0x017e, 0x5a2d, { 0x9c, 0x28, 0xd9, 0x7c, 0x66, 0xae, 0x99, 0x37 } };
+        static const GUID IID_IFrameworkElementOverrides_WinUI =
+            { 0xffc6fd98, 0xf38c, 0x5904, { 0x9c, 0xe4, 0x97, 0xa3, 0x42, 0x7c, 0xf4, 0xba } };
+        static const GUID IID_IUIElementOverrides_WinUI =
+            { 0x9034f41e, 0xab7b, 0x59e7, { 0x81, 0x68, 0x50, 0xde, 0x6b, 0x68, 0x9d, 0xde } };
+        static const GUID IID_IItemsControl_WinUI =
+            { 0xbf1ccb54, 0x83e2, 0x5b98, { 0xac, 0xbc, 0x73, 0x6f, 0x87, 0x6c, 0x3d, 0x35 } };
+        static const GUID IID_IToggleButton_WinUI =
+            { 0x686fbaa4, 0xc866, 0x568b, { 0x8f, 0x75, 0x48, 0x1d, 0x8d, 0x54, 0x52, 0x91 } };
+        static const GUID IID_IDropDownButton_WinUI =
+            { 0xc1e9fa91, 0x4f95, 0x5796, { 0x8a, 0x7b, 0x3b, 0x75, 0x94, 0xa1, 0x2c, 0x69 } };
+        static const GUID IID_IImageIcon_WinUI =
+            { 0x78a7b526, 0xe635, 0x59c6, { 0x93, 0xa1, 0xd7, 0xe3, 0xc2, 0xfa, 0xc6, 0xd5 } };
+        static const GUID IID_IFontIconSource_WinUI =
+            { 0xb89d614c, 0xe9b5, 0x5b6a, { 0x9b, 0xec, 0xad, 0x78, 0xb1, 0xa1, 0x4b, 0x74 } };
+        static const GUID IID_IIconSource_WinUI =
+            { 0x39e6b320, 0xa2af, 0x5ee3, { 0xb7, 0xe9, 0x4b, 0xa4, 0xaa, 0x80, 0x54, 0x1a } };
+        static const GUID IID_IBitmapIconSource_WinUI =
+            { 0xa6b6cccc, 0xea8f, 0x53ca, { 0x83, 0x1f, 0x2a, 0xbe, 0x85, 0xcd, 0x6d, 0x8c } };
+        static const GUID IID_ISymbolIconSource_WinUI =
+            { 0x45120d6b, 0xe868, 0x59f2, { 0xa3, 0x0a, 0xb1, 0x91, 0x5c, 0xe3, 0x74, 0xbd } };
+        static const GUID IID_IImageIconSource_WinUI =
+            { 0x67f75be0, 0xc84d, 0x57ff, { 0x9f, 0x68, 0x03, 0x9c, 0x81, 0xea, 0x78, 0x96 } };
+        static const GUID IID_IPathIconSource_WinUI =
+            { 0x7acdc6a5, 0xf9aa, 0x5d7e, { 0x86, 0x45, 0x3c, 0x48, 0x98, 0x94, 0x33, 0xa0 } };
+        static const GUID IID_IAnimatedIconSource_WinUI =
+            { 0x2846a198, 0x731b, 0x5379, { 0x85, 0xac, 0x8f, 0x28, 0x02, 0x7f, 0x71, 0x83 } };
+        static const GUID IID_IIconSourceElement_WinUI =
+            { 0xab6f4473, 0x1f6b, 0x5b24, { 0x82, 0x59, 0x1d, 0x38, 0xe9, 0x0a, 0x11, 0x0a } };
+        static const GUID IID_INavigationView_WinUI3 =
+            { 0xe77a4b36, 0x3dd1, 0x53d9, { 0x9f, 0x97, 0x65, 0xdc, 0xca, 0xa7, 0x4a, 0x5c } };
+        static const GUID IID_INavigationView2_WinUI =
+            { 0x05b428cf, 0x014c, 0x56dd, { 0x89, 0x6a, 0xa3, 0xe7, 0x08, 0x9d, 0x73, 0xb5 } };
+        static const GUID IID_IRelativePanel_WinUI =
+            { 0xc432fcc4, 0x88f2, 0x59d8, { 0x9d, 0x0e, 0xa2, 0x37, 0xbe, 0xae, 0xb0, 0x7f } };
+        static const GUID IID_IFrameNavigationOptions_WinUI =
+            { 0x390de593, 0x14cf, 0x5312, { 0xaf, 0x99, 0x6c, 0xd8, 0xd5, 0x9e, 0xc5, 0xd5 } };
+        static const GUID IID_IKeyboardAccelerator_WinUI =
+            { 0x6f8bf1e2, 0x4e91, 0x5cf9, { 0xa6, 0xbe, 0x47, 0x70, 0xca, 0xf3, 0xd7, 0x70 } };
+        static const GUID IID_IIterable_MenuFlyoutItemBase_WinUI =
+            { 0xe7f6d650, 0x84ad, 0x5559, { 0xad, 0x9d, 0x69, 0x2c, 0xec, 0xad, 0xdf, 0x59 } };
+        static const GUID IID_IFlyoutBase_WinUI =
+            { 0xbb6603bf, 0x744d, 0x5c31, { 0xa8, 0x7d, 0x74, 0x43, 0x94, 0x63, 0x4d, 0x77 } };
+        static const GUID IID_IRadioMenuFlyoutItem_WinUI =
+            { 0x9d6f45f5, 0x5532, 0x5669, { 0x8f, 0x02, 0x05, 0x73, 0x59, 0x53, 0x02, 0x6a } };
+        static const GUID IID_IFontFamily_WinUI =
+            { 0x18fa5bc1, 0x7294, 0x527c, { 0xbb, 0x02, 0xb2, 0x13, 0xe0, 0xb3, 0xa2, 0xa3 } };
+        static const GUID IID_IDataTemplate_WinUI =
+            { 0x08fa70fa, 0xee75, 0x5e92, { 0xa1, 0x01, 0xf5, 0x2d, 0x0e, 0x1e, 0x9f, 0xab } };
+        static const GUID IID_IItemsRepeater_WinUI =
+            { 0x9dabac84, 0xfe81, 0x53d1, { 0xa0, 0x41, 0x7a, 0x3b, 0xef, 0xea, 0x50, 0x5f } };
+        static const GUID IID_INavigationViewItem_WinUI =
+            { 0x3ab3d503, 0xa37c, 0x5836, { 0x8a, 0xdb, 0x28, 0x82, 0x06, 0x2e, 0x73, 0xa1 } };
+        static const GUID IID_INavigationViewItemBase_WinUI =
+            { 0x33586494, 0xaf48, 0x513f, { 0xbe, 0x4d, 0xf6, 0x45, 0xe8, 0xc8, 0x90, 0x05 } };
+        static const GUID IID_INavigationViewItemSeparator_WinUI =
+            { 0xe3c35630, 0x1d5f, 0x5689, { 0xa0, 0xcb, 0x87, 0x94, 0x48, 0x5c, 0xaa, 0xcf } };
+        static const GUID IID_IVisualState_WinUI =
+            { 0x4bb32ae8, 0x0e28, 0x5521, { 0xa7, 0xf5, 0x66, 0xb6, 0x61, 0x37, 0x29, 0x94 } };
+        static const GUID IID_IStateTrigger_WinUI =
+            { 0x7b098126, 0x1dab, 0x5b58, { 0xac, 0xa7, 0xf2, 0xb7, 0xde, 0x2e, 0x10, 0x33 } };
+        static const GUID IID_IStateTriggerBase_WinUI =
+            { 0xf07b0f7b, 0x5b94, 0x58ae, { 0x87, 0x17, 0x22, 0xab, 0x09, 0x3b, 0xc1, 0x31 } };
+        static const GUID IID_IAdaptiveTrigger_WinUI =
+            { 0xb2b18ae8, 0x48d9, 0x5a1d, { 0xa5, 0x55, 0x66, 0x85, 0xdd, 0xd4, 0xda, 0x80 } };
+        static const GUID IID_ISetter_WinUI =
+            { 0xbbd6074d, 0x686f, 0x5ae1, { 0xb8, 0xde, 0x5f, 0x16, 0xaa, 0x30, 0xb8, 0x0a } };
+        static const GUID IID_ISetterBase_WinUI =
+            { 0x5a7c1347, 0xcda3, 0x55be, { 0xbf, 0xef, 0x5c, 0x75, 0x82, 0x21, 0x39, 0x80 } };
+        static const GUID IID_IStyle_WinUI =
+            { 0x65e1d164, 0x572f, 0x5b0e, { 0xa8, 0x0f, 0x9c, 0x02, 0x44, 0x1f, 0xac, 0x49 } };
+        static const GUID IID_IInfoBar_WinUI =
+            { 0xc1c3a438, 0xdd79, 0x5d22, { 0x9e, 0x42, 0x5a, 0x3c, 0xdf, 0x81, 0x13, 0xa9 } };
+        static const GUID IID_IExpander_WinUI =
+            { 0xca633942, 0xe584, 0x55c2, { 0xb7, 0xee, 0xcf, 0xfc, 0x73, 0xc8, 0x12, 0x7a } };
+        static const GUID IID_ICommandBar_WinUI =
+            { 0xb7ca8ee3, 0xa07a, 0x5f69, { 0x8a, 0xb8, 0xbe, 0x4e, 0x3e, 0x4c, 0xf0, 0xc8 } };
+        static const GUID IID_IMenuFlyout_WinUI =
+            { 0xf4c77c6c, 0x1fa5, 0x5d85, { 0x85, 0x59, 0x5d, 0x02, 0xb7, 0xd4, 0xe5, 0xe7 } };
+        static const GUID IID_IMenuFlyoutItem_WinUI =
+            { 0x4252df5a, 0x44f9, 0x5ee8, { 0xb1, 0xcc, 0x53, 0xde, 0x9a, 0xaa, 0x40, 0x95 } };
+        static const GUID IID_IMenuFlyoutItemBase_WinUI =
+            { 0x4bee2715, 0x44a1, 0x5f94, { 0x86, 0xe8, 0x02, 0xdd, 0xbe, 0x3d, 0xc6, 0xb9 } };
+        static const GUID IID_IMenuFlyoutSeparator_WinUI =
+            { 0x3eaf5fd5, 0x935e, 0x5ed7, { 0x8d, 0x05, 0xf6, 0xba, 0xfa, 0x93, 0x6d, 0x25 } };
+        static const GUID IID_IMenuFlyoutSubItem_WinUI =
+            { 0x6b0688c1, 0x47b0, 0x53b5, { 0xb6, 0xf9, 0x5e, 0xc5, 0xd6, 0x62, 0x3b, 0x84 } };
         QI_ADD( IID_IFlyout_WinUI, IContentControl_iface );
         QI_ADD( IID_IRun_WinUI, IRun_iface );
-        QI_ADD( IID_IRun_WinUI2, IRun_iface );
+        QI_ADD( IID_IContentControl_WinUI, IContentControl_iface );
         QI_ADD( IID_IProgressBar_WinUI, IProgressRing_iface );
         QI_ADD( IID_IGrid_WinUI3, IGrid_iface );
         QI_ADD( IID_ICheckBox_WinUI, IToggleButton_iface );
@@ -487,6 +583,56 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
         QI_ADD( IID_IContentControl_WinUI2, IContentControl_iface );
         QI_ADD( IID_IListView_WinUI, IStyle_iface );
         QI_ADD( IID_IUserControl_WinUI, IUserControl_iface );
+        QI_ADD( IID_IPage_WinUI, IPage_iface );
+        QI_ADD( IID_IPageOverrides_WinUI, IStyle_iface );
+        QI_ADD( IID_IFrame_WinUI, IFrame3_iface );
+        QI_ADD( IID_INavigate_WinUI, IFrame_iface );
+        QI_ADD( IID_IPanel_WinUI, IPanel_iface );
+        QI_ADD( IID_IControlProtected_WinUI, IControlProtected_iface );
+        QI_ADD( IID_IContentControlOverrides_WinUI, IStyle_iface );
+        QI_ADD( IID_IFrameworkElementOverrides_WinUI, IStyle_iface );
+        QI_ADD( IID_IUIElementOverrides_WinUI, IStyle_iface );
+        QI_ADD( IID_IItemsControl_WinUI, IItemsControl_iface );
+        QI_ADD( IID_IToggleButton_WinUI, IToggleButton_iface );
+        QI_ADD( IID_IDropDownButton_WinUI, IButtonBase_iface );
+        QI_ADD( IID_IImageIcon_WinUI, IStyle_iface );
+        QI_ADD( IID_IFontIconSource_WinUI, IFontIcon_iface );
+        QI_ADD( IID_IIconSource_WinUI, IStyle_iface );
+        QI_ADD( IID_IBitmapIconSource_WinUI, IStyle_iface );
+        QI_ADD( IID_ISymbolIconSource_WinUI, IStyle_iface );
+        QI_ADD( IID_IImageIconSource_WinUI, IStyle_iface );
+        QI_ADD( IID_IPathIconSource_WinUI, IStyle_iface );
+        QI_ADD( IID_IAnimatedIconSource_WinUI, IStyle_iface );
+        QI_ADD( IID_IIconSourceElement_WinUI, IStyle_iface );
+        QI_ADD_ALT( IID_INavigationView_WinUI3, IStyle_iface, IContentControl_iface, QI_GUARD_NAVVIEW_ALT );
+        QI_ADD_ALT( IID_INavigationView2_WinUI, IStyle_iface, IContentControl_iface, QI_GUARD_NAVVIEW_ALT );
+        QI_ADD( IID_IRelativePanel_WinUI, IPanel_iface );
+        QI_ADD( IID_IFrameNavigationOptions_WinUI, IStyle_iface );
+        QI_ADD( IID_IKeyboardAccelerator_WinUI, IKeyboardAccelerator_iface );
+        QI_ADD( IID_IIterable_MenuFlyoutItemBase_WinUI, IIterable_iface );
+        QI_ADD( IID_IFlyoutBase_WinUI, IFlyout_iface );
+        QI_ADD_G( IID_IRadioMenuFlyoutItem_WinUI, IMenuFlyoutItem_iface, QI_GUARD_MENU_FLYOUT_ITEM );
+        QI_ADD( IID_IFontFamily_WinUI, IFontFamily_iface );
+        QI_ADD_G( IID_IDataTemplate_WinUI, IDataTemplate_iface, QI_GUARD_NOT_TEMPLATE_SELECTOR );
+        QI_ADD( IID_IItemsRepeater_WinUI, IPanel_iface );
+        QI_ADD( IID_INavigationViewItem_WinUI, IStyle_iface );
+        QI_ADD( IID_INavigationViewItemBase_WinUI, IStyle_iface );
+        QI_ADD( IID_INavigationViewItemSeparator_WinUI, IStyle_iface );
+        QI_ADD( IID_IVisualState_WinUI, IStyle_iface );
+        QI_ADD( IID_IStateTrigger_WinUI, IStateTriggerPub_iface );
+        QI_ADD( IID_IStateTriggerBase_WinUI, IStyle_iface );
+        QI_ADD( IID_IAdaptiveTrigger_WinUI, IStateTriggerPub_iface );
+        QI_ADD( IID_ISetter_WinUI, IStyle_iface );
+        QI_ADD( IID_ISetterBase_WinUI, IStyle_iface );
+        QI_ADD( IID_IStyle_WinUI, IStyle_iface );
+        QI_ADD( IID_IInfoBar_WinUI, IStyle_iface );
+        QI_ADD( IID_IExpander_WinUI, IContentControl_iface );
+        QI_ADD( IID_ICommandBar_WinUI, IStyle_iface );
+        QI_ADD( IID_IMenuFlyout_WinUI, IMenuFlyout_iface );
+        QI_ADD_G( IID_IMenuFlyoutItem_WinUI, IMenuFlyoutItem_iface, QI_GUARD_MENU_FLYOUT_ITEM );
+        QI_ADD( IID_IMenuFlyoutItemBase_WinUI, IFlyout_iface );
+        QI_ADD( IID_IMenuFlyoutSeparator_WinUI, IFlyout_iface );
+        QI_ADD_G( IID_IMenuFlyoutSubItem_WinUI, IMenuFlyoutSubItem_iface, QI_GUARD_MENU_FLYOUT_SUB_ITEM );
     }
     QI_ADD( IID_IProgressRing_UWP, IProgressRing_iface );
     QI_ADD( IID_IProgressRing_WinUI, IProgressRing_iface );
@@ -569,6 +715,8 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
 {
     struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, nondelegating_iface );
     UINT32 idx;
+    static const GUID IID_IReferenceTracker_local =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     if (!out) return E_POINTER;
     *out = NULL;
 
@@ -596,6 +744,12 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
             return S_OK;
         }
         *out = &impl->nondelegating_iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ))
+    {
+        *out = &impl->IReferenceTracker_iface;
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }

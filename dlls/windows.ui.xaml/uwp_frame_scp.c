@@ -142,7 +142,8 @@ HRESULT WINAPI uwp_frame_GoBack( void *iface )
         if (page_el && page_el->outer && back_nea)
         {
             void *page_ovr = NULL;
-            if (SUCCEEDED(IInspectable_QueryInterface( page_el->outer, &IID_IPageOverrides_UWP, &page_ovr )) && page_ovr)
+            if ((SUCCEEDED(IInspectable_QueryInterface( page_el->outer, &IID_IPageOverrides_UWP, &page_ovr )) ||
+                 SUCCEEDED(IInspectable_QueryInterface( page_el->outer, &IID_IPageOverrides_WinUI, &page_ovr ))) && page_ovr)
             {
                 const struct abi_page_overrides *po = (const struct abi_page_overrides *)page_ovr;
                 __TRY { if (po->lpVtbl->OnNavigatedTo) po->lpVtbl->OnNavigatedTo( page_ovr, &back_nea->INavigationEventArgs_iface ); }
@@ -198,6 +199,43 @@ const void *uwp_frame_vtbl[48] =
     [23] = uwp_frame_Navigate,
     [24] = uwp_frame_NavigateWithParam,
     [25 ... 47] = uwp_generic_noop,
+};
+
+const void *uwp_frame_winui_vtbl[48] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_frame_get_CacheSize,
+    [7] = uwp_generic_noop,
+    [8] = uwp_frame_get_CanGoBack,
+    [9] = uwp_frame_get_CanGoForward,
+    [10] = uwp_frame_get_SourcePageType,
+    [11] = uwp_frame_get_SourcePageType,
+    [12] = uwp_generic_noop,
+    [13] = uwp_frame_get_BackStackDepth,
+    [14] = uwp_frame2_get_BackStack,
+    [15] = uwp_frame2_get_BackStack,
+    [16] = uwp_frame5_get_IsNavigationStackEnabled,
+    [17] = uwp_frame5_put_IsNavigationStackEnabled,
+    [18] = uwp_frame_add_Navigated,
+    [19] = uwp_frame_remove_Navigated,
+    [20] = uwp_ui_event_add,
+    [21] = uwp_generic_noop,
+    [22] = uwp_ui_event_add,
+    [23] = uwp_generic_noop,
+    [24] = uwp_ui_event_add,
+    [25] = uwp_generic_noop,
+    [26] = uwp_frame_GoBack,
+    [27] = uwp_frame_GoBack,
+    [28] = uwp_generic_noop,
+    [29] = uwp_frame_NavigateWithParam,
+    [30] = uwp_frame2_Navigate,
+    [31] = uwp_frame5_NavigateToType,
+    [32 ... 47] = uwp_generic_noop,
 };
 
 HRESULT uwp_frame_navigate_impl( void *iface, void *type_name_ptr, void *param, void *transition_info, boolean *result )

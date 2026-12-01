@@ -139,7 +139,7 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
     if (wcsstr( cls, L"Storyboard" )) flags |= UWP_CF_STORYBOARD;
     if (!wcsncmp( cls, L"Microsoft.UI.Xaml.", 18 )) flags |= UWP_CF_WINUI_PREFIX;
     if (!wcsncmp( cls, L"Windows.UI.Xaml.", 16 )) flags |= UWP_CF_UWP_PREFIX;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.DataTemplate" )) flags |= UWP_CF_DATA_TEMPLATE;
+    if (!wcscmp( cls, L"Windows.UI.Xaml.DataTemplate" ) || !wcscmp( cls, L"Microsoft.UI.Xaml.DataTemplate" )) flags |= UWP_CF_DATA_TEMPLATE;
 
     if (wcsstr( cls, L"TemplateSelector" )) flags2 |= UWP_CF2_TEMPLATE_SELECTOR;
     if (wcsstr( cls, L".Controls.Frame" ) || wcsstr( cls, L".Controls.ContentFrame" )) flags2 |= UWP_CF2_FRAME;
@@ -149,7 +149,8 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
     if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.NavigationView" )) flags2 |= UWP_CF2_NAVVIEW_WINUI;
     if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.NavigationViewItem" )) flags2 |= UWP_CF2_NAVVIEW_ITEM_WINUI;
     if (wcsstr( cls, L"Grid" )) flags2 |= UWP_CF2_GRID;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.VisualState" )) flags2 |= UWP_CF2_VISUAL_STATE;
+    if (!wcscmp( cls, L"Windows.UI.Xaml.VisualState" ) ||
+        !wcscmp( cls, L"Microsoft.UI.Xaml.VisualState" )) flags2 |= UWP_CF2_VISUAL_STATE;
     if (!wcscmp( cls, L"Windows.UI.Xaml.Data.Binding" ) ||
         !wcscmp( cls, L"Microsoft.UI.Xaml.Data.Binding" )) flags2 |= UWP_CF2_BINDING;
     if (!wcscmp( cls, L"Windows.UI.Xaml.Data.TemplateBinding" )) flags2 |= UWP_CF2_TEMPLATE_BINDING;
@@ -1121,11 +1122,23 @@ HRESULT WINAPI uwp_sub_GetIids( IInspectable *iface, ULONG *count, IID **iids )
     return S_OK;
 }
 
+static HRESULT uwp_create_runtime_class_hstring( const WCHAR *cls, HSTRING *name )
+{
+    if (xaml_get_app_caps()->winui3 && cls && !wcsncmp( cls, L"Windows.UI.Xaml.", 16 ))
+    {
+        WCHAR buf[160];
+        lstrcpynW( buf, L"Microsoft.UI.Xaml.", ARRAY_SIZE(buf) );
+        lstrcpynW( buf + 18, cls + 16, ARRAY_SIZE(buf) - 18 );
+        return WindowsCreateString( buf, wcslen( buf ), name );
+    }
+    return WindowsCreateString( cls, wcslen( cls ), name );
+}
+
 static HRESULT WINAPI uwp_nondelegating_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
 {
     struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, nondelegating_iface );
     const WCHAR *cls = (impl && impl->class_name[0]) ? impl->class_name : L"Windows.UI.Xaml.FrameworkElement";
-    return WindowsCreateString( cls, wcslen(cls), name );
+    return uwp_create_runtime_class_hstring( cls, name );
 }
 
 HRESULT WINAPI uwp_sub_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
@@ -1135,7 +1148,7 @@ HRESULT WINAPI uwp_sub_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
     if (impl && impl->outer && iface != &impl->nondelegating_iface)
         return IInspectable_GetRuntimeClassName( impl->outer, name );
     cls = (impl && impl->class_name[0]) ? impl->class_name : L"Windows.UI.Xaml.FrameworkElement";
-    return WindowsCreateString( cls, wcslen(cls), name );
+    return uwp_create_runtime_class_hstring( cls, name );
 }
 
 HRESULT WINAPI uwp_sub_GetTrustLevel( IInspectable *iface, TrustLevel *level )
@@ -1455,6 +1468,117 @@ const struct uwp_rtt_target_vtbl uwp_rtt_vtbl =
     uwp_rtt_ReleaseToTracker,
     uwp_rtt_GetStrongValue,
 };
+
+static const GUID IID_IReferenceTracker_local =
+    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+static const GUID IID_IReferenceTrackerManager_local =
+    { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x6c, 0xe9, 0x9a, 0x32, 0x98 } };
+
+struct uwp_rt_manager_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( IUnknown *iface, REFIID iid, void **out );
+    ULONG (WINAPI *AddRef)( IUnknown *iface );
+    ULONG (WINAPI *Release)( IUnknown *iface );
+    HRESULT (WINAPI *ReferenceTrackingStarted)( IUnknown *iface );
+    HRESULT (WINAPI *FindTrackerTargetsCompleted)( IUnknown *iface, BOOL walk_failed );
+    HRESULT (WINAPI *ReferenceTrackingCompleted)( IUnknown *iface );
+    HRESULT (WINAPI *SetReferenceTrackerHost)( IUnknown *iface, void *host );
+};
+
+static HRESULT WINAPI uwp_rtm_QI( IUnknown *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IReferenceTrackerManager_local ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI uwp_rtm_AddRef( IUnknown *iface ) { return 2; }
+static ULONG WINAPI uwp_rtm_Release( IUnknown *iface ) { return 1; }
+static HRESULT WINAPI uwp_rtm_Started( IUnknown *iface ) { return S_OK; }
+static HRESULT WINAPI uwp_rtm_Completed( IUnknown *iface, BOOL walk_failed ) { return S_OK; }
+static HRESULT WINAPI uwp_rtm_TrackingCompleted( IUnknown *iface ) { return S_OK; }
+static HRESULT WINAPI uwp_rtm_SetHost( IUnknown *iface, void *host ) { return S_OK; }
+
+static const struct uwp_rt_manager_vtbl uwp_rtm_vtbl =
+{
+    uwp_rtm_QI,
+    uwp_rtm_AddRef,
+    uwp_rtm_Release,
+    uwp_rtm_Started,
+    uwp_rtm_Completed,
+    uwp_rtm_TrackingCompleted,
+    uwp_rtm_SetHost,
+};
+static IUnknown g_uwp_rt_manager = { (const IUnknownVtbl *)&uwp_rtm_vtbl };
+
+struct uwp_rt_vtbl_s
+{
+    HRESULT (WINAPI *QueryInterface)( IUnknown *iface, REFIID iid, void **out );
+    ULONG (WINAPI *AddRef)( IUnknown *iface );
+    ULONG (WINAPI *Release)( IUnknown *iface );
+    HRESULT (WINAPI *ConnectFromTrackerSource)( IUnknown *iface );
+    HRESULT (WINAPI *DisconnectFromTrackerSource)( IUnknown *iface );
+    HRESULT (WINAPI *FindTrackerTargets)( IUnknown *iface, void *callback );
+    HRESULT (WINAPI *GetReferenceTrackerManager)( IUnknown *iface, void **manager );
+    HRESULT (WINAPI *AddRefFromTrackerSource)( IUnknown *iface );
+    HRESULT (WINAPI *ReleaseFromTrackerSource)( IUnknown *iface );
+    HRESULT (WINAPI *PegFromTrackerSource)( IUnknown *iface );
+};
+
+static HRESULT WINAPI uwp_rt_QI( IUnknown *iface, REFIID iid, void **out )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, IReferenceTracker_iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ))
+    {
+        *out = iface;
+        uwp_nondelegating_AddRef( &impl->nondelegating_iface );
+        return S_OK;
+    }
+    if (impl->outer)
+        return IInspectable_QueryInterface( impl->outer, iid, out );
+    return uwp_nondelegating_QueryInterface( &impl->nondelegating_iface, iid, out );
+}
+static ULONG WINAPI uwp_rt_AddRef( IUnknown *iface )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, IReferenceTracker_iface );
+    return uwp_nondelegating_AddRef( &impl->nondelegating_iface );
+}
+static ULONG WINAPI uwp_rt_Release( IUnknown *iface )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, IReferenceTracker_iface );
+    return uwp_nondelegating_Release( &impl->nondelegating_iface );
+}
+static HRESULT WINAPI uwp_rt_Connect( IUnknown *iface ) { return S_OK; }
+static HRESULT WINAPI uwp_rt_Disconnect( IUnknown *iface ) { return S_OK; }
+static HRESULT WINAPI uwp_rt_FindTargets( IUnknown *iface, void *cb ) { return S_OK; }
+static HRESULT WINAPI uwp_rt_GetManager( IUnknown *iface, void **manager )
+{
+    if (!manager) return E_POINTER;
+    *manager = &g_uwp_rt_manager;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_rt_AddRefSrc( IUnknown *iface ) { return S_OK; }
+static HRESULT WINAPI uwp_rt_ReleaseSrc( IUnknown *iface ) { return S_OK; }
+static HRESULT WINAPI uwp_rt_PegSrc( IUnknown *iface ) { return S_OK; }
+
+static const struct uwp_rt_vtbl_s uwp_rt_vtbl =
+{
+    uwp_rt_QI,
+    uwp_rt_AddRef,
+    uwp_rt_Release,
+    uwp_rt_Connect,
+    uwp_rt_Disconnect,
+    uwp_rt_FindTargets,
+    uwp_rt_GetManager,
+    uwp_rt_AddRefSrc,
+    uwp_rt_ReleaseSrc,
+    uwp_rt_PegSrc,
+};
 static double uwp_ease_in_core( const struct uwp_element *el, double t )
 {
     UINT64 cf2 = el ? el->class_flags2 : 0;
@@ -1592,6 +1716,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_frame5_vtbl, IFrame5_iface );
     VMAP( uwp_icm_vtbl, IFrame2_iface );
     VMAP( uwp_scale_transform_vtbl, IFrame3_iface );
+    VMAP( uwp_frame_winui_vtbl, IFrame3_iface );
     VMAP( uwp_btn_vtbl, IButtonBase_iface );
     VMAP( uwp_tbtn_vtbl, IToggleButton_iface );
     VMAP( uwp_toggle_switch_vtbl, IToggleButton_iface );
@@ -1690,6 +1815,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( &uwp_wrs_vtbl, IWeakReferenceSource_iface );
     VMAP( &uwp_disp_vtbl, IDispatch_iface );
     VMAP( &uwp_rtt_vtbl, IReferenceTrackerTarget_iface );
+    VMAP( &uwp_rt_vtbl, IReferenceTracker_iface );
 #undef VMAP
     return TRUE;
 }
@@ -1779,7 +1905,9 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IRowDefinition_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_rowcol_vtbl;
     impl->IColumnDefinition_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_rowcol_vtbl;
     impl->IStyle_iface.lpVtbl = (!wcscmp( class_name, L"Windows.UI.Xaml.VisualState" ) ||
-                                 !wcscmp( class_name, L"Windows.UI.Xaml.VisualStateGroup" ))
+                                 !wcscmp( class_name, L"Windows.UI.Xaml.VisualStateGroup" ) ||
+                                 !wcscmp( class_name, L"Microsoft.UI.Xaml.VisualState" ) ||
+                                 !wcscmp( class_name, L"Microsoft.UI.Xaml.VisualStateGroup" ))
         ? (const struct IInspectableVtbl *)uwp_visual_state_vtbl
         : (!wcscmp( class_name, L"Windows.UI.Xaml.Media.ThemeShadow" ))
         ? (const struct IInspectableVtbl *)uwp_theme_shadow_vtbl
@@ -1871,6 +1999,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IWeakReferenceSource_iface.lpVtbl = &uwp_wrs_vtbl;
     impl->IDispatch_iface.lpVtbl = &uwp_disp_vtbl;
     impl->IReferenceTrackerTarget_iface.lpVtbl = (const IInspectableVtbl *)&uwp_rtt_vtbl;
+    impl->IReferenceTracker_iface.lpVtbl = (const IUnknownVtbl *)&uwp_rt_vtbl;
     impl->ITypeInfo_iface.lpVtbl = &uwp_disp_ti_vtbl;
 
     impl->magic = UWP_ELEM_MAGIC;
@@ -1884,6 +2013,10 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     {
         impl->IFrame2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_icm_vtbl;
         impl->IFrame3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_scale_transform_vtbl;
+    }
+    else
+    {
+        impl->IFrame3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_frame_winui_vtbl;
     }
     if (wcsstr( impl->class_name, L"LoadedImageSurface" ))
         impl->ILoadedImageSurface_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_lis_vtbl;
@@ -1930,39 +2063,10 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
 
     if (inner)
     {
-        void *ui = NULL;
-        HRESULT qi_hr = E_FAIL;
         *inner = &impl->nondelegating_iface;
-        /* Delegation mode is a property of the outer object: an outer
-         * that answers IUIElement or IDependencyObject is a composable control,
-         * so the element's lifetime rides on it. */
-        if (outer)
-        {
-            extern const GUID IID_IUIElement_WinUI;
-            __TRY
-            {
-                qi_hr = IInspectable_QueryInterface( outer, &IID_IUIElement_UWP, &ui );
-                if (FAILED( qi_hr ) || !ui)
-                    qi_hr = IInspectable_QueryInterface( outer, &IID_IUIElement_WinUI, &ui );
-                if (FAILED( qi_hr ) || !ui)
-                    qi_hr = IInspectable_QueryInterface( outer, &IID_IDependencyObject_UWP, &ui );
-                if (FAILED( qi_hr ) || !ui)
-                    qi_hr = IInspectable_QueryInterface( outer, &IID_IDependencyObject_WinUI, &ui );
-            }
-            __EXCEPT_ALL
-            {
-                qi_hr = E_FAIL;
-            }
-            __ENDTRY;
-        }
-        if (SUCCEEDED( qi_hr ) && ui)
-        {
-            IInspectable_Release( (IInspectable *)ui );
-            impl->delegating = TRUE;
-            IInspectable_AddRef( outer );
-        }
-        else
-            InterlockedIncrement( &impl->ref );
+        InterlockedIncrement( &impl->ref );
+        TRACE( "uwp_element_create(%s): outer=%p inner=%p\n",
+               debugstr_w(class_name), outer, *inner );
     }
     if (impl->kind == UWP_KIND_FRAME)
         *instance = &impl->IFrame_iface;
@@ -2006,7 +2110,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
 
     return S_OK;
 }
-C_ASSERT(sizeof(struct uwp_element) <= 2560);
+C_ASSERT(sizeof(struct uwp_element) <= 2576);
 
 
 

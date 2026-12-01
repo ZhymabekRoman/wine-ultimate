@@ -806,12 +806,15 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0x01d0e9e0, 0xd713, 0x414e, { 0xa7, 0x4e, 0xe6, 0x3e, 0xc7, 0xac, 0x8c, 0x3d } };
         static const GUID IID_IToolTipFactory_UWP =
             { 0x89839403, 0xb538, 0x49e3, { 0xa4, 0x30, 0x3a, 0xc0, 0x37, 0xdc, 0x6f, 0xe0 } };
+        static const GUID IID_IFrameNavigationOptionsFactory_WinUI =
+            { 0xddf3f748, 0x7127, 0x5cee, { 0x9f, 0x79, 0xac, 0x28, 0x1a, 0x23, 0x46, 0x32 } };
         if (IsEqualGUID( iid, &IID_IVisualStateManagerStatics_UWP ))
         {
             *out = (void *)&vsm_factory_obj.IStatics_iface;
             return S_OK;
         }
-        if (IsEqualGUID( iid, &IID_IToolTipFactory_UWP ))
+        if (IsEqualGUID( iid, &IID_IToolTipFactory_UWP ) ||
+            IsEqualGUID( iid, &IID_IFrameNavigationOptionsFactory_WinUI ))
         {
             *out = (void *)&f->IComposableFactory_iface;
             return S_OK;
@@ -899,7 +902,36 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             return S_OK;
         }
     }
-
+    {
+        static const GUID IID_IFontIconSourceStatics_WinUI =
+            { 0xc309c231, 0xf7bf, 0x5c06, { 0xa2, 0xd2, 0x56, 0x50, 0x2c, 0xfd, 0x33, 0xe5 } };
+        static const GUID IID_IIconSourceStatics_WinUI =
+            { 0xeed55973, 0x7e15, 0x575f, { 0xaf, 0x8e, 0xae, 0x2b, 0x9b, 0x97, 0x5d, 0xd7 } };
+        static const GUID IID_ISymbolIconSourceStatics_WinUI =
+            { 0xfdb6b1c7, 0x33d9, 0x56d0, { 0x98, 0xe5, 0x87, 0x76, 0xaa, 0x1b, 0xb7, 0x9a } };
+        static const GUID IID_IBitmapIconSourceStatics_WinUI =
+            { 0xf4ba77bd, 0xe13f, 0x583b, { 0xb9, 0xf6, 0x86, 0x2e, 0x73, 0x75, 0x35, 0x17 } };
+        static const GUID IID_IImageIconSourceStatics_WinUI =
+            { 0x3aae805c, 0xc128, 0x5f0d, { 0xae, 0x43, 0x1b, 0x15, 0x88, 0x91, 0xa1, 0xdd } };
+        static const GUID IID_IPathIconSourceStatics_WinUI =
+            { 0x95df636b, 0x0dc3, 0x5c94, { 0xba, 0x43, 0x89, 0x80, 0xfd, 0x03, 0x08, 0x40 } };
+        static const GUID IID_IAnimatedIconSourceStatics_WinUI =
+            { 0x8e4919fc, 0xe8aa, 0x5428, { 0x97, 0x79, 0x6f, 0xe7, 0x16, 0x8a, 0xfa, 0x1c } };
+        static const GUID IID_IIconSourceElementStatics_WinUI =
+            { 0x2cc2539f, 0x69fc, 0x5160, { 0xab, 0x84, 0x37, 0xe7, 0xe0, 0x4e, 0x26, 0x91 } };
+        if (IsEqualGUID( iid, &IID_IFontIconSourceStatics_WinUI ) ||
+            IsEqualGUID( iid, &IID_IIconSourceStatics_WinUI ) ||
+            IsEqualGUID( iid, &IID_ISymbolIconSourceStatics_WinUI ) ||
+            IsEqualGUID( iid, &IID_IBitmapIconSourceStatics_WinUI ) ||
+            IsEqualGUID( iid, &IID_IImageIconSourceStatics_WinUI ) ||
+            IsEqualGUID( iid, &IID_IPathIconSourceStatics_WinUI ) ||
+            IsEqualGUID( iid, &IID_IAnimatedIconSourceStatics_WinUI ) ||
+            IsEqualGUID( iid, &IID_IIconSourceElementStatics_WinUI ))
+        {
+            *out = f->IDpStatics_iface.lpVtbl ? (void *)&f->IDpStatics_iface : (void *)&f->IStatics_iface;
+            return S_OK;
+        }
+    }
     {
         static const GUID IID_IPopupStatics_UWP =
             { 0xaa119f27, 0x2055, 0x483e, { 0xa4, 0xe0, 0x6f, 0x25, 0x58, 0x73, 0x2d, 0x9b } };
@@ -1131,6 +1163,34 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         return S_OK;
     }
     {
+        static const GUID IID_IDependencyObjectFactory_WinUI =
+            { 0x936b614c, 0x475f, 0x5d7d, { 0xb3, 0xf7, 0xbf, 0x1f, 0xbe, 0xa2, 0x81, 0x26 } };
+        static const GUID IID_IDataTemplateFactory_WinUI =
+            { 0xd8e8249d, 0x305b, 0x5ca5, { 0xac, 0xf8, 0x3e, 0x1b, 0xef, 0xfd, 0x02, 0x19 } };
+        static const GUID IID_ICommandBarFactory_WinUI =
+            { 0x8d4079c3, 0xfa0a, 0x5bb1, { 0xb4, 0x5d, 0x49, 0x9c, 0x37, 0x87, 0x61, 0xb4 } };
+        static const GUID IID_IKeyboardAcceleratorFactory_WinUI =
+            { 0xca1d410a, 0xaf2a, 0x51b9, { 0xa1, 0xde, 0x6c, 0x0a, 0xf9, 0xf3, 0xb5, 0x98 } };
+        static const GUID IID_IAppBarFactory_WinUI =
+            { 0x66b96b53, 0x755b, 0x5472, { 0xb2, 0xc4, 0x86, 0x24, 0xe9, 0x77, 0xd6, 0x5b } };
+        static const GUID IID_IAppBarStatics_WinUI =
+            { 0x0dc7172c, 0xa03d, 0x5ae4, { 0x95, 0x38, 0xff, 0xd8, 0x04, 0x82, 0x3b, 0xce } };
+        if (IsEqualGUID( iid, &IID_IDependencyObjectFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IDataTemplateFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_ICommandBarFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IKeyboardAcceleratorFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IAppBarFactory_WinUI ))
+        {
+            *out = (void *)&f->IComposableFactory_iface;
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_IAppBarStatics_WinUI ))
+        {
+            *out = (void *)&f->IStatics_iface;
+            return S_OK;
+        }
+    }
+    {
         static const GUID IID_IContentDialogFactory_WinUI =
             { 0xa05b3ad7, 0xc60e, 0x545a, { 0x9e, 0xe4, 0xf0, 0x98, 0x22, 0x0e, 0xd8, 0x16 } };
         static const GUID IID_IDispatcherTimerFactory_WinUI =
@@ -1141,17 +1201,53 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0x43217eda, 0x6f7f, 0x5b80, { 0xa7, 0x0b, 0x94, 0x45, 0x11, 0xb3, 0x54, 0xab } };
         static const GUID IID_IPageFactory_WinUI_loc =
             { 0xff4357d5, 0xddcd, 0x5129, { 0x9d, 0x0f, 0xd8, 0xae, 0xd2, 0xad, 0xc1, 0xa9 } };
+        static const GUID IID_IFontIconSourceFactory_WinUI =
+            { 0xbb40eeee, 0x64d1, 0x5133, { 0xb1, 0xd6, 0xae, 0x13, 0xc2, 0x1b, 0x66, 0x78 } };
+        static const GUID IID_IBitmapIconSourceFactory_WinUI =
+            { 0x7d484c14, 0xf5f6, 0x5e39, { 0xb4, 0xe4, 0xb6, 0x10, 0x8d, 0x2e, 0xe0, 0x95 } };
+        static const GUID IID_ISymbolIconSourceFactory_WinUI =
+            { 0xafbf55fa, 0xff79, 0x552a, { 0xa3, 0xa1, 0x48, 0xe2, 0xef, 0x17, 0x15, 0x2a } };
+        static const GUID IID_IImageIconSourceFactory_WinUI =
+            { 0x24f76321, 0x71bd, 0x530a, { 0x8c, 0xc8, 0x3f, 0x61, 0x5c, 0xd1, 0x43, 0x7a } };
+        static const GUID IID_IPathIconSourceFactory_WinUI =
+            { 0x9fefe31e, 0x5ab6, 0x5394, { 0xa6, 0xef, 0x67, 0x2f, 0x17, 0x4d, 0x33, 0x3b } };
+        static const GUID IID_IAnimatedIconSourceFactory_WinUI =
+            { 0xae8fb7de, 0x7ec2, 0x5ae2, { 0xb4, 0x61, 0xbe, 0xad, 0x57, 0x04, 0x20, 0xfa } };
+        static const GUID IID_IIconSourceFactory_WinUI =
+            { 0xe8bc19c6, 0x9a64, 0x5c54, { 0x93, 0x38, 0xe1, 0x8e, 0x07, 0x68, 0x75, 0xbf } };
+        static const GUID IID_IIconSourceElementFactory_WinUI =
+            { 0x13e1a240, 0xad47, 0x51ae, { 0x96, 0x32, 0x71, 0x5f, 0x4b, 0x7e, 0xa5, 0x2e } };
+        static const GUID IID_IMenuFlyoutFactory_WinUI =
+            { 0xa3d225de, 0x6b35, 0x5442, { 0xb6, 0xc9, 0x06, 0xfd, 0x24, 0x13, 0x9a, 0x63 } };
+        static const GUID IID_IMenuFlyoutItemFactory_WinUI =
+            { 0x9c3c9a1f, 0x89af, 0x521a, { 0x81, 0xa5, 0x8a, 0x01, 0xdb, 0x7a, 0x79, 0xaf } };
+        static const GUID IID_IMenuFlyoutItemBaseFactory_WinUI =
+            { 0x33f4ead3, 0xab54, 0x505d, { 0xbc, 0x5f, 0x45, 0xe7, 0xc3, 0x5f, 0x20, 0xf8 } };
+        static const GUID IID_IMenuFlyoutSeparatorFactory_WinUI =
+            { 0x26156c9c, 0x95ef, 0x5e55, { 0x83, 0x42, 0x77, 0x3f, 0xc4, 0x3b, 0xaa, 0xc3 } };
         if (IsEqualGUID( iid, &IID_IDispatcherTimerFactory_WinUI ) ||
             IsEqualGUID( iid, &IID_IContentDialogFactory_WinUI ) ||
             IsEqualGUID( iid, &IID_IBindingFactory_WinUI ) ||
             IsEqualGUID( iid, &IID_IDataTemplateSelectorFactory_WinUI ) ||
-            IsEqualGUID( iid, &IID_IPageFactory_WinUI_loc ))
+            IsEqualGUID( iid, &IID_IPageFactory_WinUI_loc ) ||
+            IsEqualGUID( iid, &IID_IFontIconSourceFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IBitmapIconSourceFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_ISymbolIconSourceFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IImageIconSourceFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IPathIconSourceFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IAnimatedIconSourceFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IIconSourceFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IIconSourceElementFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IMenuFlyoutFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IMenuFlyoutItemFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IMenuFlyoutItemBaseFactory_WinUI ) ||
+            IsEqualGUID( iid, &IID_IMenuFlyoutSeparatorFactory_WinUI ))
         {
             *out = (void *)&f->IComposableFactory_iface;
             return S_OK;
         }
     }
-}
+    }
     if (IsEqualGUID( iid, &IID_ISwapChainPanelNative_UWP ) ||
         IsEqualGUID( iid, &IID_ISwapChainPanelNative2_UWP ))
     {

@@ -1050,12 +1050,26 @@ static HRESULT WINAPI meta_provider_GetRuntimeClassName( void *iface, HSTRING *n
 { return WindowsCreateString( L"Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider", 63, name ); }
 static HRESULT WINAPI meta_provider_GetTrustLevel( void *iface, TrustLevel *level )
 { if (level) *level = BaseTrust; return S_OK; }
+static BOOL meta_provider_owns_type( HSTRING name )
+{
+    const WCHAR *raw;
+    if (!name) return FALSE;
+    raw = WindowsGetStringRawBuffer( name, NULL );
+    if (!raw || !raw[0]) return FALSE;
+    return !wcsncmp( raw, L"Microsoft.UI.Xaml.", 18 ) || !wcsncmp( raw, L"Windows.UI.Xaml.", 16 );
+}
 static HRESULT WINAPI meta_provider_GetXamlType( void *iface, TypeName type_name, void **out )
 {
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!meta_provider_owns_type( type_name.Name )) return S_OK;
     return xaml_metadata_cache_get_type_hstring( type_name.Name, out );
 }
 static HRESULT WINAPI meta_provider_GetXamlTypeByFullName( void *iface, HSTRING name, void **out )
 {
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!meta_provider_owns_type( name )) return S_OK;
     return xaml_metadata_cache_get_type_hstring( name, out );
 }
 static HRESULT WINAPI meta_provider_GetXmlnsDefinitions( void *iface, ULONG *count, void ***out )
@@ -1245,26 +1259,34 @@ static const void *pp_factory_vtbl[] =
 static struct { IActivationFactory iface; } pp_factory_obj = { {(const struct IActivationFactoryVtbl *)pp_factory_vtbl} };
 IActivationFactory *property_path_factory = &pp_factory_obj.iface;
 
-/* Windows.UI.Xaml.Data.PropertyChangedEventArgs */
+/* Windows.UI.Xaml.Data.PropertyChangedEventArgs / Microsoft.UI.Xaml.Data.PropertyChangedEventArgs */
 static const GUID IID_IPropertyChangedEventArgsFactory =
     { 0x6dcc9c03, 0xe0c7, 0x4eee, { 0x8e, 0xa9, 0x37, 0xe3, 0x40, 0x6e, 0xeb, 0x1c } };
+static const GUID IID_IPropertyChangedEventArgsFactory_WinUI =
+    { 0x7c0c27a8, 0x0b41, 0x5070, { 0xb1, 0x60, 0xfc, 0x9a, 0xe9, 0x60, 0xa3, 0x6c } };
 static const GUID IID_IReferenceTracker_d =
     { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 
 struct property_changed_event_args
 {
     const void *vtbl;
+    const void *inner_vtbl;
     LONG ref;
+    IInspectable *outer;
     HSTRING property_name;
 };
 
 static inline struct property_changed_event_args *impl_from_property_changed_args( void *iface )
 {
-    return (struct property_changed_event_args *)iface;
+    return CONTAINING_RECORD( iface, struct property_changed_event_args, vtbl );
 }
-static HRESULT WINAPI pcea_QueryInterface( void *iface, REFIID iid, void **out )
+static inline struct property_changed_event_args *impl_from_property_changed_inner( void *iface )
 {
-    struct property_changed_event_args *impl = impl_from_property_changed_args( iface );
+    return CONTAINING_RECORD( iface, struct property_changed_event_args, inner_vtbl );
+}
+static HRESULT WINAPI pcea_inner_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct property_changed_event_args *impl = impl_from_property_changed_inner( iface );
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IReferenceTracker_d ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))
@@ -1274,23 +1296,29 @@ static HRESULT WINAPI pcea_QueryInterface( void *iface, REFIID iid, void **out )
     }
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IPropertyChangedEventArgs_UWP ))
+        IsEqualGUID( iid, &IID_IAgileObject ))
     {
-        *out = iface;
+        *out = &impl->inner_vtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IPropertyChangedEventArgs_UWP ) ||
+        IsEqualGUID( iid, &IID_IPropertyChangedEventArgs_WinUI ))
+    {
+        *out = &impl->vtbl;
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
     *out = NULL;
     return E_NOINTERFACE;
 }
-static ULONG WINAPI pcea_AddRef( void *iface )
+static ULONG WINAPI pcea_inner_AddRef( void *iface )
 {
-    return InterlockedIncrement( &impl_from_property_changed_args( iface )->ref );
+    return InterlockedIncrement( &impl_from_property_changed_inner( iface )->ref );
 }
-static ULONG WINAPI pcea_Release( void *iface )
+static ULONG WINAPI pcea_inner_Release( void *iface )
 {
-    struct property_changed_event_args *impl = impl_from_property_changed_args( iface );
+    struct property_changed_event_args *impl = impl_from_property_changed_inner( iface );
     ULONG ref = InterlockedDecrement( &impl->ref );
     if (!ref)
     {
@@ -1302,9 +1330,40 @@ static ULONG WINAPI pcea_Release( void *iface )
 static HRESULT WINAPI pcea_GetIids( void *iface, ULONG *count, IID **iids )
 { if (count) *count = 0; if (iids) *iids = NULL; return S_OK; }
 static HRESULT WINAPI pcea_GetRuntimeClassName( void *iface, HSTRING *name )
-{ return WindowsCreateString( L"Windows.UI.Xaml.Data.PropertyChangedEventArgs", 44, name ); }
+{
+    const WCHAR *cls = xaml_is_winui3() ? L"Microsoft.UI.Xaml.Data.PropertyChangedEventArgs"
+                                        : L"Windows.UI.Xaml.Data.PropertyChangedEventArgs";
+    return WindowsCreateString( cls, wcslen( cls ), name );
+}
 static HRESULT WINAPI pcea_GetTrustLevel( void *iface, TrustLevel *level )
 { if (level) *level = BaseTrust; return S_OK; }
+static const void *pcea_inner_vtbl[] =
+{
+    pcea_inner_QueryInterface,
+    pcea_inner_AddRef,
+    pcea_inner_Release,
+    pcea_GetIids,
+    pcea_GetRuntimeClassName,
+    pcea_GetTrustLevel,
+};
+static HRESULT WINAPI pcea_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct property_changed_event_args *impl = impl_from_property_changed_args( iface );
+    if (impl->outer) return IInspectable_QueryInterface( impl->outer, iid, out );
+    return pcea_inner_QueryInterface( &impl->inner_vtbl, iid, out );
+}
+static ULONG WINAPI pcea_AddRef( void *iface )
+{
+    struct property_changed_event_args *impl = impl_from_property_changed_args( iface );
+    if (impl->outer) return IInspectable_AddRef( impl->outer );
+    return pcea_inner_AddRef( &impl->inner_vtbl );
+}
+static ULONG WINAPI pcea_Release( void *iface )
+{
+    struct property_changed_event_args *impl = impl_from_property_changed_args( iface );
+    if (impl->outer) return IInspectable_Release( impl->outer );
+    return pcea_inner_Release( &impl->inner_vtbl );
+}
 static HRESULT WINAPI pcea_get_PropertyName( void *iface, HSTRING *value )
 {
     struct property_changed_event_args *impl = impl_from_property_changed_args( iface );
@@ -1323,14 +1382,21 @@ static const void *property_changed_event_args_vtbl[] =
     pcea_get_PropertyName,
 };
 
-static HRESULT property_changed_args_create( HSTRING name, void **out )
+static HRESULT property_changed_args_create( HSTRING name, IInspectable *outer, IInspectable **inner, void **out )
 {
     struct property_changed_event_args *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl = property_changed_event_args_vtbl;
+    impl->inner_vtbl = pcea_inner_vtbl;
     impl->ref = 1;
+    impl->outer = outer;
     if (name) WindowsDuplicateString( name, &impl->property_name );
-    *out = impl;
+    if (inner)
+    {
+        *inner = (IInspectable *)&impl->inner_vtbl;
+        InterlockedIncrement( &impl->ref );
+    }
+    *out = &impl->vtbl;
     return S_OK;
 }
 
@@ -1362,7 +1428,8 @@ static HRESULT WINAPI pcea_factory_QueryInterface( void *iface, REFIID iid, void
         *out = (void *)&impl->vtbl_activation;
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IPropertyChangedEventArgsFactory ))
+    if (IsEqualGUID( iid, &IID_IPropertyChangedEventArgsFactory ) ||
+        IsEqualGUID( iid, &IID_IPropertyChangedEventArgsFactory_WinUI ))
     {
         *out = (void *)&impl->vtbl_factory;
         return S_OK;
@@ -1375,12 +1442,16 @@ static ULONG WINAPI pcea_factory_Release( void *iface ) { return 1; }
 static HRESULT WINAPI pcea_factory_GetIids( void *iface, ULONG *count, IID **iids )
 { if (count) *count = 0; if (iids) *iids = NULL; return S_OK; }
 static HRESULT WINAPI pcea_factory_GetRuntimeClassName( void *iface, HSTRING *name )
-{ return WindowsCreateString( L"Windows.UI.Xaml.Data.PropertyChangedEventArgs", 44, name ); }
+{
+    const WCHAR *cls = xaml_is_winui3() ? L"Microsoft.UI.Xaml.Data.PropertyChangedEventArgs"
+                                        : L"Windows.UI.Xaml.Data.PropertyChangedEventArgs";
+    return WindowsCreateString( cls, wcslen( cls ), name );
+}
 static HRESULT WINAPI pcea_factory_GetTrustLevel( void *iface, TrustLevel *level )
 { if (level) *level = BaseTrust; return S_OK; }
 static HRESULT WINAPI pcea_factory_ActivateInstance( void *iface, IInspectable **instance )
 {
-    return property_changed_args_create( NULL, (void **)instance );
+    return property_changed_args_create( NULL, NULL, NULL, (void **)instance );
 }
 
 static const void *pcea_activation_vtbl[] =
@@ -1409,13 +1480,10 @@ static ULONG WINAPI pcea_factory2_Release( void *iface )
 }
 static HRESULT WINAPI pcea_factory_CreateInstance( void *iface, HSTRING name, void *outer, void **inner, void **instance )
 {
-    HRESULT hr = property_changed_args_create( name, instance );
-    if (SUCCEEDED(hr) && inner)
-    {
-        *inner = *instance;
-        IUnknown_AddRef( (IUnknown *)*inner );
-    }
-    return hr;
+    if (!instance) return E_POINTER;
+    if (inner) *inner = NULL;
+    *instance = NULL;
+    return property_changed_args_create( name, (IInspectable *)outer, (IInspectable **)inner, instance );
 }
 
 static const void *pcea_factory_vtbl[] =
@@ -1439,8 +1507,12 @@ static IActivationFactory *property_changed_factory = (IActivationFactory *)&pro
 /* Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs */
 static const GUID IID_INotifyCollectionChangedEventArgs_UWP =
     { 0x4cf68d33, 0xe3f2, 0x4964, { 0xb8, 0x5e, 0x94, 0x5b, 0x4f, 0x7e, 0x2f, 0x21 } };
+static const GUID IID_INotifyCollectionChangedEventArgs_WinUI =
+    { 0xda049ff2, 0xd2e0, 0x5fe8, { 0x8c, 0x7b, 0xf8, 0x7f, 0x26, 0x06, 0x0b, 0x6f } };
 static const GUID IID_INotifyCollectionChangedEventArgsFactory_UWP =
     { 0xb30c3e3a, 0xdf8d, 0x44a5, { 0x9a, 0x38, 0x7a, 0xc0, 0xd0, 0x8c, 0xe6, 0x3d } };
+static const GUID IID_INotifyCollectionChangedEventArgsFactory_WinUI =
+    { 0x5108eba4, 0x4892, 0x5a20, { 0x83, 0x74, 0xa9, 0x68, 0x15, 0xe0, 0xfd, 0x27 } };
 
 struct nccea_impl
 {
@@ -1477,7 +1549,8 @@ static HRESULT WINAPI nccea_inner_QueryInterface( void *iface, REFIID iid, void 
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_INotifyCollectionChangedEventArgs_UWP ))
+    if (IsEqualGUID( iid, &IID_INotifyCollectionChangedEventArgs_UWP ) ||
+        IsEqualGUID( iid, &IID_INotifyCollectionChangedEventArgs_WinUI ))
     {
         *out = &impl->vtbl;
         InterlockedIncrement( &impl->ref );
@@ -1648,7 +1721,8 @@ static HRESULT WINAPI nccea_factory_QueryInterface( void *iface, REFIID iid, voi
         *out = &impl->vtbl_activation;
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_INotifyCollectionChangedEventArgsFactory_UWP ))
+    if (IsEqualGUID( iid, &IID_INotifyCollectionChangedEventArgsFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_INotifyCollectionChangedEventArgsFactory_WinUI ))
     {
         *out = &impl->vtbl_factory;
         return S_OK;
@@ -1882,7 +1956,6 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
              !wcscmp( buffer, L"Windows.UI.Xaml.Style" ) ||
              !wcscmp( buffer, L"Microsoft.UI.Xaml.Style" ) ||
              !wcscmp( buffer, L"Windows.UI.Xaml.DataTemplate" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.DataTemplate" ) ||
              !wcscmp( buffer, L"Windows.UI.Xaml.FrameworkTemplate" ) ||
              !wcscmp( buffer, L"Microsoft.UI.Xaml.FrameworkTemplate" ) ||
              !wcscmp( buffer, L"Windows.UI.Xaml.Controls.ProgressRing" ) ||
@@ -1904,6 +1977,9 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     else if (!wcscmp( buffer, L"Windows.UI.Xaml.RoutedEventArgs" ) ||
              !wcscmp( buffer, L"Microsoft.UI.Xaml.RoutedEventArgs" ))
         IActivationFactory_QueryInterface( element_factory, &IID_IActivationFactory, (void **)factory );
+
+    if (!*factory && SUCCEEDED(uwp_get_dynamic_activation_factory( buffer, factory )) && *factory)
+        return S_OK;
 
     if (*factory) return S_OK;
     return E_NOINTERFACE;

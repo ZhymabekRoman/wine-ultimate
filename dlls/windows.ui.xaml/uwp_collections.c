@@ -375,6 +375,8 @@ struct uwp_vec_iter
 
 static HRESULT WINAPI uwp_viter_QI( IInspectable *iface, REFIID iid, void **out )
 {
+    static const GUID IID_IIterator_MenuFlyoutItemBase_WinUI =
+        { 0x64dc6e15, 0x7649, 0x563f, { 0x9a, 0xbc, 0x05, 0x3e, 0x01, 0x0b, 0xc9, 0xaf } };
     struct uwp_vec_iter *it = CONTAINING_RECORD( iface, struct uwp_vec_iter, IIterator_iface );
     BOOL is_obj_only = (it->vec && it->vec->runtime_class && wcsstr( it->vec->runtime_class, L"<Object>" ) != NULL);
     if (!out) return E_POINTER;
@@ -408,7 +410,8 @@ static HRESULT WINAPI uwp_viter_QI( IInspectable *iface, REFIID iid, void **out 
         IsEqualGUID( iid, &IID_IIterator_VisualState_UWP ) ||
         IsEqualGUID( iid, &IID_IIterator_SetterBase_UWP ) ||
         IsEqualGUID( iid, &IID_IIterator_ResourceDictionary_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_StateTriggerBase_UWP ))
+        IsEqualGUID( iid, &IID_IIterator_StateTriggerBase_UWP ) ||
+        IsEqualGUID( iid, &IID_IIterator_MenuFlyoutItemBase_WinUI ))
     {
         *out = iface;
         IInspectable_AddRef( iface );
@@ -830,6 +833,8 @@ static HRESULT WINAPI uwp_el_iter_QI( void *iface, REFIID iid, void **out )
 {
     static const GUID IID_IIterator_DO =
         { 0x9247b89e, 0xd40f, 0x54c3, { 0xa7, 0xfe, 0x14, 0xfe, 0xe9, 0x37, 0x61, 0xc5 } };
+    static const GUID IID_IIterator_MenuFlyoutItemBase_WinUI =
+        { 0x64dc6e15, 0x7649, 0x563f, { 0x9a, 0xbc, 0x05, 0x3e, 0x01, 0x0b, 0xc9, 0xaf } };
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
@@ -837,7 +842,8 @@ static HRESULT WINAPI uwp_el_iter_QI( void *iface, REFIID iid, void **out )
         IsEqualGUID( iid, &IID_IIterator_DO ) ||
         IsEqualGUID( iid, &IID_IIterator_GradientStop_UWP ) ||
         IsEqualGUID( iid, &IID_IIterator_IInspectable_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_UIElement_UWP ))
+        IsEqualGUID( iid, &IID_IIterator_UIElement_UWP ) ||
+        IsEqualGUID( iid, &IID_IIterator_MenuFlyoutItemBase_WinUI ))
     {
         *out = iface;
         InterlockedIncrement( &((struct uwp_el_iter *)iface)->ref );

@@ -671,6 +671,7 @@ struct uwp_element
     IWeakReferenceSource IWeakReferenceSource_iface;
     IDispatch IDispatch_iface;
     IInspectable IReferenceTrackerTarget_iface;
+    IUnknown IReferenceTracker_iface;
     ITypeInfo ITypeInfo_iface;
     UINT32 magic;
     LONG ref;

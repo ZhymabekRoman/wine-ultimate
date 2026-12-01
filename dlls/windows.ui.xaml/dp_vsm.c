@@ -1968,7 +1968,7 @@ static const void *dt_statics_vtbl[16] =
     [9 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory dt_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)dt_statics_vtbl}, {(const struct IInspectableVtbl *)dt_statics_vtbl}, {(const struct IInspectableVtbl *)dt_statics_vtbl}, L"Windows.UI.Xaml.DataTemplate", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)dt_statics_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, {(const struct IInspectableVtbl *)dt_statics_vtbl}, L"Windows.UI.Xaml.DataTemplate", { NULL } };
 
 static const GUID IID_IXamlOptionalChangesStatics =
     { 0xedb65323, 0x1884, 0x51c9, { 0x8b, 0x79, 0x71, 0x95, 0x54, 0xde, 0x4d, 0xd9 } };

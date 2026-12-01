@@ -2734,6 +2734,109 @@ static void test_container_offset_and_clip(void)
     ok(!refcount, "Device has %lu references left.\n", refcount);
 }
 
+static void test_enddraw_commit_gating_and_proxy_lifetime(HMODULE module)
+{
+    HRESULT (WINAPI *pDCompositionCreateSharedVisualHandle)(HANDLE *ret_handle);
+    IDCompositionSurfaceFactory *surface_factory = NULL;
+    IDCompositionDevice2 *dcomp_device2 = NULL;
+    IDCompositionDevice *dcomp_device = NULL;
+    IDCompositionSurface *surface = NULL;
+    IDCompositionTarget *target = NULL;
+    IDCompositionVisual *root_visual = NULL;
+    IDCompositionVisual *proxy_visual = NULL;
+    IDXGISurface *dxgi_surface = NULL;
+    IDXGIDevice *dxgi_device;
+    D2D1_COLOR_F color;
+    HANDLE shared_handle = NULL, dup_handle = NULL;
+    LONG base_count, pre_commit_count, post_commit_count;
+    POINT offset;
+    HWND hwnd;
+    HRESULT hr;
+
+    if (!(dxgi_device = create_device(D3D10_CREATE_DEVICE_BGRA_SUPPORT)))
+    {
+        skip("Failed to create DXGI device.\n");
+        return;
+    }
+
+    hr = pDCompositionCreateDevice2((IUnknown *)dxgi_device, &IID_IDCompositionDevice2, (void **)&dcomp_device2);
+    ok(hr == S_OK, "DCompositionCreateDevice2 hr %#lx.\n", hr);
+    hr = IDCompositionDevice2_QueryInterface(dcomp_device2, &IID_IDCompositionDevice, (void **)&dcomp_device);
+    ok(hr == S_OK, "QI IDCompositionDevice hr %#lx.\n", hr);
+
+    hwnd = create_window();
+    hr = IDCompositionDevice_CreateTargetForHwnd(dcomp_device, hwnd, TRUE, &target);
+    ok(hr == S_OK, "CreateTargetForHwnd hr %#lx.\n", hr);
+    hr = IDCompositionDevice_CreateVisual(dcomp_device, &root_visual);
+    ok(hr == S_OK, "CreateVisual hr %#lx.\n", hr);
+    hr = IDCompositionTarget_SetRoot(target, root_visual);
+    ok(hr == S_OK, "SetRoot hr %#lx.\n", hr);
+
+    hr = IDCompositionDevice2_CreateSurfaceFactory(dcomp_device2, (IUnknown *)dxgi_device, &surface_factory);
+    ok(hr == S_OK, "CreateSurfaceFactory hr %#lx.\n", hr);
+    hr = IDCompositionSurfaceFactory_CreateSurface(surface_factory, 64, 64, DXGI_FORMAT_B8G8R8A8_UNORM,
+            DXGI_ALPHA_MODE_IGNORE, &surface);
+    ok(hr == S_OK, "CreateSurface hr %#lx.\n", hr);
+    hr = IDCompositionVisual_SetContent(root_visual, (IUnknown *)surface);
+    ok(hr == S_OK, "SetContent hr %#lx.\n", hr);
+
+    /* EndDraw before Device::Commit must not trigger a composite on an uncommitted device. */
+    base_count = pWineDcompGetCompositeCount ? pWineDcompGetCompositeCount(dcomp_device) : 0;
+    hr = IDCompositionSurface_BeginDraw(surface, NULL, &IID_IDXGISurface, (void **)&dxgi_surface, &offset);
+    ok(hr == S_OK, "BeginDraw hr %#lx.\n", hr);
+    set_color(&color, 0.0f, 1.0f, 0.0f, 1.0f);
+    render_color_surface(dxgi_surface, &color, DXGI_FORMAT_B8G8R8A8_UNORM);
+    IDXGISurface_Release(dxgi_surface);
+    hr = IDCompositionSurface_EndDraw(surface);
+    ok(hr == S_OK, "EndDraw hr %#lx.\n", hr);
+    Sleep(30);
+    pre_commit_count = pWineDcompGetCompositeCount ? pWineDcompGetCompositeCount(dcomp_device) : 0;
+    if (pWineDcompGetCompositeCount)
+        ok(pre_commit_count == base_count, "EndDraw before Commit triggered %ld composites.\n",
+                pre_commit_count - base_count);
+
+    hr = IDCompositionDevice_Commit(dcomp_device);
+    ok(hr == S_OK, "Commit hr %#lx.\n", hr);
+    post_commit_count = pWineDcompGetCompositeCount ? pWineDcompGetCompositeCount(dcomp_device) : 0;
+    if (pWineDcompGetCompositeCount)
+        ok(post_commit_count > base_count, "Commit did not advance composite count (%ld -> %ld).\n",
+                base_count, post_commit_count);
+
+    /* Releasing a shared proxy visual must not close the underlying shared visual handle. */
+    pDCompositionCreateSharedVisualHandle = (void *)GetProcAddress(module, (LPCSTR)1040);
+    if (pDCompositionCreateSharedVisualHandle)
+    {
+        IDCompositionDeviceUnknown *dev_unk = NULL;
+        hr = pDCompositionCreateSharedVisualHandle(&shared_handle);
+        ok(hr == S_OK && shared_handle != NULL, "CreateSharedVisualHandle hr %#lx.\n", hr);
+        hr = IDCompositionDevice_QueryInterface(dcomp_device, &IID_IDCompositionDeviceUnknown, (void **)&dev_unk);
+        ok(hr == S_OK && dev_unk != NULL, "QI IDCompositionDeviceUnknown hr %#lx.\n", hr);
+        if (dev_unk && shared_handle)
+        {
+            hr = IDCompositionDeviceUnknown_CreateFromSharedVisualHandle(dev_unk, shared_handle,
+                    &IID_IDCompositionVisual, (void **)&proxy_visual);
+            ok(hr == S_OK && proxy_visual != NULL, "CreateFromSharedVisualHandle hr %#lx.\n", hr);
+            if (proxy_visual)
+                IDCompositionVisual_Release(proxy_visual);
+            ok(DuplicateHandle(GetCurrentProcess(), shared_handle, GetCurrentProcess(), &dup_handle,
+                    0, FALSE, DUPLICATE_SAME_ACCESS), "shared_handle invalidated after proxy Release (err %lu).\n",
+                    GetLastError());
+            if (dup_handle) CloseHandle(dup_handle);
+            CloseHandle(shared_handle);
+            IDCompositionDeviceUnknown_Release(dev_unk);
+        }
+    }
+
+    DestroyWindow(hwnd);
+    IDCompositionSurface_Release(surface);
+    IDCompositionSurfaceFactory_Release(surface_factory);
+    IDCompositionTarget_Release(target);
+    IDCompositionVisual_Release(root_visual);
+    IDCompositionDevice2_Release(dcomp_device2);
+    IDCompositionDevice_Release(dcomp_device);
+    IDXGIDevice_Release(dxgi_device);
+}
+
 START_TEST(dcomp)
 {
     HMODULE module;
@@ -2784,6 +2887,7 @@ START_TEST(dcomp)
     test_visual_AddVisual();
     test_transforms_3d();
     test_container_offset_and_clip();
+    test_enddraw_commit_gating_and_proxy_lifetime(module);
 
     FreeLibrary(module);
 }

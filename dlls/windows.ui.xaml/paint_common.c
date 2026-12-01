@@ -58,6 +58,8 @@ BOOL uwp_is_skeleton_subtree( const struct uwp_element *el, int depth )
     if (uwp_elem_image_src( el )[0] || el->inlines_coll) return FALSE;
     if (el->media && (el->media->img_pixels || el->media->img_loaded)) return FALSE;
     if (el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON ||
+        el->kind == UWP_KIND_FRAME || el->kind == UWP_KIND_PAGE ||
+        el->kind == UWP_KIND_USER_CONTROL ||
         uwp_is_text_input( el ) || uwp_is_combobox( el ) || uwp_is_nav_item( el ) ||
         uwp_is_nav_view( el ) || uwp_is_scroll_viewer( el ))
         return FALSE;
