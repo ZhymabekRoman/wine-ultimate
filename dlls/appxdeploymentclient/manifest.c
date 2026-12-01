@@ -680,11 +680,7 @@ HRESULT WINAPI GeneratePreInstalledPriFiles( void )
     return S_OK;
 }
 
-HRESULT WINAPI PopulateProtocolAndFTA( void )
-{
-    TRACE( "protocol/FTA state is registry-side.\n" );
-    return S_OK;
-}
+/* PopulateProtocolAndFTA is implemented below register_protocols_in_hive. */
 
 HRESULT WINAPI FixJunctionsForAppsIfNecessary( void )
 {
@@ -880,7 +876,14 @@ struct appx_application
 {
     WCHAR id[128];
     WCHAR executable[256];
+    WCHAR rel_executable[MAX_PATH];
     WCHAR square44x44_logo[MAX_PATH];
+};
+
+struct appx_protocol
+{
+    WCHAR scheme[128];
+    WCHAR rel_executable[MAX_PATH];
 };
 
 struct appx_dependency
@@ -915,7 +918,29 @@ struct appx_package
     struct appx_activatable_class *classes;
     DWORD classes_count;
     DWORD classes_capacity;
+
+    struct appx_protocol *protocols;
+    DWORD protocols_count;
+    DWORD protocols_capacity;
 };
+
+static BOOL add_protocol(struct appx_package *pkg, const WCHAR *scheme, const WCHAR *rel_executable)
+{
+    if (!scheme || !scheme[0]) return FALSE;
+    if (pkg->protocols_count >= pkg->protocols_capacity)
+    {
+        DWORD cap = pkg->protocols_capacity ? pkg->protocols_capacity * 2 : 4;
+        void *mem = realloc(pkg->protocols, cap * sizeof(*pkg->protocols));
+        if (!mem) return FALSE;
+        pkg->protocols = mem;
+        pkg->protocols_capacity = cap;
+    }
+    lstrcpynW(pkg->protocols[pkg->protocols_count].scheme, scheme, ARRAY_SIZE(pkg->protocols[0].scheme));
+    lstrcpynW(pkg->protocols[pkg->protocols_count].rel_executable,
+              rel_executable ? rel_executable : L"", ARRAY_SIZE(pkg->protocols[0].rel_executable));
+    pkg->protocols_count++;
+    return TRUE;
+}
 
 static BOOL add_application(struct appx_package *pkg, const WCHAR *id, const WCHAR *executable)
 {
@@ -929,6 +954,8 @@ static BOOL add_application(struct appx_package *pkg, const WCHAR *id, const WCH
         pkg->applications_capacity = cap;
     }
     lstrcpynW(pkg->applications[pkg->applications_count].id, id ? id : L"", 128);
+    lstrcpynW(pkg->applications[pkg->applications_count].rel_executable,
+              executable ? executable : L"", ARRAY_SIZE(pkg->applications[0].rel_executable));
     p = wcsrchr(executable, L'\\');
     if (!p) p = wcsrchr(executable, L'/');
     p = p ? p + 1 : executable;
@@ -1287,6 +1314,29 @@ static BOOL parse_appx_manifest(const WCHAR *manifest_path, struct appx_package 
                         lstrcpynW(pkg->square44x44_logo, sq44, ARRAY_SIZE(pkg->square44x44_logo));
                 }
             }
+            else if (!wcscmp(local_name, L"Protocol"))
+            {
+                WCHAR scheme[128] = {0};
+
+                if (IXmlReader_MoveToFirstAttribute(reader) == S_OK)
+                {
+                    do
+                    {
+                        const WCHAR *aname = NULL, *aval = NULL;
+                        IXmlReader_GetLocalName(reader, &aname, NULL);
+                        IXmlReader_GetValue(reader, &aval, NULL);
+                        if (aname && aval && !wcscmp(aname, L"Name"))
+                            lstrcpynW(scheme, aval, ARRAY_SIZE(scheme));
+                    } while (IXmlReader_MoveToNextAttribute(reader) == S_OK);
+                    IXmlReader_MoveToElement(reader);
+                }
+                if (scheme[0])
+                {
+                    const WCHAR *rel_exe = pkg->applications_count
+                            ? pkg->applications[pkg->applications_count - 1].rel_executable : L"";
+                    add_protocol(pkg, scheme, rel_exe);
+                }
+            }
             else if (!wcscmp(local_name, L"InProcessServer"))
             {
                 in_inproc_server = TRUE;
@@ -1496,6 +1546,84 @@ static void set_reg_multi_sz(HKEY hkey, const WCHAR *name, const WCHAR *data, DW
         RegSetValueExW(hkey, name, 0, REG_MULTI_SZ, (const BYTE *)data, bytes);
 }
 
+static void register_protocols_in_hive(HKEY root, const struct appx_package *pkg)
+{
+    WCHAR key[512], desc[256], cmd[MAX_PATH * 2];
+    HKEY hkey;
+    DWORD i;
+
+    for (i = 0; i < pkg->protocols_count; i++)
+    {
+        const WCHAR *scheme = pkg->protocols[i].scheme;
+        const WCHAR *rel_exe = pkg->protocols[i].rel_executable;
+
+        if (!scheme[0] || !rel_exe[0]) continue;
+        swprintf(key, ARRAY_SIZE(key), L"Software\\Classes\\%ls", scheme);
+        if (RegCreateKeyExW(root, key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL) == ERROR_SUCCESS)
+        {
+            swprintf(desc, ARRAY_SIZE(desc), L"URL:%ls Protocol", scheme);
+            set_reg_str(hkey, NULL, desc);
+            set_reg_str(hkey, L"URL Protocol", L"");
+            RegCloseKey(hkey);
+        }
+        swprintf(key, ARRAY_SIZE(key), L"Software\\Classes\\%ls\\shell\\open\\command", scheme);
+        if (RegCreateKeyExW(root, key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL) == ERROR_SUCCESS)
+        {
+            swprintf(cmd, ARRAY_SIZE(cmd), L"\"%ls\\%ls\" \"%%1\"", pkg->package_path, rel_exe);
+            set_reg_str(hkey, NULL, cmd);
+            RegCloseKey(hkey);
+        }
+    }
+}
+
+HRESULT WINAPI PopulateProtocolAndFTA( void )
+{
+    static const WCHAR packages_key[] = L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages";
+    static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
+    DWORD r;
+
+    TRACE( "populating protocol handlers from registered packages.\n" );
+
+    for (r = 0; r < ARRAY_SIZE(roots); r++)
+    {
+        HKEY hpkgs;
+        WCHAR subkey[512];
+        DWORD idx = 0;
+
+        if (RegOpenKeyExW(roots[r], packages_key, 0, KEY_READ, &hpkgs) != ERROR_SUCCESS)
+            continue;
+        while (!RegEnumKeyW(hpkgs, idx++, subkey, ARRAY_SIZE(subkey)))
+        {
+            HKEY hpkg;
+            WCHAR pkg_path[MAX_PATH], manifest_path[MAX_PATH];
+            DWORD type = 0, sz = sizeof(pkg_path);
+
+            if (RegOpenKeyExW(hpkgs, subkey, 0, KEY_READ, &hpkg) != ERROR_SUCCESS)
+                continue;
+            if (RegQueryValueExW(hpkg, L"PackagePath", NULL, &type, (BYTE *)pkg_path, &sz) == ERROR_SUCCESS
+                    && type == REG_SZ && pkg_path[0])
+            {
+                struct appx_package pkg;
+                memset(&pkg, 0, sizeof(pkg));
+                lstrcpynW(pkg.package_path, pkg_path, MAX_PATH);
+                swprintf(manifest_path, ARRAY_SIZE(manifest_path), L"%ls\\AppxManifest.xml", pkg_path);
+                if (parse_appx_manifest(manifest_path, &pkg))
+                {
+                    if (pkg.protocols_count)
+                        register_protocols_in_hive(roots[r], &pkg);
+                    free(pkg.applications);
+                    free(pkg.dependencies);
+                    free(pkg.classes);
+                    free(pkg.protocols);
+                }
+            }
+            RegCloseKey(hpkg);
+        }
+        RegCloseKey(hpkgs);
+    }
+    return S_OK;
+}
+
 static BOOL register_package(const struct appx_package *pkg)
 {
     static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
@@ -1536,6 +1664,8 @@ static BOOL register_package(const struct appx_package *pkg)
         {
             WARN("Failed to create Packages key in hive %lu: %ld\n", r, ret);
         }
+
+        register_protocols_in_hive(root, pkg);
 
         /* 2. Software\Microsoft\Windows NT\CurrentVersion\AppModel\Exes\<Executable> */
         for (i = 0; i < pkg->applications_count; i++)
@@ -2186,6 +2316,7 @@ HRESULT WINAPI AppxRegisterPackageManifest( const WCHAR *manifest_path )
         free(pkg.applications);
         free(pkg.dependencies);
         free(pkg.classes);
+        free(pkg.protocols);
         return E_FAIL;
     }
 
@@ -2196,6 +2327,7 @@ HRESULT WINAPI AppxRegisterPackageManifest( const WCHAR *manifest_path )
     free(pkg.applications);
     free(pkg.dependencies);
     free(pkg.classes);
+    free(pkg.protocols);
     return S_OK;
 }
 
@@ -2491,6 +2623,7 @@ static BOOL WINAPI init_current_package_logo( INIT_ONCE *once, void *param, void
             free( pkg.applications );
             free( pkg.dependencies );
             free( pkg.classes );
+            free( pkg.protocols );
         }
     }
 

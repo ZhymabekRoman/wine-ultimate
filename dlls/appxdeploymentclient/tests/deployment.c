@@ -2108,6 +2108,81 @@ static void test_store_lifecycle( void )
     FreeLibrary( mod );
 }
 
+static void test_protocol_registration( void )
+{
+    static const char manifest_xml[] =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        "<Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\" "
+        "xmlns:uap=\"http://schemas.microsoft.com/appx/manifest/uap/windows10\">\n"
+        "  <Identity Name=\"WineTest.ProtocolApp\" Publisher=\"CN=WineTest\" Version=\"1.0.0.0\" ProcessorArchitecture=\"x64\" />\n"
+        "  <Applications>\n"
+        "    <Application Id=\"App\" Executable=\"ProtoApp.exe\" EntryPoint=\"ProtoApp.App\">\n"
+        "      <Extensions>\n"
+        "        <uap:Extension Category=\"windows.protocol\">\n"
+        "          <uap:Protocol Name=\"winetestproto\">\n"
+        "            <uap:DisplayName>WineTest Protocol</uap:DisplayName>\n"
+        "          </uap:Protocol>\n"
+        "        </uap:Extension>\n"
+        "      </Extensions>\n"
+        "    </Application>\n"
+        "  </Applications>\n"
+        "</Package>\n";
+    WCHAR tmp_dir[MAX_PATH], pkg_dir[MAX_PATH], manifest_path[MAX_PATH], cmd[MAX_PATH * 2];
+    HANDLE hfile;
+    DWORD written = 0, sz = sizeof(cmd), type = 0;
+    HRESULT (WINAPI *pRegisterByPath)( const WCHAR * );
+    HRESULT (WINAPI *pPopulate)( void );
+    HMODULE mod;
+    HKEY hkey;
+    LONG ret;
+    HRESULT hr;
+
+    mod = LoadLibraryW( L"appxdeploymentclient.dll" );
+    ok( mod != NULL, "LoadLibrary failed\n" );
+    pRegisterByPath = (void *)GetProcAddress( mod, "AppxRegisterPackageManifest" );
+    pPopulate = (void *)GetProcAddress( mod, "PopulateProtocolAndFTA" );
+    ok( pRegisterByPath != NULL && pPopulate != NULL, "missing exports\n" );
+
+    GetTempPathW( ARRAY_SIZE(tmp_dir), tmp_dir );
+    swprintf( pkg_dir, ARRAY_SIZE(pkg_dir), L"%lsWineTest.ProtocolApp_1.0.0.0_x64__test", tmp_dir );
+    CreateDirectoryW( pkg_dir, NULL );
+    swprintf( manifest_path, ARRAY_SIZE(manifest_path), L"%ls\\AppxManifest.xml", pkg_dir );
+
+    hfile = CreateFileW( manifest_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
+    ok( hfile != INVALID_HANDLE_VALUE, "CreateFileW failed %lu\n", GetLastError() );
+    WriteFile( hfile, manifest_xml, sizeof(manifest_xml) - 1, &written, NULL );
+    CloseHandle( hfile );
+
+    hr = pRegisterByPath( manifest_path );
+    ok( hr == S_OK, "AppxRegisterPackageByManifestPath hr %#lx\n", hr );
+
+    ret = RegOpenKeyExW( HKEY_CURRENT_USER, L"Software\\Classes\\winetestproto\\shell\\open\\command", 0, KEY_READ, &hkey );
+    ok( ret == ERROR_SUCCESS, "RegOpenKeyExW command failed %ld\n", ret );
+    if (ret == ERROR_SUCCESS)
+    {
+        cmd[0] = 0;
+        ret = RegQueryValueExW( hkey, NULL, NULL, &type, (BYTE *)cmd, &sz );
+        ok( ret == ERROR_SUCCESS && type == REG_SZ, "RegQueryValueExW failed %ld\n", ret );
+        ok( wcsstr( cmd, L"ProtoApp.exe\" \"%1\"" ) != NULL, "unexpected command %s\n", wine_dbgstr_w(cmd) );
+        RegCloseKey( hkey );
+    }
+
+    RegDeleteTreeW( HKEY_CURRENT_USER, L"Software\\Classes\\winetestproto" );
+    hr = pPopulate();
+    ok( hr == S_OK, "PopulateProtocolAndFTA hr %#lx\n", hr );
+    ret = RegOpenKeyExW( HKEY_CURRENT_USER, L"Software\\Classes\\winetestproto\\shell\\open\\command", 0, KEY_READ, &hkey );
+    ok( ret == ERROR_SUCCESS, "PopulateProtocolAndFTA did not restore key (%ld)\n", ret );
+    if (ret == ERROR_SUCCESS) RegCloseKey( hkey );
+
+    RegDeleteTreeW( HKEY_CURRENT_USER, L"Software\\Classes\\winetestproto" );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, L"Software\\Classes\\winetestproto" );
+    RegDeleteTreeW( HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Exes\\ProtoApp.exe" );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Exes\\ProtoApp.exe" );
+    DeleteFileW( manifest_path );
+    RemoveDirectoryW( pkg_dir );
+    FreeLibrary( mod );
+}
+
 START_TEST( deployment )
 {
     test_register_package();
@@ -2120,4 +2195,5 @@ START_TEST( deployment )
     test_class_factory();
     test_package_catalog();
     test_store_lifecycle();
+    test_protocol_registration();
 }
