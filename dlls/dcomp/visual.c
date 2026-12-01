@@ -124,9 +124,9 @@ static ULONG STDMETHODCALLTYPE visual_Release(IDCompositionVisualUnknown *iface)
             ID3D11Device_Release(visual->cached_copy_device);
         if (visual->transform)
             IDCompositionTransform_Release(visual->transform);
-        if (visual->shared_visual_handle)
+        if (visual->shared_visual_handle && !visual->is_shared_proxy)
             CloseHandle(visual->shared_visual_handle);
-        if (visual->shared_content_handle)
+        if (visual->shared_content_handle && !visual->is_shared_proxy)
             CloseHandle(visual->shared_content_handle);
         if (visual->zc_tex)
             ID3D11Texture2D_Release(visual->zc_tex);
