@@ -1157,7 +1157,7 @@ static void STDMETHODCALLTYPE d3d11_device_context_OMSetRenderTargets(ID3D11Devi
         wined3d_rtvs[i] = rtv ? rtv->wined3d_view : NULL;
         if (i == 0 && rtv && rtv->resource)
         {
-            struct d3d_texture2d *tex = unsafe_impl_from_ID3D11Texture2D((ID3D11Texture2D *)rtv->resource);
+            struct d3d_texture2d *tex = d3d_texture2d_from_resource(rtv->resource);
             if (tex && tex->has_guard_rect)
             {
                 context->has_guard_rect = TRUE;
@@ -1505,7 +1505,7 @@ static void STDMETHODCALLTYPE d3d11_device_context_ClearRenderTargetView(ID3D11D
         return;
 
     {
-        struct d3d_texture2d *tex = view->resource ? unsafe_impl_from_ID3D11Texture2D((ID3D11Texture2D *)view->resource) : NULL;
+        struct d3d_texture2d *tex = d3d_texture2d_from_resource(view->resource);
         const RECT *clear_rect = (tex && tex->has_guard_rect) ? &tex->guard_rect : NULL;
         if (FAILED(hr = wined3d_device_context_clear_rendertarget_view(context->wined3d_context, view->wined3d_view,
                 clear_rect, WINED3DCLEAR_TARGET, &color, 0.0f, 0)))

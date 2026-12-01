@@ -411,7 +411,8 @@ static HRESULT STDMETHODCALLTYPE surface_EndDraw(IDCompositionSurfaceUnknown *if
         surface->content_version++;
         InterlockedIncrement(&dcomp_tree_version);
         g_last_rendered_surface = surface;
-        InterlockedExchange(&device->commit_pending, TRUE);
+        if (device->committed)
+            InterlockedExchange(&device->commit_pending, TRUE);
         LIST_FOR_EACH_ENTRY(other, &dcomp_devices, struct composition_device, dev_entry)
         {
             if (other != device && other->committed && !list_empty(&other->targets))

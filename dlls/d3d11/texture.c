@@ -935,6 +935,20 @@ struct d3d_texture2d *unsafe_impl_from_ID3D11Texture2D(ID3D11Texture2D *iface)
     return CONTAINING_RECORD(iface, struct d3d_texture2d, ID3D11Texture2D_iface);
 }
 
+struct d3d_texture2d *d3d_texture2d_from_resource(ID3D11Resource *resource)
+{
+    D3D11_RESOURCE_DIMENSION dim;
+
+    if (!resource)
+        return NULL;
+    ID3D11Resource_GetType(resource, &dim);
+    if (dim != D3D11_RESOURCE_DIMENSION_TEXTURE2D)
+        return NULL;
+    if (resource->lpVtbl != (const ID3D11ResourceVtbl *)&d3d11_texture2d_vtbl)
+        return NULL;
+    return unsafe_impl_from_ID3D11Texture2D((ID3D11Texture2D *)resource);
+}
+
 /* IUnknown methods */
 
 static inline struct d3d_texture2d *impl_from_ID3D10Texture2D(ID3D10Texture2D *iface)

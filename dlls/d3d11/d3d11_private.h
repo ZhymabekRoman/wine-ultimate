@@ -207,6 +207,7 @@ HRESULT d3d_texture2d_create(struct d3d_device *device, const D3D11_TEXTURE2D_DE
         struct wined3d_texture *wined3d_texture,
         const D3D11_SUBRESOURCE_DATA *data, struct d3d_texture2d **out);
 struct d3d_texture2d *unsafe_impl_from_ID3D11Texture2D(ID3D11Texture2D *iface);
+struct d3d_texture2d *d3d_texture2d_from_resource(ID3D11Resource *resource);
 struct d3d_texture2d *unsafe_impl_from_ID3D10Texture2D(ID3D10Texture2D *iface);
 struct d3d11_device_context;
 void d3d_texture2d_link_shared(struct d3d_texture2d *dst, IUnknown *owner_unk);
