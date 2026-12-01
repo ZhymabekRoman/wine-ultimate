@@ -262,7 +262,7 @@ static HRESULT WINAPI titlebar_QueryInterface( void *iface, REFIID iid, void **o
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -302,19 +302,19 @@ static HRESULT WINAPI titlebar_get_Color( void *iface, void *value ) { if (value
 static HRESULT WINAPI titlebar_put_Color( void *iface, void *value ) { return S_OK; }
 static HRESULT WINAPI titlebar_get_ExtendsContentIntoTitleBar( void *iface, boolean *value )
 {
-    struct app_window_titlebar *impl = iface;
+    struct app_window_titlebar *impl = titlebar_from_vt1( iface );
     if (value) *value = impl->extends_content;
     return S_OK;
 }
 static HRESULT WINAPI titlebar_put_ExtendsContentIntoTitleBar( void *iface, boolean value )
 {
-    struct app_window_titlebar *impl = iface;
+    struct app_window_titlebar *impl = titlebar_from_vt1( iface );
     impl->extends_content = value;
     return S_OK;
 }
 static HRESULT WINAPI titlebar_get_Height( void *iface, INT32 *value )
 {
-    struct app_window_titlebar *impl = iface;
+    struct app_window_titlebar *impl = titlebar_from_vt1( iface );
     if (value) *value = impl->height;
     return S_OK;
 }
@@ -453,7 +453,7 @@ static HRESULT WINAPI pres_QueryInterface( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -619,7 +619,7 @@ static HRESULT WINAPI appwin_QueryInterface( void *iface, REFIID iid, void **out
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -689,24 +689,29 @@ static HRESULT WINAPI appwin_get_Position( void *iface, POINT *value )
 static HRESULT WINAPI appwin_get_Presenter( void *iface, void **value )
 {
     struct app_window *impl = appwin_from_vt1( iface );
+    struct overlapped_presenter *pres;
     if (!value) return E_POINTER;
-    if (!impl->presenter)
+    pres = InterlockedCompareExchangePointer( (void **)&impl->presenter, NULL, NULL );
+    if (!pres)
     {
-        impl->presenter = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl->presenter) );
-        if (!impl->presenter) return E_OUTOFMEMORY;
-        impl->presenter->vt_base = pres_base_vtbl;
-        impl->presenter->vt_overlapped = pres_ov_vtbl;
-        impl->presenter->vt_overlapped2 = pres_ov2_vtbl;
-        impl->presenter->ref = 1;
-        impl->presenter->hwnd = impl->hwnd;
-        impl->presenter->has_border = TRUE;
-        impl->presenter->has_titlebar = TRUE;
-        impl->presenter->is_maximizable = TRUE;
-        impl->presenter->is_minimizable = TRUE;
-        impl->presenter->is_resizable = TRUE;
+        struct overlapped_presenter *new_pres = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*new_pres) );
+        if (!new_pres) return E_OUTOFMEMORY;
+        new_pres->vt_base = pres_base_vtbl;
+        new_pres->vt_overlapped = pres_ov_vtbl;
+        new_pres->vt_overlapped2 = pres_ov2_vtbl;
+        new_pres->ref = 1;
+        new_pres->hwnd = impl->hwnd;
+        new_pres->has_border = TRUE;
+        new_pres->has_titlebar = TRUE;
+        new_pres->is_maximizable = TRUE;
+        new_pres->is_minimizable = TRUE;
+        new_pres->is_resizable = TRUE;
+        pres = InterlockedCompareExchangePointer( (void **)&impl->presenter, new_pres, NULL );
+        if (pres) HeapFree( GetProcessHeap(), 0, new_pres );
+        else pres = new_pres;
     }
-    *value = &impl->presenter->vt_base;
-    pres_AddRef( &impl->presenter->vt_base );
+    *value = &pres->vt_base;
+    pres_AddRef( &pres->vt_base );
     return S_OK;
 }
 static HRESULT WINAPI appwin_get_Size( void *iface, SIZE *value )
@@ -736,19 +741,24 @@ static HRESULT WINAPI appwin_put_Title( void *iface, HSTRING value )
 static HRESULT WINAPI appwin_get_TitleBar( void *iface, void **value )
 {
     struct app_window *impl = appwin_from_vt1( iface );
+    struct app_window_titlebar *tb;
     if (!value) return E_POINTER;
-    if (!impl->titlebar)
+    tb = InterlockedCompareExchangePointer( (void **)&impl->titlebar, NULL, NULL );
+    if (!tb)
     {
-        impl->titlebar = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl->titlebar) );
-        if (!impl->titlebar) return E_OUTOFMEMORY;
-        impl->titlebar->vtbl = titlebar_vtbl;
-        impl->titlebar->vtbl2 = titlebar2_vtbl;
-        impl->titlebar->ref = 1;
-        impl->titlebar->hwnd = impl->hwnd;
-        impl->titlebar->height = 32;
+        struct app_window_titlebar *new_tb = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*new_tb) );
+        if (!new_tb) return E_OUTOFMEMORY;
+        new_tb->vtbl = titlebar_vtbl;
+        new_tb->vtbl2 = titlebar2_vtbl;
+        new_tb->ref = 1;
+        new_tb->hwnd = impl->hwnd;
+        new_tb->height = 32;
+        tb = InterlockedCompareExchangePointer( (void **)&impl->titlebar, new_tb, NULL );
+        if (tb) HeapFree( GetProcessHeap(), 0, new_tb );
+        else tb = new_tb;
     }
-    *value = impl->titlebar;
-    titlebar_AddRef( impl->titlebar );
+    *value = tb;
+    titlebar_AddRef( tb );
     return S_OK;
 }
 static HRESULT WINAPI appwin_Destroy( void *iface )
@@ -925,7 +935,7 @@ static HRESULT WINAPI awf_QueryInterface( IActivationFactory *iface, REFIID iid,
         IActivationFactory_AddRef( &impl->IActivationFactory_iface );
         return S_OK;
     }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -975,6 +985,31 @@ static HRESULT WINAPI aws_QueryInterface( void *iface, REFIID iid, void **out )
     return awf_QueryInterface( &awf_from_stat( iface )->IActivationFactory_iface, iid, out );
 }
 
+static ULONG WINAPI aws_AddRef( void *iface )
+{
+    return awf_AddRef( &awf_from_stat( iface )->IActivationFactory_iface );
+}
+
+static ULONG WINAPI aws_Release( void *iface )
+{
+    return awf_Release( &awf_from_stat( iface )->IActivationFactory_iface );
+}
+
+static HRESULT WINAPI aws_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    return awf_GetIids( &awf_from_stat( iface )->IActivationFactory_iface, count, iids );
+}
+
+static HRESULT WINAPI aws_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return awf_GetRuntimeClassName( &awf_from_stat( iface )->IActivationFactory_iface, name );
+}
+
+static HRESULT WINAPI aws_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    return awf_GetTrustLevel( &awf_from_stat( iface )->IActivationFactory_iface, level );
+}
+
 static HRESULT appwin_create_for_hwnd( HWND hwnd, void **out )
 {
     struct app_window *aw;
@@ -1001,8 +1036,8 @@ static HRESULT WINAPI aws_GetFromWindowId( void *iface, WINWINDOWID id, void **o
 
 static const void *aws_vtbl[] =
 {
-    aws_QueryInterface, awf_AddRef, awf_Release,
-    awf_GetIids, awf_GetRuntimeClassName, awf_GetTrustLevel,
+    aws_QueryInterface, aws_AddRef, aws_Release,
+    aws_GetIids, aws_GetRuntimeClassName, aws_GetTrustLevel,
     aws_Create,
     aws_CreateWithPresenter,
     aws_CreateWithPresenterAndOwner,

@@ -141,6 +141,11 @@ HRESULT WINAPI uwp_ui_event_add( void *iface, void *handler, EventRegistrationTo
     return S_OK;
 }
 
+HRESULT WINAPI uwp_ui_event_remove( void *iface, EventRegistrationToken tok )
+{
+    return S_OK;
+}
+
 static HRESULT WINAPI uwp_ui_get_IsHitTestVisible( void *iface, boolean *val )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
@@ -2041,7 +2046,14 @@ const void *uwp_ui_vtbl[256] =
     [46] = uwp_ui_remove_GotFocus,
     [47] = uwp_ui_add_LostFocus,
     [48] = uwp_ui_remove_LostFocus,
-    [49 ... 56] = uwp_ui_event_add,
+    [49] = uwp_ui_event_add,
+    [50] = uwp_ui_event_remove,
+    [51] = uwp_ui_event_add,
+    [52] = uwp_ui_event_remove,
+    [53] = uwp_ui_event_add,
+    [54] = uwp_ui_event_remove,
+    [55] = uwp_ui_event_add,
+    [56] = uwp_ui_event_remove,
     [57] = uwp_ui_add_PointerPressed,
     [58] = uwp_ui_remove_PointerPressed,
     [59] = uwp_ui_add_PointerMoved,
@@ -2060,7 +2072,17 @@ const void *uwp_ui_vtbl[256] =
     [72] = uwp_ui_remove_PointerWheelChanged,
     [73] = uwp_ui_add_Tapped,
     [74] = uwp_ui_remove_Tapped,
-    [75 ... 85] = uwp_ui_event_add,
+    [75] = uwp_ui_event_add,
+    [76] = uwp_ui_event_remove,
+    [77] = uwp_ui_event_add,
+    [78] = uwp_ui_event_remove,
+    [79] = uwp_ui_event_add,
+    [80] = uwp_ui_event_remove,
+    [81] = uwp_ui_event_add,
+    [82] = uwp_ui_event_remove,
+    [83] = uwp_ui_event_add,
+    [84] = uwp_ui_event_remove,
+    [85] = uwp_ui_event_add,
     [86 ... 92] = uwp_generic_noop,
     [93] = uwp_ui_CapturePointer,
     [94] = uwp_ui_ReleasePointerCapture,
@@ -2104,7 +2126,14 @@ const void *uwp_ui_winui_vtbl[256] =
     [46] = uwp_ui_remove_GotFocus,
     [47] = uwp_ui_add_LostFocus,
     [48] = uwp_ui_remove_LostFocus,
-    [49 ... 56] = uwp_ui_event_add,
+    [49] = uwp_ui_event_add,
+    [50] = uwp_ui_event_remove,
+    [51] = uwp_ui_event_add,
+    [52] = uwp_ui_event_remove,
+    [53] = uwp_ui_event_add,
+    [54] = uwp_ui_event_remove,
+    [55] = uwp_ui_event_add,
+    [56] = uwp_ui_event_remove,
     [57] = uwp_ui_add_PointerPressed,
     [58] = uwp_ui_remove_PointerPressed,
     [59] = uwp_ui_add_PointerMoved,
@@ -2123,7 +2152,17 @@ const void *uwp_ui_winui_vtbl[256] =
     [72] = uwp_ui_remove_PointerWheelChanged,
     [73] = uwp_ui_add_Tapped,
     [74] = uwp_ui_remove_Tapped,
-    [75 ... 85] = uwp_ui_event_add,
+    [75] = uwp_ui_event_add,
+    [76] = uwp_ui_event_remove,
+    [77] = uwp_ui_event_add,
+    [78] = uwp_ui_event_remove,
+    [79] = uwp_ui_event_add,
+    [80] = uwp_ui_event_remove,
+    [81] = uwp_ui_event_add,
+    [82] = uwp_ui_event_remove,
+    [83] = uwp_ui_event_add,
+    [84] = uwp_ui_event_remove,
+    [85] = uwp_ui_event_add,
     [86 ... 92] = uwp_generic_noop,
     [93] = uwp_ui_CapturePointer,
     [94] = uwp_ui_ReleasePointerCapture,

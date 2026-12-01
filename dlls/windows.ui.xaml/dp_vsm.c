@@ -1911,15 +1911,21 @@ struct uwp_class_factory akm_factory_obj =
 static IDependencyProperty *g_dt_dp_ext = NULL;
 static HRESULT WINAPI dt_get_ExtensionInstanceProperty( void *iface, void **out )
 {
+    IDependencyProperty *dp;
     if (!out) return E_POINTER;
-    if (!g_dt_dp_ext)
+    dp = InterlockedCompareExchangePointer( (void **)&g_dt_dp_ext, NULL, NULL );
+    if (!dp)
     {
-        HRESULT hr = dependency_property_create( NULL, &g_dt_dp_ext );
-        if (FAILED(hr) || !g_dt_dp_ext) { *out = NULL; return hr; }
-        xaml_dp_set_name( g_dt_dp_ext, L"ExtensionInstance" );
+        IDependencyProperty *new_dp = NULL;
+        HRESULT hr = dependency_property_create( NULL, &new_dp );
+        if (FAILED(hr) || !new_dp) { *out = NULL; return hr; }
+        xaml_dp_set_name( new_dp, L"ExtensionInstance" );
+        dp = InterlockedCompareExchangePointer( (void **)&g_dt_dp_ext, new_dp, NULL );
+        if (dp) IDependencyProperty_Release( new_dp );
+        else dp = new_dp;
     }
-    *out = g_dt_dp_ext;
-    IDependencyProperty_AddRef( g_dt_dp_ext );
+    *out = dp;
+    IDependencyProperty_AddRef( dp );
     return S_OK;
 }
 static HRESULT WINAPI dt_GetExtensionInstance( void *iface, void *element, void **out )
@@ -1967,18 +1973,63 @@ struct uwp_class_factory dt_factory_obj =
 static const GUID IID_IXamlOptionalChangesStatics =
     { 0xedb65323, 0x1884, 0x51c9, { 0x8b, 0x79, 0x71, 0x95, 0x54, 0xde, 0x4d, 0xd9 } };
 
-static HRESULT WINAPI xoc_QueryInterface( void *iface, REFIID iid, void **out )
+struct xoc_factory
+{
+    IActivationFactory IActivationFactory_iface;
+    const void *vt_statics;
+};
+
+static struct xoc_factory xoc_factory_inst;
+
+static HRESULT WINAPI xoc_act_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IXamlOptionalChangesStatics ))
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
     {
-        *out = iface;
+        *out = &xoc_factory_inst.IActivationFactory_iface;
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IXamlOptionalChangesStatics ))
+    {
+        *out = &xoc_factory_inst.vt_statics;
+        return S_OK;
+    }
+    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
+}
+static ULONG WINAPI xoc_act_AddRef( IActivationFactory *iface ) { return 2; }
+static ULONG WINAPI xoc_act_Release( IActivationFactory *iface ) { return 1; }
+static HRESULT WINAPI xoc_act_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    if (!c || !i) return E_POINTER;
+    *c = 0; *i = NULL; return S_OK;
+}
+static HRESULT WINAPI xoc_act_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Microsoft.UI.Xaml.Settings.XamlOptionalChanges", 46, n );
+}
+static HRESULT WINAPI xoc_act_GetTrustLevel( IActivationFactory *iface, TrustLevel *l )
+{
+    if (l) *l = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI xoc_act_ActivateInstance( IActivationFactory *iface, IInspectable **out )
+{
+    if (out) *out = NULL;
+    return E_NOTIMPL;
+}
+static const struct IActivationFactoryVtbl xoc_act_vtbl =
+{
+    xoc_act_QueryInterface, xoc_act_AddRef, xoc_act_Release,
+    xoc_act_GetIids, xoc_act_GetRuntimeClassName, xoc_act_GetTrustLevel,
+    xoc_act_ActivateInstance,
+};
+
+static HRESULT WINAPI xoc_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return xoc_act_QueryInterface( &xoc_factory_inst.IActivationFactory_iface, iid, out );
 }
 static ULONG WINAPI xoc_AddRef( void *iface ) { return 2; }
 static ULONG WINAPI xoc_Release( void *iface ) { return 1; }
@@ -2007,6 +2058,7 @@ static const void *xoc_vtbl[] =
     xoc_GetIids, xoc_GetRuntimeClassName, xoc_GetTrustLevel,
     xoc_IsEnabled,
 };
+static struct xoc_factory xoc_factory_inst = { { &xoc_act_vtbl }, xoc_vtbl };
 static const GUID IID_IMicaBackdropFactory =
     { 0x774379ce, 0x74bd, 0x59d4, { 0x84, 0x9d, 0xd9, 0x9c, 0x41, 0x84, 0xd8, 0x38 } };
 static const GUID IID_IMicaBackdrop =
@@ -2033,7 +2085,7 @@ static HRESULT WINAPI mica_QueryInterface( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -2078,21 +2130,33 @@ static const void *mica_vtbl[] =
     mica_get_Kind, mica_put_Kind,
 };
 
-static HRESULT WINAPI mica_factory_QueryInterface( void *iface, REFIID iid, void **out )
+struct mica_factory
+{
+    IActivationFactory IActivationFactory_iface;
+    const void *vt_factory;
+};
+
+static struct mica_factory mica_factory_inst;
+
+static HRESULT WINAPI mica_act_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IMicaBackdropFactory ))
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
     {
-        *out = iface;
+        *out = &mica_factory_inst.IActivationFactory_iface;
         return S_OK;
     }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    if (IsEqualGUID( iid, &IID_IMicaBackdropFactory ))
+    {
+        *out = &mica_factory_inst.vt_factory;
+        return S_OK;
+    }
+    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
-static HRESULT WINAPI mica_factory_ActivateInstance( void *iface, void **out )
+static HRESULT WINAPI mica_act_ActivateInstance( IActivationFactory *iface, IInspectable **out )
 {
     struct mica_backdrop_obj *obj;
     if (!out) return E_POINTER;
@@ -2100,12 +2164,42 @@ static HRESULT WINAPI mica_factory_ActivateInstance( void *iface, void **out )
     if (!obj) return E_OUTOFMEMORY;
     obj->vtbl = mica_vtbl;
     obj->ref = 1;
-    *out = obj;
+    *out = (IInspectable *)obj;
     return S_OK;
+}
+static ULONG WINAPI mica_act_AddRef( IActivationFactory *iface ) { return 2; }
+static ULONG WINAPI mica_act_Release( IActivationFactory *iface ) { return 1; }
+static HRESULT WINAPI mica_act_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    if (!c || !i) return E_POINTER;
+    *c = 0; *i = NULL; return S_OK;
+}
+static HRESULT WINAPI mica_act_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
+{
+    return mica_GetRuntimeClassName( iface, n );
+}
+static HRESULT WINAPI mica_act_GetTrustLevel( IActivationFactory *iface, TrustLevel *l )
+{
+    if (l) *l = BaseTrust;
+    return S_OK;
+}
+static const struct IActivationFactoryVtbl mica_act_vtbl =
+{
+    mica_act_QueryInterface, mica_act_AddRef, mica_act_Release,
+    mica_act_GetIids, mica_act_GetRuntimeClassName, mica_act_GetTrustLevel,
+    mica_act_ActivateInstance,
+};
+
+static HRESULT WINAPI mica_factory_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return mica_act_QueryInterface( &mica_factory_inst.IActivationFactory_iface, iid, out );
 }
 static HRESULT WINAPI mica_factory_CreateInstance( void *iface, void *base, void **inner, void **out )
 {
-    HRESULT hr = mica_factory_ActivateInstance( iface, out );
+    HRESULT hr;
+    if (!out) return E_POINTER;
+    if (base) FIXME( "non-NULL base %p\n", base );
+    hr = mica_act_ActivateInstance( &mica_factory_inst.IActivationFactory_iface, (IInspectable **)out );
     if (SUCCEEDED( hr ) && inner)
     {
         *inner = *out;
@@ -2119,6 +2213,7 @@ static const void *mica_factory_vtbl[] =
     xoc_GetIids, mica_GetRuntimeClassName, xoc_GetTrustLevel,
     mica_factory_CreateInstance,
 };
+static struct mica_factory mica_factory_inst = { { &mica_act_vtbl }, mica_factory_vtbl };
 static const GUID IID_IPrintDocumentFactory_WinUI =
     { 0xc4c1bc12, 0x84d1, 0x539c, { 0xb4, 0x16, 0xd7, 0xe5, 0x4c, 0x45, 0xab, 0x58 } };
 static const GUID IID_IPrintDocument_WinUI =
@@ -2158,7 +2253,7 @@ static HRESULT WINAPI pdoc_QueryInterface( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -2242,21 +2337,33 @@ static const void *pdoc_vtbl[] =
     pdoc_AddPage, pdoc_AddPagesComplete, pdoc_SetPreviewPageCount, pdoc_SetPreviewPage, pdoc_InvalidatePreview,
 };
 
-static HRESULT WINAPI pdoc_factory_QueryInterface( void *iface, REFIID iid, void **out )
+struct pdoc_factory
+{
+    IActivationFactory IActivationFactory_iface;
+    const void *vt_factory;
+};
+
+static struct pdoc_factory pdoc_factory_inst;
+
+static HRESULT WINAPI pdoc_act_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IPrintDocumentFactory_WinUI ))
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
     {
-        *out = iface;
+        *out = &pdoc_factory_inst.IActivationFactory_iface;
         return S_OK;
     }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+    if (IsEqualGUID( iid, &IID_IPrintDocumentFactory_WinUI ))
+    {
+        *out = &pdoc_factory_inst.vt_factory;
+        return S_OK;
+    }
+    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
-static HRESULT WINAPI pdoc_factory_CreateInstance( void *iface, void *base, void **inner, void **out )
+static HRESULT WINAPI pdoc_act_ActivateInstance( IActivationFactory *iface, IInspectable **out )
 {
     struct print_doc_obj *obj;
     if (!out) return E_POINTER;
@@ -2266,13 +2373,48 @@ static HRESULT WINAPI pdoc_factory_CreateInstance( void *iface, void *base, void
     obj->vt_weak_src = pdoc_ws_vtbl;
     obj->vt_weak_ref = pdoc_wr_vtbl;
     obj->ref = 1;
-    *out = obj;
-    if (inner)
-    {
-        *inner = obj;
-        pdoc_AddRef( obj );
-    }
+    *out = (IInspectable *)obj;
     return S_OK;
+}
+static ULONG WINAPI pdoc_act_AddRef( IActivationFactory *iface ) { return 2; }
+static ULONG WINAPI pdoc_act_Release( IActivationFactory *iface ) { return 1; }
+static HRESULT WINAPI pdoc_act_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    if (!c || !i) return E_POINTER;
+    *c = 0; *i = NULL; return S_OK;
+}
+static HRESULT WINAPI pdoc_act_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
+{
+    return pdoc_GetRuntimeClassName( iface, n );
+}
+static HRESULT WINAPI pdoc_act_GetTrustLevel( IActivationFactory *iface, TrustLevel *l )
+{
+    if (l) *l = BaseTrust;
+    return S_OK;
+}
+static const struct IActivationFactoryVtbl pdoc_act_vtbl =
+{
+    pdoc_act_QueryInterface, pdoc_act_AddRef, pdoc_act_Release,
+    pdoc_act_GetIids, pdoc_act_GetRuntimeClassName, pdoc_act_GetTrustLevel,
+    pdoc_act_ActivateInstance,
+};
+
+static HRESULT WINAPI pdoc_factory_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return pdoc_act_QueryInterface( &pdoc_factory_inst.IActivationFactory_iface, iid, out );
+}
+static HRESULT WINAPI pdoc_factory_CreateInstance( void *iface, void *base, void **inner, void **out )
+{
+    HRESULT hr;
+    if (!out) return E_POINTER;
+    if (base) FIXME( "non-NULL base %p\n", base );
+    hr = pdoc_act_ActivateInstance( &pdoc_factory_inst.IActivationFactory_iface, (IInspectable **)out );
+    if (SUCCEEDED( hr ) && inner)
+    {
+        *inner = *out;
+        pdoc_AddRef( *out );
+    }
+    return hr;
 }
 static const void *pdoc_factory_vtbl[] =
 {
@@ -2280,11 +2422,7 @@ static const void *pdoc_factory_vtbl[] =
     xoc_GetIids, pdoc_GetRuntimeClassName, xoc_GetTrustLevel,
     pdoc_factory_CreateInstance,
 };
-static IActivationFactory pdoc_factory_obj = { (const struct IActivationFactoryVtbl *)pdoc_factory_vtbl };
-
-static IActivationFactory mica_factory_obj = { (const struct IActivationFactoryVtbl *)mica_factory_vtbl };
-
-static IActivationFactory xoc_factory_obj = { (const struct IActivationFactoryVtbl *)xoc_vtbl };
+static struct pdoc_factory pdoc_factory_inst = { { &pdoc_act_vtbl }, pdoc_factory_vtbl };
 
 const struct xaml_static_factory xaml_static_factories[] =
 {
@@ -2301,9 +2439,9 @@ const struct xaml_static_factory xaml_static_factories[] =
     { L"Microsoft.UI.Xaml.Markup.XamlReader",                            (IActivationFactory *)&xbh_factory_obj },
     { L"Windows.UI.Xaml.VisualStateManager",                             (IActivationFactory *)&vsm_factory_obj.IActivationFactory_iface },
     { L"Microsoft.UI.Xaml.VisualStateManager",                           (IActivationFactory *)&vsm_factory_obj.IActivationFactory_iface },
-    { L"Microsoft.UI.Xaml.Settings.XamlOptionalChanges",                 &xoc_factory_obj },
-    { L"Microsoft.UI.Xaml.Media.MicaBackdrop",                           &mica_factory_obj },
-    { L"Microsoft.UI.Xaml.Printing.PrintDocument",                       &pdoc_factory_obj },
+    { L"Microsoft.UI.Xaml.Settings.XamlOptionalChanges",                 &xoc_factory_inst.IActivationFactory_iface },
+    { L"Microsoft.UI.Xaml.Media.MicaBackdrop",                           &mica_factory_inst.IActivationFactory_iface },
+    { L"Microsoft.UI.Xaml.Printing.PrintDocument",                       &pdoc_factory_inst.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Media.VisualTreeHelper",                         (IActivationFactory *)&vth_factory_obj.IActivationFactory_iface },
     { L"Microsoft.UI.Xaml.Media.VisualTreeHelper",                       (IActivationFactory *)&vth_factory_obj.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Automation.AutomationProperties",                (IActivationFactory *)&auto_props_factory_obj.IActivationFactory_iface },

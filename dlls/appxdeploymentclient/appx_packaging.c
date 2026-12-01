@@ -499,6 +499,7 @@ static const GUID IID_IAppxManifestPackageId2 =
 static HRESULT WINAPI pkgid_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct appx_manifest *impl = (struct appx_manifest *)((BYTE *)iface - offsetof(struct appx_manifest, lpVtbl_pkgid));
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IAppxManifestPackageId ) ||
         IsEqualGUID( iid, &IID_IAppxManifestPackageId2 ))
@@ -581,7 +582,7 @@ static HRESULT WINAPI pkgid_GetPackageFullName( void *iface, LPWSTR *full )
     WCHAR buf[512], pub_id[64];
     if (!full) return E_POINTER;
     if (!appx_derive_publisher_id( impl->publisher, pub_id, ARRAY_SIZE(pub_id) ))
-        lstrcpyW( pub_id, L"8wekyb3d8bbwe" );
+        return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
     swprintf( buf, ARRAY_SIZE(buf), L"%s_%u.%u.%u.%u_%s_%s_%s",
               impl->name,
               (UINT)(impl->version >> 48), (UINT)((impl->version >> 32) & 0xffff),
@@ -598,7 +599,7 @@ static HRESULT WINAPI pkgid_GetPackageFamilyName( void *iface, LPWSTR *fam )
     WCHAR buf[384], pub_id[64];
     if (!fam) return E_POINTER;
     if (!appx_derive_publisher_id( impl->publisher, pub_id, ARRAY_SIZE(pub_id) ))
-        lstrcpyW( pub_id, L"8wekyb3d8bbwe" );
+        return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
     swprintf( buf, ARRAY_SIZE(buf), L"%s_%s", impl->name, pub_id );
     *fam = co_strdupW( buf );
     return *fam ? S_OK : E_OUTOFMEMORY;
@@ -628,6 +629,7 @@ static const GUID IID_IAppxManifestReader3 =
 static HRESULT WINAPI manifest_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct appx_manifest *impl = iface;
+    if (!out) return E_POINTER;
     TRACE( "iid %s\n", debugstr_guid( iid ) );
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IAppxManifestReader ) ||
@@ -698,6 +700,7 @@ static const GUID IID_IAppxManifestProperties =
 static HRESULT WINAPI props_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct appx_manifest *impl = (struct appx_manifest *)((BYTE *)iface - offsetof(struct appx_manifest, lpVtbl_props));
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxManifestProperties ))
     {
         *out = iface;
@@ -768,8 +771,29 @@ static const void *appx_props_vtbl[] =
 
 static HRESULT WINAPI empty_enum_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    *out = iface;
-    return S_OK;
+    static const GUID IID_IAppxManifestPackageDependenciesEnumerator =
+        { 0xb43bbcf9, 0x65a6, 0x42dd, { 0xba, 0xc0, 0x8c, 0x67, 0x41, 0xe7, 0xf5, 0xa4 } };
+    static const GUID IID_IAppxManifestCapabilitiesEnumerator =
+        { 0x11d22258, 0xf470, 0x42c1, { 0xb2, 0x91, 0x83, 0x61, 0xc5, 0x43, 0x7e, 0x41 } };
+    static const GUID IID_IAppxManifestResourcesEnumerator =
+        { 0xde4dfbbd, 0x881a, 0x48bb, { 0x85, 0x8c, 0xd6, 0xf2, 0xbb, 0xae, 0x6e, 0x2a } };
+    static const GUID IID_IAppxManifestDeviceCapabilitiesEnumerator =
+        { 0x30204541, 0x427b, 0x4a1c, { 0xba, 0xcf, 0x65, 0x5b, 0xf4, 0x63, 0xa5, 0x40 } };
+    static const GUID IID_IAppxManifestApplicationsEnumerator =
+        { 0x9eb8a55a, 0xf04b, 0x4d0d, { 0x80, 0x8d, 0x68, 0x61, 0x85, 0xd4, 0x84, 0x7a } };
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IAppxManifestPackageDependenciesEnumerator ) ||
+        IsEqualGUID( iid, &IID_IAppxManifestCapabilitiesEnumerator ) ||
+        IsEqualGUID( iid, &IID_IAppxManifestResourcesEnumerator ) ||
+        IsEqualGUID( iid, &IID_IAppxManifestDeviceCapabilitiesEnumerator ) ||
+        IsEqualGUID( iid, &IID_IAppxManifestApplicationsEnumerator ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
 }
 static ULONG WINAPI empty_enum_AddRef( void *iface ) { return 2; }
 static ULONG WINAPI empty_enum_Release( void *iface ) { return 1; }
@@ -892,6 +916,7 @@ struct appx_package_reader
 static HRESULT WINAPI pkg_reader_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct appx_package_reader *impl = iface;
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxPackageReader ))
     {
         *out = &impl->lpVtbl;
@@ -1288,22 +1313,27 @@ static HRESULT WINAPI bpi_pkgid_ComparePublisher( void *iface, LPCWSTR other, BO
 static HRESULT WINAPI bpi_pkgid_GetPackageFullName( void *iface, LPWSTR *full )
 {
     struct bundle_pkg_info *impl = bpi_from_pkgid( iface );
-    WCHAR buf[512];
+    WCHAR buf[512], pub_id[64];
     if (!full) return E_POINTER;
-    swprintf( buf, ARRAY_SIZE(buf), L"%s_%u.%u.%u.%u_%s_%s_8wekyb3d8bbwe",
+    if (!appx_derive_publisher_id( impl->publisher, pub_id, ARRAY_SIZE(pub_id) ))
+        return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+    swprintf( buf, ARRAY_SIZE(buf), L"%s_%u.%u.%u.%u_%s_%s_%s",
               impl->name,
               (UINT)(impl->version >> 48), (UINT)((impl->version >> 32) & 0xffff),
               (UINT)((impl->version >> 16) & 0xffff), (UINT)(impl->version & 0xffff),
               impl->arch[0] ? impl->arch : L"neutral",
-              impl->resource_id );
+              impl->resource_id, pub_id );
     *full = co_strdupW( buf );
     return *full ? S_OK : E_OUTOFMEMORY;
 }
 static HRESULT WINAPI bpi_pkgid_GetPackageFamilyName( void *iface, LPWSTR *fam )
 {
-    WCHAR buf[384];
+    struct bundle_pkg_info *impl = bpi_from_pkgid( iface );
+    WCHAR buf[384], pub_id[64];
     if (!fam) return E_POINTER;
-    swprintf( buf, ARRAY_SIZE(buf), L"%s_8wekyb3d8bbwe", bpi_from_pkgid( iface )->name );
+    if (!appx_derive_publisher_id( impl->publisher, pub_id, ARRAY_SIZE(pub_id) ))
+        return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+    swprintf( buf, ARRAY_SIZE(buf), L"%s_%s", impl->name, pub_id );
     *fam = co_strdupW( buf );
     return *fam ? S_OK : E_OUTOFMEMORY;
 }
@@ -1527,20 +1557,26 @@ static HRESULT WINAPI bm_pkgid_ComparePublisher( void *iface, LPCWSTR other, BOO
 static HRESULT WINAPI bm_pkgid_GetPackageFullName( void *iface, LPWSTR *full )
 {
     struct bundle_manifest *impl = bm_from_pkgid( iface );
-    WCHAR buf[512];
+    WCHAR buf[512], pub_id[64];
     if (!full) return E_POINTER;
-    swprintf( buf, ARRAY_SIZE(buf), L"%s_%u.%u.%u.%u_neutral_~_8wekyb3d8bbwe",
+    if (!appx_derive_publisher_id( impl->publisher, pub_id, ARRAY_SIZE(pub_id) ))
+        return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+    swprintf( buf, ARRAY_SIZE(buf), L"%s_%u.%u.%u.%u_neutral_~_%s",
               impl->name,
               (UINT)(impl->version >> 48), (UINT)((impl->version >> 32) & 0xffff),
-              (UINT)((impl->version >> 16) & 0xffff), (UINT)(impl->version & 0xffff) );
+              (UINT)((impl->version >> 16) & 0xffff), (UINT)(impl->version & 0xffff),
+              pub_id );
     *full = co_strdupW( buf );
     return *full ? S_OK : E_OUTOFMEMORY;
 }
 static HRESULT WINAPI bm_pkgid_GetPackageFamilyName( void *iface, LPWSTR *fam )
 {
-    WCHAR buf[384];
+    struct bundle_manifest *impl = bm_from_pkgid( iface );
+    WCHAR buf[384], pub_id[64];
     if (!fam) return E_POINTER;
-    swprintf( buf, ARRAY_SIZE(buf), L"%s_8wekyb3d8bbwe", bm_from_pkgid( iface )->name );
+    if (!appx_derive_publisher_id( impl->publisher, pub_id, ARRAY_SIZE(pub_id) ))
+        return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+    swprintf( buf, ARRAY_SIZE(buf), L"%s_%s", impl->name, pub_id );
     *fam = co_strdupW( buf );
     return *fam ? S_OK : E_OUTOFMEMORY;
 }
@@ -2201,7 +2237,10 @@ HRESULT appx_extract_msix_to_windowsapps( const WCHAR *msix_path, WCHAR *out_dir
 
     if (!name[0] || !ver[0]) { zip_free( z ); return E_FAIL; }
     if (!appx_derive_publisher_id( pub, pub_id, ARRAY_SIZE(pub_id) ))
-        lstrcpynW( pub_id, L"8wekyb3d8bbwe", ARRAY_SIZE(pub_id) );
+    {
+        zip_free( z );
+        return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
+    }
     swprintf( out_dir, out_cap, L"C:\\Program Files\\WindowsApps\\%s_%s_%s_%s_%s",
               name, ver, arch[0] ? arch : L"neutral", res_id, pub_id );
     mkdir_recursive( out_dir );

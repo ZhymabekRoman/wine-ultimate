@@ -2105,6 +2105,21 @@ static HRESULT WINAPI apo_put_ForceAppShutdown( IInspectable *iface, boolean val
     impl_from_IAddPackageOptions( iface )->force_app_shutdown = val;
     return S_OK;
 }
+static HRESULT WINAPI apo_get_ForceAppShutdown( IInspectable *iface, boolean *val )
+{
+    if (val) *val = impl_from_IAddPackageOptions( iface )->force_app_shutdown;
+    return S_OK;
+}
+static HRESULT WINAPI apo_get_ForceTargetAppShutdown( IInspectable *iface, boolean *val )
+{
+    if (val) *val = impl_from_IAddPackageOptions( iface )->force_target_app_shutdown;
+    return S_OK;
+}
+static HRESULT WINAPI apo_get_ForceUpdateFromAnyVersion( IInspectable *iface, boolean *val )
+{
+    if (val) *val = impl_from_IAddPackageOptions( iface )->force_update_from_any_version;
+    return S_OK;
+}
 static HRESULT WINAPI apo_put_ForceTargetAppShutdown( IInspectable *iface, boolean val )
 {
     impl_from_IAddPackageOptions( iface )->force_target_app_shutdown = val;
@@ -2131,11 +2146,11 @@ static const void *apo_vtbl[] =
     apo_put_bool, /* 15 */
     apo_get_bool, /* 16: DeveloperMode */
     apo_put_bool, /* 17 */
-    apo_get_bool, /* 18: ForceAppShutdown */
+    apo_get_ForceAppShutdown, /* 18: ForceAppShutdown */
     apo_put_ForceAppShutdown, /* 19 */
-    apo_get_bool, /* 20: ForceTargetAppShutdown */
+    apo_get_ForceTargetAppShutdown, /* 20: ForceTargetAppShutdown */
     apo_put_ForceTargetAppShutdown, /* 21 */
-    apo_get_bool, /* 22: ForceUpdateFromAnyVersion */
+    apo_get_ForceUpdateFromAnyVersion, /* 22: ForceUpdateFromAnyVersion */
     apo_put_ForceUpdateFromAnyVersion, /* 23 */
     apo_get_bool, /* 24: InstallAllResources */
     apo_put_bool, /* 25 */
@@ -2177,6 +2192,10 @@ static HRESULT WINAPI ed_map_QueryInterface( IInspectable *iface, REFIID iid, vo
 }
 static ULONG WINAPI ed_map_AddRef( IInspectable *iface ) { return 2; }
 static ULONG WINAPI ed_map_Release( IInspectable *iface ) { return 1; }
+static HRESULT WINAPI ed_map_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.Foundation.Collections.IMap`2<Windows.Foundation.Uri, String>", 71, name );
+}
 static HRESULT WINAPI ed_map_Lookup( IInspectable *iface, void *k, HSTRING *v )
 {
     if (v) *v = NULL;
@@ -2195,7 +2214,7 @@ static HRESULT WINAPI ed_map_Clear( IInspectable *iface ) { return S_OK; }
 static const void *ed_map_vtbl[] =
 {
     ed_map_QueryInterface, ed_map_AddRef, ed_map_Release,
-    apo_GetIids, apo_GetRuntimeClassName, apo_GetTrustLevel,
+    apo_GetIids, ed_map_GetRuntimeClassName, apo_GetTrustLevel,
     ed_map_Lookup, ed_map_get_Size, ed_map_HasKey, ed_map_GetView,
     ed_map_Insert, ed_map_Remove, ed_map_Clear,
 };
@@ -2205,6 +2224,11 @@ static HRESULT WINAPI apo2_get_ExpectedDigests( IInspectable *iface, void **out 
 {
     if (!out) return E_POINTER;
     *out = &ed_map_obj;
+    return S_OK;
+}
+static HRESULT WINAPI apo2_get_LimitToExistingPackages( IInspectable *iface, boolean *val )
+{
+    if (val) *val = impl_from_IAddPackageOptions2( iface )->limit_to_existing_packages;
     return S_OK;
 }
 static HRESULT WINAPI apo2_put_LimitToExistingPackages( IInspectable *iface, boolean val )
@@ -2217,7 +2241,7 @@ static const void *apo2_vtbl[] =
     apo2_QueryInterface, apo2_AddRef, apo2_Release,
     apo_GetIids, apo_GetRuntimeClassName, apo_GetTrustLevel,
     apo2_get_ExpectedDigests, /* 6: ExpectedDigests */
-    apo_get_bool, /* 7: LimitToExistingPackages */
+    apo2_get_LimitToExistingPackages, /* 7: LimitToExistingPackages */
     apo2_put_LimitToExistingPackages, /* 8 */
 };
 

@@ -1456,6 +1456,7 @@ HRESULT WINAPI uwp_sub_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
 HRESULT WINAPI uwp_sub_GetTrustLevel( IInspectable *iface, TrustLevel *level );
 HRESULT WINAPI uwp_generic_noop( void *iface, ... );
 HRESULT WINAPI uwp_ui_event_add( void *iface, void *handler, EventRegistrationToken *tok );
+HRESULT WINAPI uwp_ui_event_remove( void *iface, EventRegistrationToken tok );
 
 /* IDispatch implementation on uwp_element */
 HRESULT WINAPI uwp_disp_QueryInterface( IDispatch *iface, REFIID iid, void **out );
