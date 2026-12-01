@@ -32,7 +32,9 @@ SOURCES = \
 	uwp_controls.c \
 	uwp_depobj.c \
 	uwp_factories.c \
+	uwp_fe_binding.c \
 	uwp_fonts.c \
+	uwp_frame_scp.c \
 	uwp_framework_element.c \
 	uwp_guids.c \
 	uwp_input.c \
@@ -57,4 +59,5 @@ SOURCES = \
 	xaml_window.c \
 	xbf_decode.c \
 	xbf_instantiate.c \
-	xbf_known_types.c
+	xbf_known_types.c \
+	xbf_templates.c

@@ -27,7 +27,6 @@
 #include "xbf_known_types.h"
 #include "weakreference.h"
 #include "uwp_private.h"
-WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
 static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc );
 
