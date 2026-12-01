@@ -1478,7 +1478,13 @@ static HRESULT STDMETHODCALLTYPE desktop_device_OpenSharedResourceHandle(IDCompo
         if (!visual_impl->shared_visual_handle)
             DCompositionCreateSharedVisualHandle(&visual_impl->shared_visual_handle);
 
-        *handle = visual_impl->shared_visual_handle;
+        if (!visual_impl->shared_visual_handle ||
+            !DuplicateHandle(GetCurrentProcess(), visual_impl->shared_visual_handle,
+                             GetCurrentProcess(), handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
+        {
+            IDCompositionVisual_Release(visual);
+            return E_FAIL;
+        }
         IDCompositionVisual_Release(visual);
         TRACE("DCOMP: Opened shared resource handle %p for visual %p\n", *handle, unknown);
         return S_OK;

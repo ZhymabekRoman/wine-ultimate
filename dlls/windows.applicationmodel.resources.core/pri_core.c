@@ -60,6 +60,18 @@ BOOL hstring_decode( HSTRING h, const WCHAR **buf, UINT32 *len )
     }
     if (!tag)
     {
+        UINT32 flags = 0;
+        __TRY
+        {
+            flags = *(const UINT32 *)addr;
+        }
+        __EXCEPT_ALL
+        {
+            return FALSE;
+        }
+        __ENDTRY;
+        if (flags != 0 && flags != 1 /* HSTRING_REFERENCE_FLAG */)
+            return FALSE;
         *buf = WindowsGetStringRawBuffer( h, len );
         return TRUE;
     }

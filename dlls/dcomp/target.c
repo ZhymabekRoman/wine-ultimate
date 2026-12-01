@@ -164,7 +164,10 @@ static ULONG STDMETHODCALLTYPE target_Release(IDCompositionTarget *iface)
         if (target->composite_hwnd && IsWindow(target->composite_hwnd))
             SetWindowLongPtrW(target->composite_hwnd, GWLP_USERDATA, 0);
         if (target->shared_visual_handle)
+        {
+            TRACE("DCOMP: target_Release closing shared_visual_handle %p on target %p\n", target->shared_visual_handle, target);
             CloseHandle(target->shared_visual_handle);
+        }
         if (target->composite_rtv)
             ID3D11RenderTargetView_Release(target->composite_rtv);
         if (target->composite_swapchain)
@@ -240,7 +243,7 @@ void shared_visual_target_set_root(HANDLE shared_visual_handle, IDCompositionVis
     SERVER_END_REQ;
 
     if (status)
-        ERR("dcomp_set_shared_visual_info failed, status %#lx.\n", status);
+        ERR("dcomp_set_shared_visual_info failed, status %#lx (handle %p).\n", status, shared_visual_handle);
 }
 
 static HRESULT STDMETHODCALLTYPE target_SetRoot(IDCompositionTarget *iface,
@@ -420,6 +423,7 @@ HRESULT create_target_from_shared_visual_handle(struct composition_device *devic
     target->ref = 1;
     target->device = &device->IDCompositionDevice_iface;
     target->shared_visual_handle = handle;
+    TRACE("DCOMP: create_target_from_shared_visual_handle in=%p dup=%p target=%p\n", shared_visual_handle, handle, target);
     *new_target = &target->IDCompositionTarget_iface;
     ensure_composite_thread(device);
     return S_OK;

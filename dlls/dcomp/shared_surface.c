@@ -201,7 +201,7 @@ IDCompositionVisual *shared_visual_query_root(HANDLE shared_visual_handle)
     {
         struct composition_visual *cached;
 
-        ERR("dcomp_get_shared_visual_info failed, status %#lx.\n", status);
+        ERR("dcomp_get_shared_visual_info failed, status %#lx (handle %p).\n", status, shared_visual_handle);
         cached = shared_visual_cached_root(shared_visual_handle);
         return cached ? (IDCompositionVisual *)&cached->IDCompositionVisualUnknown_iface : NULL;
     }
