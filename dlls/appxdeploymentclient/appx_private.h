@@ -84,8 +84,51 @@ ULONG depgraph_read_dependencies( const WCHAR *full_name, struct package **items
 void registration_read( struct registration *reg, const WCHAR *family, const WCHAR *name,
                         const WCHAR *publisher );
 
-/* package_manager.c */
+/* package_query.c */
+BOOL query_reg_sz( HKEY hkey, const WCHAR *name, WCHAR *out, DWORD cch );
+void collect_extra_appmodel_packages( struct registration *reg, const WCHAR *family,
+                                      const WCHAR *name, const WCHAR *publisher );
 HRESULT find_package_by_full_name( const WCHAR *full_name, IPackage **package );
+HRESULT WINAPI package_manager_FindPackages( IPackageManager *iface, IIterable_Package **packages );
+HRESULT WINAPI package_manager_FindPackagesByUserSecurityId( IPackageManager *iface, HSTRING sid,
+                                                             IIterable_Package **packages );
+HRESULT WINAPI package_manager_FindPackagesByNamePublisher( IPackageManager *iface, HSTRING name, HSTRING publisher,
+                                                            IIterable_Package **packages );
+HRESULT WINAPI package_manager_FindPackagesByUserSecurityIdNamePublisher( IPackageManager *iface, HSTRING sid,
+                                                                          HSTRING name, HSTRING publisher,
+                                                                          IIterable_Package **packages );
+HRESULT WINAPI package_manager_FindUsers( IPackageManager *iface, HSTRING name,
+                                          IIterable_PackageUserInformation **users );
+HRESULT WINAPI package_manager_FindPackageByPackageFullName( IPackageManager *iface, HSTRING name, IPackage **package );
+HRESULT WINAPI package_manager_FindPackagesByPackageFamilyName( IPackageManager *iface, HSTRING family_name,
+                                                                IIterable_Package **packages );
+HRESULT WINAPI package_manager_FindPackagesByUserSecurityIdPackageFamilyName( IPackageManager *iface, HSTRING sid,
+                                                                              HSTRING family_name,
+                                                                              IIterable_Package **packages );
+HRESULT WINAPI package_manager_FindPackageByUserSecurityIdPackageFullName( IPackageManager *iface, HSTRING sid,
+                                                                           HSTRING name, IPackage **package );
+HRESULT WINAPI package_manager2_FindPackagesWithPackageTypes( IPackageManager2 *iface, PackageTypes types,
+                                                                IIterable_Package **packages );
+HRESULT WINAPI package_manager2_FindPackagesByUserSecurityIdWithPackageTypes( IPackageManager2 *iface, HSTRING sid,
+                                                                                PackageTypes types,
+                                                                                IIterable_Package **packages );
+HRESULT WINAPI package_manager2_FindPackagesByNamePublisherWithPackageTypes( IPackageManager2 *iface, HSTRING name,
+                                                                             HSTRING publisher, PackageTypes types,
+                                                                             IIterable_Package **packages );
+HRESULT WINAPI package_manager2_FindPackagesByUserSecurityIdNamePublisherWithPackageTypes( IPackageManager2 *iface,
+                                                                                           HSTRING sid, HSTRING name,
+                                                                                           HSTRING publisher,
+                                                                                           PackageTypes types,
+                                                                                           IIterable_Package **packages );
+HRESULT WINAPI package_manager2_FindPackagesByPackageFamilyNameWithPackageTypes( IPackageManager2 *iface,
+                                                                                   HSTRING family_name,
+                                                                                   PackageTypes types,
+                                                                                   IIterable_Package **packages );
+HRESULT WINAPI package_manager2_FindPackagesByUserSecurityIdPackageFamilyNameWithPackageTypes( IPackageManager2 *iface,
+                                                                                                 HSTRING sid,
+                                                                                                 HSTRING family_name,
+                                                                                                 PackageTypes types,
+                                                                                                 IIterable_Package **packages );
 
 /* package_catalog.c */
 enum package_catalog_event_type

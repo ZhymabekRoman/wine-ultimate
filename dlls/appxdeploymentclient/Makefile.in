@@ -11,4 +11,5 @@ SOURCES = \
 	package.c \
 	package_catalog.c \
 	package_depgraph.c \
-	package_manager.c
+	package_manager.c \
+	package_query.c

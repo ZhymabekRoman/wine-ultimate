@@ -422,6 +422,17 @@ void uwp_sync_command_can_execute( struct uwp_element *btn );
 void uwp_items_ctrl_hook_source( struct uwp_element *impl, IInspectable *src );
 double uwp_measure_natural_width( const struct uwp_element *el, int depth );
 double uwp_measure_natural_height( const struct uwp_element *el, int avail_w, int depth );
+void uwp_invoke_winui_measure_arrange( struct uwp_element *el, int w, int h );
+BOOL uwp_is_scroll_overlay_header( const struct uwp_element *ch, const struct uwp_element *sv_child );
+BOOL uwp_scroll_child_has_content( struct uwp_element *el, int depth );
+double uwp_clamp_top_margin( double mt );
+double uwp_estimate_auto_height( struct uwp_element *el, int depth );
+BOOL uwp_apply_margins_clamped( const struct uwp_element *el, RECT *rc );
+void uwp_clear_bounds_tree( struct uwp_element *el );
+struct uwp_element *uwp_visual_content_child( const struct uwp_element *el );
+BOOL uwp_is_horiz_listview( const struct uwp_element *el );
+BOOL uwp_horiz_listview_is_card_strip( const struct uwp_element *el );
+BOOL uwp_has_horiz_listview_child( const struct uwp_element *el, int depth );
 IInspectable *uwp_invoke_value_converter( struct uwp_element *bel, IInspectable *val,
                                           const WCHAR *dp_name, BOOL convert_back );
 void uwp_apply_template_force( struct uwp_element *el );

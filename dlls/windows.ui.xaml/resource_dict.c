@@ -120,9 +120,8 @@ static HRESULT WINAPI rd_GetIids( IInspectable *iface, ULONG *count, IID **iids 
 { if (count) *count = 0; if (iids) *iids = NULL; return S_OK; }
 static HRESULT WINAPI rd_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
 {
-    if (!xaml_get_app_caps()->winui3)
-        return WindowsCreateString( L"Windows.UI.Xaml.ResourceDictionary", 34, name );
-    return WindowsCreateString( L"Microsoft.UI.Xaml.ResourceDictionary", 36, name );
+    const WCHAR *cls = xaml_dialect_resource_dict_class();
+    return WindowsCreateString( cls, wcslen( cls ), name );
 }
 static HRESULT WINAPI rd_GetTrustLevel( IInspectable *iface, TrustLevel *level )
 { if (level) *level = BaseTrust; return S_OK; }

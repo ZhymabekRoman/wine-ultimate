@@ -61,9 +61,9 @@ static const GUID IID_IApplicationFactory_WinUI3 =
     { 0x9fd96657, 0x5294, 0x5a65, { 0xa1, 0xdb, 0x4f, 0xea, 0x14, 0x35, 0x97, 0xda } };
 static const GUID IID_IApplication_WinUI3 =
     { 0x06a8f4e7, 0x1146, 0x55af, { 0x82, 0x0d, 0xeb, 0xd5, 0x56, 0x43, 0xb0, 0x21 } };
-static const GUID IID_IApplicationOverrides_WinUI =
+const GUID IID_IApplicationOverrides_WinUI =
     { 0xa33e81ef, 0xc665, 0x503b, { 0x88, 0x27, 0xd2, 0x7e, 0xf1, 0x72, 0x0a, 0x06 } };
-static const GUID IID_IApplicationOverrides_UWP =
+const GUID IID_IApplicationOverrides_UWP =
     { 0x25f99ff7, 0x9347, 0x459a, { 0x9f, 0xac, 0xb2, 0xd0, 0xe1, 0x1c, 0x1a, 0x0f } };
 
 static HRESULT WINAPI app_view_activated_Invoke(
@@ -813,8 +813,7 @@ static HRESULT WINAPI application_QueryInterface( IApplication *iface, REFIID ii
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IApplicationOverrides_UWP ) ||
-        (xaml_get_app_caps()->winui3 && IsEqualGUID( iid, &IID_IApplicationOverrides_WinUI )))
+    if (xaml_dialect_is_app_overrides_iid( iid ))
     {
         *out = &impl->overrides_uwp_iface;
         IInspectable_AddRef( (IInspectable *)*out );
@@ -954,17 +953,14 @@ static HRESULT WINAPI application_inner_QueryInterface( IInspectable *iface, REF
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IApplicationOverrides_UWP ) ||
-        (xaml_get_app_caps()->winui3 && IsEqualGUID( iid, &IID_IApplicationOverrides_WinUI )))
+    if (xaml_dialect_is_app_overrides_iid( iid ))
     {
         *out = &impl->overrides_uwp_iface;
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
 
-    if (xaml_get_app_caps()->winui3 &&
-        (IsEqualGUID( iid, &IID_IXamlMetadataProvider_WinUI ) ||
-         IsEqualGUID( iid, &IID_IXamlMetadataProvider_UWP )))
+    if (xaml_dialect_is_metadata_provider_iid( iid ))
     {
         *out = &app_meta_provider_obj;
         return S_OK;

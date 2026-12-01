@@ -158,14 +158,27 @@ struct xaml_window
     BOOL is_active;
 };
 
+#define XAML_SCP_DIRTY_TIMER_ID 0x58534350
+
 extern struct xaml_window global_xaml_window;
+extern volatile LONG g_xaml_window_dirty;
+extern BOOL g_in_xaml_present;
+extern WCHAR xaml_explicit_title[128];
 extern IActivationFactory *win_factory;
 extern const GUID IID_IWindowStatics;
 extern const GUID IID_IWindowStatics2;
 extern const GUID IID_IWindowStatics_WinUI;
 extern const GUID IID_IWindowFactory_WinUI;
 extern const GUID IID_IWindow_Mcg;
+extern const GUID IID_IApplicationOverrides_WinUI;
+extern const GUID IID_IApplicationOverrides_UWP;
 ICoreWindow *ensure_core_window( struct xaml_window *impl );
+void xaml_window_ensure_subclass( struct xaml_window *impl, HWND hwnd );
+void xaml_window_subscribe_core_window( struct xaml_window *impl );
+HRESULT xaml_window_present( struct xaml_window *impl );
+void xaml_window_refresh_present( HWND hwnd );
+void xaml_present_on_paint( HWND top, const RECT *rc );
+void xaml_get_layout_metrics( HWND hwnd, SIZE *client, float *scale );
 void xaml_get_host_window_size( UINT *out_w, UINT *out_h );
 void xaml_set_active_swapchain_panel( void *el, void *sc );
 HRESULT xaml_attach_swapchain_panel_content( IUnknown *content, IDCompositionVisual2 **slot );

@@ -193,6 +193,12 @@ BOOL uwp_handle_overlay_mouse_input( HWND hwnd, UINT msg, int x, int y, int whee
                                      int width, int height, IInspectable *root_content );
 BOOL uwp_handle_mouse_input( HWND hwnd, UINT msg, int x, int y, int width, int height, IInspectable *root_content );
 HRESULT uwp_get_activation_factory( HSTRING classid, IActivationFactory **factory );
+BOOL xaml_is_winui3( void );
+const WCHAR *xaml_dialect_window_class( void );
+const WCHAR *xaml_dialect_resource_dict_class( void );
+void xaml_dialect_dispatcher_queue_info( const WCHAR **class_name, const GUID **statics_iid );
+BOOL xaml_dialect_is_app_overrides_iid( REFIID iid );
+BOOL xaml_dialect_is_metadata_provider_iid( REFIID iid );
 HRESULT uwp_qi_metadata_provider( void *app_outer, void **provider );
 ICoreWindow *get_current_core_window( void );
 BOOL uwp_pri_find_xbf( const WCHAR *uri_or_name, const BYTE **out_ptr, DWORD *out_sz );

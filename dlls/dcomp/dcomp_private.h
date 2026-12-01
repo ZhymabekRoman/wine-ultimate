@@ -383,6 +383,15 @@ HRESULT create_surface_from_dxgi_surface(struct composition_device *device, IDXG
 void ensure_composite_thread(struct composition_device *device);
 BOOL dcomp_has_active_composite_thread(void);
 BOOL apps_use_light_theme(void);
+BOOL do_composite_dxgi_surface(struct composition_target *target,
+        struct composition_visual *visual,
+        HWND target_hwnd, POINT pt,
+        IDXGISurface *dxgi_surface,
+        float opacity, const D2D_RECT_F *clip_rect,
+        BOOL has_backdrop_clip, const D2D_RECT_F *backdrop_clip,
+        float backdrop_radius,
+        BOOL has_transform, const D3DMATRIX *world_transform,
+        BOOL *out_culled);
 void visual_tree_mark_dirty(struct composition_visual *visual);
 void visual_get_local_transform_3d(const struct composition_visual *visual, D3DMATRIX *out);
 void visual_get_transform_3d(const struct composition_visual *visual, UINT width, UINT height,

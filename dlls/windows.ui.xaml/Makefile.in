@@ -17,6 +17,7 @@ SOURCES = \
 	gpu_renderer.c \
 	image_loader.c \
 	layout_engine.c \
+	layout_measure.c \
 	main.c \
 	paint_common.c \
 	paint_gdi.c \
@@ -51,6 +52,8 @@ SOURCES = \
 	wv2_async_profile.c \
 	wv2_events.c \
 	wv2_host_sta.c \
+	xaml_dialect.c \
+	xaml_present.c \
 	xaml_window.c \
 	xbf_decode.c \
 	xbf_instantiate.c \

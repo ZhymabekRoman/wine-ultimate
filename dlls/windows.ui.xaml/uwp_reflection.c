@@ -29,46 +29,6 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
-HRESULT uwp_qi_metadata_provider( void *app_outer, void **provider )
-{
-    HRESULT hr;
-    if (!app_outer || !provider) return E_INVALIDARG;
-    *provider = NULL;
-    if (xaml_get_app_caps()->winui3)
-    {
-        hr = IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_WinUI, provider );
-        if (SUCCEEDED(hr) && *provider) return S_OK;
-    }
-    return IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_UWP, provider );
-}
-
-BOOL uwp_qi_component_connector( IInspectable *obj, void **conn, BOOL *is_uwp_conn )
-{
-    BOOL uwp = TRUE;
-    if (!obj || !conn) return FALSE;
-    *conn = NULL;
-    if (xaml_get_app_caps()->winui3)
-    {
-        if (SUCCEEDED(IInspectable_QueryInterface( obj, &IID_IComponentConnector_WinUI, conn )) && *conn)
-            uwp = FALSE;
-        else if (SUCCEEDED(IInspectable_QueryInterface( obj, &IID_IComponentConnector_UWP_g, conn )) && *conn)
-            uwp = TRUE;
-        else
-            return FALSE;
-    }
-    else
-    {
-        if (SUCCEEDED(IInspectable_QueryInterface( obj, &IID_IComponentConnector_UWP_g, conn )) && *conn)
-            uwp = TRUE;
-        else if (SUCCEEDED(IInspectable_QueryInterface( obj, &IID_IComponentConnector_WinUI, conn )) && *conn)
-            uwp = FALSE;
-        else
-            return FALSE;
-    }
-    if (is_uwp_conn) *is_uwp_conn = uwp;
-    return TRUE;
-}
-
 SRWLOCK xaml_meta_cache_lock = SRWLOCK_INIT;
 INIT_ONCE xaml_meta_cache_once = INIT_ONCE_STATIC_INIT;
 struct xaml_meta_cache_entry *xaml_meta_cache[XAML_META_CACHE_SIZE];

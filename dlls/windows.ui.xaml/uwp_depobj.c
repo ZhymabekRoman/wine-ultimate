@@ -1937,21 +1937,14 @@ static IInspectable *g_cached_ui_dispatcher_queue;
 
 HRESULT WINAPI uwp_do_get_DispatcherQueue( void *iface, void **value )
 {
-    static const GUID IID_IDispatcherQueueStatics_UWP =
-        { 0xa96d83d7, 0x9371, 0x4517, { 0x92, 0x45, 0xd0, 0x82, 0x4a, 0xc1, 0x2c, 0x74 } };
-    static const GUID IID_IMicrosoftDispatcherQueueStatics_WinUI3 =
-        { 0xcd3382ea, 0xa455, 0x5124, { 0xb6, 0x3a, 0xca, 0x40, 0xd3, 0x4c, 0xa2, 0x3c } };
-    BOOL is_winui3 = xaml_get_app_caps()->winui3;
-    const WCHAR *name = is_winui3
-        ? L"Microsoft.UI.Dispatching.DispatcherQueue"
-        : L"Windows.System.DispatcherQueue";
-    const GUID *statics_iid = is_winui3
-        ? &IID_IMicrosoftDispatcherQueueStatics_WinUI3
-        : &IID_IDispatcherQueueStatics_UWP;
+    const WCHAR *name = NULL;
+    const GUID *statics_iid = NULL;
     HSTRING hstr;
     IInspectable *statics = NULL;
     IInspectable *dq = NULL;
     HRESULT hr;
+
+    xaml_dialect_dispatcher_queue_info( &name, &statics_iid );
 
     if (!value) return E_POINTER;
     *value = NULL;
