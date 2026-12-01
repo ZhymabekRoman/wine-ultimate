@@ -977,6 +977,7 @@ struct wined3d_texture_gl
     HANDLE ext_mem_handle;
     UINT64 ext_mem_size;
     GLuint ext_mem_obj;
+    BOOL ext_mem_failed;
 };
 
 static inline struct wined3d_texture_gl *wined3d_texture_gl(struct wined3d_texture *texture)

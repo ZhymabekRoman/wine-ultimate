@@ -558,10 +558,11 @@ static struct
     PFN_vkGetMemoryWin32HandleKHR p_vkGetMemoryWin32HandleKHR;
 } dxgi_vk_exp;
 
-static BOOL dxgi_vk_exporter_init(void)
+static BOOL dxgi_vk_exporter_init(const GUID *target_uuid)
 {
     PFN_vkCreateInstance p_vkCreateInstance;
     PFN_vkEnumeratePhysicalDevices p_vkEnumeratePhysicalDevices;
+    PFN_vkGetPhysicalDeviceProperties2 p_vkGetPhysicalDeviceProperties2;
     PFN_vkGetPhysicalDeviceMemoryProperties p_vkGetPhysicalDeviceMemoryProperties;
     PFN_vkCreateDevice p_vkCreateDevice;
     PFN_vkGetDeviceProcAddr p_vkGetDeviceProcAddr;
@@ -570,9 +571,10 @@ static BOOL dxgi_vk_exporter_init(void)
     VkDeviceQueueCreateInfo queue_info = { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
     VkDeviceCreateInfo dev_info = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
     const char *dev_exts[] = { VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME };
+    static const GUID zero_uuid;
     float queue_prio = 1.0f;
     VkPhysicalDevice phys[8];
-    uint32_t count = ARRAY_SIZE(phys);
+    uint32_t count = ARRAY_SIZE(phys), i, matched = ~0u;
     static LONG cs_init = 0;
 
     if (InterlockedCompareExchange(&dxgi_vk_exp.init_state, 0, 0) == 1)
@@ -593,17 +595,21 @@ static BOOL dxgi_vk_exporter_init(void)
         return ok;
     }
 
+    if (!target_uuid || !memcmp(target_uuid, &zero_uuid, sizeof(zero_uuid)))
+        goto fail;
+
     dxgi_vk_exp.vk_mod = LoadLibraryW(L"vulkan-1.dll");
     if (!dxgi_vk_exp.vk_mod)
         goto fail;
 
     p_vkCreateInstance = (void *)GetProcAddress(dxgi_vk_exp.vk_mod, "vkCreateInstance");
     p_vkEnumeratePhysicalDevices = (void *)GetProcAddress(dxgi_vk_exp.vk_mod, "vkEnumeratePhysicalDevices");
+    p_vkGetPhysicalDeviceProperties2 = (void *)GetProcAddress(dxgi_vk_exp.vk_mod, "vkGetPhysicalDeviceProperties2");
     p_vkGetPhysicalDeviceMemoryProperties = (void *)GetProcAddress(dxgi_vk_exp.vk_mod, "vkGetPhysicalDeviceMemoryProperties");
     p_vkCreateDevice = (void *)GetProcAddress(dxgi_vk_exp.vk_mod, "vkCreateDevice");
     p_vkGetDeviceProcAddr = (void *)GetProcAddress(dxgi_vk_exp.vk_mod, "vkGetDeviceProcAddr");
-    if (!p_vkCreateInstance || !p_vkEnumeratePhysicalDevices || !p_vkGetPhysicalDeviceMemoryProperties
-            || !p_vkCreateDevice || !p_vkGetDeviceProcAddr)
+    if (!p_vkCreateInstance || !p_vkEnumeratePhysicalDevices || !p_vkGetPhysicalDeviceProperties2
+            || !p_vkGetPhysicalDeviceMemoryProperties || !p_vkCreateDevice || !p_vkGetDeviceProcAddr)
         goto fail;
 
     app_info.apiVersion = VK_API_VERSION_1_1;
@@ -613,7 +619,24 @@ static BOOL dxgi_vk_exporter_init(void)
 
     if (p_vkEnumeratePhysicalDevices(dxgi_vk_exp.instance, &count, phys) < VK_SUCCESS || !count)
         goto fail;
-    dxgi_vk_exp.phys_dev = phys[0];
+    for (i = 0; i < count; i++)
+    {
+        VkPhysicalDeviceIDProperties id_props = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES };
+        VkPhysicalDeviceProperties2 props2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &id_props };
+        p_vkGetPhysicalDeviceProperties2(phys[i], &props2);
+        if (!memcmp(id_props.deviceUUID, target_uuid, sizeof(id_props.deviceUUID)))
+        {
+            matched = i;
+            break;
+        }
+    }
+    if (matched == ~0u)
+    {
+        WARN("No Vulkan physical device matches GL device UUID %s; using SHM fallback.\n",
+                wine_dbgstr_guid(target_uuid));
+        goto fail;
+    }
+    dxgi_vk_exp.phys_dev = phys[matched];
     p_vkGetPhysicalDeviceMemoryProperties(dxgi_vk_exp.phys_dev, &dxgi_vk_exp.mem_props);
 
     queue_info.queueFamilyIndex = 0;
@@ -650,7 +673,28 @@ fail:
     return FALSE;
 }
 
-static BOOL dxgi_vk_alloc_shared_image(UINT width, UINT height, UINT64 *out_image,
+static BOOL dxgi_swapchain_get_gl_device_uuid(struct d3d11_swapchain *swapchain, GUID *uuid)
+{
+    IDXGIAdapter *adapter = NULL;
+    struct dxgi_adapter *dxgi_adapter;
+    struct wined3d_adapter_identifier id;
+    HRESULT hr;
+
+    if (!swapchain || !swapchain->device)
+        return FALSE;
+    if (FAILED(IWineDXGIDevice_GetAdapter(swapchain->device, &adapter)) || !adapter)
+        return FALSE;
+    dxgi_adapter = unsafe_impl_from_IDXGIAdapter(adapter);
+    memset(&id, 0, sizeof(id));
+    hr = dxgi_adapter ? wined3d_adapter_get_identifier(dxgi_adapter->wined3d_adapter, 0, &id) : E_FAIL;
+    IDXGIAdapter_Release(adapter);
+    if (FAILED(hr))
+        return FALSE;
+    *uuid = id.device_uuid;
+    return TRUE;
+}
+
+static BOOL dxgi_vk_alloc_shared_image(const GUID *gl_device_uuid, UINT width, UINT height, UINT64 *out_image,
         UINT64 *out_memory, HANDLE *out_handle, UINT64 *out_alloc_size)
 {
     VkExternalMemoryImageCreateInfo ext_img_info = { VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO };
@@ -665,7 +709,7 @@ static BOOL dxgi_vk_alloc_shared_image(UINT width, UINT height, UINT64 *out_imag
     HANDLE nt_handle = NULL;
     uint32_t mem_type = ~0u, i;
 
-    if (!dxgi_vk_exporter_init())
+    if (!dxgi_vk_exporter_init(gl_device_uuid))
         return FALSE;
 
     ext_img_info.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
@@ -859,13 +903,16 @@ static BOOL d3d11_swapchain_export_shm(struct d3d11_swapchain *swapchain)
                 swapchain->zc_nt_handle = NULL;
             }
 
+            GUID gl_uuid = {0};
+
             zdesc.access = WINED3D_RESOURCE_ACCESS_GPU;
             zdesc.usage = 0;
             zdesc.bind_flags = WINED3D_BIND_SHADER_RESOURCE | WINED3D_BIND_RENDER_TARGET;
             zdesc.multisample_type = WINED3D_MULTISAMPLE_NONE;
             zdesc.multisample_quality = 0;
 
-            if (dxgi_vk_alloc_shared_image(rdesc.width, rdesc.height, &vk_img, &vk_mem, &nt_h, &alloc_sz)
+            if (dxgi_swapchain_get_gl_device_uuid(swapchain, &gl_uuid)
+                    && dxgi_vk_alloc_shared_image(&gl_uuid, rdesc.width, rdesc.height, &vk_img, &vk_mem, &nt_h, &alloc_sz)
                     && SUCCEEDED(wined3d_texture_create(wined3d_device, &zdesc, 1, 1, 0, NULL, NULL,
                             &shm_staging_parent_ops, &ztex))
                     && SUCCEEDED(wined3d_texture_set_external_memory(ztex, nt_h, alloc_sz)))
@@ -888,6 +935,18 @@ static BOOL d3d11_swapchain_export_shm(struct d3d11_swapchain *swapchain)
                 swapchain->zc_failed = TRUE;
                 WARN("Zero-copy GPU surface setup failed; falling back to POSIX SHM.\n");
             }
+        }
+
+        if (swapchain->zc_tex && wined3d_texture_external_memory_failed(swapchain->zc_tex))
+        {
+            wined3d_texture_decref(swapchain->zc_tex);
+            swapchain->zc_tex = NULL;
+            dxgi_vk_free_shared_image(swapchain->zc_vk_image, swapchain->zc_vk_memory, swapchain->zc_nt_handle);
+            swapchain->zc_vk_image = 0;
+            swapchain->zc_vk_memory = 0;
+            swapchain->zc_nt_handle = NULL;
+            swapchain->zc_failed = TRUE;
+            WARN("Zero-copy GPU memory import failed asynchronously; falling back to POSIX SHM.\n");
         }
 
         if (swapchain->zc_tex)

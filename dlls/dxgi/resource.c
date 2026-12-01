@@ -873,6 +873,31 @@ HRESULT WINAPI dxgi_bind_external_memory(IUnknown *obj, HANDLE nt_handle, UINT64
     return hr;
 }
 
+BOOL WINAPI dxgi_external_memory_failed(IUnknown *obj)
+{
+    IDXGIResource1 *res1 = NULL;
+    struct dxgi_resource *resource;
+    struct wined3d_texture *tex;
+    BOOL failed;
+
+    if (!obj)
+        return FALSE;
+    if (FAILED(IUnknown_QueryInterface(obj, &IID_IDXGIResource1, (void **)&res1)) || !res1)
+        return FALSE;
+    if (res1->lpVtbl != &dxgi_resource_vtbl)
+    {
+        IDXGIResource1_Release(res1);
+        return FALSE;
+    }
+    resource = impl_from_IDXGIResource1(res1);
+    wined3d_mutex_lock();
+    tex = resource->wined3d_resource ? wined3d_texture_from_resource(resource->wined3d_resource) : NULL;
+    failed = tex ? wined3d_texture_external_memory_failed(tex) : FALSE;
+    wined3d_mutex_unlock();
+    IDXGIResource1_Release(res1);
+    return failed;
+}
+
 static const struct IUnknownVtbl dxgi_resource_inner_unknown_vtbl =
 {
     /* IUnknown methods */

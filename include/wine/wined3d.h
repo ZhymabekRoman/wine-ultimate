@@ -2976,6 +2976,7 @@ HRESULT __cdecl wined3d_texture_create(struct wined3d_device *device, const stru
 struct wined3d_texture * __cdecl wined3d_texture_from_resource(struct wined3d_resource *resource);
 HRESULT __cdecl wined3d_texture_set_external_memory(struct wined3d_texture *texture,
         HANDLE nt_handle, UINT64 alloc_size);
+BOOL __cdecl wined3d_texture_external_memory_failed(const struct wined3d_texture *texture);
 ULONG __cdecl wined3d_texture_decref(struct wined3d_texture *texture);
 HRESULT __cdecl wined3d_texture_get_dc(struct wined3d_texture *texture, unsigned int sub_resource_idx, HDC *dc);
 unsigned int __cdecl wined3d_texture_get_level_count(const struct wined3d_texture *texture);

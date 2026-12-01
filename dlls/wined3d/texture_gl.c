@@ -2430,6 +2430,7 @@ void wined3d_texture_gl_prepare_texture(struct wined3d_texture_gl *texture_gl,
             }
         }
         WARN("External GPU memory import failed for texture %p, falling back to normal storage.\n", texture_gl);
+        texture_gl->ext_mem_failed = TRUE;
         if (texture_gl->ext_mem_obj)
         {
             GL_EXTCALL(glDeleteMemoryObjectsEXT(1, &texture_gl->ext_mem_obj));
@@ -2896,10 +2897,18 @@ HRESULT __cdecl wined3d_texture_set_external_memory(struct wined3d_texture *text
         CloseHandle(texture_gl->ext_mem_handle);
     texture_gl->ext_mem_handle = dup;
     texture_gl->ext_mem_size = alloc_size;
+    texture_gl->ext_mem_failed = FALSE;
     /* Queue preload asynchronously without calling wined3d_cs_finish() while the
      * caller holds wined3d_cs, avoiding lock-order deadlock with the CSMT worker. */
     wined3d_cs_emit_preload_resource(texture->resource.device->cs, &texture->resource);
     return S_OK;
+}
+
+BOOL __cdecl wined3d_texture_external_memory_failed(const struct wined3d_texture *texture)
+{
+    if (!texture || texture->texture_ops != &texture_gl_ops)
+        return FALSE;
+    return wined3d_texture_gl((struct wined3d_texture *)texture)->ext_mem_failed;
 }
 
 void wined3d_gl_texture_swizzle_from_color_fixup(GLint swizzle[4], struct color_fixup_desc fixup)

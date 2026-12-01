@@ -546,6 +546,11 @@ IDXGISurface *shared_proxy_open_surface(struct composition_device *comp_dev, str
                         }
                     }
 
+                    if (visual->zc_tex && dxgi_external_memory_failed((IUnknown *)visual->zc_tex))
+                    {
+                        ID3D11Texture2D_Release(visual->zc_tex);
+                        visual->zc_tex = NULL;
+                    }
                     if (visual->zc_tex)
                     {
                         MemoryBarrier();

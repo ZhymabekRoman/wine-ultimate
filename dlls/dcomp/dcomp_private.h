@@ -399,6 +399,7 @@ void visual_get_transform_3d(const struct composition_visual *visual, UINT width
 unsigned int visual_get_transform_version(const struct composition_visual *visual);
 struct wined3d_swapchain *dxgi_get_wined3d_swapchain(struct IDXGISwapChain *swapchain);
 HRESULT WINAPI dxgi_bind_external_memory(IUnknown *obj, HANDLE nt_handle, UINT64 alloc_size);
+BOOL WINAPI dxgi_external_memory_failed(IUnknown *obj);
 HRESULT WINAPI dxgi_swapchain_get_presented_surface(IDXGISwapChain *swapchain, IDXGISurface **surface);
 #define COMPOSITOR_CLOCK_MAX_HANDLES 16
 extern HANDLE g_commit_completion_event;
