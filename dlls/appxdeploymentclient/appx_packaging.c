@@ -1208,6 +1208,7 @@ struct bundle_manifest
 struct bundle_reader
 {
     const void *lpVtbl;
+    const void *lpVtbl_digest;
     LONG ref;
     struct zip_archive *zip;
     struct bundle_manifest *manifest;
@@ -1222,7 +1223,8 @@ static HRESULT WINAPI bpi_pkgid_QI( void *iface, REFIID iid, void **out )
 {
     struct bundle_pkg_info *impl = bpi_from_pkgid( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxManifestPackageId ))
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxManifestPackageId ) ||
+        IsEqualGUID( iid, &IID_IAppxManifestPackageId2 ))
     {
         *out = iface;
         InterlockedIncrement( &impl->ref );
@@ -1318,6 +1320,7 @@ static const void *bpi_pkgid_vtbl[] =
     bpi_pkgid_ComparePublisher,
     bpi_pkgid_GetPackageFullName,
     bpi_pkgid_GetPackageFamilyName,
+    bpi_pkgid_GetArchitecture, /* IAppxManifestPackageId2::GetArchitecture2 */
 };
 
 static HRESULT WINAPI bpi_QI( void *iface, REFIID iid, void **out )
@@ -1466,7 +1469,8 @@ static HRESULT WINAPI bm_pkgid_QI( void *iface, REFIID iid, void **out )
 {
     struct bundle_manifest *impl = bm_from_pkgid( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxManifestPackageId ))
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxManifestPackageId ) ||
+        IsEqualGUID( iid, &IID_IAppxManifestPackageId2 ))
     {
         *out = iface;
         InterlockedIncrement( &impl->ref );
@@ -1553,6 +1557,7 @@ static const void *bm_pkgid_vtbl[] =
     bm_pkgid_ComparePublisher,
     bm_pkgid_GetPackageFullName,
     bm_pkgid_GetPackageFamilyName,
+    bm_pkgid_GetArchitecture, /* IAppxManifestPackageId2::GetArchitecture2 */
 };
 
 static HRESULT WINAPI bm_QI( void *iface, REFIID iid, void **out )
@@ -1722,7 +1727,13 @@ static HRESULT WINAPI bundle_reader_QI( void *iface, REFIID iid, void **out )
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAppxBundleReader ))
     {
-        *out = iface;
+        *out = &impl->lpVtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IAppxDigestProvider ))
+    {
+        *out = &impl->lpVtbl_digest;
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
@@ -1803,6 +1814,32 @@ static const void *appx_bundle_reader_vtbl[] =
     bundle_reader_GetPayloadPackage,
 };
 
+static HRESULT WINAPI bundle_digest_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct bundle_reader *impl = (struct bundle_reader *)((BYTE *)iface - offsetof(struct bundle_reader, lpVtbl_digest));
+    return bundle_reader_QI( impl, iid, out );
+}
+
+static ULONG WINAPI bundle_digest_AddRef( void *iface )
+{
+    struct bundle_reader *impl = (struct bundle_reader *)((BYTE *)iface - offsetof(struct bundle_reader, lpVtbl_digest));
+    return bundle_reader_AddRef( impl );
+}
+
+static ULONG WINAPI bundle_digest_Release( void *iface )
+{
+    struct bundle_reader *impl = (struct bundle_reader *)((BYTE *)iface - offsetof(struct bundle_reader, lpVtbl_digest));
+    return bundle_reader_Release( impl );
+}
+
+static const void *bundle_digest_vtbl[] =
+{
+    bundle_digest_QueryInterface,
+    bundle_digest_AddRef,
+    bundle_digest_Release,
+    pkg_digest_GetDigest,
+};
+
 static HRESULT WINAPI bundle_factory_CreateBundleReader( void *iface, IStream *stream, void **reader_out )
 {
     struct zip_archive *z = NULL;
@@ -1832,6 +1869,7 @@ static HRESULT WINAPI bundle_factory_CreateBundleReader( void *iface, IStream *s
     r = calloc( 1, sizeof(*r) );
     if (!r) { bm_Release( m ); zip_free( z ); return E_OUTOFMEMORY; }
     r->lpVtbl = appx_bundle_reader_vtbl;
+    r->lpVtbl_digest = bundle_digest_vtbl;
     r->ref = 1;
     r->zip = z;
     r->manifest = m;
