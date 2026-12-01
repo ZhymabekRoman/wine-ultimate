@@ -572,6 +572,8 @@ static CRITICAL_SECTION_DEBUG shared_tex_cs_debug =
 };
 static CRITICAL_SECTION shared_tex_cs = { &shared_tex_cs_debug, -1, 0, 0, 0, 0 };
 
+static const struct ID3D11Texture2DVtbl d3d11_texture2d_vtbl;
+
 void d3d_texture2d_link_shared(struct d3d_texture2d *dst, IUnknown *owner_unk)
 {
     ID3D11Texture2D *src_iface = NULL;
@@ -583,6 +585,11 @@ void d3d_texture2d_link_shared(struct d3d_texture2d *dst, IUnknown *owner_unk)
     if (FAILED(IUnknown_QueryInterface(owner_unk, &IID_ID3D11Texture2D, (void **)&src_iface)))
         return;
 
+    if (src_iface->lpVtbl != &d3d11_texture2d_vtbl)
+    {
+        ID3D11Texture2D_Release(src_iface);
+        return;
+    }
     src = unsafe_impl_from_ID3D11Texture2D(src_iface);
     if (src && src != dst)
     {
@@ -629,6 +636,9 @@ void d3d_texture2d_sync_from_shared(ID3D11Resource *resource, struct d3d11_devic
     if (dim != D3D11_RESOURCE_DIMENSION_TEXTURE2D)
         return;
 
+    if (resource->lpVtbl != (const ID3D11ResourceVtbl *)&d3d11_texture2d_vtbl)
+        return;
+
     dst = unsafe_impl_from_ID3D11Texture2D((ID3D11Texture2D *)resource);
     if (!dst || (!dst->shared_source && !dst->shared_swapchain))
         return;
@@ -648,8 +658,11 @@ void d3d_texture2d_sync_from_shared(ID3D11Resource *resource, struct d3d11_devic
 
         hr = IDXGISurface_QueryInterface(presented_surf, &IID_ID3D11Texture2D, (void **)&snap_tex);
         IDXGISurface_Release(presented_surf);
-        if (FAILED(hr) || !snap_tex)
+        if (FAILED(hr) || !snap_tex || snap_tex->lpVtbl != &d3d11_texture2d_vtbl)
+        {
+            if (snap_tex) ID3D11Texture2D_Release(snap_tex);
             return;
+        }
 
         src = unsafe_impl_from_ID3D11Texture2D(snap_tex);
         from_swapchain = TRUE;

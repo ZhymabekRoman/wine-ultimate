@@ -401,14 +401,28 @@ static HRESULT STDMETHODCALLTYPE surface_EndDraw(IDCompositionSurfaceUnknown *if
     ID3D11Resource_Release(src_resource);
     ID3D11Device_Release(d3d11_device);
 
-    dcomp_lock();
-    if (device->drawing_surface == &surface->IDCompositionSurfaceUnknown_iface)
-        device->drawing_surface = NULL;
-    SetRectEmpty(&surface->draw_rect);
-    surface->content_version++;
-    InterlockedIncrement(&dcomp_tree_version);
-    g_last_rendered_surface = surface;
-    dcomp_unlock();
+    {
+        struct composition_device *other;
+
+        dcomp_lock();
+        if (device->drawing_surface == &surface->IDCompositionSurfaceUnknown_iface)
+            device->drawing_surface = NULL;
+        SetRectEmpty(&surface->draw_rect);
+        surface->content_version++;
+        InterlockedIncrement(&dcomp_tree_version);
+        g_last_rendered_surface = surface;
+        InterlockedExchange(&device->commit_pending, TRUE);
+        LIST_FOR_EACH_ENTRY(other, &dcomp_devices, struct composition_device, dev_entry)
+        {
+            if (other != device && other->committed && !list_empty(&other->targets))
+            {
+                InterlockedExchange(&other->commit_pending, TRUE);
+                if (other->wake_event)
+                    SetEvent(other->wake_event);
+            }
+        }
+        dcomp_unlock();
+    }
 
     if (device->wake_event)
         SetEvent(device->wake_event);
