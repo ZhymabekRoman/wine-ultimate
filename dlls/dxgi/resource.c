@@ -724,6 +724,8 @@ static HRESULT dxgi_resource_create_shared_handle_impl(IDXGIResource1 *iface,
     if (!handle)
         return E_POINTER;
 
+    *handle = NULL;
+
     if (!get_dxgi_resource_desc(resource, &desc, &misc_flags))
         return E_FAIL;
 
@@ -732,8 +734,6 @@ static HRESULT dxgi_resource_create_shared_handle_impl(IDXGIResource1 *iface,
         WARN("Resource does not have D3D11_RESOURCE_MISC_SHARED_NTHANDLE.\n");
         return E_INVALIDARG;
     }
-
-    *handle = NULL;
 
     if (!resource->kmt_handle)
     {
