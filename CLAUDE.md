@@ -1,18 +1,13 @@
-@RTK.md
-
 # Wine Staging & WhatsApp Decompile: Autonomous Multi-Lane Protocol
 
 This repository contains Wine staging patches and UWP/WinRT support layers. To prevent systemic flow bottlenecks (stale binary shadowing, 58+ hours of dead sleeps, and concurrency collisions), all agents and developers must strictly follow this protocol.
 
 ---
 
-## 1. Multi-Agent Worktree Isolation Law
-Whenever spawning parallel subagents via `Agent()` or `Workflow()`, you **MUST** specify `isolation: "worktree"`:
-```javascript
-agent("Implement feature in lane X", { isolation: "worktree", label: "lane-X" })
-```
-- Never let multiple agents edit the same working tree concurrently.
-- Each agent receives an isolated git worktree and branch.
+## 1. Multi-Agent Disjoint Ownership Law (No Worktree Isolation)
+Do **NOT** pass `isolation: "worktree"` when spawning `Agent()` subagents for `/var/tmp/wine-src-merge` work — `isolation: "worktree"` isolates `wine-staging-patches` instead of `/var/tmp/wine-src-merge` and blocks `bash -c` / shell loops with `$var` arguments.
+- Instead, assign **strictly disjoint DLLs/files** to each parallel agent in its prompt (e.g. Agent A owns `dlls/dcomp/`+`dxgi/`, Agent B owns `dlls/coremessaging/`, Agent C owns `dlls/windows.web/`).
+- Never run two agents editing the same DLL or file concurrently; wait or serialize via `SendMessage`.
 
 ---
 

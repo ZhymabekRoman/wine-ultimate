@@ -1,0 +1,25 @@
+# Local agent / IDE / MCP / scratch artifacts
+.claude/worktrees/
+.logs/
+.playwright-mcp/
+.serena/
+tmp*/
+
+# IDA / reverse engineering databases & dumps
+*.i64
+*.idb
+*.id0
+*.id1
+*.id2
+*.nam
+*.til
+*.dmp
+*.log
+
+# Ad-hoc scratch files in repo root
+/.txt
+/Win32ClientInfo*
+/send_sticky
+/wake_bits_v5
+/wine.combase.test.dll
+/package-fix.sh
