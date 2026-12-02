@@ -898,6 +898,7 @@ struct appx_activatable_class
     WCHAR class_id[256];
     WCHAR in_proc_server[MAX_PATH];
     WCHAR threading_model[32];
+    WCHAR clsid[64];
 };
 
 struct appx_package
@@ -981,7 +982,8 @@ static BOOL add_dependency(struct appx_package *pkg, const WCHAR *name, const WC
     return TRUE;
 }
 
-static BOOL add_activatable_class(struct appx_package *pkg, const WCHAR *class_id, const WCHAR *in_proc_server, const WCHAR *threading_model)
+static BOOL add_activatable_class(struct appx_package *pkg, const WCHAR *class_id, const WCHAR *in_proc_server,
+                                  const WCHAR *threading_model, const WCHAR *clsid)
 {
     if (pkg->classes_count >= pkg->classes_capacity)
     {
@@ -995,6 +997,7 @@ static BOOL add_activatable_class(struct appx_package *pkg, const WCHAR *class_i
     lstrcpynW(pkg->classes[pkg->classes_count].in_proc_server, in_proc_server ? in_proc_server : L"", MAX_PATH);
     lstrcpynW(pkg->classes[pkg->classes_count].threading_model,
               (threading_model && threading_model[0]) ? threading_model : L"Both", 32);
+    lstrcpynW(pkg->classes[pkg->classes_count].clsid, clsid ? clsid : L"", 64);
     pkg->classes_count++;
     return TRUE;
 }
@@ -1364,6 +1367,7 @@ static BOOL parse_appx_manifest(const WCHAR *manifest_path, struct appx_package 
             {
                 WCHAR class_id[256] = {0};
                 WCHAR threading_model[32] = {0};
+                WCHAR clsid[64] = {0};
 
                 if (IXmlReader_MoveToFirstAttribute(reader) == S_OK)
                 {
@@ -1378,12 +1382,14 @@ static BOOL parse_appx_manifest(const WCHAR *manifest_path, struct appx_package 
                                 lstrcpynW(class_id, aval, ARRAY_SIZE(class_id));
                             else if (!wcscmp(aname, L"ThreadingModel"))
                                 lstrcpynW(threading_model, aval, ARRAY_SIZE(threading_model));
+                            else if (!wcscmp(aname, L"Clsid"))
+                                lstrcpynW(clsid, aval, ARRAY_SIZE(clsid));
                         }
                     } while (IXmlReader_MoveToNextAttribute(reader) == S_OK);
                     IXmlReader_MoveToElement(reader);
                 }
                 if (class_id[0])
-                    add_activatable_class(pkg, class_id, current_inproc_server, threading_model);
+                    add_activatable_class(pkg, class_id, current_inproc_server, threading_model, clsid);
             }
             break;
 
@@ -1721,6 +1727,8 @@ static BOOL register_package(const struct appx_package *pkg)
                 set_reg_str(hkey, L"ThreadingModel",
                             pkg->classes[i].threading_model[0] ? pkg->classes[i].threading_model : L"Both");
                 set_reg_str(hkey, L"PackageFullName", pkg->identity.full_name);
+                if (pkg->classes[i].clsid[0])
+                    set_reg_str(hkey, L"CLSID", pkg->classes[i].clsid);
                 RegCloseKey(hkey);
             }
         }

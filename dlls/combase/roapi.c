@@ -139,6 +139,35 @@ static HRESULT server_clsid_from_classid( const WCHAR *classid, CLSID *clsid )
     return read_server_clsid( HKEY_LOCAL_MACHINE, classid, clsid );
 }
 
+/* The in-proc CLSID string of an activatable class, as the AppModel registry seeds it
+ * (ActivatableClassId\<class>\CLSID default value, e.g. "{1234abcd-...}").  .NET
+ * Native / RHBinder binders key their class-object map by this GUID, and combase on
+ * Windows hands DllGetClassObject exactly this registry string, so the string form is
+ * the key the binder's map lookup expects. */
+static HRESULT read_inproc_clsid( HKEY root, const WCHAR *classid, WCHAR *buf, DWORD chars )
+{
+    static const WCHAR runtime_key[] = L"Software\\Microsoft\\WindowsRuntime\\ActivatableClassId";
+    HKEY hkey_root, hkey_class;
+    DWORD type, size = chars * sizeof( WCHAR );
+    HRESULT hr = S_FALSE;
+
+    if (RegOpenKeyExW( root, runtime_key, 0, KEY_READ, &hkey_root )) return S_FALSE;
+    if (RegOpenKeyExW( hkey_root, classid, 0, KEY_READ, &hkey_class ))
+    {
+        RegCloseKey( hkey_root );
+        return S_FALSE;
+    }
+    RegCloseKey( hkey_root );
+    if (!RegQueryValueExW( hkey_class, L"CLSID", 0, &type, (BYTE *)buf, &size )
+        && (type == REG_SZ || type == REG_EXPAND_SZ) && buf[0])
+    {
+        buf[chars - 1] = 0;
+        hr = S_OK;
+    }
+    RegCloseKey( hkey_class );
+    return hr;
+}
+
 /* SHA-1 for the WinRT type-GUID generator below.  Compact public-domain style
  * implementation, kept local so the activation path has no new dll dependency. */
 struct sha1_ctx
@@ -691,12 +720,23 @@ static HRESULT resolve_activation_factory(HSTRING classid, IActivationFactory **
             /* The class name missed the binder's registration map.  .NET Native /
              * RHBinder binders key that map by the class's WinRT type GUID: Windows
              * combase hands DllGetClassObject the registry CLSID, which the binder
-             * reads as a wide string, so the key is the "{guid}" string of
-             * type_guid_gen5(class name).  Try that form, then the raw 16-byte GUID. */
+             * reads as a wide string, so the key is first the CLSID string the
+             * AppModel registry carries for the class (ActivatableClassId\<class>\
+             * CLSID, seeded from the manifest's Clsid attribute), then the "{guid}"
+             * string of type_guid_gen5(class name), then the raw 16-byte GUID. */
             static const WCHAR boxedfmt[] = L"Windows.Foundation.IReference`1(%s)";
             GUID type_guid;
             WCHAR guid_str[64];
             WCHAR boxed[256];
+
+            if (SUCCEEDED( read_inproc_clsid( HKEY_CURRENT_USER, raw, guid_str, ARRAY_SIZE( guid_str )))
+                || SUCCEEDED( read_inproc_clsid( HKEY_LOCAL_MACHINE, raw, guid_str, ARRAY_SIZE( guid_str ))))
+            {
+                HRESULT hr2 = pDllGetClassObject((REFCLSID)guid_str, &IID_IClassFactory, (void **)&class_factory);
+                TRACE("registry clsid form for %s (%s) -> %#lx\n", debugstr_w(raw), debugstr_w(guid_str), hr2);
+                if (SUCCEEDED(hr2) && class_factory) hr = S_OK;
+                else { hr = hr2; class_factory = NULL; }
+            }
 
             type_guid_gen5( raw, &type_guid );
             if (SUCCEEDED( StringFromGUID2( &type_guid, guid_str, ARRAY_SIZE(guid_str) ) ))
