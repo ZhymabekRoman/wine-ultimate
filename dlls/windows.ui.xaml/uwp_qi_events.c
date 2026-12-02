@@ -710,6 +710,11 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     }
     QI_ADD( IID_IProgressRing_UWP, IProgressRing_iface );
     QI_ADD( IID_IProgressRing_WinUI, IProgressRing_iface );
+    {
+        static const GUID IID_IInfoBar_WinUI =
+            { 0xaadfe3ce, 0x1411, 0x6c05, { 0x50, 0x08, 0x85, 0x9d, 0xf3, 0x66, 0xdf, 0x48 } };
+        QI_ADD( IID_IInfoBar_WinUI, IStyle_iface );
+    }
     QI_ADD_G( IID_IImage2_UWP, IImage_iface, QI_GUARD_IMAGE );
     QI_ADD_G( IID_IEasingFunctionBase_UWP, IEasingFunctionBase_iface, QI_GUARD_EASE );
     QI_ADD_G( IID_INavigationViewItem_UWP, IStyle_iface, QI_GUARD_NAVVIEW_ITEM );

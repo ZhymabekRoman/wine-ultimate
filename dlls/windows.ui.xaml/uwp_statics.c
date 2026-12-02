@@ -1631,6 +1631,8 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0xa3ecd47d, 0x2972, 0x5d19, { 0xa6, 0x2e, 0xdd, 0xfb, 0xc5, 0xe1, 0xad, 0x57 } };
         static const GUID IID_ITabViewItemStatics_WinUI =
             { 0xb64c2423, 0x7e56, 0x5d41, { 0x8a, 0x84, 0x1e, 0xe2, 0x8f, 0x98, 0x26, 0xa4 } };
+        static const GUID IID_IInfoBar_WinUI =
+            { 0xaadfe3ce, 0x1411, 0x6c05, { 0x50, 0x08, 0x85, 0x9d, 0xf3, 0x66, 0xdf, 0x48 } };
         static const GUID IID_IToggleMenuFlyoutItemFactory_UWP =
             { 0xa151966f, 0x3bf7, 0x46b6, { 0xb6, 0x1c, 0x9b, 0x2c, 0x1b, 0xa6, 0x88, 0x43 } };
         static const GUID IID_IPathIconFactory_UWP =
@@ -1652,6 +1654,7 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             IsEqualGUID( iid, &IID_ITabViewStatics_WinUI ) ||
             IsEqualGUID( iid, &IID_ITeachingTipStatics_WinUI ) ||
             IsEqualGUID( iid, &IID_ITabViewItemStatics_WinUI ) ||
+            IsEqualGUID( iid, &IID_IInfoBar_WinUI ) ||
             IsEqualGUID( iid, &IID_IIconElementStatics_UWP ) ||
             IsEqualGUID( iid, &IID_IFontIconStatics_UWP ) ||
             IsEqualGUID( iid, &IID_IDataTemplateStatics_UWP ))

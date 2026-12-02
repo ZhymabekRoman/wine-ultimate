@@ -693,6 +693,8 @@ static const void *uwp_tab_close_args_vtbl[12] =
     [8 ... 11] = uwp_generic_noop,
 };
 
+static HRESULT WINAPI uwp_tabview2_get_Items( void *iface, void **out );
+
 int uwp_tabview_get_items( struct uwp_element *tv, IInspectable **out_items, int max_items )
 {
     int count = 0;
@@ -708,6 +710,19 @@ int uwp_tabview_get_items( struct uwp_element *tv, IInspectable **out_items, int
     if (count == 0 && tv->nav && tv->nav->tab_items)
         count = (int)uwp_winrt_vec_snapshot( tv->nav->tab_items, out_items, (unsigned int)max_items );
 
+    /* Nothing cached yet: ask the app-side ITabView peer for its TabItems
+     * vector (slot 8 serves it and adopts it into nav->tab_items, so the
+     * VectorChanged hook keeps our mirror in sync from then on). */
+    if (count == 0 && tv->outer)
+    {
+        void *vec = NULL;
+        if (SUCCEEDED(uwp_tabview2_get_Items( &tv->IFlyout_iface, &vec )) && vec)
+        {
+            count = (int)uwp_winrt_vec_snapshot( (IInspectable *)vec, out_items, (unsigned int)max_items );
+            IInspectable_Release( (IInspectable *)vec );
+        }
+    }
+
     if (count == 0 && tv->children_coll)
         count = (int)uwp_winrt_vec_snapshot( tv->children_coll, out_items, (unsigned int)max_items );
 
@@ -721,6 +736,10 @@ int uwp_tabview_get_items( struct uwp_element *tv, IInspectable **out_items, int
         count = 1;
     }
 
+    TRACE( "tabitems: count=%d src=%p tabitems=%p children=%p items_source=%p\n",
+           count, (void *)tv->nav ? (void *)tv->nav->tab_items_source : NULL,
+           tv->nav ? (void *)tv->nav->tab_items : NULL,
+           (void *)tv->children_coll, (void *)tv->items_source );
     return count;
 }
 
@@ -731,6 +750,13 @@ void uwp_tabview_get_item_title( IInspectable *item, WCHAR *buf, int buf_len )
     if (item)
     {
         void *vm = NULL;
+        HSTRING rcn = NULL;
+        if (SUCCEEDED(IInspectable_GetRuntimeClassName( item, &rcn )) && rcn)
+        {
+            TRACE( "tabtitle: item=%p cls=%s\n", item, debugstr_w( WindowsGetStringRawBuffer( rcn, NULL ) ));
+            WindowsDeleteString( rcn );
+        }
+        else TRACE( "tabtitle: item=%p cls=(none)\n", item );
         if (SUCCEEDED(IInspectable_QueryInterface( item, &IID_ITabItemViewModel, &vm )) && vm)
         {
             const struct abi_tab_item_vm *tvm = (const struct abi_tab_item_vm *)vm;
