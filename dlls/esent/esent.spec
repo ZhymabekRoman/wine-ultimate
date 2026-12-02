@@ -62,7 +62,7 @@
 @ stub JetCreateIndexW
 @ stub JetCreateInstance2
 @ stub JetCreateInstance2A
-@ stub JetCreateInstance2W
+@ stdcall JetCreateInstance2W(ptr wstr wstr long)
 @ stub JetCreateInstance
 @ stub JetCreateInstanceA
 @ stub JetCreateInstanceW
@@ -213,7 +213,7 @@
 @ stub JetInit2
 @ stub JetInit3
 @ stub JetInit3A
-@ stub JetInit3W
+@ stdcall JetInit3W(ptr ptr long)
 @ stub JetInit
 @ stub JetIntersectIndexes
 @ stub JetMakeKey
@@ -312,7 +312,7 @@
 @ stub JetSetSessionContext
 @ stub JetSetSystemParameter
 @ stub JetSetSystemParameterA
-@ stub JetSetSystemParameterW
+@ stdcall JetSetSystemParameterW(ptr ptr long ptr wstr)
 @ stub JetSetTableSequential
 @ stub JetSnapshotStart
 @ stub JetSnapshotStartA
@@ -322,7 +322,9 @@
 @ stub JetStopBackupInstance
 @ stub JetStopService
 @ stub JetStopServiceInstance
-@ stub JetTerm2
+@ stdcall JetStopServiceInstance2(ptr long)
+@ stdcall JetGetErrorInfoW(ptr ptr long long long)
+@ stdcall JetTerm2(ptr long)
 @ stub JetTerm
 @ stub JetTest
 @ stub JetTracing

@@ -591,16 +591,18 @@ static HRESULT WINAPI statics_GetTrustLevel( IThreadPoolTimerStatics *iface, Tru
 }
 
 static HRESULT WINAPI statics_CreatePeriodicTimer( IThreadPoolTimerStatics *iface, IInspectable *handler,
-        WindowsFoundation_DateTime due_time, WindowsFoundation_TimeSpan period, IThreadPoolTimer **value )
+        WindowsFoundation_TimeSpan period, IThreadPoolTimer **value )
 {
+    WindowsFoundation_DateTime due_time = {.universal_time = period.duration};
     TRACE( "iface %p, handler %p, period %s.\n", iface, handler, wine_dbgstr_longlong( period.duration ) );
 
     return create_timer( handler, due_time, period, value );
 }
 
 static HRESULT WINAPI statics_CreateTimer( IThreadPoolTimerStatics *iface, IInspectable *handler,
-        WindowsFoundation_DateTime due_time, IThreadPoolTimer **value )
+        WindowsFoundation_TimeSpan delay, IThreadPoolTimer **value )
 {
+    WindowsFoundation_DateTime due_time = {.universal_time = delay.duration};
     WindowsFoundation_TimeSpan period = {.duration = 0};
 
     TRACE( "iface %p, handler %p.\n", iface, handler );
@@ -608,20 +610,22 @@ static HRESULT WINAPI statics_CreateTimer( IThreadPoolTimerStatics *iface, IInsp
     return create_timer( handler, due_time, period, value );
 }
 
-static HRESULT WINAPI statics_CreatePeriodicTimerWithPriority( IThreadPoolTimerStatics *iface, IInspectable *handler,
-        WindowsFoundation_DateTime due_time, WindowsFoundation_TimeSpan period, INT32 priority, IThreadPoolTimer **value )
+static HRESULT WINAPI statics_CreatePeriodicTimerWithCompletion( IThreadPoolTimerStatics *iface, IInspectable *handler,
+        WindowsFoundation_TimeSpan period, IInspectable *destroyed, IThreadPoolTimer **value )
 {
-    TRACE( "iface %p, handler %p, priority %d.\n", iface, handler, priority );
+    WindowsFoundation_DateTime due_time = {.universal_time = period.duration};
+    TRACE( "iface %p, handler %p, destroyed %p.\n", iface, handler, destroyed );
 
     return create_timer( handler, due_time, period, value );
 }
 
-static HRESULT WINAPI statics_CreateTimerWithPriority( IThreadPoolTimerStatics *iface, IInspectable *handler,
-        WindowsFoundation_DateTime due_time, INT32 priority, IThreadPoolTimer **value )
+static HRESULT WINAPI statics_CreateTimerWithCompletion( IThreadPoolTimerStatics *iface, IInspectable *handler,
+        WindowsFoundation_TimeSpan delay, IInspectable *destroyed, IThreadPoolTimer **value )
 {
+    WindowsFoundation_DateTime due_time = {.universal_time = delay.duration};
     WindowsFoundation_TimeSpan period = {.duration = 0};
 
-    TRACE( "iface %p, handler %p, priority %d.\n", iface, handler, priority );
+    TRACE( "iface %p, handler %p, destroyed %p.\n", iface, handler, destroyed );
 
     return create_timer( handler, due_time, period, value );
 }
@@ -636,8 +640,8 @@ const struct IThreadPoolTimerStaticsVtbl threadpool_timer_statics_vtbl =
     statics_GetTrustLevel,
     statics_CreatePeriodicTimer,
     statics_CreateTimer,
-    statics_CreatePeriodicTimerWithPriority,
-    statics_CreateTimerWithPriority,
+    statics_CreatePeriodicTimerWithCompletion,
+    statics_CreateTimerWithCompletion,
 };
 
 static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )

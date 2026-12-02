@@ -2123,7 +2123,10 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     {
         *inner = &impl->nondelegating_iface;
         if (outer)
+        {
             impl->delegating = TRUE;
+            IInspectable_AddRef( outer );
+        }
         else
             InterlockedIncrement( &impl->ref );
         TRACE( "uwp_element_create(%s): outer=%p inner=%p delegating=%d\n",

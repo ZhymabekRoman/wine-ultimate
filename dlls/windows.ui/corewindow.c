@@ -188,7 +188,7 @@ static __thread struct core_window *thread_core_window;
 static LONG process_core_window_count;
 
 static struct core_window *create_core_window( const WCHAR *title, INT x, INT y, UINT width, UINT height,
-                                               BOOL set_geometry );
+                                               BOOL set_geometry, BOOL show );
 
 DEFINE_IINSPECTABLE( corewindow_static, ICoreWindowStatic, struct corewindow_statics, IActivationFactory_iface )
 
@@ -231,7 +231,7 @@ static HRESULT STDMETHODCALLTYPE corewindow_static_GetForCurrentThread( ICoreWin
             return S_OK;
         }
         work_area = get_work_area_size();
-        if (!create_core_window( NULL, CW_USEDEFAULT, CW_USEDEFAULT, work_area.cx, work_area.cy, FALSE ))
+        if (!create_core_window( NULL, CW_USEDEFAULT, CW_USEDEFAULT, work_area.cx, work_area.cy, FALSE, TRUE ))
             return E_OUTOFMEMORY;
     }
 
@@ -2873,7 +2873,7 @@ static const WCHAR *core_window_class_name( void )
  * and keeps the size this module has always used, which is why the geometry is applied only when
  * the caller asked for it. */
 static struct core_window *create_core_window( const WCHAR *title, INT x, INT y, UINT width, UINT height,
-                                               BOOL set_geometry )
+                                               BOOL set_geometry, BOOL show )
 {
     const WCHAR *class_name = core_window_class_name();
     WNDCLASSEXW wc = { sizeof(wc) };
@@ -2936,14 +2936,17 @@ static struct core_window *create_core_window( const WCHAR *title, INT x, INT y,
     InterlockedIncrement( &process_core_window_count );
 
     impl->hwnd = CreateWindowExW( 0, class_name, title,
-                                  WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                                  WS_OVERLAPPEDWINDOW | (show ? WS_VISIBLE : 0),
                                   x, y, width, height,
                                   NULL, NULL, inst, impl );
     if (impl->hwnd)
     {
         SetWindowLongPtrW( impl->hwnd, GWLP_USERDATA, (LONG_PTR)impl );
-        ShowWindow( impl->hwnd, SW_SHOW );
-        UpdateWindow( impl->hwnd );
+        if (show)
+        {
+            ShowWindow( impl->hwnd, SW_SHOW );
+            UpdateWindow( impl->hwnd );
+        }
     }
     TRACE( "created CoreWindow %p, hwnd %p\n", impl, impl->hwnd );
     return impl;
@@ -2967,7 +2970,7 @@ ICoreWindow *core_window_create( void )
         if (w > 1920) w = 1920;
         if (h > 1440) h = 1440;
     }
-    impl = create_core_window( NULL, 0, 0, w, h, FALSE );
+    impl = create_core_window( NULL, 0, 0, w, h, FALSE, FALSE );
 
     return impl ? &impl->ICoreWindow_iface : NULL;
 }
@@ -3005,7 +3008,7 @@ HRESULT PrivateCreateCoreWindow( DWORD window_type, const WCHAR *title, INT x, I
     }
     if (!width || !height) return E_INVALIDARG;
 
-    if (!(impl = create_core_window( title, x, y, width, height, TRUE ))) return E_OUTOFMEMORY;
+    if (!(impl = create_core_window( title, x, y, width, height, TRUE, TRUE ))) return E_OUTOFMEMORY;
 
     if (!iid)
     {

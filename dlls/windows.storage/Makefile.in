@@ -13,5 +13,11 @@ SOURCES = \
 	main.c \
 	pickers.c \
 	storage.c \
+	storage_appdata.c \
+	storage_file.c \
+	storage_folder.c \
+	storage_io.c \
+	storage_library.c \
+	storage_search.c \
 	streams.c \
 	unixlib.c

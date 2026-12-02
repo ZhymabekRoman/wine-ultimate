@@ -126,8 +126,16 @@ HRESULT async_operation_progress_uint64_create( UINT64 result, void **out );
 #define DEFINE_IINSPECTABLE( pfx, iface_type, impl_type, base_iface )                              \
     DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from_##iface_type, iface_type##_iface, &impl->base_iface )
 
+#define STORAGE_FACTORY_STUB( name, proto ) \
+    static HRESULT WINAPI name proto { return E_FAIL; }
+
 /* catalog.c - Windows.Storage.Provider.WindowsStorageCatalog */
 BOOL is_windows_storage_catalog_clsid( REFCLSID clsid );
 HRESULT windows_storage_catalog_get_class_object( REFCLSID clsid, REFIID riid, void **out );
+
+/* storage.c / storage_search.c shared helpers */
+HRESULT write_file_bytes( const WCHAR *path, const BYTE *bytes, DWORD size, BOOL append );
+FileAttributes file_attributes_from_win32( DWORD attr );
+HRESULT storage_file_query_result_create( IStorageFolder *folder, void **out );
 
 #endif

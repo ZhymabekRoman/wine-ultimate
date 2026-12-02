@@ -73,13 +73,13 @@ typedef struct IThreadPoolTimerStaticsVtbl
     HRESULT (STDMETHODCALLTYPE *GetTrustLevel)( IThreadPoolTimerStatics *iface, TrustLevel *level );
     /*** IThreadPoolTimerStatics ***/
     HRESULT (STDMETHODCALLTYPE *CreatePeriodicTimer)( IThreadPoolTimerStatics *iface, IInspectable *handler,
-            WindowsFoundation_DateTime due_time, WindowsFoundation_TimeSpan period, IThreadPoolTimer **value );
+            WindowsFoundation_TimeSpan period, IThreadPoolTimer **value );
     HRESULT (STDMETHODCALLTYPE *CreateTimer)( IThreadPoolTimerStatics *iface, IInspectable *handler,
-            WindowsFoundation_DateTime due_time, IThreadPoolTimer **value );
-    HRESULT (STDMETHODCALLTYPE *CreatePeriodicTimerWithPriority)( IThreadPoolTimerStatics *iface, IInspectable *handler,
-            WindowsFoundation_DateTime due_time, WindowsFoundation_TimeSpan period, INT32 priority, IThreadPoolTimer **value );
-    HRESULT (STDMETHODCALLTYPE *CreateTimerWithPriority)( IThreadPoolTimerStatics *iface, IInspectable *handler,
-            WindowsFoundation_DateTime due_time, INT32 priority, IThreadPoolTimer **value );
+            WindowsFoundation_TimeSpan delay, IThreadPoolTimer **value );
+    HRESULT (STDMETHODCALLTYPE *CreatePeriodicTimerWithCompletion)( IThreadPoolTimerStatics *iface, IInspectable *handler,
+            WindowsFoundation_TimeSpan period, IInspectable *destroyed, IThreadPoolTimer **value );
+    HRESULT (STDMETHODCALLTYPE *CreateTimerWithCompletion)( IThreadPoolTimerStatics *iface, IInspectable *handler,
+            WindowsFoundation_TimeSpan delay, IInspectable *destroyed, IThreadPoolTimer **value );
 } IThreadPoolTimerStaticsVtbl;
 
 struct IThreadPoolTimerStatics

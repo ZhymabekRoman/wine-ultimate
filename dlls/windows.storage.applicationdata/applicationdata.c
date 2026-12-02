@@ -2225,15 +2225,140 @@ static const struct empty_observable_map_view_vtbl empty_map_view_vtbl =
 struct empty_map_view_obj { const IMapView_HSTRING_ApplicationDataContainerVtbl *vtbl; LONG ref; };
 static struct empty_map_view_obj empty_map_view = { (const IMapView_HSTRING_ApplicationDataContainerVtbl *)&empty_map_view_vtbl, 1 };
 
+static HRESULT container_create_subkey( ApplicationDataLocality locality, struct application_data *owner,
+                                        const WCHAR *subkey, IApplicationDataContainer **out );
+
+struct container_map_view
+{
+    const IMapView_HSTRING_ApplicationDataContainerVtbl *vtbl;
+    LONG ref;
+    ApplicationDataLocality locality;
+    struct application_data *owner;
+    WCHAR parent_subkey[512];
+};
+
+static HRESULT WINAPI cmv_QueryInterface( IMapView_HSTRING_ApplicationDataContainer *iface, REFIID iid, void **out )
+{
+    static const GUID IID_IMapView_HSTRING_Container =
+        { 0x5b6c5a37, 0x9f03, 0x5183, { 0x9e, 0x41, 0x3b, 0x26, 0x49, 0x1c, 0x77, 0x9a } };
+    static const GUID IID_IIterable_KVP_Container =
+        { 0xa785be1d, 0x159e, 0x5026, { 0x95, 0x57, 0xaf, 0x43, 0x3a, 0x22, 0x59, 0x22 } };
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMapView_HSTRING_Container ) ||
+        IsEqualGUID( iid, &IID_IIterable_KVP_Container ) ||
+        IsEqualGUID( iid, &IID_IObservableMap_HSTRING_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IMapView_HSTRING_ApplicationDataContainer ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct container_map_view *)iface)->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI cmv_AddRef( IMapView_HSTRING_ApplicationDataContainer *iface )
+{
+    return InterlockedIncrement( &((struct container_map_view *)iface)->ref );
+}
+static ULONG WINAPI cmv_Release( IMapView_HSTRING_ApplicationDataContainer *iface )
+{
+    struct container_map_view *impl = (struct container_map_view *)iface;
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref) free( impl );
+    return ref;
+}
+static HRESULT WINAPI cmv_GetIids( IMapView_HSTRING_ApplicationDataContainer *iface, ULONG *c, IID **i )
+{
+    if (c) *c = 0;
+    if (i) *i = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI cmv_GetRuntimeClassName( IMapView_HSTRING_ApplicationDataContainer *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.Foundation.Collections.IMapView`2<String, Windows.Storage.ApplicationDataContainer>", 89, n );
+}
+static HRESULT WINAPI cmv_GetTrustLevel( IMapView_HSTRING_ApplicationDataContainer *iface, TrustLevel *l )
+{
+    if (l) *l = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI cmv_Lookup( IMapView_HSTRING_ApplicationDataContainer *iface,
+                                  HSTRING key, IApplicationDataContainer **value )
+{
+    struct container_map_view *impl = (struct container_map_view *)iface;
+    const WCHAR *k = WindowsGetStringRawBuffer( key, NULL );
+    WCHAR child_subkey[512];
+    HKEY hkey;
+    if (!value) return E_POINTER;
+    *value = NULL;
+    if (!k || !k[0]) return 0x8000000b; /* E_BOUNDS */
+    swprintf( child_subkey, ARRAY_SIZE(child_subkey), L"%ls\\%ls", impl->parent_subkey, k );
+    if (RegOpenKeyExW( HKEY_CURRENT_USER, child_subkey, 0, KEY_READ, &hkey ) != ERROR_SUCCESS)
+        return 0x8000000b; /* E_BOUNDS */
+    RegCloseKey( hkey );
+    return container_create_subkey( impl->locality, impl->owner, child_subkey, value );
+}
+static HRESULT WINAPI cmv_get_Size( IMapView_HSTRING_ApplicationDataContainer *iface, UINT32 *size )
+{
+    struct container_map_view *impl = (struct container_map_view *)iface;
+    HKEY hkey;
+    DWORD subkeys = 0;
+    if (!size) return E_POINTER;
+    if (RegOpenKeyExW( HKEY_CURRENT_USER, impl->parent_subkey, 0, KEY_READ, &hkey ) == ERROR_SUCCESS)
+    {
+        RegQueryInfoKeyW( hkey, NULL, NULL, NULL, &subkeys, NULL, NULL, NULL, NULL, NULL, NULL, NULL );
+        RegCloseKey( hkey );
+    }
+    *size = subkeys;
+    return S_OK;
+}
+static HRESULT WINAPI cmv_HasKey( IMapView_HSTRING_ApplicationDataContainer *iface, HSTRING key, boolean *found )
+{
+    struct container_map_view *impl = (struct container_map_view *)iface;
+    const WCHAR *k = WindowsGetStringRawBuffer( key, NULL );
+    WCHAR child_subkey[512];
+    HKEY hkey;
+    if (!found) return E_POINTER;
+    *found = FALSE;
+    if (!k || !k[0]) return S_OK;
+    swprintf( child_subkey, ARRAY_SIZE(child_subkey), L"%ls\\%ls", impl->parent_subkey, k );
+    if (RegOpenKeyExW( HKEY_CURRENT_USER, child_subkey, 0, KEY_READ, &hkey ) == ERROR_SUCCESS)
+    {
+        RegCloseKey( hkey );
+        *found = TRUE;
+    }
+    return S_OK;
+}
+static const struct empty_observable_map_view_vtbl cmv_vtbl =
+{
+    cmv_QueryInterface,
+    cmv_AddRef,
+    cmv_Release,
+    cmv_GetIids,
+    cmv_GetRuntimeClassName,
+    cmv_GetTrustLevel,
+    cmv_Lookup,
+    cmv_get_Size,
+    cmv_HasKey,
+    empty_map_view_Split,
+    empty_map_view_First,
+    empty_map_view_add_MapChanged,
+    empty_map_view_remove_MapChanged,
+};
+
 static HRESULT WINAPI container_get_Containers( IApplicationDataContainer *iface, IMapView_HSTRING_ApplicationDataContainer **value )
 {
-    struct empty_map_view_obj *obj;
+    struct application_data_container *parent = impl_from_IApplicationDataContainer( iface );
+    struct container_map_view *obj;
     TRACE( "iface %p, value %p\n", iface, value );
     if (!value) return E_POINTER;
-    obj = CoTaskMemAlloc( sizeof(*obj) );
-    if (!obj) return E_OUTOFMEMORY;
-    obj->vtbl = (const IMapView_HSTRING_ApplicationDataContainerVtbl *)&empty_map_view_vtbl;
+    if (!(obj = calloc( 1, sizeof(*obj) ))) return E_OUTOFMEMORY;
+    obj->vtbl = (const IMapView_HSTRING_ApplicationDataContainerVtbl *)&cmv_vtbl;
     obj->ref = 1;
+    obj->locality = parent->locality;
+    obj->owner = parent->owner;
+    lstrcpynW( obj->parent_subkey, parent->subkey, ARRAY_SIZE(obj->parent_subkey) );
     *value = (IMapView_HSTRING_ApplicationDataContainer *)obj;
     return S_OK;
 }
@@ -2244,14 +2369,36 @@ static HRESULT container_create( ApplicationDataLocality locality, struct applic
 static HRESULT WINAPI container_CreateContainer( IApplicationDataContainer *iface, HSTRING name, ApplicationDataCreateDisposition disposition, IApplicationDataContainer **container )
 {
     struct application_data_container *parent = impl_from_IApplicationDataContainer( iface );
+    const WCHAR *k = WindowsGetStringRawBuffer( name, NULL );
+    WCHAR child_subkey[512];
+    HKEY hkey = NULL;
     TRACE( "iface %p, name %s, disposition %d, container %p\n", iface, debugstr_hstring(name), disposition, container );
     if (!container) return E_POINTER;
-    return container_create( parent->locality, parent->owner, container );
+    *container = NULL;
+    if (!k || !k[0]) return E_INVALIDARG;
+    swprintf( child_subkey, ARRAY_SIZE(child_subkey), L"%ls\\%ls", parent->subkey, k );
+    if (disposition == ApplicationDataCreateDisposition_Existing)
+    {
+        if (RegOpenKeyExW( HKEY_CURRENT_USER, child_subkey, 0, KEY_READ, &hkey ) != ERROR_SUCCESS)
+            return HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND );
+        RegCloseKey( hkey );
+    }
+    else
+    {
+        if (RegCreateKeyExW( HKEY_CURRENT_USER, child_subkey, 0, NULL, 0, KEY_READ | KEY_WRITE, NULL, &hkey, NULL ) == ERROR_SUCCESS)
+            RegCloseKey( hkey );
+    }
+    return container_create_subkey( parent->locality, parent->owner, child_subkey, container );
 }
 
 static HRESULT WINAPI container_DeleteContainer( IApplicationDataContainer *iface, HSTRING name )
 {
-    FIXME( "stub\n" );
+    struct application_data_container *parent = impl_from_IApplicationDataContainer( iface );
+    const WCHAR *k = WindowsGetStringRawBuffer( name, NULL );
+    WCHAR child_subkey[512];
+    if (!k || !k[0]) return E_INVALIDARG;
+    swprintf( child_subkey, ARRAY_SIZE(child_subkey), L"%ls\\%ls", parent->subkey, k );
+    RegDeleteTreeW( HKEY_CURRENT_USER, child_subkey );
     return S_OK;
 }
 
@@ -2366,8 +2513,8 @@ static const struct IApplicationDataContainerMethodsVtbl container_methods_vtbl 
 container_methods_GetAllContains,
 };
 
-static HRESULT container_create( ApplicationDataLocality locality, struct application_data *owner,
-                                 IApplicationDataContainer **out )
+static HRESULT container_create_subkey( ApplicationDataLocality locality, struct application_data *owner,
+                                        const WCHAR *subkey, IApplicationDataContainer **out )
 {
     struct application_data_container *impl;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
@@ -2376,9 +2523,17 @@ static HRESULT container_create( ApplicationDataLocality locality, struct applic
     impl->ref = 1;
     impl->locality = locality;
     impl->owner = owner;
-    settings_subkey( locality, impl->subkey, ARRAY_SIZE(impl->subkey) );
+    lstrcpynW( impl->subkey, subkey, ARRAY_SIZE(impl->subkey) );
     *out = &impl->IApplicationDataContainer_iface;
     return S_OK;
+}
+
+static HRESULT container_create( ApplicationDataLocality locality, struct application_data *owner,
+                                 IApplicationDataContainer **out )
+{
+    WCHAR subkey[512];
+    settings_subkey( locality, subkey, ARRAY_SIZE(subkey) );
+    return container_create_subkey( locality, owner, subkey, out );
 }
 
 static HRESULT WINAPI application_data_get_LocalSettings( IApplicationData *iface, IApplicationDataContainer **value )
