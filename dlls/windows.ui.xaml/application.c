@@ -77,22 +77,11 @@ static HRESULT WINAPI app_view_activated_Invoke(
         IInspectable *overrides = NULL;
         HRESULT hr_uwp, hr_winui;
 
-        hr_winui = IInspectable_QueryInterface( current_application->outer, &IID_IApplicationOverrides_WinUI, (void **)&overrides );
-        WARN( "QI IApplicationOverrides_WinUI returned hr %#lx, overrides %p\n", hr_winui, overrides );
-        if (SUCCEEDED(hr_winui) && overrides)
-        {
-            const struct abi_app_overrides_winui *ov = (const struct abi_app_overrides_winui *)overrides;
-            HRESULT (WINAPI *on_launched)( void *, void * ) = ov->lpVtbl->OnLaunched;
-            WARN( "invoking WinUI3 App OnLaunched %p (overrides %p, args %p)\n",
-                   on_launched, overrides, args );
-            if (on_launched) on_launched( overrides, args );
-            IInspectable_Release( overrides );
-        }
-        else
+        if (!xaml_is_winui3())
         {
             hr_uwp = IInspectable_QueryInterface( current_application->outer, &IID_IApplicationOverrides_UWP, (void **)&overrides );
             WARN( "QI IApplicationOverrides_UWP returned hr %#lx, overrides %p\n", hr_uwp, overrides );
-            if (SUCCEEDED(hr_uwp) && overrides)
+            if (SUCCEEDED(hr_uwp) && overrides && overrides != (IInspectable *)&current_application->overrides_uwp_iface)
             {
                 const struct abi_app_overrides_uwp *ov = (const struct abi_app_overrides_uwp *)overrides;
                 __x_ABI_CWindows_CApplicationModel_CActivation_CActivationKind kind = 0;
@@ -115,8 +104,73 @@ static HRESULT WINAPI app_view_activated_Invoke(
             }
             else
             {
-                WARN( "outer %p does not implement IApplicationOverrides (WinUI/UWP), skipping OnLaunched\n",
-                      current_application->outer );
+                if (overrides) IInspectable_Release( overrides );
+                overrides = NULL;
+                hr_winui = IInspectable_QueryInterface( current_application->outer, &IID_IApplicationOverrides_WinUI, (void **)&overrides );
+                WARN( "QI IApplicationOverrides_WinUI returned hr %#lx, overrides %p\n", hr_winui, overrides );
+                if (SUCCEEDED(hr_winui) && overrides && overrides != (IInspectable *)&current_application->overrides_uwp_iface)
+                {
+                    const struct abi_app_overrides_winui *ov = (const struct abi_app_overrides_winui *)overrides;
+                    HRESULT (WINAPI *on_launched)( void *, void * ) = ov->lpVtbl->OnLaunched;
+                    WARN( "invoking WinUI3 App OnLaunched %p (overrides %p, args %p)\n",
+                           on_launched, overrides, args );
+                    if (on_launched) on_launched( overrides, args );
+                    IInspectable_Release( overrides );
+                }
+                else
+                {
+                    if (overrides) IInspectable_Release( overrides );
+                    WARN( "outer %p does not implement IApplicationOverrides (UWP/WinUI), skipping OnLaunched\n",
+                          current_application->outer );
+                }
+            }
+        }
+        else
+        {
+            hr_winui = IInspectable_QueryInterface( current_application->outer, &IID_IApplicationOverrides_WinUI, (void **)&overrides );
+            WARN( "QI IApplicationOverrides_WinUI returned hr %#lx, overrides %p\n", hr_winui, overrides );
+            if (SUCCEEDED(hr_winui) && overrides && overrides != (IInspectable *)&current_application->overrides_uwp_iface)
+            {
+                const struct abi_app_overrides_winui *ov = (const struct abi_app_overrides_winui *)overrides;
+                HRESULT (WINAPI *on_launched)( void *, void * ) = ov->lpVtbl->OnLaunched;
+                WARN( "invoking WinUI3 App OnLaunched %p (overrides %p, args %p)\n",
+                       on_launched, overrides, args );
+                if (on_launched) on_launched( overrides, args );
+                IInspectable_Release( overrides );
+            }
+            else
+            {
+                if (overrides) IInspectable_Release( overrides );
+                overrides = NULL;
+                hr_uwp = IInspectable_QueryInterface( current_application->outer, &IID_IApplicationOverrides_UWP, (void **)&overrides );
+                WARN( "QI IApplicationOverrides_UWP returned hr %#lx, overrides %p\n", hr_uwp, overrides );
+                if (SUCCEEDED(hr_uwp) && overrides && overrides != (IInspectable *)&current_application->overrides_uwp_iface)
+                {
+                    const struct abi_app_overrides_uwp *ov = (const struct abi_app_overrides_uwp *)overrides;
+                    __x_ABI_CWindows_CApplicationModel_CActivation_CActivationKind kind = 0;
+                    if (args) __x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgs_get_Kind( args, &kind );
+                    if (kind == 0 /* ActivationKind_Launch */)
+                    {
+                        HRESULT (WINAPI *on_launched)( void *, void * ) = ov->lpVtbl->OnLaunched;
+                        WARN( "invoking UWP App OnLaunched via QI %p (overrides %p, args %p)\n",
+                               on_launched, overrides, args );
+                        if (on_launched) on_launched( overrides, args );
+                    }
+                    else
+                    {
+                        HRESULT (WINAPI *on_activated)( void *, void * ) = ov->lpVtbl->OnActivated;
+                        WARN( "invoking UWP App OnActivated(kind=%d) via QI %p (overrides %p, args %p)\n",
+                               (int)kind, on_activated, overrides, args );
+                        if (on_activated) on_activated( overrides, args );
+                    }
+                    IInspectable_Release( overrides );
+                }
+                else
+                {
+                    if (overrides) IInspectable_Release( overrides );
+                    WARN( "outer %p does not implement IApplicationOverrides (WinUI/UWP), skipping OnLaunched\n",
+                          current_application->outer );
+                }
             }
         }
     }
@@ -790,11 +844,12 @@ static HRESULT WINAPI application_Exit( void *iface )
 
 static HRESULT WINAPI application_QueryInterface( IApplication *iface, REFIID iid, void **out )
 {
+    static __thread struct application *s_qi_app = NULL;
     struct application *impl = impl_from_IApplication( iface );
 
     TRACE( "application_QueryInterface iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (impl->outer &&
+    if (impl->outer && s_qi_app != impl &&
         !IsEqualGUID( iid, &IID_IApplication ) &&
         !IsEqualGUID( iid, &IID_IApplication_WinUI ) &&
         !IsEqualGUID( iid, &IID_IApplication_WinUI3 ) &&
@@ -802,7 +857,14 @@ static HRESULT WINAPI application_QueryInterface( IApplication *iface, REFIID ii
         !IsEqualGUID( iid, &IID_IFrameworkElement2_Mcg ) &&
         !IsEqualGUID( iid, &IID_IWindow_Mcg ) &&
         !IsEqualGUID( iid, &IID_Windows_UI_Xaml_Application ))
-        return IInspectable_QueryInterface( impl->outer, iid, out );
+    {
+        struct application *prev = s_qi_app;
+        HRESULT hr;
+        s_qi_app = impl;
+        hr = IInspectable_QueryInterface( impl->outer, iid, out );
+        s_qi_app = prev;
+        return hr;
+    }
 
     if (IsEqualGUID( iid, &IID_IApplication_WinUI3 ))
     {

@@ -65,8 +65,8 @@ BOOL xaml_dialect_is_app_overrides_iid( REFIID iid )
 
 BOOL xaml_dialect_is_metadata_provider_iid( REFIID iid )
 {
-    return IsEqualGUID( iid, &IID_IXamlMetadataProvider_WinUI ) ||
-           IsEqualGUID( iid, &IID_IXamlMetadataProvider_UWP );
+    return IsEqualGUID( iid, &IID_IXamlMetadataProvider_UWP ) ||
+           (xaml_is_winui3() && IsEqualGUID( iid, &IID_IXamlMetadataProvider_WinUI ));
 }
 
 HRESULT uwp_qi_metadata_provider( void *app_outer, void **provider )

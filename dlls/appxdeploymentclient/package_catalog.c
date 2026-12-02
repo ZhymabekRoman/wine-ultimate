@@ -49,7 +49,6 @@ struct package_catalog
     IPackageCatalog3 IPackageCatalog3_iface;
     IWeakReferenceSource IWeakReferenceSource_iface;
     struct pkg_cat_weak_ref *weak_ref;
-    LONG ref;
     IPackage *package;
     CRITICAL_SECTION cs;
     struct package_catalog_event *events;
@@ -162,8 +161,7 @@ static HRESULT WINAPI package_catalog_QueryInterface( IPackageCatalog *iface, RE
 static ULONG WINAPI package_catalog_AddRef( IPackageCatalog *iface )
 {
     struct package_catalog *impl = impl_from_IPackageCatalog( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
-    if (impl->weak_ref) InterlockedIncrement( &impl->weak_ref->ref_strong );
+    ULONG ref = InterlockedIncrement( &impl->weak_ref->ref_strong );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -221,15 +219,11 @@ static void catalog_list_unregister( struct package_catalog *cat )
 static ULONG WINAPI package_catalog_Release( IPackageCatalog *iface )
 {
     struct package_catalog *impl = impl_from_IPackageCatalog( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (impl->weak_ref)
-    {
-        if (!InterlockedDecrement( &impl->weak_ref->ref_strong ))
-            IWeakReference_Release( &impl->weak_ref->IWeakReference_iface );
-    }
+    ULONG ref = InterlockedDecrement( &impl->weak_ref->ref_strong );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     if (!ref)
     {
+        IWeakReference_Release( &impl->weak_ref->IWeakReference_iface );
         catalog_list_unregister( impl );
         EnterCriticalSection( &impl->cs );
         for (ULONG i = 0; i < impl->event_count; i++) IUnknown_Release( impl->events[i].handler );
@@ -533,7 +527,6 @@ static HRESULT package_catalog_create( IPackage *package, IPackageCatalog **out 
     impl->IPackageCatalog2_iface.lpVtbl = &package_catalog2_vtbl;
     impl->IPackageCatalog3_iface.lpVtbl = &package_catalog3_vtbl;
     impl->IWeakReferenceSource_iface.lpVtbl = &pkg_cat_wrs_vtbl;
-    impl->ref = 1;
     if (package)
     {
         impl->package = package;
@@ -794,17 +787,17 @@ void package_catalog_notify( enum package_catalog_event_type event_type,
             for (i = 0; i < active_catalog_count; i++)
             {
                 struct package_catalog *cat = active_catalogs[i];
-                LONG ref;
-                do
+                LONG ref = 0;
+                if (cat->weak_ref)
                 {
-                    ref = ReadNoFence( &cat->ref );
-                    if (ref <= 0) break;
-                } while (ref != InterlockedCompareExchange( &cat->ref, ref + 1, ref ));
-                if (ref > 0)
-                {
-                    if (cat->weak_ref) InterlockedIncrement( &cat->weak_ref->ref_strong );
-                    cats[cat_count++] = cat;
+                    do
+                    {
+                        ref = ReadNoFence( &cat->weak_ref->ref_strong );
+                        if (ref <= 0) break;
+                    } while (ref != InterlockedCompareExchange( &cat->weak_ref->ref_strong, ref + 1, ref ));
                 }
+                if (ref > 0)
+                    cats[cat_count++] = cat;
             }
         }
     }

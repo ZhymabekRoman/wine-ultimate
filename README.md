@@ -32,7 +32,7 @@
 | **Snipping Tool** (`SnippingTool.exe`) | **PASS** | 824 MiB `.msixbundle` installs via `winget`; renders dark `#202020` `500×200` Fluent toolbar (`+ New`, `ToggleSwitch`, two `DropDownButton`s, Text Actions, Smart Snip); `+ New` delivers `Click[0]` (`hr=0`) cleanly |
 | **Sticky Notes** (`Microsoft.Notes.exe`) | **PASS (UI)** | Installs via `winget`, launches with zero env vars; all 3 windows (`MainView`, `#FFF7D1` `NoteWindow`, `OnboardingWindow`) render concurrently (`IRichEditBox2`, `Windows.UI.Input.Inking`, `IInkCanvas`, `AppWindow`); sync gated on OS account (`WebAuthenticationCoreManager`) |
 | **Shapr3D** (`Shapr3D.exe`) | **PASS (Onboarding)** | Renders `Shapr3D` window (`1010×740`): `Accelerated Design Flow Across Devices`, `Get Started`, `Log In`, `English` selector |
-| **Windows Package Manager (`winget.exe`)** | **PASS** | `winget source update` (`source2.msix` via `IAppxFactory` + `windows.web` + `cabinet` MSZIP), `winget search`, `winget list`, and E2E `winget install` (`.msix` / `.msixbundle` up to 2 GiB + Win32 installers) |
+| **Windows Package Manager (`winget.exe`)** | **PASS** | `winget source update` (`source2.msix` via `IAppxFactory` + `windows.web` + `cabinet` MSZIP), `winget search`, `winget list`, and E2E `winget install` (`--source winget` & `--source msstore` exit `0`, `.msix` / `.msixbundle` up to 2 GiB + Win32 installers) |
 | **PowerShell 7** (`pwsh.exe`) | **PASS** | `pwsh.exe` `7.4.6` CLI execution (`rc=0`) |
 | **AppInstaller** (`AppInstaller.exe`) | **PASS** | `.msix` & `.msixbundle` (`IAppxDigestProvider`, `IAppxManifestPackageId2`, PRI, `AddPackageOptions`, `AddPackageByUriAsync`) E2E |
 | **WhatsApp Desktop** (`WhatsApp.Root.exe`) | **PASS (Startup / Onboarding)** | Reaches native `"Welcome to WhatsApp"` / `"Log in"` + SwapChain window (`28/28` host bridges `S_OK`, `IGridStatics` WinUI 3 MIDL3 ABI fixed, `wineserver` message-pump storm cut `−83.4%`) |
@@ -48,6 +48,12 @@
 
 ### Microsoft Paint
 ![Microsoft Paint](docs/screenshots/mspaint.png)
+
+### WinUI 3 Gallery
+![WinUI 3 Gallery](docs/screenshots/winui3_gallery.png)
+
+### Windows Sound Recorder
+![Windows Sound Recorder](docs/screenshots/sound_recorder.png)
 
 ### Windows Clock
 ![Windows Clock](docs/screenshots/clock.png)

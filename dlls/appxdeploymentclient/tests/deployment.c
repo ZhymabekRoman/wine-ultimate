@@ -28,6 +28,7 @@
 #include "winstring.h"
 #include "winreg.h"
 #include "asyncinfo.h"
+#include "weakreference.h"
 #include "activation.h"
 
 #include "wine/test.h"
@@ -877,6 +878,39 @@ static void test_package_catalog( void )
             ok( hr == E_NOTIMPL, "RemoveOptionalPackagesAsync hr %#lx\n", hr );
 
             cat3->lpVtbl->Release( cat3 );
+        }
+
+        /* 7. Test IWeakReferenceSource -> IWeakReference::Resolve refcounting */
+        {
+            static const GUID IID_wrs_test = { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+            static const GUID IID_insp_test = { 0xaf86e2e0, 0xb12d, 0x4c6a, { 0x9c, 0x5a, 0xd7, 0xaa, 0x65, 0x10, 0x1e, 0x90 } };
+            IWeakReferenceSource *wrs = NULL;
+            IWeakReference *wr = NULL;
+            IInspectable *resolved = NULL;
+            ULONG ref_after_resolve, ref_after_rel;
+
+            hr = catalog->lpVtbl->QueryInterface( catalog, &IID_wrs_test, (void **)&wrs );
+            ok( hr == S_OK && wrs != NULL, "QI(IWeakReferenceSource) hr %#lx\n", hr );
+            if (SUCCEEDED( hr ) && wrs)
+            {
+                hr = IWeakReferenceSource_GetWeakReference( wrs, &wr );
+                ok( hr == S_OK && wr != NULL, "GetWeakReference hr %#lx\n", hr );
+                if (SUCCEEDED( hr ) && wr)
+                {
+                    hr = wr->lpVtbl->Resolve( wr, &IID_insp_test, &resolved );
+                    ok( hr == S_OK && resolved != NULL, "Resolve hr %#lx resolved %p\n", hr, resolved );
+                    if (resolved)
+                    {
+                        ref_after_resolve = IInspectable_AddRef( resolved );
+                        ok( ref_after_resolve >= 3, "expected ref >= 3 after Resolve, got %lu\n", ref_after_resolve );
+                        IInspectable_Release( resolved );
+                        ref_after_rel = IInspectable_Release( resolved );
+                        ok( ref_after_rel >= 1, "expected catalog alive after releasing resolved, got %lu\n", ref_after_rel );
+                    }
+                    IWeakReference_Release( wr );
+                }
+                IWeakReferenceSource_Release( wrs );
+            }
         }
 
         catalog->lpVtbl->Release( catalog );
