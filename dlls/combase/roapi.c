@@ -235,7 +235,7 @@ static void seed_interop_projection( const WCHAR *class_name )
 static HRESULT probe_guid_region( const uint8_t *region, DWORD len, int is_blob, int strict,
                                   const WCHAR *class_name,
                                   HRESULT (WINAPI *pGetClassObject)(REFCLSID, REFIID, void **),
-                                  GUID *key )
+                                  const void *not_vtbl, GUID *key )
 {
     static WCHAR cached[64];
     GUID fallback = guid_zero;
@@ -250,6 +250,7 @@ static HRESULT probe_guid_region( const uint8_t *region, DWORD len, int is_blob,
         IClassFactory *factory = NULL;
         IInspectable *inspectable = NULL;
         HSTRING class_hstr = NULL;
+        void *vtbl = NULL;
 
         if (is_blob && region[i - 1] != 0x10) continue;
         if ((dver >> 12) < 1 || (dver >> 12) > 15) continue;
@@ -269,6 +270,7 @@ static HRESULT probe_guid_region( const uint8_t *region, DWORD len, int is_blob,
         if (SUCCEEDED( IClassFactory_CreateInstance( factory, NULL, &IID_IInspectable, (void **)&inspectable ) )
             && inspectable)
         {
+            vtbl = *(void **)inspectable;
             IInspectable_GetRuntimeClassName( inspectable, &class_hstr );
             IInspectable_Release( inspectable );
         }
@@ -280,13 +282,14 @@ static HRESULT probe_guid_region( const uint8_t *region, DWORD len, int is_blob,
             if (wcsicmp( WindowsGetStringRawBuffer( class_hstr, NULL ), class_name ) == 0)
             {
                 WindowsDeleteString( class_hstr );
-                if (memcmp( &guid, &guid_zero, sizeof(guid) ))
+                if (!not_vtbl || (vtbl && vtbl != not_vtbl))
                 {
                     *key = guid;
                     return S_OK;
                 }
-                /* The zero Guid-heap record is the binder's generic in-proc factory;
-                 * keep it as fallback, a class-specific record is preferred. */
+                /* A key the binder serves from its generic in-proc factory keeps the
+                 * shared stub projection vtable; keep it as fallback, a key whose
+                 * instance carries a class-specific vtable is preferred. */
                 if (!have_fallback) { fallback = guid; have_fallback = 1; }
             }
             WindowsDeleteString( class_hstr );
@@ -304,7 +307,8 @@ static HRESULT probe_guid_region( const uint8_t *region, DWORD len, int is_blob,
 }
 
 static void type_guid_gen5( const WCHAR *name, GUID *guid );
-static HRESULT mda_guid_probe( HMODULE module, const WCHAR *class_name, int strict, GUID *key );
+static HRESULT mda_guid_probe( HMODULE module, const WCHAR *class_name, int strict,
+                                const void *not_vtbl, GUID *key );
 
 /* .NET NativeAOT / RHBinder modules ship their managed metadata in a "Managed Data
  * Assembly" (MDA) container: a 12-stream directory (version 3) at the start of the
@@ -314,7 +318,8 @@ static HRESULT mda_guid_probe( HMODULE module, const WCHAR *class_name, int stri
  * the registry CLSID and the type-GUID chain both miss, probe both streams and keep
  * the key whose factory instance reports this class name; seed it into the AppModel
  * registry (ActivatableClassId\\<class>\\CLSID) so later activations skip the scan. */
-static HRESULT mda_guid_probe( HMODULE module, const WCHAR *class_name, int strict, GUID *key )
+static HRESULT mda_guid_probe( HMODULE module, const WCHAR *class_name, int strict,
+                                const void *not_vtbl, GUID *key )
 {
     HRESULT (WINAPI *pGetClassObject)(REFCLSID, REFIID, void **);
     WCHAR path[MAX_PATH];
@@ -359,7 +364,7 @@ static HRESULT mda_guid_probe( HMODULE module, const WCHAR *class_name, int stri
                 uint32_t off = dir[i * 2], sz = dir[i * 2 + 1];
                 if (off + (uint64_t)sz > size || sz < 16) continue;
                 if (SUCCEEDED( probe_guid_region( view + off, sz, i == 2, strict_pass,
-                                                  class_name, pGetClassObject, key ) ))
+                                                  class_name, pGetClassObject, not_vtbl, key ) ))
                 {
                     WCHAR cached[64];
                     if (SUCCEEDED( StringFromGUID2( key, cached, ARRAY_SIZE( cached ) ) ))
@@ -374,6 +379,252 @@ static HRESULT mda_guid_probe( HMODULE module, const WCHAR *class_name, int stri
         break;
     }
     UnmapViewOfFile( view );
+    return S_FALSE;
+}
+
+/* RHBinder images carry their class-object map as a CLSID array (parallel to the
+ * factory array): the generic entry hands out the shared 21-slot stub projection,
+ * class-specific entries hand out instances that carry the class's real projection
+ * vtable.  Scan the image for runs of 16-byte-aligned GUID-shaped records, hand each
+ * to the binder, and keep the key whose instance reports this runtime-class name with
+ * a vtable that is not the generic one. */
+static HRESULT binder_clsid_map_probe( HMODULE module, const WCHAR *class_name,
+                                       const void *generic_vtbl, GUID *key )
+{
+    HRESULT (WINAPI *pGetClassObject)(REFCLSID, REFIID, void **);
+    WCHAR path[MAX_PATH];
+    DWORD size, i, run, best_run = 0, best_off = 0;
+    HANDLE file, mapping;
+    uint8_t *view;
+    HRESULT hr = S_FALSE;
+
+    *key = guid_zero;
+    if (!GetModuleFileNameW( module, path, ARRAY_SIZE( path ) )) return E_FAIL;
+    if ((file = CreateFileW( path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                             OPEN_EXISTING, 0, NULL )) == INVALID_HANDLE_VALUE)
+        return HRESULT_FROM_WIN32( GetLastError() );
+    size = GetFileSize( file, NULL );
+    mapping = CreateFileMappingW( file, NULL, PAGE_WRITECOPY, 0, 0, NULL );
+    CloseHandle( file );
+    if (!mapping) return E_OUTOFMEMORY;
+    view = MapViewOfFile( mapping, FILE_MAP_READ, 0, 0, 0 );
+    CloseHandle( mapping );
+    if (!view) return E_OUTOFMEMORY;
+    if (!(pGetClassObject = (void *)GetProcAddress( module, "DllGetClassObject" )))
+    {
+        UnmapViewOfFile( view );
+        return E_FAIL;
+    }
+
+#define GUIDISH(p) ((p)[0] && ((p)[8] & 0xc0) == 0x80)
+    for (i = 0, run = 0; i + 16 <= size; i += 16)
+    {
+        if (GUIDISH( view + i )) run++;
+        else
+        {
+            if (run > best_run) { best_run = run; best_off = i - run * 16; }
+            run = 0;
+        }
+    }
+    if (run > best_run) { best_run = run; best_off = size - (size % 16 ? 16 : 0) - run * 16; }
+    TRACE("binder clsid map: run %u at %#lx\n", (unsigned int)best_run, best_off );
+
+    for (i = best_off; i + 16 <= best_off + best_run * 16; i += 16)
+    {
+        const GUID *cand = (const GUID *)(view + i);
+        IClassFactory *cf = NULL;
+        IInspectable *obj = NULL;
+        HSTRING name = NULL;
+
+        if (FAILED( pGetClassObject( cand, &IID_IClassFactory, (void **)&cf ) ) || !cf)
+            continue;
+        if (SUCCEEDED( IClassFactory_CreateInstance( cf, NULL, &IID_IInspectable,
+                                                     (void **)&obj ) ) && obj)
+        {
+            void *vtbl = *(void **)obj;
+            IInspectable_GetRuntimeClassName( obj, &name );
+            IInspectable_Release( obj );
+            if (name && !wcscmp( WindowsGetStringRawBuffer( name, NULL ), class_name )
+                    && vtbl != generic_vtbl)
+            {
+                *key = *cand;
+                WindowsDeleteString( name );
+                IClassFactory_Release( cf );
+                TRACE("binder clsid map: %s -> key %s\n", debugstr_w( class_name ),
+                      debugstr_guid( cand ) );
+                UnmapViewOfFile( view );
+                return S_OK;
+            }
+        }
+        if (name) WindowsDeleteString( name );
+        IClassFactory_Release( cf );
+    }
+#undef GUIDISH
+    UnmapViewOfFile( view );
+    return hr;
+}
+
+/* When *pcf currently answers the binder's generic key (its instance shares the
+ * generic 21-slot stub projection vtable), scan the image's stored wide "{guid}"
+ * class-object keys for this class and swap in the class-specific class factory,
+ * whose instances carry the class's own projection vtable. */
+static void binder_refine_generic( HRESULT (WINAPI *pDllGetClassObject)(REFCLSID, REFIID, void **),
+                                   HMODULE module, const WCHAR *interop_name,
+                                   const WCHAR *class_name, IClassFactory **pcf )
+{
+    IInspectable *obj = NULL;
+    void *seed_vtbl = NULL, *generic_vtbl = NULL;
+    IClassFactory *gen = NULL;
+    IInspectable *gen_obj = NULL;
+    HRESULT hr;
+
+{
+    static const GUID iid_insp = {0x35, 0, 0, {0xc0, 0, 0, 0, 0, 0, 0, 0x46}};
+    IActivationFactory *af = NULL;
+    hr = IClassFactory_CreateInstance( *pcf, NULL, &iid_insp, (void **)&obj );
+    if (FAILED( hr ))
+        hr = IClassFactory_CreateInstance( *pcf, NULL, &IID_IUnknown, (void **)&obj );
+    if (FAILED( hr ) && SUCCEEDED( IClassFactory_QueryInterface( *pcf, &IID_IActivationFactory,
+                                                                  (void **)&af ) ) && af)
+    {
+        hr = IActivationFactory_ActivateInstance( af, (IInspectable **)&obj );
+        IActivationFactory_Release( af );
+    }
+}
+    if (FAILED( hr ) || !obj)
+    {
+        TRACE("binder refine: %s instance create failed %#lx\n", debugstr_w( interop_name ), hr );
+        return;
+    }
+    seed_vtbl = *(void **)obj;
+    IInspectable_Release( obj );
+    if (SUCCEEDED( pDllGetClassObject( &guid_zero, &IID_IClassFactory, (void **)&gen ) ) && gen)
+    {
+        if (SUCCEEDED( IClassFactory_CreateInstance( gen, NULL, &IID_IInspectable,
+                                                     (void **)&gen_obj ) ) && gen_obj)
+        {
+            generic_vtbl = *(void **)gen_obj;
+            IInspectable_Release( gen_obj );
+        }
+        IClassFactory_Release( gen );
+    }
+    TRACE("binder refine: %s seed %p generic %p\n", debugstr_w( interop_name ), seed_vtbl, generic_vtbl );
+    if (!seed_vtbl || seed_vtbl != generic_vtbl) return;
+    {
+        GUID key;
+        WCHAR buf[64];
+        IClassFactory *specific = NULL;
+
+        if (SUCCEEDED( binder_clsid_map_probe( module, class_name, generic_vtbl, &key ) )
+                && memcmp( &key, &guid_zero, sizeof(key) )
+                && SUCCEEDED( StringFromGUID2( &key, buf, ARRAY_SIZE( buf ) ) )
+                && SUCCEEDED( pDllGetClassObject( (REFCLSID)buf, &IID_IClassFactory,
+                                                  (void **)&specific ) ) && specific)
+        {
+            IClassFactory_Release( *pcf );
+            *pcf = specific;
+            seed_inproc_clsid( interop_name, buf );
+            TRACE("binder %s: swapped to class-specific key %s\n", debugstr_w( interop_name ),
+                  debugstr_w( buf ) );
+        }
+    }
+}
+
+/* The .NET Native / RHBinder app image (the module exporting DllGetClassObject) carries
+ * a generated projection class for every projected runtime class: the binder's
+ * class-specific key answers a class factory whose instances are the __interop class
+ * objects, and those carry the class's real projection vtable.  When the projection
+ * mapping is seeded (ActivatableClassId\__interop.<class>\CLSID + Server) hand the
+ * caller that class object instead of the host dll's builtin face, which projects
+ * through the binder's generic RID stub vtable.  The module is kept loaded for the
+ * lifetime of the process so the projection vtable stays valid. */
+static HRESULT binder_projection_factory( const WCHAR *class_name, IActivationFactory **factory )
+{
+    static const WCHAR appmodel_key[] = L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\ActivatableClassId";
+    static const WCHAR interop_prefix[] = L"__interop.";
+    WCHAR interop_name[256], clsid[64], server[MAX_PATH];
+    HRESULT (WINAPI *pDllGetClassObject)(REFCLSID, REFIID, void **);
+    HKEY hkey_root, hkey_class;
+    IClassFactory *cf = NULL;
+    HMODULE module;
+    DWORD type, size;
+    HRESULT hr;
+
+    swprintf( interop_name, ARRAY_SIZE( interop_name ), L"%s%s", interop_prefix, class_name );
+    server[0] = 0;
+    if (FAILED( read_inproc_clsid( HKEY_CURRENT_USER, interop_name, clsid, ARRAY_SIZE( clsid ) ) ))
+    {
+        if (RegOpenKeyExW( HKEY_CURRENT_USER, appmodel_key, 0, KEY_READ, &hkey_root )) return S_FALSE;
+        if (RegOpenKeyExW( hkey_root, interop_name, 0, KEY_READ, &hkey_class ))
+        {
+            RegCloseKey( hkey_root );
+            return S_FALSE;
+        }
+        size = sizeof( clsid );
+        if (RegQueryValueExW( hkey_class, L"CLSID", 0, &type, (BYTE *)clsid, &size )
+                || (type != REG_SZ && type != REG_EXPAND_SZ))
+        {
+            RegCloseKey( hkey_class );
+            RegCloseKey( hkey_root );
+            return S_FALSE;
+        }
+        size = sizeof( server );
+        if (RegQueryValueExW( hkey_class, L"Server", 0, &type, (BYTE *)server, &size )
+                || (type != REG_SZ && type != REG_EXPAND_SZ))
+            server[0] = 0;
+        RegCloseKey( hkey_class );
+        RegCloseKey( hkey_root );
+    }
+    if (!server[0])
+    {
+        /* No Server value in the seed: the RHBinder image is the app dll beside the exe. */
+        WCHAR *dot;
+        if (!GetModuleFileNameW( 0, server, ARRAY_SIZE( server ) )) return S_FALSE;
+        if (!(dot = wcsrchr( server, '.' )) || wcscmp( dot, L".exe" )) return S_FALSE;
+        wcscpy( dot, L".dll" );
+    }
+    if (!(module = LoadLibraryExW( server, NULL, LOAD_WITH_ALTERED_SEARCH_PATH )))
+        return S_FALSE;
+    if (!(pDllGetClassObject = (void *)GetProcAddress( module, "DllGetClassObject" )))
+    {
+        FreeLibrary( module );
+        return S_FALSE;
+    }
+    hr = pDllGetClassObject( (REFCLSID)clsid, &IID_IClassFactory, (void **)&cf );
+    TRACE("binder %s: DllGetClassObject(%s) -> %#lx cf %p\n", debugstr_w( interop_name ),
+          debugstr_w( clsid ), hr, cf );
+    if (SUCCEEDED( hr ) && cf)
+    {
+        binder_refine_generic( pDllGetClassObject, module, interop_name, class_name, &cf );
+        hr = IClassFactory_QueryInterface( cf, &IID_IActivationFactory, (void **)factory );
+        IClassFactory_Release( cf );
+        return hr;
+    }
+
+    /* The seeded type-GUID key missed the binder's map; probe the image's MDA
+     * Guid/Blob streams for the class-specific key (exact-name pass only). */
+    {
+        GUID key;
+        WCHAR buf[64];
+
+        if (SUCCEEDED( mda_guid_probe( module, class_name, 1, NULL, &key ) )
+                && SUCCEEDED( StringFromGUID2( &key, buf, ARRAY_SIZE( buf ) ) ))
+        {
+            hr = pDllGetClassObject( (REFCLSID)buf, &IID_IClassFactory, (void **)&cf );
+            if (FAILED( hr ) || !cf)
+                hr = pDllGetClassObject( &key, &IID_IClassFactory, (void **)&cf );
+            if (SUCCEEDED( hr ) && cf)
+            {
+                seed_inproc_clsid( interop_name, buf );
+                binder_refine_generic( pDllGetClassObject, module, interop_name, class_name, &cf );
+                hr = IClassFactory_QueryInterface( cf, &IID_IActivationFactory, (void **)factory );
+                IClassFactory_Release( cf );
+                FreeLibrary( module );
+                return hr;
+            }
+        }
+    }
+    FreeLibrary( module );
     return S_FALSE;
 }
 
@@ -869,7 +1120,17 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
 
     {
         static const GUID iid_inspectable = {0x00000035, 0, 0, {0xc0, 0, 0, 0, 0, 0, 0, 0x46}};
-        if (IsEqualGUID( iid, &iid_inspectable )) seed_interop_projection( raw );
+        if (IsEqualGUID( iid, &iid_inspectable ))
+        {
+            IActivationFactory *projection = NULL;
+            seed_interop_projection( raw );
+            if (SUCCEEDED( binder_projection_factory( raw, &projection ) ) && projection)
+            {
+                TRACE("binder projection class object answers %s\n", debugstr_w( raw ));
+                *factory = projection;
+                return S_OK;
+            }
+        }
     }
     hr = get_library_for_classid(raw, &library);
     if (FAILED(hr))
@@ -988,7 +1249,7 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
                          * the binder for the factory whose instance reports this class
                          * name; the winning GUID is seeded into the AppModel registry. */
                         GUID key;
-                        if (SUCCEEDED( mda_guid_probe( *module, raw, 0, &key ) ))
+                        if (SUCCEEDED( mda_guid_probe( *module, raw, 0, NULL, &key ) ))
                         {
                             hr2 = pDllGetClassObject(&key, &IID_IClassFactory, (void **)&class_factory);
                             TRACE("MDA guid-stream probe for %s (%s) -> %#lx\n", debugstr_w(raw), debugstr_guid(&key), hr2);

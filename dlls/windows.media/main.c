@@ -40,6 +40,7 @@ static const void * const reference_tracker_vtbl[];
 
 static HRESULT WINAPI tracker_QI( void *iface, REFIID iid, void **out )
 {
+    TRACE( "tracker QI %s\n", debugstr_guid( iid ) );
     if (!IsEqualGUID( iid, &IID_IUnknown ) && !IsEqualGUID( iid, &IID_IInspectable ) &&
         !IsEqualGUID( iid, &IID_IAgileObject ) && !IsEqualGUID( iid, &IID_IReferenceTracker_local ))
     {
@@ -345,11 +346,12 @@ static HRESULT WINAPI tracker_UpdatePointer( void *iface, void **v ) {
     TRACE( "tracker UpdatePointer\n" ); return S_OK; }
 
 static struct reference_tracker reference_tracker;
+static struct reference_tracker reference_tracker_mpi;
 
-static inline BOOL winrt_tracker_QI( REFIID iid, void **out )
+static inline BOOL winrt_tracker_QI( REFIID iid, void **out, struct reference_tracker *self )
 {
     if (!IsEqualGUID( iid, &IID_IReferenceTracker_local )) return FALSE;
-    *out = (void *)&reference_tracker;
+    *out = (void *)self;
     return TRUE;
 }
 
@@ -376,7 +378,7 @@ static const GUID IID_ICodecInfo_local =
 struct codec_info { const void *lpVtbl; LONG ref; };
 static HRESULT WINAPI cinfo_QI( void *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICodecInfo_local ))
@@ -431,7 +433,7 @@ static HRESULT codec_info_create( void **out )
 struct codec_iter { const void *lpVtbl; LONG ref; UINT32 idx; };
 static HRESULT WINAPI ci_iter_QI( void *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IIterator_CodecInfo ))
@@ -506,7 +508,7 @@ struct codec_vec_view
 static HRESULT WINAPI cvv_QI( void *iface, REFIID iid, void **out )
 {
     struct codec_vec_view *impl = CONTAINING_RECORD( iface, struct codec_vec_view, lpVtbl_view );
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IVectorView_CodecInfo ))
@@ -557,7 +559,7 @@ static HRESULT WINAPI cvv_it_QI( void *iface, REFIID iid, void **out )
 {
     struct codec_vec_view *impl = CONTAINING_RECORD( iface, struct codec_vec_view, lpVtbl_iterable );
     return cvv_QI( &impl->lpVtbl_view, iid, out );
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
 }
 static ULONG WINAPI cvv_it_AddRef( void *iface )
 {
@@ -600,7 +602,7 @@ struct codec_async_op
 static HRESULT WINAPI cao_QI( void *iface, REFIID iid, void **out )
 {
     struct codec_async_op *impl = CONTAINING_RECORD( iface, struct codec_async_op, lpVtbl_op );
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncOperation_IVectorView_CodecInfo ))
@@ -709,7 +711,7 @@ static const void * const cao_info_vtbl[] =
 struct codec_query { const void *lpVtbl; LONG ref; };
 static HRESULT WINAPI cq_QI( void *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICodecQuery_local ))
@@ -763,7 +765,7 @@ static const void * const cq_vtbl[] =
 
 static HRESULT WINAPI cq_fac_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
@@ -817,7 +819,7 @@ static struct codec_subtypes_factory codec_subtypes_factory_obj;
 
 static HRESULT WINAPI cs_fac_QI( void *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
@@ -903,7 +905,7 @@ struct media_source
 
 static HRESULT WINAPI ms_QI_impl( struct media_source *impl, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaSource2_local ))
@@ -1053,7 +1055,7 @@ static HRESULT media_async_action_create( void **out )
 static HRESULT WINAPI aa_QI( void *iface, REFIID iid, void **out )
 {
     struct media_async_action *impl = CONTAINING_RECORD( iface, struct media_async_action, lpVtbl_aa );
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncAction ) ||
         IsEqualGUID( iid, &IID_IAsyncInfo_local ))
@@ -1128,7 +1130,7 @@ static struct media_streaming_info *si_from_iface( void *iface )
 static HRESULT WINAPI si_QI( void *iface, REFIID iid, void **out )
 {
     struct media_streaming_info *impl = si_from_iface( iface );
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaStreamingInfo_local ))
         *out = &impl->lpVtbl_si;
@@ -1227,7 +1229,7 @@ static HRESULT media_resource_create( IInspectable *uri, void **out )
 static HRESULT WINAPI mr_QI( void *iface, REFIID iid, void **out )
 {
     struct media_resource *impl = mr_from_iface( iface );
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaResource_local ))
         *out = &impl->lpVtbl_mr;
@@ -1406,7 +1408,7 @@ static struct media_source_factory media_source_factory_obj;
 
 static HRESULT WINAPI ms_fac_QI( void *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
@@ -1518,7 +1520,7 @@ static struct mpl_items_vec *mpl_vec_from_iface( void *iface )
 static HRESULT WINAPI mpl_vec_QI( void *iface, REFIID iid, void **out )
 {
     struct mpl_items_vec *impl = mpl_vec_from_iface( iface );
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IObservableVector_MediaPlaybackItem ))
@@ -1709,7 +1711,7 @@ static struct media_playback_list *mpl_from_iface( void *iface )
 static HRESULT WINAPI mpl_QI( void *iface, REFIID iid, void **out )
 {
     struct media_playback_list *impl = mpl_from_iface( iface );
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaPlaybackList ))
@@ -1780,6 +1782,7 @@ static HRESULT WINAPI mpl_get_CurrentItem( void *iface, void **v )
         IUnknown_Release( (IUnknown *)item );
     }
     *v = mpl_item_at( impl, impl->current_index );
+    TRACE( "returning item %p\n", *v );
     return S_OK;
 }
 static HRESULT WINAPI mpl_get_CurrentItemIndex( void *iface, UINT32 *v )
@@ -1907,7 +1910,7 @@ struct mpl_timespan
 static HRESULT WINAPI ts_QI( void *iface, REFIID iid, void **out )
 {
     struct mpl_timespan *impl = CONTAINING_RECORD( iface, struct mpl_timespan, vtbl );
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ITimeSpan ))
     {
@@ -2050,7 +2053,7 @@ static struct media_playback_item *mpi_from_iface( void *iface )
 static HRESULT WINAPI mpi_QI( void *iface, REFIID iid, void **out )
 {
     struct media_playback_item *impl = mpi_from_iface( iface );
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker_mpi )) return S_OK;
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaPlaybackItem ))
@@ -2066,10 +2069,15 @@ static HRESULT WINAPI mpi_QI( void *iface, REFIID iid, void **out )
     InterlockedIncrement( &impl->ref );
     return S_OK;
 }
-static ULONG WINAPI mpi_AddRef( void *iface ) { return InterlockedIncrement( &mpi_from_iface( iface )->ref ); }
+static ULONG WINAPI mpi_AddRef( void *iface )
+{
+    TRACE( "iface %p\n", iface );
+    return InterlockedIncrement( &mpi_from_iface( iface )->ref );
+}
 static ULONG WINAPI mpi_Release( void *iface )
 {
     struct media_playback_item *impl = mpi_from_iface( iface );
+    TRACE( "iface %p\n", iface );
     ULONG r = InterlockedDecrement( &impl->ref );
     if (!r)
     {
@@ -2102,7 +2110,7 @@ struct mpi_stub
 static HRESULT WINAPI stub_QI( void *iface, REFIID iid, void **out )
 {
     struct mpi_stub *impl = CONTAINING_RECORD( iface, struct mpi_stub, vtbl );
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ))
     {
@@ -2227,6 +2235,7 @@ static HRESULT WINAPI mpi_get_PlaybackSession( void *iface, void **out )
 }
 static HRESULT WINAPI mpi_get_AppMediaProperties( void *iface, void **out )
 {
+    TRACE( "iface %p\n", iface );
     return mpi_stub_create( stub_display_vtbl, L"Windows.Media.Playback.AppMediaProperties", out );
 }
 static HRESULT WINAPI mpi_AddToTimeline( void *iface, void *list ) { return S_OK; }
@@ -2253,6 +2262,28 @@ static const void * const mpi2_vtbl[] =
     mpi2_add_ActiveCuesChanged, mpi2_remove_ActiveCuesChanged,
 };
 
+/* The {11d3b13a} projection face of MediaPlaybackItem: the IReferenceTracker prefix
+ * shared with the generic tracker, continued by the class's own IMediaPlaybackItem
+ * methods in IDL slot order.  CoreRT projects an activated object by calling this
+ * vtable directly, so the slots past the tracker prefix must be the class's methods,
+ * not the generic stub's. */
+static const void * const mpi_tracker_vtbl[] =
+{
+    tracker_QI, tracker_AddRef, tracker_Release,
+    tracker_GetIids, tracker_IncrementExternalCount,
+    tracker_DecrementExternalCount, tracker_SetExternalCount,
+    tracker_GetWeakReferenceCount, tracker_IsObjectStatic, tracker_IsSameContext,
+    tracker_UpdatePointer, tracker_GetRCN, tracker_GetTL,
+    mpi_get_AudioPlaylist, mpi_get_AudioSourceList,
+    mpi_get_AVDS, mpi_put_AVDS,
+    mpi_get_Timeline, mpi_get_PlaybackSession, mpi_get_AppMediaProperties,
+    mpi_GetDisplayProperties, mpi_get_MediaSource,
+    mpi_put_Source, mpi_get_Source,
+    mpi_AddToTimeline, mpi_RemoveFromTimeline, mpi_SetCurrentTime,
+    stub_nop, stub_nop, stub_nop, stub_nop, stub_nop, stub_nop,
+};
+static struct reference_tracker reference_tracker_mpi = { (const void **)mpi_tracker_vtbl };
+
 static HRESULT media_playback_item_create( void **out )
 {
     struct media_playback_item *impl;
@@ -2267,7 +2298,7 @@ static HRESULT media_playback_item_create( void **out )
 
 static HRESULT WINAPI mpi_fac_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
     {
@@ -2303,7 +2334,7 @@ static IActivationFactory mpi_factory_obj = { &mpi_fac_vtbl };
 
 static HRESULT WINAPI mpl_fac_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out )) return S_OK;
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
     {
