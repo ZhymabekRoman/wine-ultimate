@@ -523,6 +523,79 @@ static inline struct activated_event_args *impl_from_IProtocolActivatedEventArgs
 static ULONG WINAPI splash_AddRef( void *iface );
 static ULONG WINAPI splash_Release( void *iface );
 
+static const GUID IID_IReferenceTracker_acore =
+    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+
+/* CoreRT projects every WinRT face through the shared {11d3b13a} stub:
+ * IUnknown(3) + IReferenceTracker(3) + IApplicationDataContainerMethods(2) +
+ * IPropertyValue(3). */
+struct acore_tracker
+{
+    const void **lpVtbl;
+    LONG ref;
+};
+static struct acore_tracker acore_tracker_obj = { NULL, 1 };
+
+static HRESULT WINAPI acore_tracker_QI( void *iface, REFIID iid, void **out )
+{
+    struct acore_tracker *impl = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IReferenceTracker_acore ))
+    {
+        InterlockedIncrement( &impl->ref );
+        *out = impl;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI acore_tracker_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct acore_tracker *)iface)->ref );
+}
+static ULONG WINAPI acore_tracker_Release( void *iface )
+{
+    return InterlockedDecrement( &((struct acore_tracker *)iface)->ref );
+}
+static HRESULT WINAPI acore_tracker_Enable( void *iface ) { return S_OK; }
+static HRESULT WINAPI acore_tracker_GetCounts( void *iface, ULONG *external, ULONG *weak )
+{
+    if (external) *external = 1;
+    if (weak) *weak = 0;
+    return S_OK;
+}
+static HRESULT WINAPI acore_tracker_Disable( void *iface ) { return S_OK; }
+static HRESULT WINAPI acore_tracker_GetContainer( void *iface, HSTRING name, void **out )
+{
+    if (out) *out = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI acore_tracker_CreateContainer( void *iface, HSTRING name, INT32 type, void **out )
+{
+    if (out) *out = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI acore_tracker_GetType( void *iface, INT32 *type )
+{
+    if (type) *type = 0;
+    return S_OK;
+}
+static HRESULT WINAPI acore_tracker_GetValue( void *iface, void **out )
+{
+    if (out) *out = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI acore_tracker_GetValueArray( void *iface, void *out ) { return S_OK; }
+
+static const void *const acore_tracker_vtbl[] =
+{
+    acore_tracker_QI, acore_tracker_AddRef, acore_tracker_Release,
+    acore_tracker_Enable, acore_tracker_GetCounts, acore_tracker_Disable,
+    acore_tracker_GetContainer, acore_tracker_CreateContainer,
+    acore_tracker_GetType, acore_tracker_GetValue, acore_tracker_GetValueArray,
+};
+
 static HRESULT WINAPI activated_event_args_QueryInterface( __x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgs *iface, REFIID iid, void **out )
 {
     struct activated_event_args *impl = impl_from_IActivatedEventArgs( iface );
@@ -660,6 +733,13 @@ static HRESULT WINAPI activated_event_args_QueryInterface( __x_ABI_CWindows_CApp
         }
         if (impl->prop_set)
             return IInspectable_QueryInterface( impl->prop_set, iid, out );
+    }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_acore ))
+    {
+        acore_tracker_obj.lpVtbl = acore_tracker_vtbl;
+        InterlockedIncrement( &acore_tracker_obj.ref );
+        *out = &acore_tracker_obj;
+        return S_OK;
     }
     FIXME( "activated_event_args: %s not implemented.\n", debugstr_guid( iid ) );
     TRACE( "activated_event_args_QI unmatched iid %s kind=%d\n", debugstr_guid( iid ), impl->kind );

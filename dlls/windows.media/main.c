@@ -19,6 +19,7 @@
 
 #include "initguid.h"
 #include "private.h"
+#include "roapi.h"
 #include <stdint.h>
 
 #include "wine/debug.h"
@@ -2288,6 +2289,28 @@ static HRESULT media_playback_item_create( void **out )
 {
     struct media_playback_item *impl;
     if (!out) return E_POINTER;
+    /* A CoreRT app image carries the class's real projection vtable (the Mda
+     * class-info instantiated form); hand the app its own projection object so
+     * calls past the shared stub's vtable length land on real thunks.  Apps
+     * without a seeded binder projection fall back to the builtin face. */
+    IActivationFactory *factory;
+    HSTRING class_str;
+    if (SUCCEEDED( WindowsCreateString( L"Windows.Media.Playback.MediaPlaybackItem", 40, &class_str ) ))
+    {
+        if (SUCCEEDED( RoGetActivationFactory( class_str, &IID_IActivationFactory, (void **)&factory ) ) && factory)
+        {
+            IInspectable *obj = NULL;
+            if (SUCCEEDED( IActivationFactory_ActivateInstance( factory, &obj ) ) && obj)
+            {
+                IActivationFactory_Release( factory );
+                WindowsDeleteString( class_str );
+                *out = obj;
+                return S_OK;
+            }
+            IActivationFactory_Release( factory );
+        }
+        WindowsDeleteString( class_str );
+    }
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl1 = mpi1_vtbl;
     impl->vtbl2 = mpi2_vtbl;

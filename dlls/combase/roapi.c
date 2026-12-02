@@ -762,8 +762,16 @@ static HRESULT WINAPI agile_factory_QueryInterface( IActivationFactory *iface, R
      * the wrapper's, on the agile marker. */
     if (IsEqualGUID( iid, &IID_IAgileObject ))
     {
+        if (SUCCEEDED( IActivationFactory_QueryInterface( impl->inner, iid, out ) )) return S_OK;
         *out = iface;
         IActivationFactory_AddRef( impl->inner );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_roapi ))
+    {
+        roapi_tracker_obj.lpVtbl = roapi_tracker_vtbl;
+        InterlockedIncrement( &roapi_tracker_obj.ref );
+        *out = &roapi_tracker_obj;
         return S_OK;
     }
     return IActivationFactory_QueryInterface( impl->inner, iid, out );
@@ -822,7 +830,7 @@ static IActivationFactory *agile_wrap_factory( IActivationFactory *factory, cons
 {
     struct agile_factory *impl;
 
-    if (!factory || !class_is_agile( classid )) return factory;
+    if (!factory) return factory;
     if (!(impl = malloc( sizeof(*impl) ))) return factory;
     impl->IActivationFactory_iface.lpVtbl = &agile_factory_vtbl;
     impl->inner = factory;
@@ -1053,6 +1061,92 @@ static void ensure_dll_dir_in_path(const WCHAR *dll_path)
     LeaveCriticalSection(&path_append_cs);
 }
 
+/* A binder class object (the RHBinder DllGetClassObject answer) that is not itself an
+ * IActivationFactory: adapt it — ActivateInstance creates through the class factory. */
+struct classfactory_adapter
+{
+    IActivationFactory IActivationFactory_iface;
+    IClassFactory *inner;
+};
+
+static inline struct classfactory_adapter *adapter_from_IActivationFactory( IActivationFactory *iface )
+{
+    return CONTAINING_RECORD( iface, struct classfactory_adapter, IActivationFactory_iface );
+}
+
+static HRESULT WINAPI cf_adapter_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+{
+    struct classfactory_adapter *impl = adapter_from_IActivationFactory( iface );
+    return IClassFactory_QueryInterface( impl->inner, iid, out );
+}
+static ULONG WINAPI cf_adapter_AddRef( IActivationFactory *iface )
+{
+    struct classfactory_adapter *impl = adapter_from_IActivationFactory( iface );
+    return IClassFactory_AddRef( impl->inner );
+}
+static ULONG WINAPI cf_adapter_Release( IActivationFactory *iface )
+{
+    struct classfactory_adapter *impl = adapter_from_IActivationFactory( iface );
+    ULONG ref = IClassFactory_Release( impl->inner );
+    if (!ref) free( impl );
+    return ref;
+}
+static HRESULT WINAPI cf_adapter_GetIids( IActivationFactory *iface, ULONG *count, IID **ids )
+{
+    struct classfactory_adapter *impl = adapter_from_IActivationFactory( iface );
+    return IClassFactory_QueryInterface( impl->inner, &IID_IInspectable, (void **)&impl->inner ) == S_OK
+           ? IInspectable_GetIids( (IInspectable *)impl->inner, count, ids ) : (IActivationFactory_GetIids( (IActivationFactory *)impl->inner, count, ids ));
+}
+static HRESULT WINAPI cf_adapter_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name )
+{
+    struct classfactory_adapter *impl = adapter_from_IActivationFactory( iface );
+    IInspectable *obj = NULL;
+    HRESULT hr = IClassFactory_CreateInstance( impl->inner, NULL, &IID_IInspectable, (void **)&obj );
+    if (FAILED( hr )) return hr;
+    hr = IInspectable_GetRuntimeClassName( obj, name );
+    IInspectable_Release( obj );
+    return hr;
+}
+static HRESULT WINAPI cf_adapter_GetTrustLevel( IActivationFactory *iface, TrustLevel *level )
+{
+    struct classfactory_adapter *impl = adapter_from_IActivationFactory( iface );
+    IInspectable *obj = NULL;
+    HRESULT hr = IClassFactory_CreateInstance( impl->inner, NULL, &IID_IInspectable, (void **)&obj );
+    if (FAILED( hr )) return hr;
+    hr = IInspectable_GetTrustLevel( obj, level );
+    IInspectable_Release( obj );
+    return hr;
+}
+static HRESULT WINAPI cf_adapter_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
+{
+    struct classfactory_adapter *impl = adapter_from_IActivationFactory( iface );
+    return IClassFactory_CreateInstance( impl->inner, NULL, &IID_IInspectable, (void **)instance );
+}
+
+static const IActivationFactoryVtbl cf_adapter_vtbl =
+{
+    cf_adapter_QueryInterface,
+    cf_adapter_AddRef,
+    cf_adapter_Release,
+    cf_adapter_GetIids,
+    cf_adapter_GetRuntimeClassName,
+    cf_adapter_GetTrustLevel,
+    cf_adapter_ActivateInstance,
+};
+
+static HRESULT classfactory_as_activation_factory( IClassFactory *cf, IActivationFactory **factory )
+{
+    struct classfactory_adapter *impl;
+    HRESULT hr = IClassFactory_QueryInterface( cf, &IID_IActivationFactory, (void **)factory );
+    if (SUCCEEDED( hr )) return S_OK;
+    if (!(impl = malloc( sizeof(*impl) ))) return E_OUTOFMEMORY;
+    impl->IActivationFactory_iface.lpVtbl = &cf_adapter_vtbl;
+    IClassFactory_AddRef( cf );
+    impl->inner = cf;
+    *factory = &impl->IActivationFactory_iface;
+    return S_OK;
+}
+
 static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivationFactory **factory, HMODULE *module,
                                           PFNGETACTIVATIONFACTORY *pfn_out, HMODULE *pfn_mod_out)
 {
@@ -1270,7 +1364,7 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
                 return FAILED(hr) ? hr : E_FAIL;
             }
         }
-        hr = IClassFactory_QueryInterface(class_factory, &IID_IActivationFactory, (void **)factory);
+        hr = classfactory_as_activation_factory( class_factory, factory );
         IClassFactory_Release(class_factory);
         if (FAILED(hr))
         {

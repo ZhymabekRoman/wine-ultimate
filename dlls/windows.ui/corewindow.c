@@ -87,6 +87,79 @@ struct corewindow_statics
     LONG ref;
 };
 
+/* CoreRT projects CoreWindow through the shared {11d3b13a} face: the app's
+ * generated RCW stub calls IUnknown(3) + IReferenceTracker(3) +
+ * IApplicationDataContainerMethods(2) + IPropertyValue(3) from one vtable. */
+static const GUID IID_IReferenceTracker_cw =
+    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+
+struct cw_tracker
+{
+    const void **lpVtbl;
+    LONG ref;
+};
+static struct cw_tracker cw_tracker_obj = { NULL, 1 };
+
+static HRESULT WINAPI cw_tracker_QI( void *iface, REFIID iid, void **out )
+{
+    struct cw_tracker *impl = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IReferenceTracker_cw ))
+    {
+        InterlockedIncrement( &impl->ref );
+        *out = impl;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI cw_tracker_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct cw_tracker *)iface)->ref );
+}
+static ULONG WINAPI cw_tracker_Release( void *iface )
+{
+    return InterlockedDecrement( &((struct cw_tracker *)iface)->ref );
+}
+static HRESULT WINAPI cw_tracker_EnableReferenceTracking( void *iface ) { return S_OK; }
+static HRESULT WINAPI cw_tracker_GetCounts( void *iface, ULONG *external, ULONG *weak )
+{
+    if (external) *external = 1;
+    if (weak) *weak = 0;
+    return S_OK;
+}
+static HRESULT WINAPI cw_tracker_DisableReferenceTracking( void *iface ) { return S_OK; }
+static HRESULT WINAPI cw_tracker_GetContainer( void *iface, HSTRING name, void **out )
+{
+    if (out) *out = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI cw_tracker_CreateContainer( void *iface, HSTRING name, INT32 type, void **out )
+{
+    if (out) *out = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI cw_tracker_GetType( void *iface, INT32 *type )
+{
+    if (type) *type = 0;
+    return S_OK;
+}
+static HRESULT WINAPI cw_tracker_GetValue( void *iface, void **out )
+{
+    if (out) *out = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI cw_tracker_GetValueArray( void *iface, void *out ) { return S_OK; }
+
+static const void *const cw_tracker_vtbl[] =
+{
+    cw_tracker_QI, cw_tracker_AddRef, cw_tracker_Release,
+    cw_tracker_EnableReferenceTracking, cw_tracker_GetCounts, cw_tracker_DisableReferenceTracking,
+    cw_tracker_GetContainer, cw_tracker_CreateContainer,
+    cw_tracker_GetType, cw_tracker_GetValue, cw_tracker_GetValueArray,
+};
+
 static inline struct corewindow_statics *impl_from_IActivationFactory( IActivationFactory *iface )
 {
     return CONTAINING_RECORD( iface, struct corewindow_statics, IActivationFactory_iface );
@@ -111,6 +184,13 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     {
         *out = &impl->ICoreWindowStatic_iface;
         ICoreWindowStatic_AddRef( &impl->ICoreWindowStatic_iface );
+        return S_OK;
+    }
+    else if (IsEqualGUID( iid, &IID_IReferenceTracker_cw ))
+    {
+        cw_tracker_obj.lpVtbl = cw_tracker_vtbl;
+        cw_tracker_obj.ref++;
+        *out = &cw_tracker_obj;
         return S_OK;
     }
 
@@ -982,6 +1062,7 @@ static const GUID IID_IWeakReference_cw =
 static const GUID IID_IWeakReferenceSource_cw =
     { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
 
+
 static HRESULT WINAPI cw_wr_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct core_window_weakref *wr = iface;
@@ -1113,6 +1194,13 @@ static HRESULT WINAPI core_window_QueryInterface( ICoreWindow *iface, REFIID iid
     {
         ICoreWindow_AddRef( &impl->ICoreWindow_iface );
         *out = &impl->IWeakReferenceSource_iface;
+        return S_OK;
+    }
+    else if (IsEqualGUID( iid, &IID_IReferenceTracker_cw ))
+    {
+        cw_tracker_obj.lpVtbl = cw_tracker_vtbl;
+        cw_tracker_obj.ref++;
+        *out = &cw_tracker_obj;
         return S_OK;
     }
     FIXME( "%s E_NOINTERFACE.\n", debugstr_guid( iid ) );
