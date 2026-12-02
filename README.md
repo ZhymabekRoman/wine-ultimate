@@ -64,6 +64,15 @@
 ### Shapr3D
 ![Shapr3D](docs/screenshots/shapr3d.png)
 
+### Windows Notepad
+![Windows Notepad](docs/screenshots/notepad.png)
+
+### Windows Media Player
+![Windows Media Player](docs/screenshots/media_player.png)
+
+### Windows Terminal
+![Windows Terminal](docs/screenshots/windows_terminal.png)
+
 </details>
 
 ---
