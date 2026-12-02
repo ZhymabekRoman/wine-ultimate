@@ -115,7 +115,7 @@ static HRESULT zip_open_stream( IStream *stream, struct zip_archive **out )
     TRACE( "Stat hr=%08lx cbSize=%I64u\n", hr, st.cbSize.QuadPart );
     IStream_Seek( stream, zero, STREAM_SEEK_SET, NULL );
 
-    if (SUCCEEDED(hr) && st.cbSize.QuadPart >= 22 && st.cbSize.QuadPart <= 512 * 1024 * 1024)
+    if (SUCCEEDED(hr) && st.cbSize.QuadPart >= 22 && st.cbSize.QuadPart <= 0x7fffffff)
     {
         cap = (SIZE_T)st.cbSize.QuadPart;
         buf = malloc( cap );
@@ -140,8 +140,8 @@ static HRESULT zip_open_stream( IStream *stream, struct zip_archive **out )
             if (total + 65536 > cap)
             {
                 BYTE *nb;
-                if (cap >= 512 * 1024 * 1024) { free( buf ); return E_OUTOFMEMORY; }
-                cap *= 2;
+                if (cap >= 0x7fffffff) { free( buf ); return E_OUTOFMEMORY; }
+                cap = (cap <= 0x3fffffff) ? cap * 2 : 0x7fffffff;
                 nb = realloc( buf, cap );
                 if (!nb) { free( buf ); return E_OUTOFMEMORY; }
                 buf = nb;
@@ -2165,7 +2165,7 @@ HRESULT appx_extract_msix_to_windowsapps( const WCHAR *msix_path, WCHAR *out_dir
 
     hfile = CreateFileW( msix_path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL );
     if (hfile == INVALID_HANDLE_VALUE) return HRESULT_FROM_WIN32( GetLastError() );
-    if (!GetFileSizeEx( hfile, &fsz ) || fsz.QuadPart < 22 || fsz.QuadPart > 512 * 1024 * 1024)
+    if (!GetFileSizeEx( hfile, &fsz ) || fsz.QuadPart < 22 || fsz.QuadPart > 0x7fffffff)
     {
         CloseHandle( hfile );
         return E_FAIL;

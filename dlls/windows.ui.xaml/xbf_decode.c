@@ -189,6 +189,8 @@ void uwp_rd_store_stack_val( struct uwp_rd_bucket *b, const WCHAR *key, struct x
     {
         e->value = sv->raw;
         IInspectable_AddRef( sv->raw );
+        if (sv->el && uwp_elem_image_src( sv->el )[0] && !e->str_val[0])
+            lstrcpynW( e->str_val, uwp_elem_image_src( sv->el ), ARRAY_SIZE(e->str_val) );
     }
     if (e->kind == UWP_RD_FONT_FAMILY && e->str_val[0])
     {
@@ -731,6 +733,11 @@ static void xbf_apply_stack_val_prop( struct xbf_ctx *ctx, struct uwp_element *e
     {
         sv->argb = (UINT32)num;
         sv->has_argb = TRUE;
+    }
+    else if (sv->kind == UWP_RD_OBJ && sv->tid == 0x811d && sval && sval[0] && !is_res_ref &&
+             (wcsstr( sval, L"ms-appx:" ) || wcschr( sval, L'/' ) || wcschr( sval, L'.' )))
+    {
+        lstrcpynW( sv->str_val, sval, ARRAY_SIZE(sv->str_val) );
     }
 
     if (el || !sv->raw || !ctx || (pid & 0x8000) || pid >= ctx->prop_cnt) return;
@@ -1291,7 +1298,25 @@ static void xbf_apply_known_text_and_control_prop( struct xbf_ctx *ctx, struct u
     case XBF_PROP_TEXTBLOCK_TEXT:
     case XBF_PROP_RUN_TEXT:
         if (sval && sval[0])
-            uwp_elem_set_text( el, sval );
+        {
+            if (is_res_ref)
+            {
+                struct uwp_rd_entry *se = NULL;
+                WCHAR resolved[512] = {0};
+                if (xbf_rd_find_cached( ctx, ctx ? (ctx->root_el ? ctx->root_el->rd_bucket : ctx->target_rd) : NULL,
+                                        el, sval, &se, NULL ) && se)
+                {
+                    if ((se->kind == UWP_RD_STRING || se->kind == UWP_RD_FONT_FAMILY) && se->str_val[0])
+                        uwp_elem_set_text( el, se->str_val );
+                    else if (se->value && uwp_unbox_string( se->value, resolved, ARRAY_SIZE(resolved) ) && resolved[0])
+                        uwp_elem_set_text( el, resolved );
+                }
+                else if (uwp_pri_lookup_string( sval, resolved, ARRAY_SIZE(resolved) ) && resolved[0])
+                    uwp_elem_set_text( el, resolved );
+            }
+            else
+                uwp_elem_set_text( el, sval );
+        }
         break;
     case XBF_PROP_TEMPLATE_BINDING_PROPERTY:
         if ((el->class_flags2 & UWP_CF2_TEMPLATE_BINDING) && sval && sval[0])
@@ -1353,7 +1378,20 @@ static void xbf_apply_known_text_and_control_prop( struct xbf_ctx *ctx, struct u
         }
         break;
     case XBF_PROP_IMAGE_SOURCE:
-        if (sval && sval[0])
+        if (is_res_ref && ctx->res_cache_valid && ctx->res_cache_entry)
+        {
+            struct uwp_rd_entry *re = ctx->res_cache_entry;
+            const WCHAR *src_uri = re->str_val[0] ? re->str_val : NULL;
+            struct uwp_element *re_el = re->value ? uwp_elem_from_any( re->value ) : NULL;
+            struct uwp_media_ext *m = uwp_elem_ensure_media( el );
+            if (!src_uri && re_el && uwp_elem_image_src( re_el )[0])
+                src_uri = uwp_elem_image_src( re_el );
+            if (m && src_uri && src_uri[0])
+                lstrcpynW( m->image_src, src_uri, ARRAY_SIZE(m->image_src) );
+            if (m && re->value)
+                uwp_replace_iface( &m->img_source, re->value );
+        }
+        else if (sval && sval[0])
         {
             struct uwp_media_ext *m = uwp_elem_ensure_media( el );
             if (m) lstrcpynW( m->image_src, sval, ARRAY_SIZE(m->image_src) );
@@ -1520,6 +1558,14 @@ static void xbf_apply_known_text_and_control_prop( struct xbf_ctx *ctx, struct u
         else if (sval && sval[0]) el->is_checked = !wcsicmp( sval, L"True" ) ? 1 : 0;
         else el->is_checked = (num != 0.0) ? 1 : 0;
         break;
+    default:
+        if (wcsstr( el->class_name, L"BitmapImage" ) && sval && sval[0] && !is_res_ref &&
+            (wcsstr( sval, L"ms-appx:" ) || wcschr( sval, L'/' ) || wcschr( sval, L'.' )))
+        {
+            struct uwp_media_ext *m = uwp_elem_ensure_media( el );
+            if (m) lstrcpynW( m->image_src, sval, ARRAY_SIZE(m->image_src) );
+        }
+        break;
     }
 }
 
@@ -1558,7 +1604,29 @@ static void xbf_apply_custom_prop( struct xbf_ctx *ctx, struct uwp_element *el,
         uwp_elem_set_text( el, sval );
     }
     else if ((!wcscmp( pi->name, L"Source" ) || !wcscmp( pi->name, L"UriSource" ) || !wcscmp( pi->name, L"ImageSource" )) &&
-             sval && sval[0] && !is_res_ref)
+             sval && sval[0])
+    {
+        if (is_res_ref && ctx->res_cache_valid && ctx->res_cache_entry)
+        {
+            struct uwp_rd_entry *re = ctx->res_cache_entry;
+            const WCHAR *src_uri = re->str_val[0] ? re->str_val : NULL;
+            struct uwp_element *re_el = re->value ? uwp_elem_from_any( re->value ) : NULL;
+            struct uwp_media_ext *m = uwp_elem_ensure_media( el );
+            if (!src_uri && re_el && uwp_elem_image_src( re_el )[0])
+                src_uri = uwp_elem_image_src( re_el );
+            if (m && src_uri && src_uri[0])
+                lstrcpynW( m->image_src, src_uri, ARRAY_SIZE(m->image_src) );
+            if (m && re->value)
+                uwp_replace_iface( &m->img_source, re->value );
+        }
+        else if (!is_res_ref)
+        {
+            struct uwp_media_ext *m = uwp_elem_ensure_media( el );
+            if (m) lstrcpynW( m->image_src, sval, ARRAY_SIZE(m->image_src) );
+        }
+    }
+    else if (wcsstr( el->class_name, L"BitmapImage" ) && sval && sval[0] && !is_res_ref &&
+             (wcsstr( sval, L"ms-appx:" ) || wcschr( sval, L'/' ) || wcschr( sval, L'.' )))
     {
         struct uwp_media_ext *m = uwp_elem_ensure_media( el );
         if (m) lstrcpynW( m->image_src, sval, ARRAY_SIZE(m->image_src) );

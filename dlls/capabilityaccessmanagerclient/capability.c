@@ -455,7 +455,8 @@ static HRESULT WINAPI cao_GetIids( IAsyncOperation_IMapView_HSTRING_AppCapabilit
 }
 static HRESULT WINAPI cao_GetRuntimeClassName( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface, HSTRING *n )
 {
-    return WindowsCreateString( L"Windows.Foundation.IAsyncOperation`1<Windows.Foundation.Collections.IMapView`2<String, Windows.Security.Authorization.AppCapabilityAccess.AppCapabilityAccessStatus>>", 163, n );
+    static const WCHAR name[] = L"Windows.Foundation.IAsyncOperation`1<Windows.Foundation.Collections.IMapView`2<String, Windows.Security.Authorization.AppCapabilityAccess.AppCapabilityAccessStatus>>";
+    return WindowsCreateString( name, ARRAY_SIZE(name) - 1, n );
 }
 static HRESULT WINAPI cao_GetTrustLevel( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface, TrustLevel *l )
 {
@@ -466,13 +467,12 @@ static HRESULT WINAPI cao_put_Completed( IAsyncOperation_IMapView_HSTRING_AppCap
         IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus *handler )
 {
     struct cap_async_op *impl = cao_from_op( iface );
-    if (impl->handler) IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus_Release( impl->handler );
-    impl->handler = handler;
+    IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus *old;
+    if (handler) IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus_AddRef( handler );
+    old = InterlockedExchangePointer( (void **)&impl->handler, handler );
+    if (old) IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus_Release( old );
     if (handler)
-    {
-        IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus_AddRef( handler );
         IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus_Invoke( handler, iface, Completed );
-    }
     return S_OK;
 }
 static HRESULT WINAPI cao_get_Completed( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface,

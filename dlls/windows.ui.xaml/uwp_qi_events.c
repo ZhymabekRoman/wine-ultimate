@@ -441,7 +441,13 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     {
         static const GUID IID_IRichEditBox_UWP =
             { 0x90a57a40, 0x80b6, 0x4fce, { 0xb1, 0xec, 0xe3, 0xc6, 0x16, 0x28, 0x4b, 0x6a } };
+        static const GUID IID_IRichEditBox2_UWP =
+            { 0x6b17a462, 0xfbb6, 0x4fff, { 0x99, 0x91, 0x93, 0x99, 0xcb, 0x9c, 0x0b, 0x90 } };
+        static const GUID IID_IInkCanvas_UWP =
+            { 0x29443c28, 0x8e48, 0x4fc8, { 0xa4, 0x73, 0x35, 0xb0, 0xba, 0x12, 0xac, 0xea } };
         QI_ADD( IID_IRichEditBox_UWP, IStyle_iface );
+        QI_ADD( IID_IRichEditBox2_UWP, IBorder_iface );
+        QI_ADD( IID_IInkCanvas_UWP, IBorder_iface );
     }
     {
         static const GUID IID_IFlyout_WinUI =

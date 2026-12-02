@@ -763,6 +763,100 @@ done:
     winetest_pop_context();
 }
 
+static void test_AppWindow_and_Preview( void )
+{
+    static const GUID IID_IWM_AppWindowStatics =
+        { 0xff1f3ea3, 0xb769, 0x50ef, { 0x98, 0x73, 0x10, 0x8c, 0xd0, 0xe8, 0x97, 0x46 } };
+    static const GUID IID_IWM_AppWindow =
+        { 0x663014a6, 0xb75e, 0x5dbd, { 0x99, 0x5c, 0xf0, 0x11, 0x7f, 0xa3, 0xfb, 0x61 } };
+    static const GUID IID_IWM_WindowManagementPreviewStatics =
+        { 0x0f9725c6, 0xc004, 0x5a23, { 0x8f, 0xd2, 0x8d, 0x09, 0x2c, 0xe2, 0x70, 0x4a } };
+    IActivationFactory *factory = NULL, *prev_factory = NULL;
+    IInspectable *inst = NULL;
+    void *statics = NULL, *op = NULL, *aw = NULL, *frame = NULL, *pres = NULL, *tb = NULL, *close_op = NULL;
+    HSTRING cls = NULL, pid = NULL, pid_out = NULL;
+    const WCHAR *raw;
+    HRESULT hr;
+
+    hr = WindowsCreateString( L"Windows.UI.WindowManagement.AppWindow", 37, &cls );
+    ok( hr == S_OK, "WindowsCreateString failed, hr %#lx\n", hr );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK, "RoGetActivationFactory AppWindow failed, hr %#lx\n", hr );
+    if (FAILED( hr )) return;
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_IWM_AppWindowStatics, &statics );
+    ok( hr == S_OK, "QI IAppWindowStatics failed, hr %#lx\n", hr );
+
+    /* TryCreateAsync is slot 6 */
+    hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)statics)[6])( statics, &op );
+    ok( hr == S_OK && op, "TryCreateAsync failed, hr %#lx\n", hr );
+    if (op)
+    {
+        /* IAsyncOperation::GetResults is slot 8 */
+        hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)op)[8])( op, &aw );
+        ok( hr == S_OK && aw, "GetResults failed, hr %#lx\n", hr );
+        if (aw)
+        {
+            void *aw_iface = NULL;
+            hr = IUnknown_QueryInterface( (IUnknown *)aw, &IID_IWM_AppWindow, &aw_iface );
+            ok( hr == S_OK && aw_iface, "QI IAppWindow failed, hr %#lx\n", hr );
+            if (aw_iface)
+            {
+                /* 8: get_Frame, 10: get_PersistedStateId, 11: put_PersistedStateId, 12: get_Presenter, 15: get_TitleBar, 18: CloseAsync */
+                hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)aw_iface)[8])( aw_iface, &frame );
+                ok( hr == S_OK && frame, "get_Frame failed, hr %#lx\n", hr );
+                if (frame) IUnknown_Release( (IUnknown *)frame );
+
+                hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)aw_iface)[12])( aw_iface, &pres );
+                ok( hr == S_OK && pres, "get_Presenter failed, hr %#lx\n", hr );
+                if (pres) IUnknown_Release( (IUnknown *)pres );
+
+                hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)aw_iface)[15])( aw_iface, &tb );
+                ok( hr == S_OK && tb, "get_TitleBar failed, hr %#lx\n", hr );
+                if (tb) IUnknown_Release( (IUnknown *)tb );
+
+                WindowsCreateString( L"wine_test_state", 15, &pid );
+                hr = ((HRESULT (WINAPI *)(void *, HSTRING))(*(void ***)aw_iface)[11])( aw_iface, pid );
+                ok( hr == S_OK, "put_PersistedStateId failed, hr %#lx\n", hr );
+                hr = ((HRESULT (WINAPI *)(void *, HSTRING *))(*(void ***)aw_iface)[10])( aw_iface, &pid_out );
+                ok( hr == S_OK && pid_out, "get_PersistedStateId failed, hr %#lx\n", hr );
+                raw = WindowsGetStringRawBuffer( pid_out, NULL );
+                ok( raw && !wcscmp( raw, L"wine_test_state" ), "got PersistedStateId %s\n", wine_dbgstr_w(raw) );
+                WindowsDeleteString( pid );
+                WindowsDeleteString( pid_out );
+
+                hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)aw_iface)[18])( aw_iface, &close_op );
+                ok( hr == S_OK, "CloseAsync failed, hr %#lx\n", hr );
+                if (close_op) IUnknown_Release( (IUnknown *)close_op );
+
+                IUnknown_Release( (IUnknown *)aw_iface );
+            }
+            IUnknown_Release( (IUnknown *)aw );
+        }
+        IUnknown_Release( (IUnknown *)op );
+    }
+    IUnknown_Release( (IUnknown *)statics );
+    IActivationFactory_Release( factory );
+
+    hr = WindowsCreateString( L"Windows.UI.WindowManagement.Preview.WindowManagementPreview", 59, &cls );
+    ok( hr == S_OK, "WindowsCreateString failed, hr %#lx\n", hr );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&prev_factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK, "RoGetActivationFactory WindowManagementPreview failed, hr %#lx\n", hr );
+    if (SUCCEEDED( hr ))
+    {
+        inst = (IInspectable *)(ULONG_PTR)0xdeadbeef;
+        hr = IActivationFactory_ActivateInstance( prev_factory, &inst );
+        ok( hr == E_NOTIMPL && !inst, "ActivateInstance got hr %#lx inst %p\n", hr, inst );
+        statics = NULL;
+        hr = IActivationFactory_QueryInterface( prev_factory, &IID_IWM_WindowManagementPreviewStatics, &statics );
+        ok( hr == S_OK && statics, "QI WindowManagementPreviewStatics failed, hr %#lx\n", hr );
+        if (statics) IUnknown_Release( (IUnknown *)statics );
+        IActivationFactory_Release( prev_factory );
+    }
+}
+
 START_TEST(corewindow)
 {
     HRESULT hr;
@@ -774,6 +868,7 @@ START_TEST(corewindow)
     test_CoreWindow_events();
     test_PrivateCreateCoreWindow();
     test_Dispatcher_threading();
+    test_AppWindow_and_Preview();
 
     RoUninitialize();
 }

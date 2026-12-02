@@ -342,8 +342,10 @@ HRESULT map_lookup_ctx( struct res_map *map, const WCHAR *key, const pri_qual *c
     key = stripped;
 
     full[0] = 0;
-    if (map->prefix) lstrcpynW( full, map->prefix, ARRAYSIZE( full ));
-    lstrcatW( full, key );
+    if (map->prefix)
+        swprintf( full, ARRAY_SIZE( full ), L"%ls%ls", map->prefix, key );
+    else
+        lstrcpynW( full, key, ARRAY_SIZE( full ) );
 
     if (idx && pri_lookup( idx, full, ctx, ctxcount, namebuf, ARRAYSIZE( namebuf ),
                            &value, &quals, &qcount ))
@@ -357,9 +359,7 @@ HRESULT map_lookup_ctx( struct res_map *map, const WCHAR *key, const pri_qual *c
         size_t plen = wcslen( map->prefix );
         if ((plen < 10 || wcsicmp( map->prefix + plen - 10, L"Resources\\" )) && wcsnicmp( key, L"Resources\\", 10 ))
         {
-            lstrcpynW( full, map->prefix, ARRAYSIZE( full ) );
-            lstrcatW( full, L"Resources\\" );
-            lstrcatW( full, key );
+            swprintf( full, ARRAY_SIZE( full ), L"%lsResources\\%ls", map->prefix, key );
             if (pri_lookup( idx, full, ctx, ctxcount, namebuf, ARRAYSIZE( namebuf ),
                             &value, &quals, &qcount ))
             {
@@ -378,8 +378,7 @@ HRESULT map_lookup_ctx( struct res_map *map, const WCHAR *key, const pri_qual *c
     }
     if (idx && wcsnicmp( key, L"Resources\\", 10 ))
     {
-        lstrcpynW( full, L"Resources\\", ARRAYSIZE( full ) );
-        lstrcatW( full, key );
+        swprintf( full, ARRAY_SIZE( full ), L"Resources\\%ls", key );
         if (pri_lookup( idx, full, ctx, ctxcount, namebuf, ARRAYSIZE( namebuf ),
                         &value, &quals, &qcount ))
         {
@@ -397,9 +396,12 @@ HRESULT map_lookup_ctx( struct res_map *map, const WCHAR *key, const pri_qual *c
     WARN( "resources.pri lookup failed for %s, using key as value\n", debugstr_w( full ) );
     {
         WCHAR *v = HeapAlloc( GetProcessHeap(), 0, (wcslen( key ) + 1) * sizeof(WCHAR) );
+        HRESULT hr;
         if (!v) return E_OUTOFMEMORY;
         wcscpy( v, key );
-        return create_candidate( full, v, NULL, 0, out );
+        hr = create_candidate( full, v, NULL, 0, out );
+        if (SUCCEEDED( hr ) && *out) (*out)->not_found = TRUE;
+        return hr;
     }
 }
 

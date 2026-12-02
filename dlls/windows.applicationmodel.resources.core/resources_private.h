@@ -194,6 +194,7 @@ struct res_candidate
     struct kv_pair *qpairs;
     UINT32 qcount;
     BOOL is_default;
+    BOOL not_found;
 };
 
 struct res_map

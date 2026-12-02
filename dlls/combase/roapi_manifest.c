@@ -534,6 +534,41 @@ static BOOL manifest_declares_winappsdk2( const WCHAR *dir )
     return found;
 }
 
+static BOOL manifest_declares_winui2( const WCHAR *dir )
+{
+    WCHAR manifest_path[MAX_PATH];
+    HANDLE hfile;
+    LARGE_INTEGER file_size;
+    char *buf;
+    DWORD bytes_read = 0, dir_len;
+    BOOL found = FALSE;
+
+    if (!dir || !dir[0]) return FALSE;
+    dir_len = wcslen( dir );
+    while (dir_len > 0 && (dir[dir_len - 1] == '\\' || dir[dir_len - 1] == '/'))
+        dir_len--;
+    if (dir_len + 18 >= MAX_PATH) return FALSE;
+    memcpy( manifest_path, dir, dir_len * sizeof(WCHAR) );
+    wcscpy( manifest_path + dir_len, L"\\AppxManifest.xml" );
+
+    hfile = CreateFileW( manifest_path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
+    if (hfile == INVALID_HANDLE_VALUE) return FALSE;
+    if (GetFileSizeEx( hfile, &file_size ) && file_size.QuadPart > 0 && file_size.QuadPart <= 8 * 1024 * 1024)
+    {
+        if ((buf = malloc( (size_t)file_size.QuadPart + 1 )))
+        {
+            if (ReadFile( hfile, buf, (DWORD)file_size.QuadPart, &bytes_read, NULL ))
+            {
+                buf[bytes_read] = '\0';
+                found = strstr( buf, "Microsoft.UI.Xaml.2." ) != NULL;
+            }
+            free( buf );
+        }
+    }
+    CloseHandle( hfile );
+    return found;
+}
+
 static BOOL keep_builtin_winui_xaml( void )
 {
     WCHAR buf[MAX_PATH], *slash;
@@ -542,13 +577,15 @@ static BOOL keep_builtin_winui_xaml( void )
     UINT32 sz = sizeof(info_buf), cnt = 0, i;
     PACKAGE_INFO *info = (PACKAGE_INFO *)info_buf;
     LONG ret;
+    BOOL has_winappsdk2 = FALSE;
 
     if (len && len < ARRAY_SIZE(buf))
     {
         if ((slash = wcsrchr( buf, '\\' )))
         {
             *slash = 0;
-            if (manifest_declares_winappsdk2( buf )) return FALSE;
+            if (manifest_declares_winui2( buf )) return TRUE;
+            if (manifest_declares_winappsdk2( buf )) has_winappsdk2 = TRUE;
         }
     }
     ret = GetCurrentPackageInfo( 0, &sz, info_buf, &cnt );
@@ -561,24 +598,28 @@ static BOOL keep_builtin_winui_xaml( void )
     {
         for (i = 0; i < cnt; i++)
         {
+            if (info[i].packageFullName && wcsstr( info[i].packageFullName, L"Microsoft.UI.Xaml.2." ))
+            {
+                free( heap_buf );
+                return TRUE;
+            }
+            if (info[i].path && manifest_declares_winui2( info[i].path ))
+            {
+                free( heap_buf );
+                return TRUE;
+            }
             if (info[i].packageFullName)
             {
                 const WCHAR *p = wcsstr( info[i].packageFullName, L"Microsoft.WindowsAppRuntime." );
                 if (p && p[28] >= '2' && p[28] <= '9' && p[29] == '.')
-                {
-                    free( heap_buf );
-                    return FALSE;
-                }
+                    has_winappsdk2 = TRUE;
             }
             if (info[i].path && manifest_declares_winappsdk2( info[i].path ))
-            {
-                free( heap_buf );
-                return FALSE;
-            }
+                has_winappsdk2 = TRUE;
         }
     }
     free( heap_buf );
-    return TRUE;
+    return !has_winappsdk2;
 }
 
 static void scan_exe_dir_manifest_locked( void )

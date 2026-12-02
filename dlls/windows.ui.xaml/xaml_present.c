@@ -61,7 +61,7 @@ HRESULT xaml_create_dcomp_visual( IDCompositionVisual **out_visual )
 }
 
 volatile LONG g_xaml_window_dirty = 1;
-BOOL g_in_xaml_present;
+__thread BOOL g_in_xaml_present;
 
 static BOOL xaml_ensure_retained_surface( struct xaml_window *impl, UINT width, UINT height )
 {
@@ -315,7 +315,7 @@ void xaml_window_refresh_present( HWND hwnd )
     UINT width, height;
     RECT rc;
 
-    if (__atomic_load_n( &g_in_xaml_present, __ATOMIC_ACQUIRE ) || !impl->dcomp_device)
+    if (g_in_xaml_present || !impl->dcomp_device)
         return;
     if (InterlockedCompareExchange( &in_refresh, 1, 0 ) != 0)
         return;
@@ -349,7 +349,7 @@ void xaml_window_refresh_present( HWND hwnd )
 void xaml_mark_window_dirty( void )
 {
     struct xaml_window *impl = xaml_window_get_current();
-    if (__atomic_load_n( &g_in_xaml_present, __ATOMIC_ACQUIRE )) return;
+    if (g_in_xaml_present) return;
     InterlockedExchange( &g_xaml_window_dirty, 1 );
     if (impl->target_hwnd && IsWindow( impl->target_hwnd ))
         InvalidateRect( impl->target_hwnd, NULL, FALSE );
@@ -375,7 +375,7 @@ void xaml_present_on_paint( HWND top, const RECT *rc )
                 IDCompositionDesktopDevice_Commit( impl->dcomp_device );
             }
             InterlockedExchange( &g_xaml_window_dirty, 0 );
-            __atomic_store_n( &g_in_xaml_present, FALSE, __ATOMIC_RELEASE );
+            g_in_xaml_present = FALSE;
         }
     }
     else
@@ -405,7 +405,7 @@ void xaml_present_on_paint( HWND top, const RECT *rc )
 
 HRESULT xaml_window_present( struct xaml_window *impl )
 {
-    static BOOL d3d11_create_failed;
+    static __thread BOOL d3d11_create_failed;
     HWND hwnd = NULL;
     SIZE sz;
     float scale = 1.0f;
@@ -413,7 +413,8 @@ HRESULT xaml_window_present( struct xaml_window *impl )
     HRESULT hr;
 
     if (!impl) impl = xaml_window_get_current();
-    if (__atomic_exchange_n( &g_in_xaml_present, TRUE, __ATOMIC_ACQ_REL )) return S_OK;
+    if (g_in_xaml_present) return S_OK;
+    g_in_xaml_present = TRUE;
 
     if (!impl->core_window) ensure_core_window( impl );
     if (impl->core_window)
@@ -504,7 +505,7 @@ HRESULT xaml_window_present( struct xaml_window *impl )
         if (FAILED(hr))
         {
             WARN( "xaml_get_or_create_dcomp_device failed hr %#lx\n", hr );
-            __atomic_store_n( &g_in_xaml_present, FALSE, __ATOMIC_RELEASE );
+            g_in_xaml_present = FALSE;
             return hr;
         }
     }
@@ -516,7 +517,7 @@ HRESULT xaml_window_present( struct xaml_window *impl )
         if (FAILED(hr))
         {
             WARN( "CreateTargetForHwnd failed hr %#lx\n", hr );
-            __atomic_store_n( &g_in_xaml_present, FALSE, __ATOMIC_RELEASE );
+            g_in_xaml_present = FALSE;
             return hr;
         }
         if (impl->dcomp_root_visual)
@@ -541,7 +542,7 @@ HRESULT xaml_window_present( struct xaml_window *impl )
         if (FAILED(hr))
         {
             WARN( "CreateVisual failed hr %#lx\n", hr );
-            __atomic_store_n( &g_in_xaml_present, FALSE, __ATOMIC_RELEASE );
+            g_in_xaml_present = FALSE;
             return hr;
         }
         if (impl->dcomp_target)
@@ -788,7 +789,7 @@ HRESULT xaml_window_present( struct xaml_window *impl )
         }
         xaml_wv2_on_window_ready( hwnd, wv2_w, wv2_h );
     }
-    __atomic_store_n( &g_in_xaml_present, FALSE, __ATOMIC_RELEASE );
+    g_in_xaml_present = FALSE;
     return S_OK;
 }
 

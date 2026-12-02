@@ -1169,12 +1169,13 @@ typedef HRESULT (WINAPI *wm_async_handler_invoke_fn)( IUnknown *handler, void *a
 static HRESULT WINAPI wm_op_put_Completed( void *iface, IUnknown *handler )
 {
     struct wm_async_op *impl = wm_op_from_vt( iface );
-    if (impl->handler) IUnknown_Release( impl->handler );
-    impl->handler = handler;
+    IUnknown *old;
+    if (handler) IUnknown_AddRef( handler );
+    old = InterlockedExchangePointer( (void **)&impl->handler, handler );
+    if (old) IUnknown_Release( old );
     if (handler)
     {
         wm_async_handler_invoke_fn invoke;
-        IUnknown_AddRef( handler );
         invoke = (wm_async_handler_invoke_fn)((void **)handler->lpVtbl)[3];
         invoke( handler, &impl->vtbl, Completed );
     }
@@ -1320,7 +1321,7 @@ static HRESULT WINAPI wm_sub_GetRuntimeClassName( void *iface, HSTRING *n )
 }
 static HRESULT WINAPI wm_sub_GetTrustLevel( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 
-static HRESULT WINAPI wm_tb_get_Color( void *iface, void *val ) { if (val) memset( val, 0, 8 ); return S_OK; }
+static HRESULT WINAPI wm_tb_get_Color( void *iface, void *val ) { if (val) *(void **)val = NULL; return S_OK; }
 static HRESULT WINAPI wm_tb_put_Color( void *iface, void *val ) { return S_OK; }
 static HRESULT WINAPI wm_tb_get_Extends( void *iface, boolean *val )
 {
@@ -1485,6 +1486,7 @@ struct wm_app_window
     LONG ref;
     HWND hwnd;
     HSTRING persisted_id;
+    SRWLOCK persisted_lock;
     struct wm_sub_obj *titlebar;
     struct wm_sub_obj *frame;
     struct wm_sub_obj *presenter;
@@ -1542,18 +1544,25 @@ static HRESULT WINAPI wm_aw_get_DispatcherQueue( void *iface, void **out ) { if 
 static HRESULT WINAPI wm_aw_get_Frame( void *iface, void **out )
 {
     struct wm_app_window *impl = wm_aw_from_vt( iface );
+    struct wm_sub_obj *frame;
     if (!out) return E_POINTER;
-    if (!impl->frame)
+    frame = impl->frame;
+    if (!frame)
     {
-        impl->frame = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl->frame) );
-        if (!impl->frame) return E_OUTOFMEMORY;
-        impl->frame->vtbl = wm_frame_vtbl;
-        impl->frame->vtbl2 = wm_frame_style_vtbl;
-        impl->frame->ref = 1;
-        impl->frame->hwnd = impl->hwnd;
+        struct wm_sub_obj *created = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*created) );
+        if (!created) return E_OUTOFMEMORY;
+        created->vtbl = wm_frame_vtbl;
+        created->vtbl2 = wm_frame_style_vtbl;
+        created->ref = 1;
+        created->hwnd = impl->hwnd;
+        frame = InterlockedCompareExchangePointer( (void **)&impl->frame, created, NULL );
+        if (frame)
+            HeapFree( GetProcessHeap(), 0, created );
+        else
+            frame = created;
     }
-    *out = &impl->frame->vtbl;
-    InterlockedIncrement( &impl->frame->ref );
+    *out = &frame->vtbl;
+    InterlockedIncrement( &frame->ref );
     return S_OK;
 }
 
@@ -1567,31 +1576,48 @@ static HRESULT WINAPI wm_aw_get_IsVisible( void *iface, boolean *out )
 static HRESULT WINAPI wm_aw_get_PersistedStateId( void *iface, HSTRING *out )
 {
     struct wm_app_window *impl = wm_aw_from_vt( iface );
-    return WindowsDuplicateString( impl->persisted_id, out );
+    HRESULT hr;
+    AcquireSRWLockShared( &impl->persisted_lock );
+    hr = WindowsDuplicateString( impl->persisted_id, out );
+    ReleaseSRWLockShared( &impl->persisted_lock );
+    return hr;
 }
 
 static HRESULT WINAPI wm_aw_put_PersistedStateId( void *iface, HSTRING val )
 {
     struct wm_app_window *impl = wm_aw_from_vt( iface );
-    if (impl->persisted_id) WindowsDeleteString( impl->persisted_id );
-    impl->persisted_id = NULL;
-    return WindowsDuplicateString( val, &impl->persisted_id );
+    HSTRING copy = NULL, old;
+    HRESULT hr = WindowsDuplicateString( val, &copy );
+    if (FAILED( hr )) return hr;
+    AcquireSRWLockExclusive( &impl->persisted_lock );
+    old = impl->persisted_id;
+    impl->persisted_id = copy;
+    ReleaseSRWLockExclusive( &impl->persisted_lock );
+    if (old) WindowsDeleteString( old );
+    return S_OK;
 }
 
 static HRESULT WINAPI wm_aw_get_Presenter( void *iface, void **out )
 {
     struct wm_app_window *impl = wm_aw_from_vt( iface );
+    struct wm_sub_obj *presenter;
     if (!out) return E_POINTER;
-    if (!impl->presenter)
+    presenter = impl->presenter;
+    if (!presenter)
     {
-        impl->presenter = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl->presenter) );
-        if (!impl->presenter) return E_OUTOFMEMORY;
-        impl->presenter->vtbl = wm_pres_vtbl;
-        impl->presenter->ref = 1;
-        impl->presenter->hwnd = impl->hwnd;
+        struct wm_sub_obj *created = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*created) );
+        if (!created) return E_OUTOFMEMORY;
+        created->vtbl = wm_pres_vtbl;
+        created->ref = 1;
+        created->hwnd = impl->hwnd;
+        presenter = InterlockedCompareExchangePointer( (void **)&impl->presenter, created, NULL );
+        if (presenter)
+            HeapFree( GetProcessHeap(), 0, created );
+        else
+            presenter = created;
     }
-    *out = &impl->presenter->vtbl;
-    InterlockedIncrement( &impl->presenter->ref );
+    *out = &presenter->vtbl;
+    InterlockedIncrement( &presenter->ref );
     return S_OK;
 }
 
@@ -1617,17 +1643,24 @@ static HRESULT WINAPI wm_aw_put_Title( void *iface, HSTRING val )
 static HRESULT WINAPI wm_aw_get_TitleBar( void *iface, void **out )
 {
     struct wm_app_window *impl = wm_aw_from_vt( iface );
+    struct wm_sub_obj *titlebar;
     if (!out) return E_POINTER;
-    if (!impl->titlebar)
+    titlebar = impl->titlebar;
+    if (!titlebar)
     {
-        impl->titlebar = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl->titlebar) );
-        if (!impl->titlebar) return E_OUTOFMEMORY;
-        impl->titlebar->vtbl = wm_tb_vtbl;
-        impl->titlebar->ref = 1;
-        impl->titlebar->hwnd = impl->hwnd;
+        struct wm_sub_obj *created = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*created) );
+        if (!created) return E_OUTOFMEMORY;
+        created->vtbl = wm_tb_vtbl;
+        created->ref = 1;
+        created->hwnd = impl->hwnd;
+        titlebar = InterlockedCompareExchangePointer( (void **)&impl->titlebar, created, NULL );
+        if (titlebar)
+            HeapFree( GetProcessHeap(), 0, created );
+        else
+            titlebar = created;
     }
-    *out = &impl->titlebar->vtbl;
-    InterlockedIncrement( &impl->titlebar->ref );
+    *out = &titlebar->vtbl;
+    InterlockedIncrement( &titlebar->ref );
     return S_OK;
 }
 
@@ -1735,8 +1768,9 @@ static LRESULT CALLBACK wm_aw_wndproc( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
 static void wm_aw_ensure_class( void )
 {
     static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+    BOOL pending = FALSE;
     WNDCLASSEXW wc = { sizeof(wc) };
-    if (InitOnceBeginInitialize( &once, 0, NULL, NULL ))
+    if (InitOnceBeginInitialize( &once, 0, &pending, NULL ) && pending)
     {
         wc.lpfnWndProc = wm_aw_wndproc;
         wc.hInstance = GetModuleHandleW( NULL );
@@ -1852,14 +1886,34 @@ static struct wm_app_window_factory wm_app_window_factory_inst =
 IActivationFactory *uwp_appwindow_factory = &wm_app_window_factory_inst.IActivationFactory_iface;
 
 /* Windows.UI.WindowManagement.Preview.WindowManagementPreview */
+struct wm_preview_factory_obj
+{
+    IActivationFactory IActivationFactory_iface;
+    const void *vt_statics;
+};
+
+static struct wm_preview_factory_obj *wmp_from_act( IActivationFactory *iface )
+{
+    return CONTAINING_RECORD( iface, struct wm_preview_factory_obj, IActivationFactory_iface );
+}
+static struct wm_preview_factory_obj *wmp_from_stat( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct wm_preview_factory_obj, vt_statics );
+}
+
 static HRESULT WINAPI wmp_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
+    struct wm_preview_factory_obj *impl = wmp_from_act( iface );
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IWM_WindowManagementPreviewStatics ))
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
     {
-        *out = iface;
+        *out = &impl->IActivationFactory_iface;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IWM_WindowManagementPreviewStatics ))
+    {
+        *out = &impl->vt_statics;
         return S_OK;
     }
     *out = NULL;
@@ -1873,13 +1927,42 @@ static HRESULT WINAPI wmp_GetRuntimeClassName( IActivationFactory *iface, HSTRIN
     return WindowsCreateString( L"Windows.UI.WindowManagement.Preview.WindowManagementPreview", 59, n );
 }
 static HRESULT WINAPI wmp_GetTrustLevel( IActivationFactory *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
-static HRESULT WINAPI wmp_SetPreferredMinSize( IActivationFactory *iface, void *window, Size min_size ) { return S_OK; }
+static HRESULT WINAPI wmp_ActivateInstance( IActivationFactory *iface, IInspectable **out )
+{
+    if (out) *out = NULL;
+    return E_NOTIMPL;
+}
 
-static const void *wmp_vtbl[] =
+static const struct IActivationFactoryVtbl wmp_act_vtbl =
 {
     wmp_QueryInterface, wmp_AddRef, wmp_Release,
     wmp_GetIids, wmp_GetRuntimeClassName, wmp_GetTrustLevel,
+    wmp_ActivateInstance,
+};
+
+static HRESULT WINAPI wmp_stat_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return wmp_QueryInterface( &wmp_from_stat( iface )->IActivationFactory_iface, iid, out );
+}
+static ULONG WINAPI wmp_stat_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI wmp_stat_Release( void *iface ) { return 1; }
+static HRESULT WINAPI wmp_stat_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI wmp_stat_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.WindowManagement.Preview.WindowManagementPreview", 59, n );
+}
+static HRESULT WINAPI wmp_stat_GetTrustLevel( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI wmp_SetPreferredMinSize( void *iface, void *window, Size min_size ) { return S_OK; }
+
+static const void *wmp_vtbl[] =
+{
+    wmp_stat_QueryInterface, wmp_stat_AddRef, wmp_stat_Release,
+    wmp_stat_GetIids, wmp_stat_GetRuntimeClassName, wmp_stat_GetTrustLevel,
     wmp_SetPreferredMinSize,
 };
-static const void *wmp_obj = wmp_vtbl;
-IActivationFactory *wm_preview_factory = (IActivationFactory *)&wmp_obj;
+static struct wm_preview_factory_obj wmp_factory_inst =
+{
+    { &wmp_act_vtbl },
+    wmp_vtbl,
+};
+IActivationFactory *wm_preview_factory = &wmp_factory_inst.IActivationFactory_iface;

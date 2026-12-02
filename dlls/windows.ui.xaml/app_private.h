@@ -156,6 +156,11 @@ struct xaml_window
     void *visibility_handlers[8];
     int visibility_handler_count;
     BOOL is_active;
+    struct
+    {
+        const void **vtbl;
+        struct xaml_window *win;
+    } weakref;
 };
 
 #define XAML_SCP_DIRTY_TIMER_ID 0x58534350
@@ -163,7 +168,7 @@ struct xaml_window
 extern struct xaml_window global_xaml_window;
 extern struct xaml_window *xaml_window_get_current( void );
 extern volatile LONG g_xaml_window_dirty;
-extern BOOL g_in_xaml_present;
+extern __thread BOOL g_in_xaml_present;
 extern WCHAR xaml_explicit_title[128];
 extern IActivationFactory *win_factory;
 extern const GUID IID_IWindowStatics;

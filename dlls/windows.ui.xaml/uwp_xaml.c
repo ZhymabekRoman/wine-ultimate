@@ -1773,6 +1773,8 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_winui_navview_vtbl, IStyle_iface );
     VMAP( uwp_rect_vtbl, IStyle_iface );
     VMAP( uwp_richedit_vtbl, IStyle_iface );
+    VMAP( uwp_richedit2_vtbl, IBorder_iface );
+    VMAP( uwp_inkcanvas_vtbl, IBorder_iface );
     VMAP( uwp_noop_vtbl, IStyle_iface );
     VMAP( uwp_data_template_vtbl, IDataTemplate_iface );
     VMAP( uwp_dts_vtbl, IDataTemplateSelector_iface );
@@ -1936,7 +1938,11 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         impl->IStyle_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_symbol_icon_vtbl;
     impl->IGrid_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_grid_vtbl;
     impl->IGrid3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_grid3_vtbl;
-    impl->IBorder_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_border_vtbl;
+    impl->IBorder_iface.lpVtbl = (class_name && wcsstr( class_name, L"RichEditBox" ))
+        ? (const struct IInspectableVtbl *)uwp_richedit2_vtbl
+        : (class_name && wcsstr( class_name, L"InkCanvas" ))
+        ? (const struct IInspectableVtbl *)uwp_inkcanvas_vtbl
+        : (const struct IInspectableVtbl *)uwp_border_vtbl;
     impl->ITextBlock_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_tb_vtbl;
     impl->IParagraph_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_paragraph_vtbl;
     impl->IRun_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_run_vtbl;
@@ -2117,10 +2123,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     {
         *inner = &impl->nondelegating_iface;
         if (outer)
-        {
             impl->delegating = TRUE;
-            IInspectable_AddRef( outer );
-        }
         else
             InterlockedIncrement( &impl->ref );
         TRACE( "uwp_element_create(%s): outer=%p inner=%p delegating=%d\n",

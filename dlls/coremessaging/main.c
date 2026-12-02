@@ -833,6 +833,7 @@ static ULONG WINAPI dispatcher_queue_timer_Release( IDispatcherQueueTimer *iface
             }
         }
         free( impl );
+        IDispatcherQueue_Release( &queue->IDispatcherQueue_iface );
     }
     return ref;
 }
@@ -1395,6 +1396,7 @@ static HRESULT WINAPI dispatcher_queue_CreateTimer( IDispatcherQueue *iface, IDi
     timer->IDispatcherQueueTimer_iface.lpVtbl = &dispatcher_queue_timer_vtbl;
     timer->IWeakReferenceSource_iface.lpVtbl = (const IUnknownVtbl *)dqt_weak_source_vtbl;
     timer->queue = queue;
+    IDispatcherQueue_AddRef( &queue->IDispatcherQueue_iface );
     timer->ref = 1;
     list_init( &timer->handlers );
     EnterCriticalSection( &queue->cs );

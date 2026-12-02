@@ -27,7 +27,6 @@ WINE_DEFAULT_DEBUG_CHANNEL(twinapi);
 
 static const GUID IID_IAppInstanceStatics = {0x9d11e77f, 0x9ea6, 0x47af, {0xa6, 0xec, 0x46, 0x78, 0x4c, 0x5b, 0xa2, 0x54}};
 static const GUID IID_IMicrosoftAppInstanceStatics = {0x4f414b25, 0x8330, 0x5a9b, {0xbb, 0xc1, 0x82, 0x29, 0xd4, 0x79, 0x64, 0x9d}};
-static const GUID IID_IMicrosoftAppInstanceStatics2 = {0xfe9f1885, 0x7160, 0x5397, {0xba, 0x9b, 0x58, 0x90, 0xb2, 0x4f, 0xdc, 0x04}};
 static const GUID IID_IMicrosoftAppInstance = {0x75766ae4, 0x0239, 0x5a26, {0xb9, 0xda, 0xd5, 0xbf, 0xc7, 0x5a, 0x48, 0x66}};
 
 static const GUID IID_IWeakReference = {0x00000037, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
@@ -127,6 +126,7 @@ static HRESULT WINAPI app_instance_statics_QueryInterface( IInspectable *iface, 
 {
     struct app_instance_statics *impl = impl_from_IAppInstanceStatics( iface );
     TRACE( "app_instance_statics QI: %s\n", debugstr_guid( iid ) );
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IWeakReferenceSource ))
     {
         *out = &app_instance_statics_weakref_source;
@@ -141,8 +141,7 @@ static HRESULT WINAPI app_instance_statics_QueryInterface( IInspectable *iface, 
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics ) ||
-        IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics2 ))
+    if (IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics ))
     {
         *out = &impl->IMicrosoftAppInstanceStatics_iface;
         InterlockedIncrement( &impl->ref );
@@ -1138,6 +1137,7 @@ static const void *ms_app_instance_statics_vtbl[] =
 static HRESULT WINAPI app_instance_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct app_instance_statics *impl = impl_from_IActivationFactory_app_instance( iface );
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
@@ -1153,8 +1153,7 @@ static HRESULT WINAPI app_instance_factory_QueryInterface( IActivationFactory *i
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics ) ||
-        IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics2 ))
+    if (IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics ))
     {
         *out = &impl->IMicrosoftAppInstanceStatics_iface;
         InterlockedIncrement( &impl->ref );

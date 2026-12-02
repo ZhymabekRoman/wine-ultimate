@@ -11890,7 +11890,7 @@ static void test_combine_with_geometry(BOOL d3d11)
 
     path = combine_with_geometry(ctx.factory, (ID2D1Geometry *)rrect, (ID2D1Geometry *)rrect2,
             D2D1_COMBINE_MODE_EXCLUDE, NULL);
-    check_fill_bounds((ID2D1Geometry *)path, 0.0f, -10.0f, 100.0f, 110.0f);
+    check_fill_bounds((ID2D1Geometry *)path, 0.0f, 0.0f, 100.0f, 100.0f);
     check_fill_contains((ID2D1Geometry *)path, 5.0f, 50.0f, TRUE);
     check_fill_contains((ID2D1Geometry *)path, 50.0f, 5.0f, TRUE);
     check_fill_contains((ID2D1Geometry *)path, 50.0f, 50.0f, FALSE);

@@ -440,6 +440,7 @@ struct uwp_media_ext
     HANDLE video_wake_event;
     volatile LONG video_started;
     volatile LONG video_stop;
+    IInspectable *ink_presenter;
 };
 
 /* Lazy sidecar for ContentDialog state. */

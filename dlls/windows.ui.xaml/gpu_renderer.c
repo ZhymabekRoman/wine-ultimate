@@ -98,7 +98,7 @@ typedef HRESULT (WINAPI *pfn_D3DCompile)( LPCVOID src_data, SIZE_T src_data_size
                                           LPCSTR target, UINT flags1, UINT flags2,
                                           ID3DBlob **code, ID3DBlob **error_msgs );
 
-static struct
+static __thread struct
 {
     BOOL initialized;
     BOOL init_failed;

@@ -412,6 +412,22 @@ BOOL uwp_unbox_string( void *obj, WCHAR *buf, int buf_chars )
         IPropertyValue_Release( pv );
         if (buf[0]) return TRUE;
     }
+    {
+        static const GUID IID_IReference_HSTRING =
+            { 0xfd416dfb, 0x2a07, 0x52eb, { 0xaa, 0xe3, 0xdf, 0xce, 0x14, 0x11, 0x6c, 0x05 } };
+        struct { HRESULT (WINAPI *const *lpVtbl)( void *, ... ); } *iref = NULL;
+        if (SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)obj, &IID_IReference_HSTRING, (void **)&iref )) && iref)
+        {
+            if (SUCCEEDED(iref->lpVtbl[6]( iref, &hs )) && hs)
+            {
+                const WCHAR *raw = WindowsGetStringRawBuffer( hs, NULL );
+                if (raw) lstrcpynW( buf, raw, buf_chars );
+                WindowsDeleteString( hs );
+            }
+            IUnknown_Release( (IUnknown *)iref );
+            if (buf[0]) return TRUE;
+        }
+    }
     return FALSE;
 }
 

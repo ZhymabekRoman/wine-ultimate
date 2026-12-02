@@ -1964,6 +1964,6 @@ void paint_gpu_vm_card( ID3D11DeviceContext *ctx, struct uwp_element *el )
     }
 }
 
-int g_paint_win_w = 0;
-int g_paint_win_h = 0;
+__thread int g_paint_win_w = 0;
+__thread int g_paint_win_h = 0;
 

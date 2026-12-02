@@ -850,6 +850,7 @@ struct mpl_items_vec
     const void * const *vtbl_ov;
     const void * const *vtbl_v;
     const void * const *vtbl_it;
+    const void * const *vtbl_vv;
     LONG ref;
     void **items;
     UINT32 count;
@@ -859,23 +860,28 @@ struct mpl_items_vec
 static const void * const mpl_ov_vtbl[];
 static const void * const mpl_v_vtbl[];
 static const void * const mpl_it_vtbl[];
+static const void * const mpl_vv_vtbl[];
 
 static struct mpl_items_vec *mpl_vec_from_iface( void *iface )
 {
     const void * const *vt = *(const void * const **)iface;
     if (vt == mpl_ov_vtbl) return CONTAINING_RECORD( iface, struct mpl_items_vec, vtbl_ov );
     if (vt == mpl_v_vtbl) return CONTAINING_RECORD( iface, struct mpl_items_vec, vtbl_v );
+    if (vt == mpl_vv_vtbl) return CONTAINING_RECORD( iface, struct mpl_items_vec, vtbl_vv );
     return CONTAINING_RECORD( iface, struct mpl_items_vec, vtbl_it );
 }
 
 static HRESULT WINAPI mpl_vec_QI( void *iface, REFIID iid, void **out )
 {
     struct mpl_items_vec *impl = mpl_vec_from_iface( iface );
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IObservableVector_MediaPlaybackItem ))
         *out = &impl->vtbl_ov;
     else if (IsEqualGUID( iid, &IID_IVector_MediaPlaybackItem ))
         *out = &impl->vtbl_v;
+    else if (IsEqualGUID( iid, &IID_IVectorView_MediaPlaybackItem ))
+        *out = &impl->vtbl_vv;
     else if (IsEqualGUID( iid, &IID_IIterable_MediaPlaybackItem ))
         *out = &impl->vtbl_it;
     else
@@ -1013,6 +1019,11 @@ static const void * const mpl_it_vtbl[] =
 {
     mpl_vec_QI, mpl_vec_AddRef, mpl_vec_Release, mpl_vec_GetIids, mpl_vec_GetRCN, mpl_vec_GetTL,
     mpl_it_First,
+};
+static const void * const mpl_vv_vtbl[] =
+{
+    mpl_vec_QI, mpl_vec_AddRef, mpl_vec_Release, mpl_vec_GetIids, mpl_vec_GetRCN, mpl_vec_GetTL,
+    mpl_v_GetAt, mpl_v_get_Size, mpl_v_IndexOf, mpl_v_GetMany,
 };
 
 struct media_playback_list

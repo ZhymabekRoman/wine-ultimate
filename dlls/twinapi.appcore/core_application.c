@@ -346,6 +346,8 @@ static ULONG WINAPI core_application_view_Release( ICoreApplicationView *iface )
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     if (!ref)
     {
+        if (impl->view_core_window)
+            __x_ABI_CWindows_CUI_CCore_CICoreWindow_Release( impl->view_core_window );
         if (impl->title_bar)
             ICoreApplicationViewTitleBar_Release( impl->title_bar );
         free( impl );
@@ -1480,10 +1482,15 @@ static HRESULT WINAPI file_activated_nb_get_NeighboringFilesQuery( void *iface, 
     *value = NULL;
     return S_OK;
 }
+static HRESULT WINAPI file_activated_nb_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return activated_event_args_GetRuntimeClassName(
+            &impl_from_IFileActivatedEventArgsWithNeighboringFiles( iface )->IActivatedEventArgs_iface, name );
+}
 static const void *file_activated_nb_vtbl_array[] =
 {
     file_activated_nb_QI, file_activated_nb_AddRef, file_activated_nb_Release,
-    activated_event_args_GetIids, activated_event_args_GetRuntimeClassName, activated_event_args_GetTrustLevel,
+    activated_event_args_GetIids, file_activated_nb_GetRuntimeClassName, activated_event_args_GetTrustLevel,
     file_activated_nb_get_NeighboringFilesQuery,
 };
 
@@ -1514,10 +1521,15 @@ static HRESULT WINAPI proto_caller_get_Data( void *iface, void **value )
     *value = NULL;
     return S_OK;
 }
+static HRESULT WINAPI proto_caller_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return activated_event_args_GetRuntimeClassName(
+            &impl_from_IProtocolWithCallerAndData( iface )->IActivatedEventArgs_iface, name );
+}
 static const void *proto_caller_vtbl_array[] =
 {
     proto_caller_QI, proto_caller_AddRef, proto_caller_Release,
-    activated_event_args_GetIids, activated_event_args_GetRuntimeClassName, activated_event_args_GetTrustLevel,
+    activated_event_args_GetIids, proto_caller_GetRuntimeClassName, activated_event_args_GetTrustLevel,
     proto_caller_get_CallerPackageFamilyName, proto_caller_get_Data,
 };
 
@@ -4456,6 +4468,9 @@ static DWORD WINAPI secondary_view_thread_proc( void *param )
         __x_ABI_CWindows_CUI_CCore_CICoreDispatcher_Release( disp );
     }
     if (cw) __x_ABI_CWindows_CUI_CCore_CICoreWindow_Release( cw );
+    if (ui_mod) FreeLibrary( ui_mod );
+    thread_core_application_view = NULL;
+    ICoreApplicationView_Release( &view->ICoreApplicationView_iface );
     RoUninitialize();
     return 0;
 }
@@ -4484,15 +4499,17 @@ static HRESULT secondary_view_create( ICoreApplicationView **out )
         return E_OUTOFMEMORY;
     }
 
+    ICoreApplicationView_AddRef( &impl->ICoreApplicationView_iface );
     th = CreateThread( NULL, 0, secondary_view_thread_proc, &init, 0, NULL );
     if (!th)
     {
+        ICoreApplicationView_Release( &impl->ICoreApplicationView_iface );
         CloseHandle( init.ready_event );
         free( impl );
         return E_FAIL;
     }
     CloseHandle( th );
-    WaitForSingleObject( init.ready_event, 5000 );
+    WaitForSingleObject( init.ready_event, INFINITE );
     CloseHandle( init.ready_event );
 
     if (FAILED(init.hr))

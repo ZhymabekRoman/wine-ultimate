@@ -1650,18 +1650,29 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
     else if (child_raw && child_sv->kind == UWP_RD_OBJ &&
              (!child_el || (child_el->kind != UWP_KIND_STYLE && child_el->kind != UWP_KIND_BRUSH &&
                             child_el->kind != UWP_KIND_COLOR && child_el->kind != UWP_KIND_FLYOUT &&
-                            !(child_el->class_flags & UWP_CF_DATA_TEMPLATE))) &&
-             (pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
-              pid == XBF_PROP_FLYOUT_CONTENT ||
-              pid == XBF_PROP_BORDER_CHILD || pid == XBF_PROP_RENDER_TRANSFORM_ORIGIN ||
-              pid == XBF_PROP_POPUP_CHILD ||
-              (!parent_el->content && pid != XBF_PROP_UIELEMENT_RENDER_TRANSFORM &&
-               pid != XBF_PROP_FRAMEWORKELEMENT_RESOURCES && pid != XBF_PROP_AUTOMATION_NAME && pid != 0x000c)))
+                            !(child_el->class_flags & (UWP_CF_DATA_TEMPLATE | UWP_CF_TOOLTIP)))))
     {
-        if (parent_el->content) IInspectable_Release( parent_el->content );
-        parent_el->content = child_raw;
-        IInspectable_AddRef( child_raw );
-        if (child_el) child_el->parent = parent_el;
+        const WCHAR *pname_fb = (!(pid & 0x8000) && pid < ctx->prop_cnt) ? ctx->props[pid].name : xbf_bprop_to_name( pid );
+        BOOL is_non_content_prop = pname_fb[0] && (wcsstr( pname_fb, L"ToolTip" ) ||
+            !wcscmp( pname_fb, L"Flyout" ) || !wcscmp( pname_fb, L"AttachedFlyout" ) ||
+            !wcscmp( pname_fb, L"ContextFlyout" ) || !wcscmp( pname_fb, L"Command" ) ||
+            !wcscmp( pname_fb, L"Transitions" ) || !wcscmp( pname_fb, L"ChildrenTransitions" ) ||
+            !wcscmp( pname_fb, L"ContentTransitions" ));
+        if ((pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
+             pid == XBF_PROP_FLYOUT_CONTENT ||
+             pid == XBF_PROP_BORDER_CHILD || pid == XBF_PROP_RENDER_TRANSFORM_ORIGIN ||
+             pid == XBF_PROP_POPUP_CHILD ||
+             (!(pid & 0x8000) && !is_non_content_prop && !parent_el->content &&
+              (!wcscmp( pname_fb, L"Content" ) || !wcscmp( pname_fb, L"Child" )))))
+        {
+            TRACE( "xbf_exec_set_obj_prop set content pid=%#x (%s) on %s (%s) <- %s (%s)\n",
+                   pid, debugstr_w(pname_fb), debugstr_w(parent_el->class_name), debugstr_w(parent_el->name),
+                   child_el ? debugstr_w(child_el->class_name) : "raw", child_el ? debugstr_w(child_el->name) : "" );
+            if (parent_el->content) IInspectable_Release( parent_el->content );
+            parent_el->content = child_raw;
+            IInspectable_AddRef( child_raw );
+            if (child_el) child_el->parent = parent_el;
+        }
     }
 }
 

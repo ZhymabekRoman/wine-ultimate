@@ -1064,6 +1064,113 @@ done:
     }
 }
 
+static void test_AppDataPaths_and_QueryOptions( void )
+{
+    static const GUID IID_IAppDataPathsStatics_Real =
+        { 0xd8eb2afe, 0xa9d9, 0x4b14, { 0xb9, 0x99, 0xe3, 0x92, 0x13, 0x79, 0xd9, 0x03 } };
+    static const GUID IID_IAppDataPaths_Real =
+        { 0x7301d60a, 0x79a2, 0x48c9, { 0x9e, 0xc0, 0x3f, 0xda, 0x09, 0x2f, 0x79, 0xe1 } };
+    static const GUID IID_IQueryOptions_local =
+        { 0x1e5e46ee, 0x0f45, 0x4838, { 0xa8, 0xe9, 0xd0, 0x47, 0x9d, 0x44, 0x6c, 0x30 } };
+    static const GUID IID_IStorageFolderQueryOperations_local =
+        { 0xcb43ccc9, 0x446b, 0x4a4f, { 0xbe, 0x97, 0x75, 0x77, 0x71, 0xbe, 0x52, 0x03 } };
+    IActivationFactory *factory = NULL;
+    void *statics = NULL, *paths = NULL, *qo_inst = NULL, *qo = NULL, *qops = NULL, *qr = NULL, *op = NULL;
+    IStorageFolderStatics *sf_statics = NULL;
+    IStorageFolder *folder = NULL;
+    HSTRING cls = NULL, local_dir = NULL, temp_h = NULL;
+    WCHAR temp_path[MAX_PATH];
+    const WCHAR *raw;
+    HRESULT hr;
+
+    WindowsCreateString( L"Windows.Storage.AppDataPaths", 28, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "RoGetActivationFactory AppDataPaths failed, hr %#lx\n", hr );
+    if (SUCCEEDED( hr ) && factory)
+    {
+        hr = IActivationFactory_QueryInterface( factory, &IID_IAppDataPathsStatics_Real, &statics );
+        ok( hr == S_OK && statics, "QI IAppDataPathsStatics failed, hr %#lx\n", hr );
+        if (statics)
+        {
+            /* GetDefault is slot 7 */
+            hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)statics)[7])( statics, &paths );
+            ok( hr == S_OK && paths, "GetDefault failed, hr %#lx\n", hr );
+            if (paths)
+            {
+                void *real_paths = NULL;
+                hr = IUnknown_QueryInterface( (IUnknown *)paths, &IID_IAppDataPaths_Real, &real_paths );
+                ok( hr == S_OK && real_paths, "QI IAppDataPaths_Real failed, hr %#lx\n", hr );
+                if (real_paths)
+                {
+                    /* get_LocalAppData is slot 9 */
+                    hr = ((HRESULT (WINAPI *)(void *, HSTRING *))(*(void ***)real_paths)[9])( real_paths, &local_dir );
+                    ok( hr == S_OK && local_dir, "get_LocalAppData failed, hr %#lx\n", hr );
+                    raw = WindowsGetStringRawBuffer( local_dir, NULL );
+                    ok( raw && raw[0], "LocalAppData empty\n" );
+                    WindowsDeleteString( local_dir );
+                    IUnknown_Release( (IUnknown *)real_paths );
+                }
+                IUnknown_Release( (IUnknown *)paths );
+            }
+            IUnknown_Release( (IUnknown *)statics );
+        }
+        IActivationFactory_Release( factory );
+    }
+
+    WindowsCreateString( L"Windows.Storage.Search.QueryOptions", 35, &cls );
+    hr = RoActivateInstance( cls, (IInspectable **)&qo_inst );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && qo_inst, "RoActivateInstance QueryOptions failed, hr %#lx\n", hr );
+    if (SUCCEEDED( hr ) && qo_inst)
+    {
+        hr = IUnknown_QueryInterface( (IUnknown *)qo_inst, &IID_IQueryOptions_local, &qo );
+        ok( hr == S_OK && qo, "QI IQueryOptions failed, hr %#lx\n", hr );
+
+        GetTempPathW( ARRAY_SIZE(temp_path), temp_path );
+        WindowsCreateString( temp_path, lstrlenW( temp_path ), &temp_h );
+        WindowsCreateString( L"Windows.Storage.StorageFolder", 29, &cls );
+        hr = RoGetActivationFactory( cls, &IID_IStorageFolderStatics, (void **)&sf_statics );
+        WindowsDeleteString( cls );
+        if (SUCCEEDED( hr ) && sf_statics)
+        {
+            IAsyncOperation_StorageFolder *fop = NULL;
+            hr = IStorageFolderStatics_GetFolderFromPathAsync( sf_statics, temp_h, &fop );
+            if (SUCCEEDED( hr ) && fop)
+            {
+                hr = IAsyncOperation_StorageFolder_GetResults( fop, &folder );
+                IAsyncOperation_StorageFolder_Release( fop );
+            }
+            IStorageFolderStatics_Release( sf_statics );
+        }
+        WindowsDeleteString( temp_h );
+
+        if (folder && qo)
+        {
+            hr = IStorageFolder_QueryInterface( folder, &IID_IStorageFolderQueryOperations_local, &qops );
+            ok( hr == S_OK && qops, "QI IStorageFolderQueryOperations failed, hr %#lx\n", hr );
+            if (qops)
+            {
+                /* CreateFileQueryWithOptions is slot 9 */
+                hr = ((HRESULT (WINAPI *)(void *, void *, void **))(*(void ***)qops)[9])( qops, qo, &qr );
+                ok( hr == S_OK && qr, "CreateFileQueryWithOptions failed, hr %#lx\n", hr );
+                if (qr)
+                {
+                    /* GetFilesAsyncDefaultStartAndCount is slot 7 */
+                    hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)qr)[7])( qr, &op );
+                    ok( hr == S_OK && op, "GetFilesAsyncDefaultStartAndCount failed, hr %#lx\n", hr );
+                    if (op) IUnknown_Release( (IUnknown *)op );
+                    IUnknown_Release( (IUnknown *)qr );
+                }
+                IUnknown_Release( (IUnknown *)qops );
+            }
+            IStorageFolder_Release( folder );
+        }
+        if (qo) IUnknown_Release( (IUnknown *)qo );
+        IUnknown_Release( (IUnknown *)qo_inst );
+    }
+}
+
 START_TEST(storage)
 {
     HRESULT hr;
@@ -1084,6 +1191,7 @@ START_TEST(storage)
     test_DeepPath_StorageFile();
     test_FileIO_PathIO();
     test_CollisionOptions_StreamContentType();
+    test_AppDataPaths_and_QueryOptions();
 
     RoUninitialize();
 }

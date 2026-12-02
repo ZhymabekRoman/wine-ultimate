@@ -2255,16 +2255,24 @@ static HRESULT WINAPI ink_da_get_Kind( void *iface, INT32 *v ) { if (v) *v = ink
 static HRESULT WINAPI ink_da_get_PencilProperties( void *iface, void **v )
 {
     struct ink_drawing_attrs *impl = ink_da_from_iface( iface );
+    struct ink_pencil_props *pencil;
     if (!v) return E_POINTER;
-    if (!impl->pencil && (impl->pencil = calloc( 1, sizeof(*impl->pencil) )))
+    pencil = impl->pencil;
+    if (!pencil)
     {
-        impl->pencil->vtbl = ink_pencil_vtbl;
-        impl->pencil->ref = 1;
-        impl->pencil->opacity = 1.0;
+        struct ink_pencil_props *created = calloc( 1, sizeof(*created) );
+        if (!created) return E_OUTOFMEMORY;
+        created->vtbl = ink_pencil_vtbl;
+        created->ref = 1;
+        created->opacity = 1.0;
+        pencil = InterlockedCompareExchangePointer( (void **)&impl->pencil, created, NULL );
+        if (pencil)
+            free( created );
+        else
+            pencil = created;
     }
-    if (!impl->pencil) return E_OUTOFMEMORY;
-    InterlockedIncrement( &impl->pencil->ref );
-    *v = impl->pencil;
+    InterlockedIncrement( &pencil->ref );
+    *v = pencil;
     return S_OK;
 }
 
@@ -2369,6 +2377,806 @@ static struct ink_da_factory ink_da_factory_obj =
 };
 static IActivationFactory *ink_drawing_attrs_factory = (IActivationFactory *)&ink_da_factory_obj.vtbl_act;
 
+/* ---- Windows.UI.Input.Inking.InkPoint, InkStroke, InkStrokeBuilder, InkStrokeContainer, InkManager, InkAnalyzer ---- */
+static const GUID IID_IInkPoint = {0x9f87272b, 0x858c, 0x46a5, {0x9b, 0x41, 0xd1, 0x95, 0x97, 0x04, 0x59, 0xfd}};
+static const GUID IID_IInkPoint2 = {0xfba9c3f7, 0xae56, 0x4d5c, {0xbd, 0x2f, 0x0a, 0xc4, 0x5f, 0x5e, 0x4a, 0xf9}};
+static const GUID IID_IInkPointFactory = {0x29e5d51c, 0xc98f, 0x405d, {0x9f, 0x3b, 0xe5, 0x3e, 0x31, 0x06, 0x8d, 0x4d}};
+static const GUID IID_IInkPointFactory2 = {0xe0145e85, 0xdaff, 0x45f2, {0xad, 0x69, 0x05, 0x0d, 0x82, 0x56, 0xa2, 0x09}};
+static const GUID IID_IInkStroke = {0x15144d60, 0xcce3, 0x4fcf, {0x9d, 0x52, 0x11, 0x51, 0x8a, 0xb6, 0xaf, 0xd4}};
+static const GUID IID_IInkStroke2 = {0x5db9e4f4, 0xbafa, 0x4de1, {0x89, 0xd3, 0x20, 0x1b, 0x1e, 0xd7, 0xd8, 0x9b}};
+static const GUID IID_IInkStroke3 = {0x4a807374, 0x9499, 0x411d, {0xa1, 0xc4, 0x68, 0x85, 0x5d, 0x03, 0xd6, 0x5f}};
+static const GUID IID_IInkStrokeBuilder = {0x82bbd1dc, 0x1c63, 0x41dc, {0x9e, 0x07, 0x4b, 0x4a, 0x70, 0xce, 0xd8, 0x01}};
+static const GUID IID_IInkStrokeBuilder2 = {0xbd82bc27, 0x731f, 0x4cbc, {0xbb, 0xbf, 0x6d, 0x46, 0x80, 0x44, 0xf1, 0xe5}};
+static const GUID IID_IInkStrokeBuilder3 = {0xb2c71fcd, 0x5472, 0x46b1, {0xa8, 0x1d, 0xc3, 0x7a, 0x3d, 0x16, 0x94, 0x41}};
+static const GUID IID_IInkStrokeContainer = {0x22accbc6, 0xfaa9, 0x4f14, {0xb6, 0x8c, 0xf6, 0xce, 0xe6, 0x70, 0xae, 0x16}};
+static const GUID IID_IInkStrokeContainer2 = {0x8901d364, 0xda36, 0x4bcf, {0x9e, 0x5c, 0xd1, 0x95, 0x82, 0x59, 0x95, 0xb4}};
+static const GUID IID_IInkStrokeContainer3 = {0x3d07bea5, 0xbaea, 0x4c82, {0xa7, 0x19, 0x7b, 0x83, 0xda, 0x10, 0x67, 0xd2}};
+static const GUID IID_IInkManager = {0x4744737d, 0x671b, 0x4163, {0x9c, 0x95, 0x4e, 0x8d, 0x7a, 0x03, 0x5f, 0xe1}};
+static const GUID IID_IInkAnalyzer = {0xf12b8f95, 0x0866, 0x4dc5, {0x8c, 0x77, 0xf8, 0x86, 0x14, 0xdf, 0xe3, 0x8c}};
+static const GUID IID_IInkAnalyzerFactory = {0x29138686, 0x1963, 0x49d8, {0x95, 0x89, 0xe1, 0x43, 0x84, 0xc7, 0x69, 0xe3}};
+static const GUID IID_IInkAnalysisNode = {0x30831f05, 0x5f64, 0x4a2c, {0xba, 0x37, 0x4f, 0x48, 0x87, 0x87, 0x95, 0x74}};
+static const GUID IID_IInkAnalysisRoot = {0x3fb6a3c4, 0x2fde, 0x4061, {0x85, 0x02, 0xa9, 0x0f, 0x32, 0x54, 0x5b, 0x84}};
+
+struct ink_point_f { FLOAT X, Y; };
+struct ink_rect_f { FLOAT X, Y, Width, Height; };
+
+/* Empty WinRT IVectorView<T> + IIterable<T> + IIterator<T> */
+struct ink_empty_vec
+{
+    const void *vtbl_vv;
+    const void *vtbl_it;
+    LONG ref;
+};
+static const void *ink_empty_vv_vtbl[];
+static const void *ink_empty_it_vtbl[];
+
+struct ink_empty_iter
+{
+    const void *vtbl;
+    LONG ref;
+};
+
+static HRESULT WINAPI ink_iter_QI( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct ink_empty_iter *)iface)->ref );
+        return S_OK;
+    }
+    *out = iface;
+    InterlockedIncrement( &((struct ink_empty_iter *)iface)->ref );
+    return S_OK;
+}
+static ULONG WINAPI ink_iter_AddRef( void *iface ) { return InterlockedIncrement( &((struct ink_empty_iter *)iface)->ref ); }
+static ULONG WINAPI ink_iter_Release( void *iface )
+{
+    struct ink_empty_iter *it = iface;
+    ULONG r = InterlockedDecrement( &it->ref );
+    if (!r) free( it );
+    return r;
+}
+static HRESULT WINAPI ink_iter_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ink_iter_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.Collections.IIterator", 40, n ); }
+static HRESULT WINAPI ink_iter_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI ink_iter_get_Current( void *iface, void **v ) { if (v) *v = NULL; return E_BOUNDS; }
+static HRESULT WINAPI ink_iter_get_HasCurrent( void *iface, boolean *v ) { if (v) *v = FALSE; return S_OK; }
+static HRESULT WINAPI ink_iter_MoveNext( void *iface, boolean *v ) { if (v) *v = FALSE; return S_OK; }
+static HRESULT WINAPI ink_iter_GetMany( void *iface, UINT32 cap, void *items, UINT32 *actual ) { if (actual) *actual = 0; return S_OK; }
+static const void *ink_empty_iter_vtbl[] =
+{
+    ink_iter_QI, ink_iter_AddRef, ink_iter_Release,
+    ink_iter_GetIids, ink_iter_GetRCN, ink_iter_GetTL,
+    ink_iter_get_Current, ink_iter_get_HasCurrent, ink_iter_MoveNext, ink_iter_GetMany,
+};
+
+static struct ink_empty_vec *ink_empty_vec_from_iface( void *iface )
+{
+    if (*(const void **)iface == ink_empty_vv_vtbl) return CONTAINING_RECORD( iface, struct ink_empty_vec, vtbl_vv );
+    return CONTAINING_RECORD( iface, struct ink_empty_vec, vtbl_it );
+}
+static HRESULT WINAPI ink_vec_QI( void *iface, REFIID iid, void **out )
+{
+    struct ink_empty_vec *v = ink_empty_vec_from_iface( iface );
+    /* Parameterized IVectorView<T>/IIterable<T> UUIDs vary by T; return vtbl_it for IIterable or vtbl_vv otherwise */
+    static const GUID IID_IIterable_InkStroke = {0x9cb16245, 0x0c7f, 0x5069, {0xbe, 0xc3, 0x16, 0xd8, 0xc8, 0x99, 0x52, 0x0c}};
+    static const GUID IID_IIterable_InkPoint  = {0x9d9c2b2c, 0x5f4e, 0x5d8d, {0x8b, 0x89, 0x2c, 0x62, 0x45, 0xc1, 0x3b, 0xb2}};
+    static const GUID IID_IIterable_InkNode   = {0xd74736c8, 0xb183, 0x521d, {0xa8, 0x66, 0x4f, 0x31, 0x28, 0xa8, 0x8e, 0xb8}};
+    if (IsEqualGUID( iid, &IID_IIterable_InkStroke ) || IsEqualGUID( iid, &IID_IIterable_InkPoint ) ||
+        IsEqualGUID( iid, &IID_IIterable_InkNode ))
+        *out = &v->vtbl_it;
+    else
+        *out = &v->vtbl_vv;
+    InterlockedIncrement( &v->ref );
+    return S_OK;
+}
+static ULONG WINAPI ink_vec_AddRef( void *iface ) { return InterlockedIncrement( &ink_empty_vec_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_vec_Release( void *iface )
+{
+    struct ink_empty_vec *v = ink_empty_vec_from_iface( iface );
+    ULONG r = InterlockedDecrement( &v->ref );
+    if (!r) free( v );
+    return r;
+}
+static HRESULT WINAPI ink_vec_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ink_vec_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.Collections.IVectorView", 42, n ); }
+static HRESULT WINAPI ink_vec_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI ink_vv_GetAt( void *iface, UINT32 idx, void **out ) { if (out) *out = NULL; return E_BOUNDS; }
+static HRESULT WINAPI ink_vv_get_Size( void *iface, UINT32 *out ) { if (out) *out = 0; return S_OK; }
+static HRESULT WINAPI ink_vv_IndexOf( void *iface, void *item, UINT32 *idx, boolean *found ) { if (idx) *idx = 0; if (found) *found = FALSE; return S_OK; }
+static HRESULT WINAPI ink_vv_GetMany( void *iface, UINT32 start, UINT32 cap, void *items, UINT32 *actual ) { if (actual) *actual = 0; return S_OK; }
+static HRESULT WINAPI ink_it_First( void *iface, void **out )
+{
+    struct ink_empty_iter *it;
+    if (!out) return E_POINTER;
+    if (!(it = calloc( 1, sizeof(*it) ))) return E_OUTOFMEMORY;
+    it->vtbl = ink_empty_iter_vtbl;
+    it->ref = 1;
+    *out = it;
+    return S_OK;
+}
+static const void *ink_empty_vv_vtbl[] =
+{
+    ink_vec_QI, ink_vec_AddRef, ink_vec_Release,
+    ink_vec_GetIids, ink_vec_GetRCN, ink_vec_GetTL,
+    ink_vv_GetAt, ink_vv_get_Size, ink_vv_IndexOf, ink_vv_GetMany,
+};
+static const void *ink_empty_it_vtbl[] =
+{
+    ink_vec_QI, ink_vec_AddRef, ink_vec_Release,
+    ink_vec_GetIids, ink_vec_GetRCN, ink_vec_GetTL,
+    ink_it_First,
+};
+static HRESULT ink_create_empty_vec( void **out )
+{
+    struct ink_empty_vec *v;
+    if (!out) return E_POINTER;
+    if (!(v = calloc( 1, sizeof(*v) ))) return E_OUTOFMEMORY;
+    v->vtbl_vv = ink_empty_vv_vtbl;
+    v->vtbl_it = ink_empty_it_vtbl;
+    v->ref = 1;
+    *out = &v->vtbl_vv;
+    return S_OK;
+}
+
+/* InkPoint */
+struct ink_point_obj
+{
+    const void *vtbl1;
+    const void *vtbl2;
+    LONG ref;
+    struct ink_point_f pos;
+    FLOAT pressure;
+    FLOAT tilt_x, tilt_y;
+    UINT64 timestamp;
+};
+static const void *ink_point1_vtbl[];
+static const void *ink_point2_vtbl[];
+static struct ink_point_obj *ink_point_from_iface( void *iface )
+{
+    if (*(const void **)iface == ink_point1_vtbl) return CONTAINING_RECORD( iface, struct ink_point_obj, vtbl1 );
+    return CONTAINING_RECORD( iface, struct ink_point_obj, vtbl2 );
+}
+static HRESULT WINAPI ink_point_QI( void *iface, REFIID iid, void **out )
+{
+    struct ink_point_obj *p = ink_point_from_iface( iface );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkPoint ))
+        *out = &p->vtbl1;
+    else if (IsEqualGUID( iid, &IID_IInkPoint2 ))
+        *out = &p->vtbl2;
+    else { *out = NULL; return E_NOINTERFACE; }
+    InterlockedIncrement( &p->ref );
+    return S_OK;
+}
+static ULONG WINAPI ink_point_AddRef( void *iface ) { return InterlockedIncrement( &ink_point_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_point_Release( void *iface )
+{
+    struct ink_point_obj *p = ink_point_from_iface( iface );
+    ULONG r = InterlockedDecrement( &p->ref );
+    if (!r) free( p );
+    return r;
+}
+static HRESULT WINAPI ink_point_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ink_point_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.InkPoint", 32, n ); }
+static HRESULT WINAPI ink_point_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI ink_point_get_Position( void *iface, struct ink_point_f *v ) { if (v) *v = ink_point_from_iface( iface )->pos; return S_OK; }
+static HRESULT WINAPI ink_point_get_Pressure( void *iface, FLOAT *v ) { if (v) *v = ink_point_from_iface( iface )->pressure; return S_OK; }
+static HRESULT WINAPI ink_point_get_TiltX( void *iface, FLOAT *v ) { if (v) *v = ink_point_from_iface( iface )->tilt_x; return S_OK; }
+static HRESULT WINAPI ink_point_get_TiltY( void *iface, FLOAT *v ) { if (v) *v = ink_point_from_iface( iface )->tilt_y; return S_OK; }
+static HRESULT WINAPI ink_point_get_Timestamp( void *iface, UINT64 *v ) { if (v) *v = ink_point_from_iface( iface )->timestamp; return S_OK; }
+static const void *ink_point1_vtbl[] =
+{
+    ink_point_QI, ink_point_AddRef, ink_point_Release,
+    ink_point_GetIids, ink_point_GetRCN, ink_point_GetTL,
+    ink_point_get_Position, ink_point_get_Pressure,
+};
+static const void *ink_point2_vtbl[] =
+{
+    ink_point_QI, ink_point_AddRef, ink_point_Release,
+    ink_point_GetIids, ink_point_GetRCN, ink_point_GetTL,
+    ink_point_get_TiltX, ink_point_get_TiltY, ink_point_get_Timestamp,
+};
+struct ink_point_factory_obj { const void *vtbl1; const void *vtbl2; };
+static struct ink_point_factory_obj ink_point_factory_inst;
+static HRESULT WINAPI ink_point_factory_QI( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
+        IsEqualGUID( iid, &IID_IInkPointFactory ))
+        *out = &ink_point_factory_inst.vtbl1;
+    else if (IsEqualGUID( iid, &IID_IInkPointFactory2 ))
+        *out = &ink_point_factory_inst.vtbl2;
+    else { *out = NULL; return E_NOINTERFACE; }
+    return S_OK;
+}
+static HRESULT WINAPI ink_point_factory_Create( void *iface, struct ink_point_f pos, FLOAT pressure, void **out )
+{
+    struct ink_point_obj *p;
+    if (!out) return E_POINTER;
+    if (!(p = calloc( 1, sizeof(*p) ))) return E_OUTOFMEMORY;
+    p->vtbl1 = ink_point1_vtbl;
+    p->vtbl2 = ink_point2_vtbl;
+    p->ref = 1;
+    p->pos = pos;
+    p->pressure = pressure;
+    *out = &p->vtbl1;
+    return S_OK;
+}
+static HRESULT WINAPI ink_point_factory_Create2( void *iface, struct ink_point_f pos, FLOAT pressure, FLOAT tx, FLOAT ty, UINT64 ts, void **out )
+{
+    struct ink_point_obj *p;
+    if (!out) return E_POINTER;
+    if (!(p = calloc( 1, sizeof(*p) ))) return E_OUTOFMEMORY;
+    p->vtbl1 = ink_point1_vtbl;
+    p->vtbl2 = ink_point2_vtbl;
+    p->ref = 1;
+    p->pos = pos;
+    p->pressure = pressure;
+    p->tilt_x = tx;
+    p->tilt_y = ty;
+    p->timestamp = ts;
+    *out = &p->vtbl1;
+    return S_OK;
+}
+static const void *ink_point_factory1_vtbl[] =
+{
+    ink_point_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_point_GetIids, ink_point_GetRCN, ink_point_GetTL,
+    ink_point_factory_Create,
+};
+static const void *ink_point_factory2_vtbl[] =
+{
+    ink_point_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_point_GetIids, ink_point_GetRCN, ink_point_GetTL,
+    ink_point_factory_Create2,
+};
+static struct ink_point_factory_obj ink_point_factory_inst = { ink_point_factory1_vtbl, ink_point_factory2_vtbl };
+static IActivationFactory *ink_point_factory = (IActivationFactory *)&ink_point_factory_inst.vtbl1;
+
+/* InkStroke */
+static LONG ink_next_stroke_id = 1;
+struct ink_stroke_obj
+{
+    const void *vtbl1;
+    const void *vtbl2;
+    const void *vtbl3;
+    LONG ref;
+    UINT32 id;
+    struct ink_drawing_attrs *attrs;
+    struct ink_rect_f bbox;
+    struct ink_mat3x2 transform;
+    boolean selected;
+    boolean recognized;
+};
+static const void *ink_stroke1_vtbl[];
+static const void *ink_stroke2_vtbl[];
+static const void *ink_stroke3_vtbl[];
+static struct ink_stroke_obj *ink_stroke_from_iface( void *iface )
+{
+    const void *vt = *(const void **)iface;
+    if (vt == ink_stroke1_vtbl) return CONTAINING_RECORD( iface, struct ink_stroke_obj, vtbl1 );
+    if (vt == ink_stroke2_vtbl) return CONTAINING_RECORD( iface, struct ink_stroke_obj, vtbl2 );
+    return CONTAINING_RECORD( iface, struct ink_stroke_obj, vtbl3 );
+}
+static HRESULT WINAPI ink_stroke_QI( void *iface, REFIID iid, void **out )
+{
+    struct ink_stroke_obj *s = ink_stroke_from_iface( iface );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkStroke ))
+        *out = &s->vtbl1;
+    else if (IsEqualGUID( iid, &IID_IInkStroke2 ))
+        *out = &s->vtbl2;
+    else if (IsEqualGUID( iid, &IID_IInkStroke3 ))
+        *out = &s->vtbl3;
+    else { *out = NULL; return E_NOINTERFACE; }
+    InterlockedIncrement( &s->ref );
+    return S_OK;
+}
+static ULONG WINAPI ink_stroke_AddRef( void *iface ) { return InterlockedIncrement( &ink_stroke_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_stroke_Release( void *iface )
+{
+    struct ink_stroke_obj *s = ink_stroke_from_iface( iface );
+    ULONG r = InterlockedDecrement( &s->ref );
+    if (!r)
+    {
+        if (s->attrs) ink_da_Release( &s->attrs->vtbl1 );
+        free( s );
+    }
+    return r;
+}
+static HRESULT WINAPI ink_stroke_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ink_stroke_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.InkStroke", 33, n ); }
+static HRESULT WINAPI ink_stroke_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI ink_stroke_get_DrawingAttributes( void *iface, void **out )
+{
+    struct ink_stroke_obj *s = ink_stroke_from_iface( iface );
+    if (!out) return E_POINTER;
+    if (!s->attrs) s->attrs = ink_da_create( 0 );
+    if (!s->attrs) return E_OUTOFMEMORY;
+    InterlockedIncrement( &s->attrs->ref );
+    *out = &s->attrs->vtbl1;
+    return S_OK;
+}
+static HRESULT WINAPI ink_stroke_put_DrawingAttributes( void *iface, void *val )
+{
+    struct ink_stroke_obj *s = ink_stroke_from_iface( iface );
+    struct ink_drawing_attrs *da = val ? ink_da_from_iface( val ) : NULL;
+    if (da) InterlockedIncrement( &da->ref );
+    if (s->attrs) ink_da_Release( &s->attrs->vtbl1 );
+    s->attrs = da;
+    return S_OK;
+}
+static HRESULT WINAPI ink_stroke_get_BoundingRect( void *iface, struct ink_rect_f *r ) { if (r) *r = ink_stroke_from_iface( iface )->bbox; return S_OK; }
+static HRESULT WINAPI ink_stroke_get_Selected( void *iface, boolean *v ) { if (v) *v = ink_stroke_from_iface( iface )->selected; return S_OK; }
+static HRESULT WINAPI ink_stroke_put_Selected( void *iface, boolean v ) { ink_stroke_from_iface( iface )->selected = v; return S_OK; }
+static HRESULT WINAPI ink_stroke_get_Recognized( void *iface, boolean *v ) { if (v) *v = ink_stroke_from_iface( iface )->recognized; return S_OK; }
+static HRESULT WINAPI ink_stroke_GetRenderingSegments( void *iface, void **out ) { return ink_create_empty_vec( out ); }
+static struct ink_stroke_obj *ink_stroke_create( void )
+{
+    struct ink_stroke_obj *s = calloc( 1, sizeof(*s) );
+    if (!s) return NULL;
+    s->vtbl1 = ink_stroke1_vtbl;
+    s->vtbl2 = ink_stroke2_vtbl;
+    s->vtbl3 = ink_stroke3_vtbl;
+    s->ref = 1;
+    s->id = (UINT32)InterlockedIncrement( &ink_next_stroke_id );
+    s->transform.M11 = 1.0f;
+    s->transform.M22 = 1.0f;
+    return s;
+}
+static HRESULT WINAPI ink_stroke_Clone( void *iface, void **out )
+{
+    struct ink_stroke_obj *s = ink_stroke_create();
+    if (!out) return E_POINTER;
+    if (!s) return E_OUTOFMEMORY;
+    *out = &s->vtbl1;
+    return S_OK;
+}
+static HRESULT WINAPI ink_stroke_get_PointTransform( void *iface, struct ink_mat3x2 *m ) { if (m) *m = ink_stroke_from_iface( iface )->transform; return S_OK; }
+static HRESULT WINAPI ink_stroke_put_PointTransform( void *iface, const struct ink_mat3x2 *m ) { if (m) ink_stroke_from_iface( iface )->transform = *m; return S_OK; }
+static HRESULT WINAPI ink_stroke_GetInkPoints( void *iface, void **out ) { return ink_create_empty_vec( out ); }
+static HRESULT WINAPI ink_stroke_get_Id( void *iface, UINT32 *id ) { if (id) *id = ink_stroke_from_iface( iface )->id; return S_OK; }
+static HRESULT WINAPI ink_stroke_get_NullPtr( void *iface, void **out ) { if (out) *out = NULL; return S_OK; }
+static HRESULT WINAPI ink_stroke_put_NullPtr( void *iface, void *val ) { return S_OK; }
+static const void *ink_stroke1_vtbl[] =
+{
+    ink_stroke_QI, ink_stroke_AddRef, ink_stroke_Release,
+    ink_stroke_GetIids, ink_stroke_GetRCN, ink_stroke_GetTL,
+    ink_stroke_get_DrawingAttributes, ink_stroke_put_DrawingAttributes,
+    ink_stroke_get_BoundingRect, ink_stroke_get_Selected, ink_stroke_put_Selected,
+    ink_stroke_get_Recognized, ink_stroke_GetRenderingSegments, ink_stroke_Clone,
+};
+static const void *ink_stroke2_vtbl[] =
+{
+    ink_stroke_QI, ink_stroke_AddRef, ink_stroke_Release,
+    ink_stroke_GetIids, ink_stroke_GetRCN, ink_stroke_GetTL,
+    ink_stroke_get_PointTransform, ink_stroke_put_PointTransform, ink_stroke_GetInkPoints,
+};
+static const void *ink_stroke3_vtbl[] =
+{
+    ink_stroke_QI, ink_stroke_AddRef, ink_stroke_Release,
+    ink_stroke_GetIids, ink_stroke_GetRCN, ink_stroke_GetTL,
+    ink_stroke_get_Id, ink_stroke_get_NullPtr, ink_stroke_put_NullPtr,
+    ink_stroke_get_NullPtr, ink_stroke_put_NullPtr,
+};
+
+/* InkStrokeBuilder */
+struct ink_builder_obj
+{
+    const void *vtbl1;
+    const void *vtbl2;
+    const void *vtbl3;
+    LONG ref;
+};
+static const void *ink_builder1_vtbl[];
+static const void *ink_builder2_vtbl[];
+static const void *ink_builder3_vtbl[];
+static struct ink_builder_obj *ink_builder_from_iface( void *iface )
+{
+    const void *vt = *(const void **)iface;
+    if (vt == ink_builder1_vtbl) return CONTAINING_RECORD( iface, struct ink_builder_obj, vtbl1 );
+    if (vt == ink_builder2_vtbl) return CONTAINING_RECORD( iface, struct ink_builder_obj, vtbl2 );
+    return CONTAINING_RECORD( iface, struct ink_builder_obj, vtbl3 );
+}
+static HRESULT WINAPI ink_builder_QI( void *iface, REFIID iid, void **out )
+{
+    struct ink_builder_obj *b = ink_builder_from_iface( iface );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkStrokeBuilder ))
+        *out = &b->vtbl1;
+    else if (IsEqualGUID( iid, &IID_IInkStrokeBuilder2 ))
+        *out = &b->vtbl2;
+    else if (IsEqualGUID( iid, &IID_IInkStrokeBuilder3 ))
+        *out = &b->vtbl3;
+    else { *out = NULL; return E_NOINTERFACE; }
+    InterlockedIncrement( &b->ref );
+    return S_OK;
+}
+static ULONG WINAPI ink_builder_AddRef( void *iface ) { return InterlockedIncrement( &ink_builder_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_builder_Release( void *iface )
+{
+    struct ink_builder_obj *b = ink_builder_from_iface( iface );
+    ULONG r = InterlockedDecrement( &b->ref );
+    if (!r) free( b );
+    return r;
+}
+static HRESULT WINAPI ink_builder_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.InkStrokeBuilder", 40, n ); }
+static HRESULT WINAPI ink_builder_BeginStroke( void *iface, void *pt ) { return S_OK; }
+static HRESULT WINAPI ink_builder_AppendToStroke( void *iface, void *pt, void **prev ) { if (prev) *prev = NULL; return S_OK; }
+static HRESULT WINAPI ink_builder_EndStroke( void *iface, void *pt, void **stroke )
+{
+    struct ink_stroke_obj *s = ink_stroke_create();
+    if (!stroke) return E_POINTER;
+    if (!s) return E_OUTOFMEMORY;
+    *stroke = &s->vtbl1;
+    return S_OK;
+}
+static HRESULT WINAPI ink_builder_CreateStroke( void *iface, void *pts, void **stroke )
+{
+    struct ink_stroke_obj *s = ink_stroke_create();
+    if (!stroke) return E_POINTER;
+    if (!s) return E_OUTOFMEMORY;
+    *stroke = &s->vtbl1;
+    return S_OK;
+}
+static HRESULT WINAPI ink_builder_SetDefaultDrawingAttributes( void *iface, void *da ) { return S_OK; }
+static HRESULT WINAPI ink_builder_CreateStrokeFromInkPoints( void *iface, void *pts, const struct ink_mat3x2 *m, void **stroke )
+{
+    struct ink_stroke_obj *s = ink_stroke_create();
+    if (!stroke) return E_POINTER;
+    if (!s) return E_OUTOFMEMORY;
+    *stroke = &s->vtbl1;
+    return S_OK;
+}
+static HRESULT WINAPI ink_builder_CreateStrokeFromInkPoints3( void *iface, void *pts, const struct ink_mat3x2 *m, void *t0, void *dur, void **stroke )
+{
+    struct ink_stroke_obj *s = ink_stroke_create();
+    if (!stroke) return E_POINTER;
+    if (!s) return E_OUTOFMEMORY;
+    *stroke = &s->vtbl1;
+    return S_OK;
+}
+static const void *ink_builder1_vtbl[] =
+{
+    ink_builder_QI, ink_builder_AddRef, ink_builder_Release,
+    ink_stroke_GetIids, ink_builder_GetRCN, ink_stroke_GetTL,
+    ink_builder_BeginStroke, ink_builder_AppendToStroke, ink_builder_EndStroke,
+    ink_builder_CreateStroke, ink_builder_SetDefaultDrawingAttributes,
+};
+static const void *ink_builder2_vtbl[] =
+{
+    ink_builder_QI, ink_builder_AddRef, ink_builder_Release,
+    ink_stroke_GetIids, ink_builder_GetRCN, ink_stroke_GetTL,
+    ink_builder_CreateStrokeFromInkPoints,
+};
+static const void *ink_builder3_vtbl[] =
+{
+    ink_builder_QI, ink_builder_AddRef, ink_builder_Release,
+    ink_stroke_GetIids, ink_builder_GetRCN, ink_stroke_GetTL,
+    ink_builder_CreateStrokeFromInkPoints3,
+};
+static HRESULT WINAPI ink_builder_factory_QI( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
+    { *out = iface; return S_OK; }
+    *out = NULL; return E_NOINTERFACE;
+}
+static HRESULT WINAPI ink_builder_factory_ActivateInstance( void *iface, IInspectable **out )
+{
+    struct ink_builder_obj *b;
+    if (!out) return E_POINTER;
+    if (!(b = calloc( 1, sizeof(*b) ))) return E_OUTOFMEMORY;
+    b->vtbl1 = ink_builder1_vtbl;
+    b->vtbl2 = ink_builder2_vtbl;
+    b->vtbl3 = ink_builder3_vtbl;
+    b->ref = 1;
+    *out = (IInspectable *)&b->vtbl1;
+    return S_OK;
+}
+static const void *ink_builder_factory_vtbl[] =
+{
+    ink_builder_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_stroke_GetIids, ink_builder_GetRCN, ink_stroke_GetTL,
+    ink_builder_factory_ActivateInstance,
+};
+static const void *ink_builder_factory_obj = ink_builder_factory_vtbl;
+static IActivationFactory *ink_stroke_builder_factory = (IActivationFactory *)&ink_builder_factory_obj;
+
+/* InkStrokeContainer + InkManager */
+struct ink_container_obj
+{
+    const void *vtbl1;
+    const void *vtbl2;
+    const void *vtbl3;
+    const void *vtbl_mgr;
+    LONG ref;
+    BOOL is_manager;
+};
+static const void *ink_cont1_vtbl[];
+static const void *ink_cont2_vtbl[];
+static const void *ink_cont3_vtbl[];
+static const void *ink_mgr_vtbl[];
+static struct ink_container_obj *ink_cont_from_iface( void *iface )
+{
+    const void *vt = *(const void **)iface;
+    if (vt == ink_cont1_vtbl) return CONTAINING_RECORD( iface, struct ink_container_obj, vtbl1 );
+    if (vt == ink_cont2_vtbl) return CONTAINING_RECORD( iface, struct ink_container_obj, vtbl2 );
+    if (vt == ink_cont3_vtbl) return CONTAINING_RECORD( iface, struct ink_container_obj, vtbl3 );
+    return CONTAINING_RECORD( iface, struct ink_container_obj, vtbl_mgr );
+}
+static HRESULT WINAPI ink_cont_QI( void *iface, REFIID iid, void **out )
+{
+    struct ink_container_obj *c = ink_cont_from_iface( iface );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkStrokeContainer ))
+        *out = &c->vtbl1;
+    else if (IsEqualGUID( iid, &IID_IInkStrokeContainer2 ))
+        *out = &c->vtbl2;
+    else if (IsEqualGUID( iid, &IID_IInkStrokeContainer3 ))
+        *out = &c->vtbl3;
+    else if (c->is_manager && IsEqualGUID( iid, &IID_IInkManager ))
+        *out = &c->vtbl_mgr;
+    else { *out = NULL; return E_NOINTERFACE; }
+    InterlockedIncrement( &c->ref );
+    return S_OK;
+}
+static ULONG WINAPI ink_cont_AddRef( void *iface ) { return InterlockedIncrement( &ink_cont_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_cont_Release( void *iface )
+{
+    struct ink_container_obj *c = ink_cont_from_iface( iface );
+    ULONG r = InterlockedDecrement( &c->ref );
+    if (!r) free( c );
+    return r;
+}
+static HRESULT WINAPI ink_cont_GetRCN( void *iface, HSTRING *n )
+{
+    return ink_cont_from_iface( iface )->is_manager
+        ? WindowsCreateString( L"Windows.UI.Input.Inking.InkManager", 34, n )
+        : WindowsCreateString( L"Windows.UI.Input.Inking.InkStrokeContainer", 42, n );
+}
+static HRESULT WINAPI ink_cont_get_BoundingRect( void *iface, struct ink_rect_f *r ) { if (r) memset( r, 0, sizeof(*r) ); return S_OK; }
+static HRESULT WINAPI ink_cont_AddStroke( void *iface, void *s ) { return S_OK; }
+static HRESULT WINAPI ink_cont_RetRect( void *iface, struct ink_rect_f *r ) { if (r) memset( r, 0, sizeof(*r) ); return S_OK; }
+static HRESULT WINAPI ink_cont_RetRect1( void *iface, struct ink_point_f a, struct ink_rect_f *r ) { if (r) memset( r, 0, sizeof(*r) ); return S_OK; }
+static HRESULT WINAPI ink_cont_RetRect2( void *iface, struct ink_point_f a, struct ink_point_f b, struct ink_rect_f *r ) { if (r) memset( r, 0, sizeof(*r) ); return S_OK; }
+static HRESULT WINAPI ink_cont_SelectWithPoly( void *iface, void *p, struct ink_rect_f *r ) { if (r) memset( r, 0, sizeof(*r) ); return S_OK; }
+static HRESULT WINAPI ink_cont_Noop( void *iface ) { return S_OK; }
+static HRESULT WINAPI ink_cont_CanPaste( void *iface, boolean *b ) { if (b) *b = FALSE; return S_OK; }
+static HRESULT WINAPI ink_cont_AsyncOut( void *iface, void *stream, void **op ) { if (op) *op = NULL; return E_NOTIMPL; }
+static HRESULT WINAPI ink_cont_UpdateRec( void *iface, void *res ) { return S_OK; }
+static HRESULT WINAPI ink_cont_GetStrokes( void *iface, void **out ) { return ink_create_empty_vec( out ); }
+static HRESULT WINAPI ink_cont_GetRecResults( void *iface, void **out ) { return ink_create_empty_vec( out ); }
+static HRESULT WINAPI ink_cont_AddStrokes( void *iface, void *strokes ) { return S_OK; }
+static HRESULT WINAPI ink_cont_SaveWithFormat( void *iface, void *stream, INT32 fmt, void **op ) { if (op) *op = NULL; return E_NOTIMPL; }
+static HRESULT WINAPI ink_cont_GetStrokeById( void *iface, UINT32 id, void **out ) { if (out) *out = NULL; return S_OK; }
+static HRESULT WINAPI ink_mgr_get_Mode( void *iface, INT32 *m ) { if (m) *m = 0; return S_OK; }
+static HRESULT WINAPI ink_mgr_put_Mode( void *iface, INT32 m ) { return S_OK; }
+static HRESULT WINAPI ink_mgr_ProcessPointer( void *iface, void *pt, void **out ) { if (out) *out = NULL; return S_OK; }
+static HRESULT WINAPI ink_mgr_SetDefaultDA( void *iface, void *da ) { return S_OK; }
+static HRESULT WINAPI ink_mgr_RecognizeAsync( void *iface, INT32 tgt, void **op ) { if (op) *op = NULL; return E_NOTIMPL; }
+static const void *ink_cont1_vtbl[] =
+{
+    ink_cont_QI, ink_cont_AddRef, ink_cont_Release,
+    ink_stroke_GetIids, ink_cont_GetRCN, ink_stroke_GetTL,
+    ink_cont_get_BoundingRect, ink_cont_AddStroke, ink_cont_RetRect, ink_cont_RetRect1,
+    ink_cont_SelectWithPoly, ink_cont_RetRect2, ink_cont_Noop, ink_cont_RetRect1,
+    ink_cont_CanPaste, ink_cont_AsyncOut, ink_cont_AsyncOut, ink_cont_UpdateRec,
+    ink_cont_GetStrokes, ink_cont_GetRecResults,
+};
+static const void *ink_cont2_vtbl[] =
+{
+    ink_cont_QI, ink_cont_AddRef, ink_cont_Release,
+    ink_stroke_GetIids, ink_cont_GetRCN, ink_stroke_GetTL,
+    ink_cont_AddStrokes, ink_cont_Noop,
+};
+static const void *ink_cont3_vtbl[] =
+{
+    ink_cont_QI, ink_cont_AddRef, ink_cont_Release,
+    ink_stroke_GetIids, ink_cont_GetRCN, ink_stroke_GetTL,
+    ink_cont_SaveWithFormat, ink_cont_GetStrokeById,
+};
+static const void *ink_mgr_vtbl[] =
+{
+    ink_cont_QI, ink_cont_AddRef, ink_cont_Release,
+    ink_stroke_GetIids, ink_cont_GetRCN, ink_stroke_GetTL,
+    ink_mgr_get_Mode, ink_mgr_put_Mode, ink_mgr_ProcessPointer, ink_mgr_ProcessPointer,
+    ink_mgr_ProcessPointer, ink_mgr_SetDefaultDA, ink_mgr_RecognizeAsync,
+};
+static HRESULT WINAPI ink_cont_factory_ActivateInstance( void *iface, IInspectable **out )
+{
+    struct ink_container_obj *c;
+    if (!out) return E_POINTER;
+    if (!(c = calloc( 1, sizeof(*c) ))) return E_OUTOFMEMORY;
+    c->vtbl1 = ink_cont1_vtbl;
+    c->vtbl2 = ink_cont2_vtbl;
+    c->vtbl3 = ink_cont3_vtbl;
+    c->vtbl_mgr = ink_mgr_vtbl;
+    c->ref = 1;
+    *out = (IInspectable *)&c->vtbl1;
+    return S_OK;
+}
+static HRESULT WINAPI ink_mgr_factory_ActivateInstance( void *iface, IInspectable **out )
+{
+    struct ink_container_obj *c;
+    if (!out) return E_POINTER;
+    if (!(c = calloc( 1, sizeof(*c) ))) return E_OUTOFMEMORY;
+    c->vtbl1 = ink_cont1_vtbl;
+    c->vtbl2 = ink_cont2_vtbl;
+    c->vtbl3 = ink_cont3_vtbl;
+    c->vtbl_mgr = ink_mgr_vtbl;
+    c->ref = 1;
+    c->is_manager = TRUE;
+    *out = (IInspectable *)&c->vtbl_mgr;
+    return S_OK;
+}
+static const void *ink_cont_factory_vtbl[] =
+{
+    ink_builder_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_stroke_GetIids, ink_cont_GetRCN, ink_stroke_GetTL,
+    ink_cont_factory_ActivateInstance,
+};
+static const void *ink_mgr_factory_vtbl[] =
+{
+    ink_builder_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_stroke_GetIids, ink_cont_GetRCN, ink_stroke_GetTL,
+    ink_mgr_factory_ActivateInstance,
+};
+static const void *ink_cont_factory_obj = ink_cont_factory_vtbl;
+static const void *ink_mgr_factory_obj = ink_mgr_factory_vtbl;
+static IActivationFactory *ink_stroke_container_factory = (IActivationFactory *)&ink_cont_factory_obj;
+static IActivationFactory *ink_manager_factory = (IActivationFactory *)&ink_mgr_factory_obj;
+
+/* InkAnalyzer */
+struct ink_analysis_root_obj
+{
+    const void *vtbl_root;
+    const void *vtbl_node;
+    LONG ref;
+};
+static const void *ink_aroot_vtbl[];
+static const void *ink_anode_vtbl[];
+static struct ink_analysis_root_obj *ink_aroot_from_iface( void *iface )
+{
+    if (*(const void **)iface == ink_aroot_vtbl) return CONTAINING_RECORD( iface, struct ink_analysis_root_obj, vtbl_root );
+    return CONTAINING_RECORD( iface, struct ink_analysis_root_obj, vtbl_node );
+}
+static HRESULT WINAPI ink_aroot_QI( void *iface, REFIID iid, void **out )
+{
+    struct ink_analysis_root_obj *r = ink_aroot_from_iface( iface );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkAnalysisRoot ))
+        *out = &r->vtbl_root;
+    else if (IsEqualGUID( iid, &IID_IInkAnalysisNode ))
+        *out = &r->vtbl_node;
+    else { *out = NULL; return E_NOINTERFACE; }
+    InterlockedIncrement( &r->ref );
+    return S_OK;
+}
+static ULONG WINAPI ink_aroot_AddRef( void *iface ) { return InterlockedIncrement( &ink_aroot_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_aroot_Release( void *iface )
+{
+    struct ink_analysis_root_obj *r = ink_aroot_from_iface( iface );
+    ULONG c = InterlockedDecrement( &r->ref );
+    if (!c) free( r );
+    return c;
+}
+static HRESULT WINAPI ink_aroot_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.Analysis.InkAnalysisRoot", 49, n ); }
+static HRESULT WINAPI ink_aroot_get_RecognizedText( void *iface, HSTRING *n ) { return WindowsCreateString( L"", 0, n ); }
+static HRESULT WINAPI ink_aroot_FindNodes( void *iface, INT32 kind, void **out ) { return ink_create_empty_vec( out ); }
+static HRESULT WINAPI ink_anode_get_Id( void *iface, UINT32 *id ) { if (id) *id = 1; return S_OK; }
+static HRESULT WINAPI ink_anode_get_Kind( void *iface, INT32 *k ) { if (k) *k = 1; return S_OK; }
+static HRESULT WINAPI ink_anode_get_BoundingRect( void *iface, struct ink_rect_f *r ) { if (r) memset( r, 0, sizeof(*r) ); return S_OK; }
+static HRESULT WINAPI ink_anode_get_RotatedBoundingRect( void *iface, void **out ) { return ink_create_empty_vec( out ); }
+static HRESULT WINAPI ink_anode_get_Children( void *iface, void **out ) { return ink_create_empty_vec( out ); }
+static HRESULT WINAPI ink_anode_get_Parent( void *iface, void **out ) { if (out) *out = NULL; return S_OK; }
+static HRESULT WINAPI ink_anode_GetStrokeIds( void *iface, void **out ) { return ink_create_empty_vec( out ); }
+static const void *ink_aroot_vtbl[] =
+{
+    ink_aroot_QI, ink_aroot_AddRef, ink_aroot_Release,
+    ink_stroke_GetIids, ink_aroot_GetRCN, ink_stroke_GetTL,
+    ink_aroot_get_RecognizedText, ink_aroot_FindNodes,
+};
+static const void *ink_anode_vtbl[] =
+{
+    ink_aroot_QI, ink_aroot_AddRef, ink_aroot_Release,
+    ink_stroke_GetIids, ink_aroot_GetRCN, ink_stroke_GetTL,
+    ink_anode_get_Id, ink_anode_get_Kind, ink_anode_get_BoundingRect,
+    ink_anode_get_RotatedBoundingRect, ink_anode_get_Children, ink_anode_get_Parent,
+    ink_anode_GetStrokeIds,
+};
+
+struct ink_analyzer_obj
+{
+    const void *vtbl;
+    LONG ref;
+    struct ink_analysis_root_obj *root;
+};
+static HRESULT WINAPI ink_analyzer_QI( void *iface, REFIID iid, void **out )
+{
+    struct ink_analyzer_obj *a = iface;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkAnalyzer ))
+    {
+        *out = a;
+        InterlockedIncrement( &a->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI ink_analyzer_AddRef( void *iface ) { return InterlockedIncrement( &((struct ink_analyzer_obj *)iface)->ref ); }
+static ULONG WINAPI ink_analyzer_Release( void *iface )
+{
+    struct ink_analyzer_obj *a = iface;
+    ULONG r = InterlockedDecrement( &a->ref );
+    if (!r)
+    {
+        if (a->root) ink_aroot_Release( &a->root->vtbl_root );
+        free( a );
+    }
+    return r;
+}
+static HRESULT WINAPI ink_analyzer_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.Analysis.InkAnalyzer", 44, n ); }
+static HRESULT WINAPI ink_analyzer_get_AnalysisRoot( void *iface, void **out )
+{
+    struct ink_analyzer_obj *a = iface;
+    if (!out) return E_POINTER;
+    if (!a->root)
+    {
+        if (!(a->root = calloc( 1, sizeof(*a->root) ))) return E_OUTOFMEMORY;
+        a->root->vtbl_root = ink_aroot_vtbl;
+        a->root->vtbl_node = ink_anode_vtbl;
+        a->root->ref = 1;
+    }
+    InterlockedIncrement( &a->root->ref );
+    *out = &a->root->vtbl_root;
+    return S_OK;
+}
+static HRESULT WINAPI ink_analyzer_get_IsAnalyzing( void *iface, boolean *v ) { if (v) *v = FALSE; return S_OK; }
+static HRESULT WINAPI ink_analyzer_OneArg( void *iface, void *p ) { return S_OK; }
+static HRESULT WINAPI ink_analyzer_NoArg( void *iface ) { return S_OK; }
+static HRESULT WINAPI ink_analyzer_RemId( void *iface, UINT32 id ) { return S_OK; }
+static HRESULT WINAPI ink_analyzer_SetKind( void *iface, UINT32 id, INT32 k ) { return S_OK; }
+static HRESULT WINAPI ink_analyzer_AnalyzeAsync( void *iface, void **op ) { if (op) *op = NULL; return E_NOTIMPL; }
+static const void *ink_analyzer_vtbl[] =
+{
+    ink_analyzer_QI, ink_analyzer_AddRef, ink_analyzer_Release,
+    ink_stroke_GetIids, ink_analyzer_GetRCN, ink_stroke_GetTL,
+    ink_analyzer_get_AnalysisRoot, ink_analyzer_get_IsAnalyzing,
+    ink_analyzer_OneArg, ink_analyzer_OneArg, ink_analyzer_NoArg,
+    ink_analyzer_RemId, ink_analyzer_OneArg, ink_analyzer_OneArg,
+    ink_analyzer_SetKind, ink_analyzer_AnalyzeAsync,
+};
+static HRESULT WINAPI ink_analyzer_factory_QI( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
+        IsEqualGUID( iid, &IID_IInkAnalyzerFactory ))
+    { *out = iface; return S_OK; }
+    *out = NULL; return E_NOINTERFACE;
+}
+static HRESULT WINAPI ink_analyzer_factory_Create( void *iface, IInspectable **out )
+{
+    struct ink_analyzer_obj *a;
+    if (!out) return E_POINTER;
+    if (!(a = calloc( 1, sizeof(*a) ))) return E_OUTOFMEMORY;
+    a->vtbl = ink_analyzer_vtbl;
+    a->ref = 1;
+    *out = (IInspectable *)a;
+    return S_OK;
+}
+static const void *ink_analyzer_factory_vtbl[] =
+{
+    ink_analyzer_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_stroke_GetIids, ink_analyzer_GetRCN, ink_stroke_GetTL,
+    ink_analyzer_factory_Create,
+};
+static const void *ink_analyzer_factory_obj = ink_analyzer_factory_vtbl;
+static IActivationFactory *ink_analyzer_factory = (IActivationFactory *)&ink_analyzer_factory_obj;
+
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
 {
     const WCHAR *buffer = WindowsGetStringRawBuffer( classid, NULL );
@@ -2415,6 +3223,21 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
 
     if (!wcscmp( buffer, L"Windows.UI.Input.Inking.InkDrawingAttributes" ))
         IActivationFactory_QueryInterface( ink_drawing_attrs_factory, &IID_IActivationFactory, (void **)factory );
+
+    if (!wcscmp( buffer, L"Windows.UI.Input.Inking.InkPoint" ))
+        IActivationFactory_QueryInterface( ink_point_factory, &IID_IActivationFactory, (void **)factory );
+
+    if (!wcscmp( buffer, L"Windows.UI.Input.Inking.InkStrokeBuilder" ))
+        IActivationFactory_QueryInterface( ink_stroke_builder_factory, &IID_IActivationFactory, (void **)factory );
+
+    if (!wcscmp( buffer, L"Windows.UI.Input.Inking.InkStrokeContainer" ))
+        IActivationFactory_QueryInterface( ink_stroke_container_factory, &IID_IActivationFactory, (void **)factory );
+
+    if (!wcscmp( buffer, L"Windows.UI.Input.Inking.InkManager" ))
+        IActivationFactory_QueryInterface( ink_manager_factory, &IID_IActivationFactory, (void **)factory );
+
+    if (!wcscmp( buffer, L"Windows.UI.Input.Inking.Analysis.InkAnalyzer" ))
+        IActivationFactory_QueryInterface( ink_analyzer_factory, &IID_IActivationFactory, (void **)factory );
 
     if (!wcscmp( buffer, L"Windows.UI.Core.Preview.SystemNavigationManagerPreview" ))
         IActivationFactory_QueryInterface( sys_nav_preview_factory, &IID_IActivationFactory, (void **)factory );

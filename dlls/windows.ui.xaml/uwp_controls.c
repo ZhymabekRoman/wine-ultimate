@@ -1070,7 +1070,9 @@ const void *uwp_panel_vtbl[32] =
     [4] = uwp_sub_GetRuntimeClassName,
     [5] = uwp_sub_GetTrustLevel,
     [6] = uwp_panel_get_Children,
-    [7 ... 31] = uwp_generic_noop,
+    [7] = uwp_bg_get_Background,
+    [8] = uwp_bg_put_Background,
+    [9 ... 31] = uwp_generic_noop,
 };
 
 /* --- IUIElement7, IKeyboardAccelerator, IXamlUICommand, ICommand, IMenuFlyoutItem, ITeachingTip --- */

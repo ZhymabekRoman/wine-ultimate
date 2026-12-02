@@ -54,6 +54,7 @@ struct media_player
 
     ISystemMediaTransportControls *controls;
     HWND window;
+    CRITICAL_SECTION session_cs;
     boolean auto_play;
     boolean is_looping;
     boolean is_muted;
@@ -144,6 +145,7 @@ static ULONG WINAPI media_player_Release( IMediaPlayer *iface )
         if (impl->source) IUnknown_Release( impl->source );
         ISystemMediaTransportControls_Release( impl->controls );
         DestroyWindow( impl->window );
+        DeleteCriticalSection( &impl->session_cs );
         free( impl );
     }
     return ref;
@@ -780,7 +782,9 @@ static ULONG WINAPI mp_sess_Release( void *iface )
     {
         if (impl->player)
         {
+            EnterCriticalSection( &impl->player->session_cs );
             if (impl->player->session == impl) impl->player->session = NULL;
+            LeaveCriticalSection( &impl->player->session_cs );
             media_player_Release( &impl->player->IMediaPlayer_iface );
         }
         free( impl );
@@ -1015,13 +1019,19 @@ static HRESULT WINAPI mp3_get_PlaybackSession( void *iface, void **out )
     struct mp_session *s;
     TRACE( "iface %p, out %p\n", iface, out );
     if (!out) return E_POINTER;
+    EnterCriticalSection( &player->session_cs );
     if (player->session)
     {
         InterlockedIncrement( &player->session->ref );
         *out = &player->session->vtbl1;
+        LeaveCriticalSection( &player->session_cs );
         return S_OK;
     }
-    if (!(s = calloc( 1, sizeof(*s) ))) return E_OUTOFMEMORY;
+    if (!(s = calloc( 1, sizeof(*s) )))
+    {
+        LeaveCriticalSection( &player->session_cs );
+        return E_OUTOFMEMORY;
+    }
     s->vtbl1 = mp_sess1_vtbl;
     s->vtbl2 = mp_sess2_vtbl;
     s->vtbl3 = mp_sess3_vtbl;
@@ -1031,6 +1041,7 @@ static HRESULT WINAPI mp3_get_PlaybackSession( void *iface, void **out )
     media_player_AddRef( &player->IMediaPlayer_iface );
     player->session = s;
     *out = &s->vtbl1;
+    LeaveCriticalSection( &player->session_cs );
     return S_OK;
 }
 static HRESULT WINAPI mp3_get_CommandManager( void *iface, void **out )
@@ -1120,6 +1131,7 @@ static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInsp
     impl->IClosable_vtbl = mp_closable_vtbl;
     impl->IMediaPlayerSource2_vtbl = mp_src2_vtbl;
     impl->IMediaPlayer3_vtbl = mp3_vtbl;
+    InitializeCriticalSection( &impl->session_cs );
     impl->volume = 1.0;
     impl->playback_rate = 1.0;
     impl->ref = 1;

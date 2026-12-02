@@ -458,7 +458,7 @@ static HRESULT WINAPI loader_GetString( void *iface, HSTRING resource, HSTRING *
     if (impl->pri) tmp_map.pri = impl->pri;
     if (impl->prefix) tmp_map.prefix = impl->prefix;
     hr = map_lookup( &tmp_map, raw, &cand );
-    if (SUCCEEDED( hr ) && impl->pri && !cand->qcount && !wcscmp( cand->value, raw ))
+    if (SUCCEEDED( hr ) && impl->pri && cand->not_found)
     {
         struct res_candidate *cand2 = NULL;
         tmp_map.pri = NULL;
@@ -617,6 +617,7 @@ static HRESULT WINAPI rlf_CreateInstance2( void *iface, HSTRING file_name, HSTRI
 
     TRACE( "iface %p, file_name %p, resource_map %p, instance %p\n", iface, file_name, resource_map, instance );
     if (!instance) return E_POINTER;
+    *instance = NULL;
     if (file_name && key_decode( file_name, &fname, &tmpf, &ownf ) && !fname[0]) fname = NULL;
     if (resource_map && key_decode( resource_map, &rmap, &tmpm, &ownm ) && !rmap[0]) rmap = NULL;
     TRACE( "  file=%s map=%s\n", debugstr_w( fname ), debugstr_w( rmap ) );

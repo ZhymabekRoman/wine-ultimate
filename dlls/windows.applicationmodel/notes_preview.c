@@ -96,12 +96,13 @@ typedef HRESULT (WINAPI *naa_handler_invoke_fn)( IUnknown *handler, void *async_
 static HRESULT WINAPI naa_put_Completed( void *iface, IUnknown *handler )
 {
     struct notes_async_action *impl = naa_from_vt( iface );
-    if (impl->handler) IUnknown_Release( impl->handler );
-    impl->handler = handler;
+    IUnknown *old;
+    if (handler) IUnknown_AddRef( handler );
+    old = InterlockedExchangePointer( (void **)&impl->handler, handler );
+    if (old) IUnknown_Release( old );
     if (handler)
     {
         naa_handler_invoke_fn invoke;
-        IUnknown_AddRef( handler );
         invoke = (naa_handler_invoke_fn)((void **)handler->lpVtbl)[3];
         invoke( handler, &impl->vtbl, Completed );
     }
@@ -308,7 +309,11 @@ static HRESULT WINAPI nf_GetRuntimeClassName( IActivationFactory *iface, HSTRING
     return WindowsCreateString( L"Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreview", 64, n );
 }
 static HRESULT WINAPI nf_GetTrustLevel( IActivationFactory *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
-static HRESULT WINAPI nf_ActivateInstance( IActivationFactory *iface, IInspectable **out ) { return E_NOTIMPL; }
+static HRESULT WINAPI nf_ActivateInstance( IActivationFactory *iface, IInspectable **out )
+{
+    if (out) *out = NULL;
+    return E_NOTIMPL;
+}
 
 static const struct IActivationFactoryVtbl nf_vtbl =
 {

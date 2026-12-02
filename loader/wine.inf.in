@@ -1043,6 +1043,9 @@ HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Microsoft.UI.Compositi
 HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Storage.ApplicationData,,16
 HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Storage.ApplicationData,"DllPath",2,"%12%\windows.storage.applicationdata.dll"
 HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Storage.ApplicationData,"ThreadingModel",0x10001,2
+HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.System.Threading.ThreadPool,,16
+HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.System.Threading.ThreadPool,"DllPath",2,"%12%\windows.system.threading.dll"
+HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.System.Threading.ThreadPool,"ThreadingModel",0x10001,2
 HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.System.Threading.ThreadPoolTimer,,16
 HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.System.Threading.ThreadPoolTimer,"DllPath",2,"%12%\windows.system.threading.dll"
 HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.System.Threading.ThreadPoolTimer,"ThreadingModel",0x10001,2

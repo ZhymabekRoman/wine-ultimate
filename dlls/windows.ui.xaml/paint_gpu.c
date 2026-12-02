@@ -1015,9 +1015,9 @@ static BOOL xaml_layout_render_gpu_target( HWND hwnd, int width, int height, IIn
         return FALSE;
 
     {
-        static struct uwp_element *s_last_layout_root = NULL;
-        static int s_last_layout_w = 0, s_last_layout_h = 0;
-        static double s_last_eval_w = 0.0, s_last_eval_h = 0.0;
+        static __thread struct uwp_element *s_last_layout_root = NULL;
+        static __thread int s_last_layout_w = 0, s_last_layout_h = 0;
+        static __thread double s_last_eval_w = 0.0, s_last_eval_h = 0.0;
         struct uwp_element *target_el = NULL;
 
         if (root_el && root_el->kind == UWP_KIND_FRAME && root_el->content &&

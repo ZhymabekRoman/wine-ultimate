@@ -109,6 +109,91 @@ static void test_MediaPlayer_Statics(void)
     ok( ref == 1, "got ref %ld.\n", ref );
 }
 
+static void test_MediaPlaybackList_and_PlaybackSession( void )
+{
+    static const GUID IID_IMediaPlaybackList_local =
+        { 0x7f77ee9c, 0xdc42, 0x4e26, { 0xa9, 0x8d, 0x78, 0x50, 0xdf, 0x8e, 0xc9, 0x25 } };
+    static const GUID IID_IVector_MediaPlaybackItem_local =
+        { 0x95d57a93, 0xa332, 0x5775, { 0xa3, 0x4c, 0x9d, 0xd8, 0x5d, 0x6a, 0xa2, 0x97 } };
+    static const GUID IID_IVectorView_MediaPlaybackItem_local =
+        { 0xa6d055bb, 0xf543, 0x5183, { 0x92, 0x4a, 0xf8, 0xeb, 0xf8, 0xb1, 0x50, 0x36 } };
+    static const GUID IID_IMediaPlayer3_local =
+        { 0xee0660da, 0x031b, 0x4feb, { 0xbd, 0x9b, 0x92, 0xe0, 0xa0, 0xa8, 0xd2, 0x99 } };
+    IInspectable *mpl_inst = NULL, *mp_inst = NULL;
+    void *mpl = NULL, *items = NULL, *vec = NULL, *view = NULL, *mp3 = NULL, *sess1 = NULL, *sess2 = NULL;
+    HSTRING cls = NULL;
+    UINT32 sz = 99;
+    HRESULT hr;
+
+    WindowsCreateString( L"Windows.Media.Playback.MediaPlaybackList", 40, &cls );
+    hr = RoActivateInstance( cls, &mpl_inst );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && mpl_inst, "RoActivateInstance MediaPlaybackList failed, hr %#lx\n", hr );
+    if (SUCCEEDED( hr ) && mpl_inst)
+    {
+        hr = IInspectable_QueryInterface( mpl_inst, &IID_IMediaPlaybackList_local, &mpl );
+        ok( hr == S_OK && mpl, "QI IMediaPlaybackList failed, hr %#lx\n", hr );
+        if (mpl)
+        {
+            /* get_Items is slot 12 */
+            hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)mpl)[12])( mpl, &items );
+            ok( hr == S_OK && items, "get_Items failed, hr %#lx\n", hr );
+            if (items)
+            {
+                hr = IUnknown_QueryInterface( (IUnknown *)items, &IID_IVector_MediaPlaybackItem_local, &vec );
+                ok( hr == S_OK && vec, "QI IVector failed, hr %#lx\n", hr );
+                if (vec)
+                {
+                    /* GetView is slot 8 */
+                    hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)vec)[8])( vec, &view );
+                    ok( hr == S_OK && view, "GetView failed, hr %#lx\n", hr );
+                    if (view)
+                    {
+                        void *vv = NULL;
+                        hr = IUnknown_QueryInterface( (IUnknown *)view, &IID_IVectorView_MediaPlaybackItem_local, &vv );
+                        ok( hr == S_OK && vv, "QI IVectorView failed, hr %#lx\n", hr );
+                        if (vv)
+                        {
+                            /* IVectorView::get_Size is slot 7 */
+                            hr = ((HRESULT (WINAPI *)(void *, UINT32 *))(*(void ***)vv)[7])( vv, &sz );
+                            ok( hr == S_OK && sz == 0, "IVectorView::get_Size hr %#lx sz %u\n", hr, sz );
+                            IUnknown_Release( (IUnknown *)vv );
+                        }
+                        IUnknown_Release( (IUnknown *)view );
+                    }
+                    IUnknown_Release( (IUnknown *)vec );
+                }
+                IUnknown_Release( (IUnknown *)items );
+            }
+            IUnknown_Release( (IUnknown *)mpl );
+        }
+        IInspectable_Release( mpl_inst );
+    }
+
+    WindowsCreateString( L"Windows.Media.Playback.MediaPlayer", 34, &cls );
+    hr = RoActivateInstance( cls, &mp_inst );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && mp_inst, "RoActivateInstance MediaPlayer failed, hr %#lx\n", hr );
+    if (SUCCEEDED( hr ) && mp_inst)
+    {
+        hr = IInspectable_QueryInterface( mp_inst, &IID_IMediaPlayer3_local, &mp3 );
+        ok( hr == S_OK && mp3, "QI IMediaPlayer3 failed, hr %#lx\n", hr );
+        if (mp3)
+        {
+            /* get_PlaybackSession is slot 24 */
+            hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)mp3)[24])( mp3, &sess1 );
+            ok( hr == S_OK && sess1, "get_PlaybackSession 1 failed, hr %#lx\n", hr );
+            hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)mp3)[24])( mp3, &sess2 );
+            ok( hr == S_OK && sess2, "get_PlaybackSession 2 failed, hr %#lx\n", hr );
+            ok( sess1 == sess2, "expected singleton PlaybackSession, got %p vs %p\n", sess1, sess2 );
+            if (sess2) IUnknown_Release( (IUnknown *)sess2 );
+            if (sess1) IUnknown_Release( (IUnknown *)sess1 );
+            IUnknown_Release( (IUnknown *)mp3 );
+        }
+        IInspectable_Release( mp_inst );
+    }
+}
+
 START_TEST(mediaplayer)
 {
     HRESULT hr;
@@ -117,6 +202,7 @@ START_TEST(mediaplayer)
     ok( hr == S_OK, "RoInitialize failed, hr %#lx\n", hr );
 
     test_MediaPlayer_Statics();
+    test_MediaPlaybackList_and_PlaybackSession();
 
     RoUninitialize();
 }

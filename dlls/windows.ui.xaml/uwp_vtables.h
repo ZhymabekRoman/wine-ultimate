@@ -110,6 +110,8 @@ extern const void *uwp_fe7_vtbl[32];
 extern const void *uwp_visual_state_vtbl[32];
 extern const void *uwp_noop_vtbl[128];
 extern const void *uwp_richedit_vtbl[48];
+extern const void *uwp_richedit2_vtbl[48];
+extern const void *uwp_inkcanvas_vtbl[16];
 extern const void *uwp_winui_navview_vtbl[128];
 
 HRESULT WINAPI uwp_uie10_get_ActualOffset( void *iface, void *out_ptr );

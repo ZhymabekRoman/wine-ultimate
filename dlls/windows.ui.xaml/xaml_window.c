@@ -1881,11 +1881,18 @@ static HRESULT WINAPI xaml_window_wr_QueryInterface( void *iface, REFIID iid, vo
     *out = NULL;
     return E_NOINTERFACE;
 }
+struct xaml_window_wr
+{
+    const void **vtbl;
+    struct xaml_window *win;
+};
+
 static ULONG WINAPI xaml_window_wr_AddRef( void *iface ) { return 2; }
 static ULONG WINAPI xaml_window_wr_Release( void *iface ) { return 1; }
 static HRESULT WINAPI xaml_window_wr_Resolve( void *iface, REFIID iid, IInspectable **out )
 {
-    struct xaml_window *impl = xaml_window_get_current();
+    struct xaml_window_wr *wr = iface;
+    struct xaml_window *impl = (wr && wr->win) ? wr->win : xaml_window_get_current();
     if (!out) return E_POINTER;
     return xaml_window_QueryInterface( &impl->IInspectable_iface, iid, (void **)out );
 }
@@ -1896,7 +1903,6 @@ static const void *xaml_window_wr_vtbl[] =
     xaml_window_wr_Release,
     xaml_window_wr_Resolve,
 };
-static struct { const void **vtbl; } xaml_window_weakref = { xaml_window_wr_vtbl };
 
 static HRESULT WINAPI xaml_window_wrs_QueryInterface( void *iface, REFIID iid, void **out )
 {
@@ -1915,8 +1921,11 @@ static ULONG WINAPI xaml_window_wrs_Release( void *iface )
 }
 static HRESULT WINAPI xaml_window_wrs_GetWeakReference( void *iface, void **out )
 {
+    struct xaml_window *impl = CONTAINING_RECORD( iface, struct xaml_window, IWeakReferenceSource_iface );
     if (!out) return E_POINTER;
-    *out = &xaml_window_weakref;
+    impl->weakref.vtbl = xaml_window_wr_vtbl;
+    impl->weakref.win = impl;
+    *out = &impl->weakref;
     return S_OK;
 }
 static const void *xaml_window_wrs_vtbl[] =
@@ -1979,7 +1988,14 @@ static struct window_statics window_statics_obj;
 
 static HRESULT WINAPI xaml_window_nd_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
-    return xaml_window_QueryInterface_inner( iface, iid, out );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ))
+    {
+        *out = iface;
+        IInspectable_AddRef( iface );
+        return S_OK;
+    }
+    return xaml_window_QueryInterface_inner( &xaml_window_get_current()->IInspectable_iface, iid, out );
 }
 static ULONG WINAPI xaml_window_nd_AddRef( IInspectable *iface )
 {

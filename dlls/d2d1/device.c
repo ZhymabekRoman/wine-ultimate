@@ -2626,6 +2626,15 @@ static void STDMETHODCALLTYPE d2d_device_context_DrawText(ID2D1DeviceContext6 *i
             iface, debugstr_wn(string, string_len), string_len, text_format, debug_d2d_rect_f(layout_rect),
             brush, options, measuring_mode);
 
+    if (FAILED(render_target->error.code))
+        return;
+
+    if (!render_target->ops)
+    {
+        d2d_device_context_set_error(render_target, D2DERR_WRONG_STATE);
+        return;
+    }
+
     if (FAILED(hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
             &IID_IDWriteFactory, (IUnknown **)&dwrite_factory)))
     {
@@ -2663,6 +2672,15 @@ static void STDMETHODCALLTYPE d2d_device_context_DrawTextLayout(ID2D1DeviceConte
 
     TRACE("iface %p, origin %s, layout %p, brush %p, options %#x.\n",
             iface, debug_d2d_point_2f(&origin), layout, brush, options);
+
+    if (FAILED(render_target->error.code))
+        return;
+
+    if (!render_target->ops)
+    {
+        d2d_device_context_set_error(render_target, D2DERR_WRONG_STATE);
+        return;
+    }
 
     ctx.brush = brush;
     ctx.options = options;

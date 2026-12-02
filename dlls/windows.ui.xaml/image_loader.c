@@ -180,7 +180,7 @@ const WCHAR *uwp_format_display_label( const struct uwp_element *el, WCHAR *tmp,
     return s;
 }
 
-COLORREF g_paint_page_bg = RGB( 31, 31, 31 );
+__thread COLORREF g_paint_page_bg = RGB( 31, 31, 31 );
 
 static SRWLOCK g_http_img_cache_lock = SRWLOCK_INIT;
 static volatile LONG g_active_http_workers = 0;
