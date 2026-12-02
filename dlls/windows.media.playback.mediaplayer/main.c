@@ -872,10 +872,28 @@ static const void * const mp_sess2_vtbl[] =
     mp_sess_QI, mp_sess_AddRef, mp_sess_Release, mp_sess_GetIids, mp_sess_GetRCN, mp_sess_GetTL,
     mp_sess_add_ev, mp_sess_rem_ev, mp_sess_get_IsMirroring, mp_sess_put_IsMirroring, mp_sess_get_Spherical,
 };
+static HRESULT WINAPI mp_sess3_get_RateConstrained( void *iface, boolean *v ) { if (v) *v = TRUE; return S_OK; }
+static HRESULT WINAPI mp_sess3_put_RateConstrained( void *iface, boolean v ) { return S_OK; }
+static HRESULT WINAPI mp_sess3_get_RateMax( void *iface, double *v ) { if (v) *v = 1.0; return S_OK; }
+static HRESULT WINAPI mp_sess3_put_RateMax( void *iface, double v ) { return S_OK; }
+static HRESULT WINAPI mp_sess3_get_Projection( void *iface, INT32 *v ) { if (v) *v = 0; return S_OK; }
+static HRESULT WINAPI mp_sess3_put_Projection( void *iface, INT32 v ) { return S_OK; }
+static HRESULT WINAPI mp_sess3_get_Boundaries( void *iface, void *v )
+{
+    memset( v, 0, 24 ); /* MediaProcessingBoundaries: four normalized floats + two UINT32. */
+    return S_OK;
+}
+static HRESULT WINAPI mp_sess3_put_Boundaries( void *iface, const void *v ) { return S_OK; }
 static const void * const mp_sess3_vtbl[] =
 {
     mp_sess_QI, mp_sess_AddRef, mp_sess_Release, mp_sess_GetIids, mp_sess_GetRCN, mp_sess_GetTL,
     mp_sess_get_PlaybackRotation, mp_sess_put_PlaybackRotation,
+    mp_sess_add_ev, mp_sess_rem_ev,                          /* PlaybackRotationChanged */
+    mp_sess3_get_RateConstrained, mp_sess3_put_RateConstrained,
+    mp_sess3_get_RateMax, mp_sess3_put_RateMax,
+    mp_sess3_get_Projection, mp_sess3_put_Projection,
+    mp_sess3_get_Boundaries, mp_sess3_put_Boundaries,
+    mp_sess_add_ev, mp_sess_rem_ev,                          /* BoundariesChanged */
 };
 
 /* MediaPlaybackCommandManager */

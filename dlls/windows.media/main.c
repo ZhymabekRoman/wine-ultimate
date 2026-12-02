@@ -1453,9 +1453,59 @@ static HRESULT WINAPI mpl_MoveTo( void *iface, UINT32 idx, void **v )
     return S_OK;
 }
 
-static HRESULT WINAPI mpl2_get_MaxKeepOpen( void *iface, void **v ) { if (v) *v = NULL; return S_OK; }
+/* Windows.Foundation.TimeSpan boxed face (MaxKeepOpen / MaxPrefetch). */
+static const GUID IID_ITimeSpan =
+    { 0xedc99c71, 0x1f9f, 0x56bc, {0x8f, 0x07, 0x76, 0x64, 0xe0, 0xc2, 0xdd, 0x57} };
+struct mpl_timespan
+{
+    const void *const *vtbl;
+    LONG ref;
+    INT64 duration;
+};
+static HRESULT WINAPI ts_QI( void *iface, REFIID iid, void **out )
+{
+    struct mpl_timespan *impl = CONTAINING_RECORD( iface, struct mpl_timespan, vtbl );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ITimeSpan ))
+    {
+        *out = &impl->vtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI ts_AddRef( void *iface ) { return InterlockedIncrement( &CONTAINING_RECORD( iface, struct mpl_timespan, vtbl )->ref ); }
+static ULONG WINAPI ts_Release( void *iface )
+{
+    struct mpl_timespan *impl = CONTAINING_RECORD( iface, struct mpl_timespan, vtbl );
+    ULONG r = InterlockedDecrement( &impl->ref );
+    if (!r) free( impl );
+    return r;
+}
+static HRESULT WINAPI ts_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ts_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.TimeSpan", 28, n ); }
+static HRESULT WINAPI ts_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI ts_get_Duration( void *iface, INT64 *v ) { if (v) *v = CONTAINING_RECORD( iface, struct mpl_timespan, vtbl )->duration; return S_OK; }
+static const void * const ts_vtbl[] =
+{
+    ts_QI, ts_AddRef, ts_Release, ts_GetIids, ts_GetRCN, ts_GetTL, ts_get_Duration,
+};
+static HRESULT mpl_timespan_create( INT64 duration, void **out )
+{
+    struct mpl_timespan *impl;
+    if (!out) return E_POINTER;
+    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
+    impl->vtbl = ts_vtbl;
+    impl->ref = 1;
+    impl->duration = duration;
+    *out = (void **)&impl->vtbl;
+    return S_OK;
+}
+
+static HRESULT WINAPI mpl2_get_MaxKeepOpen( void *iface, void **v ) { return mpl_timespan_create( 0, v ); }
 static HRESULT WINAPI mpl2_put_MaxKeepOpen( void *iface, void *v ) { return S_OK; }
-static HRESULT WINAPI mpl2_get_MaxPrefetch( void *iface, void **v ) { if (v) *v = NULL; return S_OK; }
+static HRESULT WINAPI mpl2_get_MaxPrefetch( void *iface, void **v ) { return mpl_timespan_create( 0, v ); }
 static HRESULT WINAPI mpl2_put_MaxPrefetch( void *iface, void *v ) { return S_OK; }
 static HRESULT WINAPI mpl2_get_StartingItem( void *iface, void **v )
 {
