@@ -2629,7 +2629,7 @@ static void STDMETHODCALLTYPE d2d_device_context_DrawText(ID2D1DeviceContext6 *i
     if (FAILED(render_target->error.code))
         return;
 
-    if (!render_target->ops)
+    if (render_target->target.type == D2D_TARGET_UNKNOWN)
     {
         d2d_device_context_set_error(render_target, D2DERR_WRONG_STATE);
         return;
@@ -2676,7 +2676,7 @@ static void STDMETHODCALLTYPE d2d_device_context_DrawTextLayout(ID2D1DeviceConte
     if (FAILED(render_target->error.code))
         return;
 
-    if (!render_target->ops)
+    if (render_target->target.type == D2D_TARGET_UNKNOWN)
     {
         d2d_device_context_set_error(render_target, D2DERR_WRONG_STATE);
         return;

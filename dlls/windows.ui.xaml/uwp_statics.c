@@ -803,6 +803,9 @@ static const GUID IID_ICustomXamlResourceLoaderOverrides_UWP =
     { 0xf851e991, 0xaf02, 0x46e8, { 0x9a, 0xf8, 0x42, 0x7b, 0x7e, 0xbf, 0xe9, 0xf8 } };
 
 static IInspectable *g_custom_xaml_res_loader = NULL;
+static SRWLOCK g_cxrl_lock = SRWLOCK_INIT;
+static const void *cxrl_stat_obj;
+static const void *cxrl_fac_obj;
 
 struct cxrl_obj
 {
@@ -819,7 +822,12 @@ static HRESULT WINAPI cxrl_stat_QI( void *iface, REFIID riid, void **p )
     if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
         IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_ICustomXamlResourceLoaderStatics_UWP ))
     {
-        *p = iface;
+        *p = &cxrl_stat_obj;
+        return S_OK;
+    }
+    if (IsEqualGUID( riid, &IID_ICustomXamlResourceLoaderFactory_UWP ))
+    {
+        *p = &cxrl_fac_obj;
         return S_OK;
     }
     *p = NULL;
@@ -836,15 +844,20 @@ static HRESULT WINAPI cxrl_GetTL( void *iface, TrustLevel *l ) { if (l) *l = Bas
 static HRESULT WINAPI cxrl_stat_get_Current( void *iface, IInspectable **val )
 {
     if (!val) return E_POINTER;
+    AcquireSRWLockShared( &g_cxrl_lock );
     *val = g_custom_xaml_res_loader;
     if (*val) IInspectable_AddRef( *val );
+    ReleaseSRWLockShared( &g_cxrl_lock );
     return S_OK;
 }
 static HRESULT WINAPI cxrl_stat_put_Current( void *iface, IInspectable *val )
 {
     IInspectable *old;
     if (val) IInspectable_AddRef( val );
-    old = InterlockedExchangePointer( (void **)&g_custom_xaml_res_loader, val );
+    AcquireSRWLockExclusive( &g_cxrl_lock );
+    old = g_custom_xaml_res_loader;
+    g_custom_xaml_res_loader = val;
+    ReleaseSRWLockExclusive( &g_cxrl_lock );
     if (old) IInspectable_Release( old );
     return S_OK;
 }
@@ -939,7 +952,12 @@ static HRESULT WINAPI cxrl_fac_QI( void *iface, REFIID riid, void **p )
     if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
         IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_ICustomXamlResourceLoaderFactory_UWP ))
     {
-        *p = iface;
+        *p = &cxrl_fac_obj;
+        return S_OK;
+    }
+    if (IsEqualGUID( riid, &IID_ICustomXamlResourceLoaderStatics_UWP ))
+    {
+        *p = &cxrl_stat_obj;
         return S_OK;
     }
     *p = NULL;
@@ -952,6 +970,7 @@ static HRESULT WINAPI cxrl_fac_CreateInstance( void *iface, IInspectable *outer,
     if (!inst) return E_POINTER;
     *inst = NULL;
     if (inner) *inner = NULL;
+    if (outer && !inner) return E_INVALIDARG;
     if (!(obj = calloc( 1, sizeof(*obj) ))) return E_OUTOFMEMORY;
     obj->vt_nd = cxrl_nd_vtbl;
     obj->vt_loader = cxrl_loader_vtbl;
@@ -961,11 +980,7 @@ static HRESULT WINAPI cxrl_fac_CreateInstance( void *iface, IInspectable *outer,
     if (inner) *inner = (IInspectable *)&obj->vt_nd;
     *inst = (IInspectable *)&obj->vt_loader;
     if (outer) IInspectable_AddRef( outer );
-    else
-    {
-        InterlockedIncrement( &obj->ref );
-        if (inner) InterlockedIncrement( &obj->ref );
-    }
+    else if (inner) InterlockedIncrement( &obj->ref );
     TRACE( "cxrl_fac_CreateInstance outer=%p inner=%p inst=%p obj=%p\n", outer, inner ? *inner : NULL, *inst, obj );
     return S_OK;
 }

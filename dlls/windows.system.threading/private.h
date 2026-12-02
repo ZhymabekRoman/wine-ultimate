@@ -105,6 +105,7 @@ struct threadpool_timer
     IInspectable *handler;
     IInspectable *completed_handler;
     IInspectable *cancelled_handler;
+    IInspectable *destroyed_handler;
     __MLEVENT_COOKIE completed_cookie;
     __MLEVENT_COOKIE cancelled_cookie;
     INT64 due_time;   /* 100 ns intervals since 1601-01-01, UTC. */

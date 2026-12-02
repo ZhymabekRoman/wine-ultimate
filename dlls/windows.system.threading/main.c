@@ -310,6 +310,18 @@ static DWORD WINAPI timer_thread_proc( void *arg )
     }
 
     if (timer->cancelled) fire_cancelled_event( timer );
+    {
+        IInspectable *dh;
+        EnterCriticalSection( &timer->cs );
+        dh = timer->destroyed_handler;
+        if (dh) IInspectable_AddRef( dh );
+        LeaveCriticalSection( &timer->cs );
+        if (dh)
+        {
+            ((HRESULT (WINAPI *)(void *, IThreadPoolTimer *))(*(void ***)dh)[6])( dh, &timer->IThreadPoolTimer_iface );
+            IInspectable_Release( dh );
+        }
+    }
     timer_Release( &timer->IThreadPoolTimer_iface );
     return 0;
 }
@@ -362,6 +374,7 @@ static ULONG WINAPI timer_Release( IThreadPoolTimer *iface )
         if (timer->handler) IInspectable_Release( timer->handler );
         if (timer->completed_handler) IInspectable_Release( timer->completed_handler );
         if (timer->cancelled_handler) IInspectable_Release( timer->cancelled_handler );
+        if (timer->destroyed_handler) IInspectable_Release( timer->destroyed_handler );
         DeleteCriticalSection( &timer->cs );
         HeapFree( GetProcessHeap(), 0, timer );
     }
@@ -509,7 +522,7 @@ const struct IThreadPoolTimerVtbl threadpool_timer_vtbl =
 };
 
 static HRESULT create_timer( IInspectable *handler, WindowsFoundation_DateTime due_time,
-        WindowsFoundation_TimeSpan period, IThreadPoolTimer **out )
+        WindowsFoundation_TimeSpan period, IInspectable *destroyed, IThreadPoolTimer **out )
 {
     struct threadpool_timer *timer;
 
@@ -524,6 +537,8 @@ static HRESULT create_timer( IInspectable *handler, WindowsFoundation_DateTime d
     timer->handler = handler;
     IInspectable_AddRef( handler );
     timer->completed_handler = timer->cancelled_handler = NULL;
+    timer->destroyed_handler = destroyed;
+    if (destroyed) IInspectable_AddRef( destroyed );
     timer->completed_cookie = timer->cancelled_cookie = 0;
     timer->due_time = due_time.universal_time;
     timer->period = period.duration;
@@ -534,6 +549,7 @@ static HRESULT create_timer( IInspectable *handler, WindowsFoundation_DateTime d
     if (!timer->thread)
     {
         CloseHandle( timer->stop_event );
+        if (destroyed) IInspectable_Release( destroyed );
         IInspectable_Release( handler );
         DeleteCriticalSection( &timer->cs );
         HeapFree( GetProcessHeap(), 0, timer );
@@ -593,41 +609,45 @@ static HRESULT WINAPI statics_GetTrustLevel( IThreadPoolTimerStatics *iface, Tru
 static HRESULT WINAPI statics_CreatePeriodicTimer( IThreadPoolTimerStatics *iface, IInspectable *handler,
         WindowsFoundation_TimeSpan period, IThreadPoolTimer **value )
 {
-    WindowsFoundation_DateTime due_time = {.universal_time = period.duration};
+    WindowsFoundation_DateTime due_time;
     TRACE( "iface %p, handler %p, period %s.\n", iface, handler, wine_dbgstr_longlong( period.duration ) );
-
-    return create_timer( handler, due_time, period, value );
+    if (period.duration < 0) return E_INVALIDARG;
+    due_time.universal_time = get_universal_time() + period.duration;
+    return create_timer( handler, due_time, period, NULL, value );
 }
 
 static HRESULT WINAPI statics_CreateTimer( IThreadPoolTimerStatics *iface, IInspectable *handler,
         WindowsFoundation_TimeSpan delay, IThreadPoolTimer **value )
 {
-    WindowsFoundation_DateTime due_time = {.universal_time = delay.duration};
+    WindowsFoundation_DateTime due_time;
     WindowsFoundation_TimeSpan period = {.duration = 0};
 
     TRACE( "iface %p, handler %p.\n", iface, handler );
-
-    return create_timer( handler, due_time, period, value );
+    if (delay.duration < 0) return E_INVALIDARG;
+    due_time.universal_time = get_universal_time() + delay.duration;
+    return create_timer( handler, due_time, period, NULL, value );
 }
 
 static HRESULT WINAPI statics_CreatePeriodicTimerWithCompletion( IThreadPoolTimerStatics *iface, IInspectable *handler,
         WindowsFoundation_TimeSpan period, IInspectable *destroyed, IThreadPoolTimer **value )
 {
-    WindowsFoundation_DateTime due_time = {.universal_time = period.duration};
+    WindowsFoundation_DateTime due_time;
     TRACE( "iface %p, handler %p, destroyed %p.\n", iface, handler, destroyed );
-
-    return create_timer( handler, due_time, period, value );
+    if (period.duration < 0) return E_INVALIDARG;
+    due_time.universal_time = get_universal_time() + period.duration;
+    return create_timer( handler, due_time, period, destroyed, value );
 }
 
 static HRESULT WINAPI statics_CreateTimerWithCompletion( IThreadPoolTimerStatics *iface, IInspectable *handler,
         WindowsFoundation_TimeSpan delay, IInspectable *destroyed, IThreadPoolTimer **value )
 {
-    WindowsFoundation_DateTime due_time = {.universal_time = delay.duration};
+    WindowsFoundation_DateTime due_time;
     WindowsFoundation_TimeSpan period = {.duration = 0};
 
     TRACE( "iface %p, handler %p, destroyed %p.\n", iface, handler, destroyed );
-
-    return create_timer( handler, due_time, period, value );
+    if (delay.duration < 0) return E_INVALIDARG;
+    due_time.universal_time = get_universal_time() + delay.duration;
+    return create_timer( handler, due_time, period, destroyed, value );
 }
 
 const struct IThreadPoolTimerStaticsVtbl threadpool_timer_statics_vtbl =
