@@ -1452,6 +1452,89 @@ static HRESULT WINAPI mpl_MoveTo( void *iface, UINT32 idx, void **v )
     if (v) *v = mpl_item_at( impl, impl->current_index );
     return S_OK;
 }
+static HRESULT WINAPI mpl_put_CurrentItem( void *iface, void *val )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    if (impl->items)
+    {
+        UINT32 i;
+        for (i = 0; i < impl->items->count; i++)
+            if (impl->items->items[i] == val) { impl->current_index = i; break; }
+    }
+    return S_OK;
+}
+static HRESULT WINAPI mpl_put_CurrentItemIndex( void *iface, UINT32 v )
+{
+    mpl_from_iface( iface )->current_index = v;
+    return S_OK;
+}
+
+/* IMediaPlaybackList derives from IVector<MediaPlaybackItem*>: forward the
+ * IVector slots (GetAt..ReplaceAll, after MoveTo) to the backing items vector. */
+static HRESULT WINAPI mpl_GetAt( void *iface, UINT32 idx, void **out )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    return mpl_v_GetAt( &impl->items->vtbl_v, idx, out );
+}
+static HRESULT WINAPI mpl_GetView( void *iface, void **view )
+{
+    void *ov;
+    HRESULT hr;
+    if (FAILED( hr = mpl_get_Items( iface, &ov ) )) return hr;
+    hr = mpl_vec_QI( ov, &IID_IVectorView_MediaPlaybackItem, view );
+    mpl_vec_Release( ov );
+    return hr;
+}
+static HRESULT WINAPI mpl_GetSize( void *iface, UINT32 *sz )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    return mpl_v_get_Size( &impl->items->vtbl_v, sz );
+}
+static HRESULT WINAPI mpl_IndexOf( void *iface, void *val, UINT32 *idx, boolean *found )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    return mpl_v_IndexOf( &impl->items->vtbl_v, val, idx, found );
+}
+static HRESULT WINAPI mpl_SetAt( void *iface, UINT32 idx, void *val )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    return mpl_v_SetAt( &impl->items->vtbl_v, idx, val );
+}
+static HRESULT WINAPI mpl_InsertAt( void *iface, UINT32 idx, void *val )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    return mpl_v_InsertAt( &impl->items->vtbl_v, idx, val );
+}
+static HRESULT WINAPI mpl_RemoveAt( void *iface, UINT32 idx )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    return mpl_v_RemoveAt( &impl->items->vtbl_v, idx );
+}
+static HRESULT WINAPI mpl_Append( void *iface, void *val )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    return mpl_v_Append( &impl->items->vtbl_v, val );
+}
+static HRESULT WINAPI mpl_RemoveAtEnd( void *iface )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    return mpl_v_RemoveAtEnd( &impl->items->vtbl_v );
+}
+static HRESULT WINAPI mpl_Clear( void *iface )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    return mpl_v_Clear( &impl->items->vtbl_v );
+}
+static HRESULT WINAPI mpl_GetMany( void *iface, UINT32 start, UINT32 cap, void **items, UINT32 *actual )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    return mpl_v_GetMany( &impl->items->vtbl_v, start, cap, items, actual );
+}
+static HRESULT WINAPI mpl_ReplaceAll( void *iface, UINT32 count, void **items )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    return mpl_v_ReplaceAll( &impl->items->vtbl_v, count, items );
+}
 
 /* Windows.Foundation.TimeSpan boxed face (MaxKeepOpen / MaxPrefetch). */
 static const GUID IID_ITimeSpan =
@@ -1532,13 +1615,19 @@ static HRESULT WINAPI mpl_src_GetSwitchPresentationMode( void *iface, INT32 *out
     return S_OK;
 }
 
+/* IMediaPlaybackList : IVector<MediaPlaybackItem*> slot order (windows.media.playback.idl):
+ * AutoRepeat, Shuffle, CurrentItem, CurrentItemIndex, MoveNext, MovePrevious, MoveTo,
+ * then IVector GetAt..ReplaceAll, then the six add/remove event pairs. */
 static const void * const mpl1_vtbl[] =
 {
     mpl_QI, mpl_AddRef, mpl_Release, mpl_GetIids, mpl_GetRCN, mpl_GetTL,
-    mpl_add_ev, mpl_add_ev, mpl_add_ev,
-    mpl_get_Items, mpl_get_AutoRepeat, mpl_put_AutoRepeat, mpl_get_Shuffle, mpl_put_Shuffle,
-    mpl_get_CurrentItem, mpl_get_CurrentItemIndex, mpl_MoveNext, mpl_MovePrevious, mpl_MoveTo,
-    mpl_rem_ev, mpl_rem_ev, mpl_rem_ev,
+    mpl_get_AutoRepeat, mpl_put_AutoRepeat, mpl_get_Shuffle, mpl_put_Shuffle,
+    mpl_get_CurrentItem, mpl_put_CurrentItem, mpl_get_CurrentItemIndex, mpl_put_CurrentItemIndex,
+    mpl_MoveNext, mpl_MovePrevious, mpl_MoveTo,
+    mpl_GetAt, mpl_GetView, mpl_GetSize, mpl_IndexOf, mpl_SetAt, mpl_InsertAt,
+    mpl_RemoveAt, mpl_Append, mpl_RemoveAtEnd, mpl_Clear, mpl_GetMany, mpl_ReplaceAll,
+    mpl_add_ev, mpl_rem_ev, mpl_add_ev, mpl_rem_ev, mpl_add_ev, mpl_rem_ev,
+    mpl_add_ev, mpl_rem_ev, mpl_add_ev, mpl_rem_ev, mpl_add_ev, mpl_rem_ev,
 };
 static const void * const mpl2_vtbl[] =
 {
@@ -1583,6 +1672,7 @@ static HRESULT WINAPI mpl_fac_ActivateInstance( IActivationFactory *iface, IInsp
     vec->vtbl_ov = mpl_ov_vtbl;
     vec->vtbl_v = mpl_v_vtbl;
     vec->vtbl_it = mpl_it_vtbl;
+    vec->vtbl_vv = mpl_vv_vtbl;
     vec->ref = 1;
     impl->vtbl1 = mpl1_vtbl;
     impl->vtbl2 = mpl2_vtbl;
