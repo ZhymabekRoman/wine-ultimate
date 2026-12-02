@@ -28,6 +28,8 @@
 #include "weakreference.h"
 #include "uwp_private.h"
 
+WINE_DEFAULT_DEBUG_CHANNEL(xaml);
+
 static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc );
 
 void uwp_arrange_element( struct uwp_element *el, RECT rc )
@@ -410,6 +412,13 @@ static BOOL stack_child_is_layout_active( const struct uwp_element *ch )
            !uwp_is_teaching_tip( ch ) && !uwp_is_zero_layout_anchor( ch );
 }
 
+static BOOL stack_child_active_in_strip( const struct uwp_element *ch, BOOL strip_band )
+{
+    if (ch && ch->kind == UWP_KIND_DEFERRED)
+        return strip_band && ch->visibility == 0 && !uwp_is_zero_layout_anchor( ch );
+    return stack_child_is_layout_active( ch );
+}
+
 static void arrange_stack_panel( struct uwp_element *el, RECT rc, int w, int h )
 {
     struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
@@ -417,13 +426,29 @@ static void arrange_stack_panel( struct uwp_element *el, RECT rc, int w, int h )
     int fixed_h = 0, auto_cnt = 0;
     int spacing_px = (el->spacing > 0.0 && !isnan( el->spacing )) ? (int)(el->spacing + 0.5) : 0;
     BOOL use_horiz_flow = FALSE;
+    BOOL strip_band = FALSE;
     double horiz_total_nw = 0.0;
     int horiz_unmeasured_cnt = 0;
+
+
+    /* Tab strip panel hosted by a WinUI TabViewListView: the native host hands
+     * it a zero-height rect and leaves Orientation at the default.  Give it
+     * the 40px strip band and lay containers side-by-side. */
+    strip_band = !el->orientation && rc.bottom - rc.top <= 1 && rc.top >= 36 && rc.top <= 48 &&
+                 (wcsstr( el->class_name, L"StackPanel" ) || wcsstr( el->class_name, L"Panel" ));
+    if (strip_band)
+    {
+        float sc = (g_layout_scale > 0.25f) ? g_layout_scale : 1.0f;
+        el->orientation = 1;
+        el->height = 40.0 * sc;
+        rc.bottom = rc.top + (int)(40 * sc);
+        h = rc.bottom - rc.top;
+    }
 
     for (k = 0; k < children->count; k++)
     {
         struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
-        if (!stack_child_is_layout_active( ch )) continue;
+        if (!stack_child_active_in_strip( ch, strip_band )) continue;
         vis_cnt++;
         if (el->orientation == 1)
         {
@@ -487,7 +512,7 @@ static void arrange_stack_panel( struct uwp_element *el, RECT rc, int w, int h )
         {
             struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
             RECT crc = rc;
-            if (!stack_child_is_layout_active( ch )) continue;
+            if (!stack_child_active_in_strip( ch, strip_band )) continue;
             if (el->orientation == 1)
             {
                 if (use_horiz_flow)
@@ -999,6 +1024,7 @@ static BOOL arrange_list_or_grid_view( struct uwp_element *el, RECT rc )
     unsigned int k;
     int avail_w = rc.right - rc.left, avail_h = rc.bottom - rc.top;
 
+
     if (!uwp_is_horiz_listview( el ))
     {
         int cur_y = rc.top, gap = (int)(12.0f * g_layout_scale + 0.5f);
@@ -1142,28 +1168,160 @@ static void arrange_generic_children( struct uwp_element *el, RECT rc )
  * presenters).  The tab strip occupies a fixed 40px band at the top; every
  * container hosts its item content in the pane below (WinUI shows only the
  * selected container, so keep all containers in the same pane rect). */
+/* A tab strip lays its containers out side-by-side.  XAML Islands strips
+ * arrive as a panel (StackPanel / VirtualizingStackPanel) mirrored from the
+ * native template; force the horizontal orientation flag so the generic
+ * stack arrange produces a horizontal pill row. */
+static struct uwp_element *uwp_tab_strip_find( struct uwp_element *el, int depth )
+{
+    struct uwp_vec_view *children;
+    unsigned int i;
+
+    if (!el || depth > 3) return NULL;
+    if (el->kind == UWP_KIND_STACK_PANEL || el->kind == UWP_KIND_WRAP_PANEL ||
+        (depth > 0 && wcsstr( el->class_name, L"ListView" )))
+        return el;
+    if (!el->children_coll) return NULL;
+    children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+    for (i = 0; i < children->count; i++)
+    {
+        struct uwp_element *ch = uwp_elem_from_any( children->items[i] );
+        struct uwp_element *hit;
+        if (!ch || ch == el || (ch->visibility != 0 && ch->visibility != 1)) continue;
+        if ((hit = uwp_tab_strip_find( ch, depth + 1 ))) return hit;
+    }
+    return NULL;
+}
+
+static void uwp_tab_strip_force_horizontal( struct uwp_element *el, int depth )
+{
+    struct uwp_vec_view *children;
+    unsigned int i;
+
+    if (!el || depth > 3) return;
+    if (el->kind == UWP_KIND_STACK_PANEL)
+    {
+        el->orientation = 1;
+        return;
+    }
+    if (!el->children_coll) return;
+    children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+    for (i = 0; i < children->count; i++)
+    {
+        struct uwp_element *ch = uwp_elem_from_any( children->items[i] );
+        if (ch && ch != el && ch->visibility == 0)
+            uwp_tab_strip_force_horizontal( ch, depth + 1 );
+    }
+}
+
+/* After the native (framework package) TabViewListView arranges itself, its
+ * item containers keep the zero-width rects the native panel gave them.
+ * Re-place the realized containers side-by-side inside the strip panel. */
+static void uwp_tab_strip_relayout( struct uwp_element *el, int depth )
+{
+    struct uwp_vec_view *children;
+    unsigned int i;
+    int cur_x;
+
+    if (!el || depth > 3 || !el->children_coll) return;
+    children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+    if (el->kind == UWP_KIND_STACK_PANEL && children->count)
+    {
+        RECT rc = el->bounds;
+        float sc = (g_layout_scale > 0.25f) ? g_layout_scale : 1.0f;
+        cur_x = rc.left;
+        el->orientation = 1;
+        for (i = 0; i < children->count; i++)
+        {
+            struct uwp_element *ch = uwp_elem_from_any( children->items[i] );
+            double nw;
+            int slot_w;
+            if (!ch || ch == el || (ch->visibility != 0 && ch->visibility != 1)) continue;
+            nw = uwp_measure_natural_width( ch, 0 );
+            slot_w = (int)((nw > 0.0 ? nw : 140.0 * sc) + max( 0.0, ch->margin_l ) + max( 0.0, ch->margin_r ) + 0.5);
+            rc.top = el->bounds.top;
+            rc.bottom = el->bounds.bottom;
+            rc.left = cur_x;
+            rc.right = min( el->bounds.right, cur_x + slot_w );
+            if (rc.right <= rc.left) break;
+            uwp_arrange_element_inner( ch, rc );
+            cur_x = rc.right;
+        }
+        return;
+    }
+    for (i = 0; i < children->count; i++)
+    {
+        struct uwp_element *ch = uwp_elem_from_any( children->items[i] );
+        if (ch && ch != el && ch->visibility == 0) uwp_tab_strip_relayout( ch, depth + 1 );
+    }
+}
+
 static void arrange_tab_view( struct uwp_element *el, RECT rc, int h )
 {
     float sc = (g_layout_scale > 0.25f) ? g_layout_scale : 1.0f;
     RECT pane_rc = rc;
     struct uwp_vec_view *children;
+    struct uwp_element *strip_el;
     unsigned int i;
+    int cur_x = rc.left;
+    BOOL band_used = FALSE;
 
     pane_rc.top += (int)(40 * sc);
     if (pane_rc.top >= pane_rc.bottom) pane_rc.top = rc.bottom;
 
     children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+    /* The tab strip is the first panel (ItemsPanel host: StackPanel /
+     * VirtualizingStackPanel / WrapPanel, possibly inside the template root
+     * grid).  It occupies the 40px band; remaining children are selected-tab
+     * content shown in the pane below. */
+    strip_el = uwp_tab_strip_find( el, 0 );
     for (i = 0; children && i < children->count; i++)
     {
         struct uwp_element *ch = uwp_elem_from_any( children->items[i] );
+        BOOL in_strip = FALSE;
         if (!ch || ch == el) continue;
         if (ch->visibility != 0 && ch->visibility != 1) continue;
+        if (!band_used && strip_el && (ch == strip_el || uwp_tab_strip_find( ch, 1 ) == strip_el))
+        {
+            RECT band = rc;
+            band.bottom = min( rc.bottom, rc.top + (int)(40 * sc) );
+            uwp_tab_strip_force_horizontal( strip_el, 0 );
+            uwp_arrange_element_inner( ch, band );
+            band_used = TRUE;
+            in_strip = TRUE;
+        }
+        if (in_strip) continue;
+        if (ch->kind == UWP_KIND_DEFERRED || wcsstr( ch->class_name, L"TabViewItem" ))
+        {
+            /* Realized tab container: place it side-by-side in the strip band. */
+            RECT band = rc;
+            double nw = uwp_measure_natural_width( ch, 0 );
+            band.bottom = min( rc.bottom, rc.top + (int)(40 * sc) );
+            band.left = cur_x;
+            band.right = min( rc.right, cur_x + (int)(nw > 0.0 ? nw : 200 * sc) );
+            uwp_arrange_element_inner( ch, band );
+            cur_x = band.right;
+            band_used = TRUE;
+            continue;
+        }
         uwp_arrange_element_inner( ch, pane_rc );
     }
-    if (el->content)
+    if (el->content || el->template_root)
     {
-        struct uwp_element *ch = uwp_elem_from_any( el->content );
-        if (ch && ch != el) uwp_arrange_element_inner( ch, pane_rc );
+        struct uwp_element *ch = el->content ? uwp_elem_from_any( el->content ) : el->template_root;
+        if (ch && ch != el)
+        {
+            if (!band_used && (!children || !children->count))
+            {
+                /* Template-only TabView (XAML Islands): the whole template
+                 * occupies the control rect; make the strip panel lay its
+                 * containers out as a horizontal pill row. */
+                struct uwp_element *inner = uwp_tab_strip_find( ch, 1 );
+                if (inner) uwp_tab_strip_force_horizontal( inner, 0 );
+                uwp_arrange_element_inner( ch, rc );
+            }
+            else uwp_arrange_element_inner( ch, pane_rc );
+        }
     }
     (void)h;
 }
@@ -1186,6 +1344,8 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
         return;
     }
 
+    if (wcsstr( el->class_name, L"TabView" ))
+    if (rc.top == 0 && rc.right == 1113 && rc.bottom > 600)
     margin_clamped = uwp_apply_margins_clamped( el, &rc );
     eff_w = el->width;
     if ((eff_w <= 0.0 || isnan( eff_w )) && el->h_align != 3 &&
@@ -1236,6 +1396,8 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
         uwp_fire_size_and_layout_changed( el );
 
     uwp_invoke_winui_measure_arrange( el, w, h );
+    if (wcsstr( el->class_name, L"TabViewListView" ) && el->children_coll)
+        uwp_tab_strip_relayout( el, 0 );
     uwp_fire_evc_if_needed( el );
     if (el->kind == UWP_KIND_IMAGE) uwp_resolve_and_load_image( el );
     if (el->media && el->media->img_pixels) uwp_on_image_loaded( el );
@@ -1247,7 +1409,7 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
     else if (uwp_is_menubar( el )) { arrange_menu_bar( el, rc ); return; }
     else if (uwp_is_pivot( el ) && el->children_coll) { arrange_pivot( el, rc, h ); return; }
     else if (wcsstr( el->class_name, L"TabView" ) && !wcsstr( el->class_name, L"TabViewListView" ) &&
-              el->children_coll) { arrange_tab_view( el, rc, h ); return; }
+              (el->children_coll || el->content || el->template_root)) { arrange_tab_view( el, rc, h ); return; }
 
     if (uwp_is_nav_view( el )) { arrange_nav_view( el, rc ); return; }
     if (uwp_is_two_pane_view( el )) { arrange_two_pane_view( el, rc ); return; }

@@ -934,6 +934,11 @@ static double uwp_measure_natural_width_uncached( const struct uwp_element *el, 
         return 0.0;
     if (el->kind == UWP_KIND_DEFERRED && !el->content && !el->children_coll)
         return 0.0;
+    if (el->kind == UWP_KIND_DEFERRED && el->content)
+    {
+        struct uwp_element *de = uwp_elem_from_any( el->content );
+        if (de && de != el) return uwp_measure_natural_width( de, depth + 1 );
+    }
     if (el->width > 0.0 && !isnan( el->width ))
         best = el->width;
     else if (el->kind == UWP_KIND_TEXT_BLOCK)
@@ -1138,6 +1143,11 @@ static double uwp_measure_natural_height_uncached( const struct uwp_element *el,
         return 0.0;
     if (el->kind == UWP_KIND_DEFERRED && !el->content && !el->children_coll)
         return 0.0;
+    if (el->kind == UWP_KIND_DEFERRED && el->content)
+    {
+        struct uwp_element *de = uwp_elem_from_any( el->content );
+        if (de && de != el) return uwp_measure_natural_height( de, avail_w, depth + 1 );
+    }
     if (wcsstr( el->class_name, L"TabView" ) && !wcsstr( el->class_name, L"TabViewItem" ) &&
         !wcsstr( el->class_name, L"TabViewListView" ))
     {
