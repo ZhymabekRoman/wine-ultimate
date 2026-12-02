@@ -3,13 +3,13 @@
 @ stub DebugExtensionUninitialize
 @ stub JetAddColumn
 @ stub JetAddColumnA
-@ stub JetAddColumnW
+@ stdcall JetAddColumnW(ptr ptr wstr ptr ptr long ptr)
 @ stub JetAttachDatabase2
 @ stub JetAttachDatabase2A
-@ stub JetAttachDatabase2W
+@ stdcall JetAttachDatabase2W(ptr wstr long long)
 @ stub JetAttachDatabase
 @ stub JetAttachDatabaseA
-@ stub JetAttachDatabaseW
+@ stdcall JetAttachDatabaseW(ptr wstr long)
 @ stub JetAttachDatabaseWithStreaming
 @ stub JetAttachDatabaseWithStreamingA
 @ stub JetAttachDatabaseWithStreamingW
@@ -26,15 +26,16 @@
 @ stub JetBeginExternalBackupInstance
 @ stub JetBeginSession
 @ stub JetBeginSessionA
-@ stub JetBeginSessionW
+@ stdcall JetBeginSessionW(ptr ptr wstr wstr)
 @ stub JetBeginSurrogateBackup
-@ stub JetBeginTransaction2
-@ stub JetBeginTransaction
-@ stub JetCloseDatabase
+@ stdcall JetBeginTransaction2(ptr long)
+@ stdcall JetBeginTransaction3(ptr int64 long)
+@ stdcall JetBeginTransaction(ptr)
+@ stdcall JetCloseDatabase(ptr long long)
 @ stub JetCloseFile
 @ stub JetCloseFileInstance
-@ stub JetCloseTable
-@ stub JetCommitTransaction
+@ stdcall JetCloseTable(ptr ptr)
+@ stdcall JetCommitTransaction(ptr long)
 @ stub JetCompact
 @ stub JetCompactA
 @ stub JetCompactW
@@ -45,18 +46,19 @@
 @ stub JetConvertDDLW
 @ stub JetCreateDatabase2
 @ stub JetCreateDatabase2A
-@ stub JetCreateDatabase2W
+@ stdcall JetCreateDatabase2W(ptr wstr long ptr long)
 @ stub JetCreateDatabase
 @ stub JetCreateDatabaseA
-@ stub JetCreateDatabaseW
+@ stdcall JetCreateDatabaseW(ptr wstr wstr ptr long)
 @ stub JetCreateDatabaseWithStreaming
 @ stub JetCreateDatabaseWithStreamingA
 @ stub JetCreateDatabaseWithStreamingW
 @ stub JetCreateIndex2
 @ stub JetCreateIndex2A
-@ stub JetCreateIndex2W
+@ stdcall JetCreateIndex2W(ptr ptr ptr long)
 @ stub JetCreateIndex3A
 @ stub JetCreateIndex3W
+@ stdcall JetCreateIndex4W(ptr ptr ptr long)
 @ stub JetCreateIndex
 @ stub JetCreateIndexA
 @ stub JetCreateIndexW
@@ -65,18 +67,19 @@
 @ stdcall JetCreateInstance2W(ptr wstr wstr long)
 @ stub JetCreateInstance
 @ stub JetCreateInstanceA
-@ stub JetCreateInstanceW
+@ stdcall JetCreateInstanceW(ptr wstr)
 @ stub JetCreateTable
 @ stub JetCreateTableA
 @ stub JetCreateTableColumnIndex2
 @ stub JetCreateTableColumnIndex2A
-@ stub JetCreateTableColumnIndex2W
+@ stdcall JetCreateTableColumnIndex2W(ptr long ptr)
 @ stub JetCreateTableColumnIndex3A
 @ stub JetCreateTableColumnIndex3W
+@ stdcall JetCreateTableColumnIndex4W(ptr long ptr)
 @ stub JetCreateTableColumnIndex
 @ stub JetCreateTableColumnIndexA
-@ stub JetCreateTableColumnIndexW
-@ stub JetCreateTableW
+@ stdcall JetCreateTableColumnIndexW(ptr long ptr)
+@ stdcall JetCreateTableW(ptr long wstr long long ptr)
 @ stub JetDBUtilities
 @ stub JetDBUtilitiesA
 @ stub JetDBUtilitiesW
@@ -89,27 +92,27 @@
 @ stub JetDefragment3W
 @ stub JetDefragment
 @ stub JetDefragmentA
-@ stub JetDefragmentW
-@ stub JetDelete
+@ stdcall JetDefragmentW(ptr long wstr ptr ptr long)
+@ stdcall JetDelete(ptr ptr)
 @ stub JetDeleteColumn2
 @ stub JetDeleteColumn2A
-@ stub JetDeleteColumn2W
+@ stdcall JetDeleteColumn2W(ptr ptr wstr long)
 @ stub JetDeleteColumn
 @ stub JetDeleteColumnA
 @ stub JetDeleteColumnW
 @ stub JetDeleteIndex
 @ stub JetDeleteIndexA
-@ stub JetDeleteIndexW
+@ stdcall JetDeleteIndexW(ptr ptr wstr)
 @ stub JetDeleteTable
 @ stub JetDeleteTableA
-@ stub JetDeleteTableW
+@ stdcall JetDeleteTableW(ptr long wstr)
 @ stub JetDetachDatabase2
 @ stub JetDetachDatabase2A
-@ stub JetDetachDatabase2W
+@ stdcall JetDetachDatabase2W(ptr wstr long)
 @ stub JetDetachDatabase
 @ stub JetDetachDatabaseA
-@ stub JetDetachDatabaseW
-@ stub JetDupCursor
+@ stdcall JetDetachDatabaseW(ptr wstr)
+@ stdcall JetDupCursor(ptr ptr ptr long)
 @ stub JetDupSession
 @ stub JetEnableFaultInjection
 @ stub JetEnableMultiInstance
@@ -121,7 +124,7 @@
 @ stub JetEndExternalBackup
 @ stub JetEndExternalBackupInstance2
 @ stub JetEndExternalBackupInstance
-@ stub JetEndSession
+@ stdcall JetEndSession(ptr long)
 @ stub JetEndSurrogateBackup
 @ stub JetEnumerateColumns
 @ stub JetEscrowUpdate
@@ -138,18 +141,18 @@
 @ stub JetGetAttachInfoInstanceA
 @ stub JetGetAttachInfoInstanceW
 @ stub JetGetAttachInfoW
-@ stub JetGetBookmark
+@ stdcall JetGetBookmark(ptr ptr ptr long ptr)
 @ stub JetGetColumnInfo
 @ stub JetGetColumnInfoA
-@ stub JetGetColumnInfoW
+@ stdcall JetGetColumnInfoW(ptr long wstr wstr ptr long long)
 @ stub JetGetCounter
 @ stub JetGetCurrentIndex
 @ stub JetGetCurrentIndexA
-@ stub JetGetCurrentIndexW
+@ stdcall JetGetCurrentIndexW(ptr ptr ptr long)
 @ stub JetGetCursorInfo
 @ stub JetGetDatabaseFileInfo
 @ stub JetGetDatabaseFileInfoA
-@ stub JetGetDatabaseFileInfoW
+@ stdcall JetGetDatabaseFileInfoW(wstr ptr long long)
 @ stub JetGetDatabaseInfo
 @ stub JetGetDatabaseInfoA
 @ stub JetGetDatabaseInfoW
@@ -178,10 +181,10 @@
 @ stub JetGetMaxDatabaseSize
 @ stub JetGetObjectInfo
 @ stub JetGetObjectInfoA
-@ stub JetGetObjectInfoW
+@ stdcall JetGetObjectInfoW(ptr long long wstr wstr ptr long long)
 @ stub JetGetPageInfo2
 @ stub JetGetPageInfo
-@ stub JetGetRecordPosition
+@ stdcall JetGetRecordPosition(ptr ptr ptr long)
 @ stub JetGetRecordSize2
 @ stub JetGetRecordSize
 @ stub JetGetResourceParam
@@ -192,32 +195,32 @@
 @ stub JetGetSystemParameterW
 @ stub JetGetTableColumnInfo
 @ stub JetGetTableColumnInfoA
-@ stub JetGetTableColumnInfoW
+@ stdcall JetGetTableColumnInfoW(ptr ptr wstr ptr long long)
 @ stub JetGetTableIndexInfo
 @ stub JetGetTableIndexInfoA
-@ stub JetGetTableIndexInfoW
+@ stdcall JetGetTableIndexInfoW(ptr ptr wstr ptr long long)
 @ stub JetGetTableInfo
 @ stub JetGetTableInfoA
-@ stub JetGetTableInfoW
+@ stdcall JetGetTableInfoW(ptr ptr ptr long long)
 @ stub JetGetThreadStats
 @ stub JetGetTruncateLogInfoInstance
 @ stub JetGetTruncateLogInfoInstanceA
 @ stub JetGetTruncateLogInfoInstanceW
-@ stub JetGetVersion
-@ stub JetGotoBookmark
+@ stdcall JetGetVersion(ptr ptr)
+@ stdcall JetGotoBookmark(ptr ptr ptr long)
 @ stub JetGotoPosition
 @ stub JetGotoSecondaryIndexBookmark
 @ stub JetGrowDatabase
 @ stub JetIdle
 @ stub JetIndexRecordCount
-@ stub JetInit2
+@ stdcall JetInit2(ptr long)
 @ stub JetInit3
 @ stub JetInit3A
 @ stdcall JetInit3W(ptr ptr long)
-@ stub JetInit
+@ stdcall JetInit(ptr)
 @ stub JetIntersectIndexes
-@ stub JetMakeKey
-@ stub JetMove
+@ stdcall JetMakeKey(ptr ptr ptr long long)
+@ stdcall JetMove(ptr ptr long long)
 @ stub JetOSSnapshotAbort
 @ stub JetOSSnapshotEnd
 @ stub JetOSSnapshotFreeze
@@ -233,7 +236,7 @@
 @ stub JetOSSnapshotTruncateLogInstance
 @ stub JetOpenDatabase
 @ stub JetOpenDatabaseA
-@ stub JetOpenDatabaseW
+@ stdcall JetOpenDatabaseW(ptr wstr wstr ptr long)
 @ stub JetOpenFile
 @ stub JetOpenFileA
 @ stub JetOpenFileInstance
@@ -245,16 +248,16 @@
 @ stub JetOpenFileW
 @ stub JetOpenTable
 @ stub JetOpenTableA
-@ stub JetOpenTableW
-@ stub JetOpenTempTable2
-@ stub JetOpenTempTable3
-@ stub JetOpenTempTable
-@ stub JetOpenTemporaryTable
+@ stdcall JetOpenTableW(ptr long wstr ptr long long ptr)
+@ stdcall JetOpenTempTable2(ptr ptr long long long ptr ptr)
+@ stdcall JetOpenTempTable3(ptr ptr long ptr long ptr ptr)
+@ stdcall JetOpenTempTable(ptr ptr long long ptr ptr)
+@ stdcall JetOpenTemporaryTable(ptr ptr)
 @ stub JetPatchDatabasePages
 @ stub JetPatchDatabasePagesA
 @ stub JetPatchDatabasePagesW
 @ stub JetPrepareToCommitTransaction
-@ stub JetPrepareUpdate
+@ stdcall JetPrepareUpdate(ptr ptr long)
 @ stub JetPrereadKeys
 @ stub JetReadFile
 @ stub JetReadFileInstance
@@ -263,13 +266,13 @@
 @ stub JetRemoveLogfileW
 @ stub JetRenameColumn
 @ stub JetRenameColumnA
-@ stub JetRenameColumnW
+@ stdcall JetRenameColumnW(ptr ptr wstr wstr long)
 @ stub JetRenameTable
 @ stub JetRenameTableA
 @ stub JetRenameTableW
 @ stub JetResetCounter
 @ stub JetResetSessionContext
-@ stub JetResetTableSequential
+@ stdcall JetResetTableSequential(ptr ptr long)
 @ stub JetRestore2
 @ stub JetRestore2A
 @ stub JetRestore2W
@@ -279,33 +282,33 @@
 @ stub JetRestoreInstanceA
 @ stub JetRestoreInstanceW
 @ stub JetRestoreW
-@ stub JetRetrieveColumn
-@ stub JetRetrieveColumns
+@ stdcall JetRetrieveColumn(ptr ptr long ptr long ptr long ptr)
+@ stdcall JetRetrieveColumns(ptr ptr ptr long)
 @ stub JetRetrieveKey
 @ stub JetRetrieveTaggedColumnList
-@ stub JetRollback
-@ stub JetSeek
-@ stub JetSetColumn
+@ stdcall JetRollback(ptr long)
+@ stdcall JetSeek(ptr ptr long)
+@ stdcall JetSetColumn(ptr ptr long ptr long long ptr)
 @ stub JetSetColumnDefaultValue
 @ stub JetSetColumnDefaultValueA
 @ stub JetSetColumnDefaultValueW
-@ stub JetSetColumns
+@ stdcall JetSetColumns(ptr ptr ptr long)
 @ stub JetSetCurrentIndex2
 @ stub JetSetCurrentIndex2A
-@ stub JetSetCurrentIndex2W
+@ stdcall JetSetCurrentIndex2W(ptr ptr wstr long)
 @ stub JetSetCurrentIndex3
 @ stub JetSetCurrentIndex3A
 @ stub JetSetCurrentIndex3W
 @ stub JetSetCurrentIndex4
 @ stub JetSetCurrentIndex4A
-@ stub JetSetCurrentIndex4W
+@ stdcall JetSetCurrentIndex4W(ptr ptr wstr ptr long long)
 @ stub JetSetCurrentIndex
 @ stub JetSetCurrentIndexA
-@ stub JetSetCurrentIndexW
+@ stdcall JetSetCurrentIndexW(ptr ptr wstr)
 @ stub JetSetDatabaseSize
 @ stub JetSetDatabaseSizeA
 @ stub JetSetDatabaseSizeW
-@ stub JetSetIndexRange
+@ stdcall JetSetIndexRange(ptr ptr long)
 @ stub JetSetLS
 @ stub JetSetMaxDatabaseSize
 @ stub JetSetResourceParam
@@ -313,7 +316,7 @@
 @ stub JetSetSystemParameter
 @ stub JetSetSystemParameterA
 @ stdcall JetSetSystemParameterW(ptr ptr long ptr wstr)
-@ stub JetSetTableSequential
+@ stdcall JetSetTableSequential(ptr ptr long)
 @ stub JetSnapshotStart
 @ stub JetSnapshotStartA
 @ stub JetSnapshotStartW
@@ -325,14 +328,14 @@
 @ stdcall JetStopServiceInstance2(ptr long)
 @ stdcall JetGetErrorInfoW(ptr ptr long long long)
 @ stdcall JetTerm2(ptr long)
-@ stub JetTerm
+@ stdcall JetTerm(ptr)
 @ stub JetTest
 @ stub JetTracing
 @ stub JetTruncateLog
 @ stub JetTruncateLogInstance
 @ stub JetUnregisterCallback
-@ stub JetUpdate2
-@ stub JetUpdate
+@ stdcall JetUpdate2(ptr ptr ptr long ptr long)
+@ stdcall JetUpdate(ptr ptr ptr long ptr)
 @ stub JetUpgradeDatabase
 @ stub JetUpgradeDatabaseA
 @ stub JetUpgradeDatabaseW

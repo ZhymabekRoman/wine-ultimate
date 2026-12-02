@@ -3945,8 +3945,14 @@ static BOOL apply_window_pos( HWND hwnd, HWND insert_after, UINT swp_flags, stru
         }
 
         owner_hint = NtUserGetWindowRelative(hwnd, GW_OWNER);
-        /* fallback to any window that is right below our top left corner */
-        if (!owner_hint) owner_hint = NtUserWindowFromPoint(new_rects->window.left - 1, new_rects->window.top - 1);
+        /* fallback to any window that is right below our top left corner; avoid
+         * synchronous WM_NCHITTEST dispatch inside apply_window_pos */
+        if (!owner_hint)
+        {
+            INT ht;
+            POINT pt = { new_rects->window.left - 1, new_rects->window.top - 1 };
+            owner_hint = window_from_point( 0, pt, &ht, FALSE );
+        }
         if (owner_hint) owner_hint = NtUserGetAncestor(owner_hint, GA_ROOT);
 
         user_driver->pWindowPosChanged( hwnd, insert_after, owner_hint, swp_flags, &monitor_rects,

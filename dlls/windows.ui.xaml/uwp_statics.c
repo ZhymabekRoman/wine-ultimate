@@ -1069,9 +1069,12 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
     {
         static const GUID IID_ICompositionTargetStatics_UWP =
             { 0xa12437be, 0xa9d3, 0x4136, { 0xb0, 0x22, 0x8f, 0x68, 0xf8, 0x45, 0x9e, 0x1b } };
+        static const GUID IID_ICompositionTargetStatics2_UWP =
+            { 0x2b1af03d, 0x1ed2, 0x4b59, { 0xbd, 0x00, 0x75, 0x94, 0xee, 0x92, 0x83, 0x2b } };
         static const GUID IID_ICompositionTargetStatics_WinUI3 =
             { 0x796f3a81, 0x6b8b, 0x5a77, { 0x94, 0xf2, 0x28, 0x6a, 0x31, 0xb4, 0xd8, 0xe2 } };
         if (IsEqualGUID( iid, &IID_ICompositionTargetStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_ICompositionTargetStatics2_UWP ) ||
             IsEqualGUID( iid, &IID_ICompositionTargetStatics_WinUI3 ))
         {
             *out = (void *)&comp_target_statics_obj;
@@ -1168,16 +1171,24 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             *out = (void *)&uwp_gl_helper_statics_obj;
             return S_OK;
         }
-        if (IsEqualGUID( iid, &IID_IPanelStatics_UWP ) ||
-            IsEqualGUID( iid, &IID_ITimelineStatics_UWP ) ||
-            IsEqualGUID( iid, &IID_IListViewBaseStatics_UWP ) ||
-            IsEqualGUID( iid, &IID_IAppBarButtonStatics_UWP ) ||
-            IsEqualGUID( iid, &IID_IAppBarToggleButtonStatics_UWP ) ||
-            IsEqualGUID( iid, &IID_IBitmapIconStatics_UWP ) ||
-            IsEqualGUID( iid, &IID_IBitmapIconStatics2_UWP ))
         {
-            *out = (void *)&f->IStatics_iface;
-            return S_OK;
+            static const GUID IID_IAppBarButtonStatics2_UWP =
+                { 0x7ccd13e6, 0x5301, 0x407f, { 0x87, 0x4e, 0xdc, 0x91, 0x60, 0xaa, 0x07, 0xaf } };
+            static const GUID IID_IAppBarToggleButtonStatics2_UWP =
+                { 0xfe5aaf96, 0x7929, 0x4da1, { 0xaa, 0x67, 0xcd, 0xdf, 0x73, 0xa3, 0xe4, 0xb5 } };
+            if (IsEqualGUID( iid, &IID_IPanelStatics_UWP ) ||
+                IsEqualGUID( iid, &IID_ITimelineStatics_UWP ) ||
+                IsEqualGUID( iid, &IID_IListViewBaseStatics_UWP ) ||
+                IsEqualGUID( iid, &IID_IAppBarButtonStatics_UWP ) ||
+                IsEqualGUID( iid, &IID_IAppBarButtonStatics2_UWP ) ||
+                IsEqualGUID( iid, &IID_IAppBarToggleButtonStatics_UWP ) ||
+                IsEqualGUID( iid, &IID_IAppBarToggleButtonStatics2_UWP ) ||
+                IsEqualGUID( iid, &IID_IBitmapIconStatics_UWP ) ||
+                IsEqualGUID( iid, &IID_IBitmapIconStatics2_UWP ))
+            {
+                *out = (void *)&f->IStatics_iface;
+                return S_OK;
+            }
         }
         if (IsEqualGUID( iid, &IID_IToggleButtonFactory2_UWP ) || /* ISelectorStatics {13300b06-...} */
             IsEqualGUID( iid, &IID_ISelectorStatics_UWP_Real ))
@@ -1293,11 +1304,16 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0x1e661634, 0x7856, 0x44f4, { 0x89, 0x2e, 0x14, 0xd1, 0x15, 0x5c, 0xa2, 0x10 } };
         static const GUID IID_IGridStatics_WinUI =
             { 0xef9cf81d, 0xa431, 0x50f4, { 0xab, 0xf5, 0x30, 0x23, 0xfe, 0x44, 0x77, 0x04 } };
+        if (IsEqualGUID( iid, &IID_IGridStatics_WinUI ))
+        {
+            *out = f->IGridStatics_WinUI_iface.lpVtbl ? (void *)&f->IGridStatics_WinUI_iface :
+                   (f->IGridStatics_iface.lpVtbl ? (void *)&f->IGridStatics_iface : (void *)&f->IStatics_iface);
+            return S_OK;
+        }
         if (IsEqualGUID( iid, &IID_IGridStatics_UWP ) ||
             IsEqualGUID( iid, &IID_IGridStatics_UWP2 ) ||
             IsEqualGUID( iid, &IID_IGridStatics_UWP3 ) ||
-            IsEqualGUID( iid, &IID_IGridStatics_UWP_Real ) ||
-            IsEqualGUID( iid, &IID_IGridStatics_WinUI ))
+            IsEqualGUID( iid, &IID_IGridStatics_UWP_Real ))
         {
             *out = f->IGridStatics_iface.lpVtbl ? (void *)&f->IGridStatics_iface : (void *)&f->IStatics_iface;
             return S_OK;
@@ -1404,10 +1420,6 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         { 0x1c3363d7, 0xfca7, 0x407e, { 0x92, 0x0e, 0x70, 0xe1, 0x5e, 0x9f, 0x0b, 0xf1 } };
     static const GUID IID_IVisualStateManagerFactory_UWP_Real =
         { 0x85e598fd, 0xa575, 0x47b6, { 0x9e, 0x30, 0x38, 0x3c, 0xd0, 0x85, 0x85, 0xf2 } };
-    static const GUID IID_IAppBarButtonFactory_UWP =
-        { 0x7ccd13e6, 0x5301, 0x407f, { 0x87, 0x4e, 0xdc, 0x91, 0x60, 0xaa, 0x07, 0xaf } };
-    static const GUID IID_IAppBarToggleButtonFactory_UWP =
-        { 0xfe5aaf96, 0x7929, 0x4da1, { 0xaa, 0x67, 0xcd, 0xdf, 0x73, 0xa3, 0xe4, 0xb5 } };
     static const GUID IID_IListViewItemFactory_UWP =
         { 0xf431073d, 0x9cac, 0x42a2, { 0x82, 0xdf, 0x0f, 0x44, 0x90, 0xbc, 0x4e, 0x2e } };
     static const GUID IID_ISelectorItemFactory_UWP =
@@ -1464,8 +1476,6 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         IsEqualGUID( iid, &IID_IDependencyObjectCollectionFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IVisualStateManagerFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IVisualStateManagerFactory_UWP_Real ) ||
-        IsEqualGUID( iid, &IID_IAppBarButtonFactory_UWP ) ||
-        IsEqualGUID( iid, &IID_IAppBarToggleButtonFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IListViewItemFactory_UWP ) ||
         IsEqualGUID( iid, &IID_ISelectorItemFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IThemeShadowFactory_UWP ) ||
@@ -1620,9 +1630,16 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0xb64c2423, 0x7e56, 0x5d41, { 0x8a, 0x84, 0x1e, 0xe2, 0x8f, 0x98, 0x26, 0xa4 } };
         static const GUID IID_IToggleMenuFlyoutItemFactory_UWP =
             { 0xa151966f, 0x3bf7, 0x46b6, { 0xb6, 0x1c, 0x9b, 0x2c, 0x1b, 0xa6, 0x88, 0x43 } };
+        static const GUID IID_IPathIconFactory_UWP =
+            { 0xaf9d9652, 0x9c5d, 0x4a37, { 0x9e, 0x1a, 0x04, 0x4a, 0xbe, 0xef, 0x79, 0x2b } };
+        static const GUID IID_IFontIconStatics_UWP =
+            { 0xa4528b17, 0xb084, 0x4bd5, { 0xaa, 0xb4, 0xfe, 0xae, 0x9d, 0x3b, 0x5d, 0x26 } };
         static const GUID IID_IDataTemplateStatics_UWP =
             { 0x8af77d73, 0xaa01, 0x471e, { 0xbe, 0xdd, 0x8b, 0xad, 0x86, 0x21, 0x9b, 0x77 } };
-        if (IsEqualGUID( iid, &IID_IToggleMenuFlyoutItemFactory_UWP ))
+        static const GUID IID_IIconElementStatics_UWP =
+            { 0xbe19a623, 0x77cf, 0x472f, { 0x82, 0xea, 0x04, 0x78, 0x01, 0xd1, 0x20, 0x12 } };
+        if (IsEqualGUID( iid, &IID_IToggleMenuFlyoutItemFactory_UWP ) ||
+            IsEqualGUID( iid, &IID_IPathIconFactory_UWP ))
         {
             *out = (void *)&f->IComposableFactory_iface;
             return S_OK;
@@ -1632,6 +1649,8 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             IsEqualGUID( iid, &IID_ITabViewStatics_WinUI ) ||
             IsEqualGUID( iid, &IID_ITeachingTipStatics_WinUI ) ||
             IsEqualGUID( iid, &IID_ITabViewItemStatics_WinUI ) ||
+            IsEqualGUID( iid, &IID_IIconElementStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IFontIconStatics_UWP ) ||
             IsEqualGUID( iid, &IID_IDataTemplateStatics_UWP ))
         {
             *out = (void *)&f->IStatics_iface;
@@ -2017,6 +2036,29 @@ const void *uwp_grid_statics_vtbl[24] =
     [15] = uwp_cf_dp_prop,                /* ColumnSpanProperty */
     [16] = uwp_grid_statics_GetColumnSpan,/* GetColumnSpan */
     [17] = uwp_grid_statics_SetColumnSpan,/* SetColumnSpan */
+    [18 ... 23] = uwp_generic_noop,
+};
+
+const void *winui_grid_statics_vtbl[24] =
+{
+    [0] = uwp_cf_QI,
+    [1] = uwp_cf_AddRef,
+    [2] = uwp_cf_Release,
+    [3] = uwp_cf_GetIids,
+    [4] = uwp_cf_GetRuntimeClassName,
+    [5] = uwp_cf_GetTrustLevel,
+    [6] = uwp_cf_dp_prop,                  /* ColumnProperty */
+    [7] = uwp_cf_dp_prop,                  /* ColumnSpanProperty */
+    [8] = uwp_cf_dp_prop,                  /* RowProperty */
+    [9] = uwp_cf_dp_prop,                  /* RowSpanProperty */
+    [10] = uwp_grid_statics_GetColumn,     /* GetColumn */
+    [11] = uwp_grid_statics_SetColumn,     /* SetColumn */
+    [12] = uwp_grid_statics_GetColumnSpan, /* GetColumnSpan */
+    [13] = uwp_grid_statics_SetColumnSpan, /* SetColumnSpan */
+    [14] = uwp_grid_statics_GetRow,        /* GetRow */
+    [15] = uwp_grid_statics_SetRow,        /* SetRow */
+    [16] = uwp_grid_statics_GetRowSpan,    /* GetRowSpan */
+    [17] = uwp_grid_statics_SetRowSpan,    /* SetRowSpan */
     [18 ... 23] = uwp_generic_noop,
 };
 

@@ -163,6 +163,7 @@ HRESULT uwp_get_dynamic_activation_factory( const WCHAR *buf, IActivationFactory
                 cf->IUIElementStatics_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_uielement_statics_vtbl;
                 cf->IUIElementRoutedStatics_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_uielement_routed_statics_vtbl;
                 cf->IGridStatics_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_grid_statics_vtbl;
+                cf->IGridStatics_WinUI_iface.lpVtbl = (const struct IInspectableVtbl *)winui_grid_statics_vtbl;
                 cf->IFocusManagerStatics_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_focus_manager_statics_vtbl;
                 cf->IBindingOpsStatics_iface.lpVtbl = (const struct IInspectableVtbl *)binding_ops_statics_vtbl;
                 cf->IThicknessHelperStatics_iface.lpVtbl = (const struct IInspectableVtbl *)thickness_helper_statics_vtbl;

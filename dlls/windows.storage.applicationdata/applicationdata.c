@@ -2241,6 +2241,7 @@ static HRESULT container_create_subkey( ApplicationDataLocality locality, struct
 struct container_map_view
 {
     const IMapView_HSTRING_ApplicationDataContainerVtbl *vtbl;
+    const void *iter_vtbl;
     LONG ref;
     ApplicationDataLocality locality;
     struct application_data *owner;
@@ -2253,17 +2254,27 @@ static HRESULT WINAPI cmv_QueryInterface( IMapView_HSTRING_ApplicationDataContai
         { 0x5b6c5a37, 0x9f03, 0x5183, { 0x9e, 0x41, 0x3b, 0x26, 0x49, 0x1c, 0x77, 0x9a } };
     static const GUID IID_IIterable_KVP_Container =
         { 0xa785be1d, 0x159e, 0x5026, { 0x95, 0x57, 0xaf, 0x43, 0x3a, 0x22, 0x59, 0x22 } };
+    static const GUID IID_IIterable_KVP_WinAppSDK_Container =
+        { 0xa785be1d, 0x159e, 0x53ad, { 0x95, 0x53, 0x59, 0x8b, 0x03, 0xdc, 0xa0, 0x48 } };
+    struct container_map_view *impl = (struct container_map_view *)iface;
     if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IIterable_KVP_Container ) ||
+        IsEqualGUID( iid, &IID_IIterable_KVP_WinAppSDK_Container ))
+    {
+        *out = &impl->iter_vtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMapView_HSTRING_Container ) ||
-        IsEqualGUID( iid, &IID_IIterable_KVP_Container ) ||
         IsEqualGUID( iid, &IID_IObservableMap_HSTRING_IInspectable ) ||
         IsEqualGUID( iid, &IID_IMapView_HSTRING_ApplicationDataContainer ))
     {
         *out = iface;
-        InterlockedIncrement( &((struct container_map_view *)iface)->ref );
+        InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    FIXME( "cmv unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -2569,6 +2580,49 @@ static const struct empty_observable_map_view_vtbl cmv_vtbl =
     empty_map_view_remove_MapChanged,
 };
 
+static inline struct container_map_view *impl_from_cmv_iter( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct container_map_view, iter_vtbl );
+}
+static HRESULT WINAPI cmv_iterable_QI( void *iface, REFIID iid, void **out )
+{
+    return cmv_QueryInterface( (IMapView_HSTRING_ApplicationDataContainer *)impl_from_cmv_iter( iface ), iid, out );
+}
+static ULONG WINAPI cmv_iterable_AddRef( void *iface )
+{
+    return cmv_AddRef( (IMapView_HSTRING_ApplicationDataContainer *)impl_from_cmv_iter( iface ) );
+}
+static ULONG WINAPI cmv_iterable_Release( void *iface )
+{
+    return cmv_Release( (IMapView_HSTRING_ApplicationDataContainer *)impl_from_cmv_iter( iface ) );
+}
+static HRESULT WINAPI cmv_iterable_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return cmv_GetIids( (IMapView_HSTRING_ApplicationDataContainer *)impl_from_cmv_iter( iface ), c, i );
+}
+static HRESULT WINAPI cmv_iterable_GetRCN( void *iface, HSTRING *n )
+{
+    return cmv_GetRuntimeClassName( (IMapView_HSTRING_ApplicationDataContainer *)impl_from_cmv_iter( iface ), n );
+}
+static HRESULT WINAPI cmv_iterable_GetTL( void *iface, TrustLevel *l )
+{
+    return cmv_GetTrustLevel( (IMapView_HSTRING_ApplicationDataContainer *)impl_from_cmv_iter( iface ), l );
+}
+static HRESULT WINAPI cmv_iterable_First( void *iface, IUnknown **current )
+{
+    return cmv_First( (IMapView_HSTRING_ApplicationDataContainer *)impl_from_cmv_iter( iface ), current );
+}
+static const void *cmv_iterable_vtbl[] =
+{
+    cmv_iterable_QI,
+    cmv_iterable_AddRef,
+    cmv_iterable_Release,
+    cmv_iterable_GetIids,
+    cmv_iterable_GetRCN,
+    cmv_iterable_GetTL,
+    cmv_iterable_First,
+};
+
 static HRESULT WINAPI container_get_Containers( IApplicationDataContainer *iface, IMapView_HSTRING_ApplicationDataContainer **value )
 {
     struct application_data_container *parent = impl_from_IApplicationDataContainer( iface );
@@ -2577,6 +2631,7 @@ static HRESULT WINAPI container_get_Containers( IApplicationDataContainer *iface
     if (!value) return E_POINTER;
     if (!(obj = calloc( 1, sizeof(*obj) ))) return E_OUTOFMEMORY;
     obj->vtbl = (const IMapView_HSTRING_ApplicationDataContainerVtbl *)&cmv_vtbl;
+    obj->iter_vtbl = cmv_iterable_vtbl;
     obj->ref = 1;
     obj->locality = parent->locality;
     obj->owner = parent->owner;

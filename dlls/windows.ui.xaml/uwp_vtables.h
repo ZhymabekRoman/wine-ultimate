@@ -276,6 +276,7 @@ extern const void *uwp_selector_statics_vtbl[16];
 extern const void *uwp_uielement_statics_vtbl[128];
 extern const void *uwp_uielement_routed_statics_vtbl[32];
 extern const void *uwp_grid_statics_vtbl[24];
+extern const void *winui_grid_statics_vtbl[24];
 extern const void *uwp_focus_manager_statics_vtbl[16];
 extern const void *binding_ops_statics_vtbl[8];
 extern const void *thickness_helper_statics_vtbl[8];

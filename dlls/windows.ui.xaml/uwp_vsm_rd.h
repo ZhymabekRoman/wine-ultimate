@@ -168,6 +168,7 @@ struct uwp_class_factory
     IInspectable IUIElementStatics_iface;
     IInspectable IUIElementRoutedStatics_iface;
     IInspectable IGridStatics_iface;
+    IInspectable IGridStatics_WinUI_iface;
     IInspectable IFocusManagerStatics_iface;
     IInspectable IBindingOpsStatics_iface;
     IInspectable IThicknessHelperStatics_iface;

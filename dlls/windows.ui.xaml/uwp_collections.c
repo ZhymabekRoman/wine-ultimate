@@ -75,6 +75,10 @@ static const GUID IID_IIterable_StateTriggerBase_UWP =
     { 0x073325bc, 0x8f0f, 0x56d8, { 0xb5, 0x21, 0x6b, 0xe4, 0x76, 0x44, 0xc5, 0x54 } };
 static const GUID IID_IIterator_StateTriggerBase_UWP =
     { 0xd78b9c25, 0x3214, 0x54c6, { 0x84, 0x05, 0x47, 0x93, 0x44, 0x30, 0x92, 0x77 } };
+static const GUID IID_IIterable_MenuFlyoutItemBase_UWP =
+    { 0xb4dfe3c8, 0xaa44, 0x5f82, { 0xa7, 0xd1, 0x07, 0x6e, 0x67, 0xd4, 0xc8, 0x8a } };
+static const GUID IID_IIterator_MenuFlyoutItemBase_UWP =
+    { 0x6ed3a5ad, 0x3a4c, 0x5f3b, { 0x81, 0x2d, 0xce, 0xeb, 0x46, 0x65, 0x8d, 0x66 } };
 
 static HRESULT WINAPI uwp_vec_QI( IInspectable *iface, REFIID iid, void **out )
 {
@@ -123,7 +127,8 @@ static HRESULT WINAPI uwp_vec_QI( IInspectable *iface, REFIID iid, void **out )
         IsEqualGUID( iid, &IID_IIterable_VisualState_UWP ) ||
         IsEqualGUID( iid, &IID_IIterable_SetterBase_UWP ) ||
         IsEqualGUID( iid, &IID_IIterable_ResourceDictionary_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_StateTriggerBase_UWP ))
+        IsEqualGUID( iid, &IID_IIterable_StateTriggerBase_UWP ) ||
+        IsEqualGUID( iid, &IID_IIterable_MenuFlyoutItemBase_UWP ))
     {
         *out = &v->IIterable_iface;
         IInspectable_AddRef( iface );
@@ -411,6 +416,7 @@ static HRESULT WINAPI uwp_viter_QI( IInspectable *iface, REFIID iid, void **out 
         IsEqualGUID( iid, &IID_IIterator_SetterBase_UWP ) ||
         IsEqualGUID( iid, &IID_IIterator_ResourceDictionary_UWP ) ||
         IsEqualGUID( iid, &IID_IIterator_StateTriggerBase_UWP ) ||
+        IsEqualGUID( iid, &IID_IIterator_MenuFlyoutItemBase_UWP ) ||
         IsEqualGUID( iid, &IID_IIterator_MenuFlyoutItemBase_WinUI ))
     {
         *out = iface;

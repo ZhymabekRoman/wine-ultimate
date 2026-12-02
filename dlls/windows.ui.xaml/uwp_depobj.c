@@ -1515,8 +1515,8 @@ static void uwp_setval_fire_metadata_cb( struct uwp_element *impl, void *dp,
     if (*old_val) IInspectable_AddRef( *old_val );
     args->new_val = val;
     if (val) IInspectable_AddRef( val );
-    TRACE( "uwp_do_SetValue invoking PropertyChangedCallback=%p sender=%p (%s) dp=%p old=%p new=%p\n",
-           cb, sender, debugstr_w(impl->class_name), dp, *old_val, val );
+    TRACE( "uwp_do_SetValue invoking PropertyChangedCallback=%p sender=%p (%s) dp=%p (%s) old=%p new=%p\n",
+           cb, sender, debugstr_w(impl->class_name), dp, debugstr_w(xaml_dp_get_name( dp )), *old_val, val );
     __TRY
     {
         cb_hr = IPropertyChangedCallback_Invoke( cb, (IDependencyObject *)sender,

@@ -90,6 +90,8 @@ static const struct IActivationFactoryVtbl composite_factory_vtbl =
 static IActivationFactory composite_factory = { &composite_factory_vtbl };
 
 static const GUID IID_IApplicationDataManagerStatics_local =
+    { 0x1e1862e3, 0x698e, 0x49a1, { 0x97, 0x52, 0xde, 0xe9, 0x49, 0x25, 0xb9, 0xb3 } };
+static const GUID IID_IApplicationDataManagerStatics_alt =
     { 0x74d10432, 0x2e99, 0x4000, { 0x9a, 0x3a, 0x64, 0x30, 0x7e, 0x85, 0x36, 0x72 } };
 
 struct adm_factory_s { const void *vt_act; const void *vt_stat; };
@@ -104,7 +106,8 @@ static HRESULT WINAPI adm_QI( void *iface, REFIID iid, void **out )
         *out = &adm_factory_obj.vt_act;
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IApplicationDataManagerStatics_local ))
+    if (IsEqualGUID( iid, &IID_IApplicationDataManagerStatics_local ) ||
+        IsEqualGUID( iid, &IID_IApplicationDataManagerStatics_alt ))
     {
         *out = &adm_factory_obj.vt_stat;
         return S_OK;

@@ -343,9 +343,7 @@ static HRESULT WINAPI uwp_flyout_get_Items( void *iface, void **out )
     struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!out) return E_POINTER;
     if (!impl) { *out = NULL; return E_NOINTERFACE; }
-    *out = &impl->IVector_iface;
-    uwp_sub_AddRef( &impl->IVector_iface );
-    return S_OK;
+    return uwp_panel_get_Children( iface, out );
 }
 
 static HRESULT WINAPI uwp_flyout_get_Text( void *iface, HSTRING *out )

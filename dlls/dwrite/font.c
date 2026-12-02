@@ -3338,6 +3338,20 @@ static ULONG WINAPI dwritefontcollection_AddRef(IDWriteFontCollection3 *iface)
     return refcount;
 }
 
+BOOL fontcollection_try_addref(IDWriteFontCollection *iface)
+{
+    struct dwrite_fontcollection *collection = impl_from_IDWriteFontCollection3((IDWriteFontCollection3 *)iface);
+    LONG r;
+
+    do
+    {
+        r = collection->refcount;
+        if (r <= 0) return FALSE;
+    } while (InterlockedCompareExchange(&collection->refcount, r + 1, r) != r);
+
+    return TRUE;
+}
+
 static ULONG WINAPI dwritefontcollection_Release(IDWriteFontCollection3 *iface)
 {
     struct dwrite_fontcollection *collection = impl_from_IDWriteFontCollection3(iface);
