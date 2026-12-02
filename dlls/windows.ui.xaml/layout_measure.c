@@ -927,6 +927,8 @@ static double uwp_measure_grid_natural_width( const struct uwp_element *el, int 
 static double uwp_measure_natural_width_uncached( const struct uwp_element *el, int depth )
 {
     double best = 0.0;
+    int i;
+    (void)i;
     if (!el || depth > 10 || el->visibility != 0) return 0.0;
     if (el->kind == UWP_KIND_STYLE || el->kind == UWP_KIND_BRUSH ||
         el->kind == UWP_KIND_FLYOUT || el->kind == UWP_KIND_POPUP || el->kind == UWP_KIND_RESOURCE_DICT ||
@@ -1033,10 +1035,37 @@ static double uwp_measure_natural_width_uncached( const struct uwp_element *el, 
          * can lay its own children out inside the presenter cell. */
         best = 320.0 * g_layout_scale;
     }
+    if (best <= 0.0 && el->named_cnt > 0)
+    {
+        /* Control-as-root XAML (custom controls like TabRowControl): the XBF
+         * attaches the root visual tree as named children, not children_coll.
+         * Measure from the named root so presenters hosting the control get a
+         * non-zero natural width. */
+        for (i = 0; i < el->named_cnt; i++)
+        {
+            struct uwp_element *ne = el->named_elems[i];
+            double nw;
+            if (!ne || ne->visibility != 0 || (ne->parent && ne->parent != el)) continue;
+            nw = uwp_measure_natural_width( ne, depth + 1 );
+            if (nw > best) best = nw;
+        }
+    }
     if (el->min_width > 0.0 && !isnan( el->min_width ) && best < el->min_width)
         best = el->min_width;
     if (el->max_width > 0.0 && !isnan( el->max_width ) && best > el->max_width)
         best = el->max_width;
+    if (!wcscmp( el->name, L"ContentRoot" ) || !wcscmp( el->name, L"TabRow" ) ||
+        !wcscmp( el->class_name, L"TerminalApp.TabRowControl" ))
+        {
+            int q;
+            TRACE( "natw %s (%s) best=%g content=%p tpl=%p kids=%p depth=%d\n",
+                   debugstr_w(el->class_name), debugstr_w(el->name), best,
+                   (void *)el->content, (void *)el->template_root, (void *)el->children_coll, depth );
+            for (q = 0; q < el->named_cnt; q++)
+                if (el->named_elems[q])
+                    TRACE( "natw-child %d: %s (%s) parent=%p\n", q, debugstr_w(el->named_elems[q]->class_name),
+                           debugstr_w(el->named_elems[q]->name), (void *)el->named_elems[q]->parent );
+        }
     return best;
 }
 

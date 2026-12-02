@@ -64,6 +64,7 @@ static BOOL xbf_exec_defer_substream( struct xbf_sub_state *st, DWORD cur_rel_of
             de->xbf_data = ctx->xbf;
             de->xbf_size = ctx->xbf_sz;
             de->root_component = ctx->root_comp;
+            de->owner = ctx->root_el;
             de->realized = FALSE;
         }
         else if (!ctx->rd_only && def_sub > 0)
@@ -490,6 +491,23 @@ void uwp_realize_deferred_entry( struct uwp_defer_entry *de )
                 root_el->named_elems[root_el->named_cnt++] = created;
             }
         }
+    }
+    if (created)
+        de->created = created;
+    if (created && !de->parent_panel && de->owner && de->owner != created && !created->parent)
+    {
+        /* DataTemplate / phase-2 root (e.g. a TabView tab container): the
+         * realized tree has no named panel target, so attach it to the scope
+         * element that queued the deferred substream. */
+        IInspectable *ch_iface = created->outer ? created->outer : &created->IInspectable_iface;
+        created->parent = de->owner;
+        if (!de->owner->children_coll)
+            uwp_vec_create( de->owner, &de->owner->children_coll );
+        uwp_vec_Append( de->owner->children_coll, ch_iface );
+        if (de->owner->data_context && !created->data_context)
+            uwp_propagate_data_context( created, de->owner->data_context );
+        uwp_vsm_invalidate_eval_chain( created );
+        uwp_invalidate_window();
     }
     if (created && de->parent_panel)
     {

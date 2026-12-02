@@ -1557,11 +1557,14 @@ static void uwp_items_ctrl_append_item( struct uwp_element *impl, void *item )
                     struct uwp_element *cel = uwp_elem_from_any( content );
                     if (cel)
                     {
+                        int d;
                         cel->parent = impl;
                         uwp_vec_Append( impl->children_coll, &cel->IInspectable_iface );
                         uwp_fe_put_DataContext( &cel->IInspectable_iface, item );
                         if (cel->outer && !cel->template_applied)
                             uwp_apply_template_force( cel );
+                        for (d = 0; d < cel->defer_cnt; d++)
+                            uwp_realize_deferred_entry( &cel->defer_entries[d] );
                         IUnknown_Release( (IUnknown *)content );
                         IUnknown_Release( (IUnknown *)dt );
                         IInspectable_Release( tmpl );

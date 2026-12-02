@@ -141,7 +141,9 @@ struct uwp_defer_entry
     const BYTE *xbf_data;
     DWORD xbf_size;
     IInspectable *root_component;
+    struct uwp_element *owner;
     BOOL realized;
+    struct uwp_element *created;
 };
 
 struct xaml_ct_weak_ctrl;

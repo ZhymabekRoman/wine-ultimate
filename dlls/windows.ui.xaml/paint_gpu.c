@@ -46,6 +46,77 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
            (void *)(el ? el->children_coll : NULL), (void *)(el ? el->content : NULL) );
     if (!el || !el->has_bounds || el->visibility != 0 || el->opacity <= 0.005) return;
     if (el->kind == UWP_KIND_POPUP) return;
+    if (!wcscmp( el->class_name, L"Windows.UI.Xaml.DeferredElement" ) && !el->content && !el->children_coll)
+    {
+        /* Tab container mirror: the native TabView virtualizes tab headers as
+         * DeferredElement placeholders with no mirrored subtree.  Paint the
+         * tab title (resolved from the owning TabView's item source) inside
+         * the pill bounds so the strip shows its content. */
+        struct uwp_element *strip = el->parent;
+        struct uwp_element *tv = NULL;
+        int idx = -1, i2;
+        if (strip && strip->children_coll &&
+            (wcsstr( strip->class_name, L"Panel" ) || wcsstr( strip->class_name, L"View" )))
+        {
+            struct uwp_vec_view *sv = CONTAINING_RECORD( strip->children_coll, struct uwp_vec_view, IInspectable_iface );
+            unsigned int kk;
+            for (kk = 0; kk < sv->count; kk++)
+                if (uwp_elem_from_any( sv->items[kk] ) == el) { idx = (int)kk; break; }
+        }
+        if (idx >= 0)
+        {
+            /* Locate the TabView control: nearest ancestor-chain TabView via
+             * the page scope's named tree. */
+            struct uwp_element *scope = el->owner_component ? uwp_elem_from_any( el->owner_component ) : NULL;
+            for (i2 = 0; i2 < 24 && scope && !tv; i2++)
+            {
+                int q;
+                for (q = 0; q < scope->named_cnt; q++)
+                {
+                    struct uwp_element *ne = scope->named_elems[q];
+                    if (ne && wcsstr( ne->class_name, L"TabView" ) &&
+                        !wcsstr( ne->class_name, L"TabViewItem" ) && !wcsstr( ne->class_name, L"TabViewListView" ))
+                    {
+                        tv = ne;
+                        break;
+                    }
+                }
+                scope = scope->parent;
+            }
+        }
+        if (tv && tv->has_bounds && (el->bounds.right - el->bounds.left) > 40 &&
+            (el->bounds.bottom - el->bounds.top) >= 24)
+        {
+            IInspectable *items[64];
+            int n = uwp_tabview_get_items( tv, items, (int)ARRAY_SIZE(items) );
+            if (n > 0)
+            {
+                WCHAR title[128] = {0};
+                RECT trc = el->bounds;
+                BOOL light = uwp_is_light_theme( tv );
+                COLORREF fg = light ? RGB( 26, 26, 26 ) : RGB( 255, 255, 255 );
+                BOOL sel = FALSE;
+                IInspectable *selected = tv->nav ? tv->nav->selected_item : NULL;
+                if (idx < n && selected && items[idx] == selected) sel = TRUE;
+                uwp_tabview_get_item_title( items[idx < n ? idx : n - 1], title, ARRAY_SIZE(title) );
+                if (sel)
+                {
+                    COLORREF sel_bg = uwp_paint_resolve_color( tv, L"TabViewItemHeaderBackgroundSelected",
+                                                               light ? RGB( 250, 250, 250 ) : RGB( 44, 44, 44 ),
+                                                               RGB( 32, 32, 32 ) );
+                    xaml_gpu_push_rect( (float)trc.left, (float)trc.top, (float)trc.right, (float)trc.bottom,
+                                        NULL, 0.0f, cr_to_argb( sel_bg ), 0, 0.0f, 1.0f );
+                }
+                trc.left += 12;
+                trc.right = max( trc.left, trc.right - 10 );
+                xaml_gpu_push_text( ctx, title, 13, sel ? FW_SEMIBOLD : FW_NORMAL,
+                                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+                                    &trc, NULL, fg, 1.0f );
+            }
+            for (i2 = 0; i2 < n; i2++) IInspectable_Release( items[i2] );
+        }
+        return;
+    }
     if ((el->class_flags & UWP_CF_TOOLTIP) && !el->is_open) return;
     if (el->ecp_host_visual)
     {
@@ -464,6 +535,17 @@ recurse_children:
                     continue;
                 uwp_gpu_paint_element( ctx, ch );
             }
+        }
+    }
+    else if (el->named_cnt > 0 && !el->content && !el->template_root)
+    {
+        /* Control-as-root XAML: paint the named visual tree children. */
+        int ni;
+        for (ni = 0; ni < el->named_cnt; ni++)
+        {
+            struct uwp_element *ne = el->named_elems[ni];
+            if (ne && ne != el && (!ne->parent || ne->parent == el))
+                uwp_gpu_paint_element( ctx, ne );
         }
     }
 }

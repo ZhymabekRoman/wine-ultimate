@@ -305,7 +305,7 @@ static HRESULT WINAPI uwp_vec_InsertAt( void *iface, unsigned int idx, void *ite
     uwp_invalidate_window();
     return S_OK;
 }
-static HRESULT WINAPI uwp_vec_RemoveAt( void *iface, unsigned int idx )
+HRESULT WINAPI uwp_vec_RemoveAt( void *iface, unsigned int idx )
 {
     struct uwp_vec_view *v = CONTAINING_RECORD( iface, struct uwp_vec_view, IInspectable_iface );
     if (idx >= v->count) return S_OK;

@@ -694,6 +694,20 @@ static void uwp_restore_deferred_element( struct uwp_element *scope, struct uwp_
     }
 }
 
+void uwp_attach_deferred_root( struct uwp_element *nel, struct uwp_defer_entry *de )
+{
+    struct uwp_element *created;
+    if (!nel || !de || !de->realized) return;
+    created = de->created;
+    if (!created || created == nel || nel->content) return;
+    nel->content = created->outer ? created->outer : &created->IInspectable_iface;
+    created->parent = nel;
+    if (!created->data_context && nel->data_context)
+        uwp_propagate_data_context( created, nel->data_context );
+    g_layout_dirty = TRUE;
+    uwp_invalidate_window();
+}
+
 HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
@@ -714,6 +728,7 @@ HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
     {
         BOOL is_defer = FALSE;
         struct uwp_element *defer_scope = NULL;
+        struct uwp_defer_entry *defer_hit = NULL;
         if (root->defer_entries)
         {
             for (i = 0; i < root->defer_cnt; i++)
@@ -722,6 +737,7 @@ HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
                 {
                     is_defer = TRUE;
                     defer_scope = root;
+                    defer_hit = &root->defer_entries[i];
                     if (!root->defer_entries[i].realized)
                         uwp_realize_deferred_entry( &root->defer_entries[i] );
                 }
@@ -735,6 +751,7 @@ HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
                 {
                     is_defer = TRUE;
                     defer_scope = impl;
+                    defer_hit = &impl->defer_entries[i];
                     if (!impl->defer_entries[i].realized)
                         uwp_realize_deferred_entry( &impl->defer_entries[i] );
                 }
@@ -748,7 +765,10 @@ HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
             if (nel && !wcscmp( nel->name, want ))
             {
                 if (is_defer)
+                {
                     uwp_restore_deferred_element( defer_scope ? defer_scope : impl, nel );
+                    uwp_attach_deferred_root( nel, defer_hit );
+                }
                 *out = nel->outer ? nel->outer : &nel->IInspectable_iface;
                 IInspectable_AddRef( (IInspectable *)*out );
                 return S_OK;
@@ -762,7 +782,10 @@ HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
                 if (nel && !wcscmp( nel->name, want ))
                 {
                     if (is_defer)
+                    {
                         uwp_restore_deferred_element( defer_scope ? defer_scope : root, nel );
+                        uwp_attach_deferred_root( nel, defer_hit );
+                    }
                     *out = nel->outer ? nel->outer : &nel->IInspectable_iface;
                     IInspectable_AddRef( (IInspectable *)*out );
                     return S_OK;

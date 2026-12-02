@@ -372,6 +372,7 @@ static void arrange_grid( struct uwp_element *el, RECT rc, int w, int h )
 
     arrange_grid_compute_tracks( el, children, rc, w, h, &nrows, &ncols, row_start, row_end, col_start, col_end );
 
+
     for (k = 0; k < children->count; k++)
     {
         struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
@@ -1344,10 +1345,16 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
         return;
     }
 
-    if (wcsstr( el->class_name, L"TabView" ))
-    if (rc.top == 0 && rc.right == 1113 && rc.bottom > 600)
-    margin_clamped = uwp_apply_margins_clamped( el, &rc );
+    margin_clamped = FALSE;
+    if (wcsstr( el->class_name, L"TabView" ) && rc.top == 0 && rc.right == 1113 && rc.bottom > 600)
+        margin_clamped = uwp_apply_margins_clamped( el, &rc );
     eff_w = el->width;
+    /* Presenters seeded with a literal Width=0 (TabView's TabWidthMode binding
+     * default, ContentPresenter template defaults) mean "auto": fall back to
+     * the natural width of the realized content, else fill the parent cell. */
+    if (eff_w == 0.0 && (el->kind == UWP_KIND_GENERIC || el->kind == UWP_KIND_CONTENT_CONTROL ||
+                         el->kind == UWP_KIND_DEFERRED || el->kind == UWP_KIND_USER_CONTROL))
+        eff_w = -1.0;
     if ((eff_w <= 0.0 || isnan( eff_w )) && el->h_align != 3 &&
         (el->kind == UWP_KIND_STACK_PANEL || el->kind == UWP_KIND_BORDER ||
          el->kind == UWP_KIND_USER_CONTROL || el->kind == UWP_KIND_CONTENT_CONTROL ||
@@ -1404,6 +1411,19 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
     if (el->items_source && !uwp_panel_has_concrete_child( el ))
         uwp_items_ctrl_materialize_source( el, el->items_source );
 
+    if (!el->children_coll && !el->content && !el->template_root && el->named_cnt > 0 && w > 0 && h > 0)
+    {
+        /* Control-as-root XAML (custom controls like TabRowControl): the XBF
+         * attaches the visual tree as named children, not children_coll.
+         * Lay them out filling the control rect. */
+        int ni;
+        for (ni = 0; ni < el->named_cnt; ni++)
+        {
+            struct uwp_element *ne = el->named_elems[ni];
+            if (ne && ne != el && (!ne->parent || ne->parent == el) && ne->visibility == 0)
+                uwp_arrange_element_inner( ne, rc );
+        }
+    }
     if (el->kind == UWP_KIND_GRID && el->children_coll) arrange_grid( el, rc, w, h );
     else if (el->kind == UWP_KIND_STACK_PANEL && el->children_coll) arrange_stack_panel( el, rc, w, h );
     else if (uwp_is_menubar( el )) { arrange_menu_bar( el, rc ); return; }

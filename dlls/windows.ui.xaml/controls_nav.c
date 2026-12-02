@@ -757,6 +757,14 @@ void uwp_tabview_sync_containers( struct uwp_element *tv )
     {
         uwp_items_ctrl_materialize_source( tlv, tlv->items_source );
     }
+    if (tlv->children_coll && count > 0)
+    {
+        /* Bound the container list: every items-source refresh appends a fresh
+         * generation of DeferredElement mirrors; keep the newest ones. */
+        struct uwp_vec_view *cv = CONTAINING_RECORD( tlv->children_coll, struct uwp_vec_view, IInspectable_iface );
+        while ((int)cv->count > count)
+            uwp_vec_RemoveAt( tlv->children_coll, 0 );
+    }
     if (tlv->children_coll)
     {
         struct uwp_vec_view *cv = CONTAINING_RECORD( tlv->children_coll, struct uwp_vec_view, IInspectable_iface );
@@ -1357,6 +1365,7 @@ const void *uwp_tabview_vtbl_uwp2[128] =
     [6] = uwp_items_ctrl_get_ItemsSource,
     [7] = uwp_items_ctrl_put_ItemsSource,
     [8] = uwp_flyout_get_Items,
+    [9 ... 23] = tabview_probe,         /* IItemsControl base: ItemTemplate/Selector, DisplayMemberPath, ... */
     [24 ... 25] = tabview_probe,        /* TabWidthMode */
     [26] = uwp_tabview2_get_CloseButtonOverlayMode,
     [27] = uwp_tabview2_put_CloseButtonOverlayMode,

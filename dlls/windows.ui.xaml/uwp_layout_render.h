@@ -414,6 +414,7 @@ void uwp_show_flyout_popup( struct uwp_element *flyout, HWND owner_hwnd, int scr
 /* Vector / collection helpers */
 HRESULT WINAPI uwp_vec_Append( void *iface, void *item );
 HRESULT WINAPI uwp_vec_Clear( void *iface );
+HRESULT WINAPI uwp_vec_RemoveAt( void *iface, unsigned int idx );
 HRESULT WINAPI uwp_vec_GetAt( void *iface, unsigned int idx, void **item );
 HRESULT WINAPI uwp_vec_get_Size( void *iface, unsigned int *sz );
 void uwp_vec_detach_owner( IInspectable *vec, struct uwp_element *owner );
