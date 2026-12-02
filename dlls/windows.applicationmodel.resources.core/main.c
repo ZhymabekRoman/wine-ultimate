@@ -450,7 +450,7 @@ static HRESULT WINAPI loader_GetString( void *iface, HSTRING resource, HSTRING *
     BOOL owned;
     HRESULT hr;
 
-    TRACE( "loader GetString\n" );
+    TRACE( "loader GetString %s\n", debugstr_hstring( resource ) );
     if (!value) return E_POINTER;
     *value = NULL;
     if (!key_decode( resource, &raw, &tmp, &owned )) return ELEMENT_NOT_FOUND_E;
@@ -473,6 +473,8 @@ static HRESULT WINAPI loader_GetString( void *iface, HSTRING resource, HSTRING *
         hr = WindowsCreateString( cand->value, (UINT32)lstrlenW( cand->value ), value );
         decr( &cand->ref );
     }
+    else
+        TRACE( "loader GetString %s miss -> %#lx\n", debugstr_w( raw ), hr );
     key_release( tmp, owned );
     return hr;
 }
