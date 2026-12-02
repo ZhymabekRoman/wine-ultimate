@@ -568,9 +568,34 @@ static HRESULT resolve_activation_factory(HSTRING classid, IActivationFactory **
 
     if (!(pDllGetActivationFactory = (void *)GetProcAddress(*module, "DllGetActivationFactory")))
     {
-        ERR("Module %s does not implement DllGetActivationFactory\n", debugstr_w(library));
+        HRESULT (WINAPI *pDllGetClassObject)(REFCLSID, REFIID, void **);
+        IClassFactory *class_factory = NULL;
+
+        /* .NET Native / RHBinder style modules expose their WinRT runtime classes through
+         * the classic IClassFactory entry point; the class object QIs to IActivationFactory. */
+        if (!(pDllGetClassObject = (void *)GetProcAddress(*module, "DllGetClassObject")))
+        {
+            ERR("Module %s implements neither DllGetActivationFactory nor DllGetClassObject\n", debugstr_w(library));
+            free(library);
+            return E_FAIL;
+        }
+        hr = pDllGetClassObject((REFCLSID)raw, &IID_IClassFactory, (void **)&class_factory);
+        if (FAILED(hr) || !class_factory)
+        {
+            ERR("Module %s DllGetClassObject(%s) -> hr %#lx\n", debugstr_w(library), debugstr_w(raw), hr);
+            free(library);
+            return FAILED(hr) ? hr : E_FAIL;
+        }
+        hr = IClassFactory_QueryInterface(class_factory, &IID_IActivationFactory, (void **)factory);
+        IClassFactory_Release(class_factory);
+        if (FAILED(hr))
+        {
+            ERR("Module %s class object for %s has no IActivationFactory -> hr %#lx\n", debugstr_w(library), debugstr_w(raw), hr);
+            free(library);
+            return hr;
+        }
         free(library);
-        return E_FAIL;
+        return S_OK;
     }
 
     TRACE("Found library %s for class %s\n", debugstr_w(library), debugstr_hstring(classid));

@@ -709,6 +709,25 @@ static HRESULT WINAPI mp_src2_get_Source( void *iface, IUnknown **src )
     struct media_player *impl = CONTAINING_RECORD( iface, struct media_player, IMediaPlayerSource2_vtbl );
     TRACE( "iface %p, src %p\n", iface, src );
     if (!src) return E_POINTER;
+    if (!impl->source)
+    {
+        /* Windows initializes MediaPlayer.Source with a MediaPlaybackList. */
+        static const WCHAR list_name[] = L"Windows.Media.Playback.MediaPlaybackList";
+        IActivationFactory *factory = NULL;
+        HSTRING str = NULL;
+        if (SUCCEEDED(WindowsCreateString( list_name, ARRAY_SIZE(list_name) - 1, &str ))
+            && SUCCEEDED(RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory )))
+        {
+            IInspectable *instance = NULL;
+            if (SUCCEEDED( IActivationFactory_ActivateInstance( factory, &instance )) && instance)
+            {
+                IInspectable_QueryInterface( instance, &IID_IUnknown, (void **)&impl->source );
+                IInspectable_Release( instance );
+            }
+            IActivationFactory_Release( factory );
+        }
+        WindowsDeleteString( str );
+    }
     *src = impl->source;
     if (*src) IUnknown_AddRef( *src );
     return S_OK;
