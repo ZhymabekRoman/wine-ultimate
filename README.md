@@ -38,7 +38,7 @@
 | **WhatsApp Desktop** (`WhatsApp.Root.exe`) | **PASS (Startup / Onboarding)** | Reaches native `"Welcome to WhatsApp"` / `"Log in"` + SwapChain window (`28/28` host bridges `S_OK`, `IGridStatics` WinUI 3 MIDL3 ABI fixed, `wineserver` message-pump storm cut `−83.4%`) |
 | **Microsoft Store** (`WinStore.App.exe`) | **PARTIAL** | Renders `Microsoft Store` titlebar, search box, profile icon, animated `ProgressRing` / skeleton cards, Search → PDP; Store auth/acquisition still partial |
 | **Windows Media Player** (`Music.UI.exe`) | **PARTIAL** | Installs via `winget`; `App.xbf` + `IXamlMetadataProvider` + `CustomXamlResourceLoader` + in-memory `esent.dll` (`EntClientDb.edb` / `tblStatus`, 42 `Jet*` APIs) initialize with 0 crashes; renders dark `#1f1f1f` frame (`1012×706`) |
-| **Windows Terminal** (`WindowsTerminal.exe`) | **IN PROGRESS** | Installs v1.25.3131.0 via `winget --source winget`; tab strip band, pill and title text paint (TabItems vector shared with the app-side `ITabView` peer); currently blocked on the real title string (`ITabItemViewModel` QI `E_NOINTERFACE`) and the terminal content pane |
+| **Windows Terminal** (`WindowsTerminal.exe`) | **IN PROGRESS** | Installs v1.25.3131.0 via `winget --source winget`; tab strip band, pill and title text paint; strip painting adopts the app-side `ITabView` peer `TabItems` vector so pills reflect native `TabViewItem` containers; WinUI 2.8 `IInfoBar` v5 IID answered on QI; content pane (term grid scrollbar) materializes; currently blocked on the real title string and the settings `ActionQueue` pump, plus an intermittent app-side InfoBar-type `AV` |
 
 <details>
 <summary>Screenshots (click to expand)</summary>
