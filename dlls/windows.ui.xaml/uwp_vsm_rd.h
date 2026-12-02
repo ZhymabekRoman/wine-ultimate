@@ -25,7 +25,51 @@
 #define XAML_FACTORY_HASH_SIZE 32   /* power of two, > 2x the entry count */
 
 struct xbf_ctx;
-struct uwp_vsm_snapshot_entry;
+
+enum uwp_vsm_prop_kind
+{
+    UWP_VSM_PROP_NONE = 0,
+    UWP_VSM_PROP_GRID_LEN,
+    UWP_VSM_PROP_WIDTH,
+    UWP_VSM_PROP_HEIGHT,
+    UWP_VSM_PROP_MIN_WIDTH,
+    UWP_VSM_PROP_MAX_WIDTH,
+    UWP_VSM_PROP_MIN_HEIGHT,
+    UWP_VSM_PROP_MAX_HEIGHT,
+    UWP_VSM_PROP_VISIBILITY,
+    UWP_VSM_PROP_IS_ENABLED,
+    UWP_VSM_PROP_GRID_ROW,
+    UWP_VSM_PROP_GRID_ROW_SPAN,
+    UWP_VSM_PROP_GRID_COL,
+    UWP_VSM_PROP_GRID_COL_SPAN,
+    UWP_VSM_PROP_FONT_SIZE,
+    UWP_VSM_PROP_OPACITY,
+    UWP_VSM_PROP_MARGIN,
+    UWP_VSM_PROP_PADDING,
+    UWP_VSM_PROP_H_ALIGN,
+    UWP_VSM_PROP_V_ALIGN,
+    UWP_VSM_PROP_TEXT_ALIGN,
+    UWP_VSM_PROP_MAX_LINES,
+    UWP_VSM_PROP_BG,
+    UWP_VSM_PROP_FG,
+    UWP_VSM_PROP_ORIENTATION,
+    UWP_VSM_PROP_ITEM_TPL_SEL,
+    UWP_VSM_PROP_ITEM_TPL,
+};
+
+struct uwp_vsm_snapshot_entry
+{
+    struct uwp_element *target;
+    enum uwp_vsm_prop_kind prop_kind;
+    int old_int;
+    double old_num;
+    double old_vec4[4];
+    UINT32 old_argb;
+    COLORREF old_cr;
+    BYTE old_alpha;
+    BOOL old_flag;
+    IInspectable *old_obj;
+};
 
 struct uwp_style_setter
 {

@@ -893,32 +893,38 @@ static HRESULT WINAPI store_async_get_ErrorCode( void *iface, HRESULT *code )
 static HRESULT WINAPI store_async_Cancel( void *iface ) { return S_OK; }
 static HRESULT WINAPI store_async_Close( void *iface ) { return S_OK; }
 
-static const void *store_async_vtbl[] =
+static HRESULT WINAPI store_async_noop( void *iface, ... ) { return S_OK; }
+
+static const void *store_async_vtbl[32] =
 {
-    store_async_QueryInterface,
-    store_async_AddRef,
-    store_async_Release,
-    store_async_GetIids,
-    store_async_GetRuntimeClassName,
-    store_async_GetTrustLevel,
-    store_async_put_Completed,
-    store_async_get_Completed,
-    store_async_GetResults,
+    [0] = store_async_QueryInterface,
+    [1] = store_async_AddRef,
+    [2] = store_async_Release,
+    [3] = store_async_GetIids,
+    [4] = store_async_GetRuntimeClassName,
+    [5] = store_async_GetTrustLevel,
+    [6] = store_async_put_Completed,
+    [7] = store_async_get_Completed,
+    [8] = store_async_GetResults,
+    [9] = store_async_get_Completed,
+    [10] = store_async_GetResults,
+    [11 ... 31] = store_async_noop,
 };
 
-static const void *store_async_info_vtbl[] =
+static const void *store_async_info_vtbl[32] =
 {
-    store_async_info_QueryInterface,
-    store_async_info_AddRef,
-    store_async_info_Release,
-    store_async_GetIids,
-    store_async_info_GetRuntimeClassName,
-    store_async_GetTrustLevel,
-    store_async_get_Id,
-    store_async_get_Status,
-    store_async_get_ErrorCode,
-    store_async_Cancel,
-    store_async_Close,
+    [0] = store_async_info_QueryInterface,
+    [1] = store_async_info_AddRef,
+    [2] = store_async_info_Release,
+    [3] = store_async_GetIids,
+    [4] = store_async_info_GetRuntimeClassName,
+    [5] = store_async_GetTrustLevel,
+    [6] = store_async_get_Id,
+    [7] = store_async_get_Status,
+    [8] = store_async_get_ErrorCode,
+    [9] = store_async_Cancel,
+    [10] = store_async_Close,
+    [11 ... 31] = store_async_noop,
 };
 
 HRESULT store_async_create( void *result, BOOL is_bool, BOOL bool_result, HRESULT error_code, void **out )

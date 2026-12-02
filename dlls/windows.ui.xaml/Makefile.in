@@ -12,6 +12,7 @@ SOURCES = \
 	controls_text_grid.c \
 	core_input.c \
 	core_window_wrap.c \
+	dp_storyboard.c \
 	dp_vsm.c \
 	frame.c \
 	gpu_renderer.c \
@@ -30,9 +31,11 @@ SOURCES = \
 	uwp_brush.c \
 	uwp_collections.c \
 	uwp_controls.c \
+	uwp_controls_page.c \
 	uwp_depobj.c \
 	uwp_factories.c \
 	uwp_fe_binding.c \
+	uwp_fe_events.c \
 	uwp_fonts.c \
 	uwp_frame_scp.c \
 	uwp_framework_element.c \
@@ -44,11 +47,13 @@ SOURCES = \
 	uwp_reflection.c \
 	uwp_resources.c \
 	uwp_statics.c \
+	uwp_statics_controls.c \
 	uwp_tree_lifecycle.c \
 	uwp_vm_bridge.c \
 	uwp_xaml.c \
 	webview2_bridge.c \
 	winui_collections.c \
+	winui_controls_ext.c \
 	winui_elements.c \
 	winui_events.c \
 	wv2_async_profile.c \

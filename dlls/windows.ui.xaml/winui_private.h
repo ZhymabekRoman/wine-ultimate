@@ -75,4 +75,24 @@ HRESULT WINAPI xaml_root_GetIids( void *iface, ULONG *c, IID **i );
 HRESULT WINAPI xaml_root_GetRuntimeClassName( void *iface, HSTRING *name );
 HRESULT WINAPI xaml_root_GetTrustLevel( void *iface, TrustLevel *level );
 
+/* winui_elements.c <-> winui_controls_ext.c */
+static inline struct xaml_element *impl_from_IUIElement( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct xaml_element, IUIElement_iface );
+}
+extern const void *weak_src_vtbl[4];
+extern const void *element_vtbl[256];
+extern const void *grid_vtbl[256];
+extern const void *panel_vtbl[256];
+extern const void *content_control_vtbl[256];
+extern const void *row_def_vtbl[256];
+extern const void *col_def_vtbl[256];
+HRESULT WINAPI element_get_IsLoaded( void *iface, boolean *value );
+HRESULT WINAPI element_get_ActualWidth( void *iface, double *value );
+HRESULT WINAPI element_get_ActualHeight( void *iface, double *value );
+HRESULT WINAPI element_add_event_generic( void *iface, void *handler, EventRegistrationToken *token );
+HRESULT WINAPI element_remove_event_generic( void *iface, EventRegistrationToken token );
+HRESULT WINAPI element_get_RequestedTheme( void *iface, int *theme );
+HRESULT WINAPI element_put_RequestedTheme( void *iface, int theme );
+
 #endif /* __WINE_WINUI_PRIVATE_H */

@@ -65,9 +65,8 @@ BOOL xaml_dialect_is_app_overrides_iid( REFIID iid )
 
 BOOL xaml_dialect_is_metadata_provider_iid( REFIID iid )
 {
-    return xaml_is_winui3() &&
-           (IsEqualGUID( iid, &IID_IXamlMetadataProvider_WinUI ) ||
-            IsEqualGUID( iid, &IID_IXamlMetadataProvider_UWP ));
+    return IsEqualGUID( iid, &IID_IXamlMetadataProvider_WinUI ) ||
+           IsEqualGUID( iid, &IID_IXamlMetadataProvider_UWP );
 }
 
 HRESULT uwp_qi_metadata_provider( void *app_outer, void **provider )
@@ -79,8 +78,11 @@ HRESULT uwp_qi_metadata_provider( void *app_outer, void **provider )
     {
         hr = IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_WinUI, provider );
         if (SUCCEEDED(hr) && *provider) return S_OK;
+        return IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_UWP, provider );
     }
-    return IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_UWP, provider );
+    hr = IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_UWP, provider );
+    if (SUCCEEDED(hr) && *provider) return S_OK;
+    return IInspectable_QueryInterface( (IInspectable *)app_outer, &IID_IXamlMetadataProvider_WinUI, provider );
 }
 
 BOOL uwp_qi_component_connector( IInspectable *obj, void **conn, BOOL *is_uwp_conn )

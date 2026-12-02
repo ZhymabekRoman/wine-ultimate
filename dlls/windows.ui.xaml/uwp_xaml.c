@@ -1108,7 +1108,7 @@ ULONG WINAPI uwp_sub_AddRef( IInspectable *iface )
     static __thread struct uwp_element *s_addref_elem = NULL;
     struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!impl) return 1;
-    if (impl->delegating && impl->outer && s_addref_elem != impl)
+    if (impl->delegating && impl->outer && *(void **)impl->outer && s_addref_elem != impl)
     {
         struct uwp_element *prev = s_addref_elem;
         ULONG r;
@@ -1125,7 +1125,7 @@ ULONG WINAPI uwp_sub_Release( IInspectable *iface )
     static __thread struct uwp_element *s_rel_elem = NULL;
     struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!impl) return 1;
-    if (impl->delegating && impl->outer && s_rel_elem != impl)
+    if (impl->delegating && impl->outer && *(void **)impl->outer && s_rel_elem != impl)
     {
         struct uwp_element *prev = s_rel_elem;
         ULONG r;
@@ -2125,7 +2125,8 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         if (outer)
         {
             impl->delegating = TRUE;
-            IInspectable_AddRef( outer );
+            if (*(void **)outer)
+                IInspectable_AddRef( outer );
         }
         else
             InterlockedIncrement( &impl->ref );

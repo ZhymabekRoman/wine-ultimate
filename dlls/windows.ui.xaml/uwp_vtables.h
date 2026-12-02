@@ -295,4 +295,62 @@ extern struct uwp_class_factory akm_factory_obj;
 extern struct uwp_class_factory dt_factory_obj;
 extern struct xbh_factory_obj_s xbh_factory_obj;
 
+/* Shared statics helpers across uwp_statics.c and uwp_statics_controls.c */
+struct uwp_class_factory *uwp_cf_from_any( void *iface );
+extern const void *comp_target_statics_obj;
+struct uwp_fm4_statics_s { const void **vtbl; };
+extern struct uwp_fm4_statics_s uwp_fm4_statics_obj;
+extern struct uwp_fm4_statics_s uwp_fm6_statics_obj;
+__x_ABI_CWindows_CUI_CComposition_CICompositor *ecp_get_compositor( void );
+ULONG WINAPI ecp_AddRef( void *iface );
+ULONG WINAPI ecp_Release( void *iface );
+HRESULT WINAPI ecp_GetIids( void *iface, ULONG *c, IID **i );
+HRESULT WINAPI ecp_GetRuntimeClassName( void *iface, HSTRING *n );
+HRESULT WINAPI ecp_GetTrustLevel( void *iface, TrustLevel *l );
+HRESULT WINAPI uwp_cf_dp_prop( void *iface, void **out );
+HRESULT WINAPI vsm_get_CustomVisualStateManagerProperty( void *iface, void **out );
+struct uwp_element *uwp_vsm_find_target( struct uwp_element *scope, const WCHAR *name );
+
+/* Shared helpers/slots across uwp_framework_element.c and uwp_fe_events.c */
+const WCHAR *uwp_tpl_part_class( const WCHAR *nm );
+BOOL uwp_tpl_part_collapsed( const WCHAR *nm );
+void uwp_element_add_named( struct uwp_element *owner, struct uwp_element *el );
+HRESULT WINAPI uwp_do2_UnregisterPropertyChangedCallback( void *iface, void *dp, INT64 token );
+HRESULT WINAPI uwp_ui_get_DesiredSize( void *iface, Size *sz );
+HRESULT WINAPI uwp_ui_get_Visibility( void *iface, int *vis );
+HRESULT WINAPI uwp_ui_put_Visibility( void *iface, int vis );
+HRESULT WINAPI uwp_ui_get_RenderSize( void *iface, Size *sz );
+HRESULT WINAPI uwp_ui_get_IsHitTestVisible( void *iface, boolean *val );
+HRESULT WINAPI uwp_ui_put_IsHitTestVisible( void *iface, boolean val );
+HRESULT WINAPI uwp_ui_CapturePointer( void *iface, void *pointer, boolean *ret );
+HRESULT WINAPI uwp_ui_ReleasePointerCapture( void *iface, void *pointer );
+HRESULT WINAPI uwp_ui_ReleasePointerCaptures( void *iface );
+HRESULT WINAPI uwp_fe_get_Style( void *iface, IInspectable **out );
+HRESULT WINAPI uwp_fe_get_MinWidth( void *iface, double *val );
+HRESULT WINAPI uwp_fe_put_MinWidth( void *iface, double val );
+HRESULT WINAPI uwp_fe_get_MaxWidth( void *iface, double *val );
+HRESULT WINAPI uwp_fe_put_MaxWidth( void *iface, double val );
+HRESULT WINAPI uwp_fe_get_MinHeight( void *iface, double *val );
+HRESULT WINAPI uwp_fe_put_MinHeight( void *iface, double val );
+HRESULT WINAPI uwp_fe_get_MaxHeight( void *iface, double *val );
+HRESULT WINAPI uwp_fe_put_MaxHeight( void *iface, double val );
+HRESULT WINAPI uwp_fe_add_SizeChanged( void *iface, void *handler, EventRegistrationToken *tok );
+HRESULT WINAPI uwp_fe_remove_SizeChanged( void *iface, EventRegistrationToken tok );
+HRESULT WINAPI uwp_fe_add_LayoutUpdated( void *iface, void *handler, EventRegistrationToken *tok );
+HRESULT WINAPI uwp_fe_remove_LayoutUpdated( void *iface, EventRegistrationToken tok );
+HRESULT WINAPI uwp_fe_remove_Unloaded( void *iface, EventRegistrationToken tok );
+#define UWP_UI_PTR_EVENT_DECL( name ) \
+    HRESULT WINAPI uwp_ui_add_##name( void *iface, void *handler, EventRegistrationToken *tok ); \
+    HRESULT WINAPI uwp_ui_remove_##name( void *iface, EventRegistrationToken tok )
+UWP_UI_PTR_EVENT_DECL( PointerPressed );
+UWP_UI_PTR_EVENT_DECL( PointerMoved );
+UWP_UI_PTR_EVENT_DECL( PointerReleased );
+UWP_UI_PTR_EVENT_DECL( PointerEntered );
+UWP_UI_PTR_EVENT_DECL( PointerExited );
+UWP_UI_PTR_EVENT_DECL( PointerCaptureLost );
+UWP_UI_PTR_EVENT_DECL( Tapped );
+UWP_UI_PTR_EVENT_DECL( PointerCanceled );
+UWP_UI_PTR_EVENT_DECL( PointerWheelChanged );
+#undef UWP_UI_PTR_EVENT_DECL
+
 #endif /* __WINE_WINDOWS_UI_XAML_UWP_VTABLES_H */

@@ -2787,8 +2787,109 @@ static BOOL pkg_name_arch_compatible( const WCHAR *name )
     return TRUE;
 }
 
-static void pkg_scan_subdirs( const WCHAR *base_dir, const WCHAR *prefix_filter,
-                              WCHAR **buf, SIZE_T *cap, SIZE_T *len )
+static int pkg_arch_score( const WCHAR *name )
+{
+    const WCHAR *p1 = wcschr( name, L'_' );
+    const WCHAR *p2 = p1 ? wcschr( p1 + 1, L'_' ) : NULL;
+    const WCHAR *p3 = p2 ? wcschr( p2 + 1, L'_' ) : NULL;
+    SIZE_T alen;
+
+    if (!p2) return 2;
+    p2++;
+    alen = p3 ? (SIZE_T)(p3 - p2) : wcslen( p2 );
+#if defined(__x86_64__) || defined(_WIN64)
+    if (alen == 3 && !wcsnicmp( p2, L"x64", 3 )) return 3;
+    if (alen == 7 && !wcsnicmp( p2, L"neutral", 7 )) return 2;
+    if ((alen == 3 && !wcsnicmp( p2, L"x86", 3 )) ||
+        (alen == 3 && !wcsnicmp( p2, L"arm", 3 )) ||
+        (alen == 5 && !wcsnicmp( p2, L"arm64", 5 ))) return 0;
+#else
+    if (alen == 3 && !wcsnicmp( p2, L"x86", 3 )) return 3;
+    if (alen == 7 && !wcsnicmp( p2, L"neutral", 7 )) return 2;
+    if ((alen == 3 && !wcsnicmp( p2, L"x64", 3 )) ||
+        (alen == 3 && !wcsnicmp( p2, L"arm", 3 )) ||
+        (alen == 5 && !wcsnicmp( p2, L"arm64", 5 ))) return 0;
+#endif
+    return 2;
+}
+
+static void pkg_parse_ver( const WCHAR *s, WORD v[4] )
+{
+    int i;
+    v[0] = v[1] = v[2] = v[3] = 0;
+    for (i = 0; i < 4 && s && *s; i++)
+    {
+        unsigned long n = 0;
+        BOOL any = FALSE;
+        while (*s >= L'0' && *s <= L'9')
+        {
+            n = n * 10 + (unsigned long)(*s - L'0');
+            s++;
+            any = TRUE;
+        }
+        if (!any) break;
+        v[i] = (WORD)n;
+        if (*s == L'.') s++;
+        else break;
+    }
+}
+
+static int pkg_cmp_ver( const WCHAR *a, const WCHAR *b )
+{
+    WORD va[4], vb[4];
+    int i;
+    pkg_parse_ver( a, va );
+    pkg_parse_ver( b, vb );
+    for (i = 0; i < 4; i++)
+        if (va[i] != vb[i]) return va[i] < vb[i] ? -1 : 1;
+    return 0;
+}
+
+static const WCHAR *pkg_dep_ver( const WCHAR *full, SIZE_T dep_len )
+{
+    const WCHAR *v = full + dep_len;
+    if (*v != L'_') return L"";
+    v++;
+    if (wcschr( v, L'_' ) == v) return L"";
+    return v;
+}
+
+struct pkg_dep_best
+{
+    WCHAR path[MAX_PATH];
+    WCHAR ver[64];
+    int arch;
+    BOOL found;
+};
+
+static void pkg_dep_consider( struct pkg_dep_best *best, const WCHAR *full_name, SIZE_T dep_len,
+                              const WCHAR *min_ver, const WCHAR *path )
+{
+    int ascore = pkg_arch_score( full_name );
+    const WCHAR *ver = pkg_dep_ver( full_name, dep_len );
+    WCHAR ver_buf[64];
+    SIZE_T vlen = 0;
+
+    if (ascore <= 0) return;
+    while (ver[vlen] && ver[vlen] != L'_' && vlen < ARRAY_SIZE(ver_buf) - 1)
+    {
+        ver_buf[vlen] = ver[vlen];
+        vlen++;
+    }
+    ver_buf[vlen] = 0;
+    if (min_ver && min_ver[0] && pkg_cmp_ver( ver_buf, min_ver ) < 0) return;
+    if (!best->found || ascore > best->arch ||
+        (ascore == best->arch && pkg_cmp_ver( ver_buf, best->ver ) > 0))
+    {
+        best->found = TRUE;
+        best->arch = ascore;
+        wcscpy( best->ver, ver_buf );
+        wcscpy( best->path, path );
+    }
+}
+
+static void pkg_scan_subdirs( const WCHAR *base_dir, const WCHAR *prefix_filter, const WCHAR *min_ver,
+                              struct pkg_dep_best *best, WCHAR **buf, SIZE_T *cap, SIZE_T *len )
 {
     OBJECT_ATTRIBUTES attr;
     UNICODE_STRING nt_name;
@@ -2834,7 +2935,10 @@ static void pkg_scan_subdirs( const WCHAR *base_dir, const WCHAR *prefix_filter,
                             memcpy( full, base_dir, base_len * sizeof(WCHAR) );
                             full[base_len] = '\\';
                             wcscpy( full + base_len + 1, name );
-                            pkg_path_append_dir( buf, cap, len, full );
+                            if (prefix_filter && best)
+                                pkg_dep_consider( best, name, pfx_len, min_ver, full );
+                            else
+                                pkg_path_append_dir( buf, cap, len, full );
                         }
                     }
                 }
@@ -2866,6 +2970,7 @@ static BOOL nt_reg_query_sz( HANDLE hkey, const WCHAR *name, WCHAR *out, DWORD c
 static NTSTATUS query_dword_option( HANDLE hkey, LPCWSTR name, LONG *value );
 
 static void pkg_scan_reg_frameworks( HANDLE root_key, const WCHAR *sub_prefix, const WCHAR *dep_name,
+                                     const WCHAR *min_ver, struct pkg_dep_best *best,
                                      WCHAR **buf, SIZE_T *cap, SIZE_T *len )
 {
     WCHAR pkgs_path[512];
@@ -2910,7 +3015,10 @@ static void pkg_scan_reg_frameworks( HANDLE root_key, const WCHAR *sub_prefix, c
                  nt_reg_query_sz( hsub, L"PackagePath", fw_path, ARRAY_SIZE(fw_path) )) &&
                 dos_path_exists( fw_path, TRUE ))
             {
-                pkg_path_append_dir( buf, cap, len, fw_path );
+                if (dep_name && best)
+                    pkg_dep_consider( best, kname, dep_len, min_ver, fw_path );
+                else
+                    pkg_path_append_dir( buf, cap, len, fw_path );
             }
         }
         NtClose( hsub );
@@ -3222,7 +3330,7 @@ static const WCHAR *get_package_load_path( void )
             {
                 wcscpy( deps_dir, pkg_dir );
                 wcscat( deps_dir, L"\\dependencies" );
-                pkg_scan_subdirs( deps_dir, NULL, &buf, &cap, &len );
+                pkg_scan_subdirs( deps_dir, NULL, NULL, NULL, &buf, &cap, &len );
             }
 
             wcscpy( parent_dir, pkg_dir );
@@ -3270,19 +3378,36 @@ static const WCHAR *get_package_load_path( void )
                                             const char *q = strchr( name_attr + 6, '"' );
                                             if (q && q < end && q - (name_attr + 6) > 0 && q - (name_attr + 6) < 250)
                                             {
-                                                WCHAR dep_w[256];
+                                                WCHAR dep_w[256], min_ver_w[64];
                                                 SIZE_T k, dlen = (SIZE_T)(q - (name_attr + 6));
+                                                const char *mv_attr = strstr( cur, "MinVersion=\"" );
+                                                struct pkg_dep_best best;
+
                                                 for (k = 0; k < dlen; k++) dep_w[k] = (unsigned char)name_attr[6 + k];
                                                 dep_w[dlen] = 0;
-
+                                                min_ver_w[0] = 0;
+                                                if (mv_attr && mv_attr < end)
+                                                {
+                                                    const char *mvq = strchr( mv_attr + 12, '"' );
+                                                    if (mvq && mvq < end && mvq - (mv_attr + 12) > 0 &&
+                                                        mvq - (mv_attr + 12) < (ptrdiff_t)ARRAY_SIZE(min_ver_w))
+                                                    {
+                                                        SIZE_T mlen = (SIZE_T)(mvq - (mv_attr + 12));
+                                                        for (k = 0; k < mlen; k++) min_ver_w[k] = (unsigned char)mv_attr[12 + k];
+                                                        min_ver_w[mlen] = 0;
+                                                    }
+                                                }
+                                                memset( &best, 0, sizeof(best) );
                                                 if (parent_dir[0])
-                                                    pkg_scan_subdirs( parent_dir, dep_w, &buf, &cap, &len );
+                                                    pkg_scan_subdirs( parent_dir, dep_w, min_ver_w, &best, &buf, &cap, &len );
                                                 if (parent_pkgs[0])
-                                                    pkg_scan_subdirs( parent_pkgs, dep_w, &buf, &cap, &len );
-                                                pkg_scan_subdirs( L"C:\\Program Files\\WindowsApps", dep_w, &buf, &cap, &len );
+                                                    pkg_scan_subdirs( parent_pkgs, dep_w, min_ver_w, &best, &buf, &cap, &len );
+                                                pkg_scan_subdirs( L"C:\\Program Files\\WindowsApps", dep_w, min_ver_w, &best, &buf, &cap, &len );
                                                 if (hkcu)
-                                                    pkg_scan_reg_frameworks( hkcu, L"", dep_w, &buf, &cap, &len );
-                                                pkg_scan_reg_frameworks( 0, L"\\Registry\\Machine\\", dep_w, &buf, &cap, &len );
+                                                    pkg_scan_reg_frameworks( hkcu, L"", dep_w, min_ver_w, &best, &buf, &cap, &len );
+                                                pkg_scan_reg_frameworks( 0, L"\\Registry\\Machine\\", dep_w, min_ver_w, &best, &buf, &cap, &len );
+                                                if (best.found)
+                                                    pkg_path_append_dir( &buf, &cap, &len, best.path );
                                             }
                                         }
                                         cur = end + 1;

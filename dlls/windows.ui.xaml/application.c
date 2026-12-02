@@ -800,8 +800,6 @@ static HRESULT WINAPI application_QueryInterface( IApplication *iface, REFIID ii
         !IsEqualGUID( iid, &IID_IApplication_WinUI3 ) &&
         !IsEqualGUID( iid, &IID_IApplicationInitializationCallbackParams_Mcg ) &&
         !IsEqualGUID( iid, &IID_IFrameworkElement2_Mcg ) &&
-        !IsEqualGUID( iid, &IID_IXamlMetadataProvider_WinUI ) &&
-        !IsEqualGUID( iid, &IID_IXamlMetadataProvider_UWP ) &&
         !IsEqualGUID( iid, &IID_IWindow_Mcg ) &&
         !IsEqualGUID( iid, &IID_Windows_UI_Xaml_Application ))
         return IInspectable_QueryInterface( impl->outer, iid, out );
