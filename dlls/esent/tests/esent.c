@@ -473,6 +473,52 @@ static void test_temp_table_refcount(void)
     pJetTerm( inst );
 }
 
+static void test_multi_session_db_open_ref(void)
+{
+    WCHAR db_path[MAX_PATH];
+    JET_INSTANCE inst = 0;
+    JET_SESID ses1 = 0, ses2 = 0;
+    JET_DBID db1 = 0, db2 = 0;
+    JET_TABLEID tbl1 = 0, tbl2 = 0;
+    JET_ERR err;
+
+    GetTempPathW( ARRAY_SIZE(db_path), db_path );
+    lstrcatW( db_path, L"esent_ref_test.edb" );
+    err = pJetCreateInstanceW( &inst, L"ref_inst" );
+    ok( err == JET_errSuccess, "JetCreateInstanceW got %d\n", (int)err );
+    err = pJetInit( &inst );
+    ok( err == JET_errSuccess, "JetInit got %d\n", (int)err );
+    err = pJetBeginSessionW( inst, &ses1, NULL, NULL );
+    ok( err == JET_errSuccess, "BeginSession 1 got %d\n", (int)err );
+    err = pJetBeginSessionW( inst, &ses2, NULL, NULL );
+    ok( err == JET_errSuccess, "BeginSession 2 got %d\n", (int)err );
+
+    err = pJetCreateDatabase2W( ses1, db_path, 0, &db1, 0 );
+    ok( err == JET_errSuccess, "CreateDatabase2W got %d\n", (int)err );
+    err = pJetOpenDatabaseW( ses2, db_path, NULL, &db2, 0 );
+    ok( err == JET_errSuccess, "OpenDatabase ses2 got %d\n", (int)err );
+
+    err = pJetCreateTableW( ses2, db2, L"tblStatus", 1, 80, &tbl2 );
+    ok( err == JET_errSuccess, "CreateTable ses2 got %d\n", (int)err );
+    pJetCloseTable( ses2, tbl2 );
+
+    /* Closing db2 on ses2 must not invalidate db1 on ses1 */
+    err = pJetCloseDatabase( ses2, db2, 0 );
+    ok( err == JET_errSuccess, "CloseDatabase ses2 got %d\n", (int)err );
+    pJetEndSession( ses2, 0 );
+
+    err = pJetOpenTableW( ses1, db1, L"tblStatus", NULL, 0, 0, &tbl1 );
+    ok( err == JET_errSuccess, "OpenTable ses1 after ses2 close got %d\n", (int)err );
+    if (err == JET_errSuccess) pJetCloseTable( ses1, tbl1 );
+
+    err = pJetCloseDatabase( ses1, db1, 0 );
+    ok( err == JET_errSuccess, "CloseDatabase ses1 got %d\n", (int)err );
+    pJetDetachDatabaseW( ses1, db_path );
+    pJetEndSession( ses1, 0 );
+    pJetTerm( inst );
+    DeleteFileW( db_path );
+}
+
 START_TEST(esent)
 {
     if (!init_procs())
@@ -484,4 +530,5 @@ START_TEST(esent)
     test_schema_and_rollback();
     test_cursor_seek_range_and_lv();
     test_temp_table_refcount();
+    test_multi_session_db_open_ref();
 }

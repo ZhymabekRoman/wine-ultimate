@@ -511,7 +511,7 @@ struct esent_db
 {
     BOOL               used;
     BOOL               attached;
-    BOOL               open;
+    unsigned long      open_ref;
     WCHAR              path[MAX_PATH];
     struct esent_table tables[JET_MAX_TABLES];
 };

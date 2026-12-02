@@ -232,7 +232,7 @@ JET_ERR WINAPI JetCreateDatabase2W( JET_SESID sesid, const WCHAR *filename, unsi
     memset( &g_dbs[i], 0, sizeof(g_dbs[i]) );
     g_dbs[i].used = TRUE;
     g_dbs[i].attached = TRUE;
-    g_dbs[i].open = TRUE;
+    g_dbs[i].open_ref = 1;
     lstrcpynW( g_dbs[i].path, filename, ARRAY_SIZE(g_dbs[i].path) );
     *dbid = (JET_DBID)(i + 1);
     LeaveCriticalSection( &g_esent_cs );
@@ -295,7 +295,7 @@ JET_ERR WINAPI JetOpenDatabaseW( JET_SESID sesid, const WCHAR *filename, const W
         LeaveCriticalSection( &g_esent_cs );
         return JET_errFileNotFound;
     }
-    g_dbs[i].open = TRUE;
+    g_dbs[i].open_ref++;
     *dbid = (JET_DBID)(i + 1);
     LeaveCriticalSection( &g_esent_cs );
     return JET_errSuccess;
@@ -306,13 +306,12 @@ JET_ERR WINAPI JetCloseDatabase( JET_SESID sesid, JET_DBID dbid, JET_GRBIT grbit
     int idx = (int)dbid - 1;
     TRACE( "sesid %Iu, dbid %lu, grbit %#lx\n", sesid, dbid, grbit );
     EnterCriticalSection( &g_esent_cs );
-    if (idx < 0 || idx >= JET_MAX_OBJECTS || !g_dbs[idx].used || !g_dbs[idx].open)
+    if (idx < 0 || idx >= JET_MAX_OBJECTS || !g_dbs[idx].used || !g_dbs[idx].open_ref)
     {
         LeaveCriticalSection( &g_esent_cs );
         return JET_errInvalidDatabaseId;
     }
-    g_dbs[idx].open = FALSE;
-    if (!g_dbs[idx].attached)
+    if (--g_dbs[idx].open_ref == 0 && !g_dbs[idx].attached)
         free_db_data( &g_dbs[idx] );
     LeaveCriticalSection( &g_esent_cs );
     return JET_errSuccess;
@@ -327,7 +326,7 @@ JET_ERR WINAPI JetDetachDatabaseW( JET_SESID sesid, const WCHAR *filename )
     if (i >= 0)
     {
         g_dbs[i].attached = FALSE;
-        if (!g_dbs[i].open)
+        if (!g_dbs[i].open_ref)
             free_db_data( &g_dbs[i] );
     }
     LeaveCriticalSection( &g_esent_cs );
@@ -366,7 +365,7 @@ struct esent_table *esent_get_cursor_table( JET_TABLEID tableid, struct esent_cu
     }
     else
     {
-        if (c->db_idx >= JET_MAX_OBJECTS || !g_dbs[c->db_idx].used || !g_dbs[c->db_idx].open)
+        if (c->db_idx >= JET_MAX_OBJECTS || !g_dbs[c->db_idx].used || !g_dbs[c->db_idx].open_ref)
             return NULL;
         tbl = &g_dbs[c->db_idx].tables[c->tbl_idx];
     }
@@ -383,7 +382,7 @@ JET_ERR WINAPI JetCreateTableW( JET_SESID sesid, JET_DBID dbid, const WCHAR *tab
     if (!table_name || !table_name[0] || !tableid) return JET_errInvalidParameter;
     *tableid = 0;
     EnterCriticalSection( &g_esent_cs );
-    if (didx < 0 || didx >= JET_MAX_OBJECTS || !g_dbs[didx].used || !g_dbs[didx].open)
+    if (didx < 0 || didx >= JET_MAX_OBJECTS || !g_dbs[didx].used || !g_dbs[didx].open_ref)
     {
         LeaveCriticalSection( &g_esent_cs );
         return JET_errInvalidDatabaseId;
@@ -427,7 +426,7 @@ JET_ERR WINAPI JetOpenTableW( JET_SESID sesid, JET_DBID dbid, const WCHAR *table
     if (!table_name || !table_name[0] || !tableid) return JET_errInvalidParameter;
     *tableid = 0;
     EnterCriticalSection( &g_esent_cs );
-    if (didx < 0 || didx >= JET_MAX_OBJECTS || !g_dbs[didx].used || !g_dbs[didx].open)
+    if (didx < 0 || didx >= JET_MAX_OBJECTS || !g_dbs[didx].used || !g_dbs[didx].open_ref)
     {
         LeaveCriticalSection( &g_esent_cs );
         return JET_errInvalidDatabaseId;
@@ -490,7 +489,7 @@ JET_ERR WINAPI JetDeleteTableW( JET_SESID sesid, JET_DBID dbid, const WCHAR *tab
     unsigned long i;
     TRACE( "sesid %Iu, dbid %lu, table %s\n", sesid, dbid, debugstr_w(table_name) );
     EnterCriticalSection( &g_esent_cs );
-    if (didx < 0 || didx >= JET_MAX_OBJECTS || !g_dbs[didx].used || !g_dbs[didx].open)
+    if (didx < 0 || didx >= JET_MAX_OBJECTS || !g_dbs[didx].used || !g_dbs[didx].open_ref)
     {
         LeaveCriticalSection( &g_esent_cs );
         return JET_errInvalidDatabaseId;
@@ -752,7 +751,7 @@ JET_ERR WINAPI JetGetColumnInfoW( JET_SESID sesid, JET_DBID dbid, const WCHAR *t
     if (!pv_result) return JET_errInvalidParameter;
 
     EnterCriticalSection( &g_esent_cs );
-    if (didx < 0 || didx >= JET_MAX_OBJECTS || !g_dbs[didx].used || !g_dbs[didx].open)
+    if (didx < 0 || didx >= JET_MAX_OBJECTS || !g_dbs[didx].used || !g_dbs[didx].open_ref)
     {
         LeaveCriticalSection( &g_esent_cs );
         return JET_errInvalidDatabaseId;
@@ -1363,7 +1362,7 @@ JET_ERR WINAPI JetGetObjectInfoW( JET_SESID sesid, JET_DBID dbid, unsigned long 
            sesid, dbid, objtyp, debugstr_w(object_name), info_level );
     if (!pv_result) return JET_errInvalidParameter;
     EnterCriticalSection( &g_esent_cs );
-    if (didx < 0 || didx >= JET_MAX_OBJECTS || !g_dbs[didx].used || !g_dbs[didx].open)
+    if (didx < 0 || didx >= JET_MAX_OBJECTS || !g_dbs[didx].used || !g_dbs[didx].open_ref)
     {
         LeaveCriticalSection( &g_esent_cs );
         return JET_errInvalidDatabaseId;

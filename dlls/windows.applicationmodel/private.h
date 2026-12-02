@@ -152,6 +152,7 @@ struct app_install_item_impl
     const void *vtbl1;
     const void *vtbl2;
     const void *vtbl3;
+    const void *vtbl4;
     LONG ref;
     HSTRING product_id;
     HSTRING package_family_name;

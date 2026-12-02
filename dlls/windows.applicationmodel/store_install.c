@@ -372,7 +372,10 @@ static HRESULT WINAPI app_install_mgr_QueryInterface( void *iface, REFIID iid, v
         return E_NOINTERFACE;
     }
 
-    if (IsEqualGUID( iid, &IID_IAppInstallManager ))
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IAppInstallManager ))
         *out = (void *)&mgr->vtbl1;
     else if (IsEqualGUID( iid, &IID_IAppInstallManager2 ))
         *out = (void *)&mgr->vtbl2;
@@ -385,7 +388,11 @@ static HRESULT WINAPI app_install_mgr_QueryInterface( void *iface, REFIID iid, v
     else if (IsEqualGUID( iid, &IID_IAppInstallManager6 ))
         *out = (void *)&mgr->vtbl6;
     else
-        *out = (void *)&mgr->vtbl1;
+    {
+        WARN( "AppInstallManager::QI E_NOINTERFACE iid=%s\n", debugstr_guid(iid) );
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
 
     InterlockedIncrement( &mgr->ref );
     return S_OK;
@@ -417,6 +424,8 @@ static const GUID IID_IAppInstallItem2 =
     { 0xd3972af8, 0x40c0, 0x4fd7, { 0xaa, 0x6c, 0x0a, 0xa1, 0x3c, 0xa6, 0x18, 0x8c } };
 static const GUID IID_IAppInstallItem3 =
     { 0x6f3dc998, 0xdd47, 0x433c, { 0x92, 0x34, 0x56, 0x01, 0x72, 0xd6, 0x7a, 0x45 } };
+static const GUID IID_IAppInstallItem4 =
+    { 0x5510e7cc, 0x4076, 0x4a0b, { 0x94, 0x72, 0xc2, 0x1d, 0x9d, 0x38, 0x0e, 0x55 } };
 static const GUID IID_IAppInstallStatus =
     { 0x936dccfa, 0x2450, 0x4126, { 0x88, 0xb1, 0x61, 0x27, 0xa6, 0x44, 0xdd, 0x5c } };
 static const GUID IID_IAppInstallStatus2 =
@@ -480,6 +489,7 @@ static HRESULT WINAPI app_install_status_QueryInterface( void *iface, REFIID iid
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    WARN( "app_install_status_QI E_NOINTERFACE iid=%s\n", debugstr_guid(iid) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -807,6 +817,13 @@ static HRESULT WINAPI app_install_item_QueryInterface( void *iface, REFIID iid, 
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IAppInstallItem4 ))
+    {
+        *out = &impl->vtbl4;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    WARN( "app_install_item_QI E_NOINTERFACE iid=%s\n", debugstr_guid(iid) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -889,9 +906,38 @@ static HRESULT WINAPI app_install_item_get_ProductId( void *iface, HSTRING *valu
 static HRESULT WINAPI app_install_item_get_PackageFamilyName( void *iface, HSTRING *value )
 {
     struct app_install_item_impl *impl = iface;
-    TRACE( "item %p -> %s\n", iface, debugstr_hstring(impl->package_family_name) );
+    int wait_ms = 0;
+    HRESULT hr;
     if (!value) return E_INVALIDARG;
-    return WindowsDuplicateString( impl->package_family_name, value );
+    while (wait_ms < 10000)
+    {
+        EnterCriticalSection( &app_install_cs );
+        if (impl->package_family_name && WindowsGetStringLen( impl->package_family_name ) > 0)
+        {
+            LeaveCriticalSection( &app_install_cs );
+            break;
+        }
+        if (impl->state >= APP_INSTALL_STATE_DOWNLOADING || impl->state == APP_INSTALL_STATE_ERROR || impl->state == APP_INSTALL_STATE_CANCELED)
+        {
+            LeaveCriticalSection( &app_install_cs );
+            break;
+        }
+        LeaveCriticalSection( &app_install_cs );
+        Sleep( 50 );
+        wait_ms += 50;
+    }
+    EnterCriticalSection( &app_install_cs );
+    if (!impl->package_family_name || WindowsGetStringLen( impl->package_family_name ) == 0)
+    {
+        if (impl->package_family_name) WindowsDeleteString( impl->package_family_name );
+        WindowsCreateString( impl->product_id ? WindowsGetStringRawBuffer( impl->product_id, NULL ) : L"Unknown",
+                             impl->product_id ? WindowsGetStringLen( impl->product_id ) : 7,
+                             &impl->package_family_name );
+    }
+    TRACE( "item %p -> %s (waited %d ms)\n", iface, debugstr_hstring(impl->package_family_name), wait_ms );
+    hr = WindowsDuplicateString( impl->package_family_name, value );
+    LeaveCriticalSection( &app_install_cs );
+    return hr;
 }
 static HRESULT WINAPI app_install_item_get_InstallType( void *iface, INT32 *value )
 {
@@ -1059,6 +1105,34 @@ static const void *app_install_item_vtbl3[] =
     app_install_item3_get_ItemOperationsMightAffectOtherItems,
 };
 
+static HRESULT WINAPI app_install_item4_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct app_install_item_impl *impl = (struct app_install_item_impl *)((char *)iface - offsetof(struct app_install_item_impl, vtbl4));
+    return app_install_item_QueryInterface( &impl->vtbl1, iid, out );
+}
+static ULONG WINAPI app_install_item4_AddRef( void *iface )
+{
+    struct app_install_item_impl *impl = (struct app_install_item_impl *)((char *)iface - offsetof(struct app_install_item_impl, vtbl4));
+    return app_install_item_AddRef( &impl->vtbl1 );
+}
+static ULONG WINAPI app_install_item4_Release( void *iface )
+{
+    struct app_install_item_impl *impl = (struct app_install_item_impl *)((char *)iface - offsetof(struct app_install_item_impl, vtbl4));
+    return app_install_item_Release( &impl->vtbl1 );
+}
+static HRESULT WINAPI app_install_item4_noop( void *iface, ... ) { return S_OK; }
+
+static const void *app_install_item_vtbl4[32] =
+{
+    [0] = app_install_item4_QueryInterface,
+    [1] = app_install_item4_AddRef,
+    [2] = app_install_item4_Release,
+    [3] = app_install_item_GetIids,
+    [4] = app_install_item_GetRuntimeClassName,
+    [5] = app_install_item_GetTrustLevel,
+    [6 ... 31] = app_install_item4_noop,
+};
+
 static struct app_install_item_impl *app_install_start_item( HSTRING product_id, BOOL repair )
 {
     struct app_install_item_impl *item = calloc( 1, sizeof(*item) );
@@ -1070,6 +1144,7 @@ static struct app_install_item_impl *app_install_start_item( HSTRING product_id,
     item->vtbl1 = app_install_item_vtbl1;
     item->vtbl2 = app_install_item_vtbl2;
     item->vtbl3 = app_install_item_vtbl3;
+    item->vtbl4 = app_install_item_vtbl4;
     item->ref = 1;
     raw = product_id ? WindowsGetStringRawBuffer( product_id, NULL ) : NULL;
     slash = raw ? wcschr( raw, L'/' ) : NULL;
