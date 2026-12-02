@@ -633,3 +633,448 @@ void *uwp_get_app_outer( void )
 {
     return current_application ? current_application->outer : NULL;
 }
+
+/* ------------------------------------------------------------------------
+ * WinUI framework type map.  The installed Microsoft.UI.Xaml framework
+ * package ships Microsoft.UI.Xaml.winmd (ECMA-335 metadata); parsing its
+ * TypeDef/TypeRef rows gives every framework control's base-type chain and
+ * flags (abstract etc.) with zero app-specific tables.  The metadata
+ * provider's cached IXamlType answers get_BaseType from this map, which is
+ * what C++/WinRT projections walk when materialising controls such as
+ * InfoBar.
+ * ------------------------------------------------------------------------ */
+
+struct xaml_winmd_entry
+{
+    struct xaml_winmd_entry *next;
+    WCHAR *full_name;
+    WCHAR *base_name;   /* NULL = abstract / no base */
+    BOOL abstract;
+};
+
+#define XAML_WINMD_BUCKETS 4096
+static struct xaml_winmd_entry *xaml_winmd_map[XAML_WINMD_BUCKETS];
+static INIT_ONCE xaml_winmd_once = INIT_ONCE_STATIC_INIT;
+
+static UINT32 xaml_winmd_hash( const WCHAR *s )
+{
+    UINT32 h = 2166136261u;
+    for (; *s; s++) { h ^= (UINT32)*s; h *= 16777619u; }
+    return h;
+}
+
+static const WCHAR *xaml_winmd_reg_roots2[] = { L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages" };
+
+/* Locate <family-dir>\Microsoft.UI.Xaml.winmd from the AppModel package
+ * registry (Framework=1, family Microsoft.UI.Xaml.*). */
+static BOOL xaml_winmd_find_file( WCHAR *path, DWORD cch )
+{
+    static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
+    static const WCHAR winmd_name[] = L"Microsoft.UI.Xaml.winmd";
+    HKEY root;
+    size_t r;
+
+    for (r = 0; r < ARRAY_SIZE(roots); r++)
+    {
+        WCHAR subkey[128];
+        DWORD i = 0;
+        if (RegOpenKeyExW( roots[r], xaml_winmd_reg_roots2[0], 0, KEY_READ, &root ))
+            continue;
+        while (RegEnumKeyW( root, i++, subkey, ARRAY_SIZE(subkey) ) == ERROR_SUCCESS)
+        {
+            static const WCHAR prefix[] = L"Microsoft.UI.Xaml.";
+            HKEY hkey;
+            DWORD framework = 0, size;
+
+            if (wcsncmp( subkey, prefix, wcslen(prefix) )) continue;
+            if (RegOpenKeyExW( root, subkey, 0, KEY_READ, &hkey )) continue;
+            size = sizeof(framework);
+            RegQueryValueExW( hkey, L"Framework", NULL, NULL, (BYTE *)&framework, &size );
+            if (framework == 1)
+            {
+                WCHAR buf[MAX_PATH];
+                size = sizeof(buf);
+                if (RegQueryValueExW( hkey, L"PackagePath", NULL, NULL, (BYTE *)buf, &size ) == ERROR_SUCCESS)
+                {
+                    size_t len = wcslen( buf );
+                    while (len && (buf[len-1] == L'\\' || buf[len-1] == L'/')) buf[--len] = 0;
+                    if (len + wcslen(winmd_name) + 2 < cch)
+                    {
+                        swprintf( path, cch, L"%s\\%s", buf, winmd_name );
+                        RegCloseKey( hkey );
+                        RegCloseKey( root );
+                        return TRUE;
+                    }
+                }
+            }
+            RegCloseKey( hkey );
+        }
+        RegCloseKey( root );
+    }
+    return FALSE;
+}
+
+/* --- minimal ECMA-335 table reader ------------------------------------- */
+
+struct xaml_md_ctx
+{
+    BYTE *data;
+    DWORD size;
+    BYTE *strings;
+    DWORD strings_size;
+    BYTE *tables;   /* tables stream start (24-byte header at start) */
+    DWORD tables_size;
+    UINT64 valid;
+    DWORD rows[64];
+    WORD str_sz, guid_sz, blob_sz;
+};
+
+static const WORD xaml_md_coded_sets[][6] =
+{
+    { 0x02, 0x01, 0x1b, 0xffff },                    /* 0: TypeDefOrRef */
+    { 0x04, 0x08, 0x17, 0xffff },                    /* 1: HasConstant */
+    { 0x06, 0x04, 0x0a, 0x01, 0x02, 0x08 },          /* 2: (unused) */
+    { 0x04, 0x01, 0xffff },                          /* 3: HasFieldMarshal */
+    { 0x02, 0x06, 0x20, 0xffff },                    /* 4: HasDeclSecurity */
+    { 0x02, 0x1a, 0x1b, 0x06, 0x01, 0xffff },        /* 5: MemberRefParent */
+    { 0x17, 0x14, 0xffff },                          /* 6: HasSemantics */
+    { 0x06, 0x01, 0xffff },                          /* 7: MethodDefOrRef */
+    { 0x04, 0x17, 0xffff },                          /* 8: MemberForwarded */
+    { 0x23, 0x26, 0x27, 0xffff },                    /* 9: Implementation */
+    { 0x0a, 0x06, 0xffff },                          /* 10: CustomAttributeType */
+    { 0x00, 0x1a, 0x23, 0x01, 0xffff },              /* 11: ResolutionScope */
+    { 0x02, 0x06, 0xffff },                          /* 12: TypeOrMethodDef */
+    { 0x06, 0x04, 0x0a, 0x01, 0x02, 0x08 },          /* 13: HasCustomAttribute (subset) */
+};
+
+static WORD xaml_md_coded_size( struct xaml_md_ctx *ctx, int set, int *bits )
+{
+    DWORD max = 0;
+    int n = 0, b = 0, i;
+    for (i = 0; i < 6; i++)
+    {
+        WORD t = xaml_md_coded_sets[set][i];
+        if (t == 0xffff) break;
+        if (ctx->rows[t] > max) max = ctx->rows[t];
+        n++;
+    }
+    while ((1 << b) < n) b++;
+    if (bits) *bits = b;
+    return max < (DWORD)(1u << (16 - b)) ? 2 : 4;
+}
+
+static WORD xaml_md_idx_size( DWORD rows ) { return rows < 0x10000 ? 2 : 4; }
+
+static WORD xaml_md_row_size( struct xaml_md_ctx *ctx, WORD t )
+{
+    WORD s = ctx->str_sz, b = ctx->blob_sz, g = ctx->guid_sz;
+    WORD fd = xaml_md_idx_size( ctx->rows[0x04] );
+    WORD md = xaml_md_idx_size( ctx->rows[0x06] );
+    WORD ptx = xaml_md_idx_size( ctx->rows[0x08] );
+    WORD ev = xaml_md_idx_size( ctx->rows[0x14] );
+    WORD pr = xaml_md_idx_size( ctx->rows[0x17] );
+    WORD tdr = xaml_md_coded_size( ctx, 0, NULL );
+    WORD hc  = xaml_md_coded_size( ctx, 1, NULL );
+    WORD hfm = xaml_md_coded_size( ctx, 3, NULL );
+    WORD hds = xaml_md_coded_size( ctx, 4, NULL );
+    WORD mrp = xaml_md_coded_size( ctx, 5, NULL );
+    WORD mdr = xaml_md_coded_size( ctx, 7, NULL );
+    WORD imp = xaml_md_coded_size( ctx, 9, NULL );
+    WORD cat = xaml_md_coded_size( ctx, 10, NULL );
+    WORD rs  = xaml_md_coded_size( ctx, 11, NULL );
+    WORD gp  = xaml_md_coded_size( ctx, 12, NULL );
+
+    switch (t)
+    {
+    case 0x00: return 2 + s + 3*g;              /* Module */
+    case 0x01: return rs + 2*s;                 /* TypeRef */
+    case 0x02: return 2 + 2*s + tdr;            /* TypeDef */
+    case 0x03: return fd;                       /* FieldPtr */
+    case 0x04: return 2 + 2 + s;                /* Field */
+    case 0x05: return md;                       /* MethodPtr */
+    case 0x06: return 4 + 2 + 2 + s + b + ptx;  /* Method */
+    case 0x07: return ptx;                      /* ParamPtr */
+    case 0x08: return 4 + 2 + 2 + s;            /* Param */
+    case 0x09: return tdr;                      /* InterfaceImpl */
+    case 0x0a: return mrp + s + b;              /* MemberRef */
+    case 0x0b: return 1 + hc + b;               /* Constant */
+    case 0x0c: return 4 + cat + b;              /* CustomAttribute (Parent 4B-safe) */
+    case 0x0d: return hfm + b;                  /* FieldMarshal */
+    case 0x0e: return 2 + hds + b;              /* DeclSecurity */
+    case 0x0f: return 8 + xaml_md_idx_size( ctx->rows[0x02] ); /* ClassLayout */
+    case 0x10: return 4 + fd;                   /* FieldLayout */
+    case 0x11: return b;                        /* StandAloneSig */
+    case 0x12: return xaml_md_idx_size( ctx->rows[0x02] ) + ev; /* EventMap */
+    case 0x13: return ev;                       /* EventPtr */
+    case 0x14: return 2 + s + tdr;              /* Event */
+    case 0x15: return xaml_md_idx_size( ctx->rows[0x02] ) + pr; /* PropertyMap */
+    case 0x16: return pr;                       /* PropertyPtr */
+    case 0x17: return 2 + s + b;                /* Property */
+    case 0x18: return 2 + md + tdr;             /* MethodSemantics */
+    case 0x19: return md + mdr + mdr;           /* MethodImpl */
+    case 0x1a: return s;                        /* ModuleRef */
+    case 0x1b: return b;                        /* TypeSpec */
+    case 0x1c: return 2 + md + s + rs;          /* ImplMap */
+    case 0x1d: return 4 + fd;                   /* FieldRVA */
+    case 0x1e: return 4;                        /* EncMethod */
+    case 0x1f: return 4;                        /* EncField */
+    case 0x20: return 4;                        /* EncType */
+    case 0x21: return 4 + 8 + 4 + b + s + s;    /* Assembly */
+    case 0x22: return 4;                        /* AssemblyProcessor */
+    case 0x23: return 8 + 4 + b + s + s + b;    /* AssemblyRef */
+    case 0x24: return 12;                       /* AssemblyOS */
+    case 0x25: return 4;                        /* NetModule */
+    case 0x26: return 4 + s + tdr;              /* ExportedType */
+    case 0x27: return 4 + 4 + s + imp;          /* ManifestResource */
+    case 0x28: return 2*xaml_md_idx_size( ctx->rows[0x02] ); /* NestedClass */
+    case 0x29: return 2 + 2 + gp + s;           /* GenericParam */
+    case 0x2a: return md + b;                   /* MethodSpec */
+    case 0x2b: return xaml_md_idx_size( ctx->rows[0x29] ) + tdr; /* GenericParamConstraint */
+    default: return 0;
+    }
+}
+
+static DWORD xaml_md_rd( const BYTE *p, WORD sz )
+{
+    return sz == 2 ? *(const WORD *)p : *(const DWORD *)p;
+}
+
+static WCHAR *xaml_md_name( struct xaml_md_ctx *ctx, DWORD idx, const WCHAR *ns )
+{
+    char buf[256];
+    WCHAR wns[128], wname[128];
+    DWORD off = idx;
+
+    wname[0] = wns[0] = 0;
+    if (idx && idx < ctx->strings_size)
+    {
+        lstrcpynA( buf, (const char *)(ctx->strings + off), sizeof(buf) );
+        buf[sizeof(buf)-1] = 0;
+        MultiByteToWideChar( CP_UTF8, 0, buf, -1, wname, ARRAY_SIZE(wname) );
+        wname[ARRAY_SIZE(wname)-1] = 0;
+    }
+    if (ns)
+    {
+        char nbuf[192];
+        lstrcpynA( nbuf, (const char *)ns, sizeof(nbuf) );
+        MultiByteToWideChar( CP_UTF8, 0, nbuf, -1, wns, ARRAY_SIZE(wns) );
+        wns[ARRAY_SIZE(wns)-1] = 0;
+    }
+    {
+        WCHAR *full = malloc( (wcslen(wns) + wcslen(wname) + 2) * sizeof(*full) );
+        if (!full) return NULL;
+        if (wns[0]) swprintf( full, 1024, L"%s.%s", wns, wname );
+        else lstrcpyW( full, wname );
+        return full;
+    }
+}
+
+static void xaml_md_insert( WCHAR *full, WCHAR *base, BOOL abstract )
+{
+    UINT32 bucket = xaml_winmd_hash( full ) & (XAML_WINMD_BUCKETS - 1);
+    struct xaml_winmd_entry *e = malloc( sizeof(*e) );
+    if (!e) { free( full ); free( base ); return; }
+    e->full_name = full;
+    e->base_name = base;
+    e->abstract = abstract;
+    e->next = xaml_winmd_map[bucket];
+    xaml_winmd_map[bucket] = e;
+}
+
+static void xaml_md_parse( struct xaml_md_ctx *ctx )
+{
+    BYTE *root = NULL, *p, *end = ctx->data + ctx->size, *streams;
+    DWORD i, vlen, rows_count = 0, data_off;
+    BYTE *typedef_ptr, *typeref_ptr;
+    const BYTE *cur;
+
+    for (p = ctx->data; p + 4 <= end; p += 4)
+    {
+        if (*(const DWORD *)p == 0x424a5342) { root = p; break; }
+    }
+    if (!root) return;
+
+    vlen = *(const DWORD *)(root + 12);
+    p = root + 16 + ((vlen + 3) & ~3u);
+    p += 2;                                   /* Flags */
+    vlen = *(const WORD *)p; p += 2;          /* version (stream name) length */
+    p += 2;                                   /* HeapSizes + Reserved */
+    p += 1 + 1;
+    /* The fields above were consumed by pointer arithmetic; recompute cleanly: */
+    p = root + 16 + ((vlen + 3) & ~3u);
+    p += 2;               /* Flags u16 */
+    {
+        WORD namelen = *(const WORD *)p; p += 2;
+        p += 1;           /* HeapSizes */
+        p += 1;           /* Reserved */
+        p += 8;           /* Valid */
+        p += 8;           /* Sorted */
+        (void)namelen;
+    }
+    for (i = 0; i < 64; i++)
+        if (0) {}
+    /* rows: 4 bytes per set bit in Valid (bits 0..63) */
+    {
+        UINT64 valid = *(const UINT64 *)(root + 16 + ((vlen + 3) & ~3u) + 18);
+        ctx->valid = valid;
+        for (i = 0; i < 64; i++)
+        {
+            if (valid & (UINT64)1 << i)
+            {
+                ctx->rows[i] = *(const DWORD *)p;
+                p += 4;
+            }
+            else ctx->rows[i] = 0;
+        }
+        rows_count++;
+    }
+    streams = p;
+
+    /* locate #Strings and #~ streams (offsets relative to metadata root) */
+    ctx->strings = NULL; ctx->strings_size = 0; ctx->tables = NULL; ctx->tables_size = 0;
+    cur = streams;
+    for (;;)
+    {
+        DWORD off, size;
+        const char *name;
+        size_t nlen;
+        if (cur + 8 > end) return;
+        off = *(const DWORD *)cur;
+        size = *(const DWORD *)(cur + 4);
+        name = (const char *)(cur + 8);
+        nlen = strlen( name );
+        if (!strcmp( name, "#Strings" ))
+        {
+            ctx->strings = root + off;
+            ctx->strings_size = size;
+        }
+        else if (!strcmp( name, "#~" ) || !strcmp( name, "#-" ))
+        {
+            ctx->tables = root + off;
+            ctx->tables_size = size;
+        }
+        cur += 8 + (((nlen + 1) + 3) & ~3u);
+        if (nlen == 0) break;
+    }
+    if (!ctx->strings || !ctx->tables) return;
+
+    /* tables stream header */
+    {
+        BYTE heaps = ctx->tables[6];
+        ctx->str_sz = (heaps & 1) ? 4 : 2;
+        ctx->guid_sz = (heaps & 2) ? 4 : 2;
+        ctx->blob_sz = (heaps & 4) ? 4 : 2;
+        ctx->valid = *(const UINT64 *)(ctx->tables + 8);
+        rows_count = 0;
+        for (i = 0; i < 64; i++)
+        {
+            if (ctx->valid & ((UINT64)1 << i))
+            {
+                ctx->rows[i] = *(const DWORD *)(ctx->tables + 24 + 4*rows_count);
+                rows_count++;
+            }
+            else ctx->rows[i] = 0;
+        }
+        data_off = 24 + 4*rows_count;
+    }
+    if (ctx->rows[0x02] == 0) return;
+
+    /* walk to TypeRef / TypeDef row starts */
+    typeref_ptr = ctx->tables + data_off;
+    for (i = 0; i < 0x01; i++)
+        if (ctx->rows[i]) typeref_ptr += (SIZE_T)xaml_md_row_size( ctx, (WORD)i ) * ctx->rows[i];
+    typedef_ptr = typeref_ptr;
+    if (ctx->rows[0x01])
+        typedef_ptr += (SIZE_T)xaml_md_row_size( ctx, 0x01 ) * ctx->rows[0x01];
+
+    {
+        WORD rs_sz = xaml_md_coded_size( ctx, 11, NULL );
+        WORD td_sz = xaml_md_coded_size( ctx, 0, NULL );
+        DWORD n;
+
+        for (n = 0; n < ctx->rows[0x02]; n++)
+        {
+            const BYTE *row = typedef_ptr + (SIZE_T)xaml_md_row_size( ctx, 0x02 ) * n;
+            WORD flags = *(const WORD *)row;
+            DWORD name_idx = xaml_md_rd( row + 2, ctx->str_sz );
+            DWORD ns_idx = xaml_md_rd( row + 2 + ctx->str_sz, ctx->str_sz );
+            DWORD ext = 0;
+
+            if (ctx->rows[0x01] || td_sz)
+                ext = xaml_md_rd( row + 2 + 2*ctx->str_sz, td_sz );
+
+            if (ns_idx && name_idx)
+            {
+                const char *ns = (const char *)(ctx->strings + ns_idx);
+                WCHAR *full = xaml_md_name( ctx, name_idx, (const WCHAR *)ns );
+                WCHAR *base = NULL;
+                if (full)
+                {
+                    WORD tag = ext & 3;
+                    DWORD idx = ext >> 2;
+                    if (tag == 1 && idx && idx <= ctx->rows[0x01])
+                    {
+                        const BYTE *tr = typeref_ptr + (SIZE_T)xaml_md_row_size( ctx, 0x01 ) * (idx - 1);
+                        DWORD tns = xaml_md_rd( tr + rs_sz, ctx->str_sz );
+                        DWORD tname = xaml_md_rd( tr + rs_sz + ctx->str_sz, ctx->str_sz );
+                        WCHAR *w = xaml_md_name( ctx, tname, tns ? (const WCHAR *)(ctx->strings + tns) : NULL );
+                        WCHAR *tick;
+                        if (w && (tick = wcschr( w, L'`' ))) *tick = 0;
+                        base = w;
+                    }
+                    xaml_md_insert( full, base, (flags & 0x80) != 0 );
+                }
+            }
+        }
+    }
+}
+
+static BOOL WINAPI init_xaml_winmd( PINIT_ONCE once, void *param, void **context )
+{
+    static const WCHAR winmd_path_max = MAX_PATH;
+    WCHAR path[MAX_PATH];
+    HANDLE file;
+    struct xaml_md_ctx ctx = {0};
+    DWORD size, got;
+    (void)winmd_path_max; (void)param; (void)context;
+
+    if (!xaml_winmd_find_file( path, ARRAY_SIZE(path) ))
+        return TRUE;
+    file = CreateFileW( path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                        OPEN_EXISTING, 0, NULL );
+    if (file == INVALID_HANDLE_VALUE) return TRUE;
+    size = GetFileSize( file, NULL );
+    if (size && size != 0xffffffff)
+    {
+        ctx.data = malloc( size );
+        if (ctx.data && ReadFile( file, ctx.data, size, &got, NULL ) && got == size)
+        {
+            ctx.size = size;
+            xaml_md_parse( &ctx );
+        }
+    }
+    CloseHandle( file );
+    free( ctx.data );
+    return TRUE;
+}
+
+BOOL xaml_winmd_get_base_type( const WCHAR *full_name, WCHAR *out, DWORD cch, BOOL *abstract )
+{
+    struct xaml_winmd_entry *e;
+
+    if (!full_name || !out || !cch) return FALSE;
+    out[0] = 0;
+    if (abstract) *abstract = FALSE;
+    InitOnceExecuteOnce( &xaml_winmd_once, init_xaml_winmd, NULL, NULL );
+
+    for (e = xaml_winmd_map[xaml_winmd_hash( full_name ) & (XAML_WINMD_BUCKETS - 1)]; e; e = e->next)
+    {
+        if (!wcscmp( e->full_name, full_name ))
+        {
+            if (abstract) *abstract = e->abstract;
+            lstrcpynW( out, e->base_name ? e->base_name : L"", (int)cch );
+            return TRUE;
+        }
+    }
+    return FALSE;
+}

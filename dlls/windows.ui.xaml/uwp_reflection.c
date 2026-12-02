@@ -823,6 +823,7 @@ static ULONG WINAPI xaml_ct_Release( void *iface )
         ReleaseSRWLockExclusive( &g_ct_weak_lock );
         xaml_ct_weak_ctrl_release( ctrl );
         free( t->full_name );
+        free( t->base_name );
         free( t );
     }
     return r;
@@ -986,10 +987,21 @@ static HRESULT WINAPI xaml_ct_GetTrustLevel( void *iface, TrustLevel *lvl )
     return S_OK;
 }
 
+static HRESULT xaml_metadata_cache_get_type( const WCHAR *full_name, void **out );
+
 static HRESULT WINAPI xaml_ct_get_NullPtr( void *iface, void **out )
 {
     if (out) *out = NULL;
     return S_OK;
+}
+
+static HRESULT WINAPI xaml_ct_get_BaseType( void *iface, void **out )
+{
+    struct xaml_cached_type *t = xaml_ct_from_uwp( iface );
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!t->base_name) return S_OK;
+    return xaml_metadata_cache_get_type( t->base_name, out );
 }
 
 static HRESULT WINAPI xaml_ct_get_False( void *iface, boolean *out )
@@ -1081,7 +1093,7 @@ static const void *xaml_cached_type_uwp_vtbl[] =
     xaml_ct_GetIids,             /* 3 */
     xaml_ct_GetRuntimeClassName, /* 4 */
     xaml_ct_GetTrustLevel,       /* 5 */
-    xaml_ct_get_NullPtr,         /* 6: get_BaseType */
+    xaml_ct_get_BaseType,        /* 6: get_BaseType (winmd framework chain) */
     xaml_ct_get_NullPtr,         /* 7: get_ContentProperty */
     xaml_ct_get_FullName,        /* 8: get_FullName */
     xaml_ct_get_False,           /* 9: get_IsArray */
@@ -1118,7 +1130,7 @@ static const void *xaml_cached_type_winui3_vtbl[] =
     xaml_ct_GetIids,                    /* 3 */
     xaml_ct_GetRuntimeClassName,        /* 4 */
     xaml_ct_GetTrustLevel,              /* 5 */
-    xaml_ct_get_NullPtr,                /* 6: get_BaseType */
+    xaml_ct_get_BaseType,               /* 6: get_BaseType (winmd framework chain) */
     xaml_ct_get_NullPtr,                /* 7: get_ContentProperty */
     xaml_ct_winui3_get_FullName,        /* 8: get_FullName */
     xaml_ct_get_False,                  /* 9: get_IsArray */
@@ -1152,6 +1164,12 @@ static struct xaml_cached_type *xaml_cached_type_create( const WCHAR *full_name,
     dot = wcsrchr( t->full_name, '.' );
     t->short_name = dot ? dot + 1 : t->full_name;
     t->xbf_type_id = xbf_id;
+    {
+        WCHAR base[256];
+        BOOL abstract;
+        if (xaml_winmd_get_base_type( full_name, base, ARRAY_SIZE(base), &abstract ) && base[0])
+            t->base_name = wcsdup( base );
+    }
     return t;
 }
 
@@ -1226,9 +1244,11 @@ HRESULT xaml_metadata_cache_get_type_hstring( HSTRING full_name, void **out )
     const WCHAR *raw;
     if (!out) return E_POINTER;
     *out = NULL;
-    if (!full_name) return S_OK;
-    raw = WindowsGetStringRawBuffer( full_name, NULL );
-    if (!raw || !raw[0]) return S_OK;
+    raw = full_name ? WindowsGetStringRawBuffer( full_name, NULL ) : NULL;
+    /* TypeName.Name is empty for primitive kinds; the C++/WinRT projection
+     * calls through the result unconditionally, so hand back a usable
+     * generic type instead of NULL. */
+    if (!raw || !raw[0]) return xaml_metadata_cache_get_type( L"Windows.Foundation.Primitive", out );
     return xaml_metadata_cache_get_type( raw, out );
 }
 

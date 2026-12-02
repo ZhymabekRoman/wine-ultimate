@@ -199,7 +199,7 @@ extern const void *uwp_sb_vtbl[24];
 extern const void *uwp_paragraph_vtbl[64];
 extern const void *uwp_run_vtbl[16];
 extern const void *uwp_teachingtip_vtbl[64];
-extern const void *uwp_timer_vtbl[16];
+extern const void *uwp_timer_vtbl[19];
 extern const void *uwp_tmfi_vtbl[16];
 extern const void *uwp_xaml_cmd_vtbl[32];
 extern const void *uwp_cc_vtbl[128];

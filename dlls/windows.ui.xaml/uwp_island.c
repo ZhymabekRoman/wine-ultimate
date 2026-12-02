@@ -703,6 +703,15 @@ static HRESULT WINAPI uwp_timer_get_IsEnabled( void *iface, boolean *value )
     if (value) *value = (impl && impl->timer_enabled) ? TRUE : FALSE;
     return S_OK;
 }
+static HRESULT WINAPI uwp_timer_Start( void *iface );
+static HRESULT WINAPI uwp_timer_Stop( void *iface );
+static HRESULT WINAPI uwp_timer_put_IsEnabled( void *iface, boolean value )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!impl) return S_OK;
+    TRACE( "uwp_timer_put_IsEnabled impl=%p value %d\n", impl, value );
+    return value ? uwp_timer_Start( iface ) : uwp_timer_Stop( iface );
+}
 static HRESULT WINAPI uwp_timer_add_Tick( void *iface, void *handler, EventRegistrationToken *tok )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
@@ -772,7 +781,7 @@ static HRESULT WINAPI uwp_timer_Stop( void *iface )
     return S_OK;
 }
 
-const void *uwp_timer_vtbl[16] =
+const void *uwp_timer_vtbl[19] =
 {
     [0] = uwp_sub_QueryInterface,
     [1] = uwp_sub_AddRef,
@@ -783,11 +792,18 @@ const void *uwp_timer_vtbl[16] =
     [6] = uwp_timer_get_Interval,
     [7] = uwp_timer_put_Interval,
     [8] = uwp_timer_get_IsEnabled,
-    [9] = uwp_timer_add_Tick,
-    [10] = uwp_timer_remove_Tick,
-    [11] = uwp_timer_Start,
-    [12] = uwp_timer_Stop,
-    [13 ... 15] = uwp_generic_noop,
+    [9] = uwp_timer_put_IsEnabled,
+    [10] = uwp_timer_Start,
+    [11] = uwp_timer_Stop,
+    [12] = uwp_timer_add_Tick,
+    [13] = uwp_timer_remove_Tick,
+    /* Windows App Runtime DispatcherQueueTimer (Microsoft.UI.Dispatching
+     * IDispatcherTimer) inserts Duration + AutoRefresh at 10-13, shifting
+     * Start/Stop/Tick to 14-17; the same object answers both projections. */
+    [14] = uwp_timer_Start,
+    [15] = uwp_timer_Stop,
+    [16] = uwp_timer_add_Tick,
+    [17] = uwp_timer_remove_Tick,
 };
 
 /* CoreRT's McgMarshal.ComInterfaceToObject wraps a projected IInspectable in a

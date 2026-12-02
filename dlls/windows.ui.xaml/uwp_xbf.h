@@ -157,6 +157,7 @@ struct xaml_cached_type
     struct xaml_ct_weak_ctrl *weak_ctrl;
     WCHAR *full_name;
     const WCHAR *short_name;
+    WCHAR *base_name;
     WORD xbf_type_id;
 };
 
