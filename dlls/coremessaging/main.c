@@ -903,6 +903,7 @@ static HRESULT WINAPI dispatcher_queue_timer_Start( IDispatcherQueueTimer *iface
     struct dispatcher_queue_timer *impl = impl_from_IDispatcherQueueTimer( iface );
     struct dispatcher_queue *queue = impl->queue;
 
+    TRACE( "timer %p queue %p\n", iface, queue );
     /* Start on an already running timer restarts the countdown. */
     EnterCriticalSection( &queue->cs );
     if (!queue->hwnd)
@@ -977,6 +978,7 @@ static HRESULT WINAPI dispatcher_queue_timer_add_Tick( IDispatcherQueueTimer *if
 {
     struct dispatcher_queue_timer *impl = impl_from_IDispatcherQueueTimer( iface );
     struct dispatcher_event_handler *entry;
+    TRACE( "timer %p handler %p\n", iface, handler );
     if (!handler) return E_INVALIDARG;
     if (!(entry = calloc( 1, sizeof(*entry) ))) return E_OUTOFMEMORY;
     entry->handler = (IUnknown *)handler;
@@ -1387,6 +1389,7 @@ static HRESULT dispatcher_queue_create_dedicated( struct dispatcher_queue **out 
 
 static HRESULT WINAPI dispatcher_queue_CreateTimer( IDispatcherQueue *iface, IDispatcherQueueTimer **result )
 {
+    TRACE( "queue %p tid %lu\n", iface, GetCurrentThreadId() );
     struct dispatcher_queue *queue = impl_from_IDispatcherQueue( iface );
     struct dispatcher_queue_timer *timer;
 

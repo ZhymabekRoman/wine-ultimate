@@ -785,7 +785,12 @@ static void get_package_name( WCHAR *buf, DWORD size )
     UINT32 pkg_len = size;
     DWORD len;
 
-    if (GetCurrentPackageFamilyName( &pkg_len, buf ) == ERROR_SUCCESS && buf[0]) return;
+    if (GetCurrentPackageFamilyName( &pkg_len, buf ) == ERROR_SUCCESS && buf[0])
+    {
+        TRACE( "get_package_name family %s\n", debugstr_w(buf) );
+        return;
+    }
+    TRACE( "get_package_name family lookup failed, falling back to exe name\n" );
 
     len = GetModuleFileNameW( NULL, path, ARRAY_SIZE(path) );
     if (!len || len >= ARRAY_SIZE(path))
@@ -4713,13 +4718,14 @@ static HRESULT appdata_folder_create( const WCHAR *subdir, IStorageFolder **valu
     WCHAR path[MAX_PATH], name[MAX_PATH];
 
     get_package_name( name, ARRAY_SIZE(name) );
+    TRACE( "appdata_folder_create subdir %s pkg %s\n", debugstr_w(subdir), debugstr_w(name) );
     if (!GetEnvironmentVariableW( L"LOCALAPPDATA", path, ARRAY_SIZE(path) ))
     {
         if (!GetEnvironmentVariableW( L"USERPROFILE", path, ARRAY_SIZE(path) ))
             return E_FAIL;
         lstrcatW( path, L"\\AppData\\Local" );
     }
-    lstrcatW( path, L"\\" );
+    lstrcatW( path, L"\\Packages\\" );
     lstrcatW( path, name );
     lstrcatW( path, L"\\" );
     lstrcatW( path, subdir );
