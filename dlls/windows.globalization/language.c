@@ -897,3 +897,324 @@ static const void *font_group_factory_vtbl[] =
 static struct { const void **vtbl; } font_group_factory_obj = { font_group_factory_vtbl };
 
 IActivationFactory *font_group_factory = (IActivationFactory *)&font_group_factory_obj;
+
+/* Windows.Globalization.Collation.CharacterGroupings */
+static const GUID IID_ICharacterGrouping = {0xfae761bb, 0x805d, 0x4bb0, {0x95, 0xbb, 0xc1, 0xf7, 0xc3, 0xe8, 0xeb, 0x8e}};
+static const GUID IID_ICharacterGroupings = {0xb8d20a75, 0xd4cf, 0x4055, {0x80, 0xe5, 0xce, 0x16, 0x9c, 0x22, 0x64, 0x96}};
+static const GUID IID_ICharacterGroupingsFactory = {0x99ea9fd9, 0x886d, 0x4401, {0x9f, 0x98, 0x69, 0xc8, 0x2d, 0x4c, 0x2f, 0x78}};
+static const GUID IID_IVectorView_CharacterGrouping = {0xf7cf5a4a, 0x2b7a, 0x5bc9, {0xa0, 0xc4, 0x9d, 0xce, 0x07, 0xff, 0x61, 0xc9}};
+static const GUID IID_IIterable_CharacterGrouping = {0x82e3abf0, 0x06e3, 0x5609, {0xba, 0x39, 0xc5, 0x1e, 0xb2, 0xf5, 0xfa, 0xe6}};
+static const GUID IID_IIterator_CharacterGrouping = {0x57e89bbc, 0x9220, 0x5df2, {0x84, 0x4b, 0xdd, 0xfe, 0x66, 0x05, 0xdb, 0x5f}};
+
+static const WCHAR *const cg_labels[] =
+{
+    L"#", L"A", L"B", L"C", L"D", L"E", L"F", L"G", L"H", L"I", L"J", L"K", L"L",
+    L"M", L"N", L"O", L"P", L"Q", L"R", L"S", L"T", L"U", L"V", L"W", L"X", L"Y", L"Z"
+};
+
+struct char_grouping
+{
+    const void **vtbl;
+    LONG ref;
+    UINT32 index;
+};
+
+static HRESULT WINAPI cg_item_QI( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICharacterGrouping ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct char_grouping *)iface)->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI cg_item_AddRef( void *iface ) { return InterlockedIncrement( &((struct char_grouping *)iface)->ref ); }
+static ULONG WINAPI cg_item_Release( void *iface )
+{
+    struct char_grouping *impl = iface;
+    ULONG r = InterlockedDecrement( &impl->ref );
+    if (!r) free( impl );
+    return r;
+}
+static HRESULT WINAPI cg_item_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI cg_item_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Globalization.Collation.CharacterGrouping", 48, n ); }
+static HRESULT WINAPI cg_item_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI cg_item_get_First( void *iface, HSTRING *v )
+{
+    struct char_grouping *impl = iface;
+    const WCHAR *s = (impl->index == 0) ? L"0" : cg_labels[impl->index];
+    return WindowsCreateString( s, wcslen( s ), v );
+}
+static HRESULT WINAPI cg_item_get_Label( void *iface, HSTRING *v )
+{
+    struct char_grouping *impl = iface;
+    const WCHAR *s = cg_labels[impl->index];
+    return WindowsCreateString( s, wcslen( s ), v );
+}
+static const void *cg_item_vtbl[] =
+{
+    cg_item_QI, cg_item_AddRef, cg_item_Release,
+    cg_item_GetIids, cg_item_GetRCN, cg_item_GetTL,
+    cg_item_get_First, cg_item_get_Label,
+};
+
+static void *cg_item_create( UINT32 index )
+{
+    struct char_grouping *impl = calloc( 1, sizeof(*impl) );
+    if (!impl) return NULL;
+    impl->vtbl = cg_item_vtbl;
+    impl->ref = 1;
+    impl->index = index;
+    return impl;
+}
+
+struct cg_iterator
+{
+    const void **vtbl;
+    LONG ref;
+    UINT32 index;
+};
+
+static HRESULT WINAPI cg_iter_QI( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IIterator_CharacterGrouping ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct cg_iterator *)iface)->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI cg_iter_AddRef( void *iface ) { return InterlockedIncrement( &((struct cg_iterator *)iface)->ref ); }
+static ULONG WINAPI cg_iter_Release( void *iface )
+{
+    struct cg_iterator *impl = iface;
+    ULONG r = InterlockedDecrement( &impl->ref );
+    if (!r) free( impl );
+    return r;
+}
+static HRESULT WINAPI cg_iter_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI cg_iter_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.Collections.IIterator`1<Windows.Globalization.Collation.CharacterGrouping>", 93, n ); }
+static HRESULT WINAPI cg_iter_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI cg_iter_get_Current( void *iface, void **v )
+{
+    struct cg_iterator *impl = iface;
+    if (!v) return E_POINTER;
+    if (impl->index >= ARRAY_SIZE(cg_labels)) { *v = NULL; return E_BOUNDS; }
+    *v = cg_item_create( impl->index );
+    return *v ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI cg_iter_get_HasCurrent( void *iface, boolean *v )
+{
+    struct cg_iterator *impl = iface;
+    if (v) *v = (impl->index < ARRAY_SIZE(cg_labels));
+    return S_OK;
+}
+static HRESULT WINAPI cg_iter_MoveNext( void *iface, boolean *v )
+{
+    struct cg_iterator *impl = iface;
+    if (impl->index < ARRAY_SIZE(cg_labels)) impl->index++;
+    if (v) *v = (impl->index < ARRAY_SIZE(cg_labels));
+    return S_OK;
+}
+static HRESULT WINAPI cg_iter_GetMany( void *iface, UINT32 cap, void **items, UINT32 *actual )
+{
+    struct cg_iterator *impl = iface;
+    UINT32 i = 0;
+    if (!actual) return E_POINTER;
+    while (i < cap && impl->index < ARRAY_SIZE(cg_labels))
+        items[i++] = cg_item_create( impl->index++ );
+    *actual = i;
+    return S_OK;
+}
+static const void *cg_iter_vtbl[] =
+{
+    cg_iter_QI, cg_iter_AddRef, cg_iter_Release,
+    cg_iter_GetIids, cg_iter_GetRCN, cg_iter_GetTL,
+    cg_iter_get_Current, cg_iter_get_HasCurrent, cg_iter_MoveNext, cg_iter_GetMany,
+};
+
+struct char_groupings
+{
+    const void **vtbl_cg;
+    const void **vtbl_vv;
+    const void **vtbl_it;
+    LONG ref;
+};
+
+static const void *cg_vtbl[];
+static const void *cg_vv_vtbl[];
+static const void *cg_it_vtbl[];
+
+static struct char_groupings *cg_from_iface( void *iface )
+{
+    const void **vt = *(const void ***)iface;
+    if (vt == cg_vtbl) return CONTAINING_RECORD( iface, struct char_groupings, vtbl_cg );
+    if (vt == cg_vv_vtbl) return CONTAINING_RECORD( iface, struct char_groupings, vtbl_vv );
+    return CONTAINING_RECORD( iface, struct char_groupings, vtbl_it );
+}
+
+static HRESULT WINAPI cg_QI( void *iface, REFIID iid, void **out )
+{
+    struct char_groupings *impl = cg_from_iface( iface );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICharacterGroupings ))
+        *out = &impl->vtbl_cg;
+    else if (IsEqualGUID( iid, &IID_IVectorView_CharacterGrouping ))
+        *out = &impl->vtbl_vv;
+    else if (IsEqualGUID( iid, &IID_IIterable_CharacterGrouping ))
+        *out = &impl->vtbl_it;
+    else
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    InterlockedIncrement( &impl->ref );
+    return S_OK;
+}
+static ULONG WINAPI cg_AddRef( void *iface ) { return InterlockedIncrement( &cg_from_iface( iface )->ref ); }
+static ULONG WINAPI cg_Release( void *iface )
+{
+    struct char_groupings *impl = cg_from_iface( iface );
+    ULONG r = InterlockedDecrement( &impl->ref );
+    if (!r) free( impl );
+    return r;
+}
+static HRESULT WINAPI cg_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI cg_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Globalization.Collation.CharacterGroupings", 50, n ); }
+static HRESULT WINAPI cg_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+
+static HRESULT WINAPI cg_Lookup( void *iface, HSTRING text, HSTRING *result )
+{
+    const WCHAR *raw = WindowsGetStringRawBuffer( text, NULL );
+    WCHAR ch = raw ? raw[0] : 0;
+    WCHAR buf[2] = {0, 0};
+    if (!result) return E_POINTER;
+    if (ch >= 'a' && ch <= 'z') ch -= ('a' - 'A');
+    if (ch >= 'A' && ch <= 'Z') { buf[0] = ch; return WindowsCreateString( buf, 1, result ); }
+    if (ch >= '0' && ch <= '9') return WindowsCreateString( L"#", 1, result );
+    return WindowsCreateString( L"...", 3, result );
+}
+
+static HRESULT WINAPI cg_vv_GetAt( void *iface, UINT32 index, void **value )
+{
+    if (!value) return E_POINTER;
+    if (index >= ARRAY_SIZE(cg_labels)) { *value = NULL; return E_BOUNDS; }
+    *value = cg_item_create( index );
+    return *value ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI cg_vv_get_Size( void *iface, UINT32 *size )
+{
+    if (!size) return E_POINTER;
+    *size = ARRAY_SIZE(cg_labels);
+    return S_OK;
+}
+static HRESULT WINAPI cg_vv_IndexOf( void *iface, void *value, UINT32 *index, boolean *found )
+{
+    if (index) *index = 0;
+    if (found) *found = FALSE;
+    return S_OK;
+}
+static HRESULT WINAPI cg_vv_GetMany( void *iface, UINT32 start, UINT32 cap, void **items, UINT32 *actual )
+{
+    UINT32 i = 0;
+    if (!actual) return E_POINTER;
+    while (i < cap && start + i < ARRAY_SIZE(cg_labels))
+    {
+        items[i] = cg_item_create( start + i );
+        i++;
+    }
+    *actual = i;
+    return S_OK;
+}
+static HRESULT WINAPI cg_it_First( void *iface, void **first )
+{
+    struct cg_iterator *it;
+    if (!first) return E_POINTER;
+    if (!(it = calloc( 1, sizeof(*it) ))) return E_OUTOFMEMORY;
+    it->vtbl = cg_iter_vtbl;
+    it->ref = 1;
+    *first = it;
+    return S_OK;
+}
+
+static const void *cg_vtbl[] =
+{
+    cg_QI, cg_AddRef, cg_Release, cg_GetIids, cg_GetRCN, cg_GetTL,
+    cg_Lookup,
+};
+static const void *cg_vv_vtbl[] =
+{
+    cg_QI, cg_AddRef, cg_Release, cg_GetIids, cg_GetRCN, cg_GetTL,
+    cg_vv_GetAt, cg_vv_get_Size, cg_vv_IndexOf, cg_vv_GetMany,
+};
+static const void *cg_it_vtbl[] =
+{
+    cg_QI, cg_AddRef, cg_Release, cg_GetIids, cg_GetRCN, cg_GetTL,
+    cg_it_First,
+};
+
+static struct char_groupings *cg_create( void )
+{
+    struct char_groupings *impl = calloc( 1, sizeof(*impl) );
+    if (!impl) return NULL;
+    impl->vtbl_cg = cg_vtbl;
+    impl->vtbl_vv = cg_vv_vtbl;
+    impl->vtbl_it = cg_it_vtbl;
+    impl->ref = 1;
+    return impl;
+}
+
+struct cg_factory { const void **vtbl_act; const void **vtbl_fac; };
+static struct cg_factory cg_factory_obj;
+static HRESULT WINAPI cg_factory_QI( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
+        *out = &cg_factory_obj.vtbl_act;
+    else if (IsEqualGUID( iid, &IID_ICharacterGroupingsFactory ))
+        *out = &cg_factory_obj.vtbl_fac;
+    else
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    return S_OK;
+}
+static ULONG WINAPI cg_factory_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI cg_factory_Release( void *iface ) { return 1; }
+static HRESULT WINAPI cg_factory_ActivateInstance( void *iface, IInspectable **out )
+{
+    struct char_groupings *impl;
+    if (!out) return E_POINTER;
+    if (!(impl = cg_create())) return E_OUTOFMEMORY;
+    *out = (IInspectable *)&impl->vtbl_cg;
+    return S_OK;
+}
+static HRESULT WINAPI cg_factory_Create( void *iface, HSTRING lang, void **out )
+{
+    struct char_groupings *impl;
+    if (!out) return E_POINTER;
+    if (!(impl = cg_create())) return E_OUTOFMEMORY;
+    *out = &impl->vtbl_cg;
+    return S_OK;
+}
+static const void *cg_factory_act_vtbl[] =
+{
+    cg_factory_QI, cg_factory_AddRef, cg_factory_Release,
+    cg_GetIids, cg_GetRCN, cg_GetTL,
+    cg_factory_ActivateInstance,
+};
+static const void *cg_factory_fac_vtbl[] =
+{
+    cg_factory_QI, cg_factory_AddRef, cg_factory_Release,
+    cg_GetIids, cg_GetRCN, cg_GetTL,
+    cg_factory_Create,
+};
+static struct cg_factory cg_factory_obj = { cg_factory_act_vtbl, cg_factory_fac_vtbl };
+IActivationFactory *character_groupings_factory = (IActivationFactory *)&cg_factory_obj.vtbl_act;

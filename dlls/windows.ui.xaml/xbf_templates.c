@@ -119,7 +119,8 @@ static BOOL xbf_exec_defer_substream( struct xbf_sub_state *st, DWORD cur_rel_of
         return TRUE;
     }
 
-    if (st->obj_sp > 0 && st->val_stack[st->obj_sp - 1].tid == XBF_TYPE_DATA_TEMPLATE)
+    if (st->obj_sp > 0 && (st->val_stack[st->obj_sp - 1].tid == XBF_TYPE_DATA_TEMPLATE ||
+                           st->val_stack[st->obj_sp - 1].tid == XBF_TYPE_CONTROL_TEMPLATE))
     {
         struct xbf_stack_val *tsv = &st->val_stack[st->obj_sp - 1];
         tsv->template_xbf_data = ctx->xbf;
@@ -133,6 +134,8 @@ static BOOL xbf_exec_defer_substream( struct xbf_sub_state *st, DWORD cur_rel_of
             tsv->el->template_sub_idx = def_sub;
             uwp_set_template_owner( &tsv->el->template_owner_comp, ctx->root_comp );
         }
+        if (st->ec->sub_done && def_sub < st->ec->hdr->sub_cnt)
+            st->ec->sub_done[def_sub] = TRUE;
         TRACE( "XBF DataTemplate captured deferred substream %u (kind=%#x)\n", (unsigned)def_sub, def_kind );
     }
     if (xbf_sub_seek_next_rd_entry( st, cur_rel_off )) return TRUE;

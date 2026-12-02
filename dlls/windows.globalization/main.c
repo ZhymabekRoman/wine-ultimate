@@ -67,6 +67,11 @@ HRESULT WINAPI DllGetActivationFactory(HSTRING classid, IActivationFactory **fac
         *factory = font_group_factory;
         IUnknown_AddRef(*factory);
     }
+    else if (!wcscmp(name, L"Windows.Globalization.Collation.CharacterGroupings"))
+    {
+        *factory = character_groupings_factory;
+        IUnknown_AddRef(*factory);
+    }
     else if (!wcscmp(name, L"Windows.Globalization.CalendarIdentifiers"))
     {
         *factory = calendar_identifiers_factory;

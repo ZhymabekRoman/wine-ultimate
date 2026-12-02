@@ -86,6 +86,8 @@ HRESULT WINAPI uwp_cc_put_Content( void *iface, void *val )
     struct uwp_element *child_el;
 
     if (!impl) return S_OK;
+    if (val && uwp_is_tooltip( uwp_elem_from_any( val ) ) && !uwp_is_tooltip( impl ))
+        return S_OK;
     if (val) IInspectable_AddRef( (IInspectable *)val );
     if (impl->content)
     {
@@ -1275,7 +1277,7 @@ HRESULT WINAPI uwp_frame2_get_BackStack( void *iface, IInspectable **out )
     }
     return S_OK;
 }
-static HRESULT WINAPI uwp_frame2_get_ForwardStack( void *iface, IInspectable **out )
+HRESULT WINAPI uwp_frame2_get_ForwardStack( void *iface, IInspectable **out )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     struct uwp_nav_ext *nav;
@@ -1814,26 +1816,30 @@ void uwp_fire_evc_if_needed( struct uwp_element *impl )
     free( handlers );
 }
 
-static HRESULT WINAPI uwp_fe6_get_ActualTheme( IInspectable *iface, int *val )
+HRESULT WINAPI uwp_fe6_get_ActualTheme( IInspectable *iface, int *val )
 {
-    struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, ILoadedImageSurface_iface );
-    int theme = uwp_is_light_theme( impl ) ? 1 : 2;
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    int theme;
+    if (!impl) { if (val) *val = 1; return E_NOINTERFACE; }
+    theme = uwp_is_light_theme( impl ) ? 1 : 2;
     TRACE( "uwp_fe6_get_ActualTheme(%s, %s) -> %d\n",
            debugstr_w(impl->class_name), debugstr_w(impl->name), theme );
     if (val) *val = theme;
     return S_OK;
 }
-static HRESULT WINAPI uwp_fe6_add_ActualThemeChanged( IInspectable *iface, void *handler, EventRegistrationToken *tok )
+HRESULT WINAPI uwp_fe6_add_ActualThemeChanged( IInspectable *iface, void *handler, EventRegistrationToken *tok )
 {
-    struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, ILoadedImageSurface_iface );
-    struct uwp_event_bag *ev = uwp_elem_ensure_events( impl );
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_event_bag *ev;
     if (tok) tok->value = 0;
+    if (!impl) return E_NOINTERFACE;
+    ev = uwp_elem_ensure_events( impl );
     if (!ev) return E_OUTOFMEMORY;
     return xaml_event_registry_add( &ev->actual_theme_reg, handler, tok );
 }
-static HRESULT WINAPI uwp_fe6_remove_ActualThemeChanged( IInspectable *iface, EventRegistrationToken tok )
+HRESULT WINAPI uwp_fe6_remove_ActualThemeChanged( IInspectable *iface, EventRegistrationToken tok )
 {
-    struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, ILoadedImageSurface_iface );
+    struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!impl || !impl->events) return S_OK;
     return xaml_event_registry_remove( &impl->events->actual_theme_reg, tok );
 }
@@ -1858,11 +1864,13 @@ const void *uwp_fe6_vtbl[12] =
     [9 ... 11] = uwp_generic_noop,
 };
 
-static HRESULT WINAPI uwp_fe7_get_IsLoaded( IInspectable *iface, boolean *val )
+HRESULT WINAPI uwp_fe7_get_IsLoaded( IInspectable *iface, boolean *val )
 {
-    struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, IFrameworkElement7_iface );
+    struct uwp_element *impl = uwp_elem_from_any( iface );
     struct uwp_element *p;
-    BOOL loaded = impl->loaded_fired;
+    BOOL loaded;
+    if (!impl) { if (val) *val = FALSE; return E_NOINTERFACE; }
+    loaded = impl->loaded_fired;
     for (p = impl->parent; !loaded && p; p = p->parent)
         if (p->loaded_fired) loaded = TRUE;
     TRACE( "uwp_fe7_get_IsLoaded(%s, %s) -> %d (w=%.0f h=%.0f)\n",
@@ -1870,11 +1878,14 @@ static HRESULT WINAPI uwp_fe7_get_IsLoaded( IInspectable *iface, boolean *val )
     if (val) *val = loaded ? TRUE : FALSE;
     return S_OK;
 }
-static HRESULT WINAPI uwp_fe7_add_EffectiveViewportChanged( IInspectable *iface, void *handler, EventRegistrationToken *tok )
+HRESULT WINAPI uwp_fe7_add_EffectiveViewportChanged( IInspectable *iface, void *handler, EventRegistrationToken *tok )
 {
-    struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, IFrameworkElement7_iface );
-    struct uwp_event_bag *ev = uwp_elem_ensure_events( impl );
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_event_bag *ev;
     HRESULT hr;
+    if (tok) tok->value = 0;
+    if (!impl) return E_NOINTERFACE;
+    ev = uwp_elem_ensure_events( impl );
     if (!ev) return E_OUTOFMEMORY;
     hr = xaml_event_registry_add( &ev->evc_reg, handler, tok );
     if (SUCCEEDED(hr) && handler)
@@ -1886,12 +1897,13 @@ static HRESULT WINAPI uwp_fe7_add_EffectiveViewportChanged( IInspectable *iface,
     }
     return hr;
 }
-static HRESULT WINAPI uwp_fe7_remove_EffectiveViewportChanged( IInspectable *iface, EventRegistrationToken tok )
+HRESULT WINAPI uwp_fe7_remove_EffectiveViewportChanged( IInspectable *iface, EventRegistrationToken tok )
 {
-    struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, IFrameworkElement7_iface );
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!impl) return S_OK;
     if (uwp_is_items_repeater( impl ))
         WARN( "EVC_REM %s (%s) tok=%lld\n", debugstr_w(impl->class_name), debugstr_w(impl->name), (long long)tok.value );
-    if (!impl || !impl->events) return S_OK;
+    if (!impl->events) return S_OK;
     return xaml_event_registry_remove( &impl->events->evc_reg, tok );
 }
 static HRESULT WINAPI uwp_fe7_InvalidateViewport( IInspectable *iface )
@@ -2236,6 +2248,7 @@ static HRESULT WINAPI uwp_nea_get_Content( void *iface, IInspectable **val )
 static HRESULT WINAPI uwp_nea_get_Parameter( void *iface, IInspectable **val )
 {
     struct uwp_nav_event_args *a = impl_from_nav_args( iface );
+    TRACE( "uwp_nea_get_Parameter iface=%p param=%p\n", iface, a->parameter );
     if (!val) return E_POINTER;
     *val = a->parameter;
     if (*val) IInspectable_AddRef( *val );

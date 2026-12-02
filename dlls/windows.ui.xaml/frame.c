@@ -43,6 +43,8 @@ static const GUID IID_IGridStatics =
     { 0xef9cf81d, 0xa431, 0x50f4, { 0xab, 0xf5, 0x30, 0x23, 0xfe, 0x44, 0x77, 0x04 } };
 static const GUID IID_IStackPanelFactory_UWP =
     { 0x63d8248a, 0x8b34, 0x445a, { 0x80, 0x8f, 0xb6, 0xec, 0xd6, 0x2a, 0x27, 0xd9 } };
+static const GUID IID_IStackPanelFactory_WinUI =
+    { 0x64c1d388, 0x47a2, 0x5a74, { 0xa7, 0x5b, 0x55, 0x9d, 0x15, 0x1e, 0xe5, 0xac } };
 const GUID IID_IControl_g =
     { 0xedf04eb1, 0x37d1, 0x471f, { 0x85, 0x70, 0x38, 0x29, 0xee, 0x5b, 0x2b, 0xc6 } };
 const GUID IID_IGrid =
@@ -113,6 +115,10 @@ static HRESULT WINAPI xaml_uielem_statics_getter( void *iface, void **out )
     if (out) *out = &xaml_dp_token_obj;
     return S_OK;
 }
+static HRESULT WINAPI xaml_uielem_statics_noop( void *iface, void *arg )
+{
+    return S_OK;
+}
 static const void *xaml_uielem_statics_vtbl[128] =
 {
     [0] = xaml_dp_token_QI,
@@ -121,7 +127,8 @@ static const void *xaml_uielem_statics_vtbl[128] =
     [3] = xaml_dp_token_GetIids,
     [4] = xaml_dp_token_GetName,
     [5] = xaml_dp_token_GetTrust,
-    [6 ... 127] = xaml_uielem_statics_getter,
+    [6 ... 85] = xaml_uielem_statics_getter,
+    [86 ... 127] = xaml_uielem_statics_noop,
 };
 static IInspectable xaml_uielem_statics_obj = { (const IInspectableVtbl *)xaml_uielem_statics_vtbl };
 
@@ -711,6 +718,7 @@ HRESULT WINAPI frame_factory_QueryInterface( IActivationFactory *iface, REFIID i
         IsEqualGUID( iid, &IID_IPageFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IGridFactory ) ||
         IsEqualGUID( iid, &IID_IStackPanelFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IStackPanelFactory_WinUI ) ||
         IsEqualGUID( iid, &IID_IPanelFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IPanelFactory_UWP2 ) ||
         IsEqualGUID( iid, &IID_IPanelFactory_WinUI3 ) ||

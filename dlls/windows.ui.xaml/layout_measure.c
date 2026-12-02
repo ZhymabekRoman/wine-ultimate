@@ -159,17 +159,29 @@ size_t uwp_flatten_inlines_text( const struct uwp_element *el, WCHAR *out_buf, s
 
 void uwp_invoke_winui_measure_arrange( struct uwp_element *el, int w, int h )
 {
+    static const GUID IID_IFrameworkElementOverrides_WinUI =
+        { 0xffc6fd98, 0xf38c, 0x5904, { 0x9c, 0xe4, 0x97, 0xa3, 0x42, 0x7c, 0xf4, 0xba } };
     void *fe_ovr = NULL;
     struct uwp_size_f avail, desired = {0}, arranged = {0};
     HRESULT hr;
+    BOOL is_repeater;
 
     if (!el || !el->outer || el->in_measure_arrange || w <= 0) return;
-    if (!uwp_is_items_repeater( el )) return;
-    if (h <= 0) h = 204;
-    if (el->last_measured_w == (float)w && el->last_measured_h == (float)h &&
-        el->children_coll &&
-        CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface )->count > 0)
-        return;
+    is_repeater = uwp_is_items_repeater( el );
+    if (is_repeater)
+    {
+        if (h <= 0) h = 204;
+        if (el->last_measured_w == (float)w && el->last_measured_h == (float)h &&
+            el->children_coll &&
+            CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface )->count > 0)
+            return;
+    }
+    else
+    {
+        if (h <= 0) return;
+        if (el->last_measured_w == (float)w && el->last_measured_h == (float)h)
+            return;
+    }
 
     el->in_measure_arrange = TRUE;
     el->last_measured_w = (float)w;
@@ -177,41 +189,46 @@ void uwp_invoke_winui_measure_arrange( struct uwp_element *el, int w, int h )
     avail.width = (float)w;
     avail.height = (float)h;
 
-    if (SUCCEEDED(IInspectable_QueryInterface( el->outer, &IID_IFrameworkElementOverrides_UWP, &fe_ovr )) && fe_ovr)
+    if ((xaml_is_winui3() && SUCCEEDED(IInspectable_QueryInterface( el->outer, &IID_IFrameworkElementOverrides_WinUI, &fe_ovr )) && fe_ovr) ||
+        (SUCCEEDED(IInspectable_QueryInterface( el->outer, &IID_IFrameworkElementOverrides_UWP, &fe_ovr )) && fe_ovr))
     {
-        const struct abi_fe_overrides *afo = (const struct abi_fe_overrides *)fe_ovr;
-        HRESULT (WINAPI *measure_ovr)(void *, struct uwp_size_f, struct uwp_size_f *) = afo->lpVtbl->MeasureOverride;
-        HRESULT (WINAPI *arrange_ovr)(void *, struct uwp_size_f, struct uwp_size_f *) = afo->lpVtbl->ArrangeOverride;
-        __TRY
+        if (fe_ovr != (void *)&el->IStyle_iface)
         {
-            if (measure_ovr)
+            const struct abi_fe_overrides *afo = (const struct abi_fe_overrides *)fe_ovr;
+            HRESULT (WINAPI *measure_ovr)(void *, struct uwp_size_f, struct uwp_size_f *) = afo->lpVtbl->MeasureOverride;
+            HRESULT (WINAPI *arrange_ovr)(void *, struct uwp_size_f, struct uwp_size_f *) = afo->lpVtbl->ArrangeOverride;
+            __TRY
             {
-                hr = measure_ovr( fe_ovr, avail, &desired );
-                if ((desired.width <= 1.5f && desired.height <= 1.5f && UWP_EV_CNT( el, evc_reg ) > 0) ||
-                    (UWP_EV_CNT( el, evc_reg ) > 0 && !el->evc_fired))
+                if (measure_ovr)
                 {
-                    el->evc_fired = FALSE;
-                    if (el->actual_w <= 10.0) el->actual_w = (double)w;
-                    if (el->actual_h <= 10.0) el->actual_h = (double)h;
-                    uwp_fire_evc_if_needed( el );
                     hr = measure_ovr( fe_ovr, avail, &desired );
+                    if (is_repeater &&
+                        ((desired.width <= 1.5f && desired.height <= 1.5f && UWP_EV_CNT( el, evc_reg ) > 0) ||
+                         (UWP_EV_CNT( el, evc_reg ) > 0 && !el->evc_fired)))
+                    {
+                        el->evc_fired = FALSE;
+                        if (el->actual_w <= 10.0) el->actual_w = (double)w;
+                        if (el->actual_h <= 10.0) el->actual_h = (double)h;
+                        uwp_fire_evc_if_needed( el );
+                        hr = measure_ovr( fe_ovr, avail, &desired );
+                    }
+                    TRACE( "MeasureOverride(%s %s %dx%d) -> hr %#lx desired=(%.0f,%.0f)\n",
+                           debugstr_w(el->class_name), debugstr_w(el->name), w, h, hr,
+                           desired.width, desired.height );
                 }
-                TRACE( "MeasureOverride(%s %s %dx%d) -> hr %#lx desired=(%.0f,%.0f)\n",
-                       debugstr_w(el->class_name), debugstr_w(el->name), w, h, hr,
-                       desired.width, desired.height );
+                if (arrange_ovr)
+                {
+                    hr = arrange_ovr( fe_ovr, avail, &arranged );
+                    TRACE( "ArrangeOverride(%s %s %dx%d) -> hr %#lx arranged=(%.0f,%.0f)\n",
+                           debugstr_w(el->class_name), debugstr_w(el->name), w, h, hr, arranged.width, arranged.height );
+                }
             }
-            if (arrange_ovr)
+            __EXCEPT_ALL
             {
-                hr = arrange_ovr( fe_ovr, avail, &arranged );
-                TRACE( "ArrangeOverride(%s %s %dx%d) -> hr %#lx arranged=(%.0f,%.0f)\n",
-                       debugstr_w(el->class_name), debugstr_w(el->name), w, h, hr, arranged.width, arranged.height );
+                WARN( "Measure/ArrangeOverride exception on %s (%s)\n", debugstr_w(el->class_name), debugstr_w(el->name) );
             }
+            __ENDTRY;
         }
-        __EXCEPT_ALL
-        {
-            WARN( "Measure/ArrangeOverride exception on %s (%s)\n", debugstr_w(el->class_name), debugstr_w(el->name) );
-        }
-        __ENDTRY;
         IUnknown_Release( (IUnknown *)fe_ovr );
     }
     el->in_measure_arrange = FALSE;

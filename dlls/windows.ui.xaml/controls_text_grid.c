@@ -24,6 +24,7 @@
 #include "wine/exception.h"
 #include "private.h"
 #include "uwp_private.h"
+WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
 const void *uwp_grid_vtbl[32] =
 {
@@ -1067,3 +1068,120 @@ void uwp_show_flyout_popup( struct uwp_element *flyout, HWND owner_hwnd, int scr
 
 const GUID IID_IXamlReaderStatics_UWP =
     { 0x9891c6bd, 0x534f, 0x4955, { 0xb8, 0x5a, 0x8a, 0x8d, 0xc0, 0xdc, 0xa6, 0x02 } };
+
+static HRESULT WINAPI uwp_tdoc_QI( void *iface, REFIID iid, void **out )
+{
+    static const GUID IID_IReferenceTracker_tdoc =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    static const GUID IID_IAgileObject_tdoc =
+        { 0x94ea2b94, 0xe9cc, 0x49e0, { 0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90 } };
+    if (!out) return E_POINTER;
+    TRACE( "uwp_tdoc_QI %s\n", debugstr_guid( iid ) );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject_tdoc ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_tdoc ) ||
+        (iid->Data2 == 0 && iid->Data3 == 0 && iid->Data4[0] == 0xc0 && iid->Data4[7] == 0x46))
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    *out = iface;
+    return S_OK;
+}
+static ULONG WINAPI uwp_tdoc_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI uwp_tdoc_Release( void *iface ) { return 1; }
+static HRESULT WINAPI uwp_tdoc_GetIids( void *iface, ULONG *c, IID **i )
+{
+    if (c) *c = 0;
+    if (i) *i = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_tdoc_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.Text.RichEditTextDocument", 36, n );
+}
+static HRESULT WINAPI uwp_tdoc_GetTrustLevel( void *iface, TrustLevel *l )
+{
+    if (l) *l = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_tdoc_noop( void *iface ) { return S_OK; }
+static HRESULT WINAPI uwp_tdoc_get_Selection( void *iface, void **out )
+{
+    if (!out) return E_POINTER;
+    *out = iface;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_tdoc_GetRange( void *iface, INT32 start, INT32 end, void **out )
+{
+    if (!out) return E_POINTER;
+    *out = iface;
+    return S_OK;
+}
+
+static const void *uwp_tdoc_vtbl[64] =
+{
+    [0] = uwp_tdoc_QI,
+    [1] = uwp_tdoc_AddRef,
+    [2] = uwp_tdoc_Release,
+    [3] = uwp_tdoc_GetIids,
+    [4] = uwp_tdoc_GetRuntimeClassName,
+    [5] = uwp_tdoc_GetTrustLevel,
+    [6 ... 9] = uwp_tdoc_noop,
+    [10] = uwp_tdoc_get_Selection,
+    [11 ... 21] = uwp_tdoc_noop,
+    [22] = uwp_tdoc_GetRange,
+    [23 ... 63] = uwp_tdoc_noop,
+};
+static const void *uwp_tdoc_obj = uwp_tdoc_vtbl;
+
+static HRESULT WINAPI uwp_reb_get_zero_ptr( void *iface, void **out )
+{
+    TRACE( "uwp_reb_get_zero_ptr iface %p out %p\n", iface, out );
+    if (out && (ULONG_PTR)out >= 0x10000) *out = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_reb_get_zero_bool( void *iface, boolean *out )
+{
+    TRACE( "uwp_reb_get_zero_bool iface %p out %p\n", iface, out );
+    if (out && (ULONG_PTR)out >= 0x10000) *out = FALSE;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_reb_get_Document( void *iface, void **out )
+{
+    TRACE( "uwp_reb_get_Document iface %p out %p\n", iface, out );
+    if (!out || (ULONG_PTR)out < 0x10000) return S_OK;
+    *out = (void *)&uwp_tdoc_obj;
+    return S_OK;
+}
+
+const void *uwp_richedit_vtbl[48] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_reb_get_zero_bool,
+    [7] = uwp_generic_noop,
+    [8] = uwp_reb_get_zero_bool,
+    [9] = uwp_generic_noop,
+    [10] = uwp_reb_get_zero_ptr,
+    [11] = uwp_generic_noop,
+    [12] = uwp_reb_get_zero_ptr,
+    [13] = uwp_generic_noop,
+    [14] = uwp_reb_get_zero_ptr,
+    [15] = uwp_generic_noop,
+    [16] = uwp_reb_get_zero_ptr,
+    [17] = uwp_generic_noop,
+    [18 ... 31] = uwp_generic_noop,
+    [32] = uwp_reb_get_Document,
+    [33 ... 47] = uwp_generic_noop,
+};

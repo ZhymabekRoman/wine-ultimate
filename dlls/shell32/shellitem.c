@@ -438,7 +438,61 @@ static HRESULT WINAPI ShellItem2_GetUInt32(IShellItem2 *iface, REFPROPERTYKEY ke
 
 static HRESULT WINAPI ShellItem2_GetUInt64(IShellItem2 *iface, REFPROPERTYKEY key, ULONGLONG *pull)
 {
+    static const PROPERTYKEY pkey_thumb_cache_id =
+        {{0x446d16b1, 0x8dad, 0x4870, {0xa7, 0x48, 0x40, 0x2e, 0xa4, 0x3d, 0x78, 0x8c}}, 100};
+    static const PROPERTYKEY pkey_size =
+        {{0xb725f130, 0x47ef, 0x101a, {0xa5, 0xf1, 0x02, 0x60, 0x8c, 0x9e, 0xeb, 0xac}}, 12};
     struct shell_item *This = impl_from_IShellItem2(iface);
+    WCHAR *path = NULL;
+
+    TRACE("(%p)->(%s, %p)\n", This, key ? debugstr_guid(&key->fmtid) : "(null)", pull);
+
+    if (!pull) return E_POINTER;
+    *pull = 0;
+    if (!key) return E_INVALIDARG;
+
+    if (IsEqualPropertyKey(*key, pkey_size))
+    {
+        WIN32_FILE_ATTRIBUTE_DATA data;
+        if (SUCCEEDED(IShellItem2_GetDisplayName(iface, SIGDN_FILESYSPATH, &path)) && path)
+        {
+            BOOL ok = GetFileAttributesExW(path, GetFileExInfoStandard, &data);
+            CoTaskMemFree(path);
+            if (ok)
+            {
+                *pull = ((ULONGLONG)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+                return S_OK;
+            }
+        }
+        return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+    }
+
+    if (IsEqualPropertyKey(*key, pkey_thumb_cache_id))
+    {
+        ULONGLONG hash = 0xcbf29ce484222325ULL;
+        WIN32_FILE_ATTRIBUTE_DATA data;
+        if (SUCCEEDED(IShellItem2_GetDisplayName(iface, SIGDN_FILESYSPATH, &path)) && path)
+        {
+            const WCHAR *p;
+            for (p = path; *p; p++)
+            {
+                hash ^= (unsigned short)towlower(*p);
+                hash *= 0x100000001b3ULL;
+            }
+            if (GetFileAttributesExW(path, GetFileExInfoStandard, &data))
+            {
+                hash ^= ((ULONGLONG)data.ftLastWriteTime.dwHighDateTime << 32) | data.ftLastWriteTime.dwLowDateTime;
+                hash *= 0x100000001b3ULL;
+                hash ^= ((ULONGLONG)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+                hash *= 0x100000001b3ULL;
+            }
+            CoTaskMemFree(path);
+            if (!hash) hash = 1;
+            *pull = hash;
+            return S_OK;
+        }
+    }
+
     FIXME("Stub: %p (%p, %p)\n", This, key, pull);
     return E_NOTIMPL;
 }

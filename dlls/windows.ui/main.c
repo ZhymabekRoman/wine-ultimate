@@ -2115,6 +2115,260 @@ static const void *asp_stat3_vtbl[] =
 };
 static IActivationFactory *accounts_settings_pane_factory = (IActivationFactory *)&asp_factory_obj.vtbl_act;
 
+/* ---- Windows.UI.Input.Inking.InkDrawingAttributes ---- */
+static const GUID IID_IInkDrawingAttributes = {0x97a2176c, 0x6774, 0x48ad, {0x84, 0xf0, 0x48, 0xf5, 0xa9, 0xbe, 0x74, 0xf9}};
+static const GUID IID_IInkDrawingAttributes2 = {0x7cab6508, 0x8ec4, 0x42fd, {0xa5, 0xa5, 0xe4, 0xb7, 0xd1, 0xd5, 0x31, 0x6d}};
+static const GUID IID_IInkDrawingAttributes3 = {0x72020002, 0x7d5b, 0x4690, {0x8a, 0xf4, 0xe6, 0x64, 0xcb, 0xe2, 0xb7, 0x4f}};
+static const GUID IID_IInkDrawingAttributes4 = {0xef65dc25, 0x9f19, 0x456d, {0x91, 0xa3, 0xbc, 0x3a, 0x3d, 0x91, 0xc5, 0xfb}};
+static const GUID IID_IInkDrawingAttributesStatics = {0xf734117e, 0x4821, 0x48d8, {0xb4, 0x30, 0x6b, 0x4d, 0x47, 0xb0, 0x5f, 0x18}};
+static const GUID IID_IInkDrawingAttributesPencilProperties = {0x4f2534cb, 0x2d86, 0x41bb, {0xb0, 0xe8, 0xe4, 0xc2, 0xa0, 0x25, 0x3c, 0x52}};
+
+struct ink_size { FLOAT Width; FLOAT Height; };
+struct ink_mat3x2 { FLOAT M11, M12, M21, M22, M31, M32; };
+struct ink_color { BYTE A, R, G, B; };
+
+struct ink_pencil_props
+{
+    const void *vtbl;
+    LONG ref;
+    DOUBLE opacity;
+};
+
+static HRESULT WINAPI ink_pencil_QI( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkDrawingAttributesPencilProperties ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct ink_pencil_props *)iface)->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI ink_pencil_AddRef( void *iface ) { return InterlockedIncrement( &((struct ink_pencil_props *)iface)->ref ); }
+static ULONG WINAPI ink_pencil_Release( void *iface )
+{
+    struct ink_pencil_props *p = iface;
+    ULONG r = InterlockedDecrement( &p->ref );
+    if (!r) free( p );
+    return r;
+}
+static HRESULT WINAPI ink_pencil_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ink_pencil_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.InkDrawingAttributesPencilProperties", 60, n ); }
+static HRESULT WINAPI ink_pencil_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI ink_pencil_get_Opacity( void *iface, DOUBLE *v ) { if (v) *v = ((struct ink_pencil_props *)iface)->opacity; return S_OK; }
+static HRESULT WINAPI ink_pencil_put_Opacity( void *iface, DOUBLE v ) { ((struct ink_pencil_props *)iface)->opacity = v; return S_OK; }
+static const void *ink_pencil_vtbl[] =
+{
+    ink_pencil_QI, ink_pencil_AddRef, ink_pencil_Release,
+    ink_pencil_GetIids, ink_pencil_GetRCN, ink_pencil_GetTL,
+    ink_pencil_get_Opacity, ink_pencil_put_Opacity,
+};
+
+struct ink_drawing_attrs
+{
+    const void *vtbl1;
+    const void *vtbl2;
+    const void *vtbl3;
+    const void *vtbl4;
+    LONG ref;
+    struct ink_color color;
+    INT32 pen_tip;
+    struct ink_size size;
+    boolean ignore_pressure;
+    boolean fit_to_curve;
+    struct ink_mat3x2 transform;
+    boolean highlighter;
+    INT32 kind;
+    boolean ignore_tilt;
+    struct ink_pencil_props *pencil;
+};
+
+static const void *ink_da1_vtbl[];
+static const void *ink_da2_vtbl[];
+static const void *ink_da3_vtbl[];
+static const void *ink_da4_vtbl[];
+
+static struct ink_drawing_attrs *ink_da_from_iface( void *iface )
+{
+    const void *vt = *(const void **)iface;
+    if (vt == ink_da1_vtbl) return CONTAINING_RECORD( iface, struct ink_drawing_attrs, vtbl1 );
+    if (vt == ink_da2_vtbl) return CONTAINING_RECORD( iface, struct ink_drawing_attrs, vtbl2 );
+    if (vt == ink_da3_vtbl) return CONTAINING_RECORD( iface, struct ink_drawing_attrs, vtbl3 );
+    return CONTAINING_RECORD( iface, struct ink_drawing_attrs, vtbl4 );
+}
+
+static HRESULT WINAPI ink_da_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct ink_drawing_attrs *impl = ink_da_from_iface( iface );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkDrawingAttributes ))
+        *out = &impl->vtbl1;
+    else if (IsEqualGUID( iid, &IID_IInkDrawingAttributes2 ))
+        *out = &impl->vtbl2;
+    else if (IsEqualGUID( iid, &IID_IInkDrawingAttributes3 ))
+        *out = &impl->vtbl3;
+    else if (IsEqualGUID( iid, &IID_IInkDrawingAttributes4 ))
+        *out = &impl->vtbl4;
+    else
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    InterlockedIncrement( &impl->ref );
+    return S_OK;
+}
+static ULONG WINAPI ink_da_AddRef( void *iface ) { return InterlockedIncrement( &ink_da_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_da_Release( void *iface )
+{
+    struct ink_drawing_attrs *impl = ink_da_from_iface( iface );
+    ULONG r = InterlockedDecrement( &impl->ref );
+    if (!r)
+    {
+        if (impl->pencil) ink_pencil_Release( impl->pencil );
+        free( impl );
+    }
+    return r;
+}
+static HRESULT WINAPI ink_da_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ink_da_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.InkDrawingAttributes", 44, n ); }
+static HRESULT WINAPI ink_da_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+
+static HRESULT WINAPI ink_da_get_Color( void *iface, struct ink_color *v ) { if (v) *v = ink_da_from_iface( iface )->color; return S_OK; }
+static HRESULT WINAPI ink_da_put_Color( void *iface, struct ink_color v ) { ink_da_from_iface( iface )->color = v; return S_OK; }
+static HRESULT WINAPI ink_da_get_PenTip( void *iface, INT32 *v ) { if (v) *v = ink_da_from_iface( iface )->pen_tip; return S_OK; }
+static HRESULT WINAPI ink_da_put_PenTip( void *iface, INT32 v ) { ink_da_from_iface( iface )->pen_tip = v; return S_OK; }
+static HRESULT WINAPI ink_da_get_Size( void *iface, struct ink_size *v ) { if (v) *v = ink_da_from_iface( iface )->size; return S_OK; }
+static HRESULT WINAPI ink_da_put_Size( void *iface, struct ink_size v ) { ink_da_from_iface( iface )->size = v; return S_OK; }
+static HRESULT WINAPI ink_da_get_IgnorePressure( void *iface, boolean *v ) { if (v) *v = ink_da_from_iface( iface )->ignore_pressure; return S_OK; }
+static HRESULT WINAPI ink_da_put_IgnorePressure( void *iface, boolean v ) { ink_da_from_iface( iface )->ignore_pressure = v; return S_OK; }
+static HRESULT WINAPI ink_da_get_FitToCurve( void *iface, boolean *v ) { if (v) *v = ink_da_from_iface( iface )->fit_to_curve; return S_OK; }
+static HRESULT WINAPI ink_da_put_FitToCurve( void *iface, boolean v ) { ink_da_from_iface( iface )->fit_to_curve = v; return S_OK; }
+
+static HRESULT WINAPI ink_da_get_PenTipTransform( void *iface, struct ink_mat3x2 *v ) { if (v) *v = ink_da_from_iface( iface )->transform; return S_OK; }
+static HRESULT WINAPI ink_da_put_PenTipTransform( void *iface, const struct ink_mat3x2 *v ) { if (v) ink_da_from_iface( iface )->transform = *v; return S_OK; }
+static HRESULT WINAPI ink_da_get_DrawAsHighlighter( void *iface, boolean *v ) { if (v) *v = ink_da_from_iface( iface )->highlighter; return S_OK; }
+static HRESULT WINAPI ink_da_put_DrawAsHighlighter( void *iface, boolean v ) { ink_da_from_iface( iface )->highlighter = v; return S_OK; }
+
+static HRESULT WINAPI ink_da_get_Kind( void *iface, INT32 *v ) { if (v) *v = ink_da_from_iface( iface )->kind; return S_OK; }
+static HRESULT WINAPI ink_da_get_PencilProperties( void *iface, void **v )
+{
+    struct ink_drawing_attrs *impl = ink_da_from_iface( iface );
+    if (!v) return E_POINTER;
+    if (!impl->pencil && (impl->pencil = calloc( 1, sizeof(*impl->pencil) )))
+    {
+        impl->pencil->vtbl = ink_pencil_vtbl;
+        impl->pencil->ref = 1;
+        impl->pencil->opacity = 1.0;
+    }
+    if (!impl->pencil) return E_OUTOFMEMORY;
+    InterlockedIncrement( &impl->pencil->ref );
+    *v = impl->pencil;
+    return S_OK;
+}
+
+static HRESULT WINAPI ink_da_get_IgnoreTilt( void *iface, boolean *v ) { if (v) *v = ink_da_from_iface( iface )->ignore_tilt; return S_OK; }
+static HRESULT WINAPI ink_da_put_IgnoreTilt( void *iface, boolean v ) { ink_da_from_iface( iface )->ignore_tilt = v; return S_OK; }
+
+static const void *ink_da1_vtbl[] =
+{
+    ink_da_QueryInterface, ink_da_AddRef, ink_da_Release,
+    ink_da_GetIids, ink_da_GetRCN, ink_da_GetTL,
+    ink_da_get_Color, ink_da_put_Color, ink_da_get_PenTip, ink_da_put_PenTip,
+    ink_da_get_Size, ink_da_put_Size, ink_da_get_IgnorePressure, ink_da_put_IgnorePressure,
+    ink_da_get_FitToCurve, ink_da_put_FitToCurve,
+};
+static const void *ink_da2_vtbl[] =
+{
+    ink_da_QueryInterface, ink_da_AddRef, ink_da_Release,
+    ink_da_GetIids, ink_da_GetRCN, ink_da_GetTL,
+    ink_da_get_PenTipTransform, ink_da_put_PenTipTransform,
+    ink_da_get_DrawAsHighlighter, ink_da_put_DrawAsHighlighter,
+};
+static const void *ink_da3_vtbl[] =
+{
+    ink_da_QueryInterface, ink_da_AddRef, ink_da_Release,
+    ink_da_GetIids, ink_da_GetRCN, ink_da_GetTL,
+    ink_da_get_Kind, ink_da_get_PencilProperties,
+};
+static const void *ink_da4_vtbl[] =
+{
+    ink_da_QueryInterface, ink_da_AddRef, ink_da_Release,
+    ink_da_GetIids, ink_da_GetRCN, ink_da_GetTL,
+    ink_da_get_IgnoreTilt, ink_da_put_IgnoreTilt,
+};
+
+static struct ink_drawing_attrs *ink_da_create( INT32 kind )
+{
+    struct ink_drawing_attrs *impl = calloc( 1, sizeof(*impl) );
+    if (!impl) return NULL;
+    impl->vtbl1 = ink_da1_vtbl;
+    impl->vtbl2 = ink_da2_vtbl;
+    impl->vtbl3 = ink_da3_vtbl;
+    impl->vtbl4 = ink_da4_vtbl;
+    impl->ref = 1;
+    impl->color.A = 255;
+    impl->size.Width = 2.0f;
+    impl->size.Height = 2.0f;
+    impl->transform.M11 = 1.0f;
+    impl->transform.M22 = 1.0f;
+    impl->kind = kind;
+    return impl;
+}
+
+struct ink_da_factory { const void *vtbl_act; const void *vtbl_stat; };
+static struct ink_da_factory ink_da_factory_obj;
+static HRESULT WINAPI ink_da_factory_QI( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
+        *out = &ink_da_factory_obj.vtbl_act;
+    else if (IsEqualGUID( iid, &IID_IInkDrawingAttributesStatics ))
+        *out = &ink_da_factory_obj.vtbl_stat;
+    else
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    return S_OK;
+}
+static ULONG WINAPI ink_da_factory_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI ink_da_factory_Release( void *iface ) { return 1; }
+static HRESULT WINAPI ink_da_factory_ActivateInstance( void *iface, IInspectable **out )
+{
+    struct ink_drawing_attrs *impl;
+    if (!out) return E_POINTER;
+    if (!(impl = ink_da_create( 0 ))) return E_OUTOFMEMORY;
+    *out = (IInspectable *)&impl->vtbl1;
+    return S_OK;
+}
+static HRESULT WINAPI ink_da_stat_CreateForPencil( void *iface, void **out )
+{
+    struct ink_drawing_attrs *impl;
+    if (!out) return E_POINTER;
+    if (!(impl = ink_da_create( 1 ))) return E_OUTOFMEMORY;
+    *out = &impl->vtbl1;
+    return S_OK;
+}
+static const void *ink_da_factory_act_vtbl[] =
+{
+    ink_da_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_da_GetIids, ink_da_GetRCN, ink_da_GetTL,
+    ink_da_factory_ActivateInstance,
+};
+static const void *ink_da_factory_stat_vtbl[] =
+{
+    ink_da_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_da_GetIids, ink_da_GetRCN, ink_da_GetTL,
+    ink_da_stat_CreateForPencil,
+};
+static struct ink_da_factory ink_da_factory_obj =
+{
+    ink_da_factory_act_vtbl, ink_da_factory_stat_vtbl
+};
+static IActivationFactory *ink_drawing_attrs_factory = (IActivationFactory *)&ink_da_factory_obj.vtbl_act;
+
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
 {
     const WCHAR *buffer = WindowsGetStringRawBuffer( classid, NULL );
@@ -2159,11 +2413,20 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     if (!wcscmp( buffer, RuntimeClass_Windows_UI_Input_GestureRecognizer ))
         IActivationFactory_QueryInterface( gesturerecognizer_factory, &IID_IActivationFactory, (void **)factory );
 
+    if (!wcscmp( buffer, L"Windows.UI.Input.Inking.InkDrawingAttributes" ))
+        IActivationFactory_QueryInterface( ink_drawing_attrs_factory, &IID_IActivationFactory, (void **)factory );
+
     if (!wcscmp( buffer, L"Windows.UI.Core.Preview.SystemNavigationManagerPreview" ))
         IActivationFactory_QueryInterface( sys_nav_preview_factory, &IID_IActivationFactory, (void **)factory );
 
     if (!wcscmp( buffer, L"Microsoft.UI.Windowing.AppWindow" ))
         IActivationFactory_QueryInterface( appwindow_factory, &IID_IActivationFactory, (void **)factory );
+
+    if (!wcscmp( buffer, L"Windows.UI.WindowManagement.AppWindow" ))
+        IActivationFactory_QueryInterface( uwp_appwindow_factory, &IID_IActivationFactory, (void **)factory );
+
+    if (!wcscmp( buffer, L"Windows.UI.WindowManagement.Preview.WindowManagementPreview" ))
+        IActivationFactory_QueryInterface( wm_preview_factory, &IID_IActivationFactory, (void **)factory );
 
     if (!wcscmp( buffer, L"Windows.UI.Core.SystemNavigationManager" ))
         IActivationFactory_QueryInterface( sys_nav_factory, &IID_IActivationFactory, (void **)factory );

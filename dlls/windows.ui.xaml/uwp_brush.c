@@ -364,7 +364,7 @@ static struct uwp_element *uwp_elem_find_top_root( struct uwp_element *el )
     return el;
 }
 
-static HRESULT WINAPI uwp_uie10_get_ActualOffset( void *iface, void *out_ptr )
+HRESULT WINAPI uwp_uie10_get_ActualOffset( void *iface, void *out_ptr )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     float *out = (float *)out_ptr;
@@ -386,7 +386,7 @@ static HRESULT WINAPI uwp_uie10_get_ActualOffset( void *iface, void *out_ptr )
     return S_OK;
 }
 
-static HRESULT WINAPI uwp_uie10_get_ActualSize( void *iface, void *out_ptr )
+HRESULT WINAPI uwp_uie10_get_ActualSize( void *iface, void *out_ptr )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     float *out = (float *)out_ptr;
@@ -417,7 +417,7 @@ static HRESULT WINAPI uwp_uie10_get_UIContext( void *iface, void **out )
     return S_OK;
 }
 
-static HRESULT WINAPI uwp_uie10_get_Shadow( void *iface, void **out )
+HRESULT WINAPI uwp_uie10_get_Shadow( void *iface, void **out )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!out) return E_POINTER;
@@ -426,7 +426,7 @@ static HRESULT WINAPI uwp_uie10_get_Shadow( void *iface, void **out )
     return S_OK;
 }
 
-static HRESULT WINAPI uwp_uie10_put_Shadow( void *iface, void *val )
+HRESULT WINAPI uwp_uie10_put_Shadow( void *iface, void *val )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!impl) return S_OK;
@@ -437,7 +437,7 @@ static HRESULT WINAPI uwp_uie10_put_Shadow( void *iface, void *val )
     return S_OK;
 }
 
-static HRESULT WINAPI uwp_uie10_get_XamlRoot( void *iface, void **out )
+HRESULT WINAPI uwp_uie10_get_XamlRoot( void *iface, void **out )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     struct uwp_element *root;
@@ -452,12 +452,12 @@ static HRESULT WINAPI uwp_uie10_get_XamlRoot( void *iface, void **out )
     }
     root = uwp_elem_find_top_root( impl );
     if (!root) root = impl;
-    *out = &root->IXamlRoot_iface;
+    *out = (iface == &impl->IUIElement_WinUI_iface) ? &root->IXamlRoot_WinUI_iface : &root->IXamlRoot_iface;
     uwp_sub_AddRef( (IInspectable *)*out );
     return S_OK;
 }
 
-static HRESULT WINAPI uwp_uie10_put_XamlRoot( void *iface, void *val )
+HRESULT WINAPI uwp_uie10_put_XamlRoot( void *iface, void *val )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!impl) return S_OK;
@@ -585,6 +585,23 @@ const void *uwp_xaml_root_vtbl[16] =
     [11] = uwp_xr_add_Changed,
     [12] = uwp_xr_remove_Changed,
     [13 ... 15] = uwp_generic_noop,
+};
+
+const void *uwp_xaml_root_winui_vtbl[16] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_xr_get_Content,
+    [7] = uwp_xr_get_Size,
+    [8] = uwp_xr_get_RasterizationScale,
+    [9] = uwp_xr_get_IsHostVisible,
+    [10] = uwp_xr_add_Changed,
+    [11] = uwp_xr_remove_Changed,
+    [12 ... 15] = uwp_generic_noop,
 };
 
 static HRESULT WINAPI uwp_img_add_ImageOpened( void *iface, void *handler, EventRegistrationToken *tok )
@@ -866,6 +883,30 @@ const void *uwp_shape_vtbl[32] =
     [8] = uwp_shape_get_Stroke,
     [9] = uwp_shape_put_Stroke,
     [10 ... 31] = uwp_generic_noop,
+};
+
+static HRESULT WINAPI uwp_rect_get_Radius( void *iface, double *val )
+{
+    if (val) *val = 0.0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_rect_put_Radius( void *iface, double val )
+{
+    return S_OK;
+}
+const void *uwp_rect_vtbl[16] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_rect_get_Radius,
+    [7] = uwp_rect_put_Radius,
+    [8] = uwp_rect_get_Radius,
+    [9] = uwp_rect_put_Radius,
+    [10 ... 15] = uwp_generic_noop,
 };
 
 static HRESULT WINAPI uwp_xcbb_get_CompositionBrush( void *iface, IInspectable **out )
@@ -1437,4 +1478,116 @@ const void *uwp_scale_transform_vtbl[16] =
     [12] = uwp_scale_get_ScaleY,
     [13] = uwp_scale_put_ScaleY,
     [14 ... 15] = uwp_generic_noop,
+};
+
+struct uwp_xaml_matrix
+{
+    double m11, m12, m21, m22, offset_x, offset_y;
+};
+
+static HRESULT WINAPI uwp_tg_get_Value( void *iface, struct uwp_xaml_matrix *out )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFrame3_iface );
+    struct uwp_xaml_matrix m = { 1.0, 0.0, 0.0, 1.0, 0.0, 0.0 };
+
+    if (!out) return E_POINTER;
+    if (impl && impl->children_coll)
+    {
+        typedef HRESULT (WINAPI *fn_get_Size)(void *, UINT32 *);
+        typedef HRESULT (WINAPI *fn_GetAt)(void *, UINT32, IInspectable **);
+        void **vt = *(void ***)impl->children_coll;
+        UINT32 count = 0, i;
+        if (SUCCEEDED(((fn_get_Size)vt[7])( impl->children_coll, &count )))
+        {
+            for (i = 0; i < count; i++)
+            {
+                IInspectable *item = NULL;
+                if (SUCCEEDED(((fn_GetAt)vt[6])( impl->children_coll, i, &item )) && item)
+                {
+                    struct uwp_element *ch = uwp_elem_from_any( item );
+                    if (ch && ch->style_anim && ch->style_anim->has_matrix)
+                    {
+                        const double *b = ch->style_anim->matrix;
+                        struct uwp_xaml_matrix next;
+                        next.m11 = m.m11 * b[0] + m.m12 * b[2];
+                        next.m12 = m.m11 * b[1] + m.m12 * b[3];
+                        next.m21 = m.m21 * b[0] + m.m22 * b[2];
+                        next.m22 = m.m21 * b[1] + m.m22 * b[3];
+                        next.offset_x = m.offset_x * b[0] + m.offset_y * b[2] + b[4];
+                        next.offset_y = m.offset_x * b[1] + m.offset_y * b[3] + b[5];
+                        m = next;
+                    }
+                    IInspectable_Release( item );
+                }
+            }
+        }
+    }
+    *out = m;
+    return S_OK;
+}
+
+const void *uwp_transform_group_vtbl[16] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_panel_get_Children,
+    [7] = uwp_tg_get_Value,
+    [8] = uwp_tg_get_Value,
+    [9 ... 15] = uwp_generic_noop,
+};
+
+static HRESULT WINAPI uwp_mt_get_Matrix( void *iface, struct uwp_xaml_matrix *out )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFrame3_iface );
+    if (!out) return E_POINTER;
+    if (impl && impl->style_anim && impl->style_anim->has_matrix)
+    {
+        out->m11 = impl->style_anim->matrix[0];
+        out->m12 = impl->style_anim->matrix[1];
+        out->m21 = impl->style_anim->matrix[2];
+        out->m22 = impl->style_anim->matrix[3];
+        out->offset_x = impl->style_anim->matrix[4];
+        out->offset_y = impl->style_anim->matrix[5];
+    }
+    else
+    {
+        out->m11 = 1.0; out->m12 = 0.0;
+        out->m21 = 0.0; out->m22 = 1.0;
+        out->offset_x = 0.0; out->offset_y = 0.0;
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_mt_put_Matrix( void *iface, const struct uwp_xaml_matrix *val )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFrame3_iface );
+    struct uwp_style_anim_ext *sa = uwp_elem_ensure_style_anim( impl );
+    if (sa && val)
+    {
+        sa->matrix[0] = val->m11;
+        sa->matrix[1] = val->m12;
+        sa->matrix[2] = val->m21;
+        sa->matrix[3] = val->m22;
+        sa->matrix[4] = val->offset_x;
+        sa->matrix[5] = val->offset_y;
+        sa->has_matrix = TRUE;
+    }
+    return S_OK;
+}
+
+const void *uwp_matrix_transform_vtbl[16] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_mt_get_Matrix,
+    [7] = uwp_mt_put_Matrix,
+    [8 ... 15] = uwp_generic_noop,
 };

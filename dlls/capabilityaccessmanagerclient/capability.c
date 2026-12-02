@@ -263,12 +263,320 @@ static HRESULT cap_create( HSTRING cap_name, IAppCapability **cap )
 
 DEFINE_IINSPECTABLE( capability_statics, IAppCapabilityStatics, struct capability_statics, IActivationFactory_iface )
 
+struct cap_map_entry
+{
+    HSTRING name;
+    AppCapabilityAccessStatus status;
+};
+
+struct cap_map_view
+{
+    IMapView_HSTRING_AppCapabilityAccessStatus IMapView_iface;
+    LONG ref;
+    SIZE_T count;
+    struct cap_map_entry *entries;
+};
+
+static inline struct cap_map_view *cmv_from_iface( IMapView_HSTRING_AppCapabilityAccessStatus *iface )
+{
+    return CONTAINING_RECORD( iface, struct cap_map_view, IMapView_iface );
+}
+
+static HRESULT WINAPI cmv_QueryInterface( IMapView_HSTRING_AppCapabilityAccessStatus *iface, REFIID iid, void **out )
+{
+    struct cap_map_view *impl = cmv_from_iface( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMapView_HSTRING_AppCapabilityAccessStatus ))
+    {
+        *out = &impl->IMapView_iface;
+        IMapView_HSTRING_AppCapabilityAccessStatus_AddRef( *out );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI cmv_AddRef( IMapView_HSTRING_AppCapabilityAccessStatus *iface )
+{
+    return InterlockedIncrement( &cmv_from_iface( iface )->ref );
+}
+
+static ULONG WINAPI cmv_Release( IMapView_HSTRING_AppCapabilityAccessStatus *iface )
+{
+    struct cap_map_view *impl = cmv_from_iface( iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref)
+    {
+        SIZE_T i;
+        for (i = 0; i < impl->count; i++) WindowsDeleteString( impl->entries[i].name );
+        free( impl->entries );
+        free( impl );
+    }
+    return ref;
+}
+
+static HRESULT WINAPI cmv_GetIids( IMapView_HSTRING_AppCapabilityAccessStatus *iface, ULONG *c, IID **i )
+{
+    if (c) *c = 0;
+    if (i) *i = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI cmv_GetRuntimeClassName( IMapView_HSTRING_AppCapabilityAccessStatus *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.Foundation.Collections.IMapView`2<String, Windows.Security.Authorization.AppCapabilityAccess.AppCapabilityAccessStatus>", 127, n );
+}
+
+static HRESULT WINAPI cmv_GetTrustLevel( IMapView_HSTRING_AppCapabilityAccessStatus *iface, TrustLevel *l )
+{
+    if (l) *l = BaseTrust;
+    return S_OK;
+}
+
+static HRESULT WINAPI cmv_Lookup( IMapView_HSTRING_AppCapabilityAccessStatus *iface, HSTRING key, AppCapabilityAccessStatus *value )
+{
+    struct cap_map_view *impl = cmv_from_iface( iface );
+    SIZE_T i;
+    INT32 cmp = 0;
+    for (i = 0; i < impl->count; i++)
+    {
+        if (SUCCEEDED(WindowsCompareStringOrdinal( impl->entries[i].name, key, &cmp )) && cmp == 0)
+        {
+            if (value) *value = impl->entries[i].status;
+            return S_OK;
+        }
+    }
+    if (value) *value = AppCapabilityAccessStatus_Allowed;
+    return S_OK;
+}
+
+static HRESULT WINAPI cmv_get_Size( IMapView_HSTRING_AppCapabilityAccessStatus *iface, unsigned int *size )
+{
+    if (size) *size = (unsigned int)cmv_from_iface( iface )->count;
+    return S_OK;
+}
+
+static HRESULT WINAPI cmv_HasKey( IMapView_HSTRING_AppCapabilityAccessStatus *iface, HSTRING key, boolean *found )
+{
+    struct cap_map_view *impl = cmv_from_iface( iface );
+    SIZE_T i;
+    INT32 cmp = 0;
+    if (found) *found = FALSE;
+    for (i = 0; i < impl->count; i++)
+    {
+        if (SUCCEEDED(WindowsCompareStringOrdinal( impl->entries[i].name, key, &cmp )) && cmp == 0)
+        {
+            if (found) *found = TRUE;
+            return S_OK;
+        }
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI cmv_Split( IMapView_HSTRING_AppCapabilityAccessStatus *iface,
+        IMapView_HSTRING_AppCapabilityAccessStatus **first,
+        IMapView_HSTRING_AppCapabilityAccessStatus **second )
+{
+    if (first) *first = NULL;
+    if (second) *second = NULL;
+    return S_OK;
+}
+
+static const struct IMapView_HSTRING_AppCapabilityAccessStatusVtbl cmv_vtbl =
+{
+    cmv_QueryInterface, cmv_AddRef, cmv_Release,
+    cmv_GetIids, cmv_GetRuntimeClassName, cmv_GetTrustLevel,
+    cmv_Lookup, cmv_get_Size, cmv_HasKey, cmv_Split,
+};
+
+struct cap_async_op
+{
+    IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus IAsyncOp_iface;
+    IAsyncInfo IAsyncInfo_iface;
+    LONG ref;
+    IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus *handler;
+    IMapView_HSTRING_AppCapabilityAccessStatus *result;
+};
+
+static inline struct cap_async_op *cao_from_op( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface )
+{
+    return CONTAINING_RECORD( iface, struct cap_async_op, IAsyncOp_iface );
+}
+static inline struct cap_async_op *cao_from_info( IAsyncInfo *iface )
+{
+    return CONTAINING_RECORD( iface, struct cap_async_op, IAsyncInfo_iface );
+}
+
+static HRESULT WINAPI cao_QueryInterface( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface, REFIID iid, void **out )
+{
+    struct cap_async_op *impl = cao_from_op( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus ))
+    {
+        *out = &impl->IAsyncOp_iface;
+        IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus_AddRef( *out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
+    {
+        *out = &impl->IAsyncInfo_iface;
+        IAsyncInfo_AddRef( *out );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI cao_AddRef( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface )
+{
+    return InterlockedIncrement( &cao_from_op( iface )->ref );
+}
+
+static ULONG WINAPI cao_Release( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface )
+{
+    struct cap_async_op *impl = cao_from_op( iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref)
+    {
+        if (impl->handler) IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus_Release( impl->handler );
+        if (impl->result) IMapView_HSTRING_AppCapabilityAccessStatus_Release( impl->result );
+        free( impl );
+    }
+    return ref;
+}
+
+static HRESULT WINAPI cao_GetIids( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface, ULONG *c, IID **i )
+{
+    if (c) *c = 0;
+    if (i) *i = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI cao_GetRuntimeClassName( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.Foundation.IAsyncOperation`1<Windows.Foundation.Collections.IMapView`2<String, Windows.Security.Authorization.AppCapabilityAccess.AppCapabilityAccessStatus>>", 163, n );
+}
+static HRESULT WINAPI cao_GetTrustLevel( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface, TrustLevel *l )
+{
+    if (l) *l = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI cao_put_Completed( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface,
+        IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus *handler )
+{
+    struct cap_async_op *impl = cao_from_op( iface );
+    if (impl->handler) IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus_Release( impl->handler );
+    impl->handler = handler;
+    if (handler)
+    {
+        IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus_AddRef( handler );
+        IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus_Invoke( handler, iface, Completed );
+    }
+    return S_OK;
+}
+static HRESULT WINAPI cao_get_Completed( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface,
+        IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus **handler )
+{
+    struct cap_async_op *impl = cao_from_op( iface );
+    if (!handler) return E_POINTER;
+    *handler = impl->handler;
+    if (*handler) IAsyncOperationCompletedHandler_IMapView_HSTRING_AppCapabilityAccessStatus_AddRef( *handler );
+    return S_OK;
+}
+static HRESULT WINAPI cao_GetResults( IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus *iface,
+        IMapView_HSTRING_AppCapabilityAccessStatus **results )
+{
+    struct cap_async_op *impl = cao_from_op( iface );
+    if (!results) return E_POINTER;
+    *results = impl->result;
+    if (*results) IMapView_HSTRING_AppCapabilityAccessStatus_AddRef( *results );
+    return S_OK;
+}
+
+static const struct IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatusVtbl cao_vtbl =
+{
+    cao_QueryInterface, cao_AddRef, cao_Release,
+    cao_GetIids, cao_GetRuntimeClassName, cao_GetTrustLevel,
+    cao_put_Completed, cao_get_Completed, cao_GetResults,
+};
+
+static HRESULT WINAPI cao_info_QueryInterface( IAsyncInfo *iface, REFIID iid, void **out )
+{
+    return cao_QueryInterface( &cao_from_info( iface )->IAsyncOp_iface, iid, out );
+}
+static ULONG WINAPI cao_info_AddRef( IAsyncInfo *iface ) { return cao_AddRef( &cao_from_info( iface )->IAsyncOp_iface ); }
+static ULONG WINAPI cao_info_Release( IAsyncInfo *iface ) { return cao_Release( &cao_from_info( iface )->IAsyncOp_iface ); }
+static HRESULT WINAPI cao_info_GetIids( IAsyncInfo *iface, ULONG *c, IID **i ) { return cao_GetIids( &cao_from_info( iface )->IAsyncOp_iface, c, i ); }
+static HRESULT WINAPI cao_info_GetRuntimeClassName( IAsyncInfo *iface, HSTRING *n ) { return cao_GetRuntimeClassName( &cao_from_info( iface )->IAsyncOp_iface, n ); }
+static HRESULT WINAPI cao_info_GetTrustLevel( IAsyncInfo *iface, TrustLevel *l ) { return cao_GetTrustLevel( &cao_from_info( iface )->IAsyncOp_iface, l ); }
+static HRESULT WINAPI cao_info_get_Id( IAsyncInfo *iface, UINT32 *id ) { if (id) *id = 1; return S_OK; }
+static HRESULT WINAPI cao_info_get_Status( IAsyncInfo *iface, AsyncStatus *s ) { if (s) *s = Completed; return S_OK; }
+static HRESULT WINAPI cao_info_get_ErrorCode( IAsyncInfo *iface, HRESULT *hr ) { if (hr) *hr = S_OK; return S_OK; }
+static HRESULT WINAPI cao_info_Cancel( IAsyncInfo *iface ) { return S_OK; }
+static HRESULT WINAPI cao_info_Close( IAsyncInfo *iface ) { return S_OK; }
+
+static const struct IAsyncInfoVtbl cao_info_vtbl =
+{
+    cao_info_QueryInterface, cao_info_AddRef, cao_info_Release,
+    cao_info_GetIids, cao_info_GetRuntimeClassName, cao_info_GetTrustLevel,
+    cao_info_get_Id, cao_info_get_Status, cao_info_get_ErrorCode,
+    cao_info_Cancel, cao_info_Close,
+};
+
 static HRESULT WINAPI capability_statics_RequestAccessForCapabilitiesAsync( IAppCapabilityStatics *iface,
         IIterable_HSTRING *cap_names,
         IAsyncOperation_IMapView_HSTRING_AppCapabilityAccessStatus **operations )
 {
-    FIXME( "iface %p, cap_names %p, operations %p stub.\n", iface, cap_names, operations );
-    return E_NOTIMPL;
+    struct cap_map_view *mv;
+    struct cap_async_op *op;
+    IIterator_HSTRING *iter = NULL;
+    boolean has_cur = FALSE;
+
+    TRACE( "iface %p, cap_names %p, operations %p.\n", iface, cap_names, operations );
+    if (!operations) return E_POINTER;
+    *operations = NULL;
+
+    if (!(mv = calloc( 1, sizeof(*mv) ))) return E_OUTOFMEMORY;
+    mv->IMapView_iface.lpVtbl = &cmv_vtbl;
+    mv->ref = 1;
+
+    if (cap_names && SUCCEEDED(IIterable_HSTRING_First( cap_names, &iter )) && iter)
+    {
+        while (SUCCEEDED(IIterator_HSTRING_get_HasCurrent( iter, &has_cur )) && has_cur)
+        {
+            HSTRING cur = NULL;
+            if (SUCCEEDED(IIterator_HSTRING_get_Current( iter, &cur )) && cur)
+            {
+                struct cap_map_entry *tmp = realloc( mv->entries, (mv->count + 1) * sizeof(*tmp) );
+                if (tmp)
+                {
+                    mv->entries = tmp;
+                    mv->entries[mv->count].name = cur;
+                    mv->entries[mv->count].status = AppCapabilityAccessStatus_Allowed;
+                    mv->count++;
+                }
+                else
+                {
+                    WindowsDeleteString( cur );
+                }
+            }
+            if (FAILED(IIterator_HSTRING_MoveNext( iter, &has_cur )) || !has_cur) break;
+        }
+        IIterator_HSTRING_Release( iter );
+    }
+
+    if (!(op = calloc( 1, sizeof(*op) )))
+    {
+        IMapView_HSTRING_AppCapabilityAccessStatus_Release( &mv->IMapView_iface );
+        return E_OUTOFMEMORY;
+    }
+    op->IAsyncOp_iface.lpVtbl = &cao_vtbl;
+    op->IAsyncInfo_iface.lpVtbl = &cao_info_vtbl;
+    op->ref = 1;
+    op->result = &mv->IMapView_iface;
+    *operations = &op->IAsyncOp_iface;
+    return S_OK;
 }
 
 static HRESULT WINAPI capability_statics_RequestAccessForCapabilitiesForUserAsync( IAppCapabilityStatics *iface,

@@ -274,6 +274,8 @@ static void run_handler( struct threadpool_timer *timer )
     IInspectable_Release( handler );
 }
 
+static ULONG WINAPI timer_Release( IThreadPoolTimer *iface );
+
 static DWORD WINAPI timer_thread_proc( void *arg )
 {
     struct threadpool_timer *timer = arg;
@@ -308,6 +310,7 @@ static DWORD WINAPI timer_thread_proc( void *arg )
     }
 
     if (timer->cancelled) fire_cancelled_event( timer );
+    timer_Release( &timer->IThreadPoolTimer_iface );
     return 0;
 }
 
@@ -351,7 +354,8 @@ static ULONG WINAPI timer_Release( IThreadPoolTimer *iface )
         SetEvent( timer->stop_event );
         if (timer->thread)
         {
-            WaitForSingleObject( timer->thread, 5000 );
+            if (GetCurrentThreadId() != timer->thread_id)
+                WaitForSingleObject( timer->thread, 5000 );
             CloseHandle( timer->thread );
         }
         CloseHandle( timer->stop_event );
@@ -515,7 +519,7 @@ static HRESULT create_timer( IInspectable *handler, WindowsFoundation_DateTime d
 
     if (!(timer = HeapAlloc( GetProcessHeap(), 0, sizeof(*timer) ))) return E_OUTOFMEMORY;
     timer->IThreadPoolTimer_iface.lpVtbl = &threadpool_timer_vtbl;
-    timer->ref = 1;
+    timer->ref = 2;
     InitializeCriticalSection( &timer->cs );
     timer->handler = handler;
     IInspectable_AddRef( handler );
@@ -525,7 +529,8 @@ static HRESULT create_timer( IInspectable *handler, WindowsFoundation_DateTime d
     timer->period = period.duration;
     timer->cancelled = FALSE;
     timer->stop_event = CreateEventW( NULL, TRUE, FALSE, NULL );
-    timer->thread = CreateThread( NULL, 0, timer_thread_proc, timer, 0, NULL );
+    timer->thread_id = 0;
+    timer->thread = CreateThread( NULL, 0, timer_thread_proc, timer, 0, &timer->thread_id );
     if (!timer->thread)
     {
         CloseHandle( timer->stop_event );

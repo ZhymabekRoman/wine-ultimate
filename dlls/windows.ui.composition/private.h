@@ -110,6 +110,7 @@ struct visual_collection;
 struct compositor
 {
     struct ICompositor ICompositor_iface;
+    struct ICompositor ICompositor_WinUI_iface;
     struct IInspectable ICompositor2_iface;
     struct IInspectable ICompositorWithVisualSurface_iface;
     struct IInspectable ICompositorWithBlurredWallpaper_iface;
@@ -117,6 +118,7 @@ struct compositor
     struct IInspectable ICompositor5_iface;
     struct IInspectable ICompositor6_iface;
     struct ICompositorInterop ICompositorInterop_iface;
+    struct IUnknown ICompositorInterop_WinUI_iface;
     struct ICompositorDesktopInterop ICompositorDesktopInterop_iface;
     struct IInspectable ICompositorPartner_iface;
     struct IClosable IClosable_iface;
@@ -338,6 +340,9 @@ struct graphics_device
 struct composition_surface
 {
     struct ICompositionSurface ICompositionSurface_iface;
+    struct ICompositionDrawingSurface ICompositionDrawingSurface_iface;
+    struct IInspectable ICompositionDrawingSurface_WinUI_iface;
+    struct ICompositionDrawingSurfaceInterop ICompositionDrawingSurfaceInterop_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
     LONG ref;
@@ -345,6 +350,11 @@ struct composition_surface
     struct prop_set *properties;
     struct IUnknown *dcomp_surface;
     struct IDXGISwapChain *swap_chain;
+    struct IDCompositionDevice2 *dcomp_device;
+    UINT width;
+    UINT height;
+    enum DirectXPixelFormat format;
+    enum DirectXAlphaMode alpha_mode;
 };
 
 struct scoped_batch
@@ -381,6 +391,7 @@ struct visual
     struct IInspectable ISpriteVisual2_iface;
     struct IInspectable IVisual3_iface;
     struct ICompositionObject ICompositionObject_iface;
+    struct ICompositionObject ICompositionObject_WinUI_iface;
     struct IInspectable ICompositionObject2_iface;
     struct IInspectable ICompositionObject4_iface;
     struct IInspectable ICompositionObject4Alt_iface;
@@ -460,6 +471,7 @@ struct effect_factory *effect_factory_create( struct compositor *compositor,
 /* Cross-file accessors. */
 struct ICompositionPropertySet *prop_set_get_iface( struct prop_set *set );
 struct visual *visual_from_IVisual( struct IVisual *iface );
+IUnknown *surface_brush_get_dcomp_content( struct ICompositionBrush *iface );
 
 static inline void comp_release_refs( struct compositor *compositor, struct prop_set *properties )
 {

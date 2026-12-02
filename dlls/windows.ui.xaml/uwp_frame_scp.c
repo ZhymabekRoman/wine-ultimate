@@ -142,8 +142,10 @@ HRESULT WINAPI uwp_frame_GoBack( void *iface )
         if (page_el && page_el->outer && back_nea)
         {
             void *page_ovr = NULL;
-            if ((SUCCEEDED(IInspectable_QueryInterface( page_el->outer, &IID_IPageOverrides_UWP, &page_ovr )) ||
-                 SUCCEEDED(IInspectable_QueryInterface( page_el->outer, &IID_IPageOverrides_WinUI, &page_ovr ))) && page_ovr)
+            const GUID *po_first = xaml_is_winui3() ? &IID_IPageOverrides_WinUI : &IID_IPageOverrides_UWP;
+            const GUID *po_second = xaml_is_winui3() ? &IID_IPageOverrides_UWP : &IID_IPageOverrides_WinUI;
+            if ((SUCCEEDED(IInspectable_QueryInterface( page_el->outer, po_first, &page_ovr )) ||
+                 SUCCEEDED(IInspectable_QueryInterface( page_el->outer, po_second, &page_ovr ))) && page_ovr)
             {
                 const struct abi_page_overrides *po = (const struct abi_page_overrides *)page_ovr;
                 __TRY { if (po->lpVtbl->OnNavigatedTo) po->lpVtbl->OnNavigatedTo( page_ovr, &back_nea->INavigationEventArgs_iface ); }
@@ -218,7 +220,7 @@ const void *uwp_frame_winui_vtbl[48] =
     [12] = uwp_generic_noop,
     [13] = uwp_frame_get_BackStackDepth,
     [14] = uwp_frame2_get_BackStack,
-    [15] = uwp_frame2_get_BackStack,
+    [15] = uwp_frame2_get_ForwardStack,
     [16] = uwp_frame5_get_IsNavigationStackEnabled,
     [17] = uwp_frame5_put_IsNavigationStackEnabled,
     [18] = uwp_frame_add_Navigated,
@@ -326,7 +328,11 @@ HRESULT uwp_frame_navigate_impl( void *iface, void *type_name_ptr, void *param, 
                     if (page_el->outer)
                     {
                         void *page_ovr = NULL;
-                        HRESULT qi_hr = IInspectable_QueryInterface( page_el->outer, &IID_IPageOverrides_UWP, &page_ovr );
+                        const GUID *po_first = xaml_is_winui3() ? &IID_IPageOverrides_WinUI : &IID_IPageOverrides_UWP;
+                        const GUID *po_second = xaml_is_winui3() ? &IID_IPageOverrides_UWP : &IID_IPageOverrides_WinUI;
+                        HRESULT qi_hr = IInspectable_QueryInterface( page_el->outer, po_first, &page_ovr );
+                        if (FAILED(qi_hr) || !page_ovr)
+                            qi_hr = IInspectable_QueryInterface( page_el->outer, po_second, &page_ovr );
                         TRACE( "uwp_frame_navigate_impl QI IPageOverrides -> hr %#lx ptr %p\n", qi_hr, page_ovr );
                         if (SUCCEEDED(qi_hr) && page_ovr)
                         {

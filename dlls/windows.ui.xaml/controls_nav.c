@@ -1167,7 +1167,8 @@ const void *uwp_menu_flyout_vtbl[16] =
     [4] = uwp_sub_GetRuntimeClassName,
     [5] = uwp_sub_GetTrustLevel,
     [6] = uwp_flyout_get_Items,
-    [7 ... 15] = uwp_generic_noop,
+    [7] = uwp_flyout_get_Items,
+    [8 ... 15] = uwp_generic_noop,
 };
 
 const void *uwp_menubar_item_vtbl[16] =
@@ -1200,6 +1201,26 @@ const void *uwp_flyout_vtbl[128] =
     [11] = uwp_flyout_remove_Closed,
     [12] = uwp_flyout_add_Opening,
     [13] = uwp_flyout_remove_Opening,
+    [14 ... 127] = uwp_generic_noop,
+};
+
+const void *uwp_tabview_vtbl[128] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_flyout_base_ShowAt,
+    [7] = uwp_flyout_base_Hide,
+    [8] = uwp_flyout_base_add_Opened,
+    [9] = uwp_generic_noop,
+    [10] = uwp_flyout_add_Closed,
+    [11] = uwp_flyout_remove_Closed,
+    [12] = uwp_flyout_add_Opening,
+    [13] = uwp_flyout_remove_Opening,
+    [14 ... 19] = uwp_generic_noop,
     [20] = uwp_tabview_get_AddTabButtonCommand,
     [21] = uwp_tabview_put_AddTabButtonCommand,
     [22] = uwp_tabview_get_AddTabButtonCommandParameter,

@@ -50,26 +50,47 @@ static ULONG WINAPI telemetry_Release( void *t )
     return InterlockedDecrement( &c->ref );
 }
 
+static const GUID IID_IPlatformTelemetryClientStatics_local =
+    { 0x9bf3f25d, 0xd5c3, 0x4eea, { 0x8d, 0xbe, 0x9c, 0x8d, 0xbb, 0x0d, 0x9d, 0x8f } };
+static const GUID IID_IPlatformTelemetryRegistrationResult_local =
+    { 0x4d8518ab, 0x2292, 0x49bd, { 0xa1, 0x5a, 0x3d, 0x71, 0xd2, 0x14, 0x51, 0x12 } };
+
 static HRESULT WINAPI telemetry_QueryInterface( void *t, REFIID riid, void **obj )
 {
     if (!obj) return E_POINTER;
-    telemetry_AddRef( t );
-    *obj = t;
-    return S_OK;
-}
-
-static HRESULT WINAPI telemetry_ActivateInstance( void *t, IInspectable **instance )
-{
-    struct telemetry_client *c = t;
-    if (!instance) return E_POINTER;
-    telemetry_AddRef( c );
-    *instance = (IInspectable *)c;
-    return S_OK;
+    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
+        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_IActivationFactory ) ||
+        IsEqualGUID( riid, &IID_IPlatformTelemetryClientStatics_local ))
+    {
+        telemetry_AddRef( t );
+        *obj = t;
+        return S_OK;
+    }
+    *obj = NULL;
+    return E_NOINTERFACE;
 }
 
 static HRESULT WINAPI telemetry_stub( void *t )
 {
     return E_NOTIMPL;
+}
+
+static HRESULT WINAPI telemetry_GetIids( void *t, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI telemetry_GetRuntimeClassName( void *t, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.System.Diagnostics.Telemetry.PlatformTelemetryClient", 60, name );
+}
+
+static HRESULT WINAPI telemetry_GetTrustLevel( void *t, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
 }
 
 /* IPlatformTelemetryRegistrationResult face:
@@ -86,9 +107,15 @@ static const void **telemetry_map_vtbl;
 static HRESULT WINAPI telemetry_map_QI( void *t, REFIID riid, void **obj )
 {
     if (!obj) return E_POINTER;
-    telemetry_AddRef( t );
-    *obj = t;
-    return S_OK;
+    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
+        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_IPlatformTelemetryRegistrationResult_local ))
+    {
+        telemetry_AddRef( t );
+        *obj = t;
+        return S_OK;
+    }
+    *obj = NULL;
+    return E_NOINTERFACE;
 }
 
 static struct telemetry_client *create_telemetry_map( void )
@@ -107,6 +134,9 @@ static struct telemetry_client *create_telemetry_map( void )
     vt[0] = telemetry_map_QI;
     vt[1] = telemetry_AddRef;
     vt[2] = telemetry_Release;
+    vt[3] = telemetry_GetIids;
+    vt[4] = telemetry_GetRuntimeClassName;
+    vt[5] = telemetry_GetTrustLevel;
     vt[6] = telemetry_result_get_Status;
     telemetry_map_vtbl = vt;
     map_obj.vtbl = vt;
@@ -155,7 +185,9 @@ static struct telemetry_client *create_telemetry_client( void )
     vt[0] = telemetry_QueryInterface;
     vt[1] = telemetry_AddRef;
     vt[2] = telemetry_Release;
-    vt[3] = telemetry_ActivateInstance;
+    vt[3] = telemetry_GetIids;
+    vt[4] = telemetry_GetRuntimeClassName;
+    vt[5] = telemetry_GetTrustLevel;
     vt[6] = telemetry_register;
     vt[7] = telemetry_register_with_settings;
     c->vtbl = vt;
@@ -1363,6 +1395,105 @@ static struct proc_diag_factory proc_diag_factory_obj =
     pdi_statics_vtbl,
 };
 
+/* Windows.System.Diagnostics.Telemetry.PlatformTelemetryRegistrationSettings */
+static const GUID IID_IPlatformTelemetryRegistrationSettings_local =
+    { 0x819a8582, 0xca19, 0x415e, { 0xbb, 0x79, 0x9c, 0x22, 0x4b, 0xfa, 0x3a, 0x73 } };
+
+struct pt_reg_settings
+{
+    const void *vtbl;
+    LONG ref;
+    UINT32 storage_size;
+    UINT32 upload_quota;
+};
+
+static inline struct pt_reg_settings *ptrs_from_vt( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct pt_reg_settings, vtbl );
+}
+
+static HRESULT WINAPI ptrs_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct pt_reg_settings *impl = ptrs_from_vt( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IPlatformTelemetryRegistrationSettings_local ))
+    {
+        *out = &impl->vtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI ptrs_AddRef( void *iface ) { return InterlockedIncrement( &ptrs_from_vt( iface )->ref ); }
+static ULONG WINAPI ptrs_Release( void *iface )
+{
+    struct pt_reg_settings *impl = ptrs_from_vt( iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref) HeapFree( GetProcessHeap(), 0, impl );
+    return ref;
+}
+static HRESULT WINAPI ptrs_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ptrs_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.System.Diagnostics.Telemetry.PlatformTelemetryRegistrationSettings", 74, n );
+}
+static HRESULT WINAPI ptrs_GetTrustLevel( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI ptrs_get_StorageSize( void *iface, UINT32 *val ) { if (val) *val = ptrs_from_vt( iface )->storage_size; return S_OK; }
+static HRESULT WINAPI ptrs_put_StorageSize( void *iface, UINT32 val ) { ptrs_from_vt( iface )->storage_size = val; return S_OK; }
+static HRESULT WINAPI ptrs_get_UploadQuotaSize( void *iface, UINT32 *val ) { if (val) *val = ptrs_from_vt( iface )->upload_quota; return S_OK; }
+static HRESULT WINAPI ptrs_put_UploadQuotaSize( void *iface, UINT32 val ) { ptrs_from_vt( iface )->upload_quota = val; return S_OK; }
+
+static const void *ptrs_vtbl[] =
+{
+    ptrs_QueryInterface, ptrs_AddRef, ptrs_Release,
+    ptrs_GetIids, ptrs_GetRuntimeClassName, ptrs_GetTrustLevel,
+    ptrs_get_StorageSize, ptrs_put_StorageSize,
+    ptrs_get_UploadQuotaSize, ptrs_put_UploadQuotaSize,
+};
+
+static HRESULT WINAPI ptrsf_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI ptrsf_AddRef( IActivationFactory *iface ) { return 2; }
+static ULONG WINAPI ptrsf_Release( IActivationFactory *iface ) { return 1; }
+static HRESULT WINAPI ptrsf_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ptrsf_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.System.Diagnostics.Telemetry.PlatformTelemetryRegistrationSettings", 74, n );
+}
+static HRESULT WINAPI ptrsf_GetTrustLevel( IActivationFactory *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI ptrsf_ActivateInstance( IActivationFactory *iface, IInspectable **out )
+{
+    struct pt_reg_settings *impl;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    impl = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl) );
+    if (!impl) return E_OUTOFMEMORY;
+    impl->vtbl = ptrs_vtbl;
+    impl->ref = 1;
+    *out = (IInspectable *)&impl->vtbl;
+    return S_OK;
+}
+
+static const struct IActivationFactoryVtbl ptrsf_vtbl =
+{
+    ptrsf_QueryInterface, ptrsf_AddRef, ptrsf_Release,
+    ptrsf_GetIids, ptrsf_GetRuntimeClassName, ptrsf_GetTrustLevel,
+    ptrsf_ActivateInstance,
+};
+static const struct IActivationFactoryVtbl *ptrs_factory_obj = &ptrsf_vtbl;
+
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
 {
     const WCHAR *name = WindowsGetStringRawBuffer( classid, NULL );
@@ -1385,6 +1516,8 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
         if (c) IActivationFactory_QueryInterface( (IActivationFactory *)c, &IID_IActivationFactory,
                                                   (void **)factory );
     }
+    else if (!wcscmp( name, L"Windows.System.Diagnostics.Telemetry.PlatformTelemetryRegistrationSettings" ))
+        *factory = (IActivationFactory *)&ptrs_factory_obj;
     else if (!wcscmp( name, L"Windows.System.Diagnostics.SystemDiagnosticInfo" ))
         IActivationFactory_QueryInterface( (IActivationFactory *)&sys_diag_factory_obj.lpVtbl_factory,
                                            &IID_IActivationFactory, (void **)factory );

@@ -1317,10 +1317,14 @@ static HRESULT create_async_result( struct storage_folder *folder, int kind,
 }
 
 
+static const GUID IID_IPackage8 =
+    { 0x2c584f7b, 0xce2a, 0x4be6, { 0xa0, 0x93, 0x77, 0xcf, 0xbb, 0x2a, 0x7e, 0xa1 } };
+
 struct package
 {
     IPackage IPackage_iface;
     IPackage2 IPackage2_iface;
+    const void *IPackage8_vtbl;
     LONG ref;
 };
 
@@ -1348,6 +1352,12 @@ static HRESULT WINAPI package_QueryInterface( IPackage *iface, REFIID iid, void 
     {
         *out = &impl->IPackage2_iface;
         IInspectable_AddRef( *out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IPackage8 ))
+    {
+        *out = (void *)&impl->IPackage8_vtbl;
+        IPackage_AddRef( &impl->IPackage_iface );
         return S_OK;
     }
 
@@ -2347,6 +2357,67 @@ static const struct IPackage2Vtbl package2_vtbl =
     package2_get_IsDevelopmentMode,
 };
 
+static inline struct package *impl_from_IPackage8( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct package, IPackage8_vtbl );
+}
+static HRESULT WINAPI package8_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return package_QueryInterface( &impl_from_IPackage8( iface )->IPackage_iface, iid, out );
+}
+static ULONG WINAPI package8_AddRef( void *iface )
+{
+    return package_AddRef( &impl_from_IPackage8( iface )->IPackage_iface );
+}
+static ULONG WINAPI package8_Release( void *iface )
+{
+    return package_Release( &impl_from_IPackage8( iface )->IPackage_iface );
+}
+static HRESULT WINAPI package8_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    return package_GetIids( &impl_from_IPackage8( iface )->IPackage_iface, count, iids );
+}
+static HRESULT WINAPI package8_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.ApplicationModel.Package", 32, name );
+}
+static HRESULT WINAPI package8_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI package8_get_Path( void *iface, HSTRING *value )
+{
+    WCHAR path[MAX_PATH];
+    if (!value) return E_POINTER;
+    package_root_path( path, ARRAY_SIZE( path ) );
+    return WindowsCreateString( path, wcslen( path ), value );
+}
+static HRESULT WINAPI package8_get_Location( void *iface, IStorageFolder **value )
+{
+    return package_get_InstalledLocation( &impl_from_IPackage8( iface )->IPackage_iface, value );
+}
+static HRESULT WINAPI package8_get_SourceUriSchemeName( void *iface, HSTRING *value )
+{
+    if (!value) return E_POINTER;
+    return WindowsCreateString( L"", 0, value );
+}
+static const void *package8_vtbl[] =
+{
+    package8_QueryInterface, package8_AddRef, package8_Release,
+    package8_GetIids, package8_GetRuntimeClassName, package8_GetTrustLevel,
+    package8_get_Location,              /* 6:  get_EffectiveExternalLocation */
+    package8_get_Location,              /* 7:  get_MachineExternalLocation */
+    package8_get_Location,              /* 8:  get_UserExternalLocation */
+    package8_get_Path,                  /* 9:  get_InstalledPath */
+    package8_get_Path,                  /* 10: get_EffectivePath */
+    package8_get_Path,                  /* 11: get_MutablePath */
+    package8_get_Path,                  /* 12: get_EffectiveExternalPath */
+    package8_get_Path,                  /* 13: get_MachineExternalPath */
+    package8_get_Path,                  /* 14: get_UserExternalPath */
+    package8_get_SourceUriSchemeName,   /* 15: get_SourceUriSchemeName */
+};
+
 DEFINE_IINSPECTABLE( package_statics, IPackageStatics, struct package_statics, IActivationFactory_iface )
 
 /* The running process is the package Wine reports, both IPackageStatics.Current
@@ -2359,6 +2430,7 @@ HRESULT create_package_instance( IPackage **out )
 
     impl->IPackage_iface.lpVtbl = &package_vtbl;
     impl->IPackage2_iface.lpVtbl = &package2_vtbl;
+    impl->IPackage8_vtbl = package8_vtbl;
     impl->ref = 1;
     *out = &impl->IPackage_iface;
     return S_OK;

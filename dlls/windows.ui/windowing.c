@@ -1052,3 +1052,834 @@ static struct app_window_factory app_window_factory_inst =
 };
 
 IActivationFactory *appwindow_factory = &app_window_factory_inst.IActivationFactory_iface;
+
+/* Windows.UI.WindowManagement.AppWindow */
+static const GUID IID_IWM_AppWindowStatics =
+    { 0xff1f3ea3, 0xb769, 0x50ef, { 0x98, 0x73, 0x10, 0x8c, 0xd0, 0xe8, 0x97, 0x46 } };
+static const GUID IID_IWM_AppWindow =
+    { 0x663014a6, 0xb75e, 0x5dbd, { 0x99, 0x5c, 0xf0, 0x11, 0x7f, 0xa3, 0xfb, 0x61 } };
+static const GUID IID_IWM_AppWindowTitleBar =
+    { 0x6e932c84, 0xf644, 0x541d, { 0xa2, 0xd7, 0x0c, 0x26, 0x24, 0x37, 0x84, 0x2d } };
+static const GUID IID_IWM_AppWindowFrame =
+    { 0x9ee22601, 0x7e5d, 0x52af, { 0x84, 0x6b, 0x01, 0xdc, 0x6c, 0x29, 0x65, 0x67 } };
+static const GUID IID_IWM_AppWindowFrameStyle =
+    { 0xac412946, 0xe1ac, 0x5230, { 0x94, 0x4a, 0xc6, 0x08, 0x73, 0xdc, 0xf4, 0xa9 } };
+static const GUID IID_IWM_AppWindowPresenter =
+    { 0x5ae9ed73, 0xe1fd, 0x5317, { 0xad, 0x78, 0x5a, 0x3e, 0xd2, 0x71, 0xbb, 0xde } };
+static const GUID IID_IWM_AppWindowPlacement =
+    { 0x03dc815e, 0xe7a9, 0x5857, { 0x9c, 0x03, 0x7d, 0x67, 0x05, 0x94, 0x41, 0x0e } };
+static const GUID IID_IWM_WindowManagementPreviewStatics =
+    { 0x0f9725c6, 0xc004, 0x5a23, { 0x8f, 0xd2, 0x8d, 0x09, 0x2c, 0xe2, 0x70, 0x4a } };
+static const GUID IID_IAsyncOperation_WMAppWindow =
+    { 0x4167727a, 0x5df0, 0x5ed3, { 0xb6, 0x24, 0x16, 0x7c, 0x81, 0xbe, 0xff, 0x6b } };
+static const GUID IID_IAsyncOperation_boolean_WM =
+    { 0xcdb5efb3, 0x5788, 0x509d, { 0x9b, 0xe1, 0x71, 0xcc, 0xb8, 0xa3, 0x36, 0x2a } };
+static const GUID IID_IAsyncAction_WM =
+    { 0x5a648006, 0x843a, 0x4da9, { 0x86, 0x5b, 0x9d, 0x26, 0xe5, 0xdf, 0xad, 0x7b } };
+static const GUID IID_IAsyncInfo_WM =
+    { 0x00000036, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+
+enum wm_async_kind
+{
+    WM_ASYNC_ACTION = 0,
+    WM_ASYNC_BOOL = 1,
+    WM_ASYNC_APPWINDOW = 2,
+};
+
+struct wm_async_op
+{
+    const void *vtbl;
+    const void *vt_info;
+    LONG ref;
+    enum wm_async_kind kind;
+    IUnknown *handler;
+    void *obj_result;
+    boolean bool_result;
+};
+
+static inline struct wm_async_op *wm_op_from_vt( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct wm_async_op, vtbl );
+}
+
+static inline struct wm_async_op *wm_op_from_info( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct wm_async_op, vt_info );
+}
+
+static HRESULT WINAPI wm_op_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct wm_async_op *impl = wm_op_from_vt( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        (impl->kind == WM_ASYNC_ACTION && IsEqualGUID( iid, &IID_IAsyncAction_WM )) ||
+        (impl->kind == WM_ASYNC_BOOL && IsEqualGUID( iid, &IID_IAsyncOperation_boolean_WM )) ||
+        (impl->kind == WM_ASYNC_APPWINDOW && IsEqualGUID( iid, &IID_IAsyncOperation_WMAppWindow )))
+    {
+        *out = &impl->vtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IAsyncInfo_WM ))
+    {
+        *out = &impl->vt_info;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI wm_op_AddRef( void *iface ) { return InterlockedIncrement( &wm_op_from_vt( iface )->ref ); }
+
+static ULONG WINAPI wm_op_Release( void *iface )
+{
+    struct wm_async_op *impl = wm_op_from_vt( iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref)
+    {
+        if (impl->handler) IUnknown_Release( impl->handler );
+        if (impl->obj_result) IUnknown_Release( (IUnknown *)impl->obj_result );
+        HeapFree( GetProcessHeap(), 0, impl );
+    }
+    return ref;
+}
+
+static HRESULT WINAPI wm_op_GetIids( void *iface, ULONG *c, IID **i )
+{
+    if (c) *c = 0;
+    if (i) *i = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI wm_op_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.Foundation.IAsyncInfo", 29, name );
+}
+
+static HRESULT WINAPI wm_op_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+
+typedef HRESULT (WINAPI *wm_async_handler_invoke_fn)( IUnknown *handler, void *async_info, AsyncStatus status );
+
+static HRESULT WINAPI wm_op_put_Completed( void *iface, IUnknown *handler )
+{
+    struct wm_async_op *impl = wm_op_from_vt( iface );
+    if (impl->handler) IUnknown_Release( impl->handler );
+    impl->handler = handler;
+    if (handler)
+    {
+        wm_async_handler_invoke_fn invoke;
+        IUnknown_AddRef( handler );
+        invoke = (wm_async_handler_invoke_fn)((void **)handler->lpVtbl)[3];
+        invoke( handler, &impl->vtbl, Completed );
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI wm_op_get_Completed( void *iface, IUnknown **handler )
+{
+    struct wm_async_op *impl = wm_op_from_vt( iface );
+    if (!handler) return E_POINTER;
+    *handler = impl->handler;
+    if (*handler) IUnknown_AddRef( *handler );
+    return S_OK;
+}
+
+static HRESULT WINAPI wm_op_GetResults_action( void *iface ) { return S_OK; }
+
+static HRESULT WINAPI wm_op_GetResults_bool( void *iface, boolean *out )
+{
+    struct wm_async_op *impl = wm_op_from_vt( iface );
+    if (out) *out = impl->bool_result;
+    return S_OK;
+}
+
+static HRESULT WINAPI wm_op_GetResults_obj( void *iface, void **out )
+{
+    struct wm_async_op *impl = wm_op_from_vt( iface );
+    if (!out) return E_POINTER;
+    *out = impl->obj_result;
+    if (*out) IUnknown_AddRef( (IUnknown *)*out );
+    return S_OK;
+}
+
+static const void *wm_op_action_vtbl[] =
+{
+    wm_op_QueryInterface, wm_op_AddRef, wm_op_Release,
+    wm_op_GetIids, wm_op_GetRuntimeClassName, wm_op_GetTrustLevel,
+    wm_op_put_Completed, wm_op_get_Completed, wm_op_GetResults_action,
+};
+
+static const void *wm_op_bool_vtbl[] =
+{
+    wm_op_QueryInterface, wm_op_AddRef, wm_op_Release,
+    wm_op_GetIids, wm_op_GetRuntimeClassName, wm_op_GetTrustLevel,
+    wm_op_put_Completed, wm_op_get_Completed, wm_op_GetResults_bool,
+};
+
+static const void *wm_op_obj_vtbl[] =
+{
+    wm_op_QueryInterface, wm_op_AddRef, wm_op_Release,
+    wm_op_GetIids, wm_op_GetRuntimeClassName, wm_op_GetTrustLevel,
+    wm_op_put_Completed, wm_op_get_Completed, wm_op_GetResults_obj,
+};
+
+static HRESULT WINAPI wm_info_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return wm_op_QueryInterface( &wm_op_from_info( iface )->vtbl, iid, out );
+}
+static ULONG WINAPI wm_info_AddRef( void *iface ) { return wm_op_AddRef( &wm_op_from_info( iface )->vtbl ); }
+static ULONG WINAPI wm_info_Release( void *iface ) { return wm_op_Release( &wm_op_from_info( iface )->vtbl ); }
+static HRESULT WINAPI wm_info_get_Id( void *iface, UINT32 *id ) { if (id) *id = 1; return S_OK; }
+static HRESULT WINAPI wm_info_get_Status( void *iface, AsyncStatus *status ) { if (status) *status = Completed; return S_OK; }
+static HRESULT WINAPI wm_info_get_ErrorCode( void *iface, HRESULT *hr ) { if (hr) *hr = S_OK; return S_OK; }
+static HRESULT WINAPI wm_info_Cancel( void *iface ) { return S_OK; }
+static HRESULT WINAPI wm_info_Close( void *iface ) { return S_OK; }
+
+static const void *wm_info_vtbl[] =
+{
+    wm_info_QueryInterface, wm_info_AddRef, wm_info_Release,
+    wm_op_GetIids, wm_op_GetRuntimeClassName, wm_op_GetTrustLevel,
+    wm_info_get_Id, wm_info_get_Status, wm_info_get_ErrorCode,
+    wm_info_Cancel, wm_info_Close,
+};
+
+static HRESULT wm_async_create( enum wm_async_kind kind, void *obj_result, boolean bool_result, void **out )
+{
+    struct wm_async_op *op;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    op = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*op) );
+    if (!op) return E_OUTOFMEMORY;
+    op->vtbl = (kind == WM_ASYNC_ACTION) ? wm_op_action_vtbl :
+               (kind == WM_ASYNC_BOOL)   ? wm_op_bool_vtbl   : wm_op_obj_vtbl;
+    op->vt_info = wm_info_vtbl;
+    op->ref = 1;
+    op->kind = kind;
+    op->obj_result = obj_result;
+    if (obj_result) IUnknown_AddRef( (IUnknown *)obj_result );
+    op->bool_result = bool_result;
+    *out = &op->vtbl;
+    return S_OK;
+}
+
+struct wm_sub_obj
+{
+    const void *vtbl;
+    const void *vtbl2;
+    LONG ref;
+    HWND hwnd;
+    boolean extends_content;
+    INT32 frame_style;
+    Size size;
+    Point offset;
+};
+
+static inline struct wm_sub_obj *wm_sub_from_vt1( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct wm_sub_obj, vtbl );
+}
+
+static inline struct wm_sub_obj *wm_sub_from_vt2( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct wm_sub_obj, vtbl2 );
+}
+
+static HRESULT WINAPI wm_tb_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct wm_sub_obj *impl = wm_sub_from_vt1( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IWM_AppWindowTitleBar ))
+    {
+        *out = &impl->vtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI wm_sub_AddRef( void *iface ) { return InterlockedIncrement( &wm_sub_from_vt1( iface )->ref ); }
+static ULONG WINAPI wm_sub_Release( void *iface )
+{
+    struct wm_sub_obj *impl = wm_sub_from_vt1( iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref) HeapFree( GetProcessHeap(), 0, impl );
+    return ref;
+}
+static HRESULT WINAPI wm_sub_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI wm_sub_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.WindowManagement.AppWindowTitleBar", 45, n );
+}
+static HRESULT WINAPI wm_sub_GetTrustLevel( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+
+static HRESULT WINAPI wm_tb_get_Color( void *iface, void *val ) { if (val) memset( val, 0, 8 ); return S_OK; }
+static HRESULT WINAPI wm_tb_put_Color( void *iface, void *val ) { return S_OK; }
+static HRESULT WINAPI wm_tb_get_Extends( void *iface, boolean *val )
+{
+    if (val) *val = wm_sub_from_vt1( iface )->extends_content;
+    return S_OK;
+}
+static HRESULT WINAPI wm_tb_put_Extends( void *iface, boolean val )
+{
+    wm_sub_from_vt1( iface )->extends_content = val;
+    return S_OK;
+}
+static HRESULT WINAPI wm_tb_get_IsVisible( void *iface, boolean *val ) { if (val) *val = TRUE; return S_OK; }
+static HRESULT WINAPI wm_tb_GetOcclusions( void *iface, void **out )
+{
+    if (out) *out = NULL;
+    return S_OK;
+}
+
+static const void *wm_tb_vtbl[] =
+{
+    wm_tb_QueryInterface, wm_sub_AddRef, wm_sub_Release,
+    wm_sub_GetIids, wm_sub_GetRuntimeClassName, wm_sub_GetTrustLevel,
+    wm_tb_get_Color, wm_tb_put_Color,
+    wm_tb_get_Color, wm_tb_put_Color,
+    wm_tb_get_Color, wm_tb_put_Color,
+    wm_tb_get_Color, wm_tb_put_Color,
+    wm_tb_get_Color, wm_tb_put_Color,
+    wm_tb_get_Color, wm_tb_put_Color,
+    wm_tb_get_Color, wm_tb_put_Color,
+    wm_tb_get_Color, wm_tb_put_Color,
+    wm_tb_get_Color, wm_tb_put_Color,
+    wm_tb_get_Extends, wm_tb_put_Extends,
+    wm_tb_get_Color, wm_tb_put_Color,
+    wm_tb_get_Color, wm_tb_put_Color,
+    wm_tb_get_Color, wm_tb_put_Color,
+    wm_tb_get_IsVisible,
+    wm_tb_GetOcclusions,
+};
+
+static HRESULT WINAPI wm_frame_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct wm_sub_obj *impl = wm_sub_from_vt1( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IWM_AppWindowFrame ))
+    {
+        *out = &impl->vtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IWM_AppWindowFrameStyle ))
+    {
+        *out = &impl->vtbl2;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static HRESULT WINAPI wm_frame_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.WindowManagement.AppWindowFrame", 42, n );
+}
+static HRESULT WINAPI wm_frame_get_DragRegionVisuals( void *iface, void **out ) { if (out) *out = NULL; return S_OK; }
+static const void *wm_frame_vtbl[] =
+{
+    wm_frame_QueryInterface, wm_sub_AddRef, wm_sub_Release,
+    wm_sub_GetIids, wm_frame_GetRuntimeClassName, wm_sub_GetTrustLevel,
+    wm_frame_get_DragRegionVisuals,
+};
+static HRESULT WINAPI wm_fs_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return wm_frame_QueryInterface( &wm_sub_from_vt2( iface )->vtbl, iid, out );
+}
+static ULONG WINAPI wm_fs_AddRef( void *iface ) { return wm_sub_AddRef( &wm_sub_from_vt2( iface )->vtbl ); }
+static ULONG WINAPI wm_fs_Release( void *iface ) { return wm_sub_Release( &wm_sub_from_vt2( iface )->vtbl ); }
+static HRESULT WINAPI wm_fs_GetFrameStyle( void *iface, INT32 *style )
+{
+    if (style) *style = wm_sub_from_vt2( iface )->frame_style;
+    return S_OK;
+}
+static HRESULT WINAPI wm_fs_SetFrameStyle( void *iface, INT32 style )
+{
+    wm_sub_from_vt2( iface )->frame_style = style;
+    return S_OK;
+}
+static const void *wm_frame_style_vtbl[] =
+{
+    wm_fs_QueryInterface, wm_fs_AddRef, wm_fs_Release,
+    wm_sub_GetIids, wm_frame_GetRuntimeClassName, wm_sub_GetTrustLevel,
+    wm_fs_GetFrameStyle, wm_fs_SetFrameStyle,
+};
+
+static HRESULT WINAPI wm_pres_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct wm_sub_obj *impl = wm_sub_from_vt1( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IWM_AppWindowPresenter ))
+    {
+        *out = &impl->vtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static HRESULT WINAPI wm_pres_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.WindowManagement.AppWindowPresenter", 46, n );
+}
+static HRESULT WINAPI wm_pres_GetConfiguration( void *iface, void **out ) { if (out) *out = NULL; return S_OK; }
+static HRESULT WINAPI wm_pres_IsSupported( void *iface, INT32 kind, boolean *out ) { if (out) *out = TRUE; return S_OK; }
+static HRESULT WINAPI wm_pres_RequestPresentation( void *iface, void *cfg, boolean *out ) { if (out) *out = TRUE; return S_OK; }
+static HRESULT WINAPI wm_pres_RequestPresentationByKind( void *iface, INT32 kind, boolean *out ) { if (out) *out = TRUE; return S_OK; }
+static const void *wm_pres_vtbl[] =
+{
+    wm_pres_QueryInterface, wm_sub_AddRef, wm_sub_Release,
+    wm_sub_GetIids, wm_pres_GetRuntimeClassName, wm_sub_GetTrustLevel,
+    wm_pres_GetConfiguration, wm_pres_IsSupported, wm_pres_RequestPresentation, wm_pres_RequestPresentationByKind,
+};
+
+static HRESULT WINAPI wm_place_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct wm_sub_obj *impl = wm_sub_from_vt1( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IWM_AppWindowPlacement ))
+    {
+        *out = &impl->vtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static HRESULT WINAPI wm_place_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.WindowManagement.AppWindowPlacement", 46, n );
+}
+static HRESULT WINAPI wm_place_get_DisplayRegion( void *iface, void **out ) { if (out) *out = NULL; return S_OK; }
+static HRESULT WINAPI wm_place_get_Offset( void *iface, Point *pt )
+{
+    if (pt) *pt = wm_sub_from_vt1( iface )->offset;
+    return S_OK;
+}
+static HRESULT WINAPI wm_place_get_Size( void *iface, Size *sz )
+{
+    if (sz) *sz = wm_sub_from_vt1( iface )->size;
+    return S_OK;
+}
+static const void *wm_place_vtbl[] =
+{
+    wm_place_QueryInterface, wm_sub_AddRef, wm_sub_Release,
+    wm_sub_GetIids, wm_place_GetRuntimeClassName, wm_sub_GetTrustLevel,
+    wm_place_get_DisplayRegion, wm_place_get_Offset, wm_place_get_Size,
+};
+
+struct wm_app_window
+{
+    const void *vtbl;
+    LONG ref;
+    HWND hwnd;
+    HSTRING persisted_id;
+    struct wm_sub_obj *titlebar;
+    struct wm_sub_obj *frame;
+    struct wm_sub_obj *presenter;
+    LONG next_token;
+};
+
+static inline struct wm_app_window *wm_aw_from_vt( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct wm_app_window, vtbl );
+}
+
+static HRESULT WINAPI wm_aw_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IWM_AppWindow ))
+    {
+        *out = &impl->vtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    TRACE( "wm_aw_QueryInterface unknown %s\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI wm_aw_AddRef( void *iface ) { return InterlockedIncrement( &wm_aw_from_vt( iface )->ref ); }
+
+static ULONG WINAPI wm_aw_Release( void *iface )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref)
+    {
+        if (impl->persisted_id) WindowsDeleteString( impl->persisted_id );
+        if (impl->titlebar) wm_sub_Release( &impl->titlebar->vtbl );
+        if (impl->frame) wm_sub_Release( &impl->frame->vtbl );
+        if (impl->presenter) wm_sub_Release( &impl->presenter->vtbl );
+        if (impl->hwnd && IsWindow( impl->hwnd )) DestroyWindow( impl->hwnd );
+        HeapFree( GetProcessHeap(), 0, impl );
+    }
+    return ref;
+}
+
+static HRESULT WINAPI wm_aw_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI wm_aw_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.WindowManagement.AppWindow", 37, n );
+}
+static HRESULT WINAPI wm_aw_GetTrustLevel( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI wm_aw_get_Content( void *iface, void **out ) { if (out) *out = NULL; return S_OK; }
+static HRESULT WINAPI wm_aw_get_DispatcherQueue( void *iface, void **out ) { if (out) *out = NULL; return S_OK; }
+
+static HRESULT WINAPI wm_aw_get_Frame( void *iface, void **out )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    if (!out) return E_POINTER;
+    if (!impl->frame)
+    {
+        impl->frame = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl->frame) );
+        if (!impl->frame) return E_OUTOFMEMORY;
+        impl->frame->vtbl = wm_frame_vtbl;
+        impl->frame->vtbl2 = wm_frame_style_vtbl;
+        impl->frame->ref = 1;
+        impl->frame->hwnd = impl->hwnd;
+    }
+    *out = &impl->frame->vtbl;
+    InterlockedIncrement( &impl->frame->ref );
+    return S_OK;
+}
+
+static HRESULT WINAPI wm_aw_get_IsVisible( void *iface, boolean *out )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    if (out) *out = impl->hwnd ? IsWindowVisible( impl->hwnd ) : FALSE;
+    return S_OK;
+}
+
+static HRESULT WINAPI wm_aw_get_PersistedStateId( void *iface, HSTRING *out )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    return WindowsDuplicateString( impl->persisted_id, out );
+}
+
+static HRESULT WINAPI wm_aw_put_PersistedStateId( void *iface, HSTRING val )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    if (impl->persisted_id) WindowsDeleteString( impl->persisted_id );
+    impl->persisted_id = NULL;
+    return WindowsDuplicateString( val, &impl->persisted_id );
+}
+
+static HRESULT WINAPI wm_aw_get_Presenter( void *iface, void **out )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    if (!out) return E_POINTER;
+    if (!impl->presenter)
+    {
+        impl->presenter = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl->presenter) );
+        if (!impl->presenter) return E_OUTOFMEMORY;
+        impl->presenter->vtbl = wm_pres_vtbl;
+        impl->presenter->ref = 1;
+        impl->presenter->hwnd = impl->hwnd;
+    }
+    *out = &impl->presenter->vtbl;
+    InterlockedIncrement( &impl->presenter->ref );
+    return S_OK;
+}
+
+static HRESULT WINAPI wm_aw_get_Title( void *iface, HSTRING *out )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    WCHAR buf[256] = {0};
+    int len = impl->hwnd ? GetWindowTextW( impl->hwnd, buf, ARRAYSIZE(buf) ) : 0;
+    return WindowsCreateString( buf, len, out );
+}
+
+static HRESULT WINAPI wm_aw_put_Title( void *iface, HSTRING val )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    if (impl->hwnd)
+    {
+        const WCHAR *str = WindowsGetStringRawBuffer( val, NULL );
+        SetWindowTextW( impl->hwnd, str ? str : L"" );
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI wm_aw_get_TitleBar( void *iface, void **out )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    if (!out) return E_POINTER;
+    if (!impl->titlebar)
+    {
+        impl->titlebar = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl->titlebar) );
+        if (!impl->titlebar) return E_OUTOFMEMORY;
+        impl->titlebar->vtbl = wm_tb_vtbl;
+        impl->titlebar->ref = 1;
+        impl->titlebar->hwnd = impl->hwnd;
+    }
+    *out = &impl->titlebar->vtbl;
+    InterlockedIncrement( &impl->titlebar->ref );
+    return S_OK;
+}
+
+static HRESULT WINAPI wm_aw_get_UIContext( void *iface, void **out ) { if (out) *out = NULL; return S_OK; }
+static HRESULT WINAPI wm_aw_get_WindowingEnvironment( void *iface, void **out ) { if (out) *out = NULL; return S_OK; }
+
+static HRESULT WINAPI wm_aw_CloseAsync( void *iface, void **out )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    if (impl->hwnd && IsWindow( impl->hwnd ))
+    {
+        DestroyWindow( impl->hwnd );
+        impl->hwnd = NULL;
+    }
+    return wm_async_create( WM_ASYNC_ACTION, NULL, FALSE, out );
+}
+
+static HRESULT WINAPI wm_aw_GetPlacement( void *iface, void **out )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    struct wm_sub_obj *pl;
+    RECT rc = { 0, 0, 400, 400 };
+    if (!out) return E_POINTER;
+    pl = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*pl) );
+    if (!pl) return E_OUTOFMEMORY;
+    pl->vtbl = wm_place_vtbl;
+    pl->ref = 1;
+    if (impl->hwnd) GetWindowRect( impl->hwnd, &rc );
+    pl->offset.X = (float)rc.left;
+    pl->offset.Y = (float)rc.top;
+    pl->size.Width = (float)(rc.right - rc.left);
+    pl->size.Height = (float)(rc.bottom - rc.top);
+    *out = &pl->vtbl;
+    return S_OK;
+}
+
+static HRESULT WINAPI wm_aw_GetDisplayRegions( void *iface, void **out ) { if (out) *out = NULL; return S_OK; }
+static HRESULT WINAPI wm_aw_RequestMoveToDisplayRegion( void *iface, void *dr ) { return S_OK; }
+static HRESULT WINAPI wm_aw_RequestMoveAdjCur( void *iface ) { return S_OK; }
+static HRESULT WINAPI wm_aw_RequestMoveAdjWin( void *iface, void *w ) { return S_OK; }
+static HRESULT WINAPI wm_aw_RequestMoveRelWin( void *iface, void *w, Point pt ) { return S_OK; }
+static HRESULT WINAPI wm_aw_RequestMoveRelCur( void *iface, Point pt ) { return S_OK; }
+static HRESULT WINAPI wm_aw_RequestMoveRelDR( void *iface, void *dr, Point pt ) { return S_OK; }
+
+static HRESULT WINAPI wm_aw_RequestSize( void *iface, Size sz )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    if (impl->hwnd)
+        SetWindowPos( impl->hwnd, NULL, 0, 0, (int)sz.Width, (int)sz.Height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE );
+    return S_OK;
+}
+
+static HRESULT WINAPI wm_aw_TryShowAsync( void *iface, void **out )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    if (impl->hwnd) ShowWindow( impl->hwnd, SW_SHOW );
+    return wm_async_create( WM_ASYNC_BOOL, NULL, TRUE, out );
+}
+
+static HRESULT WINAPI wm_aw_add_event( void *iface, void *handler, INT64 *token )
+{
+    struct wm_app_window *impl = wm_aw_from_vt( iface );
+    if (token) *token = InterlockedIncrement( &impl->next_token );
+    return S_OK;
+}
+static HRESULT WINAPI wm_aw_remove_event( void *iface, INT64 token ) { return S_OK; }
+
+static const void *wm_app_window_vtbl[] =
+{
+    wm_aw_QueryInterface, wm_aw_AddRef, wm_aw_Release,
+    wm_aw_GetIids, wm_aw_GetRuntimeClassName, wm_aw_GetTrustLevel,
+    wm_aw_get_Content,
+    wm_aw_get_DispatcherQueue,
+    wm_aw_get_Frame,
+    wm_aw_get_IsVisible,
+    wm_aw_get_PersistedStateId,
+    wm_aw_put_PersistedStateId,
+    wm_aw_get_Presenter,
+    wm_aw_get_Title,
+    wm_aw_put_Title,
+    wm_aw_get_TitleBar,
+    wm_aw_get_UIContext,
+    wm_aw_get_WindowingEnvironment,
+    wm_aw_CloseAsync,
+    wm_aw_GetPlacement,
+    wm_aw_GetDisplayRegions,
+    wm_aw_RequestMoveToDisplayRegion,
+    wm_aw_RequestMoveAdjCur,
+    wm_aw_RequestMoveAdjWin,
+    wm_aw_RequestMoveRelWin,
+    wm_aw_RequestMoveRelCur,
+    wm_aw_RequestMoveRelDR,
+    wm_aw_RequestSize,
+    wm_aw_TryShowAsync,
+    wm_aw_add_event, wm_aw_remove_event,
+    wm_aw_add_event, wm_aw_remove_event,
+    wm_aw_add_event, wm_aw_remove_event,
+};
+
+static LRESULT CALLBACK wm_aw_wndproc( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp )
+{
+    return DefWindowProcW( hwnd, msg, wp, lp );
+}
+
+static void wm_aw_ensure_class( void )
+{
+    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+    WNDCLASSEXW wc = { sizeof(wc) };
+    if (InitOnceBeginInitialize( &once, 0, NULL, NULL ))
+    {
+        wc.lpfnWndProc = wm_aw_wndproc;
+        wc.hInstance = GetModuleHandleW( NULL );
+        wc.lpszClassName = L"WineAppWindowClass";
+        RegisterClassExW( &wc );
+        InitOnceComplete( &once, 0, NULL );
+    }
+}
+
+struct wm_app_window_factory
+{
+    IActivationFactory IActivationFactory_iface;
+    const void *vt_statics;
+    LONG ref;
+};
+
+static struct wm_app_window_factory *wm_awf_from_act( IActivationFactory *iface )
+{
+    return CONTAINING_RECORD( iface, struct wm_app_window_factory, IActivationFactory_iface );
+}
+static struct wm_app_window_factory *wm_awf_from_stat( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct wm_app_window_factory, vt_statics );
+}
+
+static HRESULT WINAPI wm_awf_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+{
+    struct wm_app_window_factory *impl = wm_awf_from_act( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = &impl->IActivationFactory_iface;
+        IActivationFactory_AddRef( *out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IWM_AppWindowStatics ))
+    {
+        *out = &impl->vt_statics;
+        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI wm_awf_AddRef( IActivationFactory *iface ) { return InterlockedIncrement( &wm_awf_from_act( iface )->ref ); }
+static ULONG WINAPI wm_awf_Release( IActivationFactory *iface ) { return InterlockedDecrement( &wm_awf_from_act( iface )->ref ); }
+static HRESULT WINAPI wm_awf_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI wm_awf_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.WindowManagement.AppWindow", 37, n );
+}
+static HRESULT WINAPI wm_awf_GetTrustLevel( IActivationFactory *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI wm_awf_ActivateInstance( IActivationFactory *iface, IInspectable **out ) { return E_NOTIMPL; }
+
+static const struct IActivationFactoryVtbl wm_awf_vtbl =
+{
+    wm_awf_QueryInterface, wm_awf_AddRef, wm_awf_Release,
+    wm_awf_GetIids, wm_awf_GetRuntimeClassName, wm_awf_GetTrustLevel,
+    wm_awf_ActivateInstance,
+};
+
+static HRESULT WINAPI wm_aws_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return wm_awf_QueryInterface( &wm_awf_from_stat( iface )->IActivationFactory_iface, iid, out );
+}
+static ULONG WINAPI wm_aws_AddRef( void *iface ) { return wm_awf_AddRef( &wm_awf_from_stat( iface )->IActivationFactory_iface ); }
+static ULONG WINAPI wm_aws_Release( void *iface ) { return wm_awf_Release( &wm_awf_from_stat( iface )->IActivationFactory_iface ); }
+static HRESULT WINAPI wm_aws_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI wm_aws_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.WindowManagement.AppWindow", 37, n );
+}
+static HRESULT WINAPI wm_aws_GetTrustLevel( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+
+static HRESULT WINAPI wm_aws_TryCreateAsync( void *iface, void **out )
+{
+    struct wm_app_window *aw;
+    HRESULT hr;
+    TRACE( "iface %p, out %p\n", iface, out );
+    if (!out) return E_POINTER;
+    *out = NULL;
+    wm_aw_ensure_class();
+    aw = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*aw) );
+    if (!aw) return E_OUTOFMEMORY;
+    aw->vtbl = wm_app_window_vtbl;
+    aw->ref = 1;
+    aw->hwnd = CreateWindowExW( 0, L"WineAppWindowClass", L"", WS_OVERLAPPEDWINDOW,
+                                CW_USEDEFAULT, CW_USEDEFAULT, 400, 400,
+                                NULL, NULL, GetModuleHandleW( NULL ), NULL );
+    hr = wm_async_create( WM_ASYNC_APPWINDOW, &aw->vtbl, FALSE, out );
+    wm_aw_Release( &aw->vtbl );
+    return hr;
+}
+static HRESULT WINAPI wm_aws_ClearAllPersistedState( void *iface ) { return S_OK; }
+static HRESULT WINAPI wm_aws_ClearPersistedState( void *iface, HSTRING key ) { return S_OK; }
+
+static const void *wm_aws_vtbl[] =
+{
+    wm_aws_QueryInterface, wm_aws_AddRef, wm_aws_Release,
+    wm_aws_GetIids, wm_aws_GetRuntimeClassName, wm_aws_GetTrustLevel,
+    wm_aws_TryCreateAsync,
+    wm_aws_ClearAllPersistedState,
+    wm_aws_ClearPersistedState,
+};
+
+static struct wm_app_window_factory wm_app_window_factory_inst =
+{
+    { &wm_awf_vtbl },
+    wm_aws_vtbl,
+    1,
+};
+IActivationFactory *uwp_appwindow_factory = &wm_app_window_factory_inst.IActivationFactory_iface;
+
+/* Windows.UI.WindowManagement.Preview.WindowManagementPreview */
+static HRESULT WINAPI wmp_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
+        IsEqualGUID( iid, &IID_IWM_WindowManagementPreviewStatics ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI wmp_AddRef( IActivationFactory *iface ) { return 2; }
+static ULONG WINAPI wmp_Release( IActivationFactory *iface ) { return 1; }
+static HRESULT WINAPI wmp_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI wmp_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.WindowManagement.Preview.WindowManagementPreview", 59, n );
+}
+static HRESULT WINAPI wmp_GetTrustLevel( IActivationFactory *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI wmp_SetPreferredMinSize( IActivationFactory *iface, void *window, Size min_size ) { return S_OK; }
+
+static const void *wmp_vtbl[] =
+{
+    wmp_QueryInterface, wmp_AddRef, wmp_Release,
+    wmp_GetIids, wmp_GetRuntimeClassName, wmp_GetTrustLevel,
+    wmp_SetPreferredMinSize,
+};
+static const void *wmp_obj = wmp_vtbl;
+IActivationFactory *wm_preview_factory = (IActivationFactory *)&wmp_obj;

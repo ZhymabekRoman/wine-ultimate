@@ -203,6 +203,15 @@ static const struct IDispatcherQueueVtbl dispatcher_queue_vtbl;
 static const struct IDispatcherQueue2Vtbl dispatcher_queue2_vtbl;
 static const void *const dispatcher_queue3_vtbl[];
 static const void *const dispatcher_queue_internal_vtbl[];
+static const void *const dq_weak_source_vtbl[];
+static const void *const dq_weak_ref_vtbl[];
+
+struct dq_weak_ref
+{
+    const void *const *lpVtbl;
+    LONG ref;
+    struct dispatcher_queue *queue;
+};
 
 struct dispatcher_queue_item
 {
@@ -226,6 +235,8 @@ struct dispatcher_queue
     IDispatcherQueue2 IDispatcherQueue2_iface;
     IInspectable IMicrosoftUiDispatcherQueue3_iface;
     IInspectable IMicrosoftUiDispatcherQueueInternal_iface;
+    IUnknown IWeakReferenceSource_iface;
+    struct dq_weak_ref *weak_ref;
     LONG ref;
     DWORD tid;
     BOOL dedicated;
@@ -384,6 +395,13 @@ static const GUID IID_IMicrosoftUiDispatcherQueue2 = {0x0cf48751, 0xf1ac, 0x59b8
 /* Microsoft.UI.Dispatching.IDispatcherQueue3 (Windows App SDK generated IID). */
 static const GUID IID_IMicrosoftUiDispatcherQueue3 = {0x14a7a175, 0x5c27, 0x5a35, {0xb0, 0x79, 0x21, 0x96, 0x0c, 0xf7, 0x64, 0xa8}};
 static const GUID IID_IMicrosoftUiDispatcherQueueInternal = {0x7f3c9b24, 0xefc1, 0x53a2, {0xa2, 0xa9, 0x88, 0x28, 0x0f, 0x24, 0x1a, 0xc0}};
+static const GUID IID_IWeakReferenceSource_local = {0x00000038, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+static const GUID IID_IWeakReference_local = {0x00000037, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+
+static inline struct dispatcher_queue *impl_from_IWeakReferenceSource( IUnknown *iface )
+{
+    return CONTAINING_RECORD( iface, struct dispatcher_queue, IWeakReferenceSource_iface );
+}
 
 static HRESULT WINAPI dispatcher_queue_QueryInterface( IDispatcherQueue *iface, REFIID iid, void **out )
 {
@@ -423,6 +441,12 @@ static HRESULT WINAPI dispatcher_queue_QueryInterface( IDispatcherQueue *iface, 
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
+    else if (IsEqualGUID( iid, &IID_IWeakReferenceSource_local ))
+    {
+        *out = &impl->IWeakReferenceSource_iface;
+        IUnknown_AddRef( (IUnknown *)*out );
+        return S_OK;
+    }
     FIXME( "%s not implemented.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -438,6 +462,14 @@ static ULONG WINAPI dispatcher_queue_Release( IDispatcherQueue *iface )
     ULONG ref = InterlockedDecrement( &impl->ref );
     if (!ref)
     {
+        EnterCriticalSection( &dispatcher_queue_list_lock );
+        if (impl->weak_ref)
+        {
+            impl->weak_ref->queue = NULL;
+            IUnknown_Release( (IUnknown *)impl->weak_ref );
+            impl->weak_ref = NULL;
+        }
+        LeaveCriticalSection( &dispatcher_queue_list_lock );
         if (impl->hwnd)
         {
             EnterCriticalSection( &dispatcher_queue_list_lock );
@@ -470,12 +502,22 @@ static HRESULT WINAPI dispatcher_queue_GetTrustLevel( IDispatcherQueue *iface, T
 
 /* ---------------- dispatcher queue timer ---------------- */
 
+struct dqt_weak_ref
+{
+    const void *const *lpVtbl;
+    LONG ref;
+    struct dispatcher_queue_timer *timer;
+    CRITICAL_SECTION *cs;
+};
+
 struct dispatcher_queue_timer
 {
     IDispatcherQueueTimer IDispatcherQueueTimer_iface;
+    IUnknown IWeakReferenceSource_iface;
     struct dispatcher_queue *queue;
     struct list entry;
     LONG ref;
+    struct dqt_weak_ref *weak_ref;
     TimeSpan interval;
     boolean repeating;
     boolean running;
@@ -497,6 +539,122 @@ static inline struct dispatcher_queue_timer *impl_from_IDispatcherQueueTimer( ID
 {
     return CONTAINING_RECORD( iface, struct dispatcher_queue_timer, IDispatcherQueueTimer_iface );
 }
+
+static inline struct dispatcher_queue_timer *impl_from_IWeakReferenceSource_timer( IUnknown *iface )
+{
+    return CONTAINING_RECORD( iface, struct dispatcher_queue_timer, IWeakReferenceSource_iface );
+}
+
+static HRESULT WINAPI dqt_weak_ref_QueryInterface( IUnknown *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IWeakReference_local ))
+    {
+        *out = iface;
+        IUnknown_AddRef( iface );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI dqt_weak_ref_AddRef( IUnknown *iface )
+{
+    struct dqt_weak_ref *wr = (struct dqt_weak_ref *)iface;
+    return InterlockedIncrement( &wr->ref );
+}
+
+static ULONG WINAPI dqt_weak_ref_Release( IUnknown *iface )
+{
+    struct dqt_weak_ref *wr = (struct dqt_weak_ref *)iface;
+    ULONG ref = InterlockedDecrement( &wr->ref );
+    if (!ref) free( wr );
+    return ref;
+}
+
+static HRESULT WINAPI dqt_weak_ref_Resolve( IUnknown *iface, REFIID iid, IInspectable **out )
+{
+    struct dqt_weak_ref *wr = (struct dqt_weak_ref *)iface;
+    HRESULT hr = S_OK;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    EnterCriticalSection( wr->cs );
+    if (wr->timer)
+    {
+        LONG r = wr->timer->ref;
+        while (r > 0 && InterlockedCompareExchange( &wr->timer->ref, r + 1, r ) != r)
+            r = wr->timer->ref;
+        if (r > 0)
+        {
+            hr = IDispatcherQueueTimer_QueryInterface( &wr->timer->IDispatcherQueueTimer_iface, iid, (void **)out );
+            IDispatcherQueueTimer_Release( &wr->timer->IDispatcherQueueTimer_iface );
+        }
+    }
+    LeaveCriticalSection( wr->cs );
+    return hr;
+}
+
+static const void *const dqt_weak_ref_vtbl[] =
+{
+    dqt_weak_ref_QueryInterface,
+    dqt_weak_ref_AddRef,
+    dqt_weak_ref_Release,
+    dqt_weak_ref_Resolve,
+};
+
+static HRESULT WINAPI dqt_weak_source_QueryInterface( IUnknown *iface, REFIID iid, void **out )
+{
+    struct dispatcher_queue_timer *impl = impl_from_IWeakReferenceSource_timer( iface );
+    return IDispatcherQueueTimer_QueryInterface( &impl->IDispatcherQueueTimer_iface, iid, out );
+}
+
+static ULONG WINAPI dqt_weak_source_AddRef( IUnknown *iface )
+{
+    struct dispatcher_queue_timer *impl = impl_from_IWeakReferenceSource_timer( iface );
+    return IDispatcherQueueTimer_AddRef( &impl->IDispatcherQueueTimer_iface );
+}
+
+static ULONG WINAPI dqt_weak_source_Release( IUnknown *iface )
+{
+    struct dispatcher_queue_timer *impl = impl_from_IWeakReferenceSource_timer( iface );
+    return IDispatcherQueueTimer_Release( &impl->IDispatcherQueueTimer_iface );
+}
+
+static HRESULT WINAPI dqt_weak_source_GetWeakReference( IUnknown *iface, IUnknown **out )
+{
+    struct dispatcher_queue_timer *impl = impl_from_IWeakReferenceSource_timer( iface );
+    struct dqt_weak_ref *wr;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    EnterCriticalSection( &impl->queue->cs );
+    if (!impl->weak_ref)
+    {
+        if (!(wr = calloc( 1, sizeof(*wr) )))
+        {
+            LeaveCriticalSection( &impl->queue->cs );
+            return E_OUTOFMEMORY;
+        }
+        wr->lpVtbl = dqt_weak_ref_vtbl;
+        wr->ref = 1;
+        wr->timer = impl;
+        wr->cs = &impl->queue->cs;
+        impl->weak_ref = wr;
+    }
+    wr = impl->weak_ref;
+    InterlockedIncrement( &wr->ref );
+    LeaveCriticalSection( &impl->queue->cs );
+    *out = (IUnknown *)wr;
+    return S_OK;
+}
+
+static const void *const dqt_weak_source_vtbl[] =
+{
+    dqt_weak_source_QueryInterface,
+    dqt_weak_source_AddRef,
+    dqt_weak_source_Release,
+    dqt_weak_source_GetWeakReference,
+};
 
 /* TimeSpan.Duration is in 100 ns units; the Win32 timer takes milliseconds, minimum 1. */
 static UINT dq_timer_ms( const TimeSpan *interval )
@@ -624,6 +782,12 @@ static HRESULT WINAPI dispatcher_queue_timer_QueryInterface( IDispatcherQueueTim
         IDispatcherQueueTimer_AddRef( *out );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IWeakReferenceSource_local ))
+    {
+        *out = &impl->IWeakReferenceSource_iface;
+        IDispatcherQueueTimer_AddRef( &impl->IDispatcherQueueTimer_iface );
+        return S_OK;
+    }
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -639,14 +803,19 @@ static ULONG WINAPI dispatcher_queue_timer_Release( IDispatcherQueueTimer *iface
     ULONG ref = InterlockedDecrement( &impl->ref );
     if (!ref)
     {
+        struct dqt_weak_ref *wr;
         EnterCriticalSection( &queue->cs );
         if (impl->running) dispatcher_queue_timer_disarm( queue, impl );
         list_remove( &impl->entry );
+        wr = impl->weak_ref;
+        impl->weak_ref = NULL;
+        if (wr) wr->timer = NULL;
         thread = impl->hi_thread;
         hi_timer = impl->hi_timer;
         hi_stop = impl->hi_stop;
         impl->hi_thread = impl->hi_timer = impl->hi_stop = NULL;
         LeaveCriticalSection( &queue->cs );
+        if (wr) dqt_weak_ref_Release( (IUnknown *)wr );
         if (thread)
         {
             WaitForSingleObject( thread, INFINITE );
@@ -1141,6 +1310,8 @@ static struct dispatcher_queue *dispatcher_queue_alloc(void)
     queue->IDispatcherQueue2_iface.lpVtbl = &dispatcher_queue2_vtbl;
     queue->IMicrosoftUiDispatcherQueue3_iface.lpVtbl = (const IInspectableVtbl *)dispatcher_queue3_vtbl;
     queue->IMicrosoftUiDispatcherQueueInternal_iface.lpVtbl = (const IInspectableVtbl *)dispatcher_queue_internal_vtbl;
+    queue->IWeakReferenceSource_iface.lpVtbl = (const IUnknownVtbl *)dq_weak_source_vtbl;
+    InitOnceExecuteOnce( &dispatcher_queue_init_once, dispatcher_queue_init_once_cb, NULL, NULL );
     queue->ref = 1;
     queue->tid = 0;
     queue->hwnd = NULL;
@@ -1222,6 +1393,7 @@ static HRESULT WINAPI dispatcher_queue_CreateTimer( IDispatcherQueue *iface, IDi
     if (!result) return E_POINTER;
     if (!(timer = calloc( 1, sizeof(*timer) ))) return E_OUTOFMEMORY;
     timer->IDispatcherQueueTimer_iface.lpVtbl = &dispatcher_queue_timer_vtbl;
+    timer->IWeakReferenceSource_iface.lpVtbl = (const IUnknownVtbl *)dqt_weak_source_vtbl;
     timer->queue = queue;
     timer->ref = 1;
     list_init( &timer->handlers );
@@ -1557,6 +1729,117 @@ static const void *const dispatcher_queue_internal_vtbl[] =
     dispatcher_queue_internal_GetTrustLevel,
     dispatcher_queue_internal_add_Shutdown,
     dispatcher_queue_internal_remove_Shutdown,
+};
+
+static HRESULT WINAPI dq_weak_ref_QueryInterface( IUnknown *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IWeakReference_local ))
+    {
+        *out = iface;
+        IUnknown_AddRef( iface );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI dq_weak_ref_AddRef( IUnknown *iface )
+{
+    struct dq_weak_ref *wr = (struct dq_weak_ref *)iface;
+    return InterlockedIncrement( &wr->ref );
+}
+
+static ULONG WINAPI dq_weak_ref_Release( IUnknown *iface )
+{
+    struct dq_weak_ref *wr = (struct dq_weak_ref *)iface;
+    ULONG ref = InterlockedDecrement( &wr->ref );
+    if (!ref) free( wr );
+    return ref;
+}
+
+static HRESULT WINAPI dq_weak_ref_Resolve( IUnknown *iface, REFIID iid, IInspectable **out )
+{
+    struct dq_weak_ref *wr = (struct dq_weak_ref *)iface;
+    HRESULT hr = S_OK;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    EnterCriticalSection( &dispatcher_queue_list_lock );
+    if (wr->queue)
+    {
+        LONG r = wr->queue->ref;
+        while (r > 0 && InterlockedCompareExchange( &wr->queue->ref, r + 1, r ) != r)
+            r = wr->queue->ref;
+        if (r > 0)
+        {
+            hr = IDispatcherQueue_QueryInterface( &wr->queue->IDispatcherQueue_iface, iid, (void **)out );
+            IDispatcherQueue_Release( &wr->queue->IDispatcherQueue_iface );
+        }
+    }
+    LeaveCriticalSection( &dispatcher_queue_list_lock );
+    return hr;
+}
+
+static const void *const dq_weak_ref_vtbl[] =
+{
+    dq_weak_ref_QueryInterface,
+    dq_weak_ref_AddRef,
+    dq_weak_ref_Release,
+    dq_weak_ref_Resolve,
+};
+
+static HRESULT WINAPI dq_weak_source_QueryInterface( IUnknown *iface, REFIID iid, void **out )
+{
+    struct dispatcher_queue *impl = impl_from_IWeakReferenceSource( iface );
+    return IDispatcherQueue_QueryInterface( &impl->IDispatcherQueue_iface, iid, out );
+}
+
+static ULONG WINAPI dq_weak_source_AddRef( IUnknown *iface )
+{
+    struct dispatcher_queue *impl = impl_from_IWeakReferenceSource( iface );
+    return IDispatcherQueue_AddRef( &impl->IDispatcherQueue_iface );
+}
+
+static ULONG WINAPI dq_weak_source_Release( IUnknown *iface )
+{
+    struct dispatcher_queue *impl = impl_from_IWeakReferenceSource( iface );
+    return IDispatcherQueue_Release( &impl->IDispatcherQueue_iface );
+}
+
+static HRESULT WINAPI dq_weak_source_GetWeakReference( IUnknown *iface, IUnknown **out )
+{
+    struct dispatcher_queue *impl = impl_from_IWeakReferenceSource( iface );
+    struct dq_weak_ref *wr;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    EnterCriticalSection( &dispatcher_queue_list_lock );
+    if (!impl->weak_ref)
+    {
+        if (!(wr = calloc( 1, sizeof(*wr) )))
+        {
+            LeaveCriticalSection( &dispatcher_queue_list_lock );
+            return E_OUTOFMEMORY;
+        }
+        wr->lpVtbl = dq_weak_ref_vtbl;
+        wr->ref = 1;
+        wr->queue = impl;
+        impl->weak_ref = wr;
+    }
+    wr = impl->weak_ref;
+    InterlockedIncrement( &wr->ref );
+    LeaveCriticalSection( &dispatcher_queue_list_lock );
+    *out = (IUnknown *)wr;
+    return S_OK;
+}
+
+static const void *const dq_weak_source_vtbl[] =
+{
+    dq_weak_source_QueryInterface,
+    dq_weak_source_AddRef,
+    dq_weak_source_Release,
+    dq_weak_source_GetWeakReference,
 };
 
 static HRESULT dispatcher_queue_create_current( struct dispatcher_queue **out )

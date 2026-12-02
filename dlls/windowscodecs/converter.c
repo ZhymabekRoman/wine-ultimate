@@ -2264,6 +2264,9 @@ static HRESULT copypixels_to_64bppPRGBA(struct FormatConverter *This, const WICR
             if (prc)
                 return IWICBitmapSource_CopyPixels(This->source, prc, cbStride, cbBufferSize, pbBuffer);
             return S_OK;
+        case format_64bppRGBA:
+        case format_48bppRGB:
+        case format_32bppRGBA:
         case format_32bppPBGRA:
         case format_32bppBGRA:
         {

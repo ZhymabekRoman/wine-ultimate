@@ -191,6 +191,7 @@ extern const GUID IID_IMenuFlyout_UWP;
 extern const GUID IID_IMenuFlyout_UWP2;
 extern const GUID IID_INavigate_UWP;
 extern const GUID IID_INavigationTransitionInfo_UWP;
+extern const GUID IID_INavigationThemeTransition_UWP;
 extern const GUID IID_INavigationView2_UWP;
 extern const GUID IID_INavigationViewItem_UWP;
 extern const GUID IID_INavigationView_UWP;

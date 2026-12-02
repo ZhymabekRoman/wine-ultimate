@@ -104,6 +104,7 @@ struct app_instance_statics
 {
     IActivationFactory IActivationFactory_iface;
     IInspectable IAppInstanceStatics_iface;
+    IInspectable IMicrosoftAppInstanceStatics_iface;
     LONG ref;
 };
 
@@ -115,6 +116,11 @@ static inline struct app_instance_statics *impl_from_IActivationFactory_app_inst
 static inline struct app_instance_statics *impl_from_IAppInstanceStatics( IInspectable *iface )
 {
     return CONTAINING_RECORD( iface, struct app_instance_statics, IAppInstanceStatics_iface );
+}
+
+static inline struct app_instance_statics *impl_from_IMicrosoftAppInstanceStatics( IInspectable *iface )
+{
+    return CONTAINING_RECORD( iface, struct app_instance_statics, IMicrosoftAppInstanceStatics_iface );
 }
 
 static HRESULT WINAPI app_instance_statics_QueryInterface( IInspectable *iface, REFIID iid, void **out )
@@ -129,11 +135,16 @@ static HRESULT WINAPI app_instance_statics_QueryInterface( IInspectable *iface, 
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAppInstanceStatics ) ||
-        IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics ) ||
-        IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics2 ))
+        IsEqualGUID( iid, &IID_IAppInstanceStatics ))
     {
         *out = &impl->IAppInstanceStatics_iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics ) ||
+        IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics2 ))
+    {
+        *out = &impl->IMicrosoftAppInstanceStatics_iface;
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
@@ -149,6 +160,21 @@ static ULONG WINAPI app_instance_statics_AddRef( IInspectable *iface )
 static ULONG WINAPI app_instance_statics_Release( IInspectable *iface )
 {
     struct app_instance_statics *impl = impl_from_IAppInstanceStatics( iface );
+    return InterlockedDecrement( &impl->ref );
+}
+static HRESULT WINAPI ms_app_instance_statics_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+{
+    struct app_instance_statics *impl = impl_from_IMicrosoftAppInstanceStatics( iface );
+    return app_instance_statics_QueryInterface( &impl->IAppInstanceStatics_iface, iid, out );
+}
+static ULONG WINAPI ms_app_instance_statics_AddRef( IInspectable *iface )
+{
+    struct app_instance_statics *impl = impl_from_IMicrosoftAppInstanceStatics( iface );
+    return InterlockedIncrement( &impl->ref );
+}
+static ULONG WINAPI ms_app_instance_statics_Release( IInspectable *iface )
+{
+    struct app_instance_statics *impl = impl_from_IMicrosoftAppInstanceStatics( iface );
     return InterlockedDecrement( &impl->ref );
 }
 static HRESULT WINAPI app_instance_statics_GetIids( IInspectable *iface, ULONG *count, IID **iids )
@@ -952,11 +978,23 @@ static HRESULT WINAPI app_instances_Size( void *iface, UINT32 *size )
     *size = 1;
     return S_OK;
 }
+static HRESULT WINAPI app_instances_GetMany( void *iface, UINT32 start, UINT32 cap, IInspectable **items, UINT32 *actual )
+{
+    if (!actual) return E_POINTER;
+    if (start == 0 && cap >= 1 && items)
+    {
+        items[0] = (IInspectable *)&current_app_instance;
+        *actual = 1;
+        return S_OK;
+    }
+    *actual = 0;
+    return S_OK;
+}
 static const void *app_instances_vtbl[] =
 {
     app_instances_QueryInterface, app_instances_AddRef, app_instances_Release,
     app_instances_GetIids, app_instances_GetRuntimeClassName, app_instances_GetTrustLevel,
-    app_instances_IndexOf, app_instances_GetAt, app_instances_Size,
+    app_instances_GetAt, app_instances_Size, app_instances_IndexOf, app_instances_GetMany,
 };
 static const void *app_instances_obj = app_instances_vtbl;
 
@@ -1059,10 +1097,14 @@ static HRESULT WINAPI app_instance_statics_Unregister( IInspectable *iface )
 }
 static HRESULT WINAPI app_instance_statics_GetActivatedEventArgs( IInspectable *iface, IInspectable **result )
 {
-    TRACE( "app_instance_statics_GetActivatedEventArgs called\n" );
+    const WCHAR *uri = app_activation_current_uri();
+    const WCHAR *file = uri ? NULL : app_activation_current_file();
+
+    TRACE( "app_instance_statics_GetActivatedEventArgs called, uri %s file %s\n", debugstr_w( uri ), debugstr_w( file ) );
     if (!result) return E_POINTER;
-    *result = (IInspectable *)&app_activation_args_obj;
-    return S_OK;
+    *result = file ? activated_event_args_create_for_file( file )
+                   : activated_event_args_create_for_uri( uri );
+    return *result ? S_OK : E_OUTOFMEMORY;
 }
 
 static const void *app_instance_statics_vtbl[] =
@@ -1073,11 +1115,24 @@ static const void *app_instance_statics_vtbl[] =
     app_instance_statics_GetIids,
     app_instance_statics_GetRuntimeClassName,
     app_instance_statics_GetTrustLevel,
-    app_instance_statics_get_RecommendedInstance,
-    app_instance_statics_GetInstances,
-    app_instance_statics_FindOrRegisterInstanceForKey,
-    app_instance_statics_Unregister,
-    app_instance_statics_GetActivatedEventArgs,
+    app_instance_statics_get_RecommendedInstance,      /* slot 6 */
+    app_instance_statics_GetActivatedEventArgs,        /* slot 7 */
+    app_instance_statics_FindOrRegisterInstanceForKey, /* slot 8 */
+    app_instance_statics_Unregister,                   /* slot 9 */
+    app_instance_statics_GetInstances,                 /* slot 10 */
+};
+
+static const void *ms_app_instance_statics_vtbl[] =
+{
+    ms_app_instance_statics_QueryInterface,
+    ms_app_instance_statics_AddRef,
+    ms_app_instance_statics_Release,
+    app_instance_statics_GetIids,
+    app_instance_statics_GetRuntimeClassName,
+    app_instance_statics_GetTrustLevel,
+    app_instance_statics_get_RecommendedInstance,      /* slot 6: GetCurrent */
+    app_instance_statics_GetInstances,                 /* slot 7: GetInstances */
+    app_instance_statics_FindOrRegisterInstanceForKey, /* slot 8: FindOrRegisterForKey */
 };
 
 static HRESULT WINAPI app_instance_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
@@ -1092,11 +1147,16 @@ static HRESULT WINAPI app_instance_factory_QueryInterface( IActivationFactory *i
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IAppInstanceStatics ) ||
-        IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics ) ||
-        IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics2 ))
+    if (IsEqualGUID( iid, &IID_IAppInstanceStatics ))
     {
         *out = &impl->IAppInstanceStatics_iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics ) ||
+        IsEqualGUID( iid, &IID_IMicrosoftAppInstanceStatics2 ))
+    {
+        *out = &impl->IMicrosoftAppInstanceStatics_iface;
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
@@ -1141,6 +1201,7 @@ static struct app_instance_statics app_instance_statics_obj =
 {
     {&app_instance_factory_vtbl},
     {(IInspectableVtbl *)app_instance_statics_vtbl},
+    {(IInspectableVtbl *)ms_app_instance_statics_vtbl},
     1,
 };
 

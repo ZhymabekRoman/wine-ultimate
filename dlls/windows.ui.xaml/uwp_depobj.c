@@ -52,7 +52,7 @@ struct uwp_element *g_hovered_elem = NULL;
 struct uwp_element *g_last_created_page = NULL;
 /* Page element adopted by the last Frame.Navigate; rendered directly because
  * Frame.content often holds an unresolvable MCG RCW pointer. */
-struct uwp_element *g_navigated_page_el = NULL;
+__thread struct uwp_element *g_navigated_page_el = NULL;
 
 HWND g_popup_hwnd = NULL;
 HWND g_sub_popup_hwnd = NULL;

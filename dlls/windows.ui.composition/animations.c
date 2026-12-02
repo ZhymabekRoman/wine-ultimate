@@ -120,6 +120,21 @@ static const GUID IID_IPathKeyFrameAnimation_local =
 static const GUID IID_IBooleanKeyFrameAnimation_local =
     { 0x95e23a08, 0xd1f4, 0x4972, { 0x97, 0x70, 0x3e, 0xfe, 0x68, 0xd8, 0x2e, 0x14 } };
 
+static const GUID IID_IKeyFrameAnimation_WinUI =
+    { 0x5a8f57f0, 0xf059, 0x5b47, { 0xb3, 0x08, 0xc4, 0xc8, 0x0f, 0xc7, 0x12, 0x48 } };
+static const GUID IID_ICompositionAnimation_WinUI =
+    { 0xa829ccc8, 0x6fde, 0x5b90, { 0xad, 0x37, 0xef, 0xd3, 0x07, 0xe1, 0xb6, 0x31 } };
+static const GUID IID_ICompositionAnimation_WinUI_anim =
+    { 0xc4101447, 0xdfe4, 0x597f, { 0xb5, 0xbc, 0x96, 0x44, 0x3f, 0x5d, 0x18, 0xa1 } };
+static const GUID IID_ICompositionAnimation2_WinUI =
+    { 0x0926eb58, 0x8965, 0x5c74, { 0xbd, 0xac, 0x85, 0x2e, 0xbb, 0x5e, 0x85, 0x42 } };
+static const GUID IID_ICompositionAnimationBase_WinUI =
+    { 0xa77c0e5a, 0xf059, 0x4e85, { 0xbc, 0xef, 0xc0, 0x68, 0x69, 0x4c, 0xec, 0x78 } };
+static const GUID IID_ICompositionEasingFunction_WinUI =
+    { 0x8e1ecd0d, 0x57d8, 0x5bc9, { 0x9b, 0xcd, 0xe4, 0x3d, 0x0d, 0xd7, 0x33, 0xc4 } };
+static const GUID IID_ICompositionObject_WinUI_anim =
+    { 0x0e583d49, 0xfb5e, 0x5481, { 0xa4, 0x26, 0xd3, 0xc4, 0x1e, 0x05, 0x9a, 0x5a } };
+
 static inline struct keyframe_animation *impl_from_ICompositionAnimation( struct ICompositionAnimation *iface )
 {
     return CONTAINING_RECORD( iface, struct keyframe_animation, ICompositionAnimation_iface );
@@ -185,26 +200,31 @@ static HRESULT WINAPI keyframe_QueryInterface( struct ICompositionAnimation *ifa
     if (IsEqualGUID( iid, &IID_IUnknown )
         || IsEqualGUID( iid, &IID_IInspectable )
         || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionAnimation ))
+        || IsEqualGUID( iid, &IID_ICompositionAnimation )
+        || IsEqualGUID( iid, &IID_ICompositionAnimation_WinUI ))
     {
         *out = &impl->ICompositionAnimation_iface;
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_ICompositionAnimationBase ))
+    if (IsEqualGUID( iid, &IID_ICompositionAnimationBase )
+        || IsEqualGUID( iid, &IID_ICompositionAnimationBase_WinUI ))
     {
         *out = &impl->ICompositionAnimationBase_iface;
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_IKeyFrameAnimation_local )
-        || IsEqualGUID( iid, &IID_IKeyFrameAnimation4_local ))
+        || IsEqualGUID( iid, &IID_IKeyFrameAnimation4_local )
+        || IsEqualGUID( iid, &IID_IKeyFrameAnimation_WinUI ))
     {
         *out = &impl->IKeyFrameAnimation_iface;
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IKeyFrameAnimation2_local ))
+    if (IsEqualGUID( iid, &IID_IKeyFrameAnimation2_local )
+        || IsEqualGUID( iid, &IID_ICompositionAnimation2_WinUI )
+        || IsEqualGUID( iid, &IID_ICompositionAnimation_WinUI_anim ))
     {
         *out = &impl->IKeyFrameAnimation2_iface;
         IInspectable_AddRef( (IInspectable *)*out );
@@ -231,7 +251,8 @@ static HRESULT WINAPI keyframe_QueryInterface( struct ICompositionAnimation *ifa
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_ICompositionObject ))
+    if (IsEqualGUID( iid, &IID_ICompositionObject )
+        || IsEqualGUID( iid, &IID_ICompositionObject_WinUI_anim ))
     {
         *out = &impl->ICompositionObject_iface;
         IInspectable_AddRef( (IInspectable *)*out );
@@ -691,6 +712,10 @@ static const void *kfa2_vtbl[] =
     kfa2_put_Direction,
     kfa2_slot8,
     kfa2_slot9,
+    kfa2_slot8,
+    kfa2_slot8,
+    kfa2_slot8,
+    kfa2_slot8,
 };
 
 static inline struct keyframe_animation *impl_from_kfa3( void *iface )
@@ -830,13 +855,15 @@ static HRESULT WINAPI expression_QueryInterface( struct ICompositionAnimation *i
     if (IsEqualGUID( iid, &IID_IUnknown )
         || IsEqualGUID( iid, &IID_IInspectable )
         || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionAnimation ))
+        || IsEqualGUID( iid, &IID_ICompositionAnimation )
+        || IsEqualGUID( iid, &IID_ICompositionAnimation_WinUI ))
     {
         *out = &impl->ICompositionAnimation_iface;
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_ICompositionAnimationBase ))
+    if (IsEqualGUID( iid, &IID_ICompositionAnimationBase )
+        || IsEqualGUID( iid, &IID_ICompositionAnimationBase_WinUI ))
     {
         *out = &impl->ICompositionAnimationBase_iface;
         IInspectable_AddRef( (IInspectable *)*out );
@@ -848,14 +875,17 @@ static HRESULT WINAPI expression_QueryInterface( struct ICompositionAnimation *i
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_ICompositionObject ))
+    if (IsEqualGUID( iid, &IID_ICompositionObject )
+        || IsEqualGUID( iid, &IID_ICompositionObject_WinUI_anim ))
     {
         *out = &impl->ICompositionObject_iface;
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_IKeyFrameAnimation2_local )
-        || IsEqualGUID( iid, &IID_IKeyFrameAnimation5_local ))
+        || IsEqualGUID( iid, &IID_IKeyFrameAnimation5_local )
+        || IsEqualGUID( iid, &IID_ICompositionAnimation2_WinUI )
+        || IsEqualGUID( iid, &IID_ICompositionAnimation_WinUI_anim ))
     {
         *out = &impl->ICompositionAnimation5_iface;
         IInspectable_AddRef( (IInspectable *)*out );
@@ -1123,7 +1153,8 @@ static HRESULT WINAPI easing_QueryInterface( struct ICompositionEasingFunction *
     if (IsEqualGUID( iid, &IID_IUnknown )
         || IsEqualGUID( iid, &IID_IInspectable )
         || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionEasingFunction ))
+        || IsEqualGUID( iid, &IID_ICompositionEasingFunction )
+        || IsEqualGUID( iid, &IID_ICompositionEasingFunction_WinUI ))
     {
         *out = &impl->ICompositionEasingFunction_iface;
         IInspectable_AddRef( (IInspectable *)*out );
@@ -1151,7 +1182,8 @@ static HRESULT WINAPI easing_QueryInterface( struct ICompositionEasingFunction *
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_ICompositionObject ))
+    if (IsEqualGUID( iid, &IID_ICompositionObject )
+        || IsEqualGUID( iid, &IID_ICompositionObject_WinUI_anim ))
     {
         *out = &impl->ICompositionObject_iface;
         IInspectable_AddRef( (IInspectable *)*out );

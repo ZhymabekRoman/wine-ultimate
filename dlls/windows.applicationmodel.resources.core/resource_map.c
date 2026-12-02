@@ -323,7 +323,6 @@ HRESULT map_lookup_ctx( struct res_map *map, const WCHAR *key, const pri_qual *c
     if (!wcsnicmp( key, L"ms-resource:", 12 ))
     {
         const WCHAR *p = key + 12;
-        WCHAR *q;
         if (p[0] == L'/' && p[1] == L'/' && p[2] == L'/')
             p += 3;
         else if (p[0] == L'/' && p[1] == L'/')
@@ -333,10 +332,14 @@ HRESULT map_lookup_ctx( struct res_map *map, const WCHAR *key, const pri_qual *c
             if (*p == L'/') p++;
         }
         while (*p == L'/' || *p == L'\\') p++;
-        lstrcpynW( stripped, p, ARRAYSIZE( stripped ) );
-        for (q = stripped; *q; q++) if (*q == L'/') *q = L'\\';
-        key = stripped;
+        key = p;
     }
+    lstrcpynW( stripped, key, ARRAYSIZE( stripped ) );
+    {
+        WCHAR *q;
+        for (q = stripped; *q; q++) if (*q == L'/') *q = L'\\';
+    }
+    key = stripped;
 
     full[0] = 0;
     if (map->prefix) lstrcpynW( full, map->prefix, ARRAYSIZE( full ));
@@ -349,7 +352,31 @@ HRESULT map_lookup_ctx( struct res_map *map, const WCHAR *key, const pri_qual *c
         pri_free_result( NULL, quals );
         return hr;
     }
-    if (idx && (!map->prefix || !map->prefix[0]) && wcsnicmp( key, L"Resources\\", 10 ))
+    if (idx && map->prefix && map->prefix[0])
+    {
+        size_t plen = wcslen( map->prefix );
+        if ((plen < 10 || wcsicmp( map->prefix + plen - 10, L"Resources\\" )) && wcsnicmp( key, L"Resources\\", 10 ))
+        {
+            lstrcpynW( full, map->prefix, ARRAYSIZE( full ) );
+            lstrcatW( full, L"Resources\\" );
+            lstrcatW( full, key );
+            if (pri_lookup( idx, full, ctx, ctxcount, namebuf, ARRAYSIZE( namebuf ),
+                            &value, &quals, &qcount ))
+            {
+                HRESULT hr = create_candidate( full, value, quals, qcount, out );
+                pri_free_result( NULL, quals );
+                return hr;
+            }
+        }
+        if (pri_lookup( idx, key, ctx, ctxcount, namebuf, ARRAYSIZE( namebuf ),
+                        &value, &quals, &qcount ))
+        {
+            HRESULT hr = create_candidate( key, value, quals, qcount, out );
+            pri_free_result( NULL, quals );
+            return hr;
+        }
+    }
+    if (idx && wcsnicmp( key, L"Resources\\", 10 ))
     {
         lstrcpynW( full, L"Resources\\", ARRAYSIZE( full ) );
         lstrcatW( full, key );

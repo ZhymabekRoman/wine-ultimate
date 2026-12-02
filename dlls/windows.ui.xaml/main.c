@@ -1384,7 +1384,10 @@ static const void *property_changed_event_args_vtbl[] =
 
 static HRESULT property_changed_args_create( HSTRING name, IInspectable *outer, IInspectable **inner, void **out )
 {
-    struct property_changed_event_args *impl = calloc( 1, sizeof(*impl) );
+    struct property_changed_event_args *impl;
+    if (!out) return E_POINTER;
+    if (outer && !inner) return E_INVALIDARG;
+    impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl = property_changed_event_args_vtbl;
     impl->inner_vtbl = pcea_inner_vtbl;
@@ -1394,7 +1397,8 @@ static HRESULT property_changed_args_create( HSTRING name, IInspectable *outer, 
     if (inner)
     {
         *inner = (IInspectable *)&impl->inner_vtbl;
-        InterlockedIncrement( &impl->ref );
+        if (!outer)
+            InterlockedIncrement( &impl->ref );
     }
     *out = &impl->vtbl;
     return S_OK;

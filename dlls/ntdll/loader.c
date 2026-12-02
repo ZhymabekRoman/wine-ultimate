@@ -3122,16 +3122,27 @@ static const WCHAR *get_package_load_path( void )
             SIZE_T dlen = end - image;
             if (dlen > 0 && dlen < ARRAY_SIZE(pkg_dir))
             {
+                int up;
+                BOOL found = FALSE;
                 memcpy( pkg_dir, image, dlen * sizeof(WCHAR) );
                 pkg_dir[dlen] = 0;
-                if (dlen + 18 < ARRAY_SIZE(manifest_path))
+                for (up = 0; up < 3; up++)
                 {
-                    wcscpy( manifest_path, pkg_dir );
-                    wcscat( manifest_path, L"\\AppxManifest.xml" );
-                    if (!dos_path_exists( manifest_path, FALSE ))
-                        pkg_dir[0] = 0;
+                    WCHAR *sl;
+                    if (wcslen( pkg_dir ) + 18 < ARRAY_SIZE(manifest_path))
+                    {
+                        wcscpy( manifest_path, pkg_dir );
+                        wcscat( manifest_path, L"\\AppxManifest.xml" );
+                        if (dos_path_exists( manifest_path, FALSE ))
+                        {
+                            found = TRUE;
+                            break;
+                        }
+                    }
+                    if (!(sl = wcsrchr( pkg_dir, '\\' )) || sl == pkg_dir || sl[-1] == ':') break;
+                    *sl = 0;
                 }
-                else pkg_dir[0] = 0;
+                if (!found) pkg_dir[0] = 0;
             }
         }
 

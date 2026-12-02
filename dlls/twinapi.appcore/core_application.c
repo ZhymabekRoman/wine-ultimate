@@ -68,6 +68,8 @@ struct factory
     IStaticLifetime IStaticLifetime_iface;
     IWineSessionProperties IWineSessionProperties_iface;
     ICoreImmersiveApplication ICoreImmersiveApplication_iface;
+    ICoreImmersiveApplication2 ICoreImmersiveApplication2_iface;
+    ICoreImmersiveApplication3 ICoreImmersiveApplication3_iface;
     __FIMap_2_HSTRING_IInspectable *static_map;
     LONG ref;
 };
@@ -130,6 +132,20 @@ static HRESULT WINAPI activation_factory_QueryInterface( IActivationFactory *ifa
     {
         IActivationFactory_AddRef( &impl->IActivationFactory_iface );
         *out = &impl->ICoreImmersiveApplication_iface;
+        return S_OK;
+    }
+
+    if (IsEqualGUID( iid, &IID_ICoreImmersiveApplication2 ))
+    {
+        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
+        *out = &impl->ICoreImmersiveApplication2_iface;
+        return S_OK;
+    }
+
+    if (IsEqualGUID( iid, &IID_ICoreImmersiveApplication3 ))
+    {
+        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
+        *out = &impl->ICoreImmersiveApplication3_iface;
         return S_OK;
     }
 
@@ -248,7 +264,10 @@ struct core_application_view
     LONG ref;
     ICoreApplicationViewTitleBar *title_bar;
     __FIMap_2_HSTRING_IInspectable *properties;
+    __x_ABI_CWindows_CUI_CCore_CICoreWindow *view_core_window;
 };
+
+static __thread ICoreApplicationView *thread_core_application_view;
 
 static inline struct core_application_view *impl_from_ICoreApplicationView( ICoreApplicationView *iface )
 {
@@ -363,7 +382,12 @@ static HRESULT WINAPI core_application_view_get_CoreWindow( ICoreApplicationView
     if (!value) return E_POINTER;
     *value = NULL;
 
-    if (cached_main_core_window)
+    if (impl->view_core_window)
+    {
+        *value = impl->view_core_window;
+        __x_ABI_CWindows_CUI_CCore_CICoreWindow_AddRef( *value );
+    }
+    else if (cached_main_core_window)
     {
         *value = cached_main_core_window;
         __x_ABI_CWindows_CUI_CCore_CICoreWindow_AddRef( *value );
@@ -423,7 +447,12 @@ static const GUID IID_ISplashScreen = {0xca4d975c, 0xd4d6, 0x43f0, {0x97, 0xc0, 
 static const GUID IID_IProtocolActivatedEventArgs = {0x6095f4dd, 0xb7c0, 0x46ab, {0x81, 0xfe, 0xd9, 0x0f, 0x36, 0xd0, 0x0d, 0x24}};
 /* Windows.ApplicationModel.Activation.IFileActivatedEventArgs */
 static const GUID IID_IFileActivatedEventArgs = {0xbb2afc33, 0x93b1, 0x42ed, {0x8b, 0x26, 0x23, 0x6d, 0xd9, 0xc7, 0x84, 0x96}};
-static const GUID IID_IAppActivationArguments = {0xd84a0c12, 0x5c8f, 0x438c, {0x83, 0xcb, 0xc2, 0x8f, 0xcc, 0x0b, 0x2f, 0xdb}};
+/* Windows.ApplicationModel.Activation.IFileActivatedEventArgsWithNeighboringFiles */
+static const GUID IID_IFileActivatedEventArgsWithNeighboringFiles = {0x433ba1a4, 0xe1e2, 0x48fd, {0xb7, 0xfc, 0xb5, 0xd6, 0xee, 0xe6, 0x50, 0x33}};
+/* Windows.ApplicationModel.Activation.IProtocolActivatedEventArgsWithCallerPackageFamilyNameAndData */
+static const GUID IID_IProtocolWithCallerAndData = {0xd84a0c12, 0x5c8f, 0x438c, {0x83, 0xcb, 0xc2, 0x8f, 0xcc, 0x0b, 0x2f, 0xdb}};
+/* Microsoft.Windows.AppLifecycle.IAppActivationArguments */
+static const GUID IID_IAppActivationArguments = {0x14f99eaf, 0x1580, 0x5062, {0xbd, 0xc8, 0xd5, 0xd1, 0xc3, 0x11, 0x38, 0xfb}};
 static const GUID IID_IIterable_HSTRING_IInspectable = {0xfe2f3d47, 0x5d47, 0x5499, {0x83, 0x74, 0x43, 0x0c, 0x7c, 0xda, 0x02, 0x04}};
 
 struct activated_event_args
@@ -436,7 +465,9 @@ struct activated_event_args
     const void *IApplicationViewActivatedEventArgs_vtbl;
     const void *IViewSwitcherProvider_vtbl;
     const void *IProtocolActivatedEventArgs_vtbl;
+    const void *IProtocolWithCallerAndData_vtbl;
     const void *IFileActivatedEventArgs_vtbl;
+    const void *IFileActivatedEventArgsWithNeighboringFiles_vtbl;
     const void *IAppActivationArguments_vtbl;
     void *splash;
     IInspectable *prop_set;
@@ -506,9 +537,14 @@ static HRESULT WINAPI activated_event_args_QueryInterface( __x_ABI_CWindows_CApp
         IsEqualGUID( iid, &IID_ILaunchActivatedEventArgs_WinUI ) ||
         IsEqualGUID( iid, &IID_ILaunchActivatedEventArgs_WinUI2 ))
     {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->ILaunchActivatedEventArgs_vtbl;
-        return S_OK;
+        if (impl->kind == ActivationKind_Launch)
+        {
+            InterlockedIncrement( &impl->ref );
+            *out = &impl->ILaunchActivatedEventArgs_vtbl;
+            return S_OK;
+        }
+        *out = NULL;
+        return E_NOINTERFACE;
     }
     if (IsEqualGUID( iid, &IID_IActivatedEventArgsWithUser ))
     {
@@ -518,15 +554,25 @@ static HRESULT WINAPI activated_event_args_QueryInterface( __x_ABI_CWindows_CApp
     }
     if (IsEqualGUID( iid, &IID_IPrelaunchActivatedEventArgs ))
     {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IPrelaunchActivatedEventArgs_vtbl;
-        return S_OK;
+        if (impl->kind == ActivationKind_Launch)
+        {
+            InterlockedIncrement( &impl->ref );
+            *out = &impl->IPrelaunchActivatedEventArgs_vtbl;
+            return S_OK;
+        }
+        *out = NULL;
+        return E_NOINTERFACE;
     }
     if (IsEqualGUID( iid, &IID_ILaunchActivatedEventArgs2 ))
     {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->ILaunchActivatedEventArgs2_vtbl;
-        return S_OK;
+        if (impl->kind == ActivationKind_Launch)
+        {
+            InterlockedIncrement( &impl->ref );
+            *out = &impl->ILaunchActivatedEventArgs2_vtbl;
+            return S_OK;
+        }
+        *out = NULL;
+        return E_NOINTERFACE;
     }
     if (IsEqualGUID( iid, &IID_IApplicationViewActivatedEventArgs ))
     {
@@ -562,6 +608,17 @@ static HRESULT WINAPI activated_event_args_QueryInterface( __x_ABI_CWindows_CApp
         *out = NULL;
         return E_NOINTERFACE;
     }
+    if (IsEqualGUID( iid, &IID_IFileActivatedEventArgsWithNeighboringFiles ))
+    {
+        if (impl->kind == ActivationKind_File)
+        {
+            InterlockedIncrement( &impl->ref );
+            *out = &impl->IFileActivatedEventArgsWithNeighboringFiles_vtbl;
+            return S_OK;
+        }
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
     if (IsEqualGUID( iid, &IID_ISplashScreen ))
     {
         if (impl->splash)
@@ -570,6 +627,17 @@ static HRESULT WINAPI activated_event_args_QueryInterface( __x_ABI_CWindows_CApp
             *out = impl->splash;
             return S_OK;
         }
+    }
+    if (IsEqualGUID( iid, &IID_IProtocolWithCallerAndData ))
+    {
+        if (impl->kind == ActivationKind_Protocol)
+        {
+            InterlockedIncrement( &impl->ref );
+            *out = &impl->IProtocolWithCallerAndData_vtbl;
+            return S_OK;
+        }
+        *out = NULL;
+        return E_NOINTERFACE;
     }
     if (IsEqualGUID( iid, &IID_IAppActivationArguments ))
     {
@@ -592,6 +660,7 @@ static HRESULT WINAPI activated_event_args_QueryInterface( __x_ABI_CWindows_CApp
             return IInspectable_QueryInterface( impl->prop_set, iid, out );
     }
     FIXME( "activated_event_args: %s not implemented.\n", debugstr_guid( iid ) );
+    TRACE( "activated_event_args_QI unmatched iid %s kind=%d\n", debugstr_guid( iid ), impl->kind );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -1213,6 +1282,7 @@ static HRESULT WINAPI file_vec_QI( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &v->ref );
         return S_OK;
     }
+    TRACE( "file_vec_QI unmatched iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -1234,6 +1304,7 @@ static ULONG WINAPI file_vec_Release( void *iface )
 static HRESULT WINAPI file_vec_GetAt( void *iface, UINT32 idx, void **out )
 {
     struct file_item_vecview *v = (struct file_item_vecview *)iface;
+    TRACE( "file_vec_GetAt idx=%u item=%p\n", idx, v->item );
     if (!out) return E_POINTER;
     if (idx != 0 || !v->item) { *out = NULL; return E_BOUNDS; }
     *out = v->item;
@@ -1243,6 +1314,7 @@ static HRESULT WINAPI file_vec_GetAt( void *iface, UINT32 idx, void **out )
 static HRESULT WINAPI file_vec_get_Size( void *iface, UINT32 *size )
 {
     struct file_item_vecview *v = (struct file_item_vecview *)iface;
+    TRACE( "file_vec_get_Size size=%u\n", v->item ? 1 : 0 );
     if (size) *size = v->item ? 1 : 0;
     return S_OK;
 }
@@ -1386,6 +1458,69 @@ static const void *file_activated_vtbl_array[] =
     file_activated_get_Files, file_activated_get_Verb,
 };
 
+static inline struct activated_event_args *impl_from_IFileActivatedEventArgsWithNeighboringFiles( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct activated_event_args, IFileActivatedEventArgsWithNeighboringFiles_vtbl );
+}
+static HRESULT WINAPI file_activated_nb_QI( void *iface, REFIID iid, void **out )
+{
+    return activated_event_args_QueryInterface( &impl_from_IFileActivatedEventArgsWithNeighboringFiles( iface )->IActivatedEventArgs_iface, iid, out );
+}
+static ULONG WINAPI file_activated_nb_AddRef( void *iface )
+{
+    return activated_event_args_AddRef( &impl_from_IFileActivatedEventArgsWithNeighboringFiles( iface )->IActivatedEventArgs_iface );
+}
+static ULONG WINAPI file_activated_nb_Release( void *iface )
+{
+    return activated_event_args_Release( &impl_from_IFileActivatedEventArgsWithNeighboringFiles( iface )->IActivatedEventArgs_iface );
+}
+static HRESULT WINAPI file_activated_nb_get_NeighboringFilesQuery( void *iface, void **value )
+{
+    if (!value) return E_POINTER;
+    *value = NULL;
+    return S_OK;
+}
+static const void *file_activated_nb_vtbl_array[] =
+{
+    file_activated_nb_QI, file_activated_nb_AddRef, file_activated_nb_Release,
+    activated_event_args_GetIids, activated_event_args_GetRuntimeClassName, activated_event_args_GetTrustLevel,
+    file_activated_nb_get_NeighboringFilesQuery,
+};
+
+static inline struct activated_event_args *impl_from_IProtocolWithCallerAndData( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct activated_event_args, IProtocolWithCallerAndData_vtbl );
+}
+static HRESULT WINAPI proto_caller_QI( void *iface, REFIID iid, void **out )
+{
+    return activated_event_args_QueryInterface( &impl_from_IProtocolWithCallerAndData( iface )->IActivatedEventArgs_iface, iid, out );
+}
+static ULONG WINAPI proto_caller_AddRef( void *iface )
+{
+    return activated_event_args_AddRef( &impl_from_IProtocolWithCallerAndData( iface )->IActivatedEventArgs_iface );
+}
+static ULONG WINAPI proto_caller_Release( void *iface )
+{
+    return activated_event_args_Release( &impl_from_IProtocolWithCallerAndData( iface )->IActivatedEventArgs_iface );
+}
+static HRESULT WINAPI proto_caller_get_CallerPackageFamilyName( void *iface, HSTRING *value )
+{
+    if (!value) return E_POINTER;
+    return WindowsCreateString( L"", 0, value );
+}
+static HRESULT WINAPI proto_caller_get_Data( void *iface, void **value )
+{
+    if (!value) return E_POINTER;
+    *value = NULL;
+    return S_OK;
+}
+static const void *proto_caller_vtbl_array[] =
+{
+    proto_caller_QI, proto_caller_AddRef, proto_caller_Release,
+    activated_event_args_GetIids, activated_event_args_GetRuntimeClassName, activated_event_args_GetTrustLevel,
+    proto_caller_get_CallerPackageFamilyName, proto_caller_get_Data,
+};
+
 static inline struct activated_event_args *impl_from_IAppActivationArguments( void *iface )
 {
     return CONTAINING_RECORD( iface, struct activated_event_args, IAppActivationArguments_vtbl );
@@ -1448,7 +1583,9 @@ static __x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgs *acti
     impl->IApplicationViewActivatedEventArgs_vtbl = appview_vtbl_array;
     impl->IViewSwitcherProvider_vtbl = viewswitch_vtbl_array;
     impl->IProtocolActivatedEventArgs_vtbl = protocol_vtbl_array;
+    impl->IProtocolWithCallerAndData_vtbl = proto_caller_vtbl_array;
     impl->IFileActivatedEventArgs_vtbl = file_activated_vtbl_array;
+    impl->IFileActivatedEventArgsWithNeighboringFiles_vtbl = file_activated_nb_vtbl_array;
     impl->IAppActivationArguments_vtbl = app_act_args_vtbl;
     impl->splash = create_splash_screen();
     impl->ref = 1;
@@ -3467,8 +3604,14 @@ static HRESULT WINAPI core_application_get_Properties( ICoreApplication *iface, 
 
 static HRESULT WINAPI core_application_GetCurrentView( ICoreApplication *iface, ICoreApplicationView **value )
 {
-    FIXME( "iface %p, value %p semi-stub.\n", iface, value );
+    TRACE( "iface %p, value %p.\n", iface, value );
     if (!value) return E_POINTER;
+    if (thread_core_application_view)
+    {
+        *value = thread_core_application_view;
+        ICoreApplicationView_AddRef( *value );
+        return S_OK;
+    }
     *value = core_application_view_get();
     return *value ? S_OK : E_OUTOFMEMORY;
 }
@@ -4270,14 +4413,103 @@ static HRESULT WINAPI immersive_app_get_Views( ICoreImmersiveApplication *iface,
     return E_NOTIMPL;
 }
 
+struct secondary_view_init
+{
+    struct core_application_view *view;
+    HANDLE ready_event;
+    HRESULT hr;
+};
+
+static DWORD WINAPI secondary_view_thread_proc( void *param )
+{
+    struct secondary_view_init *init = param;
+    struct core_application_view *view = init->view;
+    typedef HRESULT (WINAPI *pfn_PrivateCreateCoreWindow)( DWORD, const WCHAR *, INT, INT, UINT, UINT, DWORD, HWND, const GUID *, void ** );
+    HMODULE ui_mod;
+    pfn_PrivateCreateCoreWindow create_cw = NULL;
+    __x_ABI_CWindows_CUI_CCore_CICoreWindow *cw = NULL;
+    __x_ABI_CWindows_CUI_CCore_CICoreDispatcher *disp = NULL;
+
+    RoInitialize( RO_INIT_SINGLETHREADED );
+    thread_core_application_view = &view->ICoreApplicationView_iface;
+
+    ui_mod = LoadLibraryW( L"windows.ui.dll" );
+    if (ui_mod) create_cw = (pfn_PrivateCreateCoreWindow)GetProcAddress( ui_mod, (const char *)(ULONG_PTR)1500 );
+    if (create_cw)
+        init->hr = create_cw( 1, L"SecondaryView", 0, 0, 800, 600, 0, NULL,
+                              &IID___x_ABI_CWindows_CUI_CCore_CICoreWindow, (void **)&cw );
+    else
+        init->hr = E_FAIL;
+
+    if (SUCCEEDED(init->hr) && cw)
+    {
+        view->view_core_window = cw;
+        __x_ABI_CWindows_CUI_CCore_CICoreWindow_AddRef( cw );
+        __x_ABI_CWindows_CUI_CCore_CICoreWindow_get_Dispatcher( cw, &disp );
+    }
+
+    SetEvent( init->ready_event );
+
+    if (disp)
+    {
+        __x_ABI_CWindows_CUI_CCore_CICoreDispatcher_ProcessEvents( disp, CoreProcessEventsOption_ProcessUntilQuit );
+        __x_ABI_CWindows_CUI_CCore_CICoreDispatcher_Release( disp );
+    }
+    if (cw) __x_ABI_CWindows_CUI_CCore_CICoreWindow_Release( cw );
+    RoUninitialize();
+    return 0;
+}
+
+static HRESULT secondary_view_create( ICoreApplicationView **out )
+{
+    struct core_application_view *impl;
+    struct secondary_view_init init;
+    HANDLE th;
+
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
+    impl->ICoreApplicationView_iface.lpVtbl = &core_application_view_vtbl;
+    impl->ICoreApplicationView2_iface.lpVtbl = &core_application_view2_vtbl;
+    impl->ICoreApplicationView3_iface.lpVtbl = &core_application_view3_vtbl;
+    impl->ICoreApplicationView6_iface.lpVtbl = (const IInspectableVtbl *)core_application_view6_vtbl;
+    impl->ref = 1;
+
+    init.view = impl;
+    init.ready_event = CreateEventW( NULL, TRUE, FALSE, NULL );
+    init.hr = E_FAIL;
+    if (!init.ready_event)
+    {
+        free( impl );
+        return E_OUTOFMEMORY;
+    }
+
+    th = CreateThread( NULL, 0, secondary_view_thread_proc, &init, 0, NULL );
+    if (!th)
+    {
+        CloseHandle( init.ready_event );
+        free( impl );
+        return E_FAIL;
+    }
+    CloseHandle( th );
+    WaitForSingleObject( init.ready_event, 5000 );
+    CloseHandle( init.ready_event );
+
+    if (FAILED(init.hr))
+    {
+        ICoreApplicationView_Release( &impl->ICoreApplicationView_iface );
+        return init.hr;
+    }
+    *out = &impl->ICoreApplicationView_iface;
+    return S_OK;
+}
+
 static HRESULT WINAPI immersive_app_CreateNewView( ICoreImmersiveApplication *iface,
         HSTRING runtime_type, HSTRING entry_point, ICoreApplicationView **view )
 {
     TRACE( "iface %p, runtime_type %s, entry_point %s, view %p\n",
            iface, debugstr_hstring( runtime_type ), debugstr_hstring( entry_point ), view );
-    if (!view) return E_POINTER;
-    *view = core_application_view_get();
-    return *view ? S_OK : E_OUTOFMEMORY;
+    return secondary_view_create( view );
 }
 
 static HRESULT WINAPI immersive_app_get_MainView( ICoreImmersiveApplication *iface,
@@ -4302,6 +4534,46 @@ static const struct ICoreImmersiveApplicationVtbl immersive_app_vtbl =
     immersive_app_get_MainView,
 };
 
+DEFINE_IINSPECTABLE( immersive_app2, ICoreImmersiveApplication2, struct factory, IActivationFactory_iface )
+
+static HRESULT WINAPI immersive_app2_CreateNewViewFromMainView( ICoreImmersiveApplication2 *iface,
+        ICoreApplicationView **view )
+{
+    TRACE( "iface %p, view %p\n", iface, view );
+    return secondary_view_create( view );
+}
+
+static const struct ICoreImmersiveApplication2Vtbl immersive_app2_vtbl =
+{
+    immersive_app2_QueryInterface,
+    immersive_app2_AddRef,
+    immersive_app2_Release,
+    immersive_app2_GetIids,
+    immersive_app2_GetRuntimeClassName,
+    immersive_app2_GetTrustLevel,
+    immersive_app2_CreateNewViewFromMainView,
+};
+
+DEFINE_IINSPECTABLE( immersive_app3, ICoreImmersiveApplication3, struct factory, IActivationFactory_iface )
+
+static HRESULT WINAPI immersive_app3_CreateNewViewWithViewSource( ICoreImmersiveApplication3 *iface,
+        IFrameworkViewSource *view_source, ICoreApplicationView **view )
+{
+    TRACE( "iface %p, view_source %p, view %p\n", iface, view_source, view );
+    return secondary_view_create( view );
+}
+
+static const struct ICoreImmersiveApplication3Vtbl immersive_app3_vtbl =
+{
+    immersive_app3_QueryInterface,
+    immersive_app3_AddRef,
+    immersive_app3_Release,
+    immersive_app3_GetIids,
+    immersive_app3_GetRuntimeClassName,
+    immersive_app3_GetTrustLevel,
+    immersive_app3_CreateNewViewWithViewSource,
+};
+
 static struct factory factory =
 {
     {&activation_factory_vtbl},
@@ -4311,6 +4583,8 @@ static struct factory factory =
     {&static_lifetime_vtbl},
     {&factory_session_vtbl},
     {&immersive_app_vtbl},
+    {&immersive_app2_vtbl},
+    {&immersive_app3_vtbl},
     NULL,
     1,
 };

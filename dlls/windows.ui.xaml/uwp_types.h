@@ -545,6 +545,17 @@ struct uwp_style_anim_ext
     double scale_y;
     double center_x;
     double center_y;
+    double matrix[6];
+    BOOL has_matrix;
+    float transform_matrix[16];
+    BOOL has_transform_matrix;
+    float vec_scale[3];
+    BOOL has_vec_scale;
+    float vec_translation[3];
+    float vec_center[3];
+    float vec_rot_axis[3];
+    BOOL has_vec_rot_axis;
+    float vec_rotation;
     IInspectable *converter;
     IInspectable *converter_param;
     WCHAR converter_lang[32];
@@ -565,6 +576,7 @@ struct uwp_element
     IInspectable IUIElement_iface;
     IInspectable IUIElement_WinUI_iface;
     IInspectable IFrameworkElement_iface;
+    IInspectable IFrameworkElement_WinUI_iface;
     IInspectable IFrameworkElement2_iface;
     IInspectable IFrameworkElement3_iface;
     IInspectable IFrameworkElement7_iface;
@@ -632,6 +644,7 @@ struct uwp_element
     IInspectable IInputScopeName_iface;
     INT32 input_scope_name_value;
     IInspectable IXamlRoot_iface;
+    IInspectable IXamlRoot_WinUI_iface;
     IInspectable *xaml_root_shadow;
     IInspectable *xaml_root_override;
     IInspectable IButtonWithFlyout_iface;
@@ -857,6 +870,7 @@ struct uwp_element
     IInspectable *fill_brush;
     IInspectable *comp_brush;
     IInspectable *ecp_visual;
+    IDCompositionVisual *ecp_host_visual;
     struct uwp_element *next_reg;
     IInspectable *provider_inst;
     void *outer_unk;

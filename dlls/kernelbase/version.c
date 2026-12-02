@@ -1990,12 +1990,23 @@ static BOOL WINAPI init_appmodel_auto_identity( INIT_ONCE *once, void *param, vo
     *slash = 0;
     lstrcpynW( exe_dir, exe_path, ARRAY_SIZE(exe_dir) );
 
-    if (wcslen( exe_dir ) + 18 >= ARRAY_SIZE(manifest_path)) return TRUE;
-    lstrcpyW( manifest_path, exe_dir );
-    lstrcatW( manifest_path, L"\\AppxManifest.xml" );
-
-    hfile = CreateFileW( manifest_path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                         NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
+    hfile = INVALID_HANDLE_VALUE;
+    {
+        int up;
+        for (up = 0; up < 3; up++)
+        {
+            if (wcslen( exe_dir ) + 18 < ARRAY_SIZE(manifest_path))
+            {
+                lstrcpyW( manifest_path, exe_dir );
+                lstrcatW( manifest_path, L"\\AppxManifest.xml" );
+                hfile = CreateFileW( manifest_path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                     NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
+                if (hfile != INVALID_HANDLE_VALUE) break;
+            }
+            if (!(slash = wcsrchr( exe_dir, '\\' )) || slash == exe_dir || slash[-1] == ':') break;
+            *slash = 0;
+        }
+    }
     if (hfile == INVALID_HANDLE_VALUE) return TRUE;
 
     size = GetFileSize( hfile, NULL );

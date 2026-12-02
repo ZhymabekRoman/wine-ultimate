@@ -988,6 +988,7 @@ struct d2d_effect_impl
 {
     ID2D1EffectImpl ID2D1EffectImpl_iface;
     LONG refcount;
+    void (*cleanup)(struct d2d_effect_impl *);
 
     /* Followed by properties block, its size and format depends on particular effect. */
 };
@@ -1026,7 +1027,11 @@ static ULONG STDMETHODCALLTYPE d2d_effect_impl_Release(ID2D1EffectImpl *iface)
     LONG refcount = InterlockedDecrement(&effect->refcount);
 
     if (!refcount)
+    {
+        if (effect->cleanup)
+            effect->cleanup(effect);
         free(effect);
+    }
 
     return refcount;
 }
@@ -1076,7 +1081,7 @@ static HRESULT d2d_effect_create_impl(IUnknown **effect_impl, const void *props,
 
 static UINT32 effect_property_type_size(D2D1_PROPERTY_TYPE prop_type)
 {
-    static const UINT32 sizes[D2D1_PROPERTY_TYPE_MATRIX_5X4 + 1] =
+    static const UINT32 sizes[D2D1_PROPERTY_TYPE_COLOR_CONTEXT + 1] =
     {
         [D2D1_PROPERTY_TYPE_BOOL]       = sizeof(BOOL),
         [D2D1_PROPERTY_TYPE_UINT32]     = sizeof(UINT32),
@@ -1085,11 +1090,13 @@ static UINT32 effect_property_type_size(D2D1_PROPERTY_TYPE prop_type)
         [D2D1_PROPERTY_TYPE_VECTOR2]    = sizeof(D2D_VECTOR_2F),
         [D2D1_PROPERTY_TYPE_VECTOR3]    = sizeof(D2D_VECTOR_3F),
         [D2D1_PROPERTY_TYPE_VECTOR4]    = sizeof(D2D_VECTOR_4F),
+        [D2D1_PROPERTY_TYPE_IUNKNOWN]   = sizeof(IUnknown *),
         [D2D1_PROPERTY_TYPE_ENUM]       = sizeof(UINT32),
         [D2D1_PROPERTY_TYPE_MATRIX_3X2] = sizeof(D2D_MATRIX_3X2_F),
         [D2D1_PROPERTY_TYPE_MATRIX_4X3] = sizeof(D2D_MATRIX_4X3_F),
         [D2D1_PROPERTY_TYPE_MATRIX_4X4] = sizeof(D2D_MATRIX_4X4_F),
         [D2D1_PROPERTY_TYPE_MATRIX_5X4] = sizeof(D2D_MATRIX_5X4_F),
+        [D2D1_PROPERTY_TYPE_COLOR_CONTEXT] = sizeof(ID2D1ColorContext *),
     };
 
     if (prop_type >= ARRAY_SIZE(sizes))
@@ -1941,6 +1948,72 @@ struct color_management_properties
     D2D1_COLORMANAGEMENT_QUALITY quality;
 };
 
+static HRESULT effect_iunknown_set(IUnknown **slot, const BYTE *data, UINT32 data_size)
+{
+    IUnknown *obj = NULL;
+
+    if (data_size != sizeof(IUnknown *))
+        return E_INVALIDARG;
+    memcpy(&obj, data, sizeof(obj));
+    if (obj) IUnknown_AddRef(obj);
+    if (*slot) IUnknown_Release(*slot);
+    *slot = obj;
+    return S_OK;
+}
+
+static HRESULT effect_iunknown_get(IUnknown *const *slot, BYTE *data, UINT32 data_size, UINT32 *actual_size)
+{
+    if (actual_size) *actual_size = sizeof(IUnknown *);
+    if (data && data_size)
+    {
+        IUnknown *obj = *slot;
+        if (data_size < sizeof(IUnknown *))
+            return E_NOT_SUFFICIENT_BUFFER;
+        if (obj) IUnknown_AddRef(obj);
+        memcpy(data, &obj, sizeof(obj));
+    }
+    return S_OK;
+}
+
+static HRESULT __stdcall color_management_source_color_context_set(IUnknown *iface, const BYTE *data, UINT32 data_size)
+{
+    struct d2d_effect_impl *effect = impl_from_ID2D1EffectImpl((ID2D1EffectImpl *)iface);
+    struct color_management_properties *props = (struct color_management_properties *)(effect + 1);
+    return effect_iunknown_set((IUnknown **)&props->source_color_context, data, data_size);
+}
+
+static HRESULT __stdcall color_management_source_color_context_get(const IUnknown *iface, BYTE *data,
+        UINT32 data_size, UINT32 *actual_size)
+{
+    struct d2d_effect_impl *effect = impl_from_ID2D1EffectImpl((ID2D1EffectImpl *)iface);
+    struct color_management_properties *props = (struct color_management_properties *)(effect + 1);
+    return effect_iunknown_get((IUnknown *const *)&props->source_color_context, data, data_size, actual_size);
+}
+
+static HRESULT __stdcall color_management_destination_color_context_set(IUnknown *iface, const BYTE *data, UINT32 data_size)
+{
+    struct d2d_effect_impl *effect = impl_from_ID2D1EffectImpl((ID2D1EffectImpl *)iface);
+    struct color_management_properties *props = (struct color_management_properties *)(effect + 1);
+    return effect_iunknown_set((IUnknown **)&props->destination_color_context, data, data_size);
+}
+
+static HRESULT __stdcall color_management_destination_color_context_get(const IUnknown *iface, BYTE *data,
+        UINT32 data_size, UINT32 *actual_size)
+{
+    struct d2d_effect_impl *effect = impl_from_ID2D1EffectImpl((ID2D1EffectImpl *)iface);
+    struct color_management_properties *props = (struct color_management_properties *)(effect + 1);
+    return effect_iunknown_get((IUnknown *const *)&props->destination_color_context, data, data_size, actual_size);
+}
+
+static void color_management_cleanup(struct d2d_effect_impl *effect)
+{
+    struct color_management_properties *props = (struct color_management_properties *)(effect + 1);
+    if (props->source_color_context)
+        ID2D1ColorContext_Release(props->source_color_context);
+    if (props->destination_color_context)
+        ID2D1ColorContext_Release(props->destination_color_context);
+}
+
 EFFECT_PROPERTY_RW(color_management, source_rendering_intent, ENUM)
 EFFECT_PROPERTY_RW(color_management, destination_rendering_intent, ENUM)
 EFFECT_PROPERTY_RW(color_management, alpha_mode, ENUM)
@@ -1948,7 +2021,9 @@ EFFECT_PROPERTY_RW(color_management, quality, ENUM)
 
 static const D2D1_PROPERTY_BINDING color_management_bindings[] =
 {
+    { L"SourceColorContext", BINDING_RW(color_management, source_color_context) },
     { L"SourceRenderingIntent", BINDING_RW(color_management, source_rendering_intent) },
+    { L"DestinationColorContext", BINDING_RW(color_management, destination_color_context) },
     { L"DestinationRenderingIntent", BINDING_RW(color_management, destination_rendering_intent) },
     { L"AlphaMode", BINDING_RW(color_management, alpha_mode) },
     { L"Quality", BINDING_RW(color_management, quality) },
@@ -1963,7 +2038,13 @@ static HRESULT __stdcall color_management_factory(IUnknown **effect)
         .alpha_mode = D2D1_COLORMANAGEMENT_ALPHA_MODE_PREMULTIPLIED,
         .quality = D2D1_COLORMANAGEMENT_QUALITY_NORMAL,
     };
-    return d2d_effect_create_impl(effect, &properties, sizeof(properties));
+    HRESULT hr = d2d_effect_create_impl(effect, &properties, sizeof(properties));
+    if (SUCCEEDED(hr))
+    {
+        struct d2d_effect_impl *impl = impl_from_ID2D1EffectImpl((ID2D1EffectImpl *)*effect);
+        impl->cleanup = color_management_cleanup;
+    }
+    return hr;
 }
 
 void d2d_effects_init_builtins(struct d2d_factory *factory)

@@ -937,13 +937,19 @@ static const void *grid_vtbl[256] =
     [129 ... 255] = element_generic_slot,
 };
 
+static HRESULT WINAPI element_panel_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
+{
+    struct xaml_element *impl = impl_from_IPanel( iface );
+    return element_GetRuntimeClassName( &impl->IInspectable_iface, name );
+}
+
 static const void *panel_vtbl[256] =
 {
     [0] = element_panel_QueryInterface,
     [1] = element_panel_AddRef,
     [2] = element_panel_Release,
     [3] = element_GetIids,
-    [4] = element_GetRuntimeClassName,
+    [4] = element_panel_GetRuntimeClassName,
     [5] = element_GetTrustLevel,
     [6] = element_panel_get_Children,
     [7] = xaml_AddRefFromTrackerSource,

@@ -396,6 +396,68 @@ void WINAPI RoUninitialize(void)
  * its provider gave it; when the provider was a loaded library, *module is that
  * module, so a caller whose next step (a QueryInterface, say) fails can unload it.
  */
+static CRITICAL_SECTION path_append_cs = { NULL, -1, 0, 0, 0, 0 };
+
+static void ensure_dll_dir_in_path(const WCHAR *dll_path)
+{
+    const WCHAR *slash;
+    size_t dir_len;
+    WCHAR dir[MAX_PATH], *cur_path, *new_path;
+    DWORD cur_len;
+
+    if (!dll_path) return;
+    slash = wcsrchr(dll_path, '\\');
+    if (!slash || slash == dll_path) return;
+    dir_len = slash - dll_path;
+    if (dir_len >= MAX_PATH) return;
+    memcpy(dir, dll_path, dir_len * sizeof(WCHAR));
+    dir[dir_len] = 0;
+
+    if (wcsstr(dir, L"\\windows\\system32") || wcsstr(dir, L"\\Windows\\System32"))
+        return;
+
+    EnterCriticalSection(&path_append_cs);
+    cur_len = GetEnvironmentVariableW(L"PATH", NULL, 0);
+    cur_path = malloc((cur_len + 1) * sizeof(WCHAR));
+    if (cur_path)
+    {
+        DWORD got = cur_len ? GetEnvironmentVariableW(L"PATH", cur_path, cur_len) : 0;
+        cur_path[got] = 0;
+        {
+            BOOL found = FALSE;
+            const WCHAR *p = cur_path;
+            while (*p)
+            {
+                const WCHAR *semi = wcschr(p, ';');
+                size_t seg_len = semi ? (size_t)(semi - p) : wcslen(p);
+                if (seg_len == dir_len && _wcsnicmp(p, dir, dir_len) == 0)
+                {
+                    found = TRUE;
+                    break;
+                }
+                if (!semi) break;
+                p = semi + 1;
+            }
+            if (!found)
+            {
+                size_t new_len = got + 1 + dir_len + 1;
+                new_path = malloc(new_len * sizeof(WCHAR));
+                if (new_path)
+                {
+                    if (got > 0)
+                        swprintf(new_path, new_len, L"%s;%s", cur_path, dir);
+                    else
+                        wcscpy(new_path, dir);
+                    SetEnvironmentVariableW(L"PATH", new_path);
+                    free(new_path);
+                }
+            }
+        }
+        free(cur_path);
+    }
+    LeaveCriticalSection(&path_append_cs);
+}
+
 static HRESULT resolve_activation_factory(HSTRING classid, IActivationFactory **factory, HMODULE *module,
                                           PFNGETACTIVATIONFACTORY *pfn_out, HMODULE *pfn_mod_out)
 {
@@ -486,11 +548,15 @@ static HRESULT resolve_activation_factory(HSTRING classid, IActivationFactory **
         return hr;
     }
 
-    if (!(*module = LoadLibraryW(library)))
+    if (!(*module = LoadLibraryExW(library, NULL, wcschr(library, '\\') ? LOAD_WITH_ALTERED_SEARCH_PATH : 0)))
     {
         const WCHAR *base = wcsrchr(library, '\\');
         if (base && base[1])
             *module = LoadLibraryW(base + 1);
+    }
+    else if (wcschr(library, '\\'))
+    {
+        ensure_dll_dir_in_path(library);
     }
     if (!*module)
     {
@@ -518,7 +584,7 @@ static HRESULT resolve_activation_factory(HSTRING classid, IActivationFactory **
         {
             if (wcsicmp(library, seed_lib) != 0)
             {
-                HMODULE seed_mod = LoadLibraryW(seed_lib);
+                HMODULE seed_mod = LoadLibraryExW(seed_lib, NULL, wcschr(seed_lib, '\\') ? LOAD_WITH_ALTERED_SEARCH_PATH : 0);
                 if (seed_mod)
                 {
                     PFNGETACTIVATIONFACTORY seed_pfn = (void *)GetProcAddress(seed_mod, "DllGetActivationFactory");

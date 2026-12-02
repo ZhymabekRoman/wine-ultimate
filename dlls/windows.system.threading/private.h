@@ -112,6 +112,7 @@ struct threadpool_timer
     BOOL cancelled;
     HANDLE stop_event;
     HANDLE thread;
+    DWORD thread_id;
 };
 
 static inline struct threadpool_timer *impl_from_IThreadPoolTimer( IThreadPoolTimer *iface )

@@ -155,11 +155,19 @@ static HRESULT WINAPI propset_QueryInterface( struct ICompositionPropertySet *if
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_ICompositionObject ))
     {
-        *out = &impl->ICompositionObject_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
+        static const GUID IID_ICompositionObject_WinUI_ps =
+            { 0x0e583d49, 0xfb5e, 0x5481, { 0xa4, 0x26, 0xd3, 0xc4, 0x1e, 0x05, 0x9a, 0x5a } };
+        static const GUID IID_ICompositionObject_WinUI_ref =
+            { 0x8f56119d, 0xb96d, 0x58d0, { 0x99, 0x16, 0xd1, 0xc5, 0xe3, 0x90, 0xf8, 0x90 } };
+        if (IsEqualGUID( iid, &IID_ICompositionObject )
+            || IsEqualGUID( iid, &IID_ICompositionObject_WinUI_ps )
+            || IsEqualGUID( iid, &IID_ICompositionObject_WinUI_ref ))
+        {
+            *out = &impl->ICompositionObject_iface;
+            IInspectable_AddRef( (IInspectable *)*out );
+            return S_OK;
+        }
     }
     if (IsEqualGUID( iid, &IID_IClosable ))
     {

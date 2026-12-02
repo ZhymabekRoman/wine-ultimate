@@ -609,6 +609,72 @@ static const void *retail_statics_vtbl[] =
 static struct retail_factory retail_factory_obj = { retail_factory_vtbl };
 static struct retail_factory retail_statics_obj = { retail_statics_vtbl };
 
+/* Windows.System.Profile.SharedModeSettings */
+static const GUID IID_ISharedModeSettingsStatics_local =
+    { 0x893df40e, 0xcad6, 0x4d50, { 0x8c, 0x49, 0x6f, 0xcf, 0xc0, 0x3e, 0xdb, 0x29 } };
+static const GUID IID_ISharedModeSettingsStatics2_local =
+    { 0x608988a4, 0xccf1, 0x4486, { 0x97, 0x7c, 0x99, 0xb6, 0xa8, 0x3a, 0x24, 0x17 } };
+
+static const void *shared_mode_factory_obj;
+static const void *shared_mode_statics_obj;
+static const void *shared_mode_statics2_obj;
+
+static HRESULT WINAPI sm_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = (void *)&shared_mode_factory_obj;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_ISharedModeSettingsStatics_local ))
+    {
+        *out = (void *)&shared_mode_statics_obj;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_ISharedModeSettingsStatics2_local ))
+    {
+        *out = (void *)&shared_mode_statics2_obj;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI sm_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI sm_Release( void *iface ) { return 1; }
+static HRESULT WINAPI sm_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI sm_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.System.Profile.SharedModeSettings", 41, n );
+}
+static HRESULT WINAPI sm_GetTrustLevel( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI sm_ActivateInstance( void *iface, IInspectable **out ) { return E_NOTIMPL; }
+static HRESULT WINAPI sm_get_IsEnabled( void *iface, boolean *val ) { if (val) *val = FALSE; return S_OK; }
+static HRESULT WINAPI sm_get_ShouldAvoidLocalStorage( void *iface, boolean *val ) { if (val) *val = FALSE; return S_OK; }
+
+static const void *shared_mode_factory_vtbl[] =
+{
+    sm_QueryInterface, sm_AddRef, sm_Release,
+    sm_GetIids, sm_GetRuntimeClassName, sm_GetTrustLevel,
+    sm_ActivateInstance,
+};
+static const void *shared_mode_statics_vtbl[] =
+{
+    sm_QueryInterface, sm_AddRef, sm_Release,
+    sm_GetIids, sm_GetRuntimeClassName, sm_GetTrustLevel,
+    sm_get_IsEnabled,
+};
+static const void *shared_mode_statics2_vtbl[] =
+{
+    sm_QueryInterface, sm_AddRef, sm_Release,
+    sm_GetIids, sm_GetRuntimeClassName, sm_GetTrustLevel,
+    sm_get_ShouldAvoidLocalStorage,
+};
+static const void *shared_mode_factory_obj = shared_mode_factory_vtbl;
+static const void *shared_mode_statics_obj = shared_mode_statics_vtbl;
+static const void *shared_mode_statics2_obj = shared_mode_statics2_vtbl;
+
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
 {
     const WCHAR *name = WindowsGetStringRawBuffer( classid, NULL );
@@ -628,6 +694,8 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
         *factory = (IActivationFactory *)&wip_factory_obj;
     else if (!wcscmp( name, L"Windows.System.Profile.RetailInfo" ))
         *factory = (IActivationFactory *)&retail_factory_obj;
+    else if (!wcscmp( name, L"Windows.System.Profile.SharedModeSettings" ))
+        *factory = (IActivationFactory *)&shared_mode_factory_obj;
 
     if (*factory) return S_OK;
     return E_NOINTERFACE;

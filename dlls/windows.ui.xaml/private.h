@@ -185,6 +185,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
 HRESULT xaml_resource_dictionary_create_for_uwp( void **out );
 HRESULT uwp_rd_lookup( void *rd_key, void *key_obj, void **out_val );
 void uwp_fire_composition_target_rendering( void );
+BOOL uwp_has_composition_target_rendering( void );
 BOOL uwp_rd_haskey( void *rd_key, void *key_obj );
 BOOL uwp_try_load_xbf_component( void *component, void *resourceLocator, void *app_outer );
 void uwp_handle_overlay_mouse_input_decl( void );

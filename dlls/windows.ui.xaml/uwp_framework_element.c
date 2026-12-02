@@ -2098,6 +2098,142 @@ const void *uwp_ui_vtbl[256] =
     [227 ... 255] = uwp_generic_noop,
 };
 
+static HRESULT WINAPI uwp_ui_winui_get_RasterizationScale( void *iface, double *scale )
+{
+    (void)iface;
+    if (scale) *scale = 1.0;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ui_winui_get_Translation( void *iface, float *out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    if (impl && impl->style_anim) memcpy( out, impl->style_anim->vec_translation, sizeof(float) * 3 );
+    else memset( out, 0, sizeof(float) * 3 );
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ui_winui_put_Translation( void *iface, const float *val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_style_anim_ext *sa = uwp_elem_ensure_style_anim( impl );
+    if (sa && val) memcpy( sa->vec_translation, val, sizeof(float) * 3 );
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ui_winui_get_Rotation( void *iface, float *out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    *out = (impl && impl->style_anim) ? impl->style_anim->vec_rotation : 0.0f;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ui_winui_put_Rotation( void *iface, float val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_style_anim_ext *sa = uwp_elem_ensure_style_anim( impl );
+    if (sa) sa->vec_rotation = val;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ui_winui_get_Scale( void *iface, float *out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    if (impl && impl->style_anim && impl->style_anim->has_vec_scale)
+        memcpy( out, impl->style_anim->vec_scale, sizeof(float) * 3 );
+    else
+    {
+        out[0] = 1.0f; out[1] = 1.0f; out[2] = 1.0f;
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ui_winui_put_Scale( void *iface, const float *val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_style_anim_ext *sa = uwp_elem_ensure_style_anim( impl );
+    if (sa && val)
+    {
+        memcpy( sa->vec_scale, val, sizeof(float) * 3 );
+        sa->has_vec_scale = TRUE;
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ui_winui_get_TransformMatrix( void *iface, float *out )
+{
+    static const float ident[16] = {
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f
+    };
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    if (impl && impl->style_anim && impl->style_anim->has_transform_matrix)
+        memcpy( out, impl->style_anim->transform_matrix, sizeof(ident) );
+    else
+        memcpy( out, ident, sizeof(ident) );
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ui_winui_put_TransformMatrix( void *iface, const float *val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_style_anim_ext *sa = uwp_elem_ensure_style_anim( impl );
+    if (sa && val)
+    {
+        memcpy( sa->transform_matrix, val, sizeof(float) * 16 );
+        sa->has_transform_matrix = TRUE;
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ui_winui_get_CenterPoint( void *iface, float *out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    if (impl && impl->style_anim) memcpy( out, impl->style_anim->vec_center, sizeof(float) * 3 );
+    else memset( out, 0, sizeof(float) * 3 );
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ui_winui_put_CenterPoint( void *iface, const float *val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_style_anim_ext *sa = uwp_elem_ensure_style_anim( impl );
+    if (sa && val) memcpy( sa->vec_center, val, sizeof(float) * 3 );
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ui_winui_get_RotationAxis( void *iface, float *out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    if (impl && impl->style_anim && impl->style_anim->has_vec_rot_axis)
+        memcpy( out, impl->style_anim->vec_rot_axis, sizeof(float) * 3 );
+    else
+    {
+        out[0] = 0.0f; out[1] = 0.0f; out[2] = 1.0f;
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ui_winui_put_RotationAxis( void *iface, const float *val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_style_anim_ext *sa = uwp_elem_ensure_style_anim( impl );
+    if (sa && val)
+    {
+        memcpy( sa->vec_rot_axis, val, sizeof(float) * 3 );
+        sa->has_vec_rot_axis = TRUE;
+    }
+    return S_OK;
+}
+
 const void *uwp_ui_winui_vtbl[256] =
 {
     [0] = uwp_sub_QueryInterface,
@@ -2110,70 +2246,99 @@ const void *uwp_ui_winui_vtbl[256] =
     [7 ... 8] = uwp_generic_noop,
     [9] = uwp_ui_get_Opacity,
     [10] = uwp_ui_put_Opacity,
-    [11 ... 18] = uwp_generic_noop,
-    [19] = uwp_ui_get_IsHitTestVisible,
-    [20] = uwp_ui_put_IsHitTestVisible,
-    [21 ... 22] = uwp_generic_noop,
+    [11 ... 20] = uwp_generic_noop,
+    [21] = uwp_ui_get_IsHitTestVisible,
+    [22] = uwp_ui_put_IsHitTestVisible,
     [23] = uwp_ui_get_Visibility,
     [24] = uwp_ui_put_Visibility,
     [25] = uwp_ui_get_RenderSize,
-    [26 ... 40] = uwp_generic_noop,
-    [41] = uwp_ui_add_KeyUp,
-    [42] = uwp_ui_remove_KeyUp,
-    [43] = uwp_ui_add_KeyDown,
-    [44] = uwp_ui_remove_KeyDown,
-    [45] = uwp_ui_add_GotFocus,
-    [46] = uwp_ui_remove_GotFocus,
-    [47] = uwp_ui_add_LostFocus,
-    [48] = uwp_ui_remove_LostFocus,
-    [49] = uwp_ui_event_add,
-    [50] = uwp_ui_event_remove,
-    [51] = uwp_ui_event_add,
-    [52] = uwp_ui_event_remove,
-    [53] = uwp_ui_event_add,
-    [54] = uwp_ui_event_remove,
-    [55] = uwp_ui_event_add,
-    [56] = uwp_ui_event_remove,
-    [57] = uwp_ui_add_PointerPressed,
-    [58] = uwp_ui_remove_PointerPressed,
-    [59] = uwp_ui_add_PointerMoved,
-    [60] = uwp_ui_remove_PointerMoved,
-    [61] = uwp_ui_add_PointerReleased,
-    [62] = uwp_ui_remove_PointerReleased,
-    [63] = uwp_ui_add_PointerEntered,
-    [64] = uwp_ui_remove_PointerEntered,
-    [65] = uwp_ui_add_PointerExited,
-    [66] = uwp_ui_remove_PointerExited,
-    [67] = uwp_ui_add_PointerCaptureLost,
-    [68] = uwp_ui_remove_PointerCaptureLost,
-    [69] = uwp_ui_add_PointerCanceled,
-    [70] = uwp_ui_remove_PointerCanceled,
-    [71] = uwp_ui_add_PointerWheelChanged,
-    [72] = uwp_ui_remove_PointerWheelChanged,
-    [73] = uwp_ui_add_Tapped,
-    [74] = uwp_ui_remove_Tapped,
-    [75] = uwp_ui_event_add,
-    [76] = uwp_ui_event_remove,
-    [77] = uwp_ui_event_add,
+    [26 ... 77] = uwp_generic_noop,
     [78] = uwp_ui7_get_KeyboardAccelerators,
-    [79] = uwp_generic_noop,
-    [80] = uwp_generic_noop,
-    [81] = uwp_generic_noop,
-    [82] = uwp_generic_noop,
-    [83] = uwp_ui_event_add,
-    [84] = uwp_ui_event_remove,
-    [85] = uwp_ui_event_add,
-    [86 ... 92] = uwp_generic_noop,
-    [93] = uwp_ui_CapturePointer,
-    [94] = uwp_ui_ReleasePointerCapture,
-    [95] = uwp_ui_ReleasePointerCaptures,
-    [96] = uwp_ui_AddHandler,
-    [97] = uwp_generic_noop,
-    [98] = uwp_ui_TransformToVisual,
-    [99] = uwp_ui_InvalidateLayout,
-    [100] = uwp_ui_InvalidateLayout,
-    [101] = uwp_ui_UpdateLayout,
-    [102 ... 225] = uwp_generic_noop,
+    [79 ... 94] = uwp_generic_noop,
+    [95] = uwp_ui_winui_get_Translation,
+    [96] = uwp_ui_winui_put_Translation,
+    [97] = uwp_ui_winui_get_Rotation,
+    [98] = uwp_ui_winui_put_Rotation,
+    [99] = uwp_ui_winui_get_Scale,
+    [100] = uwp_ui_winui_put_Scale,
+    [101] = uwp_ui_winui_get_TransformMatrix,
+    [102] = uwp_ui_winui_put_TransformMatrix,
+    [103] = uwp_ui_winui_get_CenterPoint,
+    [104] = uwp_ui_winui_put_CenterPoint,
+    [105] = uwp_ui_winui_get_RotationAxis,
+    [106] = uwp_ui_winui_put_RotationAxis,
+    [107] = uwp_uie10_get_ActualOffset,
+    [108] = uwp_uie10_get_ActualSize,
+    [109] = uwp_uie10_get_XamlRoot,
+    [110] = uwp_uie10_put_XamlRoot,
+    [111] = uwp_uie10_get_Shadow,
+    [112] = uwp_uie10_put_Shadow,
+    [113] = uwp_ui_winui_get_RasterizationScale,
+    [114 ... 129] = uwp_generic_noop,
+    [130] = uwp_ui_add_KeyUp,
+    [131] = uwp_ui_remove_KeyUp,
+    [132] = uwp_ui_add_KeyDown,
+    [133] = uwp_ui_remove_KeyDown,
+    [134] = uwp_ui_add_GotFocus,
+    [135] = uwp_ui_remove_GotFocus,
+    [136] = uwp_ui_add_LostFocus,
+    [137] = uwp_ui_remove_LostFocus,
+    [138] = uwp_ui_event_add,    [139] = uwp_ui_event_remove,
+    [140] = uwp_ui_event_add,    [141] = uwp_ui_event_remove,
+    [142] = uwp_ui_event_add,    [143] = uwp_ui_event_remove,
+    [144] = uwp_ui_event_add,    [145] = uwp_ui_event_remove,
+    [146] = uwp_ui_event_add,    [147] = uwp_ui_event_remove,
+    [148] = uwp_ui_event_add,    [149] = uwp_ui_event_remove,
+    [150] = uwp_ui_event_add,    [151] = uwp_ui_event_remove,
+    [152] = uwp_ui_add_PointerPressed,
+    [153] = uwp_ui_remove_PointerPressed,
+    [154] = uwp_ui_add_PointerMoved,
+    [155] = uwp_ui_remove_PointerMoved,
+    [156] = uwp_ui_add_PointerReleased,
+    [157] = uwp_ui_remove_PointerReleased,
+    [158] = uwp_ui_add_PointerEntered,
+    [159] = uwp_ui_remove_PointerEntered,
+    [160] = uwp_ui_add_PointerExited,
+    [161] = uwp_ui_remove_PointerExited,
+    [162] = uwp_ui_add_PointerCaptureLost,
+    [163] = uwp_ui_remove_PointerCaptureLost,
+    [164] = uwp_ui_add_PointerCanceled,
+    [165] = uwp_ui_remove_PointerCanceled,
+    [166] = uwp_ui_add_PointerWheelChanged,
+    [167] = uwp_ui_remove_PointerWheelChanged,
+    [168] = uwp_ui_add_Tapped,
+    [169] = uwp_ui_remove_Tapped,
+    [170] = uwp_ui_event_add,    [171] = uwp_ui_event_remove,
+    [172] = uwp_ui_event_add,    [173] = uwp_ui_event_remove,
+    [174] = uwp_ui_event_add,    [175] = uwp_ui_event_remove,
+    [176] = uwp_ui_event_add,    [177] = uwp_ui_event_remove,
+    [178] = uwp_ui_event_add,    [179] = uwp_ui_event_remove,
+    [180] = uwp_ui_event_add,    [181] = uwp_ui_event_remove,
+    [182] = uwp_ui_event_add,    [183] = uwp_ui_event_remove,
+    [184] = uwp_ui_event_add,    [185] = uwp_ui_event_remove,
+    [186] = uwp_ui_event_add,    [187] = uwp_ui_event_remove,
+    [188] = uwp_ui_event_add,    [189] = uwp_ui_event_remove,
+    [190] = uwp_ui_event_add,    [191] = uwp_ui_event_remove,
+    [192] = uwp_ui_event_add,    [193] = uwp_ui_event_remove,
+    [194] = uwp_ui_event_add,    [195] = uwp_ui_event_remove,
+    [196] = uwp_ui_event_add,    [197] = uwp_ui_event_remove,
+    [198] = uwp_ui_event_add,    [199] = uwp_ui_event_remove,
+    [200] = uwp_ui_event_add,    [201] = uwp_ui_event_remove,
+    [202] = uwp_ui_event_add,    [203] = uwp_ui_event_remove,
+    [204] = uwp_ui_event_add,    [205] = uwp_ui_event_remove,
+    [206] = uwp_ui_event_add,    [207] = uwp_ui_event_remove,
+    [208] = uwp_ui_event_add,    [209] = uwp_ui_event_remove,
+    [210 ... 211] = uwp_generic_noop,
+    [212] = uwp_ui_CapturePointer,
+    [213] = uwp_ui_ReleasePointerCapture,
+    [214] = uwp_ui_ReleasePointerCaptures,
+    [215] = uwp_ui_AddHandler,
+    [216] = uwp_generic_noop,
+    [217] = uwp_ui_TransformToVisual,
+    [218] = uwp_ui_InvalidateLayout,
+    [219] = uwp_ui_InvalidateLayout,
+    [220] = uwp_ui_UpdateLayout,
+    [221 ... 225] = uwp_generic_noop,
     [226] = uwp_ui_Focus_WinUI,
     [227 ... 255] = uwp_generic_noop,
 };
@@ -2329,6 +2494,116 @@ const void *uwp_fe_vtbl[112] =
     [104] = uwp_ui_add_ItemInvoked,
     [105] = uwp_ui_remove_ItemInvoked,
     [64] = uwp_fe_probe64, [65] = uwp_fe_probe65, [66] = uwp_fe_probe66, [67] = uwp_fe_probe67, [68] = uwp_fe_probe68, [69] = uwp_fe_probe69, [70] = uwp_fe_probe70, [71] = uwp_fe_probe71, [72] = uwp_fe_probe72, [73] = uwp_fe_probe73, [74] = uwp_fe_probe74, [75] = uwp_fe_probe75, [76] = uwp_fe_probe76, [77] = uwp_fe_probe77, [78] = uwp_fe_probe78, [79] = uwp_fe_probe79, [80] = uwp_fe_probe80, [81] = uwp_fe_probe81, [82] = uwp_fe_probe82, [83] = uwp_fe_probe83, [84] = uwp_fe_probe84, [85] = uwp_fe_probe85, [86] = uwp_fe_probe86, [87] = uwp_fe_probe87, [88] = uwp_fe_probe88, [89] = uwp_fe_probe89, [90] = uwp_fe_probe90, [91] = uwp_fe_probe91, [92] = uwp_fe_probe92, [93] = uwp_fe_probe93, [94] = uwp_fe_probe94, [95] = uwp_fe_probe95, [96] = uwp_fe_probe96, [97] = uwp_fe_probe97, [98] = uwp_fe_probe98, [99] = uwp_fe_probe99, [100] = uwp_fe_probe100, [101] = uwp_fe_probe101, [106] = uwp_fe_probe106, [107] = uwp_fe_probe107, [108] = uwp_fe_probe108, [109] = uwp_fe_probe109, [110] = uwp_fe_probe110, [111] = uwp_fe_probe111
+};
+
+static HRESULT WINAPI uwp_fe_winui_zero_ptr( void *iface, void **out )
+{
+    (void)iface;
+    if (out) *out = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_fe_winui_false( void *iface, boolean *out )
+{
+    (void)iface;
+    if (out) *out = FALSE;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_fe_winui_zero_thickness( void *iface, double *out )
+{
+    (void)iface;
+    if (out) memset( out, 0, 4 * sizeof(double) );
+    return S_OK;
+}
+static HRESULT WINAPI uwp_fe_winui_get_BindingExpr( void *iface, void *dp, void **out )
+{
+    (void)iface;
+    (void)dp;
+    if (out) *out = NULL;
+    return S_OK;
+}
+
+const void *uwp_fe_winui_vtbl[80] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_fe_winui_zero_ptr,         /* get_Triggers */
+    [7] = uwp_fe_get_Resources,
+    [8] = uwp_fe_put_Resources,
+    [9] = uwp_fe_get_Tag,
+    [10] = uwp_fe_put_Tag,
+    [11] = uwp_fe_winui_zero_ptr,        /* get_Language */
+    [12] = uwp_generic_noop,             /* put_Language */
+    [13] = uwp_fe_get_ActualWidth,
+    [14] = uwp_fe_get_ActualHeight,
+    [15] = uwp_fe_get_Width,
+    [16] = uwp_fe_put_Width,
+    [17] = uwp_fe_get_Height,
+    [18] = uwp_fe_put_Height,
+    [19] = uwp_fe_get_MinWidth,
+    [20] = uwp_fe_put_MinWidth,
+    [21] = uwp_fe_get_MaxWidth,
+    [22] = uwp_fe_put_MaxWidth,
+    [23] = uwp_fe_get_MinHeight,
+    [24] = uwp_fe_put_MinHeight,
+    [25] = uwp_fe_get_MaxHeight,
+    [26] = uwp_fe_put_MaxHeight,
+    [27] = uwp_fe_get_HorizontalAlignment,
+    [28] = uwp_fe_put_HorizontalAlignment,
+    [29] = uwp_fe_get_VerticalAlignment,
+    [30] = uwp_fe_put_VerticalAlignment,
+    [31] = uwp_fe_get_Margin,
+    [32] = uwp_fe_put_Margin,
+    [33] = uwp_fe_get_Name,
+    [34] = uwp_fe_put_Name,
+    [35] = uwp_fe_get_BaseUri,
+    [36] = uwp_fe_get_DataContext,
+    [37] = uwp_fe_put_DataContext,
+    [38] = uwp_fe_winui_false,           /* get_AllowFocusOnInteraction */
+    [39] = uwp_generic_noop,             /* put_AllowFocusOnInteraction */
+    [40] = uwp_fe_winui_zero_thickness,  /* get_FocusVisualMargin */
+    [41] = uwp_generic_noop,             /* put_FocusVisualMargin */
+    [42] = uwp_fe_winui_zero_thickness,  /* get_FocusVisualSecondaryThickness */
+    [43] = uwp_generic_noop,             /* put_FocusVisualSecondaryThickness */
+    [44] = uwp_fe_winui_zero_thickness,  /* get_FocusVisualPrimaryThickness */
+    [45] = uwp_generic_noop,             /* put_FocusVisualPrimaryThickness */
+    [46] = uwp_fe_winui_zero_ptr,        /* get_FocusVisualSecondaryBrush */
+    [47] = uwp_generic_noop,             /* put_FocusVisualSecondaryBrush */
+    [48] = uwp_fe_winui_zero_ptr,        /* get_FocusVisualPrimaryBrush */
+    [49] = uwp_generic_noop,             /* put_FocusVisualPrimaryBrush */
+    [50] = uwp_fe_winui_false,           /* get_AllowFocusWhenDisabled */
+    [51] = uwp_generic_noop,             /* put_AllowFocusWhenDisabled */
+    [52] = uwp_fe_get_Style,
+    [53] = uwp_fe_put_Style,
+    [54] = uwp_fe_get_Parent,
+    [55] = uwp_fe_get_FlowDirection,
+    [56] = uwp_fe_put_FlowDirection,
+    [57] = uwp_fe2_get_RequestedTheme,
+    [58] = uwp_fe2_put_RequestedTheme,
+    [59] = uwp_fe7_get_IsLoaded,
+    [60] = uwp_fe6_get_ActualTheme,
+    [61] = uwp_fe_add_Loaded,
+    [62] = uwp_fe_remove_Loaded,
+    [63] = uwp_ui_event_add,             /* add_Unloaded */
+    [64] = uwp_fe_remove_Unloaded,
+    [65] = uwp_fe3_add_DataContextChanged,
+    [66] = uwp_fe3_remove_DataContextChanged,
+    [67] = uwp_fe_add_SizeChanged,
+    [68] = uwp_fe_remove_SizeChanged,
+    [69] = uwp_fe_add_LayoutUpdated,
+    [70] = uwp_fe_remove_LayoutUpdated,
+    [71] = uwp_fe3_add_Loading,
+    [72] = uwp_fe3_remove_Loading,
+    [73] = uwp_fe6_add_ActualThemeChanged,
+    [74] = uwp_fe6_remove_ActualThemeChanged,
+    [75] = uwp_fe7_add_EffectiveViewportChanged,
+    [76] = uwp_fe7_remove_EffectiveViewportChanged,
+    [77] = uwp_fe_FindName,
+    [78] = uwp_fe_SetBinding,
+    [79] = uwp_fe_winui_get_BindingExpr,
 };
 
 /* Default face for Microsoft.UI.Xaml.Controls.NavigationView: CoreRT

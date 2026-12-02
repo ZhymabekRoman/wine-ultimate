@@ -2212,6 +2212,8 @@ int xbf_exec_meta_ops( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off )
                 tsv->el->template_sub_idx = sub_i;
                 uwp_set_template_owner( &tsv->el->template_owner_comp, ctx->root_comp );
             }
+            if (st->ec->sub_done && sub_i < st->ec->hdr->sub_cnt)
+                st->ec->sub_done[sub_i] = TRUE;
             TRACE( "XBF Template SetDeferredProperty captured substream %u\n", (unsigned)sub_i );
         }
         return 1;

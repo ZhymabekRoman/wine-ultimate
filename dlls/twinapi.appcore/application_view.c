@@ -897,10 +897,18 @@ static HRESULT WINAPI application_view4_TryEnterViewModeWithPreferencesAsync(IAp
     return S_OK;
 }
 
+static BOOL CALLBACK consolidate_close_cb(HWND hwnd, LPARAM lparam)
+{
+    if (IsWindowVisible(hwnd))
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    return TRUE;
+}
+
 static HRESULT WINAPI application_view4_TryConsolidateAsync(IApplicationView4 *iface, __FIAsyncOperation_1_boolean **operation)
 {
     TRACE("iface %p, operation %p\n", iface, operation);
     if (!operation) return E_POINTER;
+    EnumThreadWindows(GetCurrentThreadId(), consolidate_close_cb, 0);
     *operation = (__FIAsyncOperation_1_boolean *)get_dummy_async_bool();
     return S_OK;
 }
@@ -924,6 +932,7 @@ static const struct IApplicationView4Vtbl application_view4_vtbl =
 
 static HRESULT application_view_create(struct application_view **out)
 {
+    static LONG next_view_id = 0;
     struct application_view *impl;
 
     if (!(impl = calloc(1, sizeof(*impl)))) return E_OUTOFMEMORY;
@@ -932,7 +941,7 @@ static HRESULT application_view_create(struct application_view **out)
     impl->IApplicationView3_iface.lpVtbl = &application_view3_vtbl;
     impl->IApplicationView4_iface.lpVtbl = &application_view4_vtbl;
     impl->ref = 1;
-    impl->id = 1;
+    impl->id = InterlockedIncrement( &next_view_id );
     *out = impl;
     return S_OK;
 }

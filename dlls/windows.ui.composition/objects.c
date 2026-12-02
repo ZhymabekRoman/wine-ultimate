@@ -406,10 +406,38 @@ static HRESULT WINAPI graphics_device_CreateDrawingSurface( struct ICompositionG
         Size pixels, enum DirectXPixelFormat format, enum DirectXAlphaMode mode,
         struct ICompositionDrawingSurface **result )
 {
-    FIXME( "iface %p, pixels %gx%g, format %u, mode %u, result %p stub!\n", iface,
+    struct graphics_device *impl = impl_from_ICompositionGraphicsDevice( iface );
+    struct IDCompositionVirtualSurface *dcomp_vsurf = NULL;
+    struct composition_surface *surface;
+    UINT w, h;
+    HRESULT hr;
+
+    TRACE( "iface %p, pixels %gx%g, format %u, mode %u, result %p.\n", iface,
             pixels.Width, pixels.Height, format, mode, result );
-    if (result) *result = NULL;
-    return E_NOTIMPL;
+
+    if (!result) return E_POINTER;
+    *result = NULL;
+    if (!impl->dcomp_device) return E_FAIL;
+
+    w = (pixels.Width >= 1.0f) ? (UINT)(pixels.Width + 0.5f) : 1;
+    h = (pixels.Height >= 1.0f) ? (UINT)(pixels.Height + 0.5f) : 1;
+
+    hr = IDCompositionDevice2_CreateVirtualSurface( impl->dcomp_device, w, h,
+            (DXGI_FORMAT)format, (DXGI_ALPHA_MODE)mode, &dcomp_vsurf );
+    if (FAILED( hr )) return hr;
+
+    surface = composition_surface_create( impl->compositor, (IUnknown *)dcomp_vsurf, NULL );
+    IDCompositionVirtualSurface_Release( dcomp_vsurf );
+    if (!surface) return E_OUTOFMEMORY;
+
+    surface->dcomp_device = impl->dcomp_device;
+    IDCompositionDevice2_AddRef( surface->dcomp_device );
+    surface->width = w;
+    surface->height = h;
+    surface->format = format;
+    surface->alpha_mode = mode;
+    *result = &surface->ICompositionDrawingSurface_iface;
+    return S_OK;
 }
 
 static HRESULT WINAPI graphics_device_add_RenderingDeviceReplaced( struct ICompositionGraphicsDevice *iface,
@@ -517,6 +545,39 @@ static HRESULT WINAPI surface_QueryInterface( struct ICompositionSurface *iface,
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
+    {
+        static const GUID IID_ICompositionSurface_WinUI =
+            { 0x9ec612c3, 0xa5d2, 0x4f97, { 0x9d, 0xf3, 0x6b, 0x49, 0xce, 0x73, 0x62, 0x15 } };
+        static const GUID IID_ICompositionDrawingSurface_WinUI =
+            { 0x6be6f652, 0xbec8, 0x5adf, { 0xa6, 0xaf, 0x5a, 0xcf, 0xc0, 0x0a, 0x96, 0x8e } };
+        static const GUID IID_ICompositionDrawingSurfaceInterop_WinUI =
+            { 0x2d6355c2, 0xad57, 0x4eae, { 0x92, 0xe4, 0x4c, 0x3e, 0xff, 0x65, 0xd5, 0x78 } };
+        if (IsEqualGUID( iid, &IID_ICompositionSurface_WinUI ))
+        {
+            *out = &impl->ICompositionSurface_iface;
+            IInspectable_AddRef( (IInspectable *)*out );
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_ICompositionDrawingSurface ))
+        {
+            *out = &impl->ICompositionDrawingSurface_iface;
+            IInspectable_AddRef( (IInspectable *)*out );
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_ICompositionDrawingSurface_WinUI ))
+        {
+            *out = &impl->ICompositionDrawingSurface_WinUI_iface;
+            IInspectable_AddRef( (IInspectable *)*out );
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_ICompositionDrawingSurfaceInterop )
+            || IsEqualGUID( iid, &IID_ICompositionDrawingSurfaceInterop_WinUI ))
+        {
+            *out = &impl->ICompositionDrawingSurfaceInterop_iface;
+            IUnknown_AddRef( (IUnknown *)*out );
+            return S_OK;
+        }
+    }
     if (IsEqualGUID( iid, &IID_ICompositionObject ))
     {
         *out = &impl->ICompositionObject_iface;
@@ -562,6 +623,7 @@ static ULONG WINAPI surface_Release( struct ICompositionSurface *iface )
 
     if (!ref)
     {
+        if (impl->dcomp_device) IDCompositionDevice2_Release( impl->dcomp_device );
         if (impl->dcomp_surface) IUnknown_Release( impl->dcomp_surface );
         if (impl->swap_chain) IDXGISwapChain_Release( impl->swap_chain );
         comp_release_refs( impl->compositor, impl->properties );
@@ -589,6 +651,264 @@ static HRESULT WINAPI surface_GetTrustLevel( struct ICompositionSurface *iface, 
     FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
     return E_NOTIMPL;
 }
+
+DEFINE_INHERITED_PROLOGUE( ds_iface, ICompositionDrawingSurface, struct composition_surface,
+        ICompositionSurface_iface )
+
+static HRESULT WINAPI ds_iface_get_AlphaMode( struct ICompositionDrawingSurface *iface,
+        enum DirectXAlphaMode *value )
+{
+    struct composition_surface *impl = impl_from_ds_iface( iface );
+    if (!value) return E_POINTER;
+    *value = impl->alpha_mode;
+    return S_OK;
+}
+
+static HRESULT WINAPI ds_iface_get_PixelFormat( struct ICompositionDrawingSurface *iface,
+        enum DirectXPixelFormat *value )
+{
+    struct composition_surface *impl = impl_from_ds_iface( iface );
+    if (!value) return E_POINTER;
+    *value = impl->format;
+    return S_OK;
+}
+
+static HRESULT WINAPI ds_iface_get_Size( struct ICompositionDrawingSurface *iface, Size *value )
+{
+    struct composition_surface *impl = impl_from_ds_iface( iface );
+    if (!value) return E_POINTER;
+    value->Width = (FLOAT)impl->width;
+    value->Height = (FLOAT)impl->height;
+    return S_OK;
+}
+
+static const struct ICompositionDrawingSurfaceVtbl ds_iface_vtbl =
+{
+    ds_iface_QueryInterface,
+    ds_iface_AddRef,
+    ds_iface_Release,
+    ds_iface_GetIids,
+    ds_iface_GetRuntimeClassName,
+    ds_iface_GetTrustLevel,
+    ds_iface_get_AlphaMode,
+    ds_iface_get_PixelFormat,
+    ds_iface_get_Size,
+};
+
+struct comp_size_int32 { INT32 Width; INT32 Height; };
+
+static inline struct composition_surface *impl_from_ds_winui( IInspectable *iface )
+{
+    return CONTAINING_RECORD( iface, struct composition_surface, ICompositionDrawingSurface_WinUI_iface );
+}
+static HRESULT WINAPI ds_winui_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+{
+    struct composition_surface *impl = impl_from_ds_winui( iface );
+    return IInspectable_QueryInterface( (IInspectable *)&impl->ICompositionSurface_iface, iid, out );
+}
+static ULONG WINAPI ds_winui_AddRef( IInspectable *iface )
+{
+    struct composition_surface *impl = impl_from_ds_winui( iface );
+    return IInspectable_AddRef( (IInspectable *)&impl->ICompositionSurface_iface );
+}
+static ULONG WINAPI ds_winui_Release( IInspectable *iface )
+{
+    struct composition_surface *impl = impl_from_ds_winui( iface );
+    return IInspectable_Release( (IInspectable *)&impl->ICompositionSurface_iface );
+}
+static HRESULT WINAPI ds_winui_GetIids( IInspectable *iface, ULONG *iid_count, IID **iids )
+{
+    return surface_GetIids( &impl_from_ds_winui( iface )->ICompositionSurface_iface, iid_count, iids );
+}
+static HRESULT WINAPI ds_winui_GetRuntimeClassName( IInspectable *iface, HSTRING *class_name )
+{
+    return surface_GetRuntimeClassName( &impl_from_ds_winui( iface )->ICompositionSurface_iface, class_name );
+}
+static HRESULT WINAPI ds_winui_GetTrustLevel( IInspectable *iface, TrustLevel *trust_level )
+{
+    return surface_GetTrustLevel( &impl_from_ds_winui( iface )->ICompositionSurface_iface, trust_level );
+}
+
+static HRESULT WINAPI ds_winui_get_SizeInt32( IInspectable *iface, struct comp_size_int32 *value )
+{
+    struct composition_surface *impl = impl_from_ds_winui( iface );
+    if (!value) return E_POINTER;
+    value->Width = (INT32)impl->width;
+    value->Height = (INT32)impl->height;
+    return S_OK;
+}
+
+static HRESULT WINAPI ds_winui_Resize( IInspectable *iface, struct comp_size_int32 size )
+{
+    struct composition_surface *impl = impl_from_ds_winui( iface );
+    IDCompositionVirtualSurface *vsurf = NULL;
+    UINT w = size.Width > 0 ? (UINT)size.Width : 1;
+    UINT h = size.Height > 0 ? (UINT)size.Height : 1;
+    HRESULT hr = S_OK;
+
+    TRACE( "iface %p, size %ux%u.\n", iface, w, h );
+    impl->width = w;
+    impl->height = h;
+    if (impl->dcomp_surface &&
+        SUCCEEDED(IUnknown_QueryInterface( impl->dcomp_surface, &IID_IDCompositionVirtualSurface, (void **)&vsurf )))
+    {
+        hr = IDCompositionVirtualSurface_Resize( vsurf, w, h );
+        IDCompositionVirtualSurface_Release( vsurf );
+    }
+    return hr;
+}
+
+static HRESULT WINAPI ds_winui_get_AlphaMode( IInspectable *iface, enum DirectXAlphaMode *value )
+{
+    struct composition_surface *impl = impl_from_ds_winui( iface );
+    if (!value) return E_POINTER;
+    *value = impl->alpha_mode;
+    return S_OK;
+}
+
+static HRESULT WINAPI ds_winui_get_PixelFormat( IInspectable *iface, enum DirectXPixelFormat *value )
+{
+    struct composition_surface *impl = impl_from_ds_winui( iface );
+    if (!value) return E_POINTER;
+    *value = impl->format;
+    return S_OK;
+}
+
+static HRESULT WINAPI ds_winui_get_Size( IInspectable *iface, Size *value )
+{
+    struct composition_surface *impl = impl_from_ds_winui( iface );
+    if (!value) return E_POINTER;
+    value->Width = (FLOAT)impl->width;
+    value->Height = (FLOAT)impl->height;
+    return S_OK;
+}
+
+static const void *ds_winui_vtbl[] =
+{
+    ds_winui_QueryInterface,
+    ds_winui_AddRef,
+    ds_winui_Release,
+    ds_winui_GetIids,
+    ds_winui_GetRuntimeClassName,
+    ds_winui_GetTrustLevel,
+    ds_winui_get_SizeInt32,
+    ds_winui_Resize,
+    ds_winui_get_AlphaMode,
+    ds_winui_get_PixelFormat,
+    ds_winui_get_Size,
+};
+
+static inline struct composition_surface *impl_from_ds_interop( struct ICompositionDrawingSurfaceInterop *iface )
+{
+    return CONTAINING_RECORD( iface, struct composition_surface, ICompositionDrawingSurfaceInterop_iface );
+}
+static HRESULT WINAPI ds_interop_QueryInterface( struct ICompositionDrawingSurfaceInterop *iface, REFIID iid, void **out )
+{
+    struct composition_surface *impl = impl_from_ds_interop( iface );
+    return IInspectable_QueryInterface( (IInspectable *)&impl->ICompositionSurface_iface, iid, out );
+}
+static ULONG WINAPI ds_interop_AddRef( struct ICompositionDrawingSurfaceInterop *iface )
+{
+    struct composition_surface *impl = impl_from_ds_interop( iface );
+    return IInspectable_AddRef( (IInspectable *)&impl->ICompositionSurface_iface );
+}
+static ULONG WINAPI ds_interop_Release( struct ICompositionDrawingSurfaceInterop *iface )
+{
+    struct composition_surface *impl = impl_from_ds_interop( iface );
+    return IInspectable_Release( (IInspectable *)&impl->ICompositionSurface_iface );
+}
+static HRESULT WINAPI ds_interop_BeginDraw( struct ICompositionDrawingSurfaceInterop *iface,
+        const RECT *update_rect, REFIID iid, void **surface, POINT *offset )
+{
+    struct composition_surface *impl = impl_from_ds_interop( iface );
+    IDCompositionSurface *dcomp_surf = NULL;
+    HRESULT hr;
+
+    TRACE( "iface %p, rect %s, iid %s, surface %p, offset %p.\n",
+           iface, wine_dbgstr_rect( update_rect ), debugstr_guid( iid ), surface, offset );
+
+    if (!impl->dcomp_surface) return E_FAIL;
+    hr = IUnknown_QueryInterface( impl->dcomp_surface, &IID_IDCompositionSurface, (void **)&dcomp_surf );
+    if (FAILED( hr )) return hr;
+    hr = IDCompositionSurface_BeginDraw( dcomp_surf, update_rect, iid, surface, offset );
+    IDCompositionSurface_Release( dcomp_surf );
+    return hr;
+}
+static HRESULT WINAPI ds_interop_EndDraw( struct ICompositionDrawingSurfaceInterop *iface )
+{
+    struct composition_surface *impl = impl_from_ds_interop( iface );
+    IDCompositionSurface *dcomp_surf = NULL;
+    HRESULT hr;
+
+    TRACE( "iface %p.\n", iface );
+    if (!impl->dcomp_surface) return E_FAIL;
+    hr = IUnknown_QueryInterface( impl->dcomp_surface, &IID_IDCompositionSurface, (void **)&dcomp_surf );
+    if (FAILED( hr )) return hr;
+    hr = IDCompositionSurface_EndDraw( dcomp_surf );
+    IDCompositionSurface_Release( dcomp_surf );
+    if (SUCCEEDED( hr ) && impl->dcomp_device)
+        IDCompositionDevice2_Commit( impl->dcomp_device );
+    return hr;
+}
+static HRESULT WINAPI ds_interop_Resize( struct ICompositionDrawingSurfaceInterop *iface, SIZE size_px )
+{
+    struct composition_surface *impl = impl_from_ds_interop( iface );
+    struct comp_size_int32 s = { (INT32)size_px.cx, (INT32)size_px.cy };
+    return ds_winui_Resize( &impl->ICompositionDrawingSurface_WinUI_iface, s );
+}
+static HRESULT WINAPI ds_interop_Scroll( struct ICompositionDrawingSurfaceInterop *iface,
+        const RECT *scroll_rect, const RECT *clip_rect, INT32 offset_x, INT32 offset_y )
+{
+    struct composition_surface *impl = impl_from_ds_interop( iface );
+    IDCompositionSurface *dcomp_surf = NULL;
+    HRESULT hr;
+
+    if (!impl->dcomp_surface) return E_FAIL;
+    hr = IUnknown_QueryInterface( impl->dcomp_surface, &IID_IDCompositionSurface, (void **)&dcomp_surf );
+    if (FAILED( hr )) return hr;
+    hr = IDCompositionSurface_Scroll( dcomp_surf, scroll_rect, clip_rect, offset_x, offset_y );
+    IDCompositionSurface_Release( dcomp_surf );
+    return hr;
+}
+static HRESULT WINAPI ds_interop_ResumeDraw( struct ICompositionDrawingSurfaceInterop *iface )
+{
+    struct composition_surface *impl = impl_from_ds_interop( iface );
+    IDCompositionSurface *dcomp_surf = NULL;
+    HRESULT hr;
+
+    if (!impl->dcomp_surface) return E_FAIL;
+    hr = IUnknown_QueryInterface( impl->dcomp_surface, &IID_IDCompositionSurface, (void **)&dcomp_surf );
+    if (FAILED( hr )) return hr;
+    hr = IDCompositionSurface_ResumeDraw( dcomp_surf );
+    IDCompositionSurface_Release( dcomp_surf );
+    return hr;
+}
+static HRESULT WINAPI ds_interop_SuspendDraw( struct ICompositionDrawingSurfaceInterop *iface )
+{
+    struct composition_surface *impl = impl_from_ds_interop( iface );
+    IDCompositionSurface *dcomp_surf = NULL;
+    HRESULT hr;
+
+    if (!impl->dcomp_surface) return E_FAIL;
+    hr = IUnknown_QueryInterface( impl->dcomp_surface, &IID_IDCompositionSurface, (void **)&dcomp_surf );
+    if (FAILED( hr )) return hr;
+    hr = IDCompositionSurface_SuspendDraw( dcomp_surf );
+    IDCompositionSurface_Release( dcomp_surf );
+    return hr;
+}
+
+static const struct ICompositionDrawingSurfaceInteropVtbl ds_interop_vtbl =
+{
+    ds_interop_QueryInterface,
+    ds_interop_AddRef,
+    ds_interop_Release,
+    ds_interop_BeginDraw,
+    ds_interop_EndDraw,
+    ds_interop_Resize,
+    ds_interop_Scroll,
+    ds_interop_ResumeDraw,
+    ds_interop_SuspendDraw,
+};
 
 static const struct ICompositionSurfaceVtbl surface_vtbl =
 {
@@ -641,6 +961,9 @@ struct composition_surface *composition_surface_create( struct compositor *compo
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return NULL;
     impl->ICompositionSurface_iface.lpVtbl = &surface_vtbl;
+    impl->ICompositionDrawingSurface_iface.lpVtbl = &ds_iface_vtbl;
+    impl->ICompositionDrawingSurface_WinUI_iface.lpVtbl = (const struct IInspectableVtbl *)ds_winui_vtbl;
+    impl->ICompositionDrawingSurfaceInterop_iface.lpVtbl = &ds_interop_vtbl;
     impl->ICompositionObject_iface.lpVtbl = &surface_object_vtbl;
     impl->IClosable_iface.lpVtbl = &surface_closable_vtbl;
     impl->ref = 1;

@@ -76,16 +76,26 @@ static const GUID IID_ICompositorWithBlurredWallpaper_local =
     { 0x0d8fb190, 0xf122, 0x5b8d, { 0x9f, 0xdd, 0x54, 0x3b, 0x0d, 0x8e, 0xb7, 0xf3 } };
 static const GUID IID_ICompositor4_local =
     { 0xae47e78a, 0x7910, 0x4425, { 0xa4, 0x82, 0xa0, 0x5b, 0x75, 0x8a, 0xdc, 0xe9 } };
+static const GUID IID_ICompositor4_WinUI =
+    { 0xee444bca, 0x735c, 0x5cf2, { 0xb7, 0x9d, 0xa6, 0xdd, 0x46, 0xc1, 0x61, 0x60 } };
 static const GUID IID_ICompositor5_local =
     { 0x48ea31ad, 0x7fcd, 0x4076, { 0xa7, 0x9c, 0x90, 0xcc, 0x4b, 0x85, 0x2c, 0x9b } };
+static const GUID IID_ICompositor5_WinUI =
+    { 0xbb52d644, 0xa030, 0x5c19, { 0xb8, 0x83, 0x57, 0x7d, 0xed, 0x73, 0x9a, 0xe7 } };
+static const GUID IID_ICompositor_WinUI_internal =
+    { 0x51c6f7e2, 0x3a8d, 0x4e9b, { 0x9c, 0x2f, 0x7d, 0x4b, 0x1e, 0x8a, 0x6f, 0x01 } };
 /* Declared here; the interface itself is implemented at its vtable below. */
 static const GUID IID_ICompositor6_local =
     { 0x7a38b2bd, 0xcec8, 0x4eeb, { 0x83, 0x0f, 0xd8, 0xd0, 0x7a, 0xed, 0xeb, 0xc3 } };
 static const GUID IID_ICompositorPartner_local =
     { 0x9cbd9312, 0x070d, 0x4588, { 0x9b, 0xf3, 0xbb, 0xf5, 0x28, 0xcf, 0x3e, 0x84 } };
 
+static const struct ICompositorVtbl compositor_winui_vtbl;
+
 static inline struct compositor *impl_from_ICompositor( struct ICompositor *iface )
 {
+    if (iface->lpVtbl == &compositor_winui_vtbl)
+        return CONTAINING_RECORD( iface, struct compositor, ICompositor_WinUI_iface );
     return CONTAINING_RECORD( iface, struct compositor, ICompositor_iface );
 }
 
@@ -124,13 +134,19 @@ static HRESULT WINAPI compositor_QueryInterface( struct ICompositor *iface, REFI
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_ICompositor4_local ))
+    if (IsEqualGUID( iid, &IID_ICompositor4_local ) || IsEqualGUID( iid, &IID_ICompositor4_WinUI ))
     {
         *out = &impl->ICompositor4_iface;
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_ICompositor5_local ))
+    if (IsEqualGUID( iid, &IID_ICompositor_WinUI_internal ))
+    {
+        *out = &impl->ICompositor_WinUI_iface;
+        IInspectable_AddRef( (IInspectable *)*out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_ICompositor5_local ) || IsEqualGUID( iid, &IID_ICompositor5_WinUI ))
     {
         *out = &impl->ICompositor5_iface;
         IInspectable_AddRef( (IInspectable *)*out );
@@ -153,6 +169,16 @@ static HRESULT WINAPI compositor_QueryInterface( struct ICompositor *iface, REFI
         *out = &impl->ICompositorInterop_iface;
         IUnknown_AddRef( (IUnknown *)*out );
         return S_OK;
+    }
+    {
+        static const GUID IID_ICompositorInterop_WinUI =
+            { 0xfab19398, 0x6d19, 0x4d8a, { 0xb7, 0x52, 0x8f, 0x09, 0x6c, 0x39, 0x60, 0x69 } };
+        if (IsEqualGUID( iid, &IID_ICompositorInterop_WinUI ))
+        {
+            *out = &impl->ICompositorInterop_WinUI_iface;
+            IUnknown_AddRef( (IUnknown *)*out );
+            return S_OK;
+        }
     }
     if (IsEqualGUID( iid, &IID_ICompositorDesktopInterop ))
     {
@@ -556,6 +582,44 @@ static const struct ICompositorVtbl compositor_vtbl =
 };
 
 /*
+ * Microsoft.UI.Composition.ICompositor (WinAppSDK): identical slots 0..24,
+ * omits CreateTargetForCurrentView so Vector2/3/4 and GetCommitBatch sit at
+ * slots 25..28.
+ */
+static const struct ICompositorVtbl compositor_winui_vtbl =
+{
+    compositor_QueryInterface,
+    compositor_AddRef,
+    compositor_Release,
+    compositor_GetIids,
+    compositor_GetRuntimeClassName,
+    compositor_GetTrustLevel,
+    compositor_CreateColorKeyFrameAnimation,
+    compositor_CreateColorBrush,
+    compositor_CreateColorBrushWithColor,
+    compositor_CreateContainerVisual,
+    compositor_CreateCubicBezierEasingFunction,
+    compositor_CreateEffectFactory,
+    compositor_CreateEffectFactoryWithProperties,
+    compositor_CreateExpressionAnimation,
+    compositor_CreateExpressionAnimationWithExpression,
+    compositor_CreateInsetClip,
+    compositor_CreateInsetClipWithInsets,
+    compositor_CreateLinearEasingFunction,
+    compositor_CreatePropertySet,
+    compositor_CreateQuaternionKeyFrameAnimation,
+    compositor_CreateScalarKeyFrameAnimation,
+    compositor_CreateScopedBatch,
+    compositor_CreateSpriteVisual,
+    compositor_CreateSurfaceBrush,
+    compositor_CreateSurfaceBrushWithSurface,
+    (void *)compositor_CreateVector2KeyFrameAnimation,
+    (void *)compositor_CreateVector3KeyFrameAnimation,
+    (void *)compositor_CreateVector4KeyFrameAnimation,
+    (void *)compositor_GetCommitBatch,
+};
+
+/*
  * ICompositorInterop: native interop bridge over DirectComposition.
  *
  * The interop interfaces are plain COM (IUnknown-based); their prologue
@@ -658,6 +722,36 @@ static const struct ICompositorInteropVtbl cinterop_vtbl =
     cinterop_CreateCompositionSurfaceForHandle,
     cinterop_CreateCompositionSurfaceForSwapChain,
     cinterop_CreateGraphicsDevice,
+};
+
+static inline struct compositor *impl_from_cinterop_winui( IUnknown *iface )
+{
+    return CONTAINING_RECORD( iface, struct compositor, ICompositorInterop_WinUI_iface );
+}
+static HRESULT WINAPI cinterop_winui_QueryInterface( IUnknown *iface, REFIID iid, void **out )
+{
+    return IInspectable_QueryInterface( (IInspectable *)&impl_from_cinterop_winui( iface )->ICompositor_iface, iid, out );
+}
+static ULONG WINAPI cinterop_winui_AddRef( IUnknown *iface )
+{
+    return IInspectable_AddRef( (IInspectable *)&impl_from_cinterop_winui( iface )->ICompositor_iface );
+}
+static ULONG WINAPI cinterop_winui_Release( IUnknown *iface )
+{
+    return IInspectable_Release( (IInspectable *)&impl_from_cinterop_winui( iface )->ICompositor_iface );
+}
+static HRESULT WINAPI cinterop_winui_CreateGraphicsDevice( IUnknown *iface, IUnknown *device,
+        struct ICompositionGraphicsDevice **result )
+{
+    struct compositor *impl = impl_from_cinterop_winui( iface );
+    return cinterop_CreateGraphicsDevice( &impl->ICompositorInterop_iface, device, result );
+}
+static const void *cinterop_winui_vtbl[4] =
+{
+    cinterop_winui_QueryInterface,
+    cinterop_winui_AddRef,
+    cinterop_winui_Release,
+    cinterop_winui_CreateGraphicsDevice,
 };
 
 /*
@@ -1750,6 +1844,7 @@ struct compositor *compositor_create( void )
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return NULL;
     impl->ICompositor_iface.lpVtbl = &compositor_vtbl;
+    impl->ICompositor_WinUI_iface.lpVtbl = &compositor_winui_vtbl;
     impl->ICompositor2_iface.lpVtbl = (const struct IInspectableVtbl *)compositor2_vtbl;
     impl->ICompositorWithVisualSurface_iface.lpVtbl = (const struct IInspectableVtbl *)compositor_vs_vtbl;
     impl->ICompositorWithBlurredWallpaper_iface.lpVtbl = (const struct IInspectableVtbl *)compositor_bw_vtbl;
@@ -1757,6 +1852,7 @@ struct compositor *compositor_create( void )
     impl->ICompositor5_iface.lpVtbl = (const struct IInspectableVtbl *)compositor5_vtbl;
     impl->ICompositor6_iface.lpVtbl = (const struct IInspectableVtbl *)compositor6_vtbl;
     impl->ICompositorInterop_iface.lpVtbl = &cinterop_vtbl;
+    impl->ICompositorInterop_WinUI_iface.lpVtbl = (const IUnknownVtbl *)cinterop_winui_vtbl;
     impl->ICompositorDesktopInterop_iface.lpVtbl = &cdesktop_vtbl;
     impl->ICompositorPartner_iface.lpVtbl = (const struct IInspectableVtbl *)cpartner_vtbl;
     impl->IClosable_iface.lpVtbl = &compositor_closable_vtbl;

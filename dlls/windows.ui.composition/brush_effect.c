@@ -543,6 +543,9 @@ static inline BOOL is_composition_brush_subclass_iid( REFIID iid )
         || IsEqualGUID( iid, &IID_ICompositionMaskBrush_local );
 }
 
+static const GUID IID_ICompositionBrush_WinUI =
+    { 0x483924e7, 0x99a5, 0x5377, { 0x96, 0x8b, 0xde, 0xc6, 0xd4, 0x0b, 0xbc, 0xcd } };
+
 static inline struct color_brush *impl_from_ICompositionBrush_color( struct ICompositionBrush *iface )
 {
     return CONTAINING_RECORD( iface, struct color_brush, ICompositionBrush_iface );
@@ -557,7 +560,8 @@ static HRESULT WINAPI color_brush_QueryInterface( struct ICompositionBrush *ifac
     if (IsEqualGUID( iid, &IID_IUnknown )
         || IsEqualGUID( iid, &IID_IInspectable )
         || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionBrush ))
+        || IsEqualGUID( iid, &IID_ICompositionBrush )
+        || IsEqualGUID( iid, &IID_ICompositionBrush_WinUI ))
     {
         *out = &impl->ICompositionBrush_iface;
         IInspectable_AddRef( (IInspectable *)*out );
@@ -734,7 +738,8 @@ static HRESULT WINAPI mask_brush_QueryInterface( struct ICompositionBrush *iface
     if (IsEqualGUID( iid, &IID_IUnknown )
         || IsEqualGUID( iid, &IID_IInspectable )
         || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionBrush ))
+        || IsEqualGUID( iid, &IID_ICompositionBrush )
+        || IsEqualGUID( iid, &IID_ICompositionBrush_WinUI ))
     {
         *out = &impl->ICompositionBrush_iface;
         IInspectable_AddRef( (IInspectable *)*out );
@@ -987,7 +992,8 @@ static HRESULT WINAPI effect_brush_QueryInterface( struct ICompositionBrush *ifa
     if (IsEqualGUID( iid, &IID_IUnknown )
         || IsEqualGUID( iid, &IID_IInspectable )
         || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionBrush ))
+        || IsEqualGUID( iid, &IID_ICompositionBrush )
+        || IsEqualGUID( iid, &IID_ICompositionBrush_WinUI ))
     {
         *out = &impl->ICompositionBrush_iface;
         IInspectable_AddRef( (IInspectable *)*out );
@@ -1403,7 +1409,8 @@ static HRESULT WINAPI surface_brush_QueryInterface( struct ICompositionBrush *if
     if (IsEqualGUID( iid, &IID_IUnknown )
         || IsEqualGUID( iid, &IID_IInspectable )
         || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionBrush ))
+        || IsEqualGUID( iid, &IID_ICompositionBrush )
+        || IsEqualGUID( iid, &IID_ICompositionBrush_WinUI ))
     {
         *out = &impl->ICompositionBrush_iface;
         IInspectable_AddRef( (IInspectable *)*out );
@@ -1651,5 +1658,27 @@ struct surface_brush *surface_brush_create( struct compositor *compositor, struc
     }
     if (compositor) IInspectable_AddRef( (IInspectable *)&compositor->ICompositor_iface );
     return impl;
+}
+
+IUnknown *surface_brush_get_dcomp_content( struct ICompositionBrush *iface )
+{
+    struct ICompositionSurfaceBrush *sb_iface = NULL;
+    struct surface_brush *sb;
+    struct composition_surface *cs;
+
+    if (!iface) return NULL;
+    if (FAILED( IInspectable_QueryInterface( (IInspectable *)iface, &IID_ICompositionSurfaceBrush, (void **)&sb_iface ) ) || !sb_iface)
+        return NULL;
+    sb = impl_from_sb_iface( sb_iface );
+    if (!sb->surface)
+    {
+        IInspectable_Release( (IInspectable *)sb_iface );
+        return NULL;
+    }
+    cs = CONTAINING_RECORD( sb->surface, struct composition_surface, ICompositionSurface_iface );
+    IInspectable_Release( (IInspectable *)sb_iface );
+    if (cs->dcomp_surface) return cs->dcomp_surface;
+    if (cs->swap_chain) return (IUnknown *)cs->swap_chain;
+    return NULL;
 }
 

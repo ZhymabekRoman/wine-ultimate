@@ -200,7 +200,8 @@ static BOOL ondemand_corewindow_enabled( void )
         const char *v = getenv( "WINE_COREWINDOW_ONDEMAND" );
         if (v)
             cached = strcmp( v, "0" ) != 0;
-        else if (GetModuleHandleW( L"Microsoft.UI.Xaml.dll" ))
+        else if (GetModuleHandleW( L"Microsoft.UI.Xaml.dll" ) &&
+                 !GetModuleHandleW( L"windows.ui.xaml.dll" ))
             cached = 0;
         else
             cached = 1;
@@ -476,7 +477,12 @@ static ULONG WINAPI core_dispatcher_Release( ICoreDispatcher *iface )
     }
     return ref;
 }
-static HRESULT WINAPI core_dispatcher_GetIids( ICoreDispatcher *iface, ULONG *count, IID **iids ) { FIXME("stub\n"); return E_NOTIMPL; }
+static HRESULT WINAPI core_dispatcher_GetIids( ICoreDispatcher *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
 static HRESULT WINAPI core_dispatcher_GetRuntimeClassName( ICoreDispatcher *iface, HSTRING *name )
 { return WindowsCreateString( L"Windows.UI.Core.CoreDispatcher", 30, name ); }
 static HRESULT WINAPI core_dispatcher_GetTrustLevel( ICoreDispatcher *iface, TrustLevel *level )
@@ -568,9 +574,21 @@ static ULONG WINAPI dispatcher_async_action_Release( IAsyncAction *iface )
     if (!ref) free( impl );
     return ref;
 }
-static HRESULT WINAPI dispatcher_async_action_GetIids( IAsyncAction *iface, ULONG *count, IID **iids ) { return E_NOTIMPL; }
-static HRESULT WINAPI dispatcher_async_action_GetRuntimeClassName( IAsyncAction *iface, HSTRING *name ) { return E_NOTIMPL; }
-static HRESULT WINAPI dispatcher_async_action_GetTrustLevel( IAsyncAction *iface, TrustLevel *level ) { return E_NOTIMPL; }
+static HRESULT WINAPI dispatcher_async_action_GetIids( IAsyncAction *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI dispatcher_async_action_GetRuntimeClassName( IAsyncAction *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.Foundation.IAsyncAction", 31, name );
+}
+static HRESULT WINAPI dispatcher_async_action_GetTrustLevel( IAsyncAction *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
 static HRESULT WINAPI dispatcher_async_action_put_Completed( IAsyncAction *iface, IAsyncActionCompletedHandler *handler )
 {
     if (handler)
@@ -609,9 +627,21 @@ static ULONG WINAPI dispatcher_async_info_Release( IAsyncInfo *iface )
 {
     return dispatcher_async_action_Release( &impl_from_dispatcher_IAsyncInfo( iface )->IAsyncAction_iface );
 }
-static HRESULT WINAPI dispatcher_async_info_GetIids( IAsyncInfo *iface, ULONG *count, IID **iids ) { return E_NOTIMPL; }
-static HRESULT WINAPI dispatcher_async_info_GetRuntimeClassName( IAsyncInfo *iface, HSTRING *name ) { return E_NOTIMPL; }
-static HRESULT WINAPI dispatcher_async_info_GetTrustLevel( IAsyncInfo *iface, TrustLevel *level ) { return E_NOTIMPL; }
+static HRESULT WINAPI dispatcher_async_info_GetIids( IAsyncInfo *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI dispatcher_async_info_GetRuntimeClassName( IAsyncInfo *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.Foundation.IAsyncInfo", 29, name );
+}
+static HRESULT WINAPI dispatcher_async_info_GetTrustLevel( IAsyncInfo *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
 static HRESULT WINAPI dispatcher_async_info_get_Id( IAsyncInfo *iface, unsigned int *id ) { if (id) *id = 1; return S_OK; }
 static HRESULT WINAPI dispatcher_async_info_get_Status( IAsyncInfo *iface, AsyncStatus *status ) { if (status) *status = 1 /* Completed */; return S_OK; }
 static HRESULT WINAPI dispatcher_async_info_get_ErrorCode( IAsyncInfo *iface, HRESULT *code ) { if (code) *code = S_OK; return S_OK; }

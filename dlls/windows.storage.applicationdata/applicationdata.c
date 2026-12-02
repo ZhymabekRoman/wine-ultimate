@@ -4186,10 +4186,28 @@ static HRESULT WINAPI storage_item_RenameAsyncOverloadDefaultOptions( IStorageIt
 { FIXME( "stub\n" ); return E_NOTIMPL; }
 static HRESULT WINAPI storage_item_RenameAsync( IStorageItem *iface, HSTRING name, NameCollisionOption collision, IAsyncAction **action )
 { FIXME( "stub\n" ); return E_NOTIMPL; }
+static HRESULT sva_create( IAsyncAction **operation )
+{
+    struct set_version_action *act;
+    if (!operation) return E_POINTER;
+    if (!(act = calloc( 1, sizeof(*act) ))) return E_OUTOFMEMORY;
+    act->IAsyncAction_iface.lpVtbl = &sva_vtbl;
+    act->IAsyncInfo_iface.lpVtbl = &sva_info_vtbl;
+    act->ref = 1;
+    *operation = &act->IAsyncAction_iface;
+    return S_OK;
+}
+
 static HRESULT WINAPI storage_item_DeleteAsyncOverloadDefaultOptions( IStorageItem *iface, IAsyncAction **action )
-{ FIXME( "stub\n" ); return E_NOTIMPL; }
+{
+    TRACE( "iface %p, action %p.\n", iface, action );
+    return sva_create( action );
+}
 static HRESULT WINAPI storage_item_DeleteAsync( IStorageItem *iface, StorageDeleteOption option, IAsyncAction **action )
-{ FIXME( "stub\n" ); return E_NOTIMPL; }
+{
+    TRACE( "iface %p, option %d, action %p.\n", iface, option, action );
+    return sva_create( action );
+}
 static HRESULT WINAPI storage_item_GetBasicPropertiesAsync( IStorageItem *iface, IAsyncOperation_BasicProperties **operation )
 { FIXME( "stub\n" ); return E_NOTIMPL; }
 static HRESULT WINAPI storage_item_get_Name( IStorageItem *iface, HSTRING *value )

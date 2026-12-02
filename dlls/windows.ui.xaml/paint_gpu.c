@@ -46,6 +46,12 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
            (void *)(el ? el->children_coll : NULL), (void *)(el ? el->content : NULL) );
     if (!el || !el->has_bounds || el->visibility != 0 || el->opacity <= 0.005) return;
     if (el->kind == UWP_KIND_POPUP) return;
+    if ((el->class_flags & UWP_CF_TOOLTIP) && !el->is_open) return;
+    if (el->ecp_host_visual)
+    {
+        IDCompositionVisual_SetOffsetX( el->ecp_host_visual, (float)el->bounds.left );
+        IDCompositionVisual_SetOffsetY( el->ecp_host_visual, (float)el->bounds.top );
+    }
     if ((el->class_flags & UWP_CF_INFO_BADGE) && !uwp_has_text( el )) return;
     if (UWP_EV_CNT( el, evc_reg ) > 0 && !el->evc_fired)
         uwp_fire_evc_if_needed( el );

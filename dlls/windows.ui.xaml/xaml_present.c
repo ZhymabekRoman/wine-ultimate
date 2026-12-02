@@ -200,7 +200,7 @@ static void *g_active_scp_swapchain = NULL;
 
 void xaml_get_host_window_size( UINT *out_w, UINT *out_h )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_get_current();
     UINT w = impl->width, h = impl->height;
     if (impl->target_hwnd && IsWindow( impl->target_hwnd ))
     {
@@ -236,7 +236,7 @@ void xaml_clear_active_swapchain_panel_elem( void *el )
 
 void xaml_set_active_swapchain_panel( void *el, void *sc )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_get_current();
     AcquireSRWLockExclusive( &g_scp_lock );
     g_active_scp_elem = sc ? el : NULL;
     __atomic_store_n( &g_active_scp_swapchain, sc, __ATOMIC_RELEASE );
@@ -257,7 +257,7 @@ void xaml_set_active_swapchain_panel( void *el, void *sc )
 
 HRESULT xaml_attach_swapchain_panel_content( IUnknown *content, IDCompositionVisual2 **slot )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_get_current();
     HRESULT hr;
 
     if (!slot) return E_POINTER;
@@ -291,7 +291,7 @@ HRESULT xaml_attach_swapchain_panel_content( IUnknown *content, IDCompositionVis
 
 HRESULT xaml_attach_swapchain_panel_handle( HANDLE h, IDCompositionVisual2 **slot )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_get_current();
     IUnknown *surface = NULL;
     HRESULT hr;
 
@@ -311,7 +311,7 @@ HRESULT xaml_attach_swapchain_panel_handle( HANDLE h, IDCompositionVisual2 **slo
 void xaml_window_refresh_present( HWND hwnd )
 {
     static LONG in_refresh;
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_get_current();
     UINT width, height;
     RECT rc;
 
@@ -319,7 +319,7 @@ void xaml_window_refresh_present( HWND hwnd )
         return;
     if (InterlockedCompareExchange( &in_refresh, 1, 0 ) != 0)
         return;
-    if (impl->swapchain && !xaml_is_winui3())
+    if (impl->swapchain && (!xaml_is_winui3() || impl->swapchain_is_composition))
     {
         HWND target = impl->target_hwnd && IsWindow( impl->target_hwnd ) ? impl->target_hwnd : hwnd;
         GetClientRect( target, &rc );
@@ -348,29 +348,31 @@ void xaml_window_refresh_present( HWND hwnd )
 
 void xaml_mark_window_dirty( void )
 {
+    struct xaml_window *impl = xaml_window_get_current();
     if (__atomic_load_n( &g_in_xaml_present, __ATOMIC_ACQUIRE )) return;
     InterlockedExchange( &g_xaml_window_dirty, 1 );
-    if (global_xaml_window.target_hwnd && IsWindow( global_xaml_window.target_hwnd ))
-        InvalidateRect( global_xaml_window.target_hwnd, NULL, FALSE );
+    if (impl->target_hwnd && IsWindow( impl->target_hwnd ))
+        InvalidateRect( impl->target_hwnd, NULL, FALSE );
 }
 
 void xaml_present_on_paint( HWND top, const RECT *rc )
 {
+    struct xaml_window *impl = xaml_window_get_current();
     RECT dirty_rc;
     if (!top || !rc || rc->right <= 0 || rc->bottom <= 0) return;
 
-    if (global_xaml_window.gpu_active && global_xaml_window.swapchain &&
-        global_xaml_window.d3d11_dev && global_xaml_window.d3d11_ctx)
+    if (impl->gpu_active && impl->swapchain &&
+        impl->d3d11_dev && impl->d3d11_ctx)
     {
         if (!g_in_xaml_present && InterlockedExchange( &g_xaml_window_dirty, 0 ) != 0)
         {
             g_in_xaml_present = TRUE;
-            if (xaml_layout_render_gpu( top, (int)rc->right, (int)rc->bottom, global_xaml_window.content,
-                                        global_xaml_window.d3d11_dev, global_xaml_window.d3d11_ctx,
-                                        global_xaml_window.swapchain ) &&
-                global_xaml_window.dcomp_device && global_xaml_window.dcomp_target)
+            if (xaml_layout_render_gpu( top, (int)rc->right, (int)rc->bottom, impl->content,
+                                        impl->d3d11_dev, impl->d3d11_ctx,
+                                        impl->swapchain ) &&
+                impl->dcomp_device && impl->dcomp_target)
             {
-                IDCompositionDesktopDevice_Commit( global_xaml_window.dcomp_device );
+                IDCompositionDesktopDevice_Commit( impl->dcomp_device );
             }
             InterlockedExchange( &g_xaml_window_dirty, 0 );
             __atomic_store_n( &g_in_xaml_present, FALSE, __ATOMIC_RELEASE );
@@ -378,23 +380,25 @@ void xaml_present_on_paint( HWND top, const RECT *rc )
     }
     else
     {
-        if (xaml_render_retained_if_dirty( &global_xaml_window, top, (UINT)rc->right, (UINT)rc->bottom, &dirty_rc ))
+        if (xaml_render_retained_if_dirty( impl, top, (UINT)rc->right, (UINT)rc->bottom, &dirty_rc ))
         {
-            if (!g_in_xaml_present && global_xaml_window.swapchain && global_xaml_window.d3d11_ctx)
+            if (!g_in_xaml_present && impl->swapchain && impl->d3d11_ctx)
             {
-                xaml_upload_retained_to_swapchain( &global_xaml_window, &dirty_rc );
-                if (global_xaml_window.dcomp_device)
-                    IDCompositionDesktopDevice_Commit( global_xaml_window.dcomp_device );
+                xaml_upload_retained_to_swapchain( impl, &dirty_rc );
+                if (impl->dcomp_device)
+                    IDCompositionDesktopDevice_Commit( impl->dcomp_device );
             }
         }
-        if (global_xaml_window.retained_valid && global_xaml_window.retained_dc)
+        if (impl->retained_valid && impl->retained_dc)
         {
             HDC hdc = GetDC( top );
             if (hdc)
             {
-                BitBlt( hdc, 0, 0, rc->right, rc->bottom, global_xaml_window.retained_dc, 0, 0, SRCCOPY );
+                BitBlt( hdc, 0, 0, rc->right, rc->bottom, impl->retained_dc, 0, 0, SRCCOPY );
                 ReleaseDC( top, hdc );
             }
+            if (impl->dcomp_device && impl->dcomp_target)
+                IDCompositionDesktopDevice_Commit( impl->dcomp_device );
         }
     }
 }
@@ -408,7 +412,7 @@ HRESULT xaml_window_present( struct xaml_window *impl )
     UINT width, height, prev_width, prev_height;
     HRESULT hr;
 
-    impl = &global_xaml_window;
+    if (!impl) impl = xaml_window_get_current();
     if (__atomic_exchange_n( &g_in_xaml_present, TRUE, __ATOMIC_ACQ_REL )) return S_OK;
 
     if (!impl->core_window) ensure_core_window( impl );
@@ -583,7 +587,7 @@ HRESULT xaml_window_present( struct xaml_window *impl )
             ReleaseSRWLockShared( &g_scp_lock );
         }
     }
-    if (!impl->swapchain && !xaml_is_winui3() && !d3d11_create_failed)
+    if (!impl->swapchain && !d3d11_create_failed)
     {
         static const D3D_FEATURE_LEVEL feature_levels[] =
         {
@@ -635,7 +639,7 @@ HRESULT xaml_window_present( struct xaml_window *impl )
                     hr = IDXGIAdapter_GetParent( dxgi_adapter, &IID_IDXGIFactory2, (void **)&dxgi_factory );
                     if (SUCCEEDED(hr))
                     {
-                        if (g_active_scp_swapchain)
+                        if (g_active_scp_swapchain || xaml_is_winui3())
                         {
                             desc.BufferCount = 2;
                             desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT | DXGI_USAGE_SHADER_INPUT;
@@ -654,7 +658,8 @@ HRESULT xaml_window_present( struct xaml_window *impl )
                                             && impl->dcomp_overlay_visual)
                                         {
                                             IDCompositionVisual_AddVisual( (IDCompositionVisual *)impl->dcomp_root_visual,
-                                                                           (IDCompositionVisual *)impl->dcomp_overlay_visual, TRUE, NULL );
+                                                                           (IDCompositionVisual *)impl->dcomp_overlay_visual,
+                                                                           xaml_is_winui3() ? FALSE : TRUE, NULL );
                                         }
                                     }
                                     if (impl->dcomp_overlay_visual)
@@ -681,6 +686,9 @@ HRESULT xaml_window_present( struct xaml_window *impl )
         }
     }
 
+    /* 5b. Fire CompositionTarget.Rendering listeners before layout/render */
+    uwp_fire_composition_target_rendering();
+
     /* 6. Render the XAML layout directly on GPU (Instanced SDF + Atlas) or fall back to retained DIB */
     {
         LARGE_INTEGER t0, t1, t2, freq;
@@ -690,7 +698,7 @@ HRESULT xaml_window_present( struct xaml_window *impl )
 
         QueryPerformanceFrequency( &freq );
         QueryPerformanceCounter( &t0 );
-        if (impl->swapchain && impl->d3d11_dev && impl->d3d11_ctx && !xaml_is_winui3())
+        if (impl->swapchain && impl->d3d11_dev && impl->d3d11_ctx)
         {
             BOOL dirty = InterlockedExchange( &g_xaml_window_dirty, 0 ) != 0;
             BOOL size_changed = (width != prev_width || height != prev_height || !impl->gpu_rendered_once);
@@ -725,7 +733,7 @@ HRESULT xaml_window_present( struct xaml_window *impl )
             __atomic_store_n( &g_xaml_has_active_progress_ring, 0, __ATOMIC_RELEASE );
             rendered = xaml_render_retained_if_dirty( impl, hwnd, width, height, &dirty_rc );
             QueryPerformanceCounter( &t1 );
-            if (rendered && impl->swapchain && impl->d3d11_ctx && !xaml_is_winui3())
+            if (rendered && impl->swapchain && impl->d3d11_ctx)
                 xaml_upload_retained_to_swapchain( impl, &dirty_rc );
             QueryPerformanceCounter( &t2 );
             TRACE( "XAML perf (CPU): rendered=%d render_us=%lld upload_us=%lld dirty=(%ld,%ld-%ld,%ld)\n",
@@ -737,7 +745,7 @@ HRESULT xaml_window_present( struct xaml_window *impl )
     }
 
     /* 8. Commit the DirectComposition tree */
-    if (!impl->gpu_active || g_active_scp_swapchain)
+    if (!impl->gpu_active || g_active_scp_swapchain || impl->swapchain_is_composition)
         IDCompositionDesktopDevice_Commit( impl->dcomp_device );
     if (!impl->scp_timer_armed && IsWindow( hwnd ))
     {
@@ -746,7 +754,7 @@ HRESULT xaml_window_present( struct xaml_window *impl )
     }
 
     /* 9. Blit the retained DIB into the top-level window DC for UWP / non-DComp backing store */
-    if (impl->retained_valid && impl->retained_dc && !g_active_scp_swapchain && (!xaml_is_winui3() || !impl->dcomp_device))
+    if (impl->retained_valid && impl->retained_dc && !g_active_scp_swapchain && !impl->swapchain_is_composition && (!xaml_is_winui3() || !impl->dcomp_device))
     {
         HWND root = GetAncestor( hwnd, GA_ROOT );
         HDC hdc = root ? GetDC( root ) : NULL;
@@ -853,8 +861,9 @@ void xaml_get_layout_metrics( HWND hwnd, SIZE *client, float *scale )
 
 void xaml_dcomp_commit( void )
 {
-    if (global_xaml_window.dcomp_device)
-        IDCompositionDesktopDevice_Commit( global_xaml_window.dcomp_device );
+    struct xaml_window *impl = xaml_window_get_current();
+    if (impl->dcomp_device)
+        IDCompositionDesktopDevice_Commit( impl->dcomp_device );
     else
     {
         IDCompositionDesktopDevice *dev = NULL;

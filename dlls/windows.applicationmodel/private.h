@@ -211,4 +211,7 @@ DWORD WINAPI app_install_worker_proc( void *param );
 #define DEFINE_IINSPECTABLE( pfx, iface_type, impl_type, base_iface )                              \
     DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from_##iface_type, iface_type##_iface, &impl->base_iface )
 
+extern IActivationFactory *notes_preview_factory;
+extern IActivationFactory *notes_show_options_factory;
+
 #endif

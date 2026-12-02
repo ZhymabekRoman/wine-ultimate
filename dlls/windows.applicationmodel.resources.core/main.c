@@ -102,16 +102,19 @@ static inline struct res_manager *rm_from( void *iface ) { return (struct res_ma
 static inline struct res_manager *rm2_from( void *iface ) { return (struct res_manager *)((BYTE *)iface - sizeof(void *)); }
 static inline struct res_manager *wasdk_rm_from( void *iface ) { return CONTAINING_RECORD( iface, struct res_manager, vt_wasdk_rm ); }
 
-/* ResourceLoader: the app-facing facade over the main resource map. */
+/* ResourceLoader: the app-facing facade over a resource map / PRI file. */
 struct res_loader
 {
     const void *vt_loader;
     const void *vt_loader2;
     LONG ref;
+    BOOL heap;
+    pri_index *pri;
+    WCHAR *prefix;
 };
 static const void *res_loader_vtbl[];
 static const void *res_loader2_vtbl[];
-static struct res_loader res_loader_inst = { res_loader_vtbl, res_loader2_vtbl, 1 };
+static struct res_loader res_loader_inst = { res_loader_vtbl, res_loader2_vtbl, 1, FALSE, NULL, NULL };
 static inline struct res_loader *loader_from( void *iface ) { return (struct res_loader *)iface; }
 static inline struct res_loader *loader2_from( void *iface ) { return (struct res_loader *)((BYTE *)iface - sizeof(void *)); }
 
@@ -393,24 +396,28 @@ static struct res_manager res_manager_inst = { res_manager_vtbl, res_manager2_vt
 
 static const GUID IID_IResourceLoader_WinAppSDK =
     { 0xbc3f76bf, 0xda46, 0x54cd, { 0x87, 0x15, 0x8b, 0x8a, 0xaf, 0x16, 0xea, 0x13 } };
+static const GUID IID_IResourceLoader_WinAppSDK2 =
+    { 0xbc3f76bf, 0xda46, 0x54cd, { 0x87, 0x15, 0x8b, 0x8a, 0xaf, 0x16, 0xea, 0xac } };
 
 /* ---- ResourceLoader faces (see the struct res_loader note) ---- */
 static HRESULT WINAPI loader_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    struct res_loader *impl = loader_from( iface );
     TRACE( "loader_QueryInterface enter\n" );
 
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IResourceLoader_g ) ||
-        IsEqualGUID( iid, &IID_IResourceLoader_WinAppSDK ))
+        IsEqualGUID( iid, &IID_IResourceLoader_WinAppSDK ) ||
+        IsEqualGUID( iid, &IID_IResourceLoader_WinAppSDK2 ))
     {
-        *out = &res_loader_inst.vt_loader;
-        incr( &res_loader_inst.ref );
+        *out = &impl->vt_loader;
+        incr( &impl->ref );
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_IResourceLoader2_g ))
     {
-        *out = &res_loader_inst.vt_loader2;
-        incr( &res_loader_inst.ref );
+        *out = &impl->vt_loader2;
+        incr( &impl->ref );
         return S_OK;
     }
     FIXME( "%s not implemented\n", debugstr_guid( iid ) );
@@ -418,13 +425,26 @@ static HRESULT WINAPI loader_QueryInterface( void *iface, REFIID iid, void **out
     return E_NOINTERFACE;
 }
 static ULONG WINAPI loader_AddRef( void *iface ) { return incr( &loader_from( iface )->ref ); }
-static ULONG WINAPI loader_Release( void *iface ) { return decr( &loader_from( iface )->ref ); }
+static ULONG WINAPI loader_Release( void *iface )
+{
+    struct res_loader *impl = loader_from( iface );
+    LONG r = decr( &impl->ref );
+    if (!r && impl->heap)
+    {
+        HeapFree( GetProcessHeap(), 0, impl->prefix );
+        if (impl->pri) pri_release( impl->pri );
+        HeapFree( GetProcessHeap(), 0, impl );
+    }
+    return r;
+}
 static HRESULT WINAPI loader_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI loader_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( L"Microsoft.Windows.ApplicationModel.Resources.ResourceLoader", n ); }
 static HRESULT WINAPI loader_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI loader_GetString( void *iface, HSTRING resource, HSTRING *value )
 {
+    struct res_loader *impl = loader_from( iface );
     struct res_candidate *cand;
+    struct res_map tmp_map;
     const WCHAR *raw;
     HSTRING tmp;
     BOOL owned;
@@ -434,7 +454,20 @@ static HRESULT WINAPI loader_GetString( void *iface, HSTRING resource, HSTRING *
     if (!value) return E_POINTER;
     *value = NULL;
     if (!key_decode( resource, &raw, &tmp, &owned )) return ELEMENT_NOT_FOUND_E;
-    hr = map_lookup( &main_map, raw, &cand );
+    tmp_map = main_map;
+    if (impl->pri) tmp_map.pri = impl->pri;
+    if (impl->prefix) tmp_map.prefix = impl->prefix;
+    hr = map_lookup( &tmp_map, raw, &cand );
+    if (SUCCEEDED( hr ) && impl->pri && !cand->qcount && !wcscmp( cand->value, raw ))
+    {
+        struct res_candidate *cand2 = NULL;
+        tmp_map.pri = NULL;
+        if (SUCCEEDED( map_lookup( &tmp_map, raw, &cand2 ) ))
+        {
+            decr( &cand->ref );
+            cand = cand2;
+        }
+    }
     if (SUCCEEDED( hr ))
     {
         hr = WindowsCreateString( cand->value, (UINT32)lstrlenW( cand->value ), value );
@@ -465,7 +498,7 @@ static const void *res_loader_vtbl[] =
 };
 static HRESULT WINAPI loader2_QueryInterface( void *iface, REFIID iid, void **out ) { return loader_QueryInterface( loader2_from( iface ), iid, out ); }
 static ULONG WINAPI loader2_AddRef( void *iface ) { return incr( &loader2_from( iface )->ref ); }
-static ULONG WINAPI loader2_Release( void *iface ) { return decr( &loader2_from( iface )->ref ); }
+static ULONG WINAPI loader2_Release( void *iface ) { return loader_Release( loader2_from( iface ) ); }
 static HRESULT WINAPI loader2_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI loader2_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( L"Microsoft.Windows.ApplicationModel.Resources.ResourceLoader", n ); }
 static HRESULT WINAPI loader2_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
@@ -575,16 +608,54 @@ static HRESULT WINAPI rlf_ActivateInstance( void *iface, void **instance )
     incr( &res_loader_inst.ref );
     return S_OK;
 }
+static HRESULT WINAPI rlf_CreateInstance2( void *iface, HSTRING file_name, HSTRING resource_map, void **instance )
+{
+    struct res_loader *l;
+    const WCHAR *fname = NULL, *rmap = NULL;
+    HSTRING tmpf = NULL, tmpm = NULL;
+    BOOL ownf = FALSE, ownm = FALSE;
+
+    TRACE( "iface %p, file_name %p, resource_map %p, instance %p\n", iface, file_name, resource_map, instance );
+    if (!instance) return E_POINTER;
+    if (file_name && key_decode( file_name, &fname, &tmpf, &ownf ) && !fname[0]) fname = NULL;
+    if (resource_map && key_decode( resource_map, &rmap, &tmpm, &ownm ) && !rmap[0]) rmap = NULL;
+    TRACE( "  file=%s map=%s\n", debugstr_w( fname ), debugstr_w( rmap ) );
+
+    if (!(l = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*l) )))
+    {
+        if (tmpf || ownf) key_release( tmpf, ownf );
+        if (tmpm || ownm) key_release( tmpm, ownm );
+        return E_OUTOFMEMORY;
+    }
+    l->vt_loader = res_loader_vtbl;
+    l->vt_loader2 = res_loader2_vtbl;
+    l->ref = 1;
+    l->heap = TRUE;
+    if (fname) l->pri = pri_load( fname );
+    if (rmap)
+    {
+        const WCHAR *p = rmap;
+        size_t len;
+        WCHAR *dst;
+        while (*p == L'/' || *p == L'\\') p++;
+        len = wcslen( p );
+        if (len && (l->prefix = HeapAlloc( GetProcessHeap(), 0, (len + 2) * sizeof(WCHAR) )))
+        {
+            wcscpy( l->prefix, p );
+            for (dst = l->prefix; *dst; dst++) if (*dst == L'/') *dst = L'\\';
+            if (l->prefix[len - 1] != L'\\') { l->prefix[len] = L'\\'; l->prefix[len + 1] = 0; }
+        }
+    }
+    if (tmpf || ownf) key_release( tmpf, ownf );
+    if (tmpm || ownm) key_release( tmpm, ownm );
+    *instance = &l->vt_loader;
+    return S_OK;
+}
 static HRESULT WINAPI rlf_CreateInstance( void *iface, HSTRING file_name, void **instance )
 {
     TRACE( "iface %p, file_name %p, instance %p\n", iface, file_name, instance );
     if (!instance && file_name) return rlf_ActivateInstance( iface, (void **)file_name );
-    return rlf_ActivateInstance( iface, instance );
-}
-static HRESULT WINAPI rlf_CreateInstance2( void *iface, HSTRING file_name, HSTRING resource_map, void **instance )
-{
-    TRACE( "iface %p, file_name %p, resource_map %p, instance %p\n", iface, file_name, resource_map, instance );
-    return rlf_ActivateInstance( iface, instance );
+    return rlf_CreateInstance2( iface, file_name, NULL, instance );
 }
 static HRESULT WINAPI rls_GetDefaultResourceFilePath( void *iface, HSTRING *out )
 {

@@ -54,6 +54,11 @@ static inline struct visual *impl_from_ISpriteVisual( struct ISpriteVisual *ifac
     return CONTAINING_RECORD( iface, struct visual, ISpriteVisual_iface );
 }
 
+static const GUID IID_ICompositionObject_WinUI =
+    {0x0e583d49, 0xfb5e, 0x5481, {0xa4, 0x26, 0xd3, 0xc4, 0x1e, 0x05, 0x9a, 0x5a}};
+static const GUID IID_IVisual_WinUI2 =
+    {0xc0eeab6c, 0xc897, 0x5ac6, {0xa1, 0xc9, 0x63, 0xab, 0xd5, 0x05, 0x5b, 0x9b}};
+
 static HRESULT WINAPI visual_QueryInterface( struct IVisual *iface, REFIID iid, void **out )
 {
     struct visual *impl = impl_from_IVisual( iface );
@@ -65,7 +70,8 @@ static HRESULT WINAPI visual_QueryInterface( struct IVisual *iface, REFIID iid, 
     if (IsEqualGUID( iid, &IID_IUnknown )
         || IsEqualGUID( iid, &IID_IInspectable )
         || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_IVisual ))
+        || IsEqualGUID( iid, &IID_IVisual )
+        || IsEqualGUID( iid, &IID_IVisual_WinUI2 ))
     {
         *out = &impl->IVisual_iface;
         IInspectable_AddRef( (IInspectable *)*out );
@@ -159,6 +165,12 @@ static HRESULT WINAPI visual_QueryInterface( struct IVisual *iface, REFIID iid, 
     if (IsEqualGUID( iid, &IID_ICompositionObject ))
     {
         *out = &impl->ICompositionObject_iface;
+        IInspectable_AddRef( (IInspectable *)*out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_ICompositionObject_WinUI ))
+    {
+        *out = &impl->ICompositionObject_WinUI_iface;
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
@@ -633,6 +645,80 @@ static const struct ICompositionObjectVtbl visual_object_vtbl =
     visual_object_StopAnimation,
 };
 
+static inline struct visual *impl_from_visual_object_winui( struct ICompositionObject *iface )
+{
+    return CONTAINING_RECORD( iface, struct visual, ICompositionObject_WinUI_iface );
+}
+static HRESULT WINAPI visual_object_winui_QueryInterface( struct ICompositionObject *iface, REFIID iid, void **out )
+{
+    return visual_QueryInterface( &impl_from_visual_object_winui( iface )->IVisual_iface, iid, out );
+}
+static ULONG WINAPI visual_object_winui_AddRef( struct ICompositionObject *iface )
+{
+    return visual_AddRef( &impl_from_visual_object_winui( iface )->IVisual_iface );
+}
+static ULONG WINAPI visual_object_winui_Release( struct ICompositionObject *iface )
+{
+    return visual_Release( &impl_from_visual_object_winui( iface )->IVisual_iface );
+}
+static HRESULT WINAPI visual_object_winui_GetIids( struct ICompositionObject *iface, ULONG *c, IID **i )
+{
+    return visual_GetIids( &impl_from_visual_object_winui( iface )->IVisual_iface, c, i );
+}
+static HRESULT WINAPI visual_object_winui_GetRuntimeClassName( struct ICompositionObject *iface, HSTRING *n )
+{
+    return visual_GetRuntimeClassName( &impl_from_visual_object_winui( iface )->IVisual_iface, n );
+}
+static HRESULT WINAPI visual_object_winui_GetTrustLevel( struct ICompositionObject *iface, TrustLevel *l )
+{
+    return visual_GetTrustLevel( &impl_from_visual_object_winui( iface )->IVisual_iface, l );
+}
+static HRESULT WINAPI visual_object_winui_get_Compositor( struct ICompositionObject *iface,
+        struct ICompositor **value )
+{
+    struct visual *impl = impl_from_visual_object_winui( iface );
+    TRACE( "iface %p, value %p.\n", iface, value );
+    if (!value) return E_POINTER;
+    *value = NULL;
+    if (!impl->compositor) return S_OK;
+    *value = &impl->compositor->ICompositor_WinUI_iface;
+    IInspectable_AddRef( (IInspectable *)*value );
+    return S_OK;
+}
+static HRESULT WINAPI visual_object_winui_get_Dispatcher( struct ICompositionObject *iface,
+        struct ICoreDispatcher **value )
+{
+    return visual_object_get_Dispatcher( &impl_from_visual_object_winui( iface )->ICompositionObject_iface, value );
+}
+static HRESULT WINAPI visual_object_winui_get_Properties( struct ICompositionObject *iface,
+        struct ICompositionPropertySet **value )
+{
+    return visual_object_get_Properties( &impl_from_visual_object_winui( iface )->ICompositionObject_iface, value );
+}
+static HRESULT WINAPI visual_object_winui_StartAnimation( struct ICompositionObject *iface,
+        HSTRING name, struct ICompositionAnimation *animation )
+{
+    return visual_object_StartAnimation( &impl_from_visual_object_winui( iface )->ICompositionObject_iface, name, animation );
+}
+static HRESULT WINAPI visual_object_winui_StopAnimation( struct ICompositionObject *iface, HSTRING name )
+{
+    return visual_object_StopAnimation( &impl_from_visual_object_winui( iface )->ICompositionObject_iface, name );
+}
+static const struct ICompositionObjectVtbl visual_object_winui_vtbl =
+{
+    visual_object_winui_QueryInterface,
+    visual_object_winui_AddRef,
+    visual_object_winui_Release,
+    visual_object_winui_GetIids,
+    visual_object_winui_GetRuntimeClassName,
+    visual_object_winui_GetTrustLevel,
+    visual_object_winui_get_Compositor,
+    visual_object_winui_get_Dispatcher,
+    visual_object_winui_get_Properties,
+    visual_object_winui_StartAnimation,
+    visual_object_winui_StopAnimation,
+};
+
 DEFINE_INHERITED_PROLOGUE( visual_closable, IClosable, struct visual, IVisual_iface )
 
 static HRESULT WINAPI visual_closable_Close( struct IClosable *iface )
@@ -699,6 +785,11 @@ static HRESULT WINAPI sprite_visual_put_Brush( struct ISpriteVisual *iface,
     if (impl->brush) IInspectable_Release( (IInspectable *)impl->brush );
     impl->brush = value;
     if (impl->brush) IInspectable_AddRef( (IInspectable *)impl->brush );
+    if (impl->dcomp_visual)
+    {
+        IUnknown *content = value ? surface_brush_get_dcomp_content( value ) : NULL;
+        IDCompositionVisual_SetContent( impl->dcomp_visual, content );
+    }
     return S_OK;
 }
 
@@ -1198,6 +1289,7 @@ static struct visual *visual_create( struct compositor *compositor, BOOL is_spri
     impl->IVisual3_iface.lpVtbl = (const struct IInspectableVtbl *)visual3_vtbl;
     impl->ISpriteVisual2_iface.lpVtbl = (const struct IInspectableVtbl *)sprite_visual2_vtbl;
     impl->ICompositionObject_iface.lpVtbl = &visual_object_vtbl;
+    impl->ICompositionObject_WinUI_iface.lpVtbl = &visual_object_winui_vtbl;
     impl->ICompositionObject2_iface.lpVtbl = (const struct IInspectableVtbl *)visual_obj2_vtbl;
     impl->ICompositionObject4_iface.lpVtbl = (const struct IInspectableVtbl *)visual_obj4_vtbl;
     impl->ICompositionObject4Alt_iface.lpVtbl = (const struct IInspectableVtbl *)visual_obj4_alt_vtbl;

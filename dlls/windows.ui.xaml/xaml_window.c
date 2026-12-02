@@ -112,7 +112,7 @@ static ICoreWindow *create_current_core_window( void )
 /* Resolve the thread CoreWindow, creating a top-level one when the thread has none. */
 ICoreWindow *ensure_core_window( struct xaml_window *impl )
 {
-    impl = &global_xaml_window;
+    if (!impl) impl = xaml_window_get_current();
     if (!impl->core_window)
     {
         ICoreWindow *cw = get_current_core_window();
@@ -126,9 +126,17 @@ ICoreWindow *ensure_core_window( struct xaml_window *impl )
     return impl->core_window;
 }
 
+static const void *ms_xaml_window_vtbl[];
+static inline struct xaml_window *xaml_window_from_iface( void *iface )
+{
+    if (iface && *(const void **)iface == ms_xaml_window_vtbl)
+        return CONTAINING_RECORD( iface, struct xaml_window, ms_IWindow_iface );
+    return CONTAINING_RECORD( iface, struct xaml_window, IInspectable_iface );
+}
+
 static HRESULT WINAPI xaml_window_QueryInterface_inner( IInspectable *iface, REFIID iid, void **out )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
@@ -233,7 +241,7 @@ static HRESULT WINAPI xaml_window_QueryInterface( IInspectable *iface, REFIID ii
 
 static ULONG WINAPI xaml_window_AddRef( IInspectable *iface )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
     ULONG ref = InterlockedIncrement( &impl->ref );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
@@ -241,7 +249,7 @@ static ULONG WINAPI xaml_window_AddRef( IInspectable *iface )
 
 static ULONG WINAPI xaml_window_Release( IInspectable *iface )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
     ULONG ref = InterlockedDecrement( &impl->ref );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
@@ -269,7 +277,7 @@ static HRESULT WINAPI xaml_window_GetTrustLevel( IInspectable *iface, TrustLevel
 
 static HRESULT WINAPI xaml_window_get_Bounds( IInspectable *iface, void *a2, void *a3 )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
     Rect *value = (Rect *)a2;
     ICoreWindow *cw = NULL;
 
@@ -290,7 +298,7 @@ static HRESULT WINAPI xaml_window_get_Bounds( IInspectable *iface, void *a2, voi
 
 static HRESULT WINAPI xaml_window_get_Visible( IInspectable *iface, void *a2, void *a3 )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
     boolean *value = (boolean *)a2;
     ICoreWindow *cw = NULL;
 
@@ -305,7 +313,7 @@ static HRESULT WINAPI xaml_window_get_Visible( IInspectable *iface, void *a2, vo
 
 static HRESULT WINAPI xaml_window_get_Content( IInspectable *iface, void *a2, void *a3 )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
     IInspectable **value = (IInspectable **)a2;
 
     if (!value) value = (IInspectable **)a3;
@@ -335,7 +343,7 @@ static HRESULT WINAPI xaml_pointer_pressed_Invoke(
     __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CPointerEventArgs *iface,
     ICoreWindow *sender, __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *args )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_get_current();
     TRACE( "xaml pointer pressed on hwnd %p\n", impl->target_hwnd );
     xaml_window_present( impl );
     return S_OK;
@@ -354,7 +362,7 @@ static HRESULT WINAPI xaml_pointer_released_Invoke(
     __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CPointerEventArgs *iface,
     ICoreWindow *sender, __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *args )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_get_current();
     TRACE( "xaml pointer released on hwnd %p\n", impl->target_hwnd );
     xaml_window_present( impl );
     return S_OK;
@@ -373,7 +381,7 @@ static HRESULT WINAPI xaml_char_received_Invoke(
     __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CCharacterReceivedEventArgs *iface,
     ICoreWindow *sender, __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *args )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_get_current();
     UINT32 key_code = 0;
     if (args) args->lpVtbl->get_KeyCode( args, &key_code );
     TRACE( "xaml char received: %u (%c)\n", key_code, (char)key_code );
@@ -394,7 +402,7 @@ static HRESULT WINAPI xaml_key_down_Invoke(
     __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CKeyEventArgs *iface,
     ICoreWindow *sender, __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *args )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_get_current();
     __x_ABI_CWindows_CSystem_CVirtualKey vk = 0;
     if (args) args->lpVtbl->get_VirtualKey( args, &vk );
     TRACE( "xaml key down: %u\n", vk );
@@ -414,7 +422,7 @@ static struct { const void **vtbl; } xaml_key_down_handler_obj = { xaml_key_down
 void xaml_window_subscribe_core_window( struct xaml_window *impl )
 {
     EventRegistrationToken tok;
-    impl = &global_xaml_window;
+    if (!impl) impl = xaml_window_get_current();
     if (!impl->core_window || impl->core_window_subscribed) return;
     impl->core_window_subscribed = TRUE;
     ICoreWindow_add_PointerPressed( impl->core_window, (void *)&xaml_pointer_pressed_handler_obj, &tok );
@@ -492,8 +500,15 @@ static void xaml_fill_pointer_info( HWND hwnd, HWND top, UINT msg, WPARAM wparam
     info->is_in_window = (pt.x >= 0 && pt.y >= 0 && pt.x < rc.right && pt.y < rc.bottom);
 }
 
+static struct xaml_window *xaml_window_from_hwnd( HWND hwnd )
+{
+    struct xaml_window *w = (struct xaml_window *)GetPropW( hwnd, L"WineXamlWindow" );
+    return w ? w : xaml_window_get_current();
+}
+
 static void xaml_corewindow_sync_size( HWND hwnd )
 {
+    struct xaml_window *impl = xaml_window_from_hwnd( hwnd );
     HWND top = GetAncestor( hwnd, GA_ROOT );
     RECT rc;
     if (!top) top = hwnd;
@@ -504,13 +519,13 @@ static void xaml_corewindow_sync_size( HWND hwnd )
             SetWindowPos( hwnd, 0, 0, 0, rc.right, rc.bottom,
                           SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE );
         xaml_wv2_on_window_resize( top, rc.right, rc.bottom );
-        if ((UINT)rc.right != global_xaml_window.width ||
-            (UINT)rc.bottom != global_xaml_window.height)
+        if ((UINT)rc.right != impl->width ||
+            (UINT)rc.bottom != impl->height)
         {
-            float old_w = (float)global_xaml_window.width;
-            float old_h = (float)global_xaml_window.height;
+            float old_w = (float)impl->width;
+            float old_h = (float)impl->height;
             xaml_mark_window_dirty();
-            xaml_window_present( &global_xaml_window );
+            xaml_window_present( impl );
             xaml_winui_fire_size_changed( old_w, old_h, (float)rc.right, (float)rc.bottom );
         }
     }
@@ -518,6 +533,7 @@ static void xaml_corewindow_sync_size( HWND hwnd )
 
 static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam )
 {
+    struct xaml_window *impl = xaml_window_from_hwnd( hwnd );
     if (msg == WM_ERASEBKGND)
         return TRUE;
     if (msg == WM_NCHITTEST)
@@ -526,16 +542,16 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
         RECT rc;
         if (!top) top = hwnd;
         if (GetClientRect( top, &rc ) && rc.right > 0 && rc.bottom > 0 &&
-            ((UINT)rc.right != global_xaml_window.width ||
-             (UINT)rc.bottom != global_xaml_window.height))
+            ((UINT)rc.right != impl->width ||
+             (UINT)rc.bottom != impl->height))
         {
             xaml_corewindow_sync_size( hwnd );
         }
-        if (global_xaml_window.content)
+        if (impl->content)
         {
             POINT pt = { (short)LOWORD( lparam ), (short)HIWORD( lparam ) };
             if (ScreenToClient( top, &pt ) &&
-                uwp_hit_test_interactive_client( global_xaml_window.content, pt.x, pt.y ))
+                uwp_hit_test_interactive_client( impl->content, pt.x, pt.y ))
                 return HTCLIENT;
         }
         goto forward_msg;
@@ -547,13 +563,13 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
             RECT rc;
             if (!top) top = hwnd;
             if (GetClientRect( top, &rc ) && rc.right > 0 && rc.bottom > 0 &&
-                ((UINT)rc.right != global_xaml_window.width ||
-                 (UINT)rc.bottom != global_xaml_window.height))
+                ((UINT)rc.right != impl->width ||
+                 (UINT)rc.bottom != impl->height))
             {
                 xaml_corewindow_sync_size( hwnd );
             }
         }
-        if (!xaml_is_winui3() || global_xaml_window.content)
+        if (!xaml_is_winui3() || impl->content)
         {
             RECT rc;
             HWND top = GetAncestor( hwnd, GA_ROOT );
@@ -596,11 +612,12 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
     {
         if (!g_in_xaml_present &&
             (InterlockedCompareExchange( &g_xaml_window_dirty, 0, 0 ) ||
-             __atomic_load_n( &g_xaml_has_active_progress_ring, __ATOMIC_ACQUIRE )))
+             __atomic_load_n( &g_xaml_has_active_progress_ring, __ATOMIC_ACQUIRE ) ||
+             uwp_has_composition_target_rendering()))
         {
             if (__atomic_load_n( &g_xaml_has_active_progress_ring, __ATOMIC_ACQUIRE ))
                 InterlockedExchange( &g_xaml_window_dirty, 1 );
-            xaml_window_present( &global_xaml_window );
+            xaml_window_present( impl );
         }
         return 0;
     }
@@ -636,14 +653,14 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
         goto forward_msg;
     if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_KEYUP || msg == WM_CHAR)
     {
-        struct xaml_core_window *cw = as_xaml_core_window( global_xaml_window.core_window );
+        struct xaml_core_window *cw = as_xaml_core_window( impl->core_window );
         HRESULT hr;
         BOOL accel_handled = FALSE;
         if (msg == WM_KEYDOWN && wparam == VK_F12)
         {
             xaml_mark_window_dirty();
-            xaml_window_present( &global_xaml_window );
-            uwp_debug_dump_root( global_xaml_window.content );
+            xaml_window_present( impl );
+            uwp_debug_dump_root( impl->content );
             return 0;
         }
         if (uwp_has_focused_textbox())
@@ -652,7 +669,7 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
             {
                 uwp_keyboard_press_char( (WCHAR)wparam );
                 xaml_mark_window_dirty();
-                xaml_window_present( &global_xaml_window );
+                xaml_window_present( impl );
             }
             else if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_KEYUP)
             {
@@ -661,7 +678,7 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
                 uwp_fire_key_bubble( msg != WM_KEYUP, (UINT32)wparam, lparam );
                 xaml_mark_window_dirty();
                 if (msg != WM_KEYUP)
-                    xaml_window_present( &global_xaml_window );
+                    xaml_window_present( impl );
             }
             return 0;
         }
@@ -681,7 +698,7 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
         }
         xaml_mark_window_dirty();
         if (msg != WM_KEYUP)
-            xaml_window_present( &global_xaml_window );
+            xaml_window_present( impl );
         if ((accel_handled || (msg != WM_SYSKEYDOWN && SUCCEEDED( hr ))) &&
             xaml_corewindow_prev_proc == (WNDPROC)GetClassLongPtrW( hwnd, GCLP_WNDPROC ))
             return 0;
@@ -700,7 +717,7 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
         BOOL tree_routed = FALSE;
 
         top = GetAncestor( hwnd, GA_ROOT );
-        cw = as_xaml_core_window( global_xaml_window.core_window );
+        cw = as_xaml_core_window( impl->core_window );
 
         if (!top) top = hwnd;
         GetClientRect( top, &rc );
@@ -717,8 +734,8 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
                 info.is_in_window = cw->pointer_inside;
                 xaml_cw_fire_pointer_event( cw, XAML_PTR_CAPTURE_LOST, &info );
                 xaml_winui_fire_pointer_event( XAML_PTR_CAPTURE_LOST, &info );
-                if (global_xaml_window.content && rc.right > 0 && rc.bottom > 0)
-                    uwp_route_pointer_event( top, XAML_PTR_CAPTURE_LOST, &info, rc.right, rc.bottom, global_xaml_window.content );
+                if (impl->content && rc.right > 0 && rc.bottom > 0)
+                    uwp_route_pointer_event( top, XAML_PTR_CAPTURE_LOST, &info, rc.right, rc.bottom, impl->content );
             }
             goto forward_msg;
         }
@@ -739,8 +756,8 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
                     xaml_winui_fire_pointer_event( XAML_PTR_EXITED, &info );
                 }
             }
-            if (global_xaml_window.content && rc.right > 0 && rc.bottom > 0)
-                uwp_route_pointer_event( top, XAML_PTR_EXITED, &info, rc.right, rc.bottom, global_xaml_window.content );
+            if (impl->content && rc.right > 0 && rc.bottom > 0)
+                uwp_route_pointer_event( top, XAML_PTR_EXITED, &info, rc.right, rc.bottom, impl->content );
             return 0;
         }
 
@@ -790,17 +807,17 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
             ReleaseCapture();
         }
 
-        if (global_xaml_window.content && rc.right > 0 && rc.bottom > 0)
+        if (impl->content && rc.right > 0 && rc.bottom > 0)
         {
             if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_MOUSEMOVE || msg == WM_MOUSEWHEEL)
                 btn_handled = uwp_handle_overlay_mouse_input( top, msg, pt.x, pt.y,
                                                               (msg == WM_MOUSEWHEEL) ? GET_WHEEL_DELTA_WPARAM( wparam ) : 0,
-                                                              rc.right, rc.bottom, global_xaml_window.content );
+                                                              rc.right, rc.bottom, impl->content );
             if (!btn_handled)
             {
-                tree_routed = uwp_route_pointer_event( top, kind, &info, rc.right, rc.bottom, global_xaml_window.content );
+                tree_routed = uwp_route_pointer_event( top, kind, &info, rc.right, rc.bottom, impl->content );
                 if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_MOUSEMOVE)
-                    btn_handled = uwp_handle_mouse_input( top, msg, pt.x, pt.y, rc.right, rc.bottom, global_xaml_window.content );
+                    btn_handled = uwp_handle_mouse_input( top, msg, pt.x, pt.y, rc.right, rc.bottom, impl->content );
             }
         }
         if (!btn_handled && xaml_has_active_swapchain_panel())
@@ -813,7 +830,7 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
             else
             {
                 xaml_mark_window_dirty();
-                xaml_window_present( &global_xaml_window );
+                xaml_window_present( impl );
             }
             return 0;
         }
@@ -821,25 +838,32 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
     }
 forward_msg:
     TRACE( "xaml corewindow msg %x\n", msg );
-    if (xaml_corewindow_prev_proc == xaml_corewindow_wndproc || !xaml_corewindow_prev_proc)
-        return DefWindowProcW( hwnd, msg, wparam, lparam );
-    return CallWindowProcW( xaml_corewindow_prev_proc, hwnd, msg, wparam, lparam );
+    {
+        WNDPROC prev = (WNDPROC)GetPropW( hwnd, L"WineXamlPrevProc" );
+        if (!prev) prev = xaml_corewindow_prev_proc;
+        if (prev == xaml_corewindow_wndproc || !prev)
+            return DefWindowProcW( hwnd, msg, wparam, lparam );
+        return CallWindowProcW( prev, hwnd, msg, wparam, lparam );
+    }
 }
 
 void xaml_window_ensure_subclass( struct xaml_window *impl, HWND hwnd )
 {
     struct xaml_core_window *cw = as_xaml_core_window( impl->core_window );
+    WNDPROC cur;
     if (cw) cw->hwnd = hwnd;
-    if (xaml_corewindow_subclassed_hwnd != hwnd)
+    SetPropW( hwnd, L"WineXamlWindow", (HANDLE)impl );
+    if (!GetPropW( hwnd, L"WineXamlPrevProc" ))
     {
-        WNDPROC cur = (WNDPROC)(void *)GetWindowLongPtrW( hwnd, GWLP_WNDPROC );
+        cur = (WNDPROC)(void *)GetWindowLongPtrW( hwnd, GWLP_WNDPROC );
         if (cur != xaml_corewindow_wndproc)
         {
-            xaml_corewindow_prev_proc = cur;
+            SetPropW( hwnd, L"WineXamlPrevProc", (HANDLE)(cur ? cur : (WNDPROC)DefWindowProcW) );
+            if (!xaml_corewindow_prev_proc) xaml_corewindow_prev_proc = cur;
             SetWindowLongPtrW( hwnd, GWLP_WNDPROC, (LONG_PTR)xaml_corewindow_wndproc );
         }
-        xaml_corewindow_subclassed_hwnd = hwnd;
     }
+    xaml_corewindow_subclassed_hwnd = hwnd;
     {
         static HBRUSH dark_bg_brush;
         if (!dark_bg_brush)
@@ -862,7 +886,7 @@ static BOOL CALLBACK xaml_find_process_window_cb( HWND hwnd, LPARAM lparam )
 
 HWND xaml_get_window_hwnd( void )
 {
-    HWND hw = global_xaml_window.target_hwnd;
+    HWND hw = xaml_window_get_current()->target_hwnd;
     if (hw && IsWindow( hw ))
     {
         HWND root = GetAncestor( hw, GA_ROOT );
@@ -884,18 +908,18 @@ HWND xaml_get_window_hwnd( void )
 
 IDCompositionVisual *xaml_get_dcomp_root_visual( void )
 {
-    return (IDCompositionVisual *)global_xaml_window.dcomp_root_visual;
+    return (IDCompositionVisual *)xaml_window_get_current()->dcomp_root_visual;
 }
 
 HRESULT xaml_window_present_current( void )
 {
     xaml_mark_window_dirty();
-    return xaml_window_present( &global_xaml_window );
+    return xaml_window_present( xaml_window_get_current() );
 }
 
 static HRESULT WINAPI xaml_window_put_Content( IInspectable *iface, void *a2, void *a3 )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
     IInspectable *content = (IInspectable *)a2;
 
     if (!content) content = (IInspectable *)a3;
@@ -915,7 +939,7 @@ static HRESULT WINAPI xaml_window_put_Content( IInspectable *iface, void *a2, vo
 
 static HRESULT WINAPI xaml_window_get_CoreWindow( IInspectable *iface, void *a2, void *a3 )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
     ICoreWindow **value = (ICoreWindow **)a2;
 
     if (!value) value = (ICoreWindow **)a3;
@@ -939,7 +963,7 @@ static HRESULT WINAPI xaml_window_get_CoreWindow( IInspectable *iface, void *a2,
 
 static HRESULT WINAPI xaml_window_get_Dispatcher( IInspectable *iface, void *a2, void *a3 )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
     ICoreDispatcher **value = (ICoreDispatcher **)a2;
     ICoreWindow *cw = NULL;
     HRESULT hr = S_OK;
@@ -1076,7 +1100,7 @@ static const void *dummy_wa_winui3_vtbl[64] =
 
 static HRESULT WINAPI xaml_window_add_Activated( IInspectable *iface, void *handler, EventRegistrationToken *token )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
     TRACE( "iface %p, handler %p\n", iface, handler );
     if (impl->activated_handler_count < (int)ARRAY_SIZE(impl->activated_handlers))
     {
@@ -1186,7 +1210,7 @@ static struct { const void **vtbl; } dummy_vis_obj = { dummy_vis_vtbl };
 
 static HRESULT WINAPI xaml_window_add_VisibilityChanged( IInspectable *iface, void *handler, EventRegistrationToken *token )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
     TRACE( "iface %p, handler %p\n", iface, handler );
     if (impl->visibility_handler_count < (int)ARRAY_SIZE(impl->visibility_handlers))
     {
@@ -1204,7 +1228,7 @@ static HRESULT WINAPI xaml_window_remove_VisibilityChanged( IInspectable *iface,
 
 static HRESULT WINAPI xaml_window_Activate( IInspectable *iface )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
     ICoreWindow *cw = NULL;
     HWND hwnd = NULL;
     int i;
@@ -1279,7 +1303,7 @@ static HRESULT WINAPI xaml_window_Activate( IInspectable *iface )
 
 static HRESULT WINAPI xaml_window_Close( IInspectable *iface )
 {
-    struct xaml_window *impl = &global_xaml_window;
+    struct xaml_window *impl = xaml_window_from_iface( iface );
     ICoreWindow *cw = NULL;
     TRACE( "iface %p\n", iface );
     if (!impl->core_window) impl->core_window = get_current_core_window();
@@ -1466,15 +1490,18 @@ static HRESULT WINAPI xaml_window3_get_DispatcherQueue( void *iface, void **valu
 
 static HRESULT WINAPI xaml_window3_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
-    return xaml_window_QueryInterface( &global_xaml_window.IInspectable_iface, iid, out );
+    struct xaml_window *impl = CONTAINING_RECORD( iface, struct xaml_window, IWindow3_iface );
+    return xaml_window_QueryInterface( &impl->IInspectable_iface, iid, out );
 }
 static ULONG WINAPI xaml_window3_AddRef( IInspectable *iface )
 {
-    return xaml_window_AddRef( &global_xaml_window.IInspectable_iface );
+    struct xaml_window *impl = CONTAINING_RECORD( iface, struct xaml_window, IWindow3_iface );
+    return xaml_window_AddRef( &impl->IInspectable_iface );
 }
 static ULONG WINAPI xaml_window3_Release( IInspectable *iface )
 {
-    return xaml_window_Release( &global_xaml_window.IInspectable_iface );
+    struct xaml_window *impl = CONTAINING_RECORD( iface, struct xaml_window, IWindow3_iface );
+    return xaml_window_Release( &impl->IInspectable_iface );
 }
 
 static const void *xaml_window3_vtbl[] =
@@ -1858,8 +1885,9 @@ static ULONG WINAPI xaml_window_wr_AddRef( void *iface ) { return 2; }
 static ULONG WINAPI xaml_window_wr_Release( void *iface ) { return 1; }
 static HRESULT WINAPI xaml_window_wr_Resolve( void *iface, REFIID iid, IInspectable **out )
 {
+    struct xaml_window *impl = xaml_window_get_current();
     if (!out) return E_POINTER;
-    return xaml_window_QueryInterface( &global_xaml_window.IInspectable_iface, iid, (void **)out );
+    return xaml_window_QueryInterface( &impl->IInspectable_iface, iid, (void **)out );
 }
 static const void *xaml_window_wr_vtbl[] =
 {
@@ -1872,15 +1900,18 @@ static struct { const void **vtbl; } xaml_window_weakref = { xaml_window_wr_vtbl
 
 static HRESULT WINAPI xaml_window_wrs_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return xaml_window_QueryInterface( &global_xaml_window.IInspectable_iface, iid, out );
+    struct xaml_window *impl = CONTAINING_RECORD( iface, struct xaml_window, IWeakReferenceSource_iface );
+    return xaml_window_QueryInterface( &impl->IInspectable_iface, iid, out );
 }
 static ULONG WINAPI xaml_window_wrs_AddRef( void *iface )
 {
-    return xaml_window_AddRef( &global_xaml_window.IInspectable_iface );
+    struct xaml_window *impl = CONTAINING_RECORD( iface, struct xaml_window, IWeakReferenceSource_iface );
+    return xaml_window_AddRef( &impl->IInspectable_iface );
 }
 static ULONG WINAPI xaml_window_wrs_Release( void *iface )
 {
-    return xaml_window_Release( &global_xaml_window.IInspectable_iface );
+    struct xaml_window *impl = CONTAINING_RECORD( iface, struct xaml_window, IWeakReferenceSource_iface );
+    return xaml_window_Release( &impl->IInspectable_iface );
 }
 static HRESULT WINAPI xaml_window_wrs_GetWeakReference( void *iface, void **out )
 {
@@ -1910,6 +1941,34 @@ struct xaml_window global_xaml_window =
     .ref = 1,
 };
 
+static __thread struct xaml_window *tls_xaml_window = NULL;
+static LONG main_xaml_window_claimed = 0;
+
+struct xaml_window *xaml_window_get_current( void )
+{
+    struct xaml_window *w;
+    if (tls_xaml_window) return tls_xaml_window;
+    if (InterlockedCompareExchange( &main_xaml_window_claimed, 1, 0 ) == 0)
+    {
+        tls_xaml_window = &global_xaml_window;
+        return tls_xaml_window;
+    }
+    w = calloc( 1, sizeof(*w) );
+    if (!w) return &global_xaml_window;
+    w->IInspectable_iface.lpVtbl = global_xaml_window.IInspectable_iface.lpVtbl;
+    w->IWindow2_iface.lpVtbl = global_xaml_window.IWindow2_iface.lpVtbl;
+    w->uwp_IWindow2_iface.lpVtbl = global_xaml_window.uwp_IWindow2_iface.lpVtbl;
+    w->IWindow3_iface.lpVtbl = global_xaml_window.IWindow3_iface.lpVtbl;
+    w->IWindowPrivate_iface.lpVtbl = global_xaml_window.IWindowPrivate_iface.lpVtbl;
+    w->ms_IWindow_iface.lpVtbl = global_xaml_window.ms_IWindow_iface.lpVtbl;
+    w->ms_IWindow2_iface.lpVtbl = global_xaml_window.ms_IWindow2_iface.lpVtbl;
+    w->IWindowNative_iface.lpVtbl = global_xaml_window.IWindowNative_iface.lpVtbl;
+    w->IWeakReferenceSource_iface = global_xaml_window.IWeakReferenceSource_iface;
+    w->ref = 1;
+    tls_xaml_window = w;
+    return w;
+}
+
 /* IWindowStatics implementation */
 struct window_statics
 {
@@ -1924,11 +1983,11 @@ static HRESULT WINAPI xaml_window_nd_QueryInterface( IInspectable *iface, REFIID
 }
 static ULONG WINAPI xaml_window_nd_AddRef( IInspectable *iface )
 {
-    return xaml_window_AddRef( &global_xaml_window.IInspectable_iface );
+    return xaml_window_AddRef( &xaml_window_get_current()->IInspectable_iface );
 }
 static ULONG WINAPI xaml_window_nd_Release( IInspectable *iface )
 {
-    return xaml_window_Release( &global_xaml_window.IInspectable_iface );
+    return xaml_window_Release( &xaml_window_get_current()->IInspectable_iface );
 }
 static const IInspectableVtbl xaml_window_nd_vtbl =
 {
@@ -1953,7 +2012,8 @@ static HRESULT WINAPI window_statics_CreateInstance( void *iface, void *outer, v
     }
     if (instance && (void *)instance != (void *)outer)
     {
-        *instance = (void *)&global_xaml_window.IInspectable_iface;
+        struct xaml_window *w = xaml_window_get_current();
+        *instance = xaml_is_winui3() ? (void *)&w->ms_IWindow_iface : (void *)&w->IInspectable_iface;
         IInspectable_AddRef( (IInspectable *)*instance );
     }
     return S_OK;
@@ -2037,8 +2097,9 @@ static HRESULT WINAPI window_statics_GetTrustLevel( IActivationFactory *iface, T
 
 static HRESULT WINAPI window_statics_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
 {
+    struct xaml_window *w = xaml_window_get_current();
     if (!instance) return E_POINTER;
-    *instance = (IInspectable *)&global_xaml_window.IInspectable_iface;
+    *instance = xaml_is_winui3() ? (IInspectable *)&w->ms_IWindow_iface : (IInspectable *)&w->IInspectable_iface;
     IInspectable_AddRef( *instance );
     return S_OK;
 }
@@ -2049,8 +2110,9 @@ static HRESULT WINAPI window_statics_get_Current( void *iface, void *a2, void *a
     TRACE( "iface %p, a2 %p, a3 %p -> out %p\n", iface, a2, a3, out );
     if (out)
     {
-        *out = (void *)&global_xaml_window.IInspectable_iface;
-        IInspectable_AddRef( (IInspectable *)&global_xaml_window.IInspectable_iface );
+        struct xaml_window *w = xaml_window_get_current();
+        *out = xaml_is_winui3() ? (void *)&w->ms_IWindow_iface : (void *)&w->IInspectable_iface;
+        IInspectable_AddRef( (IInspectable *)*out );
     }
     return S_OK;
 }

@@ -103,6 +103,164 @@ static HRESULT WINAPI win_GetIconFromIconId(UINT64 icon_id, HICON *icon)
     return S_OK;
 }
 
+static const GUID IID_IUnknown_local =
+    {0x00000000, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+static const GUID IID_IDisplayEvents =
+    {0x6c8af259, 0x859e, 0x409f, {0x99, 0xce, 0xd1, 0xb4, 0x0d, 0x5d, 0x2c, 0x46}};
+static const GUID IID_IInspectable_local =
+    {0xaf86e2e0, 0xb12d, 0x4c6a, {0x9c, 0x5a, 0xd7, 0xaa, 0x65, 0x10, 0x1e, 0x90}};
+static const GUID IID_IAgileObject_local =
+    {0x94ea2b94, 0xe9cc, 0x49e0, {0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90}};
+static const GUID IID_IWeakReferenceSource_local =
+    {0x00000038, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+static const GUID IID_IWeakReference_local =
+    {0x00000037, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+
+static const void *const display_events_vtbl[];
+static const void *const display_events_wrs_vtbl[];
+static const void *const display_events_wr_vtbl[];
+
+struct display_events_obj
+{
+    const void *const *lpVtbl;
+    const void *const *wrs_lpVtbl;
+    const void *const *wr_lpVtbl;
+};
+
+static struct display_events_obj display_events_singleton =
+{
+    display_events_vtbl,
+    display_events_wrs_vtbl,
+    display_events_wr_vtbl,
+};
+
+static HRESULT WINAPI display_events_QueryInterface(void *iface, REFIID iid, void **out)
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID(iid, &IID_IUnknown_local) ||
+        IsEqualGUID(iid, &IID_IInspectable_local) ||
+        IsEqualGUID(iid, &IID_IAgileObject_local) ||
+        IsEqualGUID(iid, &IID_IDisplayEvents))
+    {
+        *out = &display_events_singleton.lpVtbl;
+        return S_OK;
+    }
+    if (IsEqualGUID(iid, &IID_IWeakReferenceSource_local))
+    {
+        *out = &display_events_singleton.wrs_lpVtbl;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI display_events_AddRef(void *iface) { return 2; }
+static ULONG WINAPI display_events_Release(void *iface) { return 1; }
+static HRESULT WINAPI display_events_GetIids(void *iface, ULONG *count, IID **iids)
+{
+    if (!count || !iids) return E_POINTER;
+    *count = 0;
+    *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI display_events_GetRuntimeClassName(void *iface, void **name)
+{
+    if (!name) return E_POINTER;
+    *name = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI display_events_GetTrustLevel(void *iface, int *level)
+{
+    if (!level) return E_POINTER;
+    *level = 0;
+    return S_OK;
+}
+static HRESULT WINAPI display_events_add_stub(void *iface, void *handler, INT64 *token)
+{
+    static LONG next_tok = 1;
+    if (token) *token = InterlockedIncrement(&next_tok);
+    return S_OK;
+}
+static HRESULT WINAPI display_events_remove_stub(void *iface, INT64 token)
+{
+    return S_OK;
+}
+
+static const void *const display_events_vtbl[] =
+{
+    display_events_QueryInterface,
+    display_events_AddRef,
+    display_events_Release,
+    display_events_GetIids,
+    display_events_GetRuntimeClassName,
+    display_events_GetTrustLevel,
+    display_events_add_stub,
+    display_events_remove_stub,
+    display_events_add_stub,
+    display_events_remove_stub,
+    display_events_add_stub,
+    display_events_remove_stub,
+    display_events_add_stub,
+    display_events_remove_stub,
+    display_events_add_stub,
+    display_events_remove_stub,
+    display_events_add_stub,
+    display_events_remove_stub,
+    display_events_add_stub,
+    display_events_remove_stub,
+    display_events_add_stub,
+    display_events_remove_stub,
+};
+
+static HRESULT WINAPI display_events_wrs_GetWeakReference(void *iface, void **out)
+{
+    if (!out) return E_POINTER;
+    *out = &display_events_singleton.wr_lpVtbl;
+    return S_OK;
+}
+
+static const void *const display_events_wrs_vtbl[] =
+{
+    display_events_QueryInterface,
+    display_events_AddRef,
+    display_events_Release,
+    display_events_wrs_GetWeakReference,
+};
+
+static HRESULT WINAPI display_events_wr_QueryInterface(void *iface, REFIID iid, void **out)
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID(iid, &IID_IUnknown_local) ||
+        IsEqualGUID(iid, &IID_IAgileObject_local) ||
+        IsEqualGUID(iid, &IID_IWeakReference_local))
+    {
+        *out = &display_events_singleton.wr_lpVtbl;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static HRESULT WINAPI display_events_wr_Resolve(void *iface, REFIID iid, void **out)
+{
+    return display_events_QueryInterface(&display_events_singleton.lpVtbl, iid, out);
+}
+
+static const void *const display_events_wr_vtbl[] =
+{
+    display_events_wr_QueryInterface,
+    display_events_AddRef,
+    display_events_Release,
+    display_events_wr_Resolve,
+};
+
+static HRESULT WINAPI display_CreateDisplayEvents(REFIID iid, void **out)
+{
+    TRACE("iid %s, out %p\n", wine_dbgstr_guid(iid), out);
+    if (!out) return E_POINTER;
+    return display_events_QueryInterface(&display_events_singleton.lpVtbl, iid, out);
+}
+
 static void *table0[64];
 static void *table1[16];
 static void *table2[32];
@@ -147,6 +305,8 @@ static void init_tables(void)
 
     table4[9] = (void *)win_GetIconIdFromIcon;
     table4[10] = (void *)win_GetIconFromIconId;
+
+    table7[7] = (void *)display_CreateDisplayEvents;
 
     if (dcomp)
     {

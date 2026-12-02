@@ -1938,6 +1938,10 @@ HRESULT xaml_create_page( void *type_name_ptr, IInspectable **out )
                     act_obj = type2;
                     activate = ((const struct abi_xaml_type *)type2)->lpVtbl->ActivateInstance_WinUI;
                 }
+                else if (xaml_get_app_caps()->winui3)
+                {
+                    activate = xt->lpVtbl->ActivateInstance_WinUI;
+                }
                 TRACE( "calling IXamlType::ActivateInstance (%p on %p)\n", activate, act_obj );
                 if (activate)
                 {

@@ -44,9 +44,15 @@ static void uwp_paint_element( HDC hdc, struct uwp_element *el )
 {
     COLORREF surface_bg = g_paint_page_bg;
     if (!el || !el->has_bounds || el->visibility != 0 || el->opacity <= 0.005) return;
+    if ((el->class_flags & UWP_CF_TOOLTIP) && !el->is_open) return;
     TRACE( "uwp_paint %s (%s) kind %d bounds %ld,%ld-%ld,%ld\n",
            debugstr_w(el->class_name), debugstr_w(el->name), el->kind,
            el->bounds.left, el->bounds.top, el->bounds.right, el->bounds.bottom );
+    if (el->ecp_host_visual)
+    {
+        IDCompositionVisual_SetOffsetX( el->ecp_host_visual, (float)el->bounds.left );
+        IDCompositionVisual_SetOffsetY( el->ecp_host_visual, (float)el->bounds.top );
+    }
 
     if (el->kind == UWP_KIND_IMAGE)
     {

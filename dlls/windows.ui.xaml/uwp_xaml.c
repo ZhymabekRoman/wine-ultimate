@@ -1075,43 +1075,65 @@ HRESULT WINAPI uwp_sub_QueryInterface( IInspectable *iface, REFIID iid, void **o
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (impl->outer && *(void **)impl->outer)
     {
-        HRESULT hr = E_NOINTERFACE;
-        BOOL faulted = FALSE;
-        __TRY
+        static __thread struct uwp_element *s_qi_outer_elem = NULL;
+        if (impl->outer && *(void **)impl->outer && s_qi_outer_elem != impl)
         {
-            hr = IInspectable_QueryInterface( impl->outer, iid, out );
+            HRESULT hr = E_NOINTERFACE;
+            BOOL faulted = FALSE;
+            struct uwp_element *prev = s_qi_outer_elem;
+            s_qi_outer_elem = impl;
+            __TRY
+            {
+                hr = IInspectable_QueryInterface( impl->outer, iid, out );
+            }
+            __EXCEPT_ALL
+            {
+                faulted = TRUE;
+            }
+            __ENDTRY;
+            s_qi_outer_elem = prev;
+            if (!faulted) return hr;
+            WARN( "uwp_sub_QI: outer=%p FAULTED on %s (%s), falling back to inner\n",
+                 impl->outer, debugstr_w(impl->class_name), debugstr_w(impl->name) );
+            impl->outer = NULL;
+            impl->delegating = FALSE;
         }
-        __EXCEPT_ALL
-        {
-            faulted = TRUE;
-        }
-        __ENDTRY;
-        if (!faulted) return hr;
-        WARN( "uwp_sub_QI: outer=%p FAULTED on %s (%s), falling back to inner\n",
-             impl->outer, debugstr_w(impl->class_name), debugstr_w(impl->name) );
-        impl->outer = NULL;
-        impl->delegating = FALSE;
     }
     return uwp_nondelegating_QueryInterface( &impl->nondelegating_iface, iid, out );
 }
 
 ULONG WINAPI uwp_sub_AddRef( IInspectable *iface )
 {
+    static __thread struct uwp_element *s_addref_elem = NULL;
     struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!impl) return 1;
-    if (impl->delegating && impl->outer)
-        return IInspectable_AddRef( impl->outer );
+    if (impl->delegating && impl->outer && s_addref_elem != impl)
+    {
+        struct uwp_element *prev = s_addref_elem;
+        ULONG r;
+        s_addref_elem = impl;
+        r = IInspectable_AddRef( impl->outer );
+        s_addref_elem = prev;
+        return r;
+    }
     return uwp_nondelegating_AddRef( &impl->nondelegating_iface );
 }
 
 ULONG WINAPI uwp_sub_Release( IInspectable *iface )
 {
+    static __thread struct uwp_element *s_rel_elem = NULL;
     struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!impl) return 1;
-    if (impl->delegating && impl->outer)
-        return IInspectable_Release( impl->outer );
+    if (impl->delegating && impl->outer && s_rel_elem != impl)
+    {
+        struct uwp_element *prev = s_rel_elem;
+        ULONG r;
+        s_rel_elem = impl;
+        r = IInspectable_Release( impl->outer );
+        s_rel_elem = prev;
+        return r;
+    }
     return uwp_nondelegating_Release( &impl->nondelegating_iface );
 }
 
@@ -1143,10 +1165,18 @@ static HRESULT WINAPI uwp_nondelegating_GetRuntimeClassName( IInspectable *iface
 
 HRESULT WINAPI uwp_sub_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
 {
+    static __thread struct uwp_element *s_rcn_elem = NULL;
     struct uwp_element *impl = uwp_elem_from_any( iface );
     const WCHAR *cls;
-    if (impl && impl->outer && iface != &impl->nondelegating_iface)
-        return IInspectable_GetRuntimeClassName( impl->outer, name );
+    if (impl && impl->outer && iface != &impl->nondelegating_iface && s_rcn_elem != impl)
+    {
+        struct uwp_element *prev = s_rcn_elem;
+        HRESULT hr;
+        s_rcn_elem = impl;
+        hr = IInspectable_GetRuntimeClassName( impl->outer, name );
+        s_rcn_elem = prev;
+        return hr;
+    }
     cls = (impl && impl->class_name[0]) ? impl->class_name : L"Windows.UI.Xaml.FrameworkElement";
     return uwp_create_runtime_class_hstring( cls, name );
 }
@@ -1329,6 +1359,7 @@ static void uwp_element_destroy( struct uwp_element *impl )
     if (impl->fill_brush) IInspectable_Release( impl->fill_brush );
     if (impl->comp_brush) IInspectable_Release( impl->comp_brush );
     if (impl->ecp_visual) IInspectable_Release( impl->ecp_visual );
+    if (impl->ecp_host_visual) IDCompositionVisual_Release( impl->ecp_host_visual );
     if (impl->binding_connector) IUnknown_Release( (IUnknown *)impl->binding_connector );
     if (impl->dt_binding_connector && impl->dt_binding_connector != impl->binding_connector)
         IUnknown_Release( (IUnknown *)impl->dt_binding_connector );
@@ -1386,6 +1417,7 @@ static ULONG WINAPI uwp_nondelegating_Release( IInspectable *iface )
         {
             /* Keep tree-rooted / active-host elements alive when external refs drop prematurely */
             impl->outer = NULL;
+            impl->delegating = FALSE;
             impl->ref = 1;
             return 0;
         }
@@ -1700,6 +1732,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_ui_vtbl, IUIElement_iface );
     VMAP( uwp_ui_winui_vtbl, IUIElement_WinUI_iface );
     VMAP( uwp_fe_vtbl, IFrameworkElement_iface );
+    VMAP( uwp_fe_winui_vtbl, IFrameworkElement_WinUI_iface );
     VMAP( uwp_fe2_vtbl, IFrameworkElement2_iface );
     VMAP( uwp_fe3_vtbl, IFrameworkElement3_iface );
     VMAP( uwp_fe6_vtbl, ILoadedImageSurface_iface );
@@ -1716,6 +1749,8 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_frame5_vtbl, IFrame5_iface );
     VMAP( uwp_icm_vtbl, IFrame2_iface );
     VMAP( uwp_scale_transform_vtbl, IFrame3_iface );
+    VMAP( uwp_transform_group_vtbl, IFrame3_iface );
+    VMAP( uwp_matrix_transform_vtbl, IFrame3_iface );
     VMAP( uwp_frame_winui_vtbl, IFrame3_iface );
     VMAP( uwp_btn_vtbl, IButtonBase_iface );
     VMAP( uwp_tbtn_vtbl, IToggleButton_iface );
@@ -1736,6 +1771,8 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_visual_state_vtbl, IStyle_iface );
     VMAP( uwp_theme_shadow_vtbl, IStyle_iface );
     VMAP( uwp_winui_navview_vtbl, IStyle_iface );
+    VMAP( uwp_rect_vtbl, IStyle_iface );
+    VMAP( uwp_richedit_vtbl, IStyle_iface );
     VMAP( uwp_noop_vtbl, IStyle_iface );
     VMAP( uwp_data_template_vtbl, IDataTemplate_iface );
     VMAP( uwp_dts_vtbl, IDataTemplateSelector_iface );
@@ -1743,6 +1780,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_brush_vtbl, IBrush_iface );
     VMAP( uwp_scb_vtbl, ISolidColorBrush_iface );
     VMAP( uwp_flyout_vtbl, IFlyout_iface );
+    VMAP( uwp_tabview_vtbl, IFlyout_iface );
     VMAP( uwp_flyout5_vtbl, IFlyout5_iface );
     VMAP( uwp_menu_flyout_vtbl, IMenuFlyout_iface );
     VMAP( uwp_menubar_item_vtbl, IMenuBarItem_iface );
@@ -1778,6 +1816,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_ui5_vtbl, IUIElement5_iface );
     VMAP( uwp_uie10_vtbl, IUIElement10_iface );
     VMAP( uwp_xaml_root_vtbl, IXamlRoot_iface );
+    VMAP( uwp_xaml_root_winui_vtbl, IXamlRoot_WinUI_iface );
     VMAP( uwp_button_flyout_vtbl, IButtonWithFlyout_iface );
     VMAP( uwp_cd_vtbl, IContentDialog_iface );
     VMAP( uwp_cd2_vtbl, IContentDialog2_iface );
@@ -1873,6 +1912,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IUIElement_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ui_vtbl;
     impl->IUIElement_WinUI_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ui_winui_vtbl;
     impl->IFrameworkElement_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_fe_vtbl;
+    impl->IFrameworkElement_WinUI_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_fe_winui_vtbl;
     impl->IFrameworkElement2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_fe2_vtbl;
     impl->IFrameworkElement3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_fe3_vtbl;
     impl->IFrameworkElement7_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_fe7_vtbl;
@@ -1913,13 +1953,19 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         ? (const struct IInspectableVtbl *)uwp_theme_shadow_vtbl
         : (impl->class_flags2 & UWP_CF2_NAVVIEW_WINUI)
         ? (const struct IInspectableVtbl *)uwp_winui_navview_vtbl
+        : (impl->class_flags & UWP_CF_RECTANGLE)
+        ? (const struct IInspectableVtbl *)uwp_rect_vtbl
+        : (wcsstr( class_name, L"RichEditBox" ))
+        ? (const struct IInspectableVtbl *)uwp_richedit_vtbl
         : (const struct IInspectableVtbl *)uwp_noop_vtbl;
     impl->IDataTemplate_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_data_template_vtbl;
     impl->IDataTemplateSelector_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_dts_vtbl;
     impl->IDataTemplateSelector2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_dts2_vtbl;
     impl->IBrush_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_brush_vtbl;
     impl->ISolidColorBrush_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_scb_vtbl;
-    impl->IFlyout_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_flyout_vtbl;
+    impl->IFlyout_iface.lpVtbl = (impl->class_flags & UWP_CF_TABVIEW)
+        ? (const struct IInspectableVtbl *)uwp_tabview_vtbl
+        : (const struct IInspectableVtbl *)uwp_flyout_vtbl;
     impl->IFlyout5_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_flyout5_vtbl;
     impl->IMenuFlyout_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_menu_flyout_vtbl;
     impl->IMenuBarItem_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_menubar_item_vtbl;
@@ -1961,6 +2007,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IUIElement5_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ui5_vtbl;
     impl->IUIElement10_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_uie10_vtbl;
     impl->IXamlRoot_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_xaml_root_vtbl;
+    impl->IXamlRoot_WinUI_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_xaml_root_winui_vtbl;
     impl->IButtonWithFlyout_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_button_flyout_vtbl;
     impl->IContentDialog_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cd_vtbl;
     impl->IContentDialog2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cd2_vtbl;
@@ -2012,7 +2059,12 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     if (!(impl->class_flags2 & UWP_CF2_FRAME))
     {
         impl->IFrame2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_icm_vtbl;
-        impl->IFrame3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_scale_transform_vtbl;
+        if (wcsstr( impl->class_name, L"TransformGroup" ))
+            impl->IFrame3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_transform_group_vtbl;
+        else if (wcsstr( impl->class_name, L"MatrixTransform" ))
+            impl->IFrame3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_matrix_transform_vtbl;
+        else
+            impl->IFrame3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_scale_transform_vtbl;
     }
     else
     {
@@ -2064,9 +2116,15 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     if (inner)
     {
         *inner = &impl->nondelegating_iface;
-        InterlockedIncrement( &impl->ref );
-        TRACE( "uwp_element_create(%s): outer=%p inner=%p\n",
-               debugstr_w(class_name), outer, *inner );
+        if (outer)
+        {
+            impl->delegating = TRUE;
+            IInspectable_AddRef( outer );
+        }
+        else
+            InterlockedIncrement( &impl->ref );
+        TRACE( "uwp_element_create(%s): outer=%p inner=%p delegating=%d\n",
+               debugstr_w(class_name), outer, *inner, impl->delegating );
     }
     if (impl->kind == UWP_KIND_FRAME)
         *instance = &impl->IFrame_iface;
@@ -2110,7 +2168,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
 
     return S_OK;
 }
-C_ASSERT(sizeof(struct uwp_element) <= 2576);
+C_ASSERT(sizeof(struct uwp_element) <= 2592);
 
 
 

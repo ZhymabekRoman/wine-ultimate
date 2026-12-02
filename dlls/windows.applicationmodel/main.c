@@ -777,6 +777,10 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
         *factory = user_activity_factory;
     else if (!wcscmp( buffer, L"Windows.ApplicationModel.LimitedAccessFeatures" ))
         *factory = laf_factory;
+    else if (!wcscmp( buffer, L"Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreview" ))
+        IActivationFactory_QueryInterface( notes_preview_factory, &IID_IActivationFactory, (void **)factory );
+    else if (!wcscmp( buffer, L"Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreviewShowNoteOptions" ))
+        IActivationFactory_QueryInterface( notes_show_options_factory, &IID_IActivationFactory, (void **)factory );
     else if (!wcscmp( buffer, L"Windows.ApplicationModel.AppExtensions.AppExtensionCatalog" ))
         IActivationFactory_QueryInterface( app_extension_catalog_factory,
                                            &IID_IActivationFactory, (void **)factory );

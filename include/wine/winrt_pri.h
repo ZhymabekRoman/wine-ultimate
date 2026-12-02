@@ -940,10 +940,26 @@ static inline WCHAR *winrt_pri_dataitem_value( pri_index *idx, WORD section, WOR
 static inline int winrt_pri_qualifier_score( const pri_qual *ctx, UINT32 ctxcount, const WCHAR *type, const WCHAR *value )
 {
     UINT32 i;
+    BOOL has_lang = FALSE;
 
     if (!value[0] || !wcscmp( value, L"*" )) return 1;
     for (i = 0; i < ctxcount; i++)
+    {
+        if (!lstrcmpiW( ctx[i].name, L"Language" )) has_lang = TRUE;
         if (!lstrcmpiW( ctx[i].name, type )) return !lstrcmpiW( ctx[i].value, value ) ? 2 : 0;
+    }
+    if (!has_lang && !lstrcmpiW( type, L"Language" ))
+    {
+        WCHAR def_lang[85];
+        const WCHAR *dash;
+        if (!GetUserDefaultLocaleName( def_lang, ARRAY_SIZE( def_lang ) ) || !def_lang[0])
+            lstrcpyW( def_lang, L"en-US" );
+        if (!lstrcmpiW( def_lang, value )) return 2;
+        if ((dash = wcschr( def_lang, '-' )) && (size_t)(dash - def_lang) == wcslen( value ) &&
+            !wcsnicmp( def_lang, value, dash - def_lang ))
+            return 1;
+        return 0;
+    }
     return 1;
 }
 
@@ -978,10 +994,17 @@ static inline BOOL winrt_pri_better_cand( pri_index *idx, WORD qs_a, WORD qs_b, 
 {
     WORD pa[WINRT_PRI_QSET_MAX], pb[WINRT_PRI_QSET_MAX];
     int sa[WINRT_PRI_QSET_MAX], sb[WINRT_PRI_QSET_MAX];
+    BOOL bad_a = FALSE, bad_b = FALSE;
     WORD i;
 
     winrt_pri_score_qset( idx, qs_a, ctx, ctxcount, pa, sa, WINRT_PRI_QSET_MAX );
     winrt_pri_score_qset( idx, qs_b, ctx, ctxcount, pb, sb, WINRT_PRI_QSET_MAX );
+    for (i = 0; i < WINRT_PRI_QSET_MAX; i++)
+    {
+        if (sa[i] == 0) bad_a = TRUE;
+        if (sb[i] == 0) bad_b = TRUE;
+    }
+    if (bad_a != bad_b) return bad_a;
     for (i = 0; i < WINRT_PRI_QSET_MAX; i++)
     {
         if (pa[i] != pb[i])

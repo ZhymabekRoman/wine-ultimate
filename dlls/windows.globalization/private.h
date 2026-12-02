@@ -42,6 +42,7 @@ extern IActivationFactory *calendar_factory;
 extern IActivationFactory *userprofile_preferences_factory;
 extern IActivationFactory *language_activation_factory;
 extern IActivationFactory *font_group_factory;
+extern IActivationFactory *character_groupings_factory;
 extern IActivationFactory *application_languages_factory;
 extern IActivationFactory *decimal_formatter_factory;
 extern IActivationFactory *currency_formatter_factory;

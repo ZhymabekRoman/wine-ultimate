@@ -179,7 +179,8 @@ static inline UINT64 uwp_cf_compute_flags( const WCHAR *cls )
 {
     UINT64 f = 0;
     if (!cls || !cls[0]) return 0;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Media.CompositionTarget" )) f |= UWP_FF_COMP_TARGET;
+    if (!wcscmp( cls, L"Windows.UI.Xaml.Media.CompositionTarget" ) ||
+        !wcscmp( cls, L"Microsoft.UI.Xaml.Media.CompositionTarget" )) f |= UWP_FF_COMP_TARGET;
     if (wcsstr( cls, L"Control" ) || wcsstr( cls, L"Source" ) || wcsstr( cls, L"Box" ) ||
         wcsstr( cls, L"Item" ) || wcsstr( cls, L"View" ) || wcsstr( cls, L"Panel" ) ||
         wcsstr( cls, L"Button" ) || wcsstr( cls, L"Selector" ) || wcsstr( cls, L"Flyout" ) ||

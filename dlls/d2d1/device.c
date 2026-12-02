@@ -21,6 +21,7 @@
 #include "unixlib.h"
 #include <math.h>
 #include <objidl.h>
+#include <wincodec.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(d2d);
 
@@ -3624,29 +3625,347 @@ static HRESULT STDMETHODCALLTYPE d2d_device_context_ID2D1DeviceContext_CreateBit
     return hr;
 }
 
+struct d2d_color_context
+{
+    ID2D1ColorContext1 ID2D1ColorContext1_iface;
+    LONG refcount;
+    ID2D1Factory *factory;
+    D2D1_COLOR_SPACE space;
+    D2D1_COLOR_CONTEXT_TYPE type;
+    DXGI_COLOR_SPACE_TYPE dxgi_space;
+    D2D1_SIMPLE_COLOR_PROFILE simple_profile;
+    BYTE *profile;
+    UINT32 profile_size;
+};
+
+static inline struct d2d_color_context *impl_from_ID2D1ColorContext1(ID2D1ColorContext1 *iface)
+{
+    return CONTAINING_RECORD(iface, struct d2d_color_context, ID2D1ColorContext1_iface);
+}
+
+static HRESULT STDMETHODCALLTYPE d2d_color_context_QueryInterface(ID2D1ColorContext1 *iface,
+        REFIID iid, void **out)
+{
+    TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
+
+    if (!out)
+        return E_POINTER;
+
+    if (IsEqualGUID(iid, &IID_ID2D1ColorContext1)
+            || IsEqualGUID(iid, &IID_ID2D1ColorContext)
+            || IsEqualGUID(iid, &IID_ID2D1Resource)
+            || IsEqualGUID(iid, &IID_IUnknown))
+    {
+        ID2D1ColorContext1_AddRef(iface);
+        *out = iface;
+        return S_OK;
+    }
+
+    WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG STDMETHODCALLTYPE d2d_color_context_AddRef(ID2D1ColorContext1 *iface)
+{
+    struct d2d_color_context *context = impl_from_ID2D1ColorContext1(iface);
+    ULONG refcount = InterlockedIncrement(&context->refcount);
+
+    TRACE("%p increasing refcount to %lu.\n", iface, refcount);
+    return refcount;
+}
+
+static ULONG STDMETHODCALLTYPE d2d_color_context_Release(ID2D1ColorContext1 *iface)
+{
+    struct d2d_color_context *context = impl_from_ID2D1ColorContext1(iface);
+    ULONG refcount = InterlockedDecrement(&context->refcount);
+
+    TRACE("%p decreasing refcount to %lu.\n", iface, refcount);
+
+    if (!refcount)
+    {
+        free(context->profile);
+        ID2D1Factory_Release(context->factory);
+        free(context);
+    }
+
+    return refcount;
+}
+
+static void STDMETHODCALLTYPE d2d_color_context_GetFactory(ID2D1ColorContext1 *iface, ID2D1Factory **factory)
+{
+    struct d2d_color_context *context = impl_from_ID2D1ColorContext1(iface);
+
+    TRACE("iface %p, factory %p.\n", iface, factory);
+
+    *factory = context->factory;
+    ID2D1Factory_AddRef(*factory);
+}
+
+static D2D1_COLOR_SPACE STDMETHODCALLTYPE d2d_color_context_GetColorSpace(ID2D1ColorContext1 *iface)
+{
+    struct d2d_color_context *context = impl_from_ID2D1ColorContext1(iface);
+
+    TRACE("iface %p.\n", iface);
+    return context->space;
+}
+
+static UINT32 STDMETHODCALLTYPE d2d_color_context_GetProfileSize(ID2D1ColorContext1 *iface)
+{
+    struct d2d_color_context *context = impl_from_ID2D1ColorContext1(iface);
+
+    TRACE("iface %p.\n", iface);
+    return context->profile_size;
+}
+
+static HRESULT STDMETHODCALLTYPE d2d_color_context_GetProfile(ID2D1ColorContext1 *iface,
+        BYTE *profile, UINT32 size)
+{
+    struct d2d_color_context *context = impl_from_ID2D1ColorContext1(iface);
+
+    TRACE("iface %p, profile %p, size %u.\n", iface, profile, size);
+
+    if (!context->profile_size)
+        return D2DERR_WRONG_STATE;
+    if (!profile)
+        return E_POINTER;
+    if (size < context->profile_size)
+        return E_NOT_SUFFICIENT_BUFFER;
+
+    memcpy(profile, context->profile, context->profile_size);
+    return S_OK;
+}
+
+static D2D1_COLOR_CONTEXT_TYPE STDMETHODCALLTYPE d2d_color_context_GetColorContextType(ID2D1ColorContext1 *iface)
+{
+    struct d2d_color_context *context = impl_from_ID2D1ColorContext1(iface);
+
+    TRACE("iface %p.\n", iface);
+    return context->type;
+}
+
+static DXGI_COLOR_SPACE_TYPE STDMETHODCALLTYPE d2d_color_context_GetDXGIColorSpace(ID2D1ColorContext1 *iface)
+{
+    struct d2d_color_context *context = impl_from_ID2D1ColorContext1(iface);
+
+    TRACE("iface %p.\n", iface);
+    return context->dxgi_space;
+}
+
+static HRESULT STDMETHODCALLTYPE d2d_color_context_GetSimpleColorProfile(ID2D1ColorContext1 *iface,
+        D2D1_SIMPLE_COLOR_PROFILE *simple_profile)
+{
+    struct d2d_color_context *context = impl_from_ID2D1ColorContext1(iface);
+
+    TRACE("iface %p, simple_profile %p.\n", iface, simple_profile);
+
+    if (!simple_profile)
+        return E_POINTER;
+    *simple_profile = context->simple_profile;
+    return S_OK;
+}
+
+static const struct ID2D1ColorContext1Vtbl d2d_color_context_vtbl =
+{
+    d2d_color_context_QueryInterface,
+    d2d_color_context_AddRef,
+    d2d_color_context_Release,
+    d2d_color_context_GetFactory,
+    d2d_color_context_GetColorSpace,
+    d2d_color_context_GetProfileSize,
+    d2d_color_context_GetProfile,
+    d2d_color_context_GetColorContextType,
+    d2d_color_context_GetDXGIColorSpace,
+    d2d_color_context_GetSimpleColorProfile,
+};
+
+static HRESULT d2d_color_context_create(ID2D1Factory *factory, D2D1_COLOR_SPACE space,
+        D2D1_COLOR_CONTEXT_TYPE type, DXGI_COLOR_SPACE_TYPE dxgi_space,
+        const D2D1_SIMPLE_COLOR_PROFILE *simple_profile, const BYTE *profile, UINT32 profile_size,
+        struct d2d_color_context **out)
+{
+    struct d2d_color_context *object;
+
+    if (!(object = calloc(1, sizeof(*object))))
+        return E_OUTOFMEMORY;
+
+    if (profile && profile_size)
+    {
+        if (!(object->profile = malloc(profile_size)))
+        {
+            free(object);
+            return E_OUTOFMEMORY;
+        }
+        memcpy(object->profile, profile, profile_size);
+        object->profile_size = profile_size;
+    }
+
+    object->ID2D1ColorContext1_iface.lpVtbl = &d2d_color_context_vtbl;
+    object->refcount = 1;
+    object->factory = factory;
+    ID2D1Factory_AddRef(factory);
+    object->space = space;
+    object->type = type;
+    object->dxgi_space = dxgi_space;
+    if (simple_profile)
+        object->simple_profile = *simple_profile;
+    else
+    {
+        object->simple_profile.redPrimary = (D2D1_POINT_2F){ 0.6400f, 0.3300f };
+        object->simple_profile.greenPrimary = (D2D1_POINT_2F){ 0.3000f, 0.6000f };
+        object->simple_profile.bluePrimary = (D2D1_POINT_2F){ 0.1500f, 0.0600f };
+        object->simple_profile.whitePointXZ = (D2D1_POINT_2F){ 0.3127f, 0.3290f };
+        object->simple_profile.gamma = (space == D2D1_COLOR_SPACE_SCRGB)
+                ? D2D1_GAMMA1_G10 : D2D1_GAMMA1_G22;
+    }
+
+    *out = object;
+    return S_OK;
+}
+
 static HRESULT STDMETHODCALLTYPE d2d_device_context_CreateColorContext(ID2D1DeviceContext6 *iface,
         D2D1_COLOR_SPACE space, const BYTE *profile, UINT32 profile_size, ID2D1ColorContext **color_context)
 {
-    FIXME("iface %p, space %#x, profile %p, profile_size %u, color_context %p stub!\n",
+    struct d2d_device_context *context = impl_from_ID2D1DeviceContext(iface);
+    struct d2d_color_context *object;
+    DXGI_COLOR_SPACE_TYPE dxgi_space;
+    D2D1_COLOR_CONTEXT_TYPE type;
+    HRESULT hr;
+
+    TRACE("iface %p, space %#x, profile %p, profile_size %u, color_context %p.\n",
             iface, space, profile, profile_size, color_context);
 
-    return E_NOTIMPL;
+    if (!color_context)
+        return E_POINTER;
+    *color_context = NULL;
+
+    if (space == D2D1_COLOR_SPACE_CUSTOM && (!profile || !profile_size))
+        return E_INVALIDARG;
+
+    dxgi_space = (space == D2D1_COLOR_SPACE_SCRGB)
+            ? DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709
+            : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+    type = (profile && profile_size) ? D2D1_COLOR_CONTEXT_TYPE_ICC : D2D1_COLOR_CONTEXT_TYPE_SIMPLE;
+
+    if (FAILED(hr = d2d_color_context_create(context->factory, space, type, dxgi_space,
+            NULL, profile, profile_size, &object)))
+        return hr;
+
+    *color_context = (ID2D1ColorContext *)&object->ID2D1ColorContext1_iface;
+    return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE d2d_device_context_CreateColorContextFromFilename(ID2D1DeviceContext6 *iface,
         const WCHAR *filename, ID2D1ColorContext **color_context)
 {
-    FIXME("iface %p, filename %s, color_context %p stub!\n", iface, debugstr_w(filename), color_context);
+    struct d2d_device_context *context = impl_from_ID2D1DeviceContext(iface);
+    struct d2d_color_context *object;
+    LARGE_INTEGER file_size;
+    DWORD read_bytes = 0;
+    BYTE *buf = NULL;
+    HANDLE file;
+    HRESULT hr;
 
-    return E_NOTIMPL;
+    TRACE("iface %p, filename %s, color_context %p.\n", iface, debugstr_w(filename), color_context);
+
+    if (!color_context)
+        return E_POINTER;
+    *color_context = NULL;
+    if (!filename)
+        return E_INVALIDARG;
+
+    file = CreateFileW(filename, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return HRESULT_FROM_WIN32(GetLastError());
+
+    if (!GetFileSizeEx(file, &file_size) || file_size.QuadPart <= 0 || file_size.QuadPart > (16 * 1024 * 1024))
+    {
+        CloseHandle(file);
+        return E_INVALIDARG;
+    }
+
+    if (!(buf = malloc((size_t)file_size.QuadPart)))
+    {
+        CloseHandle(file);
+        return E_OUTOFMEMORY;
+    }
+
+    if (!ReadFile(file, buf, (DWORD)file_size.QuadPart, &read_bytes, NULL) || read_bytes != (DWORD)file_size.QuadPart)
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
+        free(buf);
+        CloseHandle(file);
+        return hr;
+    }
+    CloseHandle(file);
+
+    hr = d2d_color_context_create(context->factory, D2D1_COLOR_SPACE_CUSTOM, D2D1_COLOR_CONTEXT_TYPE_ICC,
+            DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, NULL, buf, read_bytes, &object);
+    free(buf);
+    if (FAILED(hr))
+        return hr;
+
+    *color_context = (ID2D1ColorContext *)&object->ID2D1ColorContext1_iface;
+    return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE d2d_device_context_CreateColorContextFromWicColorContext(ID2D1DeviceContext6 *iface,
         IWICColorContext *wic_color_context, ID2D1ColorContext **color_context)
 {
-    FIXME("iface %p, wic_color_context %p, color_context %p stub!\n", iface, wic_color_context, color_context);
+    struct d2d_device_context *context = impl_from_ID2D1DeviceContext(iface);
+    struct d2d_color_context *object;
+    WICColorContextType wic_type = WICColorContextUninitialized;
+    D2D1_COLOR_SPACE space = D2D1_COLOR_SPACE_SRGB;
+    D2D1_COLOR_CONTEXT_TYPE type = D2D1_COLOR_CONTEXT_TYPE_SIMPLE;
+    BYTE *profile = NULL;
+    UINT profile_size = 0;
+    UINT exif_space = 1;
+    HRESULT hr;
 
-    return E_NOTIMPL;
+    TRACE("iface %p, wic_color_context %p, color_context %p.\n", iface, wic_color_context, color_context);
+
+    if (!color_context)
+        return E_POINTER;
+    *color_context = NULL;
+    if (!wic_color_context)
+        return E_INVALIDARG;
+
+    if (SUCCEEDED(IWICColorContext_GetType(wic_color_context, &wic_type)))
+    {
+        if (wic_type == WICColorContextProfile)
+        {
+            if (SUCCEEDED(IWICColorContext_GetProfileBytes(wic_color_context, 0, NULL, &profile_size)) && profile_size)
+            {
+                if (!(profile = malloc(profile_size)))
+                    return E_OUTOFMEMORY;
+                if (SUCCEEDED(IWICColorContext_GetProfileBytes(wic_color_context, profile_size, profile, &profile_size)))
+                {
+                    space = D2D1_COLOR_SPACE_CUSTOM;
+                    type = D2D1_COLOR_CONTEXT_TYPE_ICC;
+                }
+                else
+                {
+                    free(profile);
+                    profile = NULL;
+                    profile_size = 0;
+                }
+            }
+        }
+        else if (wic_type == WICColorContextExifColorSpace)
+        {
+            IWICColorContext_GetExifColorSpace(wic_color_context, &exif_space);
+            space = D2D1_COLOR_SPACE_SRGB;
+        }
+    }
+
+    hr = d2d_color_context_create(context->factory, space, type,
+            DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, NULL, profile, profile_size, &object);
+    free(profile);
+    if (FAILED(hr))
+        return hr;
+
+    *color_context = (ID2D1ColorContext *)&object->ID2D1ColorContext1_iface;
+    return S_OK;
 }
 
 static BOOL d2d_bitmap_check_options_with_surface(unsigned int options, unsigned int surface_options)
@@ -4698,14 +5017,176 @@ static HRESULT STDMETHODCALLTYPE d2d_device_context_CreateGradientMesh(ID2D1Devi
     return E_NOTIMPL;
 }
 
+struct d2d_image_source
+{
+    ID2D1ImageSourceFromWic ID2D1ImageSourceFromWic_iface;
+    LONG refcount;
+    ID2D1Factory *factory;
+    struct d2d_bitmap *bitmap;
+    IWICBitmapSource *source;
+};
+
+static inline struct d2d_image_source *impl_from_ID2D1ImageSourceFromWic(ID2D1ImageSourceFromWic *iface)
+{
+    return CONTAINING_RECORD(iface, struct d2d_image_source, ID2D1ImageSourceFromWic_iface);
+}
+
+static HRESULT STDMETHODCALLTYPE d2d_image_source_QueryInterface(ID2D1ImageSourceFromWic *iface,
+        REFIID iid, void **out)
+{
+    struct d2d_image_source *image_source = impl_from_ID2D1ImageSourceFromWic(iface);
+
+    TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
+
+    if (IsEqualGUID(iid, &IID_ID2D1ImageSourceFromWic)
+            || IsEqualGUID(iid, &IID_ID2D1ImageSource)
+            || IsEqualGUID(iid, &IID_ID2D1Image)
+            || IsEqualGUID(iid, &IID_ID2D1Resource)
+            || IsEqualGUID(iid, &IID_IUnknown))
+    {
+        ID2D1ImageSourceFromWic_AddRef(iface);
+        *out = iface;
+        return S_OK;
+    }
+
+    if ((IsEqualGUID(iid, &IID_ID2D1Bitmap1) || IsEqualGUID(iid, &IID_ID2D1Bitmap)) && image_source->bitmap)
+        return ID2D1Bitmap1_QueryInterface(&image_source->bitmap->ID2D1Bitmap1_iface, iid, out);
+
+    WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
+
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG STDMETHODCALLTYPE d2d_image_source_AddRef(ID2D1ImageSourceFromWic *iface)
+{
+    struct d2d_image_source *image_source = impl_from_ID2D1ImageSourceFromWic(iface);
+    ULONG refcount = InterlockedIncrement(&image_source->refcount);
+
+    TRACE("%p increasing refcount to %lu.\n", iface, refcount);
+
+    return refcount;
+}
+
+static ULONG STDMETHODCALLTYPE d2d_image_source_Release(ID2D1ImageSourceFromWic *iface)
+{
+    struct d2d_image_source *image_source = impl_from_ID2D1ImageSourceFromWic(iface);
+    ULONG refcount = InterlockedDecrement(&image_source->refcount);
+
+    TRACE("%p decreasing refcount to %lu.\n", iface, refcount);
+
+    if (!refcount)
+    {
+        if (image_source->source)
+            IWICBitmapSource_Release(image_source->source);
+        if (image_source->bitmap)
+            ID2D1Bitmap1_Release(&image_source->bitmap->ID2D1Bitmap1_iface);
+        ID2D1Factory_Release(image_source->factory);
+        free(image_source);
+    }
+
+    return refcount;
+}
+
+static void STDMETHODCALLTYPE d2d_image_source_GetFactory(ID2D1ImageSourceFromWic *iface, ID2D1Factory **factory)
+{
+    struct d2d_image_source *image_source = impl_from_ID2D1ImageSourceFromWic(iface);
+
+    TRACE("iface %p, factory %p.\n", iface, factory);
+
+    ID2D1Factory_AddRef(*factory = image_source->factory);
+}
+
+static HRESULT STDMETHODCALLTYPE d2d_image_source_OfferResources(ID2D1ImageSourceFromWic *iface)
+{
+    TRACE("iface %p.\n", iface);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE d2d_image_source_TryReclaimResources(ID2D1ImageSourceFromWic *iface,
+        BOOL *resources_discarded)
+{
+    TRACE("iface %p, resources_discarded %p.\n", iface, resources_discarded);
+    if (resources_discarded) *resources_discarded = FALSE;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE d2d_image_source_EnsureCached(ID2D1ImageSourceFromWic *iface,
+        const D2D1_RECT_U *rect_to_fill)
+{
+    TRACE("iface %p, rect_to_fill %p.\n", iface, rect_to_fill);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE d2d_image_source_TrimCache(ID2D1ImageSourceFromWic *iface,
+        const D2D1_RECT_U *rect_to_preserve)
+{
+    TRACE("iface %p, rect_to_preserve %p.\n", iface, rect_to_preserve);
+    return S_OK;
+}
+
+static void STDMETHODCALLTYPE d2d_image_source_GetSource(ID2D1ImageSourceFromWic *iface,
+        IWICBitmapSource **source)
+{
+    struct d2d_image_source *image_source = impl_from_ID2D1ImageSourceFromWic(iface);
+
+    TRACE("iface %p, source %p.\n", iface, source);
+
+    if (!source) return;
+    *source = image_source->source;
+    if (*source)
+        IWICBitmapSource_AddRef(*source);
+}
+
+static const struct ID2D1ImageSourceFromWicVtbl d2d_image_source_vtbl =
+{
+    d2d_image_source_QueryInterface,
+    d2d_image_source_AddRef,
+    d2d_image_source_Release,
+    d2d_image_source_GetFactory,
+    d2d_image_source_OfferResources,
+    d2d_image_source_TryReclaimResources,
+    d2d_image_source_EnsureCached,
+    d2d_image_source_TrimCache,
+    d2d_image_source_GetSource,
+};
+
 static HRESULT STDMETHODCALLTYPE d2d_device_context_CreateImageSourceFromWic(ID2D1DeviceContext6 *iface,
         IWICBitmapSource *wic_bitmap_source, D2D1_IMAGE_SOURCE_LOADING_OPTIONS loading_options,
         D2D1_ALPHA_MODE alpha_mode, ID2D1ImageSourceFromWic **image_source)
 {
-    FIXME("iface %p, wic_bitmap_source %p, loading_options %#x, alpha_mode %u, image_source %p stub!\n",
+    struct d2d_device_context *context = impl_from_ID2D1DeviceContext(iface);
+    D2D1_BITMAP_PROPERTIES1 bitmap_desc;
+    struct d2d_image_source *object;
+    struct d2d_bitmap *bitmap;
+    HRESULT hr;
+
+    TRACE("iface %p, wic_bitmap_source %p, loading_options %#x, alpha_mode %u, image_source %p.\n",
             iface, wic_bitmap_source, loading_options, alpha_mode, image_source);
 
-    return E_NOTIMPL;
+    if (!wic_bitmap_source || !image_source)
+        return E_INVALIDARG;
+
+    memset(&bitmap_desc, 0, sizeof(bitmap_desc));
+    bitmap_desc.pixelFormat.alphaMode = alpha_mode;
+    if (FAILED(hr = d2d_bitmap_create_from_wic_bitmap(context, wic_bitmap_source, &bitmap_desc, &bitmap)))
+        return hr;
+
+    if (!(object = calloc(1, sizeof(*object))))
+    {
+        ID2D1Bitmap1_Release(&bitmap->ID2D1Bitmap1_iface);
+        return E_OUTOFMEMORY;
+    }
+
+    object->ID2D1ImageSourceFromWic_iface.lpVtbl = &d2d_image_source_vtbl;
+    object->refcount = 1;
+    ID2D1Factory_AddRef(object->factory = context->factory);
+    object->bitmap = bitmap;
+    if (!(loading_options & D2D1_IMAGE_SOURCE_LOADING_OPTIONS_RELEASE_SOURCE))
+        IWICBitmapSource_AddRef(object->source = wic_bitmap_source);
+
+    *image_source = &object->ID2D1ImageSourceFromWic_iface;
+    return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE d2d_device_context_CreateLookupTable3D(ID2D1DeviceContext6 *iface,
@@ -5442,17 +5923,50 @@ static void STDMETHODCALLTYPE d2d_device_context_DrawSvgDocument(ID2D1DeviceCont
 static HRESULT STDMETHODCALLTYPE d2d_device_context_CreateColorContextFromDxgiColorSpace(
         ID2D1DeviceContext6 *iface, DXGI_COLOR_SPACE_TYPE color_space, ID2D1ColorContext1 **color_context)
 {
-    FIXME("iface %p, color_space %u, color_context %p stub!\n", iface, color_space, color_context);
+    struct d2d_device_context *context = impl_from_ID2D1DeviceContext(iface);
+    struct d2d_color_context *object;
+    D2D1_COLOR_SPACE space;
+    HRESULT hr;
 
-    return E_NOTIMPL;
+    TRACE("iface %p, color_space %u, color_context %p.\n", iface, color_space, color_context);
+
+    if (!color_context)
+        return E_POINTER;
+    *color_context = NULL;
+
+    space = (color_space == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709)
+            ? D2D1_COLOR_SPACE_SCRGB : D2D1_COLOR_SPACE_SRGB;
+
+    if (FAILED(hr = d2d_color_context_create(context->factory, space, D2D1_COLOR_CONTEXT_TYPE_DXGI,
+            color_space, NULL, NULL, 0, &object)))
+        return hr;
+
+    *color_context = &object->ID2D1ColorContext1_iface;
+    return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE d2d_device_context_CreateColorContextFromSimpleColorProfile(
         ID2D1DeviceContext6 *iface, const D2D1_SIMPLE_COLOR_PROFILE *simple_profile, ID2D1ColorContext1 **color_context)
 {
-    FIXME("iface %p, simple_profile %p, color_context %p stub!\n", iface, simple_profile, color_context);
+    struct d2d_device_context *context = impl_from_ID2D1DeviceContext(iface);
+    struct d2d_color_context *object;
+    HRESULT hr;
 
-    return E_NOTIMPL;
+    TRACE("iface %p, simple_profile %p, color_context %p.\n", iface, simple_profile, color_context);
+
+    if (!color_context)
+        return E_POINTER;
+    *color_context = NULL;
+    if (!simple_profile)
+        return E_INVALIDARG;
+
+    if (FAILED(hr = d2d_color_context_create(context->factory, D2D1_COLOR_SPACE_CUSTOM,
+            D2D1_COLOR_CONTEXT_TYPE_SIMPLE, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+            simple_profile, NULL, 0, &object)))
+        return hr;
+
+    *color_context = &object->ID2D1ColorContext1_iface;
+    return S_OK;
 }
 
 static void STDMETHODCALLTYPE d2d_device_context_BlendImage(ID2D1DeviceContext6 *iface, ID2D1Image *image,

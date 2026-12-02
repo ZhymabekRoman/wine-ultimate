@@ -161,6 +161,7 @@ struct xaml_window
 #define XAML_SCP_DIRTY_TIMER_ID 0x58534350
 
 extern struct xaml_window global_xaml_window;
+extern struct xaml_window *xaml_window_get_current( void );
 extern volatile LONG g_xaml_window_dirty;
 extern BOOL g_in_xaml_present;
 extern WCHAR xaml_explicit_title[128];

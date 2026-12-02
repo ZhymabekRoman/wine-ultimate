@@ -98,9 +98,11 @@ static HRESULT WINAPI client_device_information_GetTrustLevel( IEasClientDeviceI
 
 static HRESULT WINAPI client_device_information_get_Id( IEasClientDeviceInformation *iface, GUID *value )
 {
-    FIXME( "iface %p, value %p stub.\n", iface, value );
-
-    return E_NOTIMPL;
+    static const GUID device_id = { 0x4b9f3c21, 0x7e42, 0x4a8f, { 0x91, 0x3b, 0x5c, 0x8d, 0x2e, 0x4f, 0x1a, 0x70 } };
+    TRACE( "iface %p, value %p.\n", iface, value );
+    if (!value) return E_POINTER;
+    *value = device_id;
+    return S_OK;
 }
 
 static HRESULT WINAPI client_device_information_get_OperatingSystem( IEasClientDeviceInformation *iface, HSTRING *value )

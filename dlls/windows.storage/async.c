@@ -606,19 +606,24 @@ HRESULT async_operation_hstring_create( const WCHAR *class_name, HSTRING result,
     return S_OK;
 }
 
-HRESULT async_operation_uint32_create( const WCHAR *class_name, UINT32 result, IAsyncOperation_UINT32 **out )
+HRESULT async_operation_uint32_iid_create( const GUID *iid, const WCHAR *class_name, UINT32 result, void **out )
 {
     struct async_op *impl;
 
     if (!out) return E_POINTER;
     *out = NULL;
 
-    if (!(impl = async_op_alloc( &IID_IAsyncOperation_UINT32, class_name, ASYNC_UINT32, async_op_vtbl_uint32 )))
+    if (!(impl = async_op_alloc( iid, class_name, ASYNC_UINT32, async_op_vtbl_uint32 )))
         return E_OUTOFMEMORY;
 
     impl->result.u32 = result;
-    *out = (IAsyncOperation_UINT32 *)&impl->IInspectable_iface;
+    *out = &impl->IInspectable_iface;
     return S_OK;
+}
+
+HRESULT async_operation_uint32_create( const WCHAR *class_name, UINT32 result, IAsyncOperation_UINT32 **out )
+{
+    return async_operation_uint32_iid_create( &IID_IAsyncOperation_UINT32, class_name, result, (void **)out );
 }
 
 HRESULT async_operation_fileattributes_create( FileAttributes result, IAsyncOperation_FileAttributes **out )

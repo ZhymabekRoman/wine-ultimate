@@ -226,6 +226,10 @@ HRESULT uwp_get_activation_factory( HSTRING classid, IActivationFactory **factor
           !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.ContentDialog" ) ||
           !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.DataTemplateSelector" ) ||
           !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.Page" ) ||
+          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.Grid" ) ||
+          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.StackPanel" ) ||
+          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.Panel" ) ||
+          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.SwapChainPanel" ) ||
           !wcsncmp( buf, L"Microsoft.UI.Xaml.Automation.", 29 )))
         return uwp_get_dynamic_activation_factory( buf, factory );
 

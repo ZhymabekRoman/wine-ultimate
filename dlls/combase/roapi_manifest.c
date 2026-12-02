@@ -1037,6 +1037,8 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
 
     if (!wcsncmp(classid, L"Windows.UI.ViewManagement.", 26) ||
         !wcsncmp(classid, L"Windows.UI.Core.", 16) ||
+        !wcsncmp(classid, L"Windows.UI.WindowManagement.", 28) ||
+        !wcsncmp(classid, L"Windows.UI.Input.Inking.", 24) ||
         !wcscmp(classid, L"Microsoft.UI.Windowing.AppWindow"))
     {
         *out = wcsdup(L"windows.ui.dll");
@@ -1058,6 +1060,12 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
     if (!wcscmp(classid, L"Windows.UI.Composition.Compositor"))
     {
         *out = wcsdup(L"windows.ui.composition.dll");
+        return S_OK;
+    }
+
+    if (!wcsncmp(classid, L"Windows.Security.Authorization.AppCapabilityAccess.", 51))
+    {
+        *out = wcsdup(L"capabilityaccessmanagerclient.dll");
         return S_OK;
     }
 
@@ -1111,6 +1119,12 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
     if (!wcsncmp(classid, L"Windows.ApplicationModel.Calls.", 31))
     {
         *out = wcsdup(L"windows.applicationmodel.calls.dll");
+        return S_OK;
+    }
+
+    if (!wcsncmp(classid, L"Windows.ApplicationModel.Preview.Notes.", 39))
+    {
+        *out = wcsdup(L"windows.applicationmodel.dll");
         return S_OK;
     }
 

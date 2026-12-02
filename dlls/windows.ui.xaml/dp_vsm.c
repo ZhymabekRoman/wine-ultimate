@@ -2424,15 +2424,61 @@ static const void *pdoc_factory_vtbl[] =
 };
 static struct pdoc_factory pdoc_factory_inst = { { &pdoc_act_vtbl }, pdoc_factory_vtbl };
 
+static HRESULT WINAPI mh_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    static const GUID IID_IMatrixHelperStatics_WinUI =
+        { 0x5762cf6b, 0x4fb0, 0x532f, { 0x83, 0x68, 0xde, 0x96, 0x00, 0x42, 0x70, 0x1f } };
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
+        IsEqualGUID( iid, &IID_IMatrixHelperStatics_WinUI ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI mh_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI mh_Release( void *iface ) { return 1; }
+static HRESULT WINAPI mh_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI mh_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Microsoft.UI.Xaml.Media.MatrixHelper", 36, n );
+}
+static HRESULT WINAPI mh_GetTrustLevel( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI mh_get_Identity( void *iface, double *out )
+{
+    if (!out) return E_POINTER;
+    out[0] = 1.0; out[1] = 0.0; out[2] = 0.0; out[3] = 1.0; out[4] = 0.0; out[5] = 0.0;
+    return S_OK;
+}
+static HRESULT WINAPI mh_FromElements( void *iface, double m11, double m12, double m21, double m22, double ox, double oy, double *out )
+{
+    if (!out) return E_POINTER;
+    out[0] = m11; out[1] = m12; out[2] = m21; out[3] = m22; out[4] = ox; out[5] = oy;
+    return S_OK;
+}
+static const void *mh_statics_vtbl[8] =
+{
+    mh_QueryInterface, mh_AddRef, mh_Release,
+    mh_GetIids, mh_GetRuntimeClassName, mh_GetTrustLevel,
+    mh_get_Identity, mh_FromElements,
+};
+static const void *mh_factory_obj = mh_statics_vtbl;
+
 const struct xaml_static_factory xaml_static_factories[] =
 {
     { L"Windows.UI.Xaml.ThicknessHelper",                                (IActivationFactory *)&th_factory_obj.IActivationFactory_iface },
     { L"Microsoft.UI.Xaml.ThicknessHelper",                              (IActivationFactory *)&th_factory_obj.IActivationFactory_iface },
+    { L"Windows.UI.Xaml.Media.MatrixHelper",                             (IActivationFactory *)&mh_factory_obj },
+    { L"Microsoft.UI.Xaml.Media.MatrixHelper",                           (IActivationFactory *)&mh_factory_obj },
     { L"Windows.UI.Xaml.Automation.Peers.AutomationPeer",                (IActivationFactory *)&ap_factory_obj.IActivationFactory_iface },
     { L"Microsoft.UI.Xaml.Automation.Peers.AutomationPeer",              (IActivationFactory *)&ap_factory_obj.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer",(IActivationFactory *)&feap_factory_obj.IActivationFactory_iface },
     { L"Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer",(IActivationFactory *)&feap_factory_obj.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Media.SolidColorBrush",                          (IActivationFactory *)&scb_factory_obj.IActivationFactory_iface },
+    { L"Microsoft.UI.Xaml.Media.SolidColorBrush",                        (IActivationFactory *)&scb_factory_obj.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Markup.XamlBindingHelper",                       (IActivationFactory *)&xbh_factory_obj },
     { L"Microsoft.UI.Xaml.Markup.XamlBindingHelper",                     (IActivationFactory *)&xbh_factory_obj },
     { L"Windows.UI.Xaml.Markup.XamlReader",                              (IActivationFactory *)&xbh_factory_obj },

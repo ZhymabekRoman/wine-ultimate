@@ -79,6 +79,12 @@ static const GUID IID_IComboBoxFactory_local =
     { 0xac0d0444, 0xa65b, 0x4abd, { 0x86, 0xdf, 0x30, 0x16, 0x04, 0x9e, 0xfe, 0xdc } };
 static const GUID IID_ISolidColorBrushFactory_local =
     { 0xd935ce0c, 0x86f5, 0x4da6, { 0x8a, 0x27, 0xb1, 0x61, 0x9e, 0xf7, 0xf9, 0x2b } };
+static const GUID IID_ISolidColorBrushFactory_WinUI3 =
+    { 0x7b559384, 0x4daa, 0x54f4, { 0x91, 0xef, 0x33, 0xa2, 0x3f, 0xd8, 0x16, 0xca } };
+static const GUID IID_IGridFactory_WinUI =
+    { 0xb16bf561, 0xfc6c, 0x57c6, { 0x8e, 0xbc, 0x0b, 0x06, 0xce, 0x45, 0x13, 0xaa } };
+static const GUID IID_IPanelFactory_WinUI3 =
+    { 0xf5e7e21c, 0x4c97, 0x5d20, { 0xbe, 0xe6, 0x3e, 0x4f, 0xc6, 0xab, 0x14, 0xe9 } };
 static const GUID IID_IButtonBaseStatics_UWP_Alt =
     { 0x67ef17e1, 0xfe37, 0x474f, { 0x9e, 0x97, 0x3b, 0x5e, 0x0b, 0x30, 0xf2, 0xdf } };
 
@@ -122,6 +128,7 @@ static __x_ABI_CWindows_CUI_CComposition_CICompositor *ecp_get_compositor( void 
 }
 
 static const void *ecp_statics_obj;
+static const void *ecp_statics_winui_obj;
 static const void *ecp_statics2_obj;
 
 static HRESULT WINAPI ecp_QueryInterface( void *iface, REFIID iid, void **out )
@@ -133,11 +140,15 @@ static HRESULT WINAPI ecp_QueryInterface( void *iface, REFIID iid, void **out )
         *out = iface;
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IElementCompositionPreviewStatics_UWP ) ||
-        IsEqualGUID( iid, &IID_IElementCompositionPreviewStatics_WinUI3 ) ||
-        IsEqualGUID( iid, &IID_IElementCompositionPreviewStatics_WinUI3_v2 ))
+    if (IsEqualGUID( iid, &IID_IElementCompositionPreviewStatics_UWP ))
     {
         *out = (void *)&ecp_statics_obj;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IElementCompositionPreviewStatics_WinUI3 ) ||
+        IsEqualGUID( iid, &IID_IElementCompositionPreviewStatics_WinUI3_v2 ))
+    {
+        *out = (void *)&ecp_statics_winui_obj;
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_IElementCompositionPreviewStatics2_UWP ))
@@ -229,13 +240,43 @@ static HRESULT WINAPI ecp_SetElementChildVisual( void *iface, void *elem, void *
         IUnknown_QueryInterface( (IUnknown *)visual, &IID_IDCompositionVisual, (void **)&dcomp_vis );
     if (root)
     {
-        if (old_vis && old_vis != dcomp_vis)
-            IDCompositionVisual_RemoveVisual( root, old_vis );
-        if (dcomp_vis && dcomp_vis != root && dcomp_vis != old_vis)
+        if (el)
         {
-            HRESULT hr_add = IDCompositionVisual_AddVisual( root, dcomp_vis, TRUE, NULL );
-            TRACE( "ecp_SetElementChildVisual elem=%p vis=%p dcomp=%p root=%p hr=%#lx\n",
-                 elem, visual, dcomp_vis, root, hr_add );
+            if (old_vis && old_vis != dcomp_vis)
+            {
+                if (el->ecp_host_visual) IDCompositionVisual_RemoveVisual( el->ecp_host_visual, old_vis );
+                IDCompositionVisual_RemoveVisual( root, old_vis );
+            }
+            if (dcomp_vis && dcomp_vis != root && dcomp_vis != old_vis)
+            {
+                HRESULT hr_add;
+                if (!el->ecp_host_visual && SUCCEEDED(xaml_create_dcomp_visual( &el->ecp_host_visual )) && el->ecp_host_visual)
+                {
+                    if (el->has_bounds)
+                    {
+                        IDCompositionVisual_SetOffsetX( el->ecp_host_visual, (float)el->bounds.left );
+                        IDCompositionVisual_SetOffsetY( el->ecp_host_visual, (float)el->bounds.top );
+                    }
+                    IDCompositionVisual_AddVisual( root, el->ecp_host_visual, TRUE, NULL );
+                }
+                if (el->ecp_host_visual)
+                    hr_add = IDCompositionVisual_AddVisual( el->ecp_host_visual, dcomp_vis, TRUE, NULL );
+                else
+                    hr_add = IDCompositionVisual_AddVisual( root, dcomp_vis, TRUE, NULL );
+                TRACE( "ecp_SetElementChildVisual elem=%p vis=%p dcomp=%p host=%p root=%p hr=%#lx\n",
+                     elem, visual, dcomp_vis, el->ecp_host_visual, root, hr_add );
+            }
+        }
+        else
+        {
+            if (old_vis && old_vis != dcomp_vis)
+                IDCompositionVisual_RemoveVisual( root, old_vis );
+            if (dcomp_vis && dcomp_vis != root && dcomp_vis != old_vis)
+            {
+                HRESULT hr_add = IDCompositionVisual_AddVisual( root, dcomp_vis, TRUE, NULL );
+                TRACE( "ecp_SetElementChildVisual elem=%p vis=%p dcomp=%p root=%p hr=%#lx\n",
+                     elem, visual, dcomp_vis, root, hr_add );
+            }
         }
         xaml_dcomp_commit();
     }
@@ -278,6 +319,27 @@ static const void *ecp_statics_vtbl[] =
     ecp_GetScrollViewerManipulationPropertySet,
 };
 static const void *ecp_statics_obj = ecp_statics_vtbl;
+
+static const void *ecp_statics_winui_vtbl[16] =
+{
+    ecp_QueryInterface,
+    ecp_AddRef,
+    ecp_Release,
+    ecp_GetIids,
+    ecp_GetRuntimeClassName,
+    ecp_GetTrustLevel,
+    ecp_GetElementVisual,
+    ecp_GetElementChildVisual,
+    ecp_SetElementChildVisual,
+    ecp_GetScrollViewerManipulationPropertySet,
+    ecp_SetImplicitShowAnimation,
+    ecp_SetImplicitHideAnimation,
+    ecp_SetIsTranslationEnabled,
+    ecp_GetPointerPositionPropertySet,
+    uwp_generic_noop,
+    uwp_generic_noop,
+};
+static const void *ecp_statics_winui_obj = ecp_statics_winui_vtbl;
 
 static const void *ecp_statics2_vtbl[] =
 {
@@ -507,8 +569,12 @@ static const GUID IID_IWindowsXamlManagerStatics_UWP =
     { 0x28258a12, 0x7d82, 0x505b, { 0xb2, 0x10, 0x71, 0x2b, 0x04, 0xa5, 0x88, 0x82 } };
 static const GUID IID_IGridLengthHelperStatics_UWP =
     { 0x9d457b9b, 0x019f, 0x4266, { 0x88, 0x72, 0x21, 0x5f, 0x19, 0x8f, 0x6a, 0x9d } };
+static const GUID IID_IGridLengthHelperStatics_WinUI =
+    { 0xcea8881b, 0x4e64, 0x535d, { 0x9f, 0xcd, 0xb4, 0x82, 0x8d, 0x39, 0x79, 0xb0 } };
 static const GUID IID_IStackPanelFactory_UWP =
     { 0x63d8248a, 0x8b34, 0x445a, { 0x80, 0x8f, 0xb6, 0xec, 0xd6, 0x2a, 0x27, 0xd9 } };
+static const GUID IID_IStackPanelFactory_WinUI =
+    { 0x64c1d388, 0x47a2, 0x5a74, { 0xa7, 0x5b, 0x55, 0x9d, 0x15, 0x1e, 0xe5, 0xac } };
 static const GUID IID_IPanelStatics_UWP =
     { 0xf23d6b5d, 0x8330, 0x47a6, { 0xa0, 0x46, 0x25, 0xf5, 0x09, 0xb2, 0x52, 0x32 } };
 static const GUID IID_IMenuFlyoutFactory_UWP =
@@ -636,7 +702,8 @@ static HRESULT WINAPI uwp_gl_helper_QI( void *iface, REFIID iid, void **out )
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IGridLengthHelperStatics_UWP ))
+        IsEqualGUID( iid, &IID_IGridLengthHelperStatics_UWP ) ||
+        IsEqualGUID( iid, &IID_IGridLengthHelperStatics_WinUI ))
     {
         *out = iface;
         return S_OK;
@@ -856,7 +923,8 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             *out = (void *)&uwp_wxm_statics_obj;
             return S_OK;
         }
-        if (IsEqualGUID( iid, &IID_IGridLengthHelperStatics_UWP ))
+        if (IsEqualGUID( iid, &IID_IGridLengthHelperStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IGridLengthHelperStatics_WinUI ))
         {
             *out = (void *)&uwp_gl_helper_statics_obj;
             return S_OK;
@@ -984,10 +1052,13 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0x64fe2e9f, 0xf951, 0x42b6, { 0xa9, 0xce, 0xbb, 0x17, 0x9a, 0xf1, 0x15, 0x95 } };
         static const GUID IID_IGridStatics_UWP_Real =
             { 0x1e661634, 0x7856, 0x44f4, { 0x89, 0x2e, 0x14, 0xd1, 0x15, 0x5c, 0xa2, 0x10 } };
+        static const GUID IID_IGridStatics_WinUI =
+            { 0xef9cf81d, 0xa431, 0x50f4, { 0xab, 0xf5, 0x30, 0x23, 0xfe, 0x44, 0x77, 0x04 } };
         if (IsEqualGUID( iid, &IID_IGridStatics_UWP ) ||
             IsEqualGUID( iid, &IID_IGridStatics_UWP2 ) ||
             IsEqualGUID( iid, &IID_IGridStatics_UWP3 ) ||
-            IsEqualGUID( iid, &IID_IGridStatics_UWP_Real ))
+            IsEqualGUID( iid, &IID_IGridStatics_UWP_Real ) ||
+            IsEqualGUID( iid, &IID_IGridStatics_WinUI ))
         {
             *out = f->IGridStatics_iface.lpVtbl ? (void *)&f->IGridStatics_iface : (void *)&f->IStatics_iface;
             return S_OK;
@@ -1046,6 +1117,8 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0x77e525c3, 0xeb17, 0x4b8d, { 0x88, 0x9d, 0x1e, 0xa8, 0xab, 0xdb, 0xd4, 0xef } };
         static const GUID IID_ISwapChainPanelFactory_UWP =
             { 0xf38f8d7f, 0x1a48, 0x49cb, { 0x86, 0xd2, 0x10, 0xea, 0xaa, 0xf6, 0xfd, 0x70 } };
+        static const GUID IID_ISwapChainPanelFactory_WinUI =
+            { 0x38d00b69, 0x5759, 0x5f37, { 0x9e, 0x1c, 0x3a, 0xe0, 0xd4, 0x28, 0x8b, 0x26 } };
         static const GUID IID_IFontIconFactory_UWP =
             { 0x1c781b6b, 0x37bf, 0x4ddc, { 0xa1, 0xa8, 0x1b, 0x77, 0xdb, 0x3c, 0xf0, 0xea } };
         if (IsEqualGUID( iid, &IID_IRangeBaseFactory_UWP ) ||
@@ -1054,6 +1127,7 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             IsEqualGUID( iid, &IID_IProgressRingFactory_WinUI ) ||
             IsEqualGUID( iid, &IID_IMediaPlayerElementFactory_UWP ) ||
             IsEqualGUID( iid, &IID_ISwapChainPanelFactory_UWP ) ||
+            IsEqualGUID( iid, &IID_ISwapChainPanelFactory_WinUI ) ||
             IsEqualGUID( iid, &IID_IFontIconFactory_UWP ))
         {
             *out = (void *)&f->IComposableFactory_iface;
@@ -1103,6 +1177,8 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         { 0x2e71465d, 0x0f67, 0x590e, { 0x83, 0x1b, 0x7e, 0x5e, 0x2a, 0x32, 0xb7, 0x78 } };
     static const GUID IID_IBitmapIconFactory_UWP =
         { 0x9745026b, 0xb742, 0x4a89, { 0xa5, 0xd7, 0xa0, 0xe5, 0xfb, 0x80, 0x9a, 0xf1 } };
+    static const GUID IID_IToggleButtonFactory_UWP_Real =
+        { 0xd56aa2fc, 0xfc7f, 0x449c, { 0x98, 0x55, 0x7a, 0x10, 0x55, 0xd6, 0x68, 0xa8 } };
     if (IsEqualGUID( iid, &IID_IFrameFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IPageFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IUserControlFactory_UWP ) ||
@@ -1115,13 +1191,18 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         IsEqualGUID( iid, &IID_IButtonFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IButtonBaseFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IToggleButtonFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IToggleButtonFactory_UWP_Real ) ||
         IsEqualGUID( iid, &IID_IPanelFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IPanelFactory_UWP2 ) ||
+        IsEqualGUID( iid, &IID_IPanelFactory_WinUI3 ) ||
         IsEqualGUID( iid, &IID_IGridFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IGridFactory_WinUI ) ||
         IsEqualGUID( iid, &IID_IStackPanelFactory_UWP ) ||
+        IsEqualGUID( iid, &IID_IStackPanelFactory_WinUI ) ||
         IsEqualGUID( iid, &IID_IListViewFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IComboBoxFactory_local ) ||
         IsEqualGUID( iid, &IID_ISolidColorBrushFactory_local ) ||
+        IsEqualGUID( iid, &IID_ISolidColorBrushFactory_WinUI3 ) ||
         IsEqualGUID( iid, &IID_IXamlLightFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IContentPresenterFactory_UWP ) ||
         IsEqualGUID( iid, &IID_IXamlCompositionBrushBaseFactory_UWP ) ||
@@ -1255,9 +1336,19 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         return S_OK;
     }
     {
+        static const GUID IID_ISwapChainPanelStatics_WinUI =
+            { 0xd83b0621, 0xaaca, 0x534b, { 0xaf, 0xde, 0x53, 0x70, 0x16, 0x71, 0x76, 0xb5 } };
+        static const GUID IID_ISwapChainPanelNative_WinUI =
+            { 0x63aad0b8, 0x7c24, 0x40ff, { 0x85, 0xa8, 0x64, 0x0d, 0x94, 0x4c, 0xc3, 0x25 } };
         static const GUID IID_ISwapChainPanelNative2_IDL =
             { 0xd2521730, 0x6d90, 0x4ae7, { 0xaf, 0x63, 0x40, 0x09, 0x49, 0xbf, 0x6b, 0x9d } };
-        if (IsEqualGUID( iid, &IID_ISwapChainPanelNative2_IDL ))
+        if (IsEqualGUID( iid, &IID_ISwapChainPanelStatics_WinUI ))
+        {
+            *out = (void *)&f->IStatics_iface;
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_ISwapChainPanelNative_WinUI ) ||
+            IsEqualGUID( iid, &IID_ISwapChainPanelNative2_IDL ))
         {
             *out = f->ISwapChainPanelNative2_iface.lpVtbl ? (void *)&f->ISwapChainPanelNative2_iface : (void *)&f->IStatics_iface;
             return S_OK;
@@ -1953,7 +2044,7 @@ static HRESULT WINAPI uwp_uielement_statics_Visibility( void *iface, void **out 
     return uwp_get_named_singleton_dp( &g_ui_dp_visibility, L"Visibility", out );
 }
 
-const void *uwp_uielement_statics_vtbl[64] =
+const void *uwp_uielement_statics_vtbl[128] =
 {
     [0] = uwp_cf_QI,
     [1] = uwp_cf_AddRef,
@@ -1971,6 +2062,7 @@ const void *uwp_uielement_statics_vtbl[64] =
     [25 ... 34] = uwp_cf_dp_prop,
     [35] = uwp_uielement_statics_Visibility,
     [36 ... 63] = uwp_cf_dp_prop,
+    [64 ... 127] = uwp_generic_noop,
 };
 
 static HRESULT WINAPI uwp_cf_dp_prop_slot9( void *iface, void **out )
@@ -2020,6 +2112,9 @@ const void *uwp_cf_comp_vtbl[64] =
     [10 ... 63] = uwp_generic_noop,
 };
 
+static const GUID IID_ICompositor_WinUI_internal =
+    { 0x51c6f7e2, 0x3a8d, 0x4e9b, { 0x9c, 0x2f, 0x7d, 0x4b, 0x1e, 0x8a, 0x6f, 0x01 } };
+
 static HRESULT WINAPI comp_target_GetCompositorForCurrentThread( void *iface, void **out )
 {
     __x_ABI_CWindows_CUI_CComposition_CICompositor *comp;
@@ -2028,6 +2123,10 @@ static HRESULT WINAPI comp_target_GetCompositorForCurrentThread( void *iface, vo
     comp = ecp_get_compositor();
     TRACE( "comp_target_GetCompositorForCurrentThread -> %p\n", comp );
     if (!comp) return E_FAIL;
+    if (xaml_is_winui3() &&
+        SUCCEEDED(__x_ABI_CWindows_CUI_CComposition_CICompositor_QueryInterface( comp, &IID_ICompositor_WinUI_internal, out )) &&
+        *out)
+        return S_OK;
     __x_ABI_CWindows_CUI_CComposition_CICompositor_AddRef( comp );
     *out = comp;
     return S_OK;
@@ -2127,6 +2226,15 @@ static HRESULT WINAPI comp_target_remove_Rendering( void *iface, EventRegistrati
     return S_OK;
 }
 
+BOOL uwp_has_composition_target_rendering( void )
+{
+    int cnt;
+    AcquireSRWLockShared( &g_ct_rendering_lock );
+    cnt = g_ct_rendering_cnt;
+    ReleaseSRWLockShared( &g_ct_rendering_lock );
+    return cnt > 0;
+}
+
 void uwp_fire_composition_target_rendering( void )
 {
     IInspectable **snap = NULL;
@@ -2159,7 +2267,10 @@ void uwp_fire_composition_target_rendering( void )
         struct xaml_event_handler *h = (struct xaml_event_handler *)snap[i];
         __TRY
         {
-            h->lpVtbl->Invoke( h, NULL, (IInspectable *)&rendering_args_obj );
+            HRESULT hr_r;
+            TRACE( "uwp_fire_composition_target_rendering: invoking [%d/%d] h=%p\n", i, n, h );
+            hr_r = h->lpVtbl->Invoke( h, NULL, (IInspectable *)&rendering_args_obj );
+            TRACE( "uwp_fire_composition_target_rendering: [%d/%d] -> hr %#lx\n", i, n, hr_r );
         }
         __EXCEPT_ALL
         {

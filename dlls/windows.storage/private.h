@@ -62,6 +62,9 @@ extern IActivationFactory *random_access_stream_reference_factory;
 extern IActivationFactory *file_open_picker_factory;
 extern IActivationFactory *file_save_picker_factory;
 extern IActivationFactory *folder_picker_factory;
+extern IActivationFactory *query_options_factory;
+extern IActivationFactory *known_folders_factory;
+extern IActivationFactory *storage_library_factory;
 
 HRESULT storage_file_create( const WCHAR *path, IStorageFile **out );
 HRESULT file_vector_view_create( IStorageFile **items, UINT32 count, IVectorView_StorageFile **out );
@@ -76,6 +79,7 @@ HRESULT random_access_stream_reference_create( IRandomAccessStream *stream, IRan
 
 HRESULT async_operation_inspectable_create( const GUID *iid, const WCHAR *class_name, IInspectable *result, void **out );
 HRESULT async_operation_uint32_create( const WCHAR *class_name, UINT32 result, IAsyncOperation_UINT32 **out );
+HRESULT async_operation_uint32_iid_create( const GUID *iid, const WCHAR *class_name, UINT32 result, void **out );
 HRESULT async_operation_fileattributes_create( FileAttributes result, IAsyncOperation_FileAttributes **out );
 HRESULT async_operation_boolean_create( const WCHAR *class_name, boolean result, IAsyncOperation_boolean **out );
 HRESULT async_operation_hstring_create( const WCHAR *class_name, HSTRING result, IAsyncOperation_HSTRING **out );
