@@ -40,6 +40,26 @@
 | **Windows Media Player** (`Music.UI.exe`) | **PARTIAL** | Installs via `winget`; `App.xbf` + `IXamlMetadataProvider` + `CustomXamlResourceLoader` + in-memory `esent.dll` (`EntClientDb.edb` / `tblStatus`, 42 `Jet*` APIs) initialize with 0 crashes; renders dark `#1f1f1f` frame (`1012×706`) |
 | **Windows Terminal** (`WindowsTerminal.exe`) | **IN PROGRESS** | Installs v1.25.3131.0 via `winget --source winget`; passes `AttachToWindow` and `RowDefinition` QI; currently blocked on `TerminalApp.XamlMetaDataProvider` standalone activation (`TerminalApp.dll+0x6daa4`) |
 
+<details>
+<summary>Screenshots (click to expand)</summary>
+
+### Windows Calculator
+![Windows Calculator](docs/screenshots/calculator.png)
+
+### Microsoft Paint
+![Microsoft Paint](docs/screenshots/mspaint.png)
+
+### Windows Clock
+![Windows Clock](docs/screenshots/clock.png)
+
+### Microsoft Store
+![Microsoft Store](docs/screenshots/store.png)
+
+### Shapr3D
+![Shapr3D](docs/screenshots/shapr3d.png)
+
+</details>
+
 ---
 
 ## Architecture & Subsystem Stack (`ultimate-sync`)
