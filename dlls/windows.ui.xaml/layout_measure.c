@@ -569,7 +569,7 @@ static double uwp_estimate_auto_height_uncached( struct uwp_element *el, int dep
 {
     double best = 0.0;
     if (!el || depth > 24 || el->visibility != 0) return 0.0;
-    if (el->kind == UWP_KIND_DEFERRED || el->kind == UWP_KIND_STYLE || el->kind == UWP_KIND_BRUSH ||
+    if (el->kind == UWP_KIND_STYLE || el->kind == UWP_KIND_BRUSH ||
         el->kind == UWP_KIND_FLYOUT || el->kind == UWP_KIND_POPUP || el->kind == UWP_KIND_RESOURCE_DICT ||
         el->kind == UWP_KIND_COLOR || el->kind == UWP_KIND_ACCELERATOR || el->kind == UWP_KIND_XAML_COMMAND)
         return 0.0;
@@ -928,9 +928,11 @@ static double uwp_measure_natural_width_uncached( const struct uwp_element *el, 
 {
     double best = 0.0;
     if (!el || depth > 10 || el->visibility != 0) return 0.0;
-    if (el->kind == UWP_KIND_DEFERRED || el->kind == UWP_KIND_STYLE || el->kind == UWP_KIND_BRUSH ||
+    if (el->kind == UWP_KIND_STYLE || el->kind == UWP_KIND_BRUSH ||
         el->kind == UWP_KIND_FLYOUT || el->kind == UWP_KIND_POPUP || el->kind == UWP_KIND_RESOURCE_DICT ||
         el->kind == UWP_KIND_COLOR || el->kind == UWP_KIND_ACCELERATOR || el->kind == UWP_KIND_XAML_COMMAND)
+        return 0.0;
+    if (el->kind == UWP_KIND_DEFERRED && !el->content && !el->children_coll)
         return 0.0;
     if (el->width > 0.0 && !isnan( el->width ))
         best = el->width;
@@ -938,6 +940,14 @@ static double uwp_measure_natural_width_uncached( const struct uwp_element *el, 
         best = uwp_measure_text_natural_width( el );
     else if (uwp_is_toggle_switch( el ))
         best = 44.0 * g_layout_scale;
+    else if (wcsstr( el->class_name, L"TabView" ) && !wcsstr( el->class_name, L"TabViewItem" ) &&
+             !wcsstr( el->class_name, L"TabViewListView" ))
+    {
+        IInspectable *items[64];
+        int n = uwp_tabview_get_items( (struct uwp_element *)el, items, (int)ARRAY_SIZE(items) ), k;
+        for (k = 0; k < n; k++) IInspectable_Release( items[k] );
+        best = (n > 0 ? n * 220 + 44 : 88) * (double)g_layout_scale;
+    }
     else if (el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON)
         best = uwp_measure_button_natural_width( el, depth );
     else if (uwp_is_combobox( el ))
@@ -964,6 +974,13 @@ static double uwp_measure_natural_width_uncached( const struct uwp_element *el, 
         {
             double fs = (el->font_size > 0.0 ? el->font_size : 14.0) * g_layout_scale;
             best = (double)wcslen( uwp_elem_text( el ) ) * fs * 0.56 + 24.0 + el->padding_l + el->padding_r;
+        }
+        if (best <= 0.0 && el->content && !uwp_elem_from_any( el->content ))
+        {
+            /* Content is a hosted native control (no mirrored element, e.g. a
+             * XAML Islands TabView).  Reserve a neutral strip width so the
+             * host can lay its own children out inside the presenter cell. */
+            best = 320.0 * g_layout_scale;
         }
     }
     else if (el->kind == UWP_KIND_WRAP_PANEL && el->children_coll)
@@ -1002,6 +1019,14 @@ static double uwp_measure_natural_width_uncached( const struct uwp_element *el, 
     else if (el->template_root && el->template_root != el)
     {
         best = uwp_measure_natural_width( el->template_root, depth + 1 );
+    }
+    if (best <= 0.0 && el->content && !uwp_elem_from_any( el->content ) &&
+        el->width <= 0.0)
+    {
+        /* Content is a hosted native control (no mirrored element, e.g. a
+         * XAML Islands TabView).  Reserve a neutral strip width so the host
+         * can lay its own children out inside the presenter cell. */
+        best = 320.0 * g_layout_scale;
     }
     if (el->min_width > 0.0 && !isnan( el->min_width ) && best < el->min_width)
         best = el->min_width;
@@ -1106,11 +1131,32 @@ static double uwp_measure_natural_height_uncached( const struct uwp_element *el,
 {
     double best = 0.0;
     if (!el || depth > 28 || el->visibility != 0) return 0.0;
-    if (el->kind == UWP_KIND_DEFERRED || el->kind == UWP_KIND_STYLE || el->kind == UWP_KIND_BRUSH ||
+    if (el->kind == UWP_KIND_STYLE || el->kind == UWP_KIND_BRUSH ||
         el->kind == UWP_KIND_FLYOUT || el->kind == UWP_KIND_POPUP || el->kind == UWP_KIND_RESOURCE_DICT ||
         el->kind == UWP_KIND_COLOR || el->kind == UWP_KIND_ACCELERATOR || el->kind == UWP_KIND_XAML_COMMAND ||
         (el->class_flags & UWP_CF_TEMPLATE) != 0)
         return 0.0;
+    if (el->kind == UWP_KIND_DEFERRED && !el->content && !el->children_coll)
+        return 0.0;
+    if (wcsstr( el->class_name, L"TabView" ) && !wcsstr( el->class_name, L"TabViewItem" ) &&
+        !wcsstr( el->class_name, L"TabViewListView" ))
+    {
+        double nh = 40.0 * g_layout_scale;
+        if (el->children_coll && depth < 28)
+        {
+            struct uwp_vec_view *v = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+            unsigned int k;
+            for (k = 0; k < v->count; k++)
+            {
+                struct uwp_element *ch = uwp_elem_from_any( v->items[k] );
+                double ch_h;
+                if (!ch || ch == el || ch->visibility != 0) continue;
+                ch_h = uwp_measure_natural_height( ch, avail_w, depth + 1 );
+                if (ch_h + 40.0 * g_layout_scale > nh) nh = ch_h + 40.0 * g_layout_scale;
+            }
+        }
+        return nh;
+    }
     if (!el->template_inflated && !el->content && !el->children_coll)
         uwp_inflate_control_template( (struct uwp_element *)el );
     if (el->items_source && !uwp_is_combobox( el ) && !uwp_panel_has_concrete_child( (struct uwp_element *)el ))

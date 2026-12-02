@@ -633,6 +633,9 @@ int uwp_tabview_get_items( struct uwp_element *tv, IInspectable **out_items, int
     if (count == 0 && tv->children_coll)
         count = (int)uwp_winrt_vec_snapshot( tv->children_coll, out_items, (unsigned int)max_items );
 
+    if (count == 0 && tv->items_source)
+        count = (int)uwp_winrt_vec_snapshot( tv->items_source, out_items, (unsigned int)max_items );
+
     if (count == 0 && tv->nav && tv->nav->selected_item)
     {
         out_items[0] = tv->nav->selected_item;
@@ -1242,3 +1245,143 @@ const void *uwp_tabview_vtbl[128] =
     [53 ... 127] = uwp_generic_noop,
 };
 
+
+/* ---- Windows.UI.Xaml 2.x (XAML Islands) ITabView ABI -------------------
+ * WinUI 2.x's Microsoft.UI.Xaml.Controls.ITabView derives from the UWP
+ * Windows.UI.Xaml.Controls.IItemsControl face (ItemsSource 6/7, Items 8,
+ * ItemTemplate 9/10, ItemTemplateSelector 11/12, DisplayMemberPath 15/16),
+ * followed by TabView's own members in Microsoft.UI.Xaml.winmd order:
+ * TabWidthMode 24/25, CloseButtonOverlayMode 26/27, TabStripHeader 28/29,
+ * TabStripHeaderTemplate 30/31, TabStripFooter 32/33, TabStripFooterTemplate
+ * 34/35, IsAddTabButtonVisible 36/37, AddTabButtonStyle 38/39,
+ * AddTabButtonCommandParameter 40/41, AddTabButtonCommand 42/43,
+ * TabCloseRequested 44/45, AddTabButtonClick 46/47, SelectedContent 48/49,
+ * TabItemsSource 50/51, SelectedContentTemplate 52/53,
+ * SelectedContentTemplateSelector 54/55, LoadTabItemsForScrollingOffset
+ * 56/57, CanDragTabs 58/59, CanReorderTabs 60/61, AllowDropTabs 62/63,
+ * SelectedIndex 64/65, SelectedItem 66/67, SelectionMode 68/69,
+ * SelectionChanged 70/71.
+ */
+static HRESULT WINAPI tabview_probe( void *iface, void *arg )
+{
+    int i;
+    (void)arg;
+    for (i = 0; i < 128; i++)
+        if (uwp_tabview_vtbl_uwp2[i] == (const void *)tabview_probe) { TRACE( "ITabView(uwp2)::slot%d\n", i ); break; }
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_tabview2_get_CloseButtonOverlayMode( void *iface, INT32 *out )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
+    if (!out) return E_POINTER;
+    *out = (impl && impl->nav) ? impl->nav->tab_close_overlay_mode : 0;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_tabview2_put_CloseButtonOverlayMode( void *iface, INT32 mode )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
+    struct uwp_nav_ext *nav = uwp_elem_ensure_nav( impl );
+    if (!nav) return S_OK;
+    nav->tab_close_overlay_mode = mode;
+    g_layout_dirty = TRUE;
+    uwp_invalidate_window();
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_tabview2_get_IsAddTabButtonVisible( void *iface, boolean *out )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
+    if (!out) return E_POINTER;
+    *out = (impl && impl->nav) ? impl->nav->tab_add_visible : TRUE;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_tabview2_put_IsAddTabButtonVisible( void *iface, boolean v )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
+    struct uwp_nav_ext *nav = uwp_elem_ensure_nav( impl );
+    if (!nav) return S_OK;
+    nav->tab_add_visible = v;
+    g_layout_dirty = TRUE;
+    uwp_invalidate_window();
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_tabview2_get_SelectedContent( void *iface, void **out )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (impl->nav && impl->nav->tab_selected_content)
+    {
+        *out = impl->nav->tab_selected_content;
+        IInspectable_AddRef( (IInspectable *)*out );
+        return S_OK;
+    }
+    /* Fall back to the selected container's content (TabViewItem.Content). */
+    {
+        IInspectable *sel = impl->nav ? impl->nav->selected_item : NULL;
+        struct uwp_element *sel_el = sel ? uwp_elem_from_any( sel ) : NULL;
+        if (sel_el && sel_el->content)
+        {
+            *out = sel_el->content;
+            IInspectable_AddRef( (IInspectable *)*out );
+        }
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_tabview2_put_SelectedContent( void *iface, void *content )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
+    struct uwp_nav_ext *nav = uwp_elem_ensure_nav( impl );
+    if (!nav) return S_OK;
+    if (nav->tab_selected_content) IInspectable_Release( nav->tab_selected_content );
+    nav->tab_selected_content = (IInspectable *)content;
+    if (nav->tab_selected_content) IInspectable_AddRef( nav->tab_selected_content );
+    g_layout_dirty = TRUE;
+    uwp_invalidate_window();
+    return S_OK;
+}
+
+const void *uwp_tabview_vtbl_uwp2[128] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_items_ctrl_get_ItemsSource,
+    [7] = uwp_items_ctrl_put_ItemsSource,
+    [8] = uwp_flyout_get_Items,
+    [24 ... 25] = tabview_probe,        /* TabWidthMode */
+    [26] = uwp_tabview2_get_CloseButtonOverlayMode,
+    [27] = uwp_tabview2_put_CloseButtonOverlayMode,
+    [28 ... 35] = tabview_probe,        /* TabStripHeader/Footer templates */
+    [36] = uwp_tabview2_get_IsAddTabButtonVisible,
+    [37] = uwp_tabview2_put_IsAddTabButtonVisible,
+    [38 ... 39] = tabview_probe,        /* AddTabButtonStyle */
+    [40] = uwp_tabview_get_AddTabButtonCommandParameter,
+    [41] = uwp_tabview_put_AddTabButtonCommandParameter,
+    [42] = uwp_tabview_get_AddTabButtonCommand,
+    [43] = uwp_tabview_put_AddTabButtonCommand,
+    [44] = uwp_tabview_add_TabCloseRequested,
+    [45] = uwp_tabview_remove_TabCloseRequested,
+    [46] = uwp_tabview_add_AddTabButtonClick,
+    [47] = uwp_tabview_remove_AddTabButtonClick,
+    [48] = uwp_tabview2_get_SelectedContent,
+    [49] = uwp_tabview2_put_SelectedContent,
+    [50] = uwp_tabview_get_TabItemsSource,
+    [51] = uwp_tabview_put_TabItemsSource,
+    [52 ... 57] = tabview_probe,        /* SCTemplate, SCTemplateSelector, LoadTabItems */
+    [58 ... 63] = tabview_probe,        /* CanDrag/CanReorder/AllowDrop */
+    [64] = uwp_tabview_get_SelectedIndex,
+    [65] = uwp_tabview_put_SelectedIndex,
+    [66] = uwp_tabview_get_SelectedItem,
+    [67] = uwp_tabview_put_SelectedItem,
+    [68 ... 71] = tabview_probe,        /* SelectionMode, SelectionChanged */
+    [72 ... 127] = tabview_probe,
+};

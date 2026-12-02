@@ -497,6 +497,8 @@ struct uwp_nav_ext
     int tab_hovered_idx;
     BOOL tab_hovered_close;
     int tab_close_overlay_mode;
+    BOOL tab_add_visible;
+    IInspectable *tab_selected_content;
 };
 
 /* Lazy sidecar for Style / Brush / Gradient / Storyboard / Animation / TemplateBinding state. */

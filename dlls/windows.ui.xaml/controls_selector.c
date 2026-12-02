@@ -1498,7 +1498,7 @@ const void *uwp_cdp_vtbl[64] =
     [63] = uwp_cdp_slot_63,
 };
 
-static HRESULT WINAPI uwp_items_ctrl_get_ItemsSource( void *iface, void **out )
+HRESULT WINAPI uwp_items_ctrl_get_ItemsSource( void *iface, void **out )
 {
     struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IItemsControl_iface );
     if (!out) return E_POINTER;
@@ -1762,7 +1762,7 @@ void uwp_items_ctrl_materialize_source( struct uwp_element *impl, IInspectable *
     }
 }
 
-static HRESULT WINAPI uwp_items_ctrl_put_ItemsSource( void *iface, void *src )
+HRESULT WINAPI uwp_items_ctrl_put_ItemsSource( void *iface, void *src )
 {
     struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IItemsControl_iface );
     if (!impl) return S_OK;

@@ -1138,6 +1138,36 @@ static void arrange_generic_children( struct uwp_element *el, RECT rc )
     }
 }
 
+/* TabView: items are TabViewItem containers (or materialized ItemTemplate
+ * presenters).  The tab strip occupies a fixed 40px band at the top; every
+ * container hosts its item content in the pane below (WinUI shows only the
+ * selected container, so keep all containers in the same pane rect). */
+static void arrange_tab_view( struct uwp_element *el, RECT rc, int h )
+{
+    float sc = (g_layout_scale > 0.25f) ? g_layout_scale : 1.0f;
+    RECT pane_rc = rc;
+    struct uwp_vec_view *children;
+    unsigned int i;
+
+    pane_rc.top += (int)(40 * sc);
+    if (pane_rc.top >= pane_rc.bottom) pane_rc.top = rc.bottom;
+
+    children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+    for (i = 0; children && i < children->count; i++)
+    {
+        struct uwp_element *ch = uwp_elem_from_any( children->items[i] );
+        if (!ch || ch == el) continue;
+        if (ch->visibility != 0 && ch->visibility != 1) continue;
+        uwp_arrange_element_inner( ch, pane_rc );
+    }
+    if (el->content)
+    {
+        struct uwp_element *ch = uwp_elem_from_any( el->content );
+        if (ch && ch != el) uwp_arrange_element_inner( ch, pane_rc );
+    }
+    (void)h;
+}
+
 static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
 {
     int w, h;
@@ -1146,7 +1176,7 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
 
     if (!el) return;
     if (el->visibility != 0 || el->kind == UWP_KIND_STYLE || el->kind == UWP_KIND_BRUSH ||
-        el->kind == UWP_KIND_FLYOUT || el->kind == UWP_KIND_POPUP || el->kind == UWP_KIND_DEFERRED ||
+        el->kind == UWP_KIND_FLYOUT || el->kind == UWP_KIND_POPUP ||
         el->kind == UWP_KIND_RESOURCE_DICT || el->kind == UWP_KIND_COLOR ||
         el->kind == UWP_KIND_ACCELERATOR || el->kind == UWP_KIND_XAML_COMMAND ||
         ((uwp_is_teaching_tip( el ) || (el->class_flags & UWP_CF_TOOLTIP) || (el->class_flags2 & UWP_CF2_CONTENT_DIALOG)) && !el->is_open) ||
@@ -1162,7 +1192,9 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
         (el->kind == UWP_KIND_STACK_PANEL || el->kind == UWP_KIND_BORDER ||
          el->kind == UWP_KIND_USER_CONTROL || el->kind == UWP_KIND_CONTENT_CONTROL ||
          el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON ||
-         el->kind == UWP_KIND_GENERIC || el->kind == UWP_KIND_WRAP_PANEL || uwp_is_combobox( el )))
+         el->kind == UWP_KIND_GENERIC || el->kind == UWP_KIND_WRAP_PANEL ||
+         el->kind == UWP_KIND_DEFERRED || uwp_is_combobox( el ) ||
+         wcsstr( el->class_name, L"TabView" )))
     {
         double nw = uwp_measure_natural_width( el, 0 );
         if (nw > 0.0) eff_w = nw;
@@ -1214,6 +1246,8 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
     else if (el->kind == UWP_KIND_STACK_PANEL && el->children_coll) arrange_stack_panel( el, rc, w, h );
     else if (uwp_is_menubar( el )) { arrange_menu_bar( el, rc ); return; }
     else if (uwp_is_pivot( el ) && el->children_coll) { arrange_pivot( el, rc, h ); return; }
+    else if (wcsstr( el->class_name, L"TabView" ) && !wcsstr( el->class_name, L"TabViewListView" ) &&
+              el->children_coll) { arrange_tab_view( el, rc, h ); return; }
 
     if (uwp_is_nav_view( el )) { arrange_nav_view( el, rc ); return; }
     if (uwp_is_two_pane_view( el )) { arrange_two_pane_view( el, rc ); return; }

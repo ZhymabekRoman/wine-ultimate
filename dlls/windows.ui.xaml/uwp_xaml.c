@@ -201,6 +201,13 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
     el->class_flags2 = flags2 | (el->class_flags2 & (UWP_CF2_EXPANDER | UWP_CF2_TOGGLE_SWITCH |
                                                      UWP_CF2_HYPERLINK_BTN | UWP_CF2_CALENDAR_DATE_PICKER));
 
+    if ((flags & UWP_CF_TABVIEW) && el->IFlyout_iface.lpVtbl &&
+        (el->IFlyout_iface.lpVtbl == (const struct IInspectableVtbl *)uwp_flyout_vtbl ||
+         el->IFlyout_iface.lpVtbl == (const struct IInspectableVtbl *)uwp_tabview_vtbl ||
+         el->IFlyout_iface.lpVtbl == (const struct IInspectableVtbl *)uwp_tabview_vtbl_uwp2))
+        el->IFlyout_iface.lpVtbl = (const struct IInspectableVtbl *)
+            (xaml_is_winui3() ? uwp_tabview_vtbl : uwp_tabview_vtbl_uwp2);
+
     if (uwp_is_pivot( el ))
         el->IComboBox_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_pivot_vtbl;
     else if (uwp_is_pivot_item( el ))
@@ -1783,6 +1790,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_scb_vtbl, ISolidColorBrush_iface );
     VMAP( uwp_flyout_vtbl, IFlyout_iface );
     VMAP( uwp_tabview_vtbl, IFlyout_iface );
+    VMAP( uwp_tabview_vtbl_uwp2, IFlyout_iface );
     VMAP( uwp_flyout5_vtbl, IFlyout5_iface );
     VMAP( uwp_menu_flyout_vtbl, IMenuFlyout_iface );
     VMAP( uwp_menubar_item_vtbl, IMenuBarItem_iface );
@@ -1970,8 +1978,11 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IBrush_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_brush_vtbl;
     impl->ISolidColorBrush_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_scb_vtbl;
     impl->IFlyout_iface.lpVtbl = (impl->class_flags & UWP_CF_TABVIEW)
-        ? (const struct IInspectableVtbl *)uwp_tabview_vtbl
+        ? (const struct IInspectableVtbl *)(xaml_is_winui3() ? uwp_tabview_vtbl : uwp_tabview_vtbl_uwp2)
         : (const struct IInspectableVtbl *)uwp_flyout_vtbl;
+    if (impl->class_flags & UWP_CF_TABVIEW)
+        WARN( "TabView element %s (%s) vtbl=%s\n", debugstr_w(impl->class_name), debugstr_w(impl->name),
+              xaml_is_winui3() ? "winui3" : "uwp2" );
     impl->IFlyout5_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_flyout5_vtbl;
     impl->IMenuFlyout_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_menu_flyout_vtbl;
     impl->IMenuBarItem_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_menubar_item_vtbl;
