@@ -22392,6 +22392,7 @@ wine_fn_config_makefile dlls/dxva2 enable_dxva2
 wine_fn_config_makefile dlls/dxva2/tests enable_tests
 wine_fn_config_makefile dlls/elscore enable_elscore
 wine_fn_config_makefile dlls/esent enable_esent
+wine_fn_config_makefile dlls/esent/tests enable_tests
 wine_fn_config_makefile dlls/evr enable_evr
 wine_fn_config_makefile dlls/evr/tests enable_tests
 wine_fn_config_makefile dlls/explorerframe enable_explorerframe

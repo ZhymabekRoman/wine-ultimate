@@ -340,9 +340,8 @@ const void *uwp_ctrl_prot_vtbl[16] =
 
 static HRESULT WINAPI uwp_flyout_get_Items( void *iface, void **out )
 {
-    struct uwp_element *impl = uwp_elem_from_any( iface );
     if (!out) return E_POINTER;
-    if (!impl) { *out = NULL; return E_NOINTERFACE; }
+    if (!uwp_elem_from_any( iface )) { *out = NULL; return E_NOINTERFACE; }
     return uwp_panel_get_Children( iface, out );
 }
 
@@ -1165,7 +1164,7 @@ const void *uwp_menu_flyout_vtbl[16] =
     [4] = uwp_sub_GetRuntimeClassName,
     [5] = uwp_sub_GetTrustLevel,
     [6] = uwp_flyout_get_Items,
-    [7] = uwp_flyout_get_Items,
+    [7] = uwp_mf2_ShowAt,
     [8 ... 15] = uwp_generic_noop,
 };
 

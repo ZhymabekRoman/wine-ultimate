@@ -456,7 +456,7 @@ const void *uwp_mfsi_vtbl[16] =
     [9 ... 15] = uwp_generic_noop,
 };
 
-static HRESULT WINAPI uwp_mf2_ShowAt( void *iface, void *target, UINT64 pt_raw )
+HRESULT WINAPI uwp_mf2_ShowAt( void *iface, void *target, UINT64 pt_raw )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     struct uwp_element *target_el = uwp_elem_from_any( target );

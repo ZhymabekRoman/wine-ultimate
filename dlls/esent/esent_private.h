@@ -471,6 +471,7 @@ struct esent_table
     unsigned long      row_cnt;
     unsigned long      row_cap;
     unsigned long      next_bookmark;
+    unsigned long      cursor_ref;
 };
 
 struct esent_search_seg
@@ -495,6 +496,7 @@ struct esent_cursor
     int                     tbl_idx;
     WCHAR                   cur_index[65];
     int                     cur_row;
+    unsigned long           cur_bookmark;
     int                     prep_mode;
     struct esent_row        staging;
     struct esent_search_key key;
@@ -502,6 +504,7 @@ struct esent_cursor
     BOOL                    range_active;
     BOOL                    range_upper;
     BOOL                    range_inclusive;
+    BOOL                    range_instant;
 };
 
 struct esent_db

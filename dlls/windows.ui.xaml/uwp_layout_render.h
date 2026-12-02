@@ -359,6 +359,7 @@ HRESULT WINAPI uwp_ctrl_put_IsEnabled( void *iface, boolean val );
 HRESULT WINAPI uwp_grid_get_ColumnDefinitions( void *iface, void **out );
 HRESULT WINAPI uwp_grid_get_RowDefinitions( void *iface, void **out );
 HRESULT WINAPI uwp_panel_get_Children( void *iface, void **out );
+HRESULT WINAPI uwp_mf2_ShowAt( void *iface, void *target, UINT64 pt_raw );
 HRESULT WINAPI uwp_rowcol_get_Length( void *iface, struct uwp_grid_length *gl );
 HRESULT WINAPI uwp_rowcol_put_Length( void *iface, struct uwp_grid_length *gl );
 HRESULT WINAPI uwp_tb_get_Text( void *iface, HSTRING *out );

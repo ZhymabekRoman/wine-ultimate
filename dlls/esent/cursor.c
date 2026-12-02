@@ -18,6 +18,7 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include "esent_private.h"
@@ -123,23 +124,36 @@ JET_ERR WINAPI JetPrepareUpdate( JET_SESID sesid, JET_TABLEID tableid, unsigned 
         {
             if (tbl->cols[i].grbit & JET_bitColumnAutoincrement)
             {
-                LONG val = tbl->next_autoinc++;
+                LONG val = tbl->next_autoinc;
                 struct esent_cell *c = &cur->staging.cells[cur->staging.cell_cnt++];
                 c->colid = tbl->cols[i].id;
                 c->data = HeapAlloc( GetProcessHeap(), 0, sizeof(val) );
-                if (c->data) { memcpy( c->data, &val, sizeof(val) ); c->len = sizeof(val); c->non_null = TRUE; }
+                if (!c->data)
+                {
+                    esent_free_row( &cur->staging );
+                    cur->prep_mode = -1;
+                    LeaveCriticalSection( &g_esent_cs );
+                    return JET_errOutOfMemory;
+                }
+                memcpy( c->data, &val, sizeof(val) );
+                c->len = sizeof(val);
+                c->non_null = TRUE;
             }
             else if (tbl->cols[i].def_val && tbl->cols[i].def_len)
             {
                 struct esent_cell *c = &cur->staging.cells[cur->staging.cell_cnt++];
                 c->colid = tbl->cols[i].id;
                 c->data = HeapAlloc( GetProcessHeap(), 0, tbl->cols[i].def_len );
-                if (c->data)
+                if (!c->data)
                 {
-                    memcpy( c->data, tbl->cols[i].def_val, tbl->cols[i].def_len );
-                    c->len = tbl->cols[i].def_len;
-                    c->non_null = TRUE;
+                    esent_free_row( &cur->staging );
+                    cur->prep_mode = -1;
+                    LeaveCriticalSection( &g_esent_cs );
+                    return JET_errOutOfMemory;
                 }
+                memcpy( c->data, tbl->cols[i].def_val, tbl->cols[i].def_len );
+                c->len = tbl->cols[i].def_len;
+                c->non_null = TRUE;
             }
         }
     }
@@ -148,35 +162,18 @@ JET_ERR WINAPI JetPrepareUpdate( JET_SESID sesid, JET_TABLEID tableid, unsigned 
     return JET_errSuccess;
 }
 
-JET_ERR WINAPI JetSetColumn( JET_SESID sesid, JET_TABLEID tableid, JET_COLUMNID columnid,
-                             const void *pv_data, unsigned long cb_data, JET_GRBIT grbit, JET_SETINFO *setinfo )
+static JET_ERR jet_set_column_locked( struct esent_table *tbl, struct esent_cursor *cur, JET_COLUMNID columnid,
+                                      const void *pv_data, unsigned long cb_data, JET_GRBIT grbit, const JET_SETINFO *setinfo )
 {
-    struct esent_cursor *cur = NULL;
-    struct esent_table *tbl;
     struct esent_cell *cell;
     unsigned long ib_lv = setinfo ? setinfo->ibLongValue : 0;
     BYTE *buf = NULL;
 
-    EnterCriticalSection( &g_esent_cs );
-    tbl = esent_get_cursor_table( tableid, &cur );
-    if (!tbl)
-    {
-        LeaveCriticalSection( &g_esent_cs );
-        return JET_errInvalidTableId;
-    }
-    if (cur->prep_mode < 0)
-    {
-        LeaveCriticalSection( &g_esent_cs );
-        return JET_errUpdateNotPrepared;
-    }
+    if (cur->prep_mode < 0) return JET_errUpdateNotPrepared;
     cell = find_cell( &cur->staging, columnid );
     if (!cell)
     {
-        if (cur->staging.cell_cnt >= JET_MAX_COLS)
-        {
-            LeaveCriticalSection( &g_esent_cs );
-            return JET_errOutOfMemory;
-        }
+        if (cur->staging.cell_cnt >= JET_MAX_COLS) return JET_errOutOfMemory;
         cell = &cur->staging.cells[cur->staging.cell_cnt++];
         memset( cell, 0, sizeof(*cell) );
         cell->colid = columnid;
@@ -185,8 +182,8 @@ JET_ERR WINAPI JetSetColumn( JET_SESID sesid, JET_TABLEID tableid, JET_COLUMNID 
     if (grbit & JET_bitSetSizeLV)
     {
         unsigned long new_len = 0;
-        if (pv_data && cb_data >= sizeof(unsigned long))
-            memcpy( &new_len, pv_data, sizeof(new_len) );
+        if (!pv_data || cb_data < sizeof(unsigned long)) return JET_errInvalidParameter;
+        memcpy( &new_len, pv_data, sizeof(new_len) );
         if (new_len == 0)
         {
             HeapFree( GetProcessHeap(), 0, cell->data );
@@ -199,16 +196,11 @@ JET_ERR WINAPI JetSetColumn( JET_SESID sesid, JET_TABLEID tableid, JET_COLUMNID 
             buf = cell->data
                 ? HeapReAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, cell->data, new_len )
                 : HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, new_len );
-            if (!buf)
-            {
-                LeaveCriticalSection( &g_esent_cs );
-                return JET_errOutOfMemory;
-            }
+            if (!buf) return JET_errOutOfMemory;
             cell->data = buf;
             cell->len = new_len;
             cell->non_null = TRUE;
         }
-        LeaveCriticalSection( &g_esent_cs );
         return JET_errSuccess;
     }
 
@@ -216,51 +208,41 @@ JET_ERR WINAPI JetSetColumn( JET_SESID sesid, JET_TABLEID tableid, JET_COLUMNID 
     {
         if (pv_data && cb_data)
         {
-            unsigned long new_len = cell->len + cb_data;
+            unsigned long new_len;
+            if (cb_data > ULONG_MAX - cell->len) return JET_errOutOfMemory;
+            new_len = cell->len + cb_data;
             buf = cell->data
                 ? HeapReAlloc( GetProcessHeap(), 0, cell->data, new_len )
                 : HeapAlloc( GetProcessHeap(), 0, new_len );
-            if (!buf)
-            {
-                LeaveCriticalSection( &g_esent_cs );
-                return JET_errOutOfMemory;
-            }
+            if (!buf) return JET_errOutOfMemory;
             memcpy( buf + cell->len, pv_data, cb_data );
             cell->data = buf;
             cell->len = new_len;
             cell->non_null = TRUE;
         }
-        LeaveCriticalSection( &g_esent_cs );
         return JET_errSuccess;
     }
 
     if (grbit & JET_bitSetOverwriteLV)
     {
-        if (ib_lv > cell->len)
-        {
-            LeaveCriticalSection( &g_esent_cs );
-            return JET_errColumnNoChunk;
-        }
+        if (ib_lv > cell->len) return JET_errColumnNoChunk;
         if (pv_data && cb_data)
         {
-            unsigned long end_pos = ib_lv + cb_data;
+            unsigned long end_pos;
+            if (cb_data > ULONG_MAX - ib_lv) return JET_errOutOfMemory;
+            end_pos = ib_lv + cb_data;
             if (end_pos > cell->len)
             {
                 buf = cell->data
                     ? HeapReAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, cell->data, end_pos )
                     : HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, end_pos );
-                if (!buf)
-                {
-                    LeaveCriticalSection( &g_esent_cs );
-                    return JET_errOutOfMemory;
-                }
+                if (!buf) return JET_errOutOfMemory;
                 cell->data = buf;
                 cell->len = end_pos;
             }
             memcpy( cell->data + ib_lv, pv_data, cb_data );
             cell->non_null = TRUE;
         }
-        LeaveCriticalSection( &g_esent_cs );
         return JET_errSuccess;
     }
 
@@ -276,50 +258,70 @@ JET_ERR WINAPI JetSetColumn( JET_SESID sesid, JET_TABLEID tableid, JET_COLUMNID 
             if (tbl->cols[i].id == columnid && tbl->cols[i].def_val && tbl->cols[i].def_len)
             {
                 cell->data = HeapAlloc( GetProcessHeap(), 0, tbl->cols[i].def_len );
-                if (cell->data)
-                {
-                    memcpy( cell->data, tbl->cols[i].def_val, tbl->cols[i].def_len );
-                    cell->len = tbl->cols[i].def_len;
-                    cell->non_null = TRUE;
-                }
+                if (!cell->data) return JET_errOutOfMemory;
+                memcpy( cell->data, tbl->cols[i].def_val, tbl->cols[i].def_len );
+                cell->len = tbl->cols[i].def_len;
+                cell->non_null = TRUE;
                 break;
             }
         }
-        LeaveCriticalSection( &g_esent_cs );
         return JET_errSuccess;
     }
 
     if (pv_data && cb_data)
     {
         buf = HeapAlloc( GetProcessHeap(), 0, cb_data );
-        if (!buf)
-        {
-            LeaveCriticalSection( &g_esent_cs );
-            return JET_errOutOfMemory;
-        }
+        if (!buf) return JET_errOutOfMemory;
         memcpy( buf, pv_data, cb_data );
     }
     HeapFree( GetProcessHeap(), 0, cell->data );
     cell->data = buf;
     cell->len = buf ? cb_data : 0;
     cell->non_null = (buf != NULL) || ((grbit & JET_bitSetZeroLength) != 0);
-    LeaveCriticalSection( &g_esent_cs );
     return JET_errSuccess;
+}
+
+JET_ERR WINAPI JetSetColumn( JET_SESID sesid, JET_TABLEID tableid, JET_COLUMNID columnid,
+                             const void *pv_data, unsigned long cb_data, JET_GRBIT grbit, JET_SETINFO *setinfo )
+{
+    struct esent_cursor *cur = NULL;
+    struct esent_table *tbl;
+    JET_ERR err;
+
+    EnterCriticalSection( &g_esent_cs );
+    tbl = esent_get_cursor_table( tableid, &cur );
+    err = tbl ? jet_set_column_locked( tbl, cur, columnid, pv_data, cb_data, grbit, setinfo ) : JET_errInvalidTableId;
+    LeaveCriticalSection( &g_esent_cs );
+    return err;
 }
 
 JET_ERR WINAPI JetSetColumns( JET_SESID sesid, JET_TABLEID tableid, JET_SETCOLUMN *cols, unsigned long count )
 {
+    struct esent_cursor *cur = NULL;
+    struct esent_table *tbl;
     unsigned long i;
     JET_ERR err = JET_errSuccess;
+
     if (!cols && count) return JET_errInvalidParameter;
+    EnterCriticalSection( &g_esent_cs );
+    tbl = esent_get_cursor_table( tableid, &cur );
+    if (!tbl)
+    {
+        LeaveCriticalSection( &g_esent_cs );
+        return JET_errInvalidTableId;
+    }
     for (i = 0; i < count; i++)
     {
         JET_SETINFO si = { sizeof(si), cols[i].ibLongValue, cols[i].itagSequence };
-        cols[i].err = JetSetColumn( sesid, tableid, cols[i].columnid, cols[i].pvData, cols[i].cbData, cols[i].grbit, &si );
+        cols[i].err = jet_set_column_locked( tbl, cur, cols[i].columnid, cols[i].pvData,
+                                             cols[i].cbData, cols[i].grbit, &si );
         if (cols[i].err < 0 && err == JET_errSuccess) err = cols[i].err;
     }
+    LeaveCriticalSection( &g_esent_cs );
     return err;
 }
+
+static BOOL check_unique_key_duplicate( const struct esent_table *tbl, const struct esent_row *cand, int skip_row );
 
 JET_ERR WINAPI JetUpdate( JET_SESID sesid, JET_TABLEID tableid, void *bookmark,
                           unsigned long cb_bookmark, unsigned long *cb_actual )
@@ -327,6 +329,7 @@ JET_ERR WINAPI JetUpdate( JET_SESID sesid, JET_TABLEID tableid, void *bookmark,
     struct esent_cursor *cur = NULL;
     struct esent_table *tbl;
     unsigned long bm;
+    int skip_row = -1;
 
     EnterCriticalSection( &g_esent_cs );
     tbl = esent_get_cursor_table( tableid, &cur );
@@ -340,16 +343,29 @@ JET_ERR WINAPI JetUpdate( JET_SESID sesid, JET_TABLEID tableid, void *bookmark,
         LeaveCriticalSection( &g_esent_cs );
         return JET_errUpdateNotPrepared;
     }
-    if (cur->prep_mode == JET_prepReplace && cur->cur_row >= 0 && cur->cur_row < (int)tbl->row_cnt)
+    if (bookmark && cb_bookmark < sizeof(bm))
     {
-        bm = tbl->rows[cur->cur_row].bookmark;
-        esent_free_row( &tbl->rows[cur->cur_row] );
-        tbl->rows[cur->cur_row] = cur->staging;
-        tbl->rows[cur->cur_row].bookmark = bm;
-        tbl->rows[cur->cur_row].used = TRUE;
+        LeaveCriticalSection( &g_esent_cs );
+        return JET_errBufferTooSmall;
+    }
+    if (cur->prep_mode == JET_prepReplace && cur->cur_row >= 0 && cur->cur_row < (int)tbl->row_cnt)
+        skip_row = cur->cur_row;
+    if (check_unique_key_duplicate( tbl, &cur->staging, skip_row ))
+    {
+        LeaveCriticalSection( &g_esent_cs );
+        return JET_errKeyDuplicate;
+    }
+    if (skip_row >= 0)
+    {
+        bm = tbl->rows[skip_row].bookmark;
+        esent_free_row( &tbl->rows[skip_row] );
+        tbl->rows[skip_row] = cur->staging;
+        tbl->rows[skip_row].bookmark = bm;
+        tbl->rows[skip_row].used = TRUE;
     }
     else
     {
+        unsigned long i;
         if (tbl->row_cnt >= tbl->row_cap)
         {
             unsigned long new_cap = tbl->row_cap ? tbl->row_cap * 2 : 32;
@@ -364,6 +380,18 @@ JET_ERR WINAPI JetUpdate( JET_SESID sesid, JET_TABLEID tableid, void *bookmark,
             tbl->rows = nr;
             tbl->row_cap = new_cap;
         }
+        for (i = 0; i < tbl->col_cnt; i++)
+        {
+            if (tbl->cols[i].grbit & JET_bitColumnAutoincrement)
+            {
+                struct esent_cell *ac = find_cell( &cur->staging, tbl->cols[i].id );
+                if (ac && ac->data && ac->len == sizeof(LONG))
+                {
+                    LONG v = tbl->next_autoinc++;
+                    memcpy( ac->data, &v, sizeof(v) );
+                }
+            }
+        }
         bm = ++tbl->next_bookmark;
         cur->staging.bookmark = bm;
         cur->staging.used = TRUE;
@@ -371,10 +399,11 @@ JET_ERR WINAPI JetUpdate( JET_SESID sesid, JET_TABLEID tableid, void *bookmark,
         cur->cur_row = (int)tbl->row_cnt;
         tbl->row_cnt++;
     }
+    cur->cur_bookmark = bm;
     memset( &cur->staging, 0, sizeof(cur->staging) );
     cur->prep_mode = -1;
     if (cb_actual) *cb_actual = sizeof(bm);
-    if (bookmark && cb_bookmark >= sizeof(bm)) memcpy( bookmark, &bm, sizeof(bm) );
+    if (bookmark) memcpy( bookmark, &bm, sizeof(bm) );
     LeaveCriticalSection( &g_esent_cs );
     return JET_errSuccess;
 }
@@ -404,30 +433,32 @@ JET_ERR WINAPI JetDelete( JET_SESID sesid, JET_TABLEID tableid )
     }
     esent_free_row( &tbl->rows[cur->cur_row] );
     cur->cur_row = find_next_live_row( tbl, cur->cur_row + 1, 1 );
+    cur->cur_bookmark = (cur->cur_row >= 0) ? tbl->rows[cur->cur_row].bookmark : 0;
     LeaveCriticalSection( &g_esent_cs );
     return JET_errSuccess;
 }
 
-JET_ERR WINAPI JetRetrieveColumn( JET_SESID sesid, JET_TABLEID tableid, JET_COLUMNID columnid,
-                                  void *pv_data, unsigned long cb_data, unsigned long *cb_actual,
-                                  JET_GRBIT grbit, JET_RETINFO *retinfo )
+static JET_ERR jet_retrieve_column_locked( struct esent_table *tbl, struct esent_cursor *cur, JET_COLUMNID columnid,
+                                           void *pv_data, unsigned long cb_data, unsigned long *cb_actual,
+                                           JET_GRBIT grbit, const JET_RETINFO *retinfo )
 {
-    struct esent_cursor *cur = NULL;
-    struct esent_table *tbl;
     struct esent_row *row;
     struct esent_cell *cell;
     const BYTE *src_data = NULL;
     unsigned long src_len = 0;
-    unsigned long off, rem, copy_len;
+    unsigned long off, rem, copy_len, i;
+    BOOL col_found = FALSE;
 
     if (cb_actual) *cb_actual = 0;
-    EnterCriticalSection( &g_esent_cs );
-    tbl = esent_get_cursor_table( tableid, &cur );
-    if (!tbl)
+    for (i = 0; i < tbl->col_cnt; i++)
     {
-        LeaveCriticalSection( &g_esent_cs );
-        return JET_errInvalidTableId;
+        if (tbl->cols[i].id == columnid)
+        {
+            col_found = TRUE;
+            break;
+        }
     }
+    if (!col_found) return JET_errColumnNotFound;
     if ((grbit & JET_bitRetrieveCopy) && cur->prep_mode >= 0)
     {
         row = &cur->staging;
@@ -435,10 +466,7 @@ JET_ERR WINAPI JetRetrieveColumn( JET_SESID sesid, JET_TABLEID tableid, JET_COLU
     else
     {
         if (cur->cur_row < 0 || cur->cur_row >= (int)tbl->row_cnt || !tbl->rows[cur->cur_row].used)
-        {
-            LeaveCriticalSection( &g_esent_cs );
             return JET_errNoCurrentRecord;
-        }
         row = &tbl->rows[cur->cur_row];
     }
     cell = find_cell( row, columnid );
@@ -449,25 +477,15 @@ JET_ERR WINAPI JetRetrieveColumn( JET_SESID sesid, JET_TABLEID tableid, JET_COLU
     }
     else if (!cell && !(grbit & JET_bitRetrieveIgnoreDefault))
     {
-        unsigned long i;
-        for (i = 0; i < tbl->col_cnt; i++)
+        if (tbl->cols[i].def_val && tbl->cols[i].def_len)
         {
-            if (tbl->cols[i].id == columnid && tbl->cols[i].def_val && tbl->cols[i].def_len)
-            {
-                src_data = tbl->cols[i].def_val;
-                src_len = tbl->cols[i].def_len;
-                break;
-            }
+            src_data = tbl->cols[i].def_val;
+            src_len = tbl->cols[i].def_len;
         }
-        if (!src_data)
-        {
-            LeaveCriticalSection( &g_esent_cs );
-            return JET_wrnColumnNull;
-        }
+        if (!src_data) return JET_wrnColumnNull;
     }
     else
     {
-        LeaveCriticalSection( &g_esent_cs );
         return JET_wrnColumnNull;
     }
 
@@ -476,24 +494,51 @@ JET_ERR WINAPI JetRetrieveColumn( JET_SESID sesid, JET_TABLEID tableid, JET_COLU
     if (cb_actual) *cb_actual = rem;
     copy_len = rem < cb_data ? rem : cb_data;
     if (pv_data && src_data && copy_len) memcpy( pv_data, src_data + off, copy_len );
-    LeaveCriticalSection( &g_esent_cs );
-    TRACE( "sesid %Iu, tableid %Iu, col %lu, cb %lu -> rem %lu\n", sesid, tableid, columnid, cb_data, rem );
     return (rem > cb_data) ? JET_wrnBufferTruncated : JET_errSuccess;
+}
+
+JET_ERR WINAPI JetRetrieveColumn( JET_SESID sesid, JET_TABLEID tableid, JET_COLUMNID columnid,
+                                  void *pv_data, unsigned long cb_data, unsigned long *cb_actual,
+                                  JET_GRBIT grbit, JET_RETINFO *retinfo )
+{
+    struct esent_cursor *cur = NULL;
+    struct esent_table *tbl;
+    JET_ERR err;
+
+    if (cb_actual) *cb_actual = 0;
+    EnterCriticalSection( &g_esent_cs );
+    tbl = esent_get_cursor_table( tableid, &cur );
+    err = tbl ? jet_retrieve_column_locked( tbl, cur, columnid, pv_data, cb_data, cb_actual, grbit, retinfo )
+              : JET_errInvalidTableId;
+    LeaveCriticalSection( &g_esent_cs );
+    TRACE( "sesid %Iu, tableid %Iu, col %lu, cb %lu -> err %ld\n", sesid, tableid, columnid, cb_data, err );
+    return err;
 }
 
 JET_ERR WINAPI JetRetrieveColumns( JET_SESID sesid, JET_TABLEID tableid, JET_RETRIEVECOLUMN *cols, unsigned long count )
 {
+    struct esent_cursor *cur = NULL;
+    struct esent_table *tbl;
     unsigned long i;
     JET_ERR err = JET_errSuccess;
+
     if (!cols && count) return JET_errInvalidParameter;
+    EnterCriticalSection( &g_esent_cs );
+    tbl = esent_get_cursor_table( tableid, &cur );
+    if (!tbl)
+    {
+        LeaveCriticalSection( &g_esent_cs );
+        return JET_errInvalidTableId;
+    }
     for (i = 0; i < count; i++)
     {
         JET_RETINFO ri = { sizeof(ri), cols[i].ibLongValue, cols[i].itagSequence, 0 };
-        cols[i].err = JetRetrieveColumn( sesid, tableid, cols[i].columnid, cols[i].pvData,
-                                         cols[i].cbData, &cols[i].cbActual, cols[i].grbit, &ri );
-        if (cols[i].err < 0 && err == JET_errSuccess) err = cols[i].err;
+        cols[i].err = jet_retrieve_column_locked( tbl, cur, cols[i].columnid, cols[i].pvData,
+                                                  cols[i].cbData, &cols[i].cbActual, cols[i].grbit, &ri );
+        if (cols[i].err < 0 && err >= 0) err = cols[i].err;
         else if (cols[i].err > 0 && err == JET_errSuccess) err = cols[i].err;
     }
+    LeaveCriticalSection( &g_esent_cs );
     return err;
 }
 
@@ -697,8 +742,8 @@ static void get_row_col( const struct esent_table *tbl, const struct esent_row *
     *is_null = TRUE;
 }
 
-static int compare_rows_by_index( const struct esent_table *tbl, const struct esent_index *idx,
-                                  int ra, int rb )
+static int compare_row_ptrs_by_index( const struct esent_table *tbl, const struct esent_index *idx,
+                                      const struct esent_row *ra, const struct esent_row *rb )
 {
     if (idx && idx->seg_cnt > 0)
     {
@@ -711,14 +756,39 @@ static int compare_rows_by_index( const struct esent_table *tbl, const struct es
             unsigned long la, lb;
             BOOL na, nb;
             int cmp;
-            get_row_col( tbl, &tbl->rows[ra], idx->segs[i].colid, &da, &la, &na );
-            get_row_col( tbl, &tbl->rows[rb], idx->segs[i].colid, &db, &lb, &nb );
+            get_row_col( tbl, ra, idx->segs[i].colid, &da, &la, &na );
+            get_row_col( tbl, rb, idx->segs[i].colid, &db, &lb, &nb );
             cmp = compare_typed( col, da, la, na, db, lb, nb, nh, FALSE );
             if (idx->segs[i].desc) cmp = -cmp;
             if (cmp != 0) return cmp;
         }
     }
+    return 0;
+}
+
+static int compare_rows_by_index( const struct esent_table *tbl, const struct esent_index *idx,
+                                  int ra, int rb )
+{
+    int cmp = compare_row_ptrs_by_index( tbl, idx, &tbl->rows[ra], &tbl->rows[rb] );
+    if (cmp != 0) return cmp;
     return (tbl->rows[ra].bookmark > tbl->rows[rb].bookmark) - (tbl->rows[ra].bookmark < tbl->rows[rb].bookmark);
+}
+
+static BOOL check_unique_key_duplicate( const struct esent_table *tbl, const struct esent_row *cand, int skip_row )
+{
+    unsigned long i, r;
+    for (i = 0; i < tbl->idx_cnt; i++)
+    {
+        const struct esent_index *idx = &tbl->indexes[i];
+        if (!(idx->grbit & (JET_bitIndexUnique | JET_bitIndexPrimary)) || !idx->seg_cnt) continue;
+        for (r = 0; r < tbl->row_cnt; r++)
+        {
+            if ((int)r == skip_row || !tbl->rows[r].used) continue;
+            if (compare_row_ptrs_by_index( tbl, idx, cand, &tbl->rows[r] ) == 0)
+                return TRUE;
+        }
+    }
+    return FALSE;
 }
 
 static int compare_row_to_key( const struct esent_table *tbl, const struct esent_index *idx,
@@ -769,12 +839,24 @@ static int compare_row_to_key( const struct esent_table *tbl, const struct esent
     return 0;
 }
 
-static const struct esent_table *g_sort_tbl;
-static const struct esent_index *g_sort_idx;
-
-static int __cdecl cmp_view_idx( const void *a, const void *b )
+static void sort_view_idx( const struct esent_table *tbl, const struct esent_index *idx, int *view, int lo, int hi )
 {
-    return compare_rows_by_index( g_sort_tbl, g_sort_idx, *(const int *)a, *(const int *)b );
+    int i = lo, j = hi, pivot = view[(lo + hi) / 2];
+    while (i <= j)
+    {
+        while (compare_rows_by_index( tbl, idx, view[i], pivot ) < 0) i++;
+        while (compare_rows_by_index( tbl, idx, view[j], pivot ) > 0) j--;
+        if (i <= j)
+        {
+            int tmp = view[i];
+            view[i] = view[j];
+            view[j] = tmp;
+            i++;
+            j--;
+        }
+    }
+    if (lo < j) sort_view_idx( tbl, idx, view, lo, j );
+    if (i < hi) sort_view_idx( tbl, idx, view, i, hi );
 }
 
 static int *build_index_view( const struct esent_table *tbl, const struct esent_index *idx, unsigned long *out_cnt )
@@ -789,11 +871,7 @@ static int *build_index_view( const struct esent_table *tbl, const struct esent_
     for (i = 0; i < tbl->row_cnt; i++)
         if (tbl->rows[i].used) view[cnt++] = (int)i;
     if (cnt > 1)
-    {
-        g_sort_tbl = tbl;
-        g_sort_idx = idx;
-        qsort( view, cnt, sizeof(int), cmp_view_idx );
-    }
+        sort_view_idx( tbl, idx, view, 0, (int)cnt - 1 );
     *out_cnt = cnt;
     return view;
 }
@@ -829,34 +907,61 @@ JET_ERR WINAPI JetMove( JET_SESID sesid, JET_TABLEID tableid, LONG c_row, JET_GR
     }
     idx = get_cursor_index( tbl, cur );
     view = build_index_view( tbl, idx, &cnt );
+    if (view && cur->range_active)
+    {
+        unsigned long rcnt = 0;
+        for (i = 0; i < cnt; i++)
+            if (row_in_cursor_range( tbl, cur, view[i] ))
+                view[rcnt++] = view[i];
+        cnt = rcnt;
+    }
     if (!view || !cnt)
     {
         HeapFree( GetProcessHeap(), 0, view );
         cur->cur_row = -1;
+        cur->cur_bookmark = 0;
+        if (cur->range_instant) cur->range_active = FALSE;
         LeaveCriticalSection( &g_esent_cs );
         return JET_errNoCurrentRecord;
     }
     for (i = 0; i < cnt; i++)
     {
-        if (view[i] == cur->cur_row) { pos = (int)i; break; }
+        if (view[i] == cur->cur_row && tbl->rows[view[i]].used) { pos = (int)i; break; }
     }
-    if (c_row == JET_MoveFirst) target_pos = 0;
-    else if (c_row == JET_MoveLast) target_pos = (int)cnt - 1;
-    else if (c_row == 0) target_pos = pos;
-    else if (c_row > 0) target_pos = (pos < 0) ? (int)(c_row - 1) : (pos + (int)c_row);
-    else target_pos = (pos < 0) ? ((int)cnt + (int)c_row) : (pos + (int)c_row);
+    if (pos < 0 && cur->cur_row >= 0 && !tbl->rows[cur->cur_row].used && cur->cur_bookmark)
+    {
+        int next_idx = (int)cnt;
+        for (i = 0; i < cnt; i++)
+        {
+            if (tbl->rows[view[i]].bookmark > cur->cur_bookmark)
+            {
+                next_idx = (int)i;
+                break;
+            }
+        }
+        if (c_row == JET_MoveFirst) target_pos = 0;
+        else if (c_row == JET_MoveLast) target_pos = (int)cnt - 1;
+        else if (c_row > 0) target_pos = next_idx + (int)(c_row - 1);
+        else if (c_row < 0) target_pos = next_idx + (int)c_row;
+        else target_pos = -1;
+    }
+    else
+    {
+        if (c_row == JET_MoveFirst) target_pos = 0;
+        else if (c_row == JET_MoveLast) target_pos = (int)cnt - 1;
+        else if (c_row == 0) target_pos = pos;
+        else if (c_row > 0) target_pos = (pos < 0) ? (int)(c_row - 1) : (pos + (int)c_row);
+        else target_pos = (pos < 0) ? ((int)cnt + (int)c_row) : (pos + (int)c_row);
+    }
 
     if (target_pos >= 0 && target_pos < (int)cnt)
-    {
         target_row = view[target_pos];
-        if (!row_in_cursor_range( tbl, cur, target_row ))
-        {
-            target_row = -1;
-            cur->range_active = FALSE;
-        }
-    }
+    else if (cur->range_instant)
+        cur->range_active = FALSE;
+
     HeapFree( GetProcessHeap(), 0, view );
     cur->cur_row = target_row;
+    cur->cur_bookmark = (target_row >= 0) ? tbl->rows[target_row].bookmark : 0;
     LeaveCriticalSection( &g_esent_cs );
     TRACE( "sesid %Iu, tableid %Iu, c_row %ld -> row %d\n", sesid, tableid, c_row, target_row );
     return (target_row >= 0) ? JET_errSuccess : JET_errNoCurrentRecord;
@@ -918,6 +1023,10 @@ JET_ERR WINAPI JetSeek( JET_SESID sesid, JET_TABLEID tableid, JET_GRBIT grbit )
     unsigned long cnt = 0, i;
     int found = -1, found_cmp = 0;
     JET_ERR err = JET_errRecordNotFound;
+    JET_GRBIT seek_bits = grbit & (JET_bitSeekEQ | JET_bitSeekLT | JET_bitSeekLE | JET_bitSeekGE | JET_bitSeekGT);
+
+    if (!seek_bits || (seek_bits & (seek_bits - 1)))
+        return JET_errInvalidParameter;
 
     EnterCriticalSection( &g_esent_cs );
     tbl = esent_get_cursor_table( tableid, &cur );
@@ -932,6 +1041,7 @@ JET_ERR WINAPI JetSeek( JET_SESID sesid, JET_TABLEID tableid, JET_GRBIT grbit )
         return JET_errKeyNotMade;
     }
     cur->range_active = FALSE;
+    cur->range_instant = FALSE;
     idx = get_cursor_index( tbl, cur );
     view = build_index_view( tbl, idx, &cnt );
     if (view && cnt)
@@ -1004,12 +1114,18 @@ JET_ERR WINAPI JetSeek( JET_SESID sesid, JET_TABLEID tableid, JET_GRBIT grbit )
     (void)found_cmp;
     HeapFree( GetProcessHeap(), 0, view );
     cur->cur_row = found;
+    cur->cur_bookmark = (found >= 0) ? tbl->rows[found].bookmark : 0;
     if (found >= 0 && (grbit & JET_bitSetIndexRange))
     {
-        copy_search_key( &cur->range_key, &cur->key );
+        if (!copy_search_key( &cur->range_key, &cur->key ))
+        {
+            LeaveCriticalSection( &g_esent_cs );
+            return JET_errOutOfMemory;
+        }
         cur->range_active = TRUE;
         cur->range_inclusive = TRUE;
         cur->range_upper = (grbit & (JET_bitSeekGE | JET_bitSeekGT | JET_bitSeekEQ)) != 0;
+        cur->range_instant = FALSE;
     }
     LeaveCriticalSection( &g_esent_cs );
     TRACE( "sesid %Iu, tableid %Iu, grbit %#lx -> row %d, err %ld\n", sesid, tableid, grbit, found, err );
@@ -1031,6 +1147,7 @@ JET_ERR WINAPI JetSetIndexRange( JET_SESID sesid, JET_TABLEID tableid, JET_GRBIT
     if (grbit & JET_bitRangeRemove)
     {
         cur->range_active = FALSE;
+        cur->range_instant = FALSE;
         esent_free_search_key( &cur->range_key );
         LeaveCriticalSection( &g_esent_cs );
         return JET_errSuccess;
@@ -1048,11 +1165,14 @@ JET_ERR WINAPI JetSetIndexRange( JET_SESID sesid, JET_TABLEID tableid, JET_GRBIT
     cur->range_active = TRUE;
     cur->range_upper = (grbit & JET_bitRangeUpperLimit) != 0;
     cur->range_inclusive = (grbit & JET_bitRangeInclusive) != 0;
+    cur->range_instant = (grbit & JET_bitRangeInstantDuration) != 0;
     if (cur->cur_row < 0 || cur->cur_row >= (int)tbl->row_cnt || !tbl->rows[cur->cur_row].used ||
         !row_in_cursor_range( tbl, cur, cur->cur_row ))
     {
         cur->cur_row = -1;
+        cur->cur_bookmark = 0;
         cur->range_active = FALSE;
+        cur->range_instant = FALSE;
         LeaveCriticalSection( &g_esent_cs );
         return JET_errNoCurrentRecord;
     }
@@ -1079,7 +1199,12 @@ JET_ERR WINAPI JetGetBookmark( JET_SESID sesid, JET_TABLEID tableid, void *bookm
         return JET_errNoCurrentRecord;
     }
     if (cb_actual) *cb_actual = sizeof(unsigned long);
-    if (bookmark && cb_max >= sizeof(unsigned long))
+    if (bookmark && cb_max < sizeof(unsigned long))
+    {
+        LeaveCriticalSection( &g_esent_cs );
+        return JET_errBufferTooSmall;
+    }
+    if (bookmark)
         memcpy( bookmark, &tbl->rows[cur->cur_row].bookmark, sizeof(unsigned long) );
     LeaveCriticalSection( &g_esent_cs );
     return JET_errSuccess;
@@ -1105,6 +1230,7 @@ JET_ERR WINAPI JetGotoBookmark( JET_SESID sesid, JET_TABLEID tableid, void *book
         if (tbl->rows[i].used && tbl->rows[i].bookmark == bm)
         {
             cur->cur_row = (int)i;
+            cur->cur_bookmark = bm;
             LeaveCriticalSection( &g_esent_cs );
             return JET_errSuccess;
         }

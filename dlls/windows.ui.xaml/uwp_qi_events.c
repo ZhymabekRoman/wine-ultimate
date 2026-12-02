@@ -215,20 +215,20 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
         { 0xf66c6bd3, 0x55b4, 0x5bbb, { 0xb8, 0x2a, 0x6d, 0x9c, 0xe3, 0x83, 0x09, 0x1a } };
     static const GUID IID_IVectorView_DO =
         { 0xfe750d77, 0x1307, 0x5df2, { 0xa0, 0x21, 0x1c, 0x7a, 0x8d, 0x6b, 0x80, 0xad } };
-    static const GUID p_IRichTextBlock  = { 0xe5fff9e2, 0xb968, 0x49e7, { 0 } };
-    static const GUID p_IRichTextBlock2 = { 0x3f209013, 0x03e7, 0x4508, { 0 } };
-    static const GUID p_ITextBlock6     = { 0xce5eb4c8, 0x2f10, 0x4b88, { 0 } };
-    static const GUID p_IRichTextBlock6 = { 0x394b0030, 0x9f4e, 0x41e6, { 0 } };
-    static const GUID p_IStoryboard     = { 0x0bc465dc, 0xbe4d, 0x4d0d, { 0 } };
-    static const GUID p_IStoryboard3    = { 0x04d41bb3, 0x8721, 0x519e, { 0 } };
+    static const GUID IID_IRichTextBlock_Real  = { 0xe5fff9e2, 0xb968, 0x49e7, { 0x97, 0xd4, 0x8c, 0xca, 0x2a, 0xc3, 0xae, 0x7c } };
+    static const GUID IID_IRichTextBlock2_Real = { 0x3f209013, 0x03e7, 0x4508, { 0x96, 0x4a, 0x91, 0xae, 0xda, 0xb3, 0xd1, 0x1e } };
+    static const GUID p_ITextBlock6            = { 0xce5eb4c8, 0x2f10, 0x4b88, { 0 } };
+    static const GUID p_IRichTextBlock6        = { 0x394b0030, 0x9f4e, 0x41e6, { 0 } };
+    static const GUID IID_IStoryboard_UWP2     = { 0x0bc465dc, 0xbe4d, 0x4d0d, { 0x95, 0x49, 0x22, 0x08, 0xb7, 0x15, 0xf4, 0x0d } };
+    static const GUID IID_IStoryboard3_WinUI   = { 0x04d41bb3, 0x8721, 0x519e, { 0x8e, 0x53, 0xfb, 0x8b, 0x34, 0x92, 0x03, 0x05 } };
     static const GUID IID_IStoryboard_Real_UWP =
         { 0xd45c1e6e, 0x3594, 0x460e, { 0x98, 0x1a, 0x32, 0x27, 0x1b, 0xd3, 0xaa, 0x06 } };
-    static const GUID p_IParagraph      = { 0xf83ef59a, 0xfa61, 0x4bef, { 0 } };
-    static const GUID p_ISpan           = { 0x54f03373, 0xc273, 0x4f3b, { 0 } };
-    static const GUID p_ISpanUWP        = { 0x9839d4a9, 0x02af, 0x4811, { 0 } };
-    static const GUID p_IRun            = { 0x59553c83, 0x0e14, 0x49bd, { 0 } };
-    static const GUID p_IBinding        = { 0x3f7a0c6b, 0xd00f, 0x4730, { 0 } };
-    static const GUID p_IPropertyPath   = { 0x300e5d8a, 0x1ff3, 0x4d2c, { 0 } };
+    static const GUID IID_IParagraph_Real      = { 0xf83ef59a, 0xfa61, 0x4bef, { 0xae, 0x33, 0x0b, 0x0a, 0xd7, 0x56, 0xa8, 0x4d } };
+    static const GUID IID_ISpan_Real           = { 0x54f03373, 0xc273, 0x4f3b, { 0xb3, 0x71, 0x6e, 0x2b, 0x4b, 0x2a, 0x96, 0x91 } };
+    static const GUID IID_ISpanUWP_Real        = { 0x9839d4a9, 0x02af, 0x4811, { 0xaa, 0x15, 0x6b, 0xef, 0x3a, 0xca, 0xc9, 0x7a } };
+    static const GUID IID_IRun_Real            = { 0x59553c83, 0x0e14, 0x49bd, { 0xb8, 0x4b, 0xc5, 0x26, 0xf3, 0x03, 0x43, 0x49 } };
+    static const GUID IID_IBinding_Real        = { 0x3f7a0c6b, 0xd00f, 0x4730, { 0x8c, 0x1d, 0x48, 0xe1, 0x6c, 0x46, 0xf9, 0xca } };
+    static const GUID IID_IPropertyPath_Real   = { 0x300e5d8a, 0x1ff3, 0x4d2c, { 0x95, 0xec, 0x27, 0xf8, 0x1d, 0xeb, 0xac, 0xb8 } };
     size_t k;
 
     static const GUID IID_IControlBg23_UWP =
@@ -342,21 +342,21 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     QI_ADD( IID_IBorder_UWP, IBorder_iface );
     QI_ADD( IID_IBorder2_UWP_Alt, IBorder_iface );
     QI_ADD( IID_ITextBlock_UWP, ITextBlock_iface );
-    QI_ADD_P( p_IRichTextBlock, IRichTextBlock_iface );
+    QI_ADD( IID_IRichTextBlock_Real, IRichTextBlock_iface );
     QI_ADD( IID_ITextBlock2_UWP, ITextBlock2_iface );
-    QI_ADD_P( p_IRichTextBlock2, ITextBlock2_iface );
+    QI_ADD( IID_IRichTextBlock2_Real, ITextBlock2_iface );
     QI_ADD( IID_ITextBlock6_UWP, ITextBlock6_iface );
     QI_ADD_P( p_ITextBlock6, ITextBlock6_iface );
     QI_ADD_P( p_IRichTextBlock6, ITextBlock6_iface );
     QI_ADD( IID_IStoryboard_Real_UWP, IStoryboard_iface );
-    QI_ADD_P( p_IStoryboard, IStoryboard_iface );
-    QI_ADD_P( p_IStoryboard3, IStoryboard_iface );
-    QI_ADD_P( p_IParagraph, IParagraph_iface );
-    QI_ADD_P( p_ISpan, IParagraph_iface );
-    QI_ADD_P( p_ISpanUWP, IParagraph_iface );
-    QI_ADD_P( p_IRun, IRun_iface );
-    QI_ADD_P( p_IBinding, IBinding_iface );
-    QI_ADD_P( p_IPropertyPath, IPropertyPath_iface );
+    QI_ADD( IID_IStoryboard_UWP2, IStoryboard_iface );
+    QI_ADD( IID_IStoryboard3_WinUI, IStoryboard_iface );
+    QI_ADD( IID_IParagraph_Real, IParagraph_iface );
+    QI_ADD( IID_ISpan_Real, IParagraph_iface );
+    QI_ADD( IID_ISpanUWP_Real, IParagraph_iface );
+    QI_ADD( IID_IRun_Real, IRun_iface );
+    QI_ADD( IID_IBinding_Real, IBinding_iface );
+    QI_ADD( IID_IPropertyPath_Real, IPropertyPath_iface );
     QI_ADD( IID_IRowDefinition_UWP, IRowDefinition_iface );
     QI_ADD( IID_IColumnDefinition_UWP, IColumnDefinition_iface );
     QI_ADD( IID_IScrollViewer_UWP, IScrollViewer_iface );

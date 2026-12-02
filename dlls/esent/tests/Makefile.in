@@ -1,0 +1,4 @@
+TESTDLL   = esent.dll
+
+SOURCES = \
+	esent.c

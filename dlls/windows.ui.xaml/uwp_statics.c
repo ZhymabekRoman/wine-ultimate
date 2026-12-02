@@ -1345,19 +1345,27 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             return S_OK;
         }
     }
-    if (f == &auto_props_factory_obj ||
-        f == &feap_factory_obj ||
-        IsEqualGUID( iid, &IID_ICanvasStatics_UWP ) ||
-        IsEqualGUID( iid, &IID_IScrollViewerStatics_local ) ||
-        IsEqualGUID( iid, &IID_IVisualTreeHelperStatics_UWP ) ||
-        IsEqualGUID( iid, &IID_IFrameworkElementStatics_UWP ) ||
-        IsEqualGUID( iid, &IID_IToggleButtonStatics_UWP ) ||
-        (iid->Data1 == 0x90143898 && iid->Data2 == 0xa16c && iid->Data3 == 0x4759) || /* IButtonStaticsWithFlyout */
-        (iid->Data1 == 0x16c724fb && iid->Data2 == 0x6c1a && iid->Data3 == 0x4852) || /* IToggleMenuFlyoutItemStatics */
-        (iid->Data1 == 0xe6080672 && iid->Data2 == 0x08f8 && iid->Data3 == 0x43d3))   /* IFontIconStatics2 */
     {
-        *out = (void *)&f->IStatics_iface;
-        return S_OK;
+        static const GUID IID_IButtonStaticsWithFlyout_UWP =
+            { 0x90143898, 0xa16c, 0x4759, { 0xb2, 0xf0, 0xa5, 0xf7, 0xe6, 0x25, 0x16, 0x9e } };
+        static const GUID IID_IToggleMenuFlyoutItemStatics_UWP =
+            { 0x16c724fb, 0x6c1a, 0x4852, { 0x92, 0x58, 0x08, 0xc0, 0x38, 0x36, 0x79, 0x07 } };
+        static const GUID IID_IFontIconStatics2_UWP =
+            { 0xe6080672, 0x08f8, 0x43d3, { 0x87, 0x90, 0x46, 0x04, 0x29, 0x0c, 0xbe, 0xbd } };
+        if (f == &auto_props_factory_obj ||
+            f == &feap_factory_obj ||
+            IsEqualGUID( iid, &IID_ICanvasStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IScrollViewerStatics_local ) ||
+            IsEqualGUID( iid, &IID_IVisualTreeHelperStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IFrameworkElementStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IToggleButtonStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IButtonStaticsWithFlyout_UWP ) ||
+            IsEqualGUID( iid, &IID_IToggleMenuFlyoutItemStatics_UWP ) ||
+            IsEqualGUID( iid, &IID_IFontIconStatics2_UWP ))
+        {
+            *out = (void *)&f->IStatics_iface;
+            return S_OK;
+        }
     }
     {
         static const GUID IID_IRangeBaseFactory_UWP =
@@ -1964,6 +1972,28 @@ const void *uwp_uielement_routed_statics_vtbl[32] =
     [6 ... 31] = uwp_cf_routed_event_other,
 };
 
+static IDependencyProperty *g_grid_dp_row = NULL;
+static IDependencyProperty *g_grid_dp_col = NULL;
+static IDependencyProperty *g_grid_dp_row_span = NULL;
+static IDependencyProperty *g_grid_dp_col_span = NULL;
+
+static HRESULT WINAPI uwp_grid_statics_get_RowProperty( void *iface, void **out )
+{
+    return uwp_get_named_singleton_dp( &g_grid_dp_row, L"Row", out );
+}
+static HRESULT WINAPI uwp_grid_statics_get_ColumnProperty( void *iface, void **out )
+{
+    return uwp_get_named_singleton_dp( &g_grid_dp_col, L"Column", out );
+}
+static HRESULT WINAPI uwp_grid_statics_get_RowSpanProperty( void *iface, void **out )
+{
+    return uwp_get_named_singleton_dp( &g_grid_dp_row_span, L"RowSpan", out );
+}
+static HRESULT WINAPI uwp_grid_statics_get_ColumnSpanProperty( void *iface, void **out )
+{
+    return uwp_get_named_singleton_dp( &g_grid_dp_col_span, L"ColumnSpan", out );
+}
+
 static HRESULT WINAPI uwp_grid_statics_GetRow( void *iface, void *elem, INT32 *out )
 {
     struct uwp_element *el = uwp_elem_from_any( elem );
@@ -1974,7 +2004,13 @@ static HRESULT WINAPI uwp_grid_statics_GetRow( void *iface, void *elem, INT32 *o
 static HRESULT WINAPI uwp_grid_statics_SetRow( void *iface, void *elem, INT32 val )
 {
     struct uwp_element *el = uwp_elem_from_any( elem );
-    if (el) el->grid_row = max( 0, val );
+    INT32 nv = max( 0, val );
+    if (el && el->grid_row != nv)
+    {
+        el->grid_row = nv;
+        g_layout_dirty = TRUE;
+        uwp_invalidate_window();
+    }
     return S_OK;
 }
 static HRESULT WINAPI uwp_grid_statics_GetColumn( void *iface, void *elem, INT32 *out )
@@ -1987,7 +2023,13 @@ static HRESULT WINAPI uwp_grid_statics_GetColumn( void *iface, void *elem, INT32
 static HRESULT WINAPI uwp_grid_statics_SetColumn( void *iface, void *elem, INT32 val )
 {
     struct uwp_element *el = uwp_elem_from_any( elem );
-    if (el) el->grid_col = max( 0, val );
+    INT32 nv = max( 0, val );
+    if (el && el->grid_col != nv)
+    {
+        el->grid_col = nv;
+        g_layout_dirty = TRUE;
+        uwp_invalidate_window();
+    }
     return S_OK;
 }
 static HRESULT WINAPI uwp_grid_statics_GetRowSpan( void *iface, void *elem, INT32 *out )
@@ -2000,7 +2042,13 @@ static HRESULT WINAPI uwp_grid_statics_GetRowSpan( void *iface, void *elem, INT3
 static HRESULT WINAPI uwp_grid_statics_SetRowSpan( void *iface, void *elem, INT32 val )
 {
     struct uwp_element *el = uwp_elem_from_any( elem );
-    if (el) el->grid_row_span = max( 1, val );
+    INT32 nv = max( 1, val );
+    if (el && el->grid_row_span != nv)
+    {
+        el->grid_row_span = nv;
+        g_layout_dirty = TRUE;
+        uwp_invalidate_window();
+    }
     return S_OK;
 }
 static HRESULT WINAPI uwp_grid_statics_GetColumnSpan( void *iface, void *elem, INT32 *out )
@@ -2013,7 +2061,13 @@ static HRESULT WINAPI uwp_grid_statics_GetColumnSpan( void *iface, void *elem, I
 static HRESULT WINAPI uwp_grid_statics_SetColumnSpan( void *iface, void *elem, INT32 val )
 {
     struct uwp_element *el = uwp_elem_from_any( elem );
-    if (el) el->grid_col_span = max( 1, val );
+    INT32 nv = max( 1, val );
+    if (el && el->grid_col_span != nv)
+    {
+        el->grid_col_span = nv;
+        g_layout_dirty = TRUE;
+        uwp_invalidate_window();
+    }
     return S_OK;
 }
 const void *uwp_grid_statics_vtbl[24] =
@@ -2024,18 +2078,18 @@ const void *uwp_grid_statics_vtbl[24] =
     [3] = uwp_cf_GetIids,
     [4] = uwp_cf_GetRuntimeClassName,
     [5] = uwp_cf_GetTrustLevel,
-    [6] = uwp_cf_dp_prop,                 /* RowProperty */
-    [7] = uwp_grid_statics_GetRow,        /* GetRow */
-    [8] = uwp_grid_statics_SetRow,        /* SetRow */
-    [9] = uwp_cf_dp_prop,                 /* ColumnProperty */
-    [10] = uwp_grid_statics_GetColumn,    /* GetColumn */
-    [11] = uwp_grid_statics_SetColumn,    /* SetColumn */
-    [12] = uwp_cf_dp_prop,                /* RowSpanProperty */
-    [13] = uwp_grid_statics_GetRowSpan,   /* GetRowSpan */
-    [14] = uwp_grid_statics_SetRowSpan,   /* SetRowSpan */
-    [15] = uwp_cf_dp_prop,                /* ColumnSpanProperty */
-    [16] = uwp_grid_statics_GetColumnSpan,/* GetColumnSpan */
-    [17] = uwp_grid_statics_SetColumnSpan,/* SetColumnSpan */
+    [6] = uwp_grid_statics_get_RowProperty,        /* RowProperty */
+    [7] = uwp_grid_statics_GetRow,                 /* GetRow */
+    [8] = uwp_grid_statics_SetRow,                 /* SetRow */
+    [9] = uwp_grid_statics_get_ColumnProperty,     /* ColumnProperty */
+    [10] = uwp_grid_statics_GetColumn,             /* GetColumn */
+    [11] = uwp_grid_statics_SetColumn,             /* SetColumn */
+    [12] = uwp_grid_statics_get_RowSpanProperty,   /* RowSpanProperty */
+    [13] = uwp_grid_statics_GetRowSpan,            /* GetRowSpan */
+    [14] = uwp_grid_statics_SetRowSpan,            /* SetRowSpan */
+    [15] = uwp_grid_statics_get_ColumnSpanProperty,/* ColumnSpanProperty */
+    [16] = uwp_grid_statics_GetColumnSpan,         /* GetColumnSpan */
+    [17] = uwp_grid_statics_SetColumnSpan,         /* SetColumnSpan */
     [18 ... 23] = uwp_generic_noop,
 };
 
@@ -2047,10 +2101,10 @@ const void *winui_grid_statics_vtbl[24] =
     [3] = uwp_cf_GetIids,
     [4] = uwp_cf_GetRuntimeClassName,
     [5] = uwp_cf_GetTrustLevel,
-    [6] = uwp_cf_dp_prop,                  /* ColumnProperty */
-    [7] = uwp_cf_dp_prop,                  /* ColumnSpanProperty */
-    [8] = uwp_cf_dp_prop,                  /* RowProperty */
-    [9] = uwp_cf_dp_prop,                  /* RowSpanProperty */
+    [6] = uwp_grid_statics_get_ColumnProperty,     /* ColumnProperty */
+    [7] = uwp_grid_statics_get_ColumnSpanProperty, /* ColumnSpanProperty */
+    [8] = uwp_grid_statics_get_RowProperty,        /* RowProperty */
+    [9] = uwp_grid_statics_get_RowSpanProperty,    /* RowSpanProperty */
     [10] = uwp_grid_statics_GetColumn,     /* GetColumn */
     [11] = uwp_grid_statics_SetColumn,     /* SetColumn */
     [12] = uwp_grid_statics_GetColumnSpan, /* GetColumnSpan */

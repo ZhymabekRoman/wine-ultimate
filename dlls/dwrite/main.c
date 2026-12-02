@@ -1419,30 +1419,47 @@ static HRESULT WINAPI dwritefactory1_GetEudcFontCollection(IDWriteFactory7 *ifac
     struct dwritefactory *factory = impl_from_IDWriteFactory7(iface);
     HRESULT hr = S_OK;
 
+    IDWriteFontCollection1 *cached;
+    IDWriteFontCollection3 *eudc_collection;
+
     TRACE("%p, %p, %d.\n", iface, collection, check_for_updates);
 
     if (check_for_updates)
         FIXME("checking for eudc updates not implemented\n");
 
-    if (factory->eudc_collection)
-        IDWriteFontCollection1_AddRef(factory->eudc_collection);
-    else {
-        IDWriteFontCollection3 *eudc_collection;
+    EnterCriticalSection(&factory->cs);
+    cached = factory->eudc_collection;
+    if (cached && !fontcollection_try_addref((IDWriteFontCollection *)cached))
+        cached = NULL;
+    LeaveCriticalSection(&factory->cs);
 
-        if (FAILED(hr = get_eudc_fontcollection(iface, &eudc_collection)))
-        {
-            *collection = NULL;
-            WARN("Failed to get EUDC collection, hr %#lx.\n", hr);
-            return hr;
-        }
-
-        if (InterlockedCompareExchangePointer((void **)&factory->eudc_collection, eudc_collection, NULL))
-            IDWriteFontCollection3_Release(eudc_collection);
+    if (cached)
+    {
+        *collection = (IDWriteFontCollection *)cached;
+        return S_OK;
     }
 
-    *collection = (IDWriteFontCollection *)factory->eudc_collection;
+    if (FAILED(hr = get_eudc_fontcollection(iface, &eudc_collection)))
+    {
+        *collection = NULL;
+        WARN("Failed to get EUDC collection, hr %#lx.\n", hr);
+        return hr;
+    }
 
-    return hr;
+    EnterCriticalSection(&factory->cs);
+    cached = factory->eudc_collection;
+    if (cached && fontcollection_try_addref((IDWriteFontCollection *)cached))
+    {
+        LeaveCriticalSection(&factory->cs);
+        IDWriteFontCollection3_Release(eudc_collection);
+        *collection = (IDWriteFontCollection *)cached;
+        return S_OK;
+    }
+    factory->eudc_collection = (IDWriteFontCollection1 *)eudc_collection;
+    LeaveCriticalSection(&factory->cs);
+
+    *collection = (IDWriteFontCollection *)eudc_collection;
+    return S_OK;
 }
 
 static HRESULT WINAPI dwritefactory1_CreateCustomRenderingParams(IDWriteFactory7 *iface, FLOAT gamma,
