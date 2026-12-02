@@ -332,6 +332,7 @@ void uwp_tabview_fire_add_tab( struct uwp_element *tv );
 void uwp_tabview_fire_close_tab( struct uwp_element *tv, IInspectable *item );
 void uwp_tabview_select_item( struct uwp_element *tv, IInspectable *item );
 void uwp_tabview_sync_containers( struct uwp_element *tv );
+void uwp_tabview_set_items( struct uwp_element *tv, IInspectable *items );
 void uwp_apply_template_force( struct uwp_element *el );
 HRESULT WINAPI uwp_btn_add_Click( void *iface, void *handler, EventRegistrationToken *tok );
 HRESULT WINAPI uwp_btn_remove_Click( void *iface, EventRegistrationToken tok );

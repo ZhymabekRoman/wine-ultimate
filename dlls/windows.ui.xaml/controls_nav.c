@@ -528,12 +528,69 @@ static HRESULT WINAPI uwp_tabview_remove_AddTabButtonClick( void *iface, EventRe
     return xaml_event_registry_remove( &impl->events->tab_add_reg, tok );
 }
 
+/* WinUI 2.x ITabView on an app-derived control (App : TabView) lives on the
+ * app-side peer; forward collection traffic there so the face and the peer
+ * share one TabItems / TabItemsSource vector. */
+static const GUID IID_ITabView_uwp2 =
+    { 0x800716d7, 0x0e0b, 0x5e56, { 0xad, 0x6b, 0x9c, 0x0b, 0x17, 0xb1, 0x6d, 0xfb } };
+
+struct abi_tab_view2_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *This, REFIID iid, void **out );
+    ULONG (WINAPI *AddRef)( void *This );
+    ULONG (WINAPI *Release)( void *This );
+    void *pad3_5[3];
+    HRESULT (WINAPI *get_ItemsSource)( void *This, void **out );                /* slot 6  */
+    HRESULT (WINAPI *put_ItemsSource)( void *This, void *src );                 /* slot 7  */
+    HRESULT (WINAPI *get_Items)( void *This, void **out );                      /* slot 8  */
+    void *pad9_49[41];
+    HRESULT (WINAPI *get_TabItemsSource)( void *This, void **out );             /* slot 50 */
+    HRESULT (WINAPI *put_TabItemsSource)( void *This, void *src );              /* slot 51 */
+};
+
+static const struct abi_tab_view2_vtbl *uwp_tabview2_peer( struct uwp_element *el, void **peer )
+{
+    void *p = NULL;
+    *peer = NULL;
+    if (!el || !el->outer) return NULL;
+    if (FAILED(IInspectable_QueryInterface( el->outer, &IID_ITabView_uwp2, &p )) || !p) return NULL;
+    return (const struct abi_tab_view2_vtbl *)((IInspectable *)p)->lpVtbl;
+}
+
 static HRESULT WINAPI uwp_tabview_get_TabItemsSource( void *iface, void **out )
 {
     struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
     if (!out) return E_POINTER;
     *out = (impl && impl->nav) ? impl->nav->tab_items_source : NULL;
-    if (*out) IInspectable_AddRef( (IInspectable *)*out );
+    if (*out)
+    {
+        IInspectable_AddRef( (IInspectable *)*out );
+        return S_OK;
+    }
+    if (impl && impl->outer)
+    {
+        void *peer = NULL;
+        const struct abi_tab_view2_vtbl *vtbl = uwp_tabview2_peer( impl, &peer );
+        if (vtbl && vtbl->get_TabItemsSource)
+        {
+            void *src = NULL;
+            HRESULT hr = vtbl->get_TabItemsSource( peer, &src );
+            if (SUCCEEDED(hr) && src)
+            {
+                struct uwp_nav_ext *nav = uwp_elem_ensure_nav( impl );
+                *out = src;
+                if (nav && !nav->tab_items_source)
+                {
+                    nav->tab_items_source = (IInspectable *)src;
+                    uwp_tabview_sync_containers( impl );
+                    uwp_invalidate_window();
+                }
+                IUnknown_Release( (IUnknown *)peer );
+                return S_OK;
+            }
+        }
+        if (peer) IUnknown_Release( (IUnknown *)peer );
+    }
     return S_OK;
 }
 
@@ -545,6 +602,21 @@ static HRESULT WINAPI uwp_tabview_put_TabItemsSource( void *iface, void *src )
     if (nav->tab_items_source) IInspectable_Release( nav->tab_items_source );
     nav->tab_items_source = (IInspectable *)src;
     if (nav->tab_items_source) IInspectable_AddRef( nav->tab_items_source );
+    if (impl->outer && src)
+    {
+        void *peer = NULL;
+        const struct abi_tab_view2_vtbl *vtbl = uwp_tabview2_peer( impl, &peer );
+        if (vtbl && vtbl->put_TabItemsSource)
+        {
+            __TRY
+            {
+                vtbl->put_TabItemsSource( peer, src );
+            }
+            __EXCEPT_ALL {}
+            __ENDTRY;
+        }
+        if (peer) IUnknown_Release( (IUnknown *)peer );
+    }
     uwp_tabview_sync_containers( impl );
     TRACE( "ITabView::put_TabItemsSource -> %p\n", src );
     uwp_invalidate_window();
@@ -629,6 +701,12 @@ int uwp_tabview_get_items( struct uwp_element *tv, IInspectable **out_items, int
 
     if (tv->nav && tv->nav->tab_items_source)
         count = (int)uwp_winrt_vec_snapshot( tv->nav->tab_items_source, out_items, (unsigned int)max_items );
+
+    /* TabItems collection: the native control's IObservableVector<TabViewItem>,
+     * handed to us through the TabItems dependency property at control
+     * construction. The app appends containers to this same vector. */
+    if (count == 0 && tv->nav && tv->nav->tab_items)
+        count = (int)uwp_winrt_vec_snapshot( tv->nav->tab_items, out_items, (unsigned int)max_items );
 
     if (count == 0 && tv->children_coll)
         count = (int)uwp_winrt_vec_snapshot( tv->children_coll, out_items, (unsigned int)max_items );
@@ -720,11 +798,18 @@ void uwp_tabview_sync_containers( struct uwp_element *tv )
     tlv = uwp_find_named_child( tv, L"TabListView" );
     if (!tlv) return;
 
-    if (tv->nav && tlv->items_source != tv->nav->tab_items_source)
+    if (tv->nav)
     {
-        if (tlv->items_source) IInspectable_Release( tlv->items_source );
-        tlv->items_source = tv->nav->tab_items_source;
-        if (tlv->items_source) IInspectable_AddRef( tlv->items_source );
+        /* ItemsSource (view-model list) wins when set; otherwise mirror the
+         * TabItems vector so the template's TabListView lays out the same
+         * containers the app appends. */
+        IInspectable *want = tv->nav->tab_items_source ? tv->nav->tab_items_source : tv->nav->tab_items;
+        if (tlv->items_source != want)
+        {
+            if (tlv->items_source) IInspectable_Release( tlv->items_source );
+            tlv->items_source = want;
+            if (tlv->items_source) IInspectable_AddRef( tlv->items_source );
+        }
     }
     if (tv->item_template && tlv->item_template != tv->item_template)
     {
@@ -757,6 +842,8 @@ void uwp_tabview_sync_containers( struct uwp_element *tv )
     {
         uwp_items_ctrl_materialize_source( tlv, tlv->items_source );
     }
+    /* Re-materialize + repaint when the app appends/removes an item. */
+    uwp_items_ctrl_hook_source( tlv, tlv->items_source );
     if (tlv->children_coll && count > 0)
     {
         /* Bound the container list: every items-source refresh appends a fresh
@@ -780,6 +867,22 @@ void uwp_tabview_sync_containers( struct uwp_element *tv )
     }
     for (i = 0; i < count; i++)
         IInspectable_Release( items[i] );
+}
+
+void uwp_tabview_set_items( struct uwp_element *tv, IInspectable *items )
+{
+    struct uwp_nav_ext *nav;
+
+    if (!tv) return;
+    nav = uwp_elem_ensure_nav( tv );
+    if (!nav) return;
+    if (uwp_replace_iface( &nav->tab_items, items ))
+    {
+        TRACE( "uwp_tabview_set_items on %s -> %p\n", debugstr_w( tv->class_name ), items );
+        if (items) uwp_items_ctrl_hook_source( tv, items );
+        uwp_tabview_sync_containers( tv );
+        uwp_invalidate_window();
+    }
 }
 
 void uwp_tabview_fire_add_tab( struct uwp_element *tv )
@@ -1354,6 +1457,47 @@ static HRESULT WINAPI uwp_tabview2_put_SelectedContent( void *iface, void *conte
     return S_OK;
 }
 
+/* WinUI 2.x ITabView::Items is the TabItems collection (IObservableVector of
+ * TabViewItem), not the ItemsControl children; serve the vector the control
+ * publishes through the TabItems dependency property. */
+static HRESULT WINAPI uwp_tabview2_get_Items( void *iface, void **out )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IFlyout_iface );
+    if (!out) return E_POINTER;
+    if (impl && impl->nav && impl->nav->tab_items)
+    {
+        *out = impl->nav->tab_items;
+        IInspectable_AddRef( (IInspectable *)*out );
+        return S_OK;
+    }
+    if (impl && impl->outer)
+    {
+        /* App-side peer owns the TabItems vector: adopt it so app inserts and
+         * our mirror paints hit the same collection. */
+        void *peer = NULL;
+        const struct abi_tab_view2_vtbl *vtbl = uwp_tabview2_peer( impl, &peer );
+        if (vtbl && vtbl->get_Items)
+        {
+            void *vec = NULL;
+            HRESULT hr = vtbl->get_Items( peer, &vec );
+            if (SUCCEEDED(hr) && vec)
+            {
+                struct uwp_nav_ext *nav = uwp_elem_ensure_nav( impl );
+                *out = vec;
+                if (nav && !nav->tab_items)
+                {
+                    nav->tab_items = (IInspectable *)vec;
+                    uwp_items_ctrl_hook_source( impl, vec );
+                }
+                IUnknown_Release( (IUnknown *)peer );
+                return S_OK;
+            }
+        }
+        if (peer) IUnknown_Release( (IUnknown *)peer );
+    }
+    return uwp_flyout_get_Items( iface, out );
+}
+
 const void *uwp_tabview_vtbl_uwp2[128] =
 {
     [0] = uwp_sub_QueryInterface,
@@ -1364,7 +1508,7 @@ const void *uwp_tabview_vtbl_uwp2[128] =
     [5] = uwp_sub_GetTrustLevel,
     [6] = uwp_items_ctrl_get_ItemsSource,
     [7] = uwp_items_ctrl_put_ItemsSource,
-    [8] = uwp_flyout_get_Items,
+    [8] = uwp_tabview2_get_Items,
     [9 ... 23] = tabview_probe,         /* IItemsControl base: ItemTemplate/Selector, DisplayMemberPath, ... */
     [24 ... 25] = tabview_probe,        /* TabWidthMode */
     [26] = uwp_tabview2_get_CloseButtonOverlayMode,

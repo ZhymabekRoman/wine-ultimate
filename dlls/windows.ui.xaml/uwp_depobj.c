@@ -769,6 +769,11 @@ static void uwp_tabview_handle_dp( struct uwp_element *impl, const WCHAR *dpname
         uwp_invalidate_window();
         return;
     }
+    if (!wcscmp( dpname, L"TabItems" ))
+    {
+        uwp_tabview_set_items( impl, val );
+        return;
+    }
     for (k = 0; k < ARRAY_SIZE(tab_dps); k++)
     {
         if (!wcscmp( dpname, tab_dps[k].dp ))

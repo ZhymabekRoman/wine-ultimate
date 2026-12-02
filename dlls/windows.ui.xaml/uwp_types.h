@@ -499,6 +499,7 @@ struct uwp_nav_ext
     int tab_close_overlay_mode;
     BOOL tab_add_visible;
     IInspectable *tab_selected_content;
+    IInspectable *tab_items;           /* TabItems DP: IObservableVector the app appends containers to */
 };
 
 /* Lazy sidecar for Style / Brush / Gradient / Storyboard / Animation / TemplateBinding state. */
