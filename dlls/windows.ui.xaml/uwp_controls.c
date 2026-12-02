@@ -2095,8 +2095,14 @@ static BOOL uwp_instantiate_xbf_control_into( struct uwp_element *holder, const 
         el->provider_inst = (IInspectable *)inst;
         uwp_elem_register_alias( el, inst );
     }
-    lstrcpynW( el->class_name, full_name, ARRAY_SIZE(el->class_name) );
-    uwp_elem_sync_class_flags( el );
+    {
+        UINT64 base_cf = el->class_flags & ~(UWP_CF_WINUI_PREFIX | UWP_CF_UWP_PREFIX);
+        UINT64 base_cf2 = el->class_flags2;
+        lstrcpynW( el->class_name, full_name, ARRAY_SIZE(el->class_name) );
+        uwp_elem_sync_class_flags( el );
+        el->class_flags |= base_cf;
+        el->class_flags2 |= base_cf2;
+    }
     if (!el->children_coll && !el->content)
         uwp_populate_element_from_pri_xbf( el, short_name );
 

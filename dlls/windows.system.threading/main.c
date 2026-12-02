@@ -318,7 +318,7 @@ static DWORD WINAPI timer_thread_proc( void *arg )
         LeaveCriticalSection( &timer->cs );
         if (dh)
         {
-            ((HRESULT (WINAPI *)(void *, IThreadPoolTimer *))(*(void ***)dh)[6])( dh, &timer->IThreadPoolTimer_iface );
+            ((HRESULT (WINAPI *)(void *, IThreadPoolTimer *))(*(void ***)dh)[3])( dh, &timer->IThreadPoolTimer_iface );
             IInspectable_Release( dh );
         }
     }

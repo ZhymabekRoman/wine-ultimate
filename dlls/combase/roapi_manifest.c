@@ -1140,7 +1140,8 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
         return S_OK;
     }
 
-    if (!wcsncmp(classid, L"Windows.Storage.ApplicationData", 29))
+    if (!wcsncmp(classid, L"Windows.Storage.ApplicationData", 29) ||
+        !wcscmp(classid, L"Windows.Management.Core.ApplicationDataManager"))
     {
         *out = wcsdup(L"windows.storage.applicationdata.dll");
         return S_OK;

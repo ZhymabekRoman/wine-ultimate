@@ -87,6 +87,103 @@ static void test_ApplicationDataStatics(void)
     ok( ref == 1, "got ref %ld.\n", ref );
 }
 
+static void test_ApplicationDataContainer(void)
+{
+    static const WCHAR *application_data_statics_name = L"Windows.Storage.ApplicationData";
+    IApplicationDataStatics *statics = NULL;
+    IApplicationData *app_data = NULL;
+    IApplicationDataContainer *local = NULL, *child = NULL, *looked = NULL;
+    IMapView_HSTRING_ApplicationDataContainer *containers = NULL;
+    IActivationFactory *factory = NULL;
+    HSTRING cls = NULL, cname = NULL, bad_name = NULL, got_name = NULL;
+    const WCHAR *raw;
+    UINT32 sz = 0;
+    boolean has = FALSE;
+    HRESULT hr;
+
+    WindowsCreateString( application_data_statics_name, wcslen( application_data_statics_name ), &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    if (hr == REGDB_E_CLASSNOTREG) return;
+    ok( hr == S_OK, "got hr %#lx\n", hr );
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_IApplicationDataStatics, (void **)&statics );
+    ok( hr == S_OK, "got hr %#lx\n", hr );
+    hr = IApplicationDataStatics_get_Current( statics, &app_data );
+    ok( hr == S_OK && app_data, "get_Current hr %#lx app_data %p\n", hr, app_data );
+
+    hr = IApplicationData_get_LocalSettings( app_data, &local );
+    ok( hr == S_OK && local, "get_LocalSettings hr %#lx\n", hr );
+
+    WindowsCreateString( L"bad\\name", 8, &bad_name );
+    hr = IApplicationDataContainer_CreateContainer( local, bad_name, ApplicationDataCreateDisposition_Always, &child );
+    ok( hr == E_INVALIDARG && !child, "CreateContainer with backslash got hr %#lx\n", hr );
+    WindowsDeleteString( bad_name );
+
+    WindowsCreateString( L"WineTestChild", 13, &cname );
+    hr = IApplicationDataContainer_CreateContainer( local, cname, ApplicationDataCreateDisposition_Always, &child );
+    ok( hr == S_OK && child, "CreateContainer got hr %#lx\n", hr );
+    if (child)
+    {
+        hr = IApplicationDataContainer_get_Name( child, &got_name );
+        ok( hr == S_OK && got_name, "get_Name hr %#lx\n", hr );
+        raw = WindowsGetStringRawBuffer( got_name, NULL );
+        ok( raw && !wcscmp( raw, L"WineTestChild" ), "got child Name %s\n", wine_dbgstr_w( raw ) );
+        WindowsDeleteString( got_name );
+        IApplicationDataContainer_Release( child );
+    }
+
+    hr = IApplicationDataContainer_get_Containers( local, &containers );
+    ok( hr == S_OK && containers, "get_Containers hr %#lx\n", hr );
+    if (containers)
+    {
+        IUnknown *iter = NULL;
+        hr = IMapView_HSTRING_ApplicationDataContainer_get_Size( containers, &sz );
+        ok( hr == S_OK && sz >= 1, "get_Size hr %#lx sz %u\n", hr, sz );
+        hr = IMapView_HSTRING_ApplicationDataContainer_HasKey( containers, cname, &has );
+        ok( hr == S_OK && has, "HasKey hr %#lx has %d\n", hr, has );
+        hr = IMapView_HSTRING_ApplicationDataContainer_Lookup( containers, cname, &looked );
+        ok( hr == S_OK && looked, "Lookup hr %#lx\n", hr );
+        if (looked) IApplicationDataContainer_Release( looked );
+
+        /* First is slot 10 on empty_observable_map_view_vtbl */
+        hr = ((HRESULT (WINAPI *)(void *, IUnknown **))(*(void ***)containers)[10])( containers, &iter );
+        ok( hr == S_OK && iter, "First hr %#lx\n", hr );
+        if (iter)
+        {
+            boolean found_test = FALSE, has_cur = FALSE;
+            while (SUCCEEDED( ((HRESULT (WINAPI *)(void *, boolean *))(*(void ***)iter)[7])( iter, &has_cur ) ) && has_cur)
+            {
+                void *kvp = NULL;
+                if (SUCCEEDED( ((HRESULT (WINAPI *)(void *, void **))(*(void ***)iter)[6])( iter, &kvp ) ) && kvp)
+                {
+                    HSTRING k = NULL;
+                    IApplicationDataContainer *v = NULL;
+                    ((HRESULT (WINAPI *)(void *, HSTRING *))(*(void ***)kvp)[6])( kvp, &k );
+                    ((HRESULT (WINAPI *)(void *, IApplicationDataContainer **))(*(void ***)kvp)[7])( kvp, &v );
+                    if (k && !wcscmp( WindowsGetStringRawBuffer( k, NULL ), L"WineTestChild" )) found_test = TRUE;
+                    if (k) WindowsDeleteString( k );
+                    if (v) IApplicationDataContainer_Release( v );
+                    ((ULONG (WINAPI *)(void *))(*(void ***)kvp)[2])( kvp );
+                }
+                ((HRESULT (WINAPI *)(void *, boolean *))(*(void ***)iter)[8])( iter, &has_cur );
+            }
+            ok( found_test, "WineTestChild not yielded by First() iterator\n" );
+            IUnknown_Release( iter );
+        }
+        IMapView_HSTRING_ApplicationDataContainer_Release( containers );
+    }
+
+    hr = IApplicationDataContainer_DeleteContainer( local, cname );
+    ok( hr == S_OK, "DeleteContainer hr %#lx\n", hr );
+    WindowsDeleteString( cname );
+
+    IApplicationDataContainer_Release( local );
+    IApplicationData_Release( app_data );
+    IApplicationDataStatics_Release( statics );
+    IActivationFactory_Release( factory );
+}
+
 START_TEST(data)
 {
     HRESULT hr;
@@ -95,6 +192,7 @@ START_TEST(data)
     ok( hr == S_OK, "RoInitialize failed, hr %#lx\n", hr );
 
     test_ApplicationDataStatics();
+    test_ApplicationDataContainer();
 
     RoUninitialize();
 }

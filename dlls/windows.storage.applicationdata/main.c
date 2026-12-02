@@ -89,6 +89,64 @@ static const struct IActivationFactoryVtbl composite_factory_vtbl =
 };
 static IActivationFactory composite_factory = { &composite_factory_vtbl };
 
+static const GUID IID_IApplicationDataManagerStatics_local =
+    { 0x74d10432, 0x2e99, 0x4000, { 0x9a, 0x3a, 0x64, 0x30, 0x7e, 0x85, 0x36, 0x72 } };
+
+struct adm_factory_s { const void *vt_act; const void *vt_stat; };
+static struct adm_factory_s adm_factory_obj;
+
+static HRESULT WINAPI adm_QI( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = &adm_factory_obj.vt_act;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IApplicationDataManagerStatics_local ))
+    {
+        *out = &adm_factory_obj.vt_stat;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI adm_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI adm_Release( void *iface ) { return 1; }
+static HRESULT WINAPI adm_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI adm_GetRCN( void *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.Management.Core.ApplicationDataManager", 46, n );
+}
+static HRESULT WINAPI adm_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI adm_ActivateInstance( void *iface, IInspectable **inst )
+{
+    if (inst) *inst = NULL;
+    return E_NOTIMPL;
+}
+static HRESULT WINAPI adm_CreateForPackageFamily( void *iface, HSTRING pkg_family, IApplicationData **out )
+{
+    IApplicationDataStatics *statics = NULL;
+    HRESULT hr;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (FAILED(hr = IActivationFactory_QueryInterface( application_data_factory, &IID_IApplicationDataStatics, (void **)&statics )))
+        return hr;
+    hr = IApplicationDataStatics_get_Current( statics, out );
+    IApplicationDataStatics_Release( statics );
+    return hr;
+}
+static const void *adm_act_vtbl[] =
+{
+    adm_QI, adm_AddRef, adm_Release, adm_GetIids, adm_GetRCN, adm_GetTL, adm_ActivateInstance,
+};
+static const void *adm_stat_vtbl[] =
+{
+    adm_QI, adm_AddRef, adm_Release, adm_GetIids, adm_GetRCN, adm_GetTL, adm_CreateForPackageFamily,
+};
+static struct adm_factory_s adm_factory_obj = { adm_act_vtbl, adm_stat_vtbl };
+
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
 {
     const WCHAR *buffer = WindowsGetStringRawBuffer( classid, NULL );
@@ -109,9 +167,10 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     if (!wcscmp( buffer, RuntimeClass_Windows_Storage_ApplicationData ) ||
         !wcscmp( buffer, L"Microsoft.Windows.Storage.ApplicationData" ))
         IActivationFactory_QueryInterface( application_data_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.Storage.ApplicationDataCompositeValue" ) ||
-             !wcscmp( buffer, L"Microsoft.Windows.Storage.ApplicationDataCompositeValue" ))
+    else if (!wcscmp( buffer, L"Windows.Storage.ApplicationDataCompositeValue" ))
         *factory = &composite_factory;
+    else if (!wcscmp( buffer, L"Windows.Management.Core.ApplicationDataManager" ))
+        *factory = (IActivationFactory *)&adm_factory_obj.vt_act;
 
     if (*factory) return S_OK;
     return E_NOINTERFACE;

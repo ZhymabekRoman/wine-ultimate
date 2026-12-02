@@ -657,13 +657,18 @@ static void xbf_exec_create_app_node( struct xbf_exec_ctx *ec, const WCHAR *cls_
             uwp_elem_register_alias( el, inst );
         }
         else if (!inst) inst = el->outer ? el->outer : &el->IInspectable_iface;
-        lstrcpynW( el->class_name, cls_name, ARRAY_SIZE(el->class_name) );
         {
-            enum uwp_elem_kind new_kind = classify_uwp_class( el->class_name );
+            UINT64 base_cf = el->class_flags & ~(UWP_CF_WINUI_PREFIX | UWP_CF_UWP_PREFIX);
+            UINT64 base_cf2 = el->class_flags2;
+            enum uwp_elem_kind new_kind;
+            lstrcpynW( el->class_name, cls_name, ARRAY_SIZE(el->class_name) );
+            new_kind = classify_uwp_class( el->class_name );
             if (el->kind == UWP_KIND_GENERIC && new_kind != UWP_KIND_GENERIC)
                 el->kind = new_kind;
+            uwp_elem_sync_class_flags( el );
+            el->class_flags |= base_cf;
+            el->class_flags2 |= base_cf2;
         }
-        uwp_elem_sync_class_flags( el );
     }
     if (FAILED(phr) || !inst)
     {

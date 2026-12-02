@@ -30,6 +30,7 @@
 #define WIDL_using_Windows_UI_Composition
 #include "windows.ui.composition.h"
 #include "uwp_private.h"
+#include "uwp_layout_render.h"
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
 static inline struct uwp_class_factory *uwp_cf_from_any( void *iface )
@@ -992,6 +993,45 @@ static const void *cxrl_fac_vtbl[] =
 };
 static const void *cxrl_fac_obj = cxrl_fac_vtbl;
 
+static const GUID IID_IPageStackEntryFactory_UWP =
+    { 0x4454048a, 0xa8b9, 0x4f78, { 0x9b, 0x84, 0x1f, 0x51, 0xf5, 0x88, 0x51, 0xff } };
+static const void *pse_fac_obj;
+static HRESULT WINAPI pse_fac_QI( void *iface, REFIID riid, void **p )
+{
+    if (!p) return E_POINTER;
+    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
+        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_IPageStackEntryFactory_UWP ))
+    {
+        *p = &pse_fac_obj;
+        return S_OK;
+    }
+    *p = NULL;
+    return E_NOINTERFACE;
+}
+static HRESULT WINAPI pse_fac_GetRCN( void *iface, HSTRING *n )
+{
+    static const WCHAR cls[] = L"Windows.UI.Xaml.Navigation.PageStackEntry";
+    return WindowsCreateString( cls, ARRAY_SIZE(cls) - 1, n );
+}
+static HRESULT WINAPI pse_fac_CreateInstance( void *iface, TypeName source_page_type, IInspectable *param,
+                                              IInspectable *transition_info, IInspectable **out )
+{
+    struct uwp_nav_event_args *pse;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!(pse = uwp_page_stack_entry_create( NULL, param, &source_page_type, transition_info )))
+        return E_OUTOFMEMORY;
+    *out = &pse->INavigationEventArgs_iface;
+    return S_OK;
+}
+static const void *pse_fac_vtbl[] =
+{
+    pse_fac_QI, cxrl_stat_AddRef, cxrl_stat_Release,
+    cxrl_GetIids, pse_fac_GetRCN, cxrl_GetTL,
+    pse_fac_CreateInstance,
+};
+static const void *pse_fac_obj = pse_fac_vtbl;
+
 HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct uwp_class_factory *f = uwp_cf_from_any( iface );
@@ -1578,16 +1618,20 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0xa3ecd47d, 0x2972, 0x5d19, { 0xa6, 0x2e, 0xdd, 0xfb, 0xc5, 0xe1, 0xad, 0x57 } };
         static const GUID IID_ITabViewItemStatics_WinUI =
             { 0xb64c2423, 0x7e56, 0x5d41, { 0x8a, 0x84, 0x1e, 0xe2, 0x8f, 0x98, 0x26, 0xa4 } };
-        static const GUID IID_IToggleMenuFlyoutItemStatics_UWP =
+        static const GUID IID_IToggleMenuFlyoutItemFactory_UWP =
             { 0xa151966f, 0x3bf7, 0x46b6, { 0xb6, 0x1c, 0x9b, 0x2c, 0x1b, 0xa6, 0x88, 0x43 } };
         static const GUID IID_IDataTemplateStatics_UWP =
             { 0x8af77d73, 0xaa01, 0x471e, { 0xbe, 0xdd, 0x8b, 0xad, 0x86, 0x21, 0x9b, 0x77 } };
+        if (IsEqualGUID( iid, &IID_IToggleMenuFlyoutItemFactory_UWP ))
+        {
+            *out = (void *)&f->IComposableFactory_iface;
+            return S_OK;
+        }
         if (IsEqualGUID( iid, &IID_IAccessKeyManagerStatics_UWP ) ||
             IsEqualGUID( iid, &IID_IAccessKeyManagerStatics2_UWP ) ||
             IsEqualGUID( iid, &IID_ITabViewStatics_WinUI ) ||
             IsEqualGUID( iid, &IID_ITeachingTipStatics_WinUI ) ||
             IsEqualGUID( iid, &IID_ITabViewItemStatics_WinUI ) ||
-            IsEqualGUID( iid, &IID_IToggleMenuFlyoutItemStatics_UWP ) ||
             IsEqualGUID( iid, &IID_IDataTemplateStatics_UWP ))
         {
             *out = (void *)&f->IStatics_iface;
@@ -1604,6 +1648,14 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         if (IsEqualGUID( iid, &IID_ICustomXamlResourceLoaderFactory_UWP ))
         {
             *out = &cxrl_fac_obj;
+            return S_OK;
+        }
+    }
+    if (f->class_name && !wcscmp( f->class_name, L"Windows.UI.Xaml.Navigation.PageStackEntry" ))
+    {
+        if (IsEqualGUID( iid, &IID_IPageStackEntryFactory_UWP ))
+        {
+            *out = &pse_fac_obj;
             return S_OK;
         }
     }
