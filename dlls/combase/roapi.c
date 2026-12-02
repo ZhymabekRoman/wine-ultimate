@@ -17,6 +17,8 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 #define COBJMACROS
+#include <stdint.h>
+
 #include "ntstatus.h"
 #include "objbase.h"
 #include "ctxtcall.h"
@@ -135,6 +137,110 @@ static HRESULT server_clsid_from_classid( const WCHAR *classid, CLSID *clsid )
 {
     if (SUCCEEDED( read_server_clsid( HKEY_CURRENT_USER, classid, clsid ))) return S_OK;
     return read_server_clsid( HKEY_LOCAL_MACHINE, classid, clsid );
+}
+
+/* SHA-1 for the WinRT type-GUID generator below.  Compact public-domain style
+ * implementation, kept local so the activation path has no new dll dependency. */
+struct sha1_ctx
+{
+    uint32_t h[5];
+    uint64_t len;
+    uint8_t buf[64];
+    size_t used;
+};
+
+static void sha1_block( struct sha1_ctx *ctx, const uint8_t *p )
+{
+    static const uint32_t k[4] = { 0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xca62c1d6 };
+    uint32_t w[80], a = ctx->h[0], b = ctx->h[1], c = ctx->h[2], d = ctx->h[3], e = ctx->h[4];
+    int i;
+
+    for (i = 0; i < 16; i++)
+        w[i] = (p[i * 4] << 24) | (p[i * 4 + 1] << 16) | (p[i * 4 + 2] << 8) | p[i * 4 + 3];
+    for (; i < 80; i++)
+        w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]) << 1
+             | (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]) >> 31;
+    for (i = 0; i < 80; i++)
+    {
+        uint32_t f, t, tmp;
+        if (i < 20) f = (b & c) | ((~b) & d);
+        else if (i < 40) f = b ^ c ^ d;
+        else if (i < 60) f = (b & c) | (b & d) | (c & d);
+        else f = b ^ c ^ d;
+        t = k[i / 20];
+        tmp = ((a << 5) | (a >> 27)) + f + e + w[i] + t;
+        e = d; d = c; c = (b << 30) | (b >> 2); b = a; a = tmp;
+    }
+    ctx->h[0] += a; ctx->h[1] += b; ctx->h[2] += c; ctx->h[3] += d; ctx->h[4] += e;
+}
+
+static void sha1_update( struct sha1_ctx *ctx, const void *data, size_t size )
+{
+    const uint8_t *p = data;
+    ctx->len += size;
+    while (size)
+    {
+        size_t n = 64 - ctx->used;
+        if (n > size) n = size;
+        memcpy(ctx->buf + ctx->used, p, n);
+        ctx->used += n; p += n; size -= n;
+        if (ctx->used == 64)
+        {
+            sha1_block(ctx, ctx->buf);
+            ctx->used = 0;
+        }
+    }
+}
+
+static void sha1_final( struct sha1_ctx *ctx, uint8_t digest[20] )
+{
+    uint64_t bits = ctx->len * 8;
+    uint8_t pad = 0x80, zero = 0;
+    int i;
+
+    sha1_update(ctx, &pad, 1);
+    while (ctx->used != 56) sha1_update(ctx, &zero, 1);
+    for (i = 0; i < 8; i++)
+    {
+        uint8_t b = bits >> (56 - 8 * i);
+        sha1_update(ctx, &b, 1);
+    }
+    for (i = 0; i < 5; i++)
+    {
+        digest[i * 4] = ctx->h[i] >> 24;
+        digest[i * 4 + 1] = ctx->h[i] >> 16;
+        digest[i * 4 + 2] = ctx->h[i] >> 8;
+        digest[i * 4 + 3] = ctx->h[i];
+    }
+}
+
+/* The WinRT type GUID of an activatable class: UUIDv5 over the class name, the same
+ * generator ole32's type_guid_gen5 uses (SHA-1 of the 16 raw namespace-GUID bytes
+ * followed by the UTF-16BE name bytes, RFC 4122 big-endian field layout, version 5
+ * and variant bits applied to Data3).  The .NET Native / RHBinder binders key their
+ * class-object map by this GUID: combase hands the registry CLSID to DllGetClassObject
+ * and the binder reads REFCLSID as the "{...}" registry string form. */
+static void type_guid_gen5( const WCHAR *name, GUID *guid )
+{
+    static const GUID namespace_guid = {0xa3f2b7d6, 0x2c4a, 0x4f61, {0x9b, 0x9e, 0x8a, 0x5c, 0x5f, 0x6e, 0x7d, 0x40}};
+    struct sha1_ctx ctx = {{0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0}, 0, {0}, 0};
+    uint8_t digest[20];
+    size_t i, len = lstrlenW( name );
+
+    sha1_update( &ctx, &namespace_guid, sizeof(namespace_guid) );
+    for (i = 0; i < len; i++)
+    {
+        uint8_t be[2] = { name[i] >> 8, name[i] & 0xff };
+        sha1_update( &ctx, be, 2 );
+    }
+    sha1_final( &ctx, digest );
+
+    guid->Data1 = (digest[0] << 24) | (digest[1] << 16) | (digest[2] << 8) | digest[3];
+    guid->Data2 = (digest[4] << 8) | digest[5];
+    guid->Data3 = (digest[6] << 8) | digest[7];
+    memcpy( guid->Data4, digest + 8, 8 );
+    guid->Data3 = (guid->Data3 & 0x0fff) | 0x5000;
+    guid->Data4[0] = (guid->Data4[0] & 0x3f) | 0x80;
 }
 
 /*
@@ -582,9 +688,60 @@ static HRESULT resolve_activation_factory(HSTRING classid, IActivationFactory **
         hr = pDllGetClassObject((REFCLSID)raw, &IID_IClassFactory, (void **)&class_factory);
         if (FAILED(hr) || !class_factory)
         {
-            ERR("Module %s DllGetClassObject(%s) -> hr %#lx\n", debugstr_w(library), debugstr_w(raw), hr);
-            free(library);
-            return FAILED(hr) ? hr : E_FAIL;
+            /* The class name missed the binder's registration map.  .NET Native /
+             * RHBinder binders key that map by the class's WinRT type GUID: Windows
+             * combase hands DllGetClassObject the registry CLSID, which the binder
+             * reads as a wide string, so the key is the "{guid}" string of
+             * type_guid_gen5(class name).  Try that form, then the raw 16-byte GUID. */
+            static const WCHAR boxedfmt[] = L"Windows.Foundation.IReference`1(%s)";
+            GUID type_guid;
+            WCHAR guid_str[64];
+            WCHAR boxed[256];
+
+            type_guid_gen5( raw, &type_guid );
+            if (SUCCEEDED( StringFromGUID2( &type_guid, guid_str, ARRAY_SIZE(guid_str) ) ))
+            {
+                HRESULT hr2 = pDllGetClassObject((REFCLSID)guid_str, &IID_IClassFactory, (void **)&class_factory);
+                TRACE("guid string form for %s -> %#lx\n", debugstr_w(raw), hr2);
+                if (FAILED(hr2) || !class_factory)
+                {
+                    WCHAR *braceless = guid_str + 1;
+                    WCHAR *end = wcsrchr(braceless, L'}');
+                    if (end) *end = 0;
+                    hr2 = pDllGetClassObject((REFCLSID)braceless, &IID_IClassFactory, (void **)&class_factory);
+                    TRACE("braceless guid form for %s -> %#lx\n", debugstr_w(raw), hr2);
+                }
+                if (FAILED(hr2) || !class_factory)
+                {
+                    type_guid_gen5( raw, &type_guid );
+                    hr2 = pDllGetClassObject(&type_guid, &IID_IClassFactory, (void **)&class_factory);
+                    TRACE("raw guid form for %s -> %#lx\n", debugstr_w(raw), hr2);
+                }
+                if (FAILED(hr2) || !class_factory)
+                {
+                    /* A struct runtimeclass activates through its boxing factory,
+                     * keyed by the IReference<T> instantiation's type GUID. */
+                    IClassFactory *cf2 = NULL;
+
+                    swprintf( boxed, ARRAY_SIZE(boxed), boxedfmt, raw );
+                    type_guid_gen5( boxed, &type_guid );
+                    StringFromGUID2( &type_guid, guid_str, ARRAY_SIZE(guid_str) );
+                    hr2 = pDllGetClassObject((REFCLSID)guid_str, &IID_IClassFactory, (void **)&cf2);
+                    TRACE("boxed guid string form for %s -> %#lx\n", debugstr_w(raw), hr2);
+                    if (SUCCEEDED(hr2) && cf2) { class_factory = cf2; hr2 = S_OK; }
+                    if (FAILED(hr2) || !class_factory)
+                    {
+                        ERR("Module %s DllGetClassObject(%s) -> hr %#lx\n", debugstr_w(library), debugstr_w(raw), hr);
+                        free(library);
+                        return FAILED(hr2) ? hr2 : E_FAIL;
+                    }
+                }
+            }
+            else
+            {
+                free(library);
+                return FAILED(hr) ? hr : E_FAIL;
+            }
         }
         hr = IClassFactory_QueryInterface(class_factory, &IID_IActivationFactory, (void **)factory);
         IClassFactory_Release(class_factory);
