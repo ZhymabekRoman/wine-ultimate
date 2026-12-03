@@ -811,6 +811,7 @@ static HRESULT create_clip_async_op( IStorageFile *file, void **out )
 
 static HRESULT WINAPI clip_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    HRESULT hr;
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IActivationFactory ) ||
@@ -819,6 +820,8 @@ static HRESULT WINAPI clip_factory_QueryInterface( void *iface, REFIID iid, void
         *out = iface;
         return S_OK;
     }
+    hr = winrt_tracker_face( iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -1270,6 +1273,7 @@ static HRESULT create_media_composition( void **out )
 
 static HRESULT WINAPI comp_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    HRESULT hr;
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IActivationFactory ) ||
@@ -1278,6 +1282,8 @@ static HRESULT WINAPI comp_factory_QueryInterface( void *iface, REFIID iid, void
         *out = iface;
         return S_OK;
     }
+    hr = winrt_tracker_face( iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
     *out = NULL;
     return E_NOINTERFACE;
 }

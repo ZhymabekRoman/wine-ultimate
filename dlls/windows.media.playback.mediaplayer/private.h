@@ -30,6 +30,21 @@
 #include "activation.h"
 #include "roapi.h"
 
+/* CoreRT's RCW queries {11d3b13a} (Windows.Foundation.IReferenceTracker) on every
+ * object it wraps; failing the query makes the projection glue store the raw
+ * pointer as a managed reference and the GC then walks into the Wine vtable
+ * (failfast c0000005 at mrt100_app+0x727d0).  Answer it through combase's shared
+ * per-object tracker face. */
+extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
+
+static inline HRESULT winrt_tracker_face( void *owner, REFIID iid, void **out )
+{
+    static const GUID IID_IReferenceTracker_mda =
+        { 0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6} };
+    if (!IsEqualGUID( iid, &IID_IReferenceTracker_mda )) return E_NOINTERFACE;
+    return RoapiGetTrackerFace( owner, 20, 0, out );
+}
+
 #define WIDL_using_Windows_Foundation
 #define WIDL_using_Windows_Foundation_Collections
 #include "windows.foundation.h"

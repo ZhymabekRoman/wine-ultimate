@@ -25,6 +25,15 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(storage);
 
+/* CoreRT's RCW queries {11d3b13a} (Windows.Foundation.IReferenceTracker) on every
+ * object it wraps; failing the query makes the projection glue store the raw
+ * pointer as a managed reference and the GC then walks into the Wine vtable.
+ * Answer it through combase's shared per-object tracker face. */
+extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
+
+static const GUID IID_IReferenceTracker_local =
+    { 0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6} };
+
 /* -------------------------------------------------------------------------- */
 /* StorageFolder implementation                                               */
 /* -------------------------------------------------------------------------- */
@@ -178,6 +187,9 @@ static HRESULT WINAPI storage_folder_QueryInterface( IStorageFolder *iface, REFI
         IInspectable_AddRef( *out );
         return S_OK;
     }
+
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
 
     WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;

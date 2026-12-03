@@ -28,6 +28,14 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(model);
 
+/* CoreRT's RCW: failing the {11d3b13a} (IReferenceTracker) query makes the
+ * projection glue store the raw pointer as a managed reference and the GC then
+ * walks into the Wine vtable (failfast c0000005 at mrt100_app+0x727d0). */
+extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
+
+static const GUID IID_IReferenceTracker_pkg =
+    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+
 struct package_statics
 {
     IActivationFactory IActivationFactory_iface;
@@ -73,6 +81,9 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
         IInspectable_AddRef( *out );
         return S_OK;
     }
+
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_pkg ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -1360,6 +1371,9 @@ static HRESULT WINAPI package_QueryInterface( IPackage *iface, REFIID iid, void 
         IPackage_AddRef( &impl->IPackage_iface );
         return S_OK;
     }
+
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_pkg ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;

@@ -79,6 +79,7 @@ static inline struct media_player *impl_from_IMediaPlayer( IMediaPlayer *iface )
 static HRESULT WINAPI media_player_QueryInterface( IMediaPlayer *iface, REFIID iid, void **out )
 {
     struct media_player *impl = impl_from_IMediaPlayer( iface );
+    HRESULT hr;
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
@@ -119,6 +120,9 @@ static HRESULT WINAPI media_player_QueryInterface( IMediaPlayer *iface, REFIID i
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+
+    hr = winrt_tracker_face( impl, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -574,6 +578,7 @@ static inline struct media_player_statics *impl_from_IActivationFactory( IActiva
 static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct media_player_statics *impl = impl_from_IActivationFactory( iface );
+    HRESULT hr;
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
@@ -586,6 +591,9 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
         IInspectable_AddRef( *out );
         return S_OK;
     }
+
+    hr = winrt_tracker_face( impl, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -771,6 +779,7 @@ static struct mp_session *mp_sess_from_iface( void *iface )
 static HRESULT WINAPI mp_sess_QI( void *iface, REFIID iid, void **out )
 {
     struct mp_session *impl = mp_sess_from_iface( iface );
+    HRESULT hr;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaPlaybackSession_local ))
         *out = &impl->vtbl1;
@@ -780,6 +789,9 @@ static HRESULT WINAPI mp_sess_QI( void *iface, REFIID iid, void **out )
         *out = &impl->vtbl3;
     else
     {
+        hr = winrt_tracker_face( impl, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+
         FIXME( "mp_sess unsupported iid %s\n", debugstr_guid( iid ) );
         *out = NULL;
         return E_NOINTERFACE;
@@ -895,6 +907,7 @@ static const void * const mp_sess3_vtbl[] =
 struct mp_cmd_mgr { const void * const *vtbl; LONG ref; };
 static HRESULT WINAPI mp_cmd_QI( void *iface, REFIID iid, void **out )
 {
+    HRESULT hr;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaPlaybackCommandManager_local ))
     {
@@ -902,6 +915,8 @@ static HRESULT WINAPI mp_cmd_QI( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &((struct mp_cmd_mgr *)iface)->ref );
         return S_OK;
     }
+    hr = winrt_tracker_face( iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -922,6 +937,7 @@ static HRESULT WINAPI mp_cmd_put_IsEnabled( void *iface, boolean v ) { return S_
 struct mp_cmd_beh { const void * const *vtbl; LONG ref; INT32 rule; };
 static HRESULT WINAPI mp_beh_QI( void *iface, REFIID iid, void **out )
 {
+    HRESULT hr;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaPlaybackCommandManagerCommandBehavior_local ))
     {
@@ -929,6 +945,8 @@ static HRESULT WINAPI mp_beh_QI( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &((struct mp_cmd_beh *)iface)->ref );
         return S_OK;
     }
+    hr = winrt_tracker_face( iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -961,6 +979,7 @@ static HRESULT WINAPI mp3_get_PlaybackSession( void *iface, void **out );
 struct mp_break_mgr { const void * const *vtbl; LONG ref; struct media_player *player; };
 static HRESULT WINAPI mp_brk_QI( void *iface, REFIID iid, void **out )
 {
+    HRESULT hr;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaBreakManager_local ))
     {
@@ -968,6 +987,8 @@ static HRESULT WINAPI mp_brk_QI( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &((struct mp_break_mgr *)iface)->ref );
         return S_OK;
     }
+    hr = winrt_tracker_face( iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
     *out = NULL;
     return E_NOINTERFACE;
 }

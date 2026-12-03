@@ -84,6 +84,14 @@ static inline struct factory *impl_from_ICoreApplication( ICoreApplication *ifac
     return CONTAINING_RECORD( iface, struct factory, ICoreApplication_iface );
 }
 
+/* CoreRT's RCW: failing the {11d3b13a} (IReferenceTracker) query makes the
+ * projection glue store the raw pointer as a managed reference and the GC then
+ * walks into the Wine vtable (failfast c0000005 at mrt100_app+0x727d0). */
+extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
+
+static const GUID IID_IReferenceTracker_acore =
+    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+
 static HRESULT WINAPI activation_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct factory *impl = impl_from_IActivationFactory( iface );
@@ -155,6 +163,12 @@ static HRESULT WINAPI activation_factory_QueryInterface( IActivationFactory *ifa
         *out = &impl->IWineSessionProperties_iface;
         return S_OK;
     }
+
+    /* CoreRT's RCW: failing the {11d3b13a} query makes the projection glue store
+     * the raw pointer as a managed reference and the GC walks into the Wine
+     * vtable (failfast c0000005 at mrt100_app+0x727d0). */
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_acore ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -522,11 +536,6 @@ static inline struct activated_event_args *impl_from_IProtocolActivatedEventArgs
 
 static ULONG WINAPI splash_AddRef( void *iface );
 static ULONG WINAPI splash_Release( void *iface );
-
-extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
-
-static const GUID IID_IReferenceTracker_acore =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 
 static HRESULT WINAPI activated_event_args_QueryInterface( __x_ABI_CWindows_CApplicationModel_CActivation_CIActivatedEventArgs *iface, REFIID iid, void **out )
 {

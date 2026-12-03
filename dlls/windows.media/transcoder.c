@@ -979,6 +979,7 @@ static inline struct media_transcoder_statics *impl_from_IActivationFactory( IAc
 static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct media_transcoder_statics *impl = impl_from_IActivationFactory( iface );
+    HRESULT hr;
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
@@ -991,6 +992,9 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
         IInspectable_AddRef( *out );
         return S_OK;
     }
+
+    hr = winrt_tracker_face( impl, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;

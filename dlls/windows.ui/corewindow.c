@@ -466,6 +466,11 @@ static HRESULT WINAPI core_dispatcher_QueryInterface( ICoreDispatcher *iface, RE
         *out = &impl->IWeakReferenceSource_iface;
         return S_OK;
     }
+    /* CoreRT's RCW: failing the {11d3b13a} query makes the projection glue store
+     * the raw pointer as a managed reference and the GC walks into the Wine
+     * vtable (failfast c0000005 at mrt100_app+0x727d0). */
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_cw ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "%s E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL; return E_NOINTERFACE;
 }

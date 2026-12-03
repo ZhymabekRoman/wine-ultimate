@@ -1811,6 +1811,7 @@ static inline struct audio_graph_factory *impl_from_IActivationFactory( IActivat
 static HRESULT WINAPI graph_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct audio_graph_factory *impl = impl_from_IActivationFactory( iface );
+    HRESULT hr;
     if (!out) return E_POINTER;
 
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
@@ -1823,6 +1824,9 @@ static HRESULT WINAPI graph_factory_QueryInterface( IActivationFactory *iface, R
         IActivationFactory_AddRef( iface );
         return S_OK;
     }
+
+    hr = winrt_tracker_face( impl, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
 
     WARN( "unsupported IID %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -1934,6 +1938,7 @@ static inline struct settings_factory *impl_from_settings_factory( IActivationFa
 static HRESULT WINAPI settings_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct settings_factory *impl = impl_from_settings_factory( iface );
+    HRESULT hr;
     if (!out) return E_POINTER;
 
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
@@ -1946,6 +1951,9 @@ static HRESULT WINAPI settings_factory_QueryInterface( IActivationFactory *iface
         IActivationFactory_AddRef( iface );
         return S_OK;
     }
+
+    hr = winrt_tracker_face( impl, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
 
     WARN( "unsupported IID %s\n", debugstr_guid( iid ) );
     *out = NULL;

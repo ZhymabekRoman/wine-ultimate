@@ -29,6 +29,14 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(mediacontrol);
 
+/* CoreRT's RCW: failing the {11d3b13a} (IReferenceTracker) query makes the
+ * projection glue store the raw pointer as a managed reference and the GC then
+ * walks into the Wine vtable (failfast c0000005 at mrt100_app+0x727d0). */
+extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
+
+static const GUID IID_IReferenceTracker_mctl =
+    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+
 static EventRegistrationToken dummy_token = {.value = 0xdeadbeef};
 
 struct media_control_statics
@@ -73,6 +81,9 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
         IInspectable_AddRef( *out );
         return S_OK;
     }
+
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_mctl ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -174,6 +185,9 @@ static HRESULT WINAPI music_properties_QueryInterface( IMusicDisplayProperties *
         IInspectable_AddRef( *out );
         return S_OK;
     }
+
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_mctl ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -369,6 +383,9 @@ static HRESULT WINAPI video_properties_QueryInterface( IVideoDisplayProperties *
         return S_OK;
     }
 
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_mctl ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
+
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -492,6 +509,9 @@ static HRESULT WINAPI display_updater_QueryInterface( ISystemMediaTransportContr
         IInspectable_AddRef( *out );
         return S_OK;
     }
+
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_mctl ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -756,6 +776,9 @@ static HRESULT WINAPI button_pressed_args_QueryInterface( ISystemMediaTransportC
         return S_OK;
     }
 
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_mctl ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
+
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -873,6 +896,9 @@ static HRESULT WINAPI media_control_QueryInterface( ISystemMediaTransportControl
         IInspectable_AddRef( *out );
         return S_OK;
     }
+
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_mctl ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
