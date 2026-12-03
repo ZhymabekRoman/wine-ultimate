@@ -364,6 +364,18 @@ static inline struct application_languages *application_languages_from_projectio
     return CONTAINING_RECORD( iface, struct application_languages, projection_iface );
 }
 
+/* Slots recover the projection object from rdx (the RCW), but the app hands its
+ * own CoreRT object in rdx for some entries (e.g. the string-equality IndexOf
+ * probe, rdx = a small managed heap pointer).  When rdx is not a readable impl,
+ * recover from `this` instead: the callee's rcx is the face slot address, and
+ * entry k of the face lives at projection_iface + 8*k inside the struct. */
+static inline struct application_languages *lang_projection_owner( void *this, UINT slot,
+                                                                   struct application_languages *impl )
+{
+    if (impl && !IsBadReadPtr( impl, sizeof(void *) )) return impl;
+    return application_languages_from_projection( (char *)this - slot * sizeof(void *) );
+}
+
 /* Shared sentinel probe: projected-method out slots can hold -1 / 0xC sentinels,
  * so only write through a plausible pointer.  Reused by every projection slot. */
 static inline void mda_write( void *dst, UINT64 v )
@@ -387,7 +399,8 @@ static HRESULT WINAPI lang_projection_Entry( void *this, struct application_lang
                                              UINT32 arg, IVectorView_HSTRING **out )
 {
     IVectorView_HSTRING *view;
-    (void)this; (void)arg;
+    (void)arg;
+    impl = lang_projection_owner( this, 0, impl );
     view = projection_view( impl );
     mda_write( out, (UINT64)(UINT_PTR)view );
     return view ? S_OK : E_OUTOFMEMORY;
@@ -397,16 +410,22 @@ static HRESULT WINAPI lang_projection_QueryInterface( void *this, struct applica
                                                       REFIID iid, void **out )
 {
     IVectorView_HSTRING *view;
-    HRESULT hr;
-    (void)this;
+    impl = lang_projection_owner( this, 9, impl );
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IReferenceTracker_glob ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_glob ))
+        IsEqualGUID( iid, &IID_IAgileObject ))
     {
         IUnknown_AddRef( &impl->IActivationFactory_iface );
         *out = &impl->projection_iface;
         return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_glob ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_glob ))
+    {
+        UINT32 count = 0;
+        view = projection_view( impl );
+        if (view) IVectorView_HSTRING_get_Size( view, &count );
+        return RoapiGetTrackerFace( impl, GLOB_PROPERTY_TYPE_INDICATIVE_UNKNOWN, count, out );
     }
     view = projection_view( impl );
     if (view)
@@ -419,26 +438,26 @@ static HRESULT WINAPI lang_projection_QueryInterface( void *this, struct applica
 
 static ULONG WINAPI lang_projection_AddRef( void *this, struct application_languages *impl )
 {
-    (void)this;
+    impl = lang_projection_owner( this, 10, impl );
     return IUnknown_AddRef( &impl->IActivationFactory_iface );
 }
 
 static ULONG WINAPI lang_projection_Release( void *this, struct application_languages *impl )
 {
-    (void)this;
+    impl = lang_projection_owner( this, 11, impl );
     return IUnknown_Release( &impl->IActivationFactory_iface );
 }
 
 static HRESULT WINAPI lang_projection_Enable( void *this, struct application_languages *impl )
 {
-    (void)this; (void)impl;
+    (void)lang_projection_owner( this, 5, impl );
     return S_OK;
 }
 
 static HRESULT WINAPI lang_projection_GetCounts( void *this, struct application_languages *impl,
                                                  ULONG *external, ULONG *weak )
 {
-    (void)this; (void)impl;
+    (void)lang_projection_owner( this, 6, impl );
     if (external) *external = 1;
     if (weak) *weak = 0;
     return S_OK;
@@ -450,7 +469,7 @@ static HRESULT WINAPI lang_projection_GetAt( void *this, struct application_lang
     IVectorView_HSTRING *view;
     HSTRING str = NULL;
     HRESULT hr;
-    (void)this;
+    impl = lang_projection_owner( this, 1, impl );
     view = projection_view( impl );
     if (!view) return E_OUTOFMEMORY;
     if (FAILED( hr = IVectorView_HSTRING_GetAt( view, index, &str ))) return hr;
@@ -463,7 +482,7 @@ static HRESULT WINAPI lang_projection_GetAt( void *this, struct application_lang
 static HRESULT WINAPI lang_projection_get_Size( void *this, struct application_languages *impl, UINT32 *value )
 {
     IVectorView_HSTRING *view;
-    (void)this;
+    impl = lang_projection_owner( this, 2, impl );
     view = projection_view( impl );
     return view ? IVectorView_HSTRING_get_Size( view, value ) : E_OUTOFMEMORY;
 }
@@ -472,10 +491,12 @@ static HRESULT WINAPI lang_projection_IndexOf( void *this, struct application_la
                                                HSTRING element, UINT32 *index, boolean *found )
 {
     IVectorView_HSTRING *view;
-    (void)this;
+    HSTRING probe;
+    HRESULT hr;
+    impl = lang_projection_owner( this, 3, impl );
     view = projection_view( impl );
     if (!view) return E_OUTOFMEMORY;
-    HSTRING probe = hstring_rcw_unwrap( element );
+    probe = hstring_rcw_unwrap( element );
     /* The app hands the element back as a projected-string RCW; unwrap it
      * before the ordinal compare so it reads as a {length, buffer} header. */
     hr = IVectorView_HSTRING_IndexOf( view, probe, index, found );
@@ -486,7 +507,7 @@ static HRESULT WINAPI lang_projection_GetMany( void *this, struct application_la
                                                UINT32 start, UINT32 size, HSTRING *items, UINT *count )
 {
     IVectorView_HSTRING *view;
-    (void)this;
+    impl = lang_projection_owner( this, 4, impl );
     view = projection_view( impl );
     return view ? IVectorView_HSTRING_GetMany( view, start, size, items, count ) : E_OUTOFMEMORY;
 }
@@ -496,7 +517,7 @@ static HRESULT WINAPI lang_projection_GetMany( void *this, struct application_la
 static UINT64 WINAPI lang_projection_get_Languages( void *this, struct application_languages *impl )
 {
     IVectorView_HSTRING *view;
-    (void)this;
+    impl = lang_projection_owner( this, 7, impl );
     view = projection_view( impl );
     return (UINT64)(UINT_PTR)view;
 }

@@ -34,6 +34,18 @@ static inline int slot_writable( const void *p )
     return !!(info.Protect & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
 }
 
+/* The app passes CoreRT managed pointers (its own String objects, e.g.
+ * 0xFFFFFFFF14B7A547) where the projection expects HSTRING headers; probe the
+ * first header u32 before dereferencing. */
+static inline int slot_readable( const void *p )
+{
+    MEMORY_BASIC_INFORMATION info;
+    if (!p) return 0;
+    if (!VirtualQuery( p, &info, sizeof(info) )) return 0;
+    return !!(info.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+                              PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+}
+
 /*
  *
  * IIterator<HSTRING>
@@ -67,17 +79,14 @@ static HRESULT WINAPI iterator_hstring_QueryInterface( IIterator_HSTRING *iface,
        IsEqualGUID(iid, &IID_IAgileObject) ||
        IsEqualGUID(iid, &IID_IIterator_HSTRING))
     {
-       /* CoreRT calls face entries directly (entry k = [obj + 8*k]), so hand out
-        * the Mda method-first array, not the COM face. */
-       IInspectable_AddRef((*out = &impl->face));
+       IInspectable_AddRef((*out = iface));
        return S_OK;
     }
 
    if (IsEqualGUID(iid, &IID_IReferenceTrackerTarget_glob) ||
        IsEqualGUID(iid, &IID_IReferenceTracker_glob))
     {
-       IInspectable_AddRef((*out = &impl->IIterator_HSTRING_iface));
-       return S_OK;
+       return RoapiGetTrackerFace( impl, GLOB_PROPERTY_TYPE_INDICATIVE_UNKNOWN, impl->size, out );
     }
 
     WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
@@ -227,15 +236,13 @@ static HRESULT STDMETHODCALLTYPE hstring_vector_QueryInterface(IVectorView_HSTRI
         return E_NOINTERFACE;
     }
 
-    /* CoreRT derefs [slot + 0x10] on the projection face; the IVectorView slots
-     * (QI/AddRef/Release + GetIids/GetRCN/GetTL + GetAt/GetSize/IndexOf/GetMany)
-     * answer the projected IObservableVector prefix directly. */
+    /* CoreRT derefs [slot + 0x10] on the projection face; the {11d3b13a}
+     * tracker/IPropertyValue sub-interface gets combase's shared 11-slot face,
+     * seeded with this view's element count as the projected value size. */
     if (IsEqualGUID(iid, &IID_IReferenceTrackerTarget_glob) ||
         IsEqualGUID(iid, &IID_IReferenceTracker_glob))
     {
-        IUnknown_AddRef(iface);
-        *out = (IVectorView_HSTRING *)&impl->view_face;
-        return S_OK;
+        return RoapiGetTrackerFace( impl, GLOB_PROPERTY_TYPE_INDICATIVE_UNKNOWN, impl->count, out );
     }
 
     if (IsEqualGUID(iid, &IID_IUnknown) ||
@@ -244,21 +251,21 @@ static HRESULT STDMETHODCALLTYPE hstring_vector_QueryInterface(IVectorView_HSTRI
         IsEqualGUID(iid, &IID_IVectorView_HSTRING))
     {
         IUnknown_AddRef(iface);
-        *out = &impl->view_face;
+        *out = iface;
         return S_OK;
     }
 
     if (IsEqualGUID(iid, &IID_IIterable_HSTRING))
     {
         IUnknown_AddRef(iface);
-        *out = (IIterable_HSTRING *)&impl->iterable_face;
+        *out = &impl->IIterable_HSTRING_iface;
         return S_OK;
     }
 
     if (IsEqualGUID(iid, &IID_IVector_HSTRING))
     {
         IUnknown_AddRef(iface);
-        *out = (IVector_HSTRING *)&impl->ivector_face;
+        *out = &impl->IVector_HSTRING_iface;
         return S_OK;
     }
 
@@ -354,7 +361,8 @@ static HRESULT STDMETHODCALLTYPE hstring_vector_IndexOf(IVectorView_HSTRING *ifa
     /* CoreRT passes its own String objects (not HSTRING headers) through the
      * projection; match the head element for anything that is not a readable
      * HSTRING, which is the app's "current language first" expectation. */
-    if ((UINT_PTR)element < 0x10000 || (UINT_PTR)element == ~(UINT_PTR)0 || *(const UINT32 *)element > 0x10000
+    if ((UINT_PTR)element < 0x10000 || (UINT_PTR)element == ~(UINT_PTR)0 || !slot_readable( element )
+            || *(const UINT32 *)element > 0x10000
             || IsBadReadPtr( *(const WCHAR **)((const char *)element + sizeof(UINT_PTR)),
                              *(const UINT32 *)element * sizeof(WCHAR) ))
     {
@@ -718,10 +726,10 @@ HRESULT hstring_vector_create(HSTRING *values, SIZE_T count, IVectorView_HSTRING
     return S_OK;
 }
 
-/* Map an Mda face pointer back to the COM IVectorView interface pointer. */
+/* Return the COM IVectorView interface pointer (passthrough for COM faces). */
 IVectorView_HSTRING *hstring_vector_com_iface( IVectorView_HSTRING *face )
 {
-    return (IVectorView_HSTRING *)((const void **)face - 3);
+    return face;
 }
 
 /* Release through the Mda face array (entry 2, COM order), not the COM lpVtbl. */
@@ -768,12 +776,12 @@ static HRESULT WINAPI hstring_rcw_Entry( void *this, struct hstring_rcw *obj, UI
 
 static HRESULT WINAPI hstring_rcw_QI( void *this, struct hstring_rcw *obj, REFIID iid, void **out )
 {
-    (void)this; (void)iid;
-    if (out)
-    {
-        *out = obj;
-        InterlockedIncrement( &obj->ref );
-    }
+    (void)this;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IReferenceTrackerTarget_glob ) || IsEqualGUID( iid, &IID_IReferenceTracker_glob ))
+        return RoapiGetTrackerFace( obj->str, GLOB_PROPERTY_TYPE_STRING, obj->length, out );
+    *out = obj;
+    InterlockedIncrement( &obj->ref );
     return S_OK;
 }
 
@@ -837,7 +845,7 @@ static HRESULT WINAPI hstring_rcw_IndexOf( void *this, struct hstring_rcw *obj, 
     HSTRING probe = element;
     INT32 order = 1;
     (void)this;
-    if (probe && (UINT_PTR)probe > 0x10000 && *(const UINT32 *)probe > 0x10000)
+    if (probe && (UINT_PTR)probe > 0x10000 && slot_readable( probe ) && *(const UINT32 *)probe > 0x10000)
         probe = ((struct hstring_rcw *)probe)->str; /* RCW probe */
     if (index && (UINT_PTR)index > 0x10000 && (UINT_PTR)index != ~(UINT_PTR)0) *index = 0;
     if (found && (UINT_PTR)found > 0x10000 && (UINT_PTR)found != ~(UINT_PTR)0)
@@ -876,7 +884,7 @@ static UINT64 hstring_rcw_wrap( HSTRING str )
  * by every projected face that receives a string argument from the app. */
 HSTRING hstring_rcw_unwrap( HSTRING s )
 {
-    if (s && (UINT_PTR)s > 0x10000 && *(const UINT32 *)s > 0x10000)
+    if (s && (UINT_PTR)s > 0x10000 && slot_readable( s ) && *(const UINT32 *)s > 0x10000)
         return ((struct hstring_rcw *)s)->str;
     return s;
 }
@@ -894,11 +902,12 @@ DEFINE_IINSPECTABLE_(iterable_view_hstring, IIterable_HSTRING, struct hstring_ve
 static HRESULT WINAPI iterable_view_hstring_QI( IIterable_HSTRING *iface, REFIID iid, void **out )
 {
     struct hstring_vector *impl = view_impl_from_IIterable_HSTRING( iface );
-    if (IsEqualGUID( iid, &IID_IReferenceTrackerTarget_glob ) || IsEqualGUID( iid, &IID_IReferenceTracker_glob ) ||
-        IsEqualGUID( iid, &IID_IIterable_HSTRING ))
+    if (IsEqualGUID( iid, &IID_IReferenceTrackerTarget_glob ) || IsEqualGUID( iid, &IID_IReferenceTracker_glob ))
+        return RoapiGetTrackerFace( impl, GLOB_PROPERTY_TYPE_INDICATIVE_UNKNOWN, impl->count, out );
+    if (IsEqualGUID( iid, &IID_IIterable_HSTRING ))
     {
         IUnknown_AddRef( iface );
-        *out = &impl->iterable_face;
+        *out = iface;
         return S_OK;
     }
     return iterable_view_hstring_QueryInterface( iface, iid, out );
@@ -919,7 +928,7 @@ static HRESULT WINAPI iterable_view_hstring_First( IIterable_HSTRING *iface, IIt
     IVectorView_HSTRING_AddRef((iter->view = &impl->IVectorView_HSTRING_iface));
     iter->size = impl->count;
 
-    *value = (IIterator_HSTRING *)&iter->face;
+    *value = &iter->IIterator_HSTRING_iface;
     return S_OK;
 }
 
@@ -951,11 +960,12 @@ DEFINE_IINSPECTABLE_(hstring_ivector, IVector_HSTRING, struct hstring_vector,
 static HRESULT WINAPI hstring_ivector_QI( IVector_HSTRING *iface, REFIID iid, void **out )
 {
     struct hstring_vector *impl = impl_from_IVector_HSTRING( iface );
-    if (IsEqualGUID( iid, &IID_IReferenceTrackerTarget_glob ) || IsEqualGUID( iid, &IID_IReferenceTracker_glob ) ||
-        IsEqualGUID( iid, &IID_IVector_HSTRING ))
+    if (IsEqualGUID( iid, &IID_IReferenceTrackerTarget_glob ) || IsEqualGUID( iid, &IID_IReferenceTracker_glob ))
+        return RoapiGetTrackerFace( impl, GLOB_PROPERTY_TYPE_INDICATIVE_UNKNOWN, impl->count, out );
+    if (IsEqualGUID( iid, &IID_IVector_HSTRING ))
     {
         IUnknown_AddRef( iface );
-        *out = &impl->ivector_face;
+        *out = iface;
         return S_OK;
     }
     return hstring_ivector_QueryInterface( iface, iid, out );

@@ -289,6 +289,7 @@
 @ stub ReleaseFuncDescs
 @ stdcall RoActivateInstance(ptr ptr)
 @ stub RoCaptureErrorContext
+@ stdcall RoapiGetTrackerFace(ptr long long ptr)
 @ stub RoClearError
 @ stdcall RoFailFastWithErrorContext(long)
 @ stub RoFreeParameterizedTypeExtra

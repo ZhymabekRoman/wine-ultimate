@@ -55,6 +55,14 @@ extern IActivationFactory *increment_rounder_factory;
 extern IActivationFactory *significant_digits_rounder_factory;
 extern const GUID IID_IReferenceTrackerTarget_glob;
 extern const GUID IID_IReferenceTracker_glob;
+/* combase's shared {11d3b13a} CoreRT projection tracker face (IUnknown 3 +
+ * IReferenceTracker 3 + IApplicationDataContainerMethods 2 + IPropertyValue 3,
+ * slots 5-10 method records).  type/count seed the IPropertyValue answers for
+ * the projected object (String/length for HSTRINGs, IndicativeUnknown/size for
+ * vector views — app-metadata PropertyValueType values). */
+#define GLOB_PROPERTY_TYPE_STRING 12
+#define GLOB_PROPERTY_TYPE_INDICATIVE_UNKNOWN 20
+extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
 HRESULT hstring_vector_create(HSTRING *values, SIZE_T count, IVectorView_HSTRING **out);
 void hstring_vector_release(IVectorView_HSTRING *iface); /* Mda face-aware: Release = face entry 6 */
 IVectorView_HSTRING *hstring_vector_com_iface(IVectorView_HSTRING *face);
