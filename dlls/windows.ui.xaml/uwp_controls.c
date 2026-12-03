@@ -194,6 +194,48 @@ HRESULT WINAPI uwp_cc_put_Content( void *iface, void *val )
     return S_OK;
 }
 
+/* --- IContentControl.Header --- */
+/* Windows Terminal sets TabViewItem.Header (IContentControl slots 8/9) to the
+ * tab title box (first "Untitled", then the profile / terminal title through
+ * Enroll + TitleChanged).  Our tab-strip painter resolves item text through
+ * uwp_tabview_get_item_title(), which reads the element text, so mirror a
+ * boxed-string header into the element text and invalidate. */
+static HRESULT WINAPI uwp_cc_get_Header( void *iface, void **out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (impl && impl->header)
+    {
+        *out = impl->header;
+        IInspectable_AddRef( (IInspectable *)*out );
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_cc_put_Header( void *iface, void *val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    WCHAR str_buf[256] = {0};
+
+    if (!impl) return S_OK;
+    if (val) IInspectable_AddRef( (IInspectable *)val );
+    if (impl->header) IInspectable_Release( impl->header );
+    impl->header = (IInspectable *)val;
+
+    if (val && uwp_unbox_string( val, str_buf, ARRAY_SIZE(str_buf) ) && str_buf[0])
+    {
+        uwp_elem_set_text( impl, str_buf );
+        TRACE( "uwp_cc_put_Header on %s (%s) -> %s\n",
+               debugstr_w(impl->class_name), debugstr_w(impl->name), debugstr_w(str_buf) );
+        g_layout_dirty = TRUE;
+        uwp_invalidate_window();
+        if (impl->island_hwnd && IsWindowVisible( impl->island_hwnd ))
+            InvalidateRect( impl->island_hwnd, NULL, FALSE );
+    }
+    return S_OK;
+}
+
 /* --- IButtonBase & IToggleButton --- */
 HRESULT WINAPI uwp_btn_get_Command( void *iface, void **out )
 {
@@ -545,7 +587,9 @@ const void *uwp_cc_vtbl[128] =
     [5] = uwp_sub_GetTrustLevel,
     [6] = uwp_cc_get_Content,
     [7] = uwp_cc_put_Content,
-    [8 ... 127] = uwp_generic_noop,
+    [8] = uwp_cc_get_Header,
+    [9] = uwp_cc_put_Header,
+    [10 ... 127] = uwp_generic_noop,
 };
 
 static HRESULT WINAPI uwp_bg_get_Background( void *iface, IInspectable **out )

@@ -26,6 +26,8 @@
 
 #include "wine/server.h"
 #include "wine/debug.h"
+
+#include "winternl.h"
 #include "mmsystem.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(console);
@@ -3213,6 +3215,45 @@ static NTSTATUS screen_buffer_ioctl( struct screen_buffer *screen_buffer, unsign
     }
 }
 
+/* Read a console client's initial title (STARTUPINFO lpTitle, kept in its
+ * PEB ProcessParameters WindowTitle). Used when a process attaches to the
+ * console (BIND_PID) so a freshly attached shell seeds the console title
+ * from its launch lpTitle, mirroring Windows conhost behaviour. */
+static BOOL get_process_title( DWORD pid, WCHAR *buf, DWORD buf_len )
+{
+    PROCESS_BASIC_INFORMATION pbi;
+    UNICODE_STRING title_str;
+    void *proc_params;
+    SIZE_T len;
+    ULONG res_len;
+    DWORD chars;
+    HANDLE proc;
+    BOOL ret = FALSE;
+
+    /* Wine uses the native (64-bit) PEB for 32-bit processes too */
+    static const SIZE_T pp_offset = FIELD_OFFSET( PEB, ProcessParameters );
+    static const SIZE_T title_offset = FIELD_OFFSET( RTL_USER_PROCESS_PARAMETERS, WindowTitle );
+
+    if (!(proc = OpenProcess( PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid ))) return FALSE;
+    if (!NtQueryInformationProcess( proc, ProcessBasicInformation, &pbi, sizeof(pbi), &res_len ) &&
+        pbi.PebBaseAddress &&
+        ReadProcessMemory( proc, (const char *)pbi.PebBaseAddress + pp_offset, &proc_params, sizeof(proc_params), &len ) &&
+        proc_params &&
+        ReadProcessMemory( proc, (const char *)proc_params + title_offset, &title_str, sizeof(title_str), &len ) &&
+        title_str.Buffer && title_str.Length && title_str.Length < 0x2000)
+    {
+        chars = min( title_str.Length / sizeof(WCHAR), buf_len - 1 );
+        if (ReadProcessMemory( proc, title_str.Buffer, buf, chars * sizeof(WCHAR), &len ) &&
+            len == chars * sizeof(WCHAR))
+        {
+            buf[chars] = 0;
+            ret = TRUE;
+        }
+    }
+    CloseHandle( proc );
+    return ret;
+}
+
 static NTSTATUS console_input_ioctl( struct console *console, unsigned int code, const void *in_data,
                                      size_t in_size, size_t *out_size )
 {
@@ -3220,6 +3261,15 @@ static NTSTATUS console_input_ioctl( struct console *console, unsigned int code,
 
     switch (code)
     {
+    case IOCTL_CONDRV_BIND_PID:
+        {
+            WCHAR title[256];
+            if (in_size != sizeof(unsigned int)) return STATUS_INVALID_PARAMETER;
+            if (get_process_title( *(const unsigned int *)in_data, title, ARRAY_SIZE(title) ))
+                status = set_console_title( console, title, (int)(wcslen(title) * sizeof(WCHAR)) );
+            else status = STATUS_SUCCESS;
+            return status;
+        }
     case IOCTL_CONDRV_GET_MODE:
         {
             DWORD *mode;

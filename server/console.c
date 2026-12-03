@@ -1262,7 +1262,13 @@ static void console_connection_ioctl( struct fd *fd, ioctl_code_t code, struct a
             if (!(process = get_process_from_id( pid ))) return;
 
             if (process->console)
+            {
                 current->process->console = (struct console *)grab_object( process->console );
+                /* forward the bind to the host so it can pick up the client's
+                 * launch title (PEB WindowTitle) as the console title */
+                if (process->console->server)
+                    queue_host_ioctl( process->console->server, IOCTL_CONDRV_BIND_PID, 0, async, NULL );
+            }
             else set_error( STATUS_ACCESS_DENIED );
             release_object( process );
             return;

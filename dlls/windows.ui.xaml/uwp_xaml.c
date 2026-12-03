@@ -1358,6 +1358,7 @@ static void uwp_element_destroy( struct uwp_element *impl )
     if (impl->command) IInspectable_Release( impl->command );
     if (impl->command_param) IInspectable_Release( impl->command_param );
     if (impl->tag) IInspectable_Release( impl->tag );
+    if (impl->header) IInspectable_Release( impl->header );
     if (impl->default_style_key) IInspectable_Release( impl->default_style_key );
     if (impl->items_source) IInspectable_Release( impl->items_source );
     if (impl->item_template) IInspectable_Release( impl->item_template );

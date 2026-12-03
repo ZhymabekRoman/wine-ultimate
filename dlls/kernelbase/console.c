@@ -392,6 +392,11 @@ BOOL WINAPI DECLSPEC_HOTPATCH AttachConsole( DWORD pid )
             STARTUPINFOW si;
             GetStartupInfoW( &si );
             init_console_std_handles( !(si.dwFlags & STARTF_USESTDHANDLES) );
+            /* a newly attached process takes ownership of the console title:
+             * apply its launch lpTitle (kept in PEB WindowTitle), as on Windows */
+            if (RtlGetCurrentPeb()->ProcessParameters->WindowTitle.Buffer &&
+                RtlGetCurrentPeb()->ProcessParameters->WindowTitle.Length)
+                SetConsoleTitleW( RtlGetCurrentPeb()->ProcessParameters->WindowTitle.Buffer );
         }
         else ret = FALSE;
     }
@@ -1143,7 +1148,9 @@ DWORD WINAPI DECLSPEC_HOTPATCH GetConsoleTitleA( LPSTR title, DWORD size )
  */
 DWORD WINAPI DECLSPEC_HOTPATCH GetConsoleTitleW( LPWSTR title, DWORD size )
 {
-    return get_console_title( title, size, TRUE );
+    DWORD ret = get_console_title( title, size, TRUE );
+    TRACE( "-> %s (%u)\n", debugstr_w( title ), size );
+    return ret;
 }
 
 
@@ -2461,4 +2468,9 @@ void init_console( void )
             params->ConsoleFlags &= ~2;
         }
     }
+
+    /* a process starting attached to a console takes ownership of its title:
+     * apply its launch lpTitle (kept in PEB WindowTitle), as on Windows */
+    if (params->ConsoleHandle && params->WindowTitle.Buffer && params->WindowTitle.Length)
+        SetConsoleTitleW( params->WindowTitle.Buffer );
 }

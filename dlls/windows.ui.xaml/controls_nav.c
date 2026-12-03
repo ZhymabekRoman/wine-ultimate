@@ -743,6 +743,41 @@ int uwp_tabview_get_items( struct uwp_element *tv, IInspectable **out_items, int
     return count;
 }
 
+/* Windows Terminal drives tab titles by setting TabViewItem.Header (native
+ * WinUI 2.8 container: the value lives in the app-side object's
+ * IContentControl store, not in our VM element).  Read it back through the
+ * item's own IContentControl::Header (slot 8) so the strip shows the real
+ * profile / terminal title. */
+static void tab_item_read_header( IInspectable *item, WCHAR *buf, int buf_len )
+{
+    static const GUID IID_IContentControl_WinUI_tab =
+        { 0x07e81761, 0x11b2, 0x52ae, { 0x8f, 0x8b, 0x4d, 0x53, 0xd2, 0xb5, 0x90, 0x0a } };
+    void *cc = NULL;
+
+    if (FAILED( IInspectable_QueryInterface( item, &IID_IContentControl_WinUI_tab, &cc ) ) || !cc)
+    {
+        cc = NULL;
+        if (FAILED( IInspectable_QueryInterface( item, &IID_IContentControl_UWP, &cc ) ) || !cc) return;
+    }
+    __TRY
+    {
+        HRESULT (STDMETHODCALLTYPE *get_Header)( void *, void ** ) =
+            (void *)((void **)cc)[8];
+        void *box = NULL;
+        if (SUCCEEDED( get_Header( cc, &box ) ) && box)
+        {
+            uwp_unbox_string( box, buf, buf_len );
+            IInspectable_Release( (IInspectable *)box );
+        }
+    }
+    __EXCEPT_ALL
+    {
+        TRACE( "tabtitle: header read threw %#lx\n", (unsigned long)GetExceptionCode() );
+    }
+    __ENDTRY;
+    IUnknown_Release( (IUnknown *)cc );
+}
+
 void uwp_tabview_get_item_title( IInspectable *item, WCHAR *buf, int buf_len )
 {
     if (!buf || buf_len <= 0) return;
@@ -769,6 +804,8 @@ void uwp_tabview_get_item_title( IInspectable *item, WCHAR *buf, int buf_len )
             }
             IUnknown_Release( (IUnknown *)vm );
         }
+        if (!buf[0])
+            tab_item_read_header( item, buf, buf_len );
         if (!buf[0])
         {
             struct uwp_element *el = uwp_elem_from_any( item );

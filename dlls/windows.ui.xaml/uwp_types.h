@@ -698,9 +698,9 @@ struct uwp_element
     UINT32 scp_seq;
     HWND island_hwnd;
     IInspectable *outer;
-    BOOL delegating;             /* outer is a real app-side element (answers IUIElement): refcounts delegate to it */
-    BOOL outer_pinned;           /* visual tree holds an explicit AddRef on outer to prevent GC while live */
-    BOOL in_visual_tree;         /* attached to a live visual tree / window / island / named table */
+    UINT8 delegating;            /* outer is a real app-side element (answers IUIElement): refcounts delegate to it */
+    UINT8 outer_pinned;          /* visual tree holds an explicit AddRef on outer to prevent GC while live */
+    UINT8 in_visual_tree;        /* attached to a live visual tree / window / island / named table */
     enum uwp_elem_kind kind;
     UINT64 class_flags;
     UINT64 class_flags2;
@@ -723,11 +723,12 @@ struct uwp_element
     struct uwp_dialog_ext *dialog;
     struct uwp_nav_ext *nav;
     struct uwp_style_anim_ext *style_anim;
-    int conn_id;
+    INT16 conn_id;
     UINT16 probe_flags;          /* UWP_PF_* negative-probe cache bits (cleared on DataContext/Content change) */
     struct uwp_element *parent;
     struct uwp_element *owner_component;
     IInspectable *content;       /* ContentControl/UserControl/Page/Border/ScrollViewer child */
+    IInspectable *header;        /* ContentControl.Header (boxed string or element) */
     IInspectable *pane;          /* SplitView.Pane */
     IInspectable *context_flyout; /* UIElement.ContextFlyout */
     IInspectable *flyout;         /* Button.Flyout */
