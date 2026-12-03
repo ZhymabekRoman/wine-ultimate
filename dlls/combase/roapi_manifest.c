@@ -1261,6 +1261,19 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
         return S_OK;
     }
 
+    /* Windows.Devices.Custom.* (CustomDevice + the IOControlCode/KnownDeviceTypes
+     * statics) is the raw device-I/O surface the CD playback path opens devices
+     * through; the class activation fails with "Failed to find library" on an
+     * unpackaged prefix and the .NET Native projection failfasts (c0000602) on the
+     * background thread that awaited it.  Route the namespace to the own-name
+     * builtin implementing the classes' DllGetActivationFactory, like the
+     * Geolocation route above. */
+    if (!wcsncmp(classid, L"Windows.Devices.Custom.", 23))
+    {
+        *out = wcsdup(L"windows.devices.custom.dll");
+        return S_OK;
+    }
+
     if (!wcscmp(classid, L"Windows.System.User"))
     {
         *out = wcsdup(L"windows.system.dll");

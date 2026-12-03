@@ -1,0 +1,167 @@
+/*
+ * Copyright 2026 Zhymabek Roman
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+ */
+
+#ifdef __WIDL__
+#pragma winrt ns_prefix
+#endif
+
+import "inspectable.idl";
+import "asyncinfo.idl";
+import "eventtoken.idl";
+import "windows.foundation.idl";
+import "windows.storage.streams.idl";
+
+namespace Windows.Devices.Custom {
+
+    interface ICustomDevice;
+    interface ICustomDeviceStatics;
+    interface IIOControlCode;
+    interface IIOControlCodeFactory;
+    interface IKnownDeviceTypesStatics;
+
+    runtimeclass CustomDevice;
+    runtimeclass IOControlCode;
+    runtimeclass KnownDeviceTypes;
+
+    declare {
+        interface Windows.Foundation.IAsyncOperation<Windows.Devices.Custom.CustomDevice *>;
+    }
+
+    [contractversion(1.0)]
+    apicontract CustomDeviceContract
+    {
+    }
+
+    [contract(Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    typedef enum DeviceAccessMode
+    {
+        Read      = 0,
+        Write     = 1,
+        ReadWrite = 2
+    } DeviceAccessMode;
+
+    [contract(Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    typedef enum DeviceSharingMode
+    {
+        Shared    = 0,
+        Exclusive = 1
+    } DeviceSharingMode;
+
+    [contract(Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    typedef enum IOControlAccessMode
+    {
+        Any       = 0,
+        Read      = 1,
+        Write     = 2,
+        ReadWrite = 3
+    } IOControlAccessMode;
+
+    [contract(Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    typedef enum IOControlBufferingMethod
+    {
+        Buffered     = 0,
+        DirectInput  = 1,
+        DirectOutput = 2,
+        Neither      = 3
+    } IOControlBufferingMethod;
+
+    [contract(Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    [exclusiveto(Windows.Devices.Custom.CustomDevice)]
+    [uuid(dd30251f-c48b-43bd-bcb1-dec88f15143e)]
+    interface ICustomDevice : IInspectable
+    {
+        [propget] HRESULT InputStream([out, retval] Windows.Storage.Streams.IInputStream **value);
+        [propget] HRESULT OutputStream([out, retval] Windows.Storage.Streams.IOutputStream **value);
+        HRESULT SendIOControlAsync([in] Windows.Devices.Custom.IIOControlCode *ioControlCode,
+                                   [in] Windows.Storage.Streams.IBuffer *inputBuffer,
+                                   [in] Windows.Storage.Streams.IBuffer *outputBuffer,
+                                   [out, retval] Windows.Foundation.IAsyncOperation<UINT32> **operation);
+        HRESULT TrySendIOControlAsync([in] Windows.Devices.Custom.IIOControlCode *ioControlCode,
+                                      [in] Windows.Storage.Streams.IBuffer *inputBuffer,
+                                      [in] Windows.Storage.Streams.IBuffer *outputBuffer,
+                                      [out, retval] Windows.Foundation.IAsyncOperation<boolean> **operation);
+    }
+
+    [contract(Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    [exclusiveto(Windows.Devices.Custom.CustomDevice)]
+    [uuid(c8220312-ef4c-46b1-a58e-eeb308dc8917)]
+    interface ICustomDeviceStatics : IInspectable
+    {
+        HRESULT GetDeviceSelector([in] GUID classGuid, [out, retval] HSTRING *value);
+        HRESULT FromIdAsync([in] HSTRING deviceId,
+                            [in] Windows.Devices.Custom.DeviceAccessMode desiredAccess,
+                            [in] Windows.Devices.Custom.DeviceSharingMode sharingMode,
+                            [out, retval] Windows.Foundation.IAsyncOperation<Windows.Devices.Custom.CustomDevice *> **operation);
+    }
+
+    [contract(Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    [uuid(0e9559e7-60c8-4375-a761-7f8808066c60)]
+    interface IIOControlCode : IInspectable
+    {
+        [propget] HRESULT AccessMode([out, retval] Windows.Devices.Custom.IOControlAccessMode *value);
+        [propget] HRESULT BufferingMethod([out, retval] Windows.Devices.Custom.IOControlBufferingMethod *value);
+        [propget] HRESULT Function([out, retval] UINT16 *value);
+        [propget] HRESULT DeviceType([out, retval] UINT16 *value);
+        [propget] HRESULT ControlCode([out, retval] UINT32 *value);
+    }
+
+    [contract(Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    [exclusiveto(Windows.Devices.Custom.IOControlCode)]
+    [uuid(856a7cf0-4c11-44ae-afc6-b8d4a212788f)]
+    interface IIOControlCodeFactory : IInspectable
+    {
+        HRESULT CreateIOControlCode([in] UINT16 deviceType,
+                                    [in] UINT16 function,
+                                    [in] Windows.Devices.Custom.IOControlAccessMode accessMode,
+                                    [in] Windows.Devices.Custom.IOControlBufferingMethod bufferingMethod,
+                                    [out, retval] Windows.Devices.Custom.IOControlCode **instance);
+    }
+
+    [contract(Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    [exclusiveto(Windows.Devices.Custom.KnownDeviceTypes)]
+    [uuid(ee5479c2-5448-45da-ad1b-24948c239094)]
+    interface IKnownDeviceTypesStatics : IInspectable
+    {
+        [propget] HRESULT Unknown([out, retval] UINT16 *value);
+    }
+
+    [contract(Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    [marshaling_behavior(agile)]
+    [static(Windows.Devices.Custom.ICustomDeviceStatics, Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    [threading(both)]
+    runtimeclass CustomDevice
+    {
+        [default] interface Windows.Devices.Custom.ICustomDevice;
+    }
+
+    [contract(Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    [activatable(Windows.Devices.Custom.IIOControlCodeFactory, Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    [marshaling_behavior(agile)]
+    [threading(both)]
+    runtimeclass IOControlCode
+    {
+        [default] interface Windows.Devices.Custom.IIOControlCode;
+    }
+
+    [contract(Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    [marshaling_behavior(agile)]
+    [static(Windows.Devices.Custom.IKnownDeviceTypesStatics, Windows.Devices.Custom.CustomDeviceContract, 1.0)]
+    runtimeclass KnownDeviceTypes
+    {
+    }
+}

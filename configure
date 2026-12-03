@@ -1606,6 +1606,7 @@ enable_windows_applicationmodel_resources_core
 enable_mrmcorer
 enable_windows_devices_bluetooth
 enable_windows_devices_enumeration
+enable_windows_devices_custom
 enable_windows_devices_haptics
 enable_windows_devices_input
 enable_windows_devices_radios
@@ -22991,6 +22992,7 @@ wine_fn_config_makefile dlls/windows.devices.bluetooth enable_windows_devices_bl
 wine_fn_config_makefile dlls/windows.devices.bluetooth/tests enable_tests
 wine_fn_config_makefile dlls/windows.devices.enumeration enable_windows_devices_enumeration
 wine_fn_config_makefile dlls/windows.devices.enumeration/tests enable_tests
+wine_fn_config_makefile dlls/windows.devices.custom enable_windows_devices_custom
 wine_fn_config_makefile dlls/windows.devices.haptics enable_windows_devices_haptics
 wine_fn_config_makefile dlls/windows.devices.input enable_windows_devices_input
 wine_fn_config_makefile dlls/windows.devices.input/tests enable_tests
