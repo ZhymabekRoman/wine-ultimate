@@ -1189,22 +1189,20 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
             }
         }
     }
-    else if (uwp_is_expander( impl ) || impl->kind == UWP_KIND_CONTENT_CONTROL)
+    else if (!wcscmp( dpname, L"Header" ) && !uwp_is_calendar_date_picker( impl ))
     {
-        boolean bv = FALSE;
-        if (uwp_is_expander( impl ) && !wcscmp( dpname, L"IsExpanded" ) && val && uwp_unbox_bool( val, &bv ))
-        {
-            impl->is_open = (bv != 0);
-            g_layout_dirty = TRUE;
-            uwp_invalidate_window();
-        }
-        else if (!wcscmp( dpname, L"Header" ) && val)
+        uwp_replace_iface( &impl->header, val );
+        if (val)
         {
             struct uwp_element *ch = uwp_elem_from_any( val );
             if (ch && ch != impl)
             {
-                uwp_replace_iface( &impl->pane, val );
+                if (uwp_is_expander( impl ) || impl->kind == UWP_KIND_CONTENT_CONTROL)
+                    uwp_replace_iface( &impl->pane, val );
                 ch->parent = impl;
+                if (impl->in_visual_tree) ch->in_visual_tree = impl->in_visual_tree;
+                if (impl->data_context && !ch->data_context)
+                    uwp_propagate_data_context( ch, impl->data_context );
                 g_layout_dirty = TRUE;
                 uwp_invalidate_window();
             }
@@ -1217,6 +1215,16 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
                     uwp_invalidate_window();
                 }
             }
+        }
+    }
+    if (uwp_is_expander( impl ))
+    {
+        boolean bv = FALSE;
+        if (!wcscmp( dpname, L"IsExpanded" ) && val && uwp_unbox_bool( val, &bv ))
+        {
+            impl->is_open = (bv != 0);
+            g_layout_dirty = TRUE;
+            uwp_invalidate_window();
         }
     }
     else if (uwp_is_pivot( impl ))
@@ -1589,10 +1597,16 @@ static void uwp_setval_post_commit( struct uwp_element *impl, const WCHAR *dpn, 
         return;
     }
     if (!dpn[0]) return;
-    if (!wcscmp( dpn, L"ItemsSource" ) || !wcscmp( dpn, L"Content" ) ||
+    if (!wcscmp( dpn, L"ItemsSource" ) || !wcscmp( dpn, L"Content" ) || !wcscmp( dpn, L"Header" ) ||
         !wcscmp( dpn, L"DataContext" ) || !wcscmp( dpn, L"Text" ) || !wcscmp( dpn, L"Visibility" ) ||
         !wcscmp( dpn, L"IsEnabled" ) || !wcscmp( dpn, L"IsActive" ))
     {
+        if (!wcscmp( dpn, L"Header" ) && val && !uwp_is_calendar_date_picker( impl ) && impl->loaded_fired)
+        {
+            struct uwp_element *ch = uwp_elem_from_any( val );
+            if (ch && ch != impl && !ch->loaded_fired)
+                uwp_fire_loaded_tree( ch );
+        }
         if (!wcscmp( dpn, L"Content" ) || !wcscmp( dpn, L"DataContext" ))
         {
             impl->probe_flags = 0;

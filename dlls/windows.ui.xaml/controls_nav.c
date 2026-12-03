@@ -743,16 +743,32 @@ int uwp_tabview_get_items( struct uwp_element *tv, IInspectable **out_items, int
     return count;
 }
 
-/* Windows Terminal drives tab titles by setting TabViewItem.Header (native
- * WinUI 2.8 container: the value lives in the app-side object's
- * IContentControl store, not in our VM element).  Read it back through the
- * item's own IContentControl::Header (slot 8) so the strip shows the real
- * profile / terminal title. */
+static void tab_header_extract_text( IInspectable *hdr, WCHAR *buf, int buf_len )
+{
+    struct uwp_element *hel;
+    if (!hdr || !buf || buf_len <= 0 || buf[0]) return;
+    if (uwp_unbox_string( hdr, buf, buf_len ) && buf[0]) return;
+    hel = uwp_elem_from_any( hdr );
+    if (hel) uwp_paint_first_subtree_text( hel, buf, (size_t)buf_len, 0 );
+}
+
+/* Windows Terminal drives tab titles by setting TabViewItem.Header (either as
+ * a boxed string or a UIElement subtree such as TabHeaderControl).  Read it
+ * from our element's stored header (populated by SetValue/put_Header) or via
+ * the item's IContentControl::Header (slot 8) and extract text or first subtree
+ * text so the strip shows the real profile / terminal title. */
 static void tab_item_read_header( IInspectable *item, WCHAR *buf, int buf_len )
 {
     static const GUID IID_IContentControl_WinUI_tab =
         { 0x07e81761, 0x11b2, 0x52ae, { 0x8f, 0x8b, 0x4d, 0x53, 0xd2, 0xb5, 0x90, 0x0a } };
+    struct uwp_element *el = uwp_elem_from_any( item );
     void *cc = NULL;
+
+    if (el && el->header)
+    {
+        tab_header_extract_text( el->header, buf, buf_len );
+        if (buf[0]) return;
+    }
 
     if (FAILED( IInspectable_QueryInterface( item, &IID_IContentControl_WinUI_tab, &cc ) ) || !cc)
     {
@@ -762,11 +778,11 @@ static void tab_item_read_header( IInspectable *item, WCHAR *buf, int buf_len )
     __TRY
     {
         HRESULT (STDMETHODCALLTYPE *get_Header)( void *, void ** ) =
-            (void *)((void **)cc)[8];
+            (void *)((void ***)cc)[0][8];
         void *box = NULL;
         if (SUCCEEDED( get_Header( cc, &box ) ) && box)
         {
-            uwp_unbox_string( box, buf, buf_len );
+            tab_header_extract_text( (IInspectable *)box, buf, buf_len );
             IInspectable_Release( (IInspectable *)box );
         }
     }
@@ -925,6 +941,8 @@ void uwp_tabview_sync_containers( struct uwp_element *tv )
             {
                 cel->parent = tlv;
                 uwp_apply_template_force( cel );
+                if (tlv->loaded_fired && !cel->loaded_fired)
+                    uwp_fire_loaded_tree( cel );
             }
         }
     }

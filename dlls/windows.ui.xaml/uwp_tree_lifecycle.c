@@ -137,6 +137,12 @@ void uwp_propagate_data_context( struct uwp_element *impl, IInspectable *dc )
         if (ch && (!ch->data_context || (old_dc && ch->data_context == old_dc)) && ch->data_context != dc)
             uwp_propagate_data_context( ch, dc );
     }
+    if (impl->header)
+    {
+        struct uwp_element *ch = uwp_elem_from_any( impl->header );
+        if (ch && ch != impl && (!ch->data_context || (old_dc && ch->data_context == old_dc)) && ch->data_context != dc)
+            uwp_propagate_data_context( ch, dc );
+    }
     if (impl->children_coll)
     {
         struct uwp_vec_view *v = CONTAINING_RECORD( impl->children_coll, struct uwp_vec_view, IInspectable_iface );
@@ -311,6 +317,11 @@ void uwp_fire_loaded_tree( struct uwp_element *el )
     if (el->content)
     {
         struct uwp_element *ch = uwp_elem_from_any( el->content );
+        if (ch && ch != el) uwp_fire_loaded_tree( ch );
+    }
+    if (el->header)
+    {
+        struct uwp_element *ch = uwp_elem_from_any( el->header );
         if (ch && ch != el) uwp_fire_loaded_tree( ch );
     }
     if (el->pane)

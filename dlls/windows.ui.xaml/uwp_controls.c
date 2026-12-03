@@ -223,15 +223,32 @@ static HRESULT WINAPI uwp_cc_put_Header( void *iface, void *val )
     if (impl->header) IInspectable_Release( impl->header );
     impl->header = (IInspectable *)val;
 
-    if (val && uwp_unbox_string( val, str_buf, ARRAY_SIZE(str_buf) ) && str_buf[0])
+    if (val)
     {
-        uwp_elem_set_text( impl, str_buf );
-        TRACE( "uwp_cc_put_Header on %s (%s) -> %s\n",
-               debugstr_w(impl->class_name), debugstr_w(impl->name), debugstr_w(str_buf) );
-        g_layout_dirty = TRUE;
-        uwp_invalidate_window();
-        if (impl->island_hwnd && IsWindowVisible( impl->island_hwnd ))
-            InvalidateRect( impl->island_hwnd, NULL, FALSE );
+        struct uwp_element *ch = uwp_elem_from_any( val );
+        if (ch && ch != impl)
+        {
+            ch->parent = impl;
+            if (impl->in_visual_tree) ch->in_visual_tree = impl->in_visual_tree;
+            if (impl->data_context && !ch->data_context)
+                uwp_propagate_data_context( ch, impl->data_context );
+            if (impl->loaded_fired && !ch->loaded_fired)
+                uwp_fire_loaded_tree( ch );
+            g_layout_dirty = TRUE;
+            uwp_invalidate_window();
+            if (impl->island_hwnd && IsWindowVisible( impl->island_hwnd ))
+                InvalidateRect( impl->island_hwnd, NULL, FALSE );
+        }
+        else if (uwp_unbox_string( val, str_buf, ARRAY_SIZE(str_buf) ) && str_buf[0])
+        {
+            uwp_elem_set_text( impl, str_buf );
+            TRACE( "uwp_cc_put_Header on %s (%s) -> %s\n",
+                   debugstr_w(impl->class_name), debugstr_w(impl->name), debugstr_w(str_buf) );
+            g_layout_dirty = TRUE;
+            uwp_invalidate_window();
+            if (impl->island_hwnd && IsWindowVisible( impl->island_hwnd ))
+                InvalidateRect( impl->island_hwnd, NULL, FALSE );
+        }
     }
     return S_OK;
 }
