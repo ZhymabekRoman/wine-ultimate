@@ -1979,19 +1979,21 @@ static HRESULT WINAPI mpl_src_GetSwitchPresentationMode( void *iface, INT32 *out
     return S_OK;
 }
 
-/* IMediaPlaybackList : IVector<MediaPlaybackItem*> slot order (windows.media.playback.idl):
- * AutoRepeat, Shuffle, CurrentItem, CurrentItemIndex, MoveNext, MovePrevious, MoveTo,
- * then IVector GetAt..ReplaceAll, then the six add/remove event pairs. */
+/* IMediaPlaybackList (windows.media.playback.idl):
+ * add/remove ItemFailed, CurrentItemChanged, ItemOpened, then get_Items,
+ * AutoRepeatEnabled, ShuffleEnabled, CurrentItem, CurrentItemIndex,
+ * MoveNext, MovePrevious, MoveTo. */
 static const void * const mpl1_vtbl[] =
 {
     mpl_QI, mpl_AddRef, mpl_Release, mpl_GetIids, mpl_GetRCN, mpl_GetTL,
-    mpl_get_AutoRepeat, mpl_put_AutoRepeat, mpl_get_Shuffle, mpl_put_Shuffle,
-    mpl_get_CurrentItem, mpl_put_CurrentItem, mpl_get_CurrentItemIndex, mpl_put_CurrentItemIndex,
+    mpl_add_ev, mpl_rem_ev,             /* ItemFailed */
+    mpl_add_ev, mpl_rem_ev,             /* CurrentItemChanged */
+    mpl_add_ev, mpl_rem_ev,             /* ItemOpened */
+    mpl_get_Items,
+    mpl_get_AutoRepeat, mpl_put_AutoRepeat,
+    mpl_get_Shuffle, mpl_put_Shuffle,
+    mpl_get_CurrentItem, mpl_get_CurrentItemIndex,
     mpl_MoveNext, mpl_MovePrevious, mpl_MoveTo,
-    mpl_GetAt, mpl_GetView, mpl_GetSize, mpl_IndexOf, mpl_SetAt, mpl_InsertAt,
-    mpl_RemoveAt, mpl_Append, mpl_RemoveAtEnd, mpl_Clear, mpl_GetMany, mpl_ReplaceAll,
-    mpl_add_ev, mpl_rem_ev, mpl_add_ev, mpl_rem_ev, mpl_add_ev, mpl_rem_ev,
-    mpl_add_ev, mpl_rem_ev, mpl_add_ev, mpl_rem_ev, mpl_add_ev, mpl_rem_ev,
 };
 
 /* CoreRT projects {11d3b13a} (IReferenceTracker on its runtime, IApplicationDataContainerMethods
@@ -2007,19 +2009,22 @@ static const void * const reference_tracker_vtbl[] =
     mpl_get_AutoRepeat, mpl_put_AutoRepeat, mpl_get_Shuffle, mpl_put_Shuffle,
     mpl_get_CurrentItem, mpl_put_CurrentItem, mpl_get_CurrentItemIndex, mpl_put_CurrentItemIndex,
     mpl_MoveNext, mpl_MovePrevious, mpl_MoveTo, mpl_GetAt, mpl_GetView, mpl_GetSize,
-    mpl_IndexOf,
+    mpl_IndexOf, mpl_SetAt, mpl_InsertAt, mpl_RemoveAt, mpl_Append, mpl_RemoveAtEnd,
+    mpl_Clear, mpl_GetMany, mpl_ReplaceAll,
 };
 static struct reference_tracker reference_tracker = { (const void **)reference_tracker_vtbl };
 static const void * const mpl2_vtbl[] =
 {
     mpl_QI, mpl_AddRef, mpl_Release, mpl_GetIids, mpl_GetRCN, mpl_GetTL,
-    mpl2_get_MaxKeepOpen, mpl2_put_MaxKeepOpen, mpl2_get_MaxPrefetch, mpl2_put_MaxPrefetch,
-    mpl2_get_StartingItem, mpl2_put_StartingItem, mpl2_get_ShuffledItems, mpl2_SetShuffledItems,
+    mpl2_get_MaxPrefetch, mpl2_put_MaxPrefetch,
+    mpl2_get_StartingItem, mpl2_put_StartingItem,
+    mpl2_get_ShuffledItems, mpl2_SetShuffledItems,
 };
 static const void * const mpl3_vtbl[] =
 {
     mpl_QI, mpl_AddRef, mpl_Release, mpl_GetIids, mpl_GetRCN, mpl_GetTL,
-    mpl3_get_AutoPlay, mpl3_put_AutoPlay, mpl_add_ev, mpl_rem_ev,
+    mpl2_get_MaxKeepOpen, mpl2_put_MaxKeepOpen,
+    mpl3_get_AutoPlay, mpl3_put_AutoPlay,
 };
 static const void * const mpl_src_vtbl[] =
 {
@@ -2285,9 +2290,20 @@ static const void * const mpi_tracker_vtbl[] =
 };
 static struct reference_tracker reference_tracker_mpi = { (const void **)mpi_tracker_vtbl };
 
-static HRESULT media_playback_item_create( void **out )
+static HRESULT media_playback_item_create_builtin( void **out )
 {
     struct media_playback_item *impl;
+    if (!out) return E_POINTER;
+    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
+    impl->vtbl1 = mpi1_vtbl;
+    impl->vtbl2 = mpi2_vtbl;
+    impl->ref = 1;
+    *out = &impl->vtbl1;
+    return S_OK;
+}
+
+static HRESULT media_playback_item_create( void **out )
+{
     if (!out) return E_POINTER;
     /* A CoreRT app image carries the class's real projection vtable (the Mda
      * class-info instantiated form); hand the app its own projection object so
@@ -2311,12 +2327,7 @@ static HRESULT media_playback_item_create( void **out )
         }
         WindowsDeleteString( class_str );
     }
-    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
-    impl->vtbl1 = mpi1_vtbl;
-    impl->vtbl2 = mpi2_vtbl;
-    impl->ref = 1;
-    *out = &impl->vtbl1;
-    return S_OK;
+    return media_playback_item_create_builtin( out );
 }
 
 static HRESULT WINAPI mpi_fac_QI( IActivationFactory *iface, REFIID iid, void **out )
@@ -2326,7 +2337,7 @@ static HRESULT WINAPI mpi_fac_QI( IActivationFactory *iface, REFIID iid, void **
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
     {
         *out = iface;
-        InterlockedIncrement( (LONG *)&iface->lpVtbl );
+        IActivationFactory_AddRef( iface );
         return S_OK;
     }
     FIXME( "unsupported iid %s.\n", debugstr_guid( iid ) );
@@ -2343,7 +2354,7 @@ static HRESULT WINAPI mpi_fac_ActivateInstance( IActivationFactory *iface, IInsp
     void *item;
     HRESULT hr;
     (void)iface;
-    if (FAILED( hr = media_playback_item_create( &item ) )) return hr;
+    if (FAILED( hr = media_playback_item_create_builtin( &item ) )) return hr;
     *out = (IInspectable *)item;
     return S_OK;
 }

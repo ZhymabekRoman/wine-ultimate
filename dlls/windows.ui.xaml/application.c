@@ -65,6 +65,8 @@ const GUID IID_IApplicationOverrides_WinUI =
     { 0xa33e81ef, 0xc665, 0x503b, { 0x88, 0x27, 0xd2, 0x7e, 0xf1, 0x72, 0x0a, 0x06 } };
 const GUID IID_IApplicationOverrides_UWP =
     { 0x25f99ff7, 0x9347, 0x459a, { 0x9f, 0xac, 0xb2, 0xd0, 0xe1, 0x1c, 0x1a, 0x0f } };
+static const GUID IID_ILaunchActivatedEventArgs_UWP =
+    { 0xfbc93e26, 0xa14a, 0x4b4f, { 0x82, 0xb0, 0x33, 0xbe, 0xd9, 0x20, 0xaf, 0x52 } };
 
 static HRESULT WINAPI app_view_activated_Invoke(
     __FITypedEventHandler_2_Windows__CApplicationModel__CCore__CCoreApplicationView_Windows__CApplicationModel__CActivation__CIActivatedEventArgs *iface,
@@ -89,9 +91,12 @@ static HRESULT WINAPI app_view_activated_Invoke(
                 if (kind == 0 /* ActivationKind_Launch */)
                 {
                     HRESULT (WINAPI *on_launched)( void *, void * ) = ov->lpVtbl->OnLaunched;
-                    WARN( "invoking UWP App OnLaunched via QI %p (overrides %p, args %p)\n",
-                           on_launched, overrides, args );
-                    if (on_launched) on_launched( overrides, args );
+                    void *launch_args = NULL;
+                    if (args) IInspectable_QueryInterface( (IInspectable *)args, &IID_ILaunchActivatedEventArgs_UWP, &launch_args );
+                    WARN( "invoking UWP App OnLaunched via QI %p (overrides %p, args %p, launch_args %p)\n",
+                           on_launched, overrides, args, launch_args );
+                    if (on_launched) on_launched( overrides, launch_args ? launch_args : (void *)args );
+                    if (launch_args) IInspectable_Release( (IInspectable *)launch_args );
                 }
                 else
                 {
@@ -1819,10 +1824,28 @@ static HRESULT WINAPI application_factory_CreateInstance( IApplicationFactory *i
     impl->ref = 1;
     impl->outer = outer;
 
-    if (!current_application)
+    if (!current_application || (outer && !current_application->outer))
     {
+        struct application *old = current_application;
+        if (old)
+        {
+            if (old->resources)
+            {
+                impl->resources = old->resources;
+                IInspectable_AddRef( impl->resources );
+            }
+            EnterCriticalSection( &xaml_event_cs );
+            impl->unhandled_exception_reg = old->unhandled_exception_reg;
+            impl->suspending_reg = old->suspending_reg;
+            impl->resuming_reg = old->resuming_reg;
+            memset( &old->unhandled_exception_reg, 0, sizeof(old->unhandled_exception_reg) );
+            memset( &old->suspending_reg, 0, sizeof(old->suspending_reg) );
+            memset( &old->resuming_reg, 0, sizeof(old->resuming_reg) );
+            LeaveCriticalSection( &xaml_event_cs );
+        }
         current_application = impl;
         IApplication_AddRef( &impl->IApplication_iface );
+        if (old) IApplication_Release( &old->IApplication_iface );
     }
 
     if (outer)

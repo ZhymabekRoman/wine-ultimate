@@ -630,7 +630,6 @@ static HRESULT get_system_media_transport_controls( HWND *window, ISystemMediaTr
 {
     static const WCHAR *media_control_statics_name = L"Windows.Media.SystemMediaTransportControls";
     ISystemMediaTransportControlsInterop *media_control_interop_statics = NULL;
-    IActivationFactory *factory = NULL;
     HSTRING str = NULL;
     HRESULT hr;
     HWND hwnd;
@@ -640,11 +639,7 @@ static HRESULT get_system_media_transport_controls( HWND *window, ISystemMediaTr
     if (!(hwnd = CreateWindowExW( 0, L"static", NULL, WS_POPUP, 0, 0, 0, 0, NULL, NULL, GetModuleHandleW( NULL ), NULL ))) return HRESULT_FROM_WIN32( GetLastError() );
 
     if (FAILED(hr = WindowsCreateString( media_control_statics_name, wcslen( media_control_statics_name ), &str ))) goto done;
-    if (SUCCEEDED(hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory )))
-    {
-        hr = IActivationFactory_QueryInterface( factory, &IID_ISystemMediaTransportControlsInterop, (void **)&media_control_interop_statics );
-        IActivationFactory_Release( factory );
-    }
+    hr = RoGetActivationFactory( str, &IID_ISystemMediaTransportControlsInterop, (void **)&media_control_interop_statics );
     if (SUCCEEDED(hr))
     {
         hr = ISystemMediaTransportControlsInterop_GetForWindow( media_control_interop_statics, hwnd, &IID_ISystemMediaTransportControls, (void **)controls );
