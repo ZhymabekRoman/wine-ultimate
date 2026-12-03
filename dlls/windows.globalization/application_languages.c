@@ -98,7 +98,6 @@ static IVectorView_HSTRING *projection_view( struct application_languages *impl 
     {
         IApplicationLanguagesStatics *statics = &impl->IApplicationLanguagesStatics_iface;
         application_languages_statics_get_Languages( statics, &impl->projection_view );
-        impl->projection_view = hstring_vector_com_iface( impl->projection_view );
     }
     return impl->projection_view;
 }
@@ -138,7 +137,7 @@ static HRESULT STDMETHODCALLTYPE application_languages_activation_factory_QueryI
          * pinterface; answer with the projected iterable face. */
         IVectorView_HSTRING *view = projection_view( languages );
         if (!view) return E_OUTOFMEMORY;
-        return IVectorView_HSTRING_QueryInterface( view, iid, out );
+        return IVectorView_HSTRING_QueryInterface( hstring_vector_com_iface( view ), iid, out );
     }
 
     FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
@@ -287,6 +286,7 @@ static HRESULT STDMETHODCALLTYPE application_languages_statics_put_PrimaryLangua
 static HRESULT STDMETHODCALLTYPE application_languages_statics_get_Languages(
         IApplicationLanguagesStatics *iface, IVectorView_HSTRING **value)
 {
+    struct application_languages *impl_statics = statics_impl( iface );
     WCHAR locale[LOCALE_NAME_MAX_LENGTH];
     HSTRING hstring;
     HRESULT hr;
@@ -295,6 +295,17 @@ static HRESULT STDMETHODCALLTYPE application_languages_statics_get_Languages(
 
     if (!value) return E_POINTER;
 
+    /* One cached view per singleton: the app caches the returned face and uses
+     * it across calls, so a fresh collection per call leaves dangling faces. */
+    if (impl_statics->projection_view)
+    {
+        IVectorView_HSTRING *view = impl_statics->projection_view;
+        IUnknown_AddRef( view );
+        *value = view;
+        TRACE( "serving cached view %p.\n", view );
+        return S_OK;
+    }
+
     if (!GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH) || !locale[0])
         wcscpy(locale, L"en-US");
 
@@ -302,6 +313,13 @@ static HRESULT STDMETHODCALLTYPE application_languages_statics_get_Languages(
         return hr;
 
     hr = hstring_vector_create(&hstring, 1, value);
+    if (SUCCEEDED(hr))
+    {
+        /* Pin the cached view: it is handed to the app repeatedly, and app-side
+         * Releases must not retire it. */
+        IUnknown_AddRef( *value );
+        impl_statics->projection_view = *value;
+    }
     TRACE("returning locale %s, hr %#lx, view %p.\n", wine_dbgstr_w(locale), hr, *value);
     return hr;
 }
@@ -361,7 +379,7 @@ static HRESULT WINAPI lang_projection_QueryInterface( void *iface, REFIID iid, v
         return S_OK;
     }
     view = projection_view( impl );
-    if (view) return IVectorView_HSTRING_QueryInterface( view, iid, out );
+    if (view) return IVectorView_HSTRING_QueryInterface( hstring_vector_com_iface( view ), iid, out );
     *out = NULL;
     return E_NOINTERFACE;
 }

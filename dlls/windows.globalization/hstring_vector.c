@@ -43,7 +43,7 @@ static inline int slot_writable( const void *p )
 struct iterator_hstring
 {
    IIterator_HSTRING IIterator_HSTRING_iface;
-   const void *face[9]; /* {11d3b13a} Mda face array: entry k = [face + 8*k] */
+   const void *face[12]; /* {11d3b13a} Mda face array: entry k = [face + 8*k] */
    LONG ref;
 
    IVectorView_HSTRING *view;
@@ -200,7 +200,7 @@ struct hstring_vector
     /* {11d3b13a} Mda method-first faces: the app calls entry k as [face + 8*k],
      * so each face is an inline method-pointer array (templates hstring_view_
      * tracker_vtbl, hstring_iterable_tracker_vtbl, hstring_ivector_tracker_vtbl). */
-    const void *view_face[9];
+    const void *view_face[12];
     const void *iterable_face[6];
     const void *ivector_face[15];
     LONG ref;
@@ -323,7 +323,11 @@ static HRESULT STDMETHODCALLTYPE hstring_vector_GetAt(IVectorView_HSTRING *iface
     if (!value) return E_POINTER;
     if (index >= impl->count) return E_BOUNDS;
     if ((UINT_PTR)value > 0x10000 && (UINT_PTR)value != ~(UINT_PTR)0)
-        return WindowsDuplicateString(impl->values[index], value);
+    {
+        HRESULT hr = WindowsDuplicateString(impl->values[index], value);
+        if (SUCCEEDED(hr)) *value = (HSTRING)(UINT_PTR)hstring_rcw_wrap( *value );
+        return hr;
+    }
     return S_OK;
 }
 
@@ -396,8 +400,11 @@ static HRESULT STDMETHODCALLTYPE hstring_vector_GetMany(IVectorView_HSTRING *ifa
     if (items_size && (UINT_PTR)items > 0x10000) memset(items, 0, items_size * sizeof(*items));
 
     for (i = start_index; i < impl->count && i < start_index + items_size; ++i)
-        if (FAILED(hr = WindowsDuplicateString(impl->values[i], items + i - start_index)))
-            break;
+    {
+        if (SUCCEEDED(hr = WindowsDuplicateString(impl->values[i], items + i - start_index)))
+            items[i - start_index] = (HSTRING)(UINT_PTR)hstring_rcw_wrap( items[i - start_index] );
+        else break;
+    }
 
     if (FAILED(hr)) while (i-- > start_index) WindowsDeleteString(items[i - start_index]);
     *count = i - start_index;
@@ -454,6 +461,18 @@ static ULONG WINAPI view_tracker_Release( void *iface )
 {
     return IVectorView_HSTRING_Release( &impl_from_tracker( iface )->IVectorView_HSTRING_iface );
 }
+static HRESULT WINAPI view_tracker_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    return IVectorView_HSTRING_GetIids( &impl_from_tracker( iface )->IVectorView_HSTRING_iface, count, iids );
+}
+static HRESULT WINAPI view_tracker_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return IVectorView_HSTRING_GetRuntimeClassName( &impl_from_tracker( iface )->IVectorView_HSTRING_iface, name );
+}
+static HRESULT WINAPI view_tracker_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    return IVectorView_HSTRING_GetTrustLevel( &impl_from_tracker( iface )->IVectorView_HSTRING_iface, level );
+}
 /* The app's glue consumes element getters from RAX (full 64-bit HSTRING). */
 static UINT64 WINAPI view_tracker_GetAt( void *iface, UINT32 index, HSTRING *value )
 {
@@ -483,8 +502,9 @@ static HRESULT WINAPI view_tracker_GetMany( void *iface, UINT32 start, UINT32 si
 
 static const void *const hstring_view_tracker_vtbl[] =
 {
-    view_tracker_GetAt, view_tracker_get_Size, view_tracker_IndexOf, view_tracker_GetMany,
     view_tracker_QI, view_tracker_AddRef, view_tracker_Release,
+    view_tracker_GetIids, view_tracker_GetRuntimeClassName, view_tracker_GetTrustLevel,
+    view_tracker_GetAt, view_tracker_get_Size, view_tracker_IndexOf, view_tracker_GetMany,
     tracker_Enable, tracker_GetCounts,
 };
 
@@ -623,10 +643,24 @@ static HRESULT WINAPI iterator_tracker_GetMany( void *iface, UINT32 size, HSTRIN
     return IIterator_HSTRING_GetMany( &iterator_impl_from_tracker( iface )->IIterator_HSTRING_iface, size, items, count );
 }
 
+static HRESULT WINAPI iterator_tracker_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    return IIterator_HSTRING_GetIids( &iterator_impl_from_tracker( iface )->IIterator_HSTRING_iface, count, iids );
+}
+static HRESULT WINAPI iterator_tracker_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return IIterator_HSTRING_GetRuntimeClassName( &iterator_impl_from_tracker( iface )->IIterator_HSTRING_iface, name );
+}
+static HRESULT WINAPI iterator_tracker_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    return IIterator_HSTRING_GetTrustLevel( &iterator_impl_from_tracker( iface )->IIterator_HSTRING_iface, level );
+}
+
 static const void *const iterator_tracker_vtbl[] =
 {
-    iterator_tracker_get_Current, iterator_tracker_get_HasCurrent, iterator_tracker_MoveNext, iterator_tracker_GetMany,
     iterator_tracker_QI, iterator_tracker_AddRef, iterator_tracker_Release,
+    iterator_tracker_GetIids, iterator_tracker_GetRuntimeClassName, iterator_tracker_GetTrustLevel,
+    iterator_tracker_get_Current, iterator_tracker_get_HasCurrent, iterator_tracker_MoveNext, iterator_tracker_GetMany,
     tracker_Enable, tracker_GetCounts,
 };
 
@@ -680,7 +714,7 @@ HRESULT hstring_vector_create(HSTRING *values, SIZE_T count, IVectorView_HSTRING
     impl->capacity = count;
     impl->values = buf;
 
-    *out = (IVectorView_HSTRING *)&impl->view_face;
+    *out = (IVectorView_HSTRING *)&impl->IVectorView_HSTRING_iface;
     return S_OK;
 }
 
@@ -690,78 +724,146 @@ IVectorView_HSTRING *hstring_vector_com_iface( IVectorView_HSTRING *face )
     return (IVectorView_HSTRING *)((const void **)face - 3);
 }
 
-/* Release through the Mda face array (entry 6), not the COM lpVtbl. */
+/* Release through the Mda face array (entry 2, COM order), not the COM lpVtbl. */
 void hstring_vector_release(IVectorView_HSTRING *iface)
 {
     const void *const *face = (const void *const *)iface;
-    ((HRESULT (WINAPI *)(void *))face[6])(iface);
+    ((HRESULT (WINAPI *)(void *))face[2])(iface);
 }
 
 /*
- * CoreRT element getters consume the returned HSTRING as an RCW object:
- * [obj + 0x10] is the projection vtable, entries are called as [obj + 0x10 +
- * 8*k] (method-first, IUnknown leading: QI, AddRef, Release, ToString,
- * get_Length).  The same object stays readable as a plain HSTRING header
- * (length at +0, buffer at +8), so the app's string marshalling needs no
- * special case.
+ * CoreRT element getters consume the returned HSTRING as an RCW object.
+ * Disassembly of the app's SharedLibrary glue (rcw wrapper at +0x82c8d0,
+ * thunk at +0x82c930) pins the layout:
+ *
+ *   rax = *(obj + 0)          ; the projection entry (face[0])
+ *   rcx = *(rax + 0)          ; "this" = face[0] address (never deref'd)
+ *   call rax                  ; entry(rcx=this, rdx=obj, r8=arg, r9=&result)
+ *
+ * so obj+0 must be a pointer to a face array whose first slot is a callable
+ * method, and that method receives the RCW in rdx plus the caller's out-slot
+ * in r9 (index/arg in r8).  The out-slot can hold sentinels (-1, 0xC), so
+ * writes go through the readable/writable probe pattern used by the faces.
+ * Every slot recovers the object from rdx; the face array lives inline in the
+ * object.  Entry hands back the plain HSTRING, which the framework's string
+ * factory consumes as a {length, buffer} header, so marshalling stays generic.
  */
 struct hstring_rcw
 {
+    const void **face;
+    const void *face_inline[12];
+    LONG ref;
+    HSTRING str;
     ULONG32 length;
     WCHAR *buffer;
-    const void **vtbl;
-    HSTRING str;
-    LONG ref;
 };
 
-static HRESULT WINAPI hstring_rcw_QI( struct hstring_rcw *this, REFIID iid, void **out )
+static HRESULT WINAPI hstring_rcw_Entry( void *this, struct hstring_rcw *obj, UINT32 arg, HSTRING *out )
 {
-    (void)iid;
-    this->ref++;
-    *out = this;
+    (void)this; (void)arg;
+    TRACE( "obj %p, out %p, str %s.\n", obj, out, debugstr_w( obj->buffer ) );
+    if (out && (UINT_PTR)out > 0x10000 && (UINT_PTR)out != ~(UINT_PTR)0) *out = obj->str;
     return S_OK;
 }
 
-static ULONG WINAPI hstring_rcw_AddRef( struct hstring_rcw *this )
+static HRESULT WINAPI hstring_rcw_QI( void *this, struct hstring_rcw *obj, REFIID iid, void **out )
 {
-    return InterlockedIncrement( &this->ref );
+    (void)this; (void)iid;
+    if (out)
+    {
+        *out = obj;
+        InterlockedIncrement( &obj->ref );
+    }
+    return S_OK;
 }
 
-static ULONG WINAPI hstring_rcw_Release( struct hstring_rcw *this )
+static ULONG WINAPI hstring_rcw_AddRef( void *this, struct hstring_rcw *obj )
 {
-    ULONG ref = InterlockedDecrement( &this->ref );
+    (void)this;
+    return InterlockedIncrement( &obj->ref );
+}
+
+static ULONG WINAPI hstring_rcw_Release( void *this, struct hstring_rcw *obj )
+{
+    ULONG ref;
+    (void)this;
+    ref = InterlockedDecrement( &obj->ref );
     if (!ref)
     {
-        WindowsDeleteString( this->str );
-        free( this );
+        WindowsDeleteString( obj->str );
+        free( obj );
     }
     return ref;
 }
 
-static UINT64 WINAPI hstring_rcw_ToString( struct hstring_rcw *this )
+static UINT64 WINAPI hstring_rcw_ToString( void *this, struct hstring_rcw *obj )
 {
-    return (UINT64)(UINT_PTR)this->str;
+    (void)this;
+    return (UINT64)(UINT_PTR)obj->str;
 }
 
-static UINT64 WINAPI hstring_rcw_get_Length( struct hstring_rcw *this )
+static UINT64 WINAPI hstring_rcw_get_Length( void *this, struct hstring_rcw *obj )
 {
-    return (UINT64)this->length;
+    (void)this;
+    return (UINT64)obj->length;
 }
 
-static const void *const hstring_rcw_vtbl[] =
+static HRESULT WINAPI hstring_rcw_GetIids( void *this, struct hstring_rcw *obj, ULONG *count, IID **iids )
 {
-    hstring_rcw_QI, hstring_rcw_AddRef, hstring_rcw_Release,
-    hstring_rcw_ToString, hstring_rcw_get_Length,
-};
+    (void)this; (void)obj;
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI hstring_rcw_GetRuntimeClassName( void *this, struct hstring_rcw *obj, HSTRING *name )
+{
+    static const WCHAR cn[] = L"Windows.Foundation.IReference`1<String>";
+    (void)this; (void)obj;
+    return WindowsCreateString( cn, ARRAY_SIZE(cn) - 1, name );
+}
+
+static HRESULT WINAPI hstring_rcw_GetTrustLevel( void *this, struct hstring_rcw *obj, TrustLevel *level )
+{
+    (void)this; (void)obj;
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+
+/* The app probes equality of two projected strings through IndexOf. */
+static HRESULT WINAPI hstring_rcw_IndexOf( void *this, struct hstring_rcw *obj, HSTRING element,
+                                           UINT32 *index, boolean *found )
+{
+    HSTRING probe = element;
+    INT32 order = 1;
+    (void)this;
+    if (probe && (UINT_PTR)probe > 0x10000 && *(const UINT32 *)probe > 0x10000)
+        probe = ((struct hstring_rcw *)probe)->str; /* RCW probe */
+    if (index && (UINT_PTR)index > 0x10000 && (UINT_PTR)index != ~(UINT_PTR)0) *index = 0;
+    if (found && (UINT_PTR)found > 0x10000 && (UINT_PTR)found != ~(UINT_PTR)0)
+    {
+        *found = probe == obj->str;
+        if (!*found && probe) *found = SUCCEEDED( WindowsCompareStringOrdinal( obj->str, probe, &order )) && !order;
+    }
+    return S_OK;
+}
 
 /* Duplicate str into an RCW-shaped object (ref 1); returns str on failure. */
 static UINT64 hstring_rcw_wrap( HSTRING str )
 {
+    static const void *const hstring_rcw_vtbl[] =
+    {
+        hstring_rcw_QI, hstring_rcw_AddRef, hstring_rcw_Release,
+        hstring_rcw_GetIids, hstring_rcw_GetRuntimeClassName, hstring_rcw_GetTrustLevel,
+        hstring_rcw_Entry, hstring_rcw_get_Length, hstring_rcw_IndexOf, hstring_rcw_ToString,
+        tracker_Enable, tracker_GetCounts,
+    };
     struct hstring_rcw *rcw = calloc( 1, sizeof(*rcw) );
     if (!rcw) return (UINT64)(UINT_PTR)str;
     rcw->length = WindowsGetStringLen( str );
     rcw->buffer = (WCHAR *)WindowsGetStringRawBuffer( str, NULL );
-    rcw->vtbl = (const void **)hstring_rcw_vtbl;
+    memcpy( (void *)rcw->face_inline, hstring_rcw_vtbl, sizeof(rcw->face_inline) );
+    rcw->face = rcw->face_inline;
     rcw->str = str;
     rcw->ref = 1;
     return (UINT64)(UINT_PTR)rcw;
