@@ -732,6 +732,140 @@ static void type_guid_gen5( const WCHAR *name, GUID *guid )
     guid->Data4[0] = (guid->Data4[0] & 0x3f) | 0x80;
 }
 
+/* Windows.Foundation.IReferenceTracker: the .NET Native / RHBinder projection stub.
+ * The app image's Mda class-info for every projected class is one shared 11-slot
+ * face: IUnknown(3) + IReferenceTracker(3) + IApplicationDataContainerMethods(2)
+ * + IPropertyValue(3) in metadata order; the RCW drives GC-external refcounts and
+ * the app-settings container through it.  A stateless singleton answers it. */
+static const GUID IID_IReferenceTracker_roapi =
+    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+
+struct roapi_tracker
+{
+    const void *lpVtbl;
+    LONG ref;
+};
+
+/* slot 3 is an RHBinder import jump (direct function); slots 4-10 are method records */
+static const void *const roapi_tracker_vtbl[];
+static struct roapi_tracker roapi_tracker_obj = { NULL, 1 };
+
+/* Immortal empty string doubles as the projected ApplicationDataContainer /
+ * IPropertyValue value face: its embedded HSTRING vtable answers QI/AddRef/Release,
+ * and the app only probes the shape (enumerates an empty container). */
+static HSTRING roapi_tracker_container(void)
+{
+    static const WCHAR empty[] = { 0 };
+    static HSTRING str;
+    if (!str) WindowsCreateStringReference( empty, 0, NULL, &str );
+    return str;
+}
+
+static HRESULT WINAPI roapi_tracker_QI( void *iface, REFIID iid, void **out )
+{
+    struct roapi_tracker *impl = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IReferenceTracker_roapi ))
+    {
+        InterlockedIncrement( &impl->ref );
+        *out = impl;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI roapi_tracker_AddRef( void *iface )
+{
+    return InterlockedIncrement( &((struct roapi_tracker *)iface)->ref );
+}
+static ULONG WINAPI roapi_tracker_Release( void *iface )
+{
+    struct roapi_tracker *impl = iface;
+    LONG ref = InterlockedDecrement( &impl->ref );
+    if (ref < 1) ref = InterlockedIncrement( &impl->ref ); /* immortal singleton */
+    return ref;
+}
+static HRESULT WINAPI roapi_tracker_AddRefTracker( void *iface, void *target ) { return S_OK; }
+static HRESULT WINAPI roapi_tracker_ReleaseTracker( void *iface, void *target ) { return S_OK; }
+static HRESULT WINAPI roapi_tracker_GetTrackerReferenceCount( void *iface, ULONG *count )
+{
+    if (count) *count = 1;
+    return S_OK;
+}
+static HRESULT WINAPI roapi_tracker_CreateContainer( void *iface, HSTRING name, INT32 type, void **out )
+{
+    if (out)
+    {
+        *out = roapi_tracker_container();
+        return S_OK;
+    }
+    return E_POINTER;
+}
+static HRESULT WINAPI roapi_tracker_GetContainer( void *iface, void **out )
+{
+    if (out)
+    {
+        *out = roapi_tracker_container();
+        return S_OK;
+    }
+    return E_POINTER;
+}
+static HRESULT WINAPI roapi_tracker_GetType( void *iface, GUID *type )
+{
+    static const GUID vt_empty = { 0xd8f5c8a5, 0x1d2c, 0x4ef8, { 0xab, 0x7d, 0xd7, 0x7f, 0x3e, 0xa4, 0x8c, 0x4c } };
+    if (type) *type = vt_empty;
+    return S_OK;
+}
+static HRESULT WINAPI roapi_tracker_GetValue( void *iface, UINT32 index, void **value )
+{
+    if (value)
+    {
+        *value = roapi_tracker_container();
+        return S_OK;
+    }
+    return E_POINTER;
+}
+static HRESULT WINAPI roapi_tracker_GetCount( void *iface, UINT32 *count )
+{
+    if (count) *count = 0;
+    return S_OK;
+}
+
+/* The app's class-info stub loads each dictionary slot's implementation through a
+ * method record: [slot + 0x10] is the code pointer.  Hang a record on each slot. */
+struct roapi_tracker_record
+{
+    void *descriptor;
+    void *instantiation;
+    void *code;
+};
+static struct roapi_tracker_record roapi_rec3, roapi_rec4, roapi_rec5, roapi_rec6, roapi_rec7,
+                                    roapi_rec8, roapi_rec9, roapi_rec10;
+
+static void roapi_tracker_records_init(void)
+{
+    static int done;
+    if (done) return;
+    done = 1;
+    roapi_rec3.code = roapi_tracker_AddRefTracker;
+    roapi_rec4.code = roapi_tracker_ReleaseTracker;
+    roapi_rec5.code = roapi_tracker_GetTrackerReferenceCount;
+    roapi_rec6.code = roapi_tracker_CreateContainer;
+    roapi_rec7.code = roapi_tracker_GetContainer;
+    roapi_rec8.code = roapi_tracker_GetType;
+    roapi_rec9.code = roapi_tracker_GetValue;
+    roapi_rec10.code = roapi_tracker_GetCount;
+}
+
+static const void *const roapi_tracker_vtbl[] =
+{
+    roapi_tracker_QI, roapi_tracker_AddRef, roapi_tracker_Release,
+    roapi_tracker_AddRefTracker, &roapi_rec4, &roapi_rec5,
+    &roapi_rec6, &roapi_rec7,
+    &roapi_rec8, &roapi_rec9, &roapi_rec10,
+};
+
 /*
  * The agile activation factory: the object RoGetActivationFactory answers, forwarding
  * every interface to the provider factory (the module's DllGetActivationFactory result,
@@ -769,6 +903,7 @@ static HRESULT WINAPI agile_factory_QueryInterface( IActivationFactory *iface, R
     }
     if (IsEqualGUID( iid, &IID_IReferenceTracker_roapi ))
     {
+        roapi_tracker_records_init();
         roapi_tracker_obj.lpVtbl = roapi_tracker_vtbl;
         InterlockedIncrement( &roapi_tracker_obj.ref );
         *out = &roapi_tracker_obj;
@@ -831,6 +966,8 @@ static IActivationFactory *agile_wrap_factory( IActivationFactory *factory, cons
     struct agile_factory *impl;
 
     if (!factory) return factory;
+    TRACE("wrapping factory %p for %s (ThreadingModel agile %d)\n", factory,
+          debugstr_w( classid ), class_is_agile( classid ) );
     if (!(impl = malloc( sizeof(*impl) ))) return factory;
     impl->IActivationFactory_iface.lpVtbl = &agile_factory_vtbl;
     impl->inner = factory;

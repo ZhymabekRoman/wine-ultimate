@@ -1043,6 +1043,12 @@ static HRESULT WINAPI application_inner_QueryInterface( IInspectable *iface, REF
         return S_OK;
     }
 
+    /* The Resources-property projections (IMap`2/IMapView`2 of String,Object):
+     * the CoreRT binder QIs these on the Application instance during view load. */
+    if (IsEqualGUID( iid, &IID_pinterface_IMap_HSTRING_IInspectable ) ||
+        IsEqualGUID( iid, &IID_pinterface_IMapView_HSTRING_IInspectable ))
+        return resources_propget( impl, iid, out );
+
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -1344,6 +1350,19 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
         *out = &impl->IFrameworkViewSource_iface;
         IInspectable_AddRef( (IInspectable *)&impl->IActivationFactory_iface );
         return S_OK;
+    }
+
+    /* The Resources-property projections answered off the factory: activate the
+     * Application singleton and delegate (same object the app reads Resources on). */
+    if (IsEqualGUID( iid, &IID_pinterface_IMap_HSTRING_IInspectable ) ||
+        IsEqualGUID( iid, &IID_pinterface_IMapView_HSTRING_IInspectable ))
+    {
+        IInspectable *app = NULL;
+        HRESULT hr = IActivationFactory_ActivateInstance( &impl->IActivationFactory_iface, &app );
+        if (FAILED( hr )) return hr;
+        hr = IInspectable_QueryInterface( app, iid, out );
+        IInspectable_Release( app );
+        return hr;
     }
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
