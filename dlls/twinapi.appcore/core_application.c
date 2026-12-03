@@ -747,6 +747,7 @@ static HRESULT WINAPI appdata_container_get_Name( void *iface, HSTRING *n )
 static HRESULT WINAPI appdata_container_get_Values( void *iface, void **out ) { return appdata_map_create( out ); }
 static HRESULT WINAPI appdata_container_CreateContainer( void *iface, void *name, UINT32 composite, void **out )
 {
+   
     return appdata_container_create( out );
 }
 static HRESULT WINAPI appdata_container_CreateComposite( void *iface, void *name, void **out )

@@ -35,6 +35,9 @@ static const struct IActivationFactoryVtbl application_languages_activation_fact
 static const struct IApplicationLanguagesStaticsVtbl application_languages_statics_vtbl;
 static const struct IApplicationLanguagesVtbl application_languages_instance_vtbl;
 
+/* Defined further below; CoreRT Mda projection answered on the factory QI. */
+static const void *const lang_projection_vtbl[];
+
 typedef struct IApplicationLanguagesVtbl IApplicationLanguages;
 typedef struct IApplicationLanguagesVtbl
 {
@@ -61,9 +64,11 @@ struct application_languages
 {
     IActivationFactory IActivationFactory_iface;
     IApplicationLanguagesStatics IApplicationLanguagesStatics_iface;
+    const void *projection_iface; /* {11d3b13a} Mda projection slot, see lang_projection_vtbl */
     LONG ref;
     struct com_interface_entry *iids_cache; /* stable GetIids pair array, see factory_GetIids */
     ULONG iids_count;
+    struct com_interface_entry *proj_iids; /* cached projection GetIids pair array */
 };
 
 static inline struct application_languages *impl_application_languages_from_IActivationFactory(IActivationFactory *iface)
@@ -91,6 +96,13 @@ static HRESULT STDMETHODCALLTYPE application_languages_activation_factory_QueryI
     {
         IUnknown_AddRef(&languages->IApplicationLanguagesStatics_iface);
         *out = &languages->IApplicationLanguagesStatics_iface;
+        return S_OK;
+    }
+    else if (IsEqualGUID(iid, &IID_IReferenceTracker_glob) ||
+             IsEqualGUID(iid, &IID_IReferenceTrackerTarget_glob))
+    {
+        IUnknown_AddRef(iface);
+        *out = &languages->projection_iface;
         return S_OK;
     }
 
@@ -127,13 +139,14 @@ static HRESULT STDMETHODCALLTYPE application_languages_activation_factory_GetIid
     struct application_languages *impl = impl_application_languages_from_IActivationFactory(iface);
     TRACE("iface %p, iid_count %p, iids %p.\n", iface, iid_count, iids);
 
-    if (iid_count) *iid_count = 2; /* filled on the (NULL, NULL) probe itself */
+    if (iid_count) *iid_count = 3; /* filled on the (NULL, NULL) probe itself */
     if (!impl->iids_cache)
     {
         struct com_interface_entry entries[] =
         {
             { (void **)&application_languages_activation_factory_vtbl, (IID *)&IID_IActivationFactory },
             { (void **)&application_languages_statics_vtbl, (IID *)&IID_IApplicationLanguagesStatics },
+            { (void **)lang_projection_vtbl, (IID *)&IID_IReferenceTrackerTarget_glob },
         };
         struct com_interface_entry *array = CoTaskMemAlloc(sizeof(entries));
         if (!array) return E_OUTOFMEMORY;
@@ -278,6 +291,107 @@ static const struct IApplicationLanguagesStaticsVtbl application_languages_stati
     application_languages_statics_put_PrimaryLanguageOverride,
     application_languages_statics_get_Languages,
     application_languages_statics_get_ManifestLanguages
+};
+
+/*
+ *
+ * {11d3b13a} CoreRT Mda projection of IApplicationLanguagesStatics, served on the
+ * activation factory QI.  The projection vtable is IUnknown (3) + IReferenceTracker
+ * Enable/GetCounts + one method record per statics method; the app's class-info
+ * stub calls each slot directly.  The
+ * projection lives at its own slot inside the factory singleton, so every slot
+ * resolves back to the same struct.
+ *
+ */
+
+static inline struct application_languages *application_languages_from_projection( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct application_languages, projection_iface );
+}
+
+static HRESULT WINAPI lang_projection_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct application_languages *impl = application_languages_from_projection( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IReferenceTracker_glob ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_glob ))
+    {
+        IUnknown_AddRef( &impl->IActivationFactory_iface );
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI lang_projection_AddRef( void *iface )
+{
+    struct application_languages *impl = application_languages_from_projection( iface );
+    return IUnknown_AddRef( &impl->IActivationFactory_iface );
+}
+
+static ULONG WINAPI lang_projection_Release( void *iface )
+{
+    struct application_languages *impl = application_languages_from_projection( iface );
+    return IUnknown_Release( &impl->IActivationFactory_iface );
+}
+
+
+
+
+static HRESULT WINAPI lang_projection_Enable( void *iface ) { return S_OK; }
+
+static HRESULT WINAPI lang_projection_GetCounts( void *iface, ULONG *external, ULONG *weak )
+{
+    if (external) *external = 1;
+    if (weak) *weak = 0;
+    return S_OK;
+}
+
+/* The app's call sites pass the out slot in the second register with the same
+ * loose contract as the twinapi {11d3b13a} stub (caller-owned slot may hold a
+ * small non-pointer value), so guard before writing. */
+static HRESULT WINAPI lang_projection_get_Primary( void *iface, HSTRING *value )
+{
+    return application_languages_statics_get_PrimaryLanguageOverride( (IApplicationLanguagesStatics *)iface, value );
+}
+static HRESULT WINAPI lang_projection_put_Primary( void *iface, HSTRING value )
+{
+    return application_languages_statics_put_PrimaryLanguageOverride( (IApplicationLanguagesStatics *)iface, value );
+}
+static HRESULT WINAPI lang_projection_get_Languages( void *iface, IVectorView_HSTRING **value )
+{
+    IVectorView_HSTRING *view = NULL;
+    HRESULT hr;
+    if (!iface) return E_POINTER;
+    hr = application_languages_statics_get_Languages( (IApplicationLanguagesStatics *)iface, &view );
+    if (SUCCEEDED( hr ) && value && (UINT_PTR)value > 0x10000) *value = view;
+    else if (view) IVectorView_HSTRING_Release( view );
+    return hr;
+}
+static HRESULT WINAPI lang_projection_get_Manifest( void *iface, IVectorView_HSTRING **value )
+{
+    IVectorView_HSTRING *view = NULL;
+    HRESULT hr;
+    if (!iface) return E_POINTER;
+    hr = application_languages_statics_get_ManifestLanguages( (IApplicationLanguagesStatics *)iface, &view );
+    if (SUCCEEDED( hr ) && value && (UINT_PTR)value > 0x10000) *value = view;
+    else if (view) IVectorView_HSTRING_Release( view );
+    return hr;
+}
+
+static const void *const lang_projection_vtbl[] =
+{
+    lang_projection_QueryInterface,
+    lang_projection_AddRef,
+    lang_projection_Release,
+    lang_projection_Enable,
+    lang_projection_GetCounts,
+    lang_projection_get_Primary,
+    lang_projection_put_Primary,
+    lang_projection_get_Languages,
+    lang_projection_get_Manifest,
 };
 
 /*
@@ -459,6 +573,7 @@ static struct application_languages application_languages =
 {
     {&application_languages_activation_factory_vtbl},
     {&application_languages_statics_vtbl},
+    lang_projection_vtbl,
     1
 };
 

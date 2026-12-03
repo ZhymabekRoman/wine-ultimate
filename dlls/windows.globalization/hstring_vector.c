@@ -51,7 +51,9 @@ static HRESULT WINAPI iterator_hstring_QueryInterface( IIterator_HSTRING *iface,
    if (IsEqualGUID(iid, &IID_IUnknown) ||
        IsEqualGUID(iid, &IID_IInspectable) ||
        IsEqualGUID(iid, &IID_IAgileObject) ||
-       IsEqualGUID(iid, &IID_IIterator_HSTRING))
+       IsEqualGUID(iid, &IID_IIterator_HSTRING) ||
+       IsEqualGUID(iid, &IID_IReferenceTrackerTarget_glob) ||
+       IsEqualGUID(iid, &IID_IReferenceTracker_glob))
     {
        IInspectable_AddRef((*out = &impl->IIterator_HSTRING_iface));
        return S_OK;
@@ -169,6 +171,9 @@ struct hstring_vector
     IVectorView_HSTRING IVectorView_HSTRING_iface;
     IIterable_HSTRING IIterable_HSTRING_iface;
     IVector_HSTRING IVector_HSTRING_iface;
+    const void *tracker_vtbl;       /* {11d3b13a} projection slots, see hstring_view_tracker_vtbl */
+    const void *iterable_tracker_vtbl;
+    const void *ivector_tracker_vtbl;
     LONG ref;
 
     ULONG count;
@@ -187,12 +192,21 @@ static HRESULT STDMETHODCALLTYPE hstring_vector_QueryInterface(IVectorView_HSTRI
     struct hstring_vector *impl = impl_from_IVectorView_HSTRING(iface);
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IMarshal) ||
-        IsEqualGUID(iid, &IID_IReferenceTrackerTarget_glob) ||
-        IsEqualGUID(iid, &IID_IReferenceTracker_glob))
+    if (IsEqualGUID(iid, &IID_IMarshal))
     {
         *out = NULL;
         return E_NOINTERFACE;
+    }
+
+    /* CoreRT derefs [slot + 0x10] on the projection face; the IVectorView slots
+     * (QI/AddRef/Release + GetIids/GetRCN/GetTL + GetAt/GetSize/IndexOf/GetMany)
+     * answer the projected IObservableVector prefix directly. */
+    if (IsEqualGUID(iid, &IID_IReferenceTrackerTarget_glob) ||
+        IsEqualGUID(iid, &IID_IReferenceTracker_glob))
+    {
+        IUnknown_AddRef(iface);
+        *out = &impl->IVectorView_HSTRING_iface;
+        return S_OK;
     }
 
     if (IsEqualGUID(iid, &IID_IUnknown) ||
@@ -201,7 +215,7 @@ static HRESULT STDMETHODCALLTYPE hstring_vector_QueryInterface(IVectorView_HSTRI
         IsEqualGUID(iid, &IID_IVectorView_HSTRING))
     {
         IUnknown_AddRef(iface);
-        *out = &impl->IVectorView_HSTRING_iface;
+        *out = &impl->tracker_vtbl;
         return S_OK;
     }
 
@@ -342,6 +356,158 @@ static HRESULT STDMETHODCALLTYPE hstring_vector_GetMany(IVectorView_HSTRING *ifa
     return hr;
 }
 
+/*
+ * {11d3b13a} CoreRT projection faces (twinapi 11-slot shape): IUnknown (3) +
+ * IReferenceTracker Enable/GetCounts + the projected methods as direct slots.
+ * One slot per face lives inside the object, so every slot resolves back.
+ */
+
+static inline struct hstring_vector *impl_from_tracker( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct hstring_vector, tracker_vtbl );
+}
+
+static inline struct hstring_vector *iterable_impl_from_tracker( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct hstring_vector, iterable_tracker_vtbl );
+}
+
+static inline struct hstring_vector *ivector_impl_from_tracker( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct hstring_vector, ivector_tracker_vtbl );
+}
+
+static HRESULT WINAPI tracker_Enable( void *iface ) { return S_OK; }
+
+static HRESULT WINAPI tracker_GetCounts( void *iface, ULONG *external, ULONG *weak )
+{
+    if (external) *external = 1;
+    if (weak) *weak = 0;
+    return S_OK;
+}
+
+static HRESULT WINAPI view_tracker_QI( void *iface, REFIID iid, void **out )
+{
+    return IVectorView_HSTRING_QueryInterface( &impl_from_tracker( iface )->IVectorView_HSTRING_iface, iid, out );
+}
+static ULONG WINAPI view_tracker_AddRef( void *iface )
+{
+    return IVectorView_HSTRING_AddRef( &impl_from_tracker( iface )->IVectorView_HSTRING_iface );
+}
+static ULONG WINAPI view_tracker_Release( void *iface )
+{
+    return IVectorView_HSTRING_Release( &impl_from_tracker( iface )->IVectorView_HSTRING_iface );
+}
+static HRESULT WINAPI view_tracker_GetAt( void *iface, UINT32 index, HSTRING *value )
+{
+    return IVectorView_HSTRING_GetAt( &impl_from_tracker( iface )->IVectorView_HSTRING_iface, index, value );
+}
+static HRESULT WINAPI view_tracker_get_Size( void *iface, UINT32 *value )
+{
+    return IVectorView_HSTRING_get_Size( &impl_from_tracker( iface )->IVectorView_HSTRING_iface, value );
+}
+static HRESULT WINAPI view_tracker_IndexOf( void *iface, HSTRING element, UINT32 *index, boolean *found )
+{
+    return IVectorView_HSTRING_IndexOf( &impl_from_tracker( iface )->IVectorView_HSTRING_iface, element, index, found );
+}
+static HRESULT WINAPI view_tracker_GetMany( void *iface, UINT32 start, UINT32 size, HSTRING *items, UINT *count )
+{
+    return IVectorView_HSTRING_GetMany( &impl_from_tracker( iface )->IVectorView_HSTRING_iface, start, size, items, count );
+}
+
+static const void *const hstring_view_tracker_vtbl[] =
+{
+    view_tracker_QI, view_tracker_AddRef, view_tracker_Release,
+    tracker_Enable, tracker_GetCounts,
+    view_tracker_GetAt, view_tracker_get_Size, view_tracker_IndexOf, view_tracker_GetMany,
+};
+
+static HRESULT WINAPI iterable_tracker_QI( void *iface, REFIID iid, void **out )
+{
+    return IInspectable_QueryInterface( &impl_from_tracker( iface )->IIterable_HSTRING_iface, iid, out );
+}
+static ULONG WINAPI iterable_tracker_AddRef( void *iface )
+{
+    return IUnknown_AddRef( &impl_from_tracker( iface )->IIterable_HSTRING_iface );
+}
+static ULONG WINAPI iterable_tracker_Release( void *iface )
+{
+    return IUnknown_Release( &impl_from_tracker( iface )->IIterable_HSTRING_iface );
+}
+static HRESULT WINAPI iterable_tracker_First( void *iface, IIterator_HSTRING **value )
+{
+    return IIterable_HSTRING_First( &iterable_impl_from_tracker( iface )->IIterable_HSTRING_iface, value );
+}
+
+static const void *const hstring_iterable_tracker_vtbl[] =
+{
+    iterable_tracker_First,
+    iterable_tracker_QI, iterable_tracker_AddRef, iterable_tracker_Release,
+    tracker_Enable, tracker_GetCounts,
+};
+
+static HRESULT WINAPI ivector_tracker_QI( void *iface, REFIID iid, void **out )
+{
+    return IInspectable_QueryInterface( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface, iid, out );
+}
+static ULONG WINAPI ivector_tracker_AddRef( void *iface )
+{
+    return IUnknown_AddRef( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface );
+}
+static ULONG WINAPI ivector_tracker_Release( void *iface )
+{
+    return IUnknown_Release( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface );
+}
+static HRESULT WINAPI ivector_tracker_GetAt( void *iface, UINT32 index, HSTRING *value )
+{
+    return IVector_HSTRING_GetAt( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface, index, value );
+}
+static HRESULT WINAPI ivector_tracker_get_Size( void *iface, UINT32 *value )
+{
+    return IVector_HSTRING_get_Size( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface, value );
+}
+static HRESULT WINAPI ivector_tracker_GetView( void *iface, IVectorView_HSTRING **value )
+{
+    return IVector_HSTRING_GetView( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface, value );
+}
+static HRESULT WINAPI ivector_tracker_IndexOf( void *iface, HSTRING element, UINT32 *index, boolean *found )
+{
+    return IVector_HSTRING_IndexOf( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface, element, index, found );
+}
+static HRESULT WINAPI ivector_tracker_SetAt( void *iface, UINT32 index, HSTRING value )
+{
+    return IVector_HSTRING_SetAt( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface, index, value );
+}
+static HRESULT WINAPI ivector_tracker_InsertAt( void *iface, UINT32 index, HSTRING value )
+{
+    return IVector_HSTRING_InsertAt( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface, index, value );
+}
+static HRESULT WINAPI ivector_tracker_RemoveAt( void *iface, UINT32 index )
+{
+    return IVector_HSTRING_RemoveAt( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface, index );
+}
+static HRESULT WINAPI ivector_tracker_RemoveAtEnd( void *iface )
+{
+    return IVector_HSTRING_RemoveAtEnd( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface );
+}
+static HRESULT WINAPI ivector_tracker_Clear( void *iface )
+{
+    return IVector_HSTRING_Clear( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface );
+}
+static HRESULT WINAPI ivector_tracker_GetMany( void *iface, UINT32 start, UINT32 size, HSTRING *items, UINT *count )
+{
+    return IVector_HSTRING_GetMany( &ivector_impl_from_tracker( iface )->IVector_HSTRING_iface, start, size, items, count );
+}
+
+static const void *const hstring_ivector_tracker_vtbl[] =
+{
+    ivector_tracker_QI, ivector_tracker_AddRef, ivector_tracker_Release,
+    tracker_Enable, tracker_GetCounts,
+    ivector_tracker_GetAt, ivector_tracker_get_Size, ivector_tracker_GetView, ivector_tracker_IndexOf,
+    ivector_tracker_SetAt, ivector_tracker_InsertAt, ivector_tracker_RemoveAt, ivector_tracker_RemoveAtEnd,
+    ivector_tracker_Clear, ivector_tracker_GetMany,
+};
+
 static const struct IVectorView_HSTRINGVtbl hstring_vector_vtbl =
 {
     hstring_vector_QueryInterface,
@@ -360,6 +526,9 @@ static const struct IVectorView_HSTRINGVtbl hstring_vector_vtbl =
 
 static const struct IIterable_HSTRINGVtbl iterable_view_hstring_vtbl;
 static const struct IVector_HSTRINGVtbl hstring_ivector_vtbl;
+static const void *const hstring_view_tracker_vtbl[];
+static const void *const hstring_iterable_tracker_vtbl[];
+static const void *const hstring_ivector_tracker_vtbl[];
 
 HRESULT hstring_vector_create(HSTRING *values, SIZE_T count, IVectorView_HSTRING **out)
 {
@@ -382,6 +551,9 @@ HRESULT hstring_vector_create(HSTRING *values, SIZE_T count, IVectorView_HSTRING
     impl->IVectorView_HSTRING_iface.lpVtbl = &hstring_vector_vtbl;
     impl->IIterable_HSTRING_iface.lpVtbl = &iterable_view_hstring_vtbl;
     impl->IVector_HSTRING_iface.lpVtbl = &hstring_ivector_vtbl;
+    impl->tracker_vtbl = hstring_view_tracker_vtbl;
+    impl->iterable_tracker_vtbl = hstring_iterable_tracker_vtbl;
+    impl->ivector_tracker_vtbl = hstring_ivector_tracker_vtbl;
     impl->count = count;
     impl->capacity = count;
     impl->values = buf;
@@ -398,6 +570,19 @@ HRESULT hstring_vector_create(HSTRING *values, SIZE_T count, IVectorView_HSTRING
 
 DEFINE_IINSPECTABLE_(iterable_view_hstring, IIterable_HSTRING, struct hstring_vector, view_impl_from_IIterable_HSTRING,
                      IIterable_HSTRING_iface, &impl->IVectorView_HSTRING_iface)
+
+/* CoreRT asks the face for its {11d3b13a} projection; the face answers it directly. */
+static HRESULT WINAPI iterable_view_hstring_QI( IIterable_HSTRING *iface, REFIID iid, void **out )
+{
+    struct hstring_vector *impl = view_impl_from_IIterable_HSTRING( iface );
+    if (IsEqualGUID( iid, &IID_IReferenceTrackerTarget_glob ) || IsEqualGUID( iid, &IID_IReferenceTracker_glob ))
+    {
+        IUnknown_AddRef( iface );
+        *out = &impl->iterable_tracker_vtbl;
+        return S_OK;
+    }
+    return iterable_view_hstring_QueryInterface( iface, iid, out );
+}
 
 static HRESULT WINAPI iterable_view_hstring_First( IIterable_HSTRING *iface, IIterator_HSTRING **value )
 {
@@ -420,7 +605,7 @@ static HRESULT WINAPI iterable_view_hstring_First( IIterable_HSTRING *iface, IIt
 static const struct IIterable_HSTRINGVtbl iterable_view_hstring_vtbl =
 {
     /* IUnknown methods */
-    iterable_view_hstring_QueryInterface,
+    iterable_view_hstring_QI,
     iterable_view_hstring_AddRef,
     iterable_view_hstring_Release,
     /* IInspectable methods */
@@ -441,6 +626,18 @@ static const struct IIterable_HSTRINGVtbl iterable_view_hstring_vtbl =
 
 DEFINE_IINSPECTABLE_(hstring_ivector, IVector_HSTRING, struct hstring_vector,
                      impl_from_IVector_HSTRING, IVector_HSTRING_iface, &impl->IVectorView_HSTRING_iface)
+
+static HRESULT WINAPI hstring_ivector_QI( IVector_HSTRING *iface, REFIID iid, void **out )
+{
+    struct hstring_vector *impl = impl_from_IVector_HSTRING( iface );
+    if (IsEqualGUID( iid, &IID_IReferenceTrackerTarget_glob ) || IsEqualGUID( iid, &IID_IReferenceTracker_glob ))
+    {
+        IUnknown_AddRef( iface );
+        *out = &impl->ivector_tracker_vtbl;
+        return S_OK;
+    }
+    return hstring_ivector_QueryInterface( iface, iid, out );
+}
 
 static HRESULT WINAPI hstring_ivector_GetAt( IVector_HSTRING *iface, UINT32 index, HSTRING *value )
 {
@@ -551,7 +748,7 @@ static HRESULT WINAPI hstring_ivector_Clear( IVector_HSTRING *iface )
 static const struct IVector_HSTRINGVtbl hstring_ivector_vtbl =
 {
     /* IUnknown methods */
-    hstring_ivector_QueryInterface,
+    hstring_ivector_QI,
     hstring_ivector_AddRef,
     hstring_ivector_Release,
     /* IInspectable methods */
