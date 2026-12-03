@@ -364,104 +364,165 @@ static inline struct application_languages *application_languages_from_projectio
     return CONTAINING_RECORD( iface, struct application_languages, projection_iface );
 }
 
-static HRESULT WINAPI lang_projection_QueryInterface( void *iface, REFIID iid, void **out )
+/* Shared sentinel probe: projected-method out slots can hold -1 / 0xC sentinels,
+ * so only write through a plausible pointer.  Reused by every projection slot. */
+static inline void mda_write( void *dst, UINT64 v )
 {
-    struct application_languages *impl = application_languages_from_projection( iface );
-    IVectorView_HSTRING *view;
+    if (dst && (UINT_PTR)dst > 0x10000 && (UINT_PTR)dst != ~(UINT_PTR)0) *(UINT64 *)dst = v;
+}
 
+/*
+ * The projection face is a method-first CoreRT Mda face (not a COM lpVtbl).  The
+ * app's RCW consumer glue (SharedLibrary.dll+0x860a27) reads face slot 1
+ * (`mov (%rcx),%rax; mov 0x8(%rax),%rdx; call %rdx`) and invokes it with the
+ * CoreCLR ComWrappers ABI: rcx=this (the face array base, never deref'd),
+ * rdx=RCW (self), r8=arg, r9=&result.  So every slot recovers the object from
+ * rdx (its 2nd param), and the projected IVectorView<HSTRING> method order is
+ * GetAt(string), get_Size, IndexOf, GetMany — putting the string-marshalling
+ * GetAt at slot 1, with IUnknown trailing.  This method-first shape is reusable
+ * for any projected face the app marshals: slot 0 Entry, methods 1..N, IUnknown.
+ */
+
+static HRESULT WINAPI lang_projection_Entry( void *this, struct application_languages *impl,
+                                             UINT32 arg, IVectorView_HSTRING **out )
+{
+    IVectorView_HSTRING *view;
+    (void)this; (void)arg;
+    view = projection_view( impl );
+    mda_write( out, (UINT64)(UINT_PTR)view );
+    return view ? S_OK : E_OUTOFMEMORY;
+}
+
+static HRESULT WINAPI lang_projection_QueryInterface( void *this, struct application_languages *impl,
+                                                      REFIID iid, void **out )
+{
+    IVectorView_HSTRING *view;
+    HRESULT hr;
+    (void)this;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IReferenceTracker_glob ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_glob ))
     {
         IUnknown_AddRef( &impl->IActivationFactory_iface );
-        *out = iface;
+        *out = &impl->projection_iface;
         return S_OK;
     }
     view = projection_view( impl );
-    if (view) return IVectorView_HSTRING_QueryInterface( hstring_vector_com_iface( view ), iid, out );
+    if (view)
+    {
+        return IVectorView_HSTRING_QueryInterface( hstring_vector_com_iface( view ), iid, out );
+    }
     *out = NULL;
     return E_NOINTERFACE;
 }
 
-static ULONG WINAPI lang_projection_AddRef( void *iface )
+static ULONG WINAPI lang_projection_AddRef( void *this, struct application_languages *impl )
 {
-    struct application_languages *impl = application_languages_from_projection( iface );
+    (void)this;
     return IUnknown_AddRef( &impl->IActivationFactory_iface );
 }
 
-static ULONG WINAPI lang_projection_Release( void *iface )
+static ULONG WINAPI lang_projection_Release( void *this, struct application_languages *impl )
 {
-    struct application_languages *impl = application_languages_from_projection( iface );
+    (void)this;
     return IUnknown_Release( &impl->IActivationFactory_iface );
 }
 
-static HRESULT WINAPI lang_projection_Enable( void *iface ) { return S_OK; }
-
-static HRESULT WINAPI lang_projection_GetCounts( void *iface, ULONG *external, ULONG *weak )
+static HRESULT WINAPI lang_projection_Enable( void *this, struct application_languages *impl )
 {
+    (void)this; (void)impl;
+    return S_OK;
+}
+
+static HRESULT WINAPI lang_projection_GetCounts( void *this, struct application_languages *impl,
+                                                 ULONG *external, ULONG *weak )
+{
+    (void)this; (void)impl;
     if (external) *external = 1;
     if (weak) *weak = 0;
     return S_OK;
 }
 
-static HRESULT WINAPI lang_projection_GetAt( void *iface, UINT32 index, HSTRING *value )
+static HRESULT WINAPI lang_projection_GetAt( void *this, struct application_languages *impl,
+                                             UINT32 index, HSTRING *value )
 {
-    struct application_languages *impl = application_languages_from_projection( iface );
-    IVectorView_HSTRING *view = projection_view( impl );
-    return view ? IVectorView_HSTRING_GetAt( view, index, value ) : E_OUTOFMEMORY;
+    IVectorView_HSTRING *view;
+    HSTRING str = NULL;
+    HRESULT hr;
+    (void)this;
+    view = projection_view( impl );
+    if (!view) return E_OUTOFMEMORY;
+    if (FAILED( hr = IVectorView_HSTRING_GetAt( view, index, &str ))) return hr;
+    /* Entry hands back the plain HSTRING; the framework's string factory
+     * consumes it as a {length, buffer} header, so marshalling stays generic. */
+    mda_write( value, (UINT64)(UINT_PTR)str );
+    return S_OK;
 }
 
-static HRESULT WINAPI lang_projection_get_Size( void *iface, UINT32 *value )
+static HRESULT WINAPI lang_projection_get_Size( void *this, struct application_languages *impl, UINT32 *value )
 {
-    struct application_languages *impl = application_languages_from_projection( iface );
-    IVectorView_HSTRING *view = projection_view( impl );
+    IVectorView_HSTRING *view;
+    (void)this;
+    view = projection_view( impl );
     return view ? IVectorView_HSTRING_get_Size( view, value ) : E_OUTOFMEMORY;
 }
 
-static HRESULT WINAPI lang_projection_IndexOf( void *iface, HSTRING element, UINT32 *index, boolean *found )
+static HRESULT WINAPI lang_projection_IndexOf( void *this, struct application_languages *impl,
+                                               HSTRING element, UINT32 *index, boolean *found )
 {
-    struct application_languages *impl = application_languages_from_projection( iface );
-    IVectorView_HSTRING *view = projection_view( impl );
-    return view ? IVectorView_HSTRING_IndexOf( view, element, index, found ) : E_OUTOFMEMORY;
+    IVectorView_HSTRING *view;
+    (void)this;
+    view = projection_view( impl );
+    if (!view) return E_OUTOFMEMORY;
+    HSTRING probe = hstring_rcw_unwrap( element );
+    /* The app hands the element back as a projected-string RCW; unwrap it
+     * before the ordinal compare so it reads as a {length, buffer} header. */
+    hr = IVectorView_HSTRING_IndexOf( view, probe, index, found );
+    return hr;
 }
 
-static HRESULT WINAPI lang_projection_GetMany( void *iface, UINT32 start, UINT32 size, HSTRING *items, UINT *count )
+static HRESULT WINAPI lang_projection_GetMany( void *this, struct application_languages *impl,
+                                               UINT32 start, UINT32 size, HSTRING *items, UINT *count )
 {
-    struct application_languages *impl = application_languages_from_projection( iface );
-    IVectorView_HSTRING *view = projection_view( impl );
+    IVectorView_HSTRING *view;
+    (void)this;
+    view = projection_view( impl );
     return view ? IVectorView_HSTRING_GetMany( view, start, size, items, count ) : E_OUTOFMEMORY;
 }
 
 /* The app's static-getter glue consumes the collection pointer from RAX (full
  * 64-bit); the out slot is filled when it holds a plausible address. */
-static UINT64 WINAPI lang_projection_get_Languages( void *iface, IVectorView_HSTRING **value )
+static UINT64 WINAPI lang_projection_get_Languages( void *this, struct application_languages *impl )
 {
-    struct application_languages *impl = application_languages_from_projection( iface );
-    IVectorView_HSTRING *view = projection_view( impl );
-    if (!view) return E_OUTOFMEMORY;
-    if (value && (UINT_PTR)value > 0x10000 && (UINT_PTR)value != ~(UINT_PTR)0) *value = view;
+    IVectorView_HSTRING *view;
+    (void)this;
+    view = projection_view( impl );
     return (UINT64)(UINT_PTR)view;
 }
 
-static UINT64 WINAPI lang_projection_get_Manifest( void *iface, IVectorView_HSTRING **value )
+static UINT64 WINAPI lang_projection_get_Manifest( void *this, struct application_languages *impl )
 {
-    return lang_projection_get_Languages( iface, value );
+    return lang_projection_get_Languages( this, impl );
 }
 
+/* Method-first Mda face: Entry(0), projected methods (1..4), IReferenceTracker
+ * (Enable/GetCounts), IUnknown trailing (QI/AddRef/Release).  Slot 1 = GetAt
+ * (string marshalling) is the site the app's consumer indexes at +8. */
 static const void *const lang_projection_vtbl[] =
 {
-    lang_projection_QueryInterface,
-    lang_projection_AddRef,
-    lang_projection_Release,
-    lang_projection_Enable,
-    lang_projection_GetCounts,
+    lang_projection_Entry,
     lang_projection_GetAt,
     lang_projection_get_Size,
     lang_projection_IndexOf,
     lang_projection_GetMany,
+    lang_projection_Enable,
+    lang_projection_GetCounts,
     lang_projection_get_Languages,
     lang_projection_get_Manifest,
+    lang_projection_QueryInterface,
+    lang_projection_AddRef,
+    lang_projection_Release,
 };
 
 /*

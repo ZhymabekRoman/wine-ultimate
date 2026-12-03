@@ -58,6 +58,7 @@ extern const GUID IID_IReferenceTracker_glob;
 HRESULT hstring_vector_create(HSTRING *values, SIZE_T count, IVectorView_HSTRING **out);
 void hstring_vector_release(IVectorView_HSTRING *iface); /* Mda face-aware: Release = face entry 6 */
 IVectorView_HSTRING *hstring_vector_com_iface(IVectorView_HSTRING *face);
+HSTRING hstring_rcw_unwrap(HSTRING s); /* projected-string RCW -> plain HSTRING, passthrough */
 
 #include "wine/debug.h"
 #include "wine/list.h"

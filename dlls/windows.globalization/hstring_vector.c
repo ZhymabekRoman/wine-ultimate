@@ -869,6 +869,18 @@ static UINT64 hstring_rcw_wrap( HSTRING str )
     return (UINT64)(UINT_PTR)rcw;
 }
 
+/* Unwrap a projected-string RCW (as handed out by hstring_rcw_wrap / the
+ * projection Entry face) back to a plain HSTRING; a plain HSTRING passes
+ * through.  The RCW's first slot is a face pointer (huge), a plain HSTRING's
+ * first u32 is its length (small), which discriminates the two shapes.  Reused
+ * by every projected face that receives a string argument from the app. */
+HSTRING hstring_rcw_unwrap( HSTRING s )
+{
+    if (s && (UINT_PTR)s > 0x10000 && *(const UINT32 *)s > 0x10000)
+        return ((struct hstring_rcw *)s)->str;
+    return s;
+}
+
 /*
  *
  * IIterable<HSTRING>
