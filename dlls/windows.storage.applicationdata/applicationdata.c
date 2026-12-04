@@ -296,11 +296,15 @@ static HRESULT WINAPI factory_qi_impl( IActivationFactory *iface, REFIID iid, vo
      * canonical, {11d3b13a-...} as observed in-app) on the factory face before
      * building the composite; answering it with the factory iface exposes the
      * IActivationFactory slots as tracker slots. Hand out the dedicated
-     * no-op tracker face, as the application_data object already does. */
+     * no-op tracker face (matches the seeded +0x00 composite's third pair);
+     * refusing it makes the shader store the raw pointer as a managed
+     * reference and the castclass at SharedLibrary+0x82828e then reads Wine
+     * vtable bytes as a MethodTable. */
     if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTracker_g ))
     {
-        *out = NULL;
-        return E_NOINTERFACE;
+        *out = &appdata_tracker;
+        InterlockedIncrement( &appdata_tracker.ref );
+        return S_OK;
     }
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
@@ -478,10 +482,7 @@ static HRESULT WINAPI application_data_qi_impl( IApplicationData *iface, REFIID 
         return E_NOINTERFACE;
     }
     if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTracker_g ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
+        return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -1236,17 +1237,22 @@ static HRESULT WINAPI settings_values_QueryInterface( IPropertySet *iface, REFII
         return S_OK;
     }
     {
-        static const GUID IID_IReferenceTracker_local =
-            { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
         static const GUID IID_IReferenceTrackerTarget_local =
             { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
-        if (IsEqualGUID( iid, &IID_IReferenceTracker_local ) ||
-            IsEqualGUID( iid, &IID_IReferenceTrackerTarget_local ))
+        if (IsEqualGUID( iid, &IID_IReferenceTrackerTarget_local ))
         {
+            /* CoreCLR ComWrappers uses 5c13e51c-... (IID_TaggedImpl) to detect an
+             * already-wrapped managed CCW; native objects must refuse it. */
             *out = NULL;
             return E_NOINTERFACE;
         }
     }
+    /* CoreRT RCW glue: a failed {11d3b13a} query makes the projection store the
+     * raw Wine pointer as a managed reference; the GC mark loop / castclass then
+     * walks it as a MethodTable (SharedLibrary castclass AV). Serve the shared
+     * per-object tracker face like the StorageFolder faces do. */
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "iid %s not implemented.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -1885,10 +1891,7 @@ static HRESULT WINAPI container_qi_impl( IApplicationDataContainer *iface, REFII
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTracker_g ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
+        return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "iid %s not implemented.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -5059,7 +5062,21 @@ void application_data_preseed( void )
     done = TRUE;
     if (VirtualQuery( (void *)base, &mbi, sizeof(mbi) ) != sizeof(mbi) ||
         mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_READONLY)))
-        return;
+    {
+        /* Page not mapped yet (fresh process, heap-head never grown): commit
+         * one page here. The CoreRT composite builder reads the pinned blocks
+         * unconditionally; with the page absent its first read faults
+         * (0x6fff00000048, rip inside the provider dll) and the app converts
+         * the AV to the SharedLibrary 0x1007 failfast. Committing keeps the
+         * seeded pairs readable; a later allocator reserve at the same base
+         * reuses the committed allocation. */
+        if (!VirtualAlloc( (void *)base, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE ))
+        {
+            TRACE( "preseed: commit of %p failed\n", base );
+            return;
+        }
+        TRACE( "preseed: committed heap-head page %p\n", base );
+    }
     base[0] = (void **)&factory_vtbl;
     base[1] = (void *)&IID_IActivationFactory;
     base[2] = (void **)&application_data_statics_vtbl;
