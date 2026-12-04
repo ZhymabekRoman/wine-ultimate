@@ -654,6 +654,7 @@ struct uwp_element
     IInspectable IButtonWithFlyout_iface;
     IInspectable IContentDialog_iface;
     IInspectable IContentDialog2_iface;
+    IInspectable IContentDialog3_iface;
     IInspectable ISwapChainPanel_iface;
     IInspectable ISwapChainPanelNative2_iface;
     IInspectable ITeachingTip_iface;

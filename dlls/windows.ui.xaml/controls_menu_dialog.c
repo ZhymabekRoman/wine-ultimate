@@ -1161,6 +1161,27 @@ const void *uwp_cd_vtbl[48] =
     [40 ... 47] = uwp_generic_noop,
 };
 
+/* Windows.UI.Xaml.Controls.IContentDialog3 {9d9a089e-f954-4ede-b07f-6b069a9c0180}
+ * (guid_v<IContentDialog3> in TerminalApp.dll): WinUI-era fork with ShowAsync as
+ * the first member — vtable slot 6, ABI HRESULT f(this, placement, out). */
+static HRESULT WINAPI uwp_cd3_ShowAsync( void *iface, INT32 placement, void **out )
+{
+    (void)placement;
+    return uwp_cd_ShowAsync( iface, out );
+}
+
+const void *uwp_cd3_vtbl[16] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_cd3_ShowAsync,    /* ShowAsync */
+    [7 ... 15] = uwp_generic_noop,
+};
+
 static const GUID IID_IAutoSuggestBoxTextChangedEventArgs_UWP =
     { 0x3a6f7254, 0x1ed5, 0x4bc5, { 0xa0, 0x60, 0x65, 0x55, 0x30, 0xbc, 0xa6, 0xba } };
 static const GUID IID_IAutoSuggestBoxTextChangedEventArgs_Alt_UWP =

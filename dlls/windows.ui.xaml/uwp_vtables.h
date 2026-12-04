@@ -148,6 +148,7 @@ extern const void *uwp_splitview_vtbl[32];
 extern const void *uwp_splitview2_vtbl[16];
 extern const void *uwp_cd2_vtbl[24];
 extern const void *uwp_cd_vtbl[48];
+extern const void *uwp_cd3_vtbl[16];
 extern const void *uwp_ctrl_prot_vtbl[16];
 extern const void *uwp_ctrl_vtbl[64];
 extern const void *uwp_ctrl_bg23_vtbl[32];

@@ -1831,6 +1831,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_button_flyout_vtbl, IButtonWithFlyout_iface );
     VMAP( uwp_cd_vtbl, IContentDialog_iface );
     VMAP( uwp_cd2_vtbl, IContentDialog2_iface );
+    VMAP( uwp_cd3_vtbl, IContentDialog3_iface );
     VMAP( uwp_scp_vtbl, ISwapChainPanel_iface );
     VMAP( uwp_scp_native_vtbl, ISwapChainPanelNative2_iface );
     VMAP( uwp_teachingtip_vtbl, ITeachingTip_iface );
@@ -2029,6 +2030,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IButtonWithFlyout_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_button_flyout_vtbl;
     impl->IContentDialog_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cd_vtbl;
     impl->IContentDialog2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cd2_vtbl;
+    impl->IContentDialog3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cd3_vtbl;
     impl->ISwapChainPanel_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_scp_vtbl;
     impl->ISwapChainPanelNative2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_scp_native_vtbl;
     impl->ITeachingTip_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_teachingtip_vtbl;
@@ -2187,7 +2189,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
 
     return S_OK;
 }
-C_ASSERT(sizeof(struct uwp_element) <= 2592);
+C_ASSERT(sizeof(struct uwp_element) <= 2608);
 
 
 

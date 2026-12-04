@@ -249,7 +249,10 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
         { 0x645589c4, 0xf769, 0x41ed, { 0x89, 0x5b, 0x8a, 0x1b, 0x2f, 0xb3, 0x15, 0x62 } };
     static const GUID IID_ISelectorItem_Real_UWP =
         { 0x541c8d6c, 0x0283, 0x4581, { 0xb9, 0x45, 0x2a, 0x64, 0xc2, 0x8a, 0x06, 0x46 } };
-    static const GUID IID_IItemContainerMapping_Real_UWP =
+    /* {9d9a089e-f954-4ede-b07f-6b069a9c0180}: guid_v<IContentDialog3> in
+     * TerminalApp.dll — WinUI-era IContentDialog3 fork (ShowAsync at slot 6),
+     * NOT IItemContainerMapping (that is {53c9f23a-f25d-446a-99b8-c7aeb839050f}). */
+    static const GUID IID_IContentDialog3_UWP =
         { 0x9d9a089e, 0xf954, 0x4ede, { 0xb0, 0x7f, 0x6b, 0x06, 0x9a, 0x9c, 0x01, 0x80 } };
 #define QI_ADD( g, field ) \
     qi_map_put( &(g), offsetof( struct uwp_element, field ), 0, QI_GUARD_NONE, 0 )
@@ -273,7 +276,7 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     QI_ADD( IID_IBitmapIconSource_UWP, IStyle_iface );
     QI_ADD( IID_ILineBreak_UWP, IStyle_iface );
     QI_ADD( IID_ISelectorItem_Real_UWP, IStyle_iface );
-    QI_ADD( IID_IItemContainerMapping_Real_UWP, IStyle_iface );
+    QI_ADD( IID_IContentDialog3_UWP, IContentDialog3_iface );
     QI_ADD( IID_IControlProtected_UWP, IControlProtected_iface );
     QI_ADD( IID_IContentControl_UWP, IContentControl_iface );
     QI_ADD_ALT( IID_INavigationView_UWP, IStyle_iface, IContentControl_iface, QI_GUARD_NAVVIEW_ALT );
@@ -520,6 +523,13 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
             { 0xa6b6cccc, 0xea8f, 0x53ca, { 0x83, 0x1f, 0x2a, 0xbe, 0x85, 0xcd, 0x6d, 0x8c } };
         static const GUID IID_ISymbolIconSource_WinUI =
             { 0x45120d6b, 0xe868, 0x59f2, { 0xa3, 0x0a, 0xb1, 0x91, 0x5c, 0xe3, 0x74, 0xbd } };
+        /* WinUI 2.8 (Microsoft.UI.Xaml 2.8 winmd GuidAttribute) spellings of the
+         * same icon-source default interfaces; Terminal's ListViewItem.IconSource
+         * property-changed path casts the new value to both. */
+        static const GUID IID_IFontIconSource_WinUI2 =
+            { 0xddf34704, 0xc53d, 0x571c, { 0x89, 0x0f, 0x3b, 0x5e, 0x30, 0x5d, 0xdc, 0x69 } };
+        static const GUID IID_ISymbolIconSource_WinUI2 =
+            { 0x1f8098d4, 0xf3ea, 0x5360, { 0xb0, 0xaa, 0x80, 0x65, 0xbb, 0x72, 0x26, 0xae } };
         static const GUID IID_IImageIconSource_WinUI =
             { 0x67f75be0, 0xc84d, 0x57ff, { 0x9f, 0x68, 0x03, 0x9c, 0x81, 0xea, 0x78, 0x96 } };
         static const GUID IID_IPathIconSource_WinUI =
@@ -654,9 +664,11 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
         QI_ADD( IID_IDropDownButton_WinUI, IButtonBase_iface );
         QI_ADD( IID_IImageIcon_WinUI, IStyle_iface );
         QI_ADD( IID_IFontIconSource_WinUI, IFontIcon_iface );
+        QI_ADD( IID_IFontIconSource_WinUI2, IFontIcon_iface );
         QI_ADD( IID_IIconSource_WinUI, IStyle_iface );
         QI_ADD( IID_IBitmapIconSource_WinUI, IStyle_iface );
         QI_ADD( IID_ISymbolIconSource_WinUI, IStyle_iface );
+        QI_ADD( IID_ISymbolIconSource_WinUI2, IStyle_iface );
         QI_ADD( IID_IImageIconSource_WinUI, IStyle_iface );
         QI_ADD( IID_IPathIconSource_WinUI, IStyle_iface );
         QI_ADD( IID_IAnimatedIconSource_WinUI, IStyle_iface );
