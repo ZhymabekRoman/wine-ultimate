@@ -125,6 +125,7 @@ struct file_view
     off_t         pe_size;
     off_t         sec_offset;    /* section offset for private SEC_RESERVE views */
     time_t        pe_mtime;
+    unsigned long *ww_dirty;     /* write-watch dirty ledger, 1 bit per page */
 };
 
 /* per-page protection flags */
@@ -518,6 +519,53 @@ static void kernel_writewatch_register_range( struct file_view *view, void *base
         ERR( "ioctl( UFFDIO_WRITEPROTECT ) failed, %s.\n", strerror(errno) );
 }
 
+/* Per-view dirty-page ledger backing non-reset GetWriteWatch calls.  The
+ * kernel only exposes the wpasync "written" state reliably when the scan
+ * performs the write-protect operation (PM_SCAN_WP_MATCHING); report-only
+ * scans return nothing or phantom ranges.  A non-reset GetWriteWatch must
+ * not consume the Windows-visible dirty state, so every scan is folded into
+ * the ledger and non-reset queries are answered from it, preserving the
+ * documented semantics (dirty since allocation or last reset). */
+static struct file_view *find_view( const void *addr, size_t size );
+
+static unsigned long *ww_ledger_get( struct file_view *view )
+{
+    size_t pages = (view->size >> page_shift) + 1;
+    size_t longs = (pages + sizeof(unsigned long) * 8 - 1) / (sizeof(unsigned long) * 8);
+
+    if (!view->ww_dirty) view->ww_dirty = calloc( longs, sizeof(unsigned long) );
+    return view->ww_dirty;
+}
+
+static void ww_ledger_set_range( unsigned long *ledger, size_t from, size_t to )
+{
+    for (; from < to; from++)
+        ledger[from / (sizeof(unsigned long) * 8)] |= 1UL << (from % (sizeof(unsigned long) * 8));
+}
+
+static void ww_ledger_clear_range( unsigned long *ledger, size_t from, size_t to )
+{
+    for (; from < to; from++)
+        ledger[from / (sizeof(unsigned long) * 8)] &= ~(1UL << (from % (sizeof(unsigned long) * 8)));
+}
+
+static inline BOOL ww_ledger_test( const unsigned long *ledger, size_t page )
+{
+    return (ledger[page / (sizeof(unsigned long) * 8)] >> (page % (sizeof(unsigned long) * 8))) & 1;
+}
+
+/* Clear the ledger bits covering [base, base+size) of the enclosing view. */
+static void ww_ledger_clear( void *base, SIZE_T size )
+{
+    struct file_view *view = find_view( base, size );
+    size_t from, to;
+
+    if (!view || !view->ww_dirty) return;
+    from = ((char *)base - (char *)view->base) >> page_shift;
+    to = from + (ROUND_SIZE( base, size, host_page_mask ) >> page_shift);
+    ww_ledger_clear_range( view->ww_dirty, from, to );
+}
+
 static void kernel_get_write_watches( void *base, SIZE_T size, void **buffer, ULONG_PTR *count, BOOL reset )
 {
     struct pm_scan_arg arg = { 0 };
@@ -526,6 +574,9 @@ static void kernel_get_write_watches( void *base, SIZE_T size, void **buffer, UL
     char *addr, *next_addr;
     int rgn_count, i;
     size_t end, granularity = host_page_size / page_size;
+    struct file_view *view = find_view( base, size );
+    unsigned long *ledger = NULL;
+    size_t first_page = 0, last_page = 0;
 
     assert( !(size & page_mask) );
 
@@ -533,10 +584,18 @@ static void kernel_get_write_watches( void *base, SIZE_T size, void **buffer, UL
     size = ROUND_SIZE( base, size, host_page_mask );
     addr = (char *)ROUND_ADDR( base, host_page_mask );
 
+    if (view)
+    {
+        first_page = ((char *)base - (char *)view->base) >> page_shift;
+        last_page = first_page + (size >> page_shift);
+        if (!reset) ledger = ww_ledger_get( view );
+        else ledger = view->ww_dirty;
+    }
+
     arg.size = sizeof(arg);
     arg.vec = (ULONG_PTR)rgns;
     arg.vec_len = ARRAY_SIZE(rgns);
-    if (reset) arg.flags |= PM_SCAN_WP_MATCHING;
+    arg.flags = PM_SCAN_WP_MATCHING;
 #ifdef PM_SCAN_CHECK_WPASYNC
     arg.flags |= PM_SCAN_CHECK_WPASYNC;
 #endif
@@ -548,7 +607,8 @@ static void kernel_get_write_watches( void *base, SIZE_T size, void **buffer, UL
     {
         arg.start = (UINT_PTR)addr;
         arg.end = arg.start + size;
-        arg.max_pages = (buffer_len + granularity - 1) / granularity;
+        if (ledger) arg.max_pages = (size >> page_shift) + 1;
+        else arg.max_pages = (buffer_len + granularity - 1) / granularity;
 
         if ((rgn_count = ioctl( pagemap_fd, PAGEMAP_SCAN, &arg )) < 0)
         {
@@ -564,6 +624,14 @@ static void kernel_get_write_watches( void *base, SIZE_T size, void **buffer, UL
 
             rgns[i].end = min( rgns[i].end, end );
             assert( rgns[i].categories == PAGE_IS_WRITTEN );
+            if (ledger)
+            {
+                size_t from = ((char *)c_addr - (char *)view->base) >> page_shift;
+                size_t to   = ((char *)rgns[i].end - (char *)view->base) >> page_shift;
+
+                ww_ledger_set_range( ledger, from, to );
+                continue;
+            }
             while (buffer_len && c_addr < rgns[i].end)
             {
                 buffer[(*count)++] = (void *)c_addr;
@@ -578,6 +646,21 @@ static void kernel_get_write_watches( void *base, SIZE_T size, void **buffer, UL
         if (!(size -= next_addr - addr)) break;
         addr = next_addr;
     }
+
+    if (ledger)
+    {
+        size_t page;
+
+        for (page = first_page; page < last_page && buffer_len; page++)
+        {
+            if (ww_ledger_test( ledger, page ))
+            {
+                buffer[(*count)++] = (char *)view->base + (page << page_shift);
+                if (reset) ww_ledger_clear_range( ledger, page, page + 1 );
+                --buffer_len;
+            }
+        }
+    }
 }
 #else
 static void kernel_writewatch_init(void)
@@ -589,6 +672,10 @@ static void kernel_writewatch_reset( void *start, SIZE_T len )
 }
 
 static void kernel_writewatch_register_range( struct file_view *view, void *base, size_t size )
+{
+}
+
+static void ww_ledger_clear( void *base, SIZE_T size )
 {
 }
 
@@ -1637,6 +1724,7 @@ static struct file_view *alloc_view(void)
     {
         struct file_view *ret = next_free_view;
         next_free_view = *(struct file_view **)ret;
+        ret->ww_dirty = NULL;
         return ret;
     }
     if (view_block_start == view_block_end)
@@ -1646,6 +1734,7 @@ static struct file_view *alloc_view(void)
         view_block_start = ptr;
         view_block_end = view_block_start + view_block_size / sizeof(*view_block_start);
     }
+    view_block_start->ww_dirty = NULL;
     return view_block_start++;
 }
 
@@ -1657,6 +1746,8 @@ static struct file_view *alloc_view(void)
  */
 static void free_view( struct file_view *view )
 {
+    free( view->ww_dirty );
+    view->ww_dirty = NULL;
     *(struct file_view **)view = next_free_view;
     next_free_view = view;
 }
@@ -2011,6 +2102,7 @@ static void reset_write_watches( void *base, SIZE_T size )
     if (use_kernel_writewatch)
     {
         kernel_writewatch_reset( base, size );
+        ww_ledger_clear( base, size );
         if (!enable_write_exceptions) return;
         if (!set_page_vprot_exec_write_protect( base, size )) return;
     }
