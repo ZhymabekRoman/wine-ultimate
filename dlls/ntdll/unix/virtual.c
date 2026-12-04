@@ -2241,56 +2241,6 @@ failed:
  * Create a view and mmap the corresponding memory area.
  * virtual_mutex must be held by caller.
  */
-static void seed_card_shadow( void *base, size_t size, int unix_prot )
-{
-    /* Redhawk (mrt100_app) compressed card-table seed: the GC card scan
-     * loads a byte at (obj & ~0xffff) + ((obj - 0x1000) >> 7), i.e. roughly
-     * heap_base + (heap_base >> 7) — about 32 GB above the base for heaps
-     * and images mapped in the 40-bit window.  Windows keeps that table
-     * inside the process's reserved range; grow one contiguous card shadow
-     * (one VMA) so the card loads fault free. */
-    static char *card_lo, *card_hi;
-    char *lo, *hi;
-    UINT64 b = (UINT64)(UINT_PTR)base;
-
-    if (b >> 44 >= 0x100) return;
-    lo = (char *)((UINT_PTR)(b + (b >> 7) - host_page_mask - 1) & ~(UINT_PTR)host_page_mask);
-    hi = (char *)(UINT_PTR)(b + (b >> 7) + (size >> 7) + 2 * host_page_mask + 1);
-    hi = (char *)(((UINT_PTR)hi + host_page_mask) & ~(UINT_PTR)host_page_mask);
-    if (card_lo && card_hi && lo >= card_lo && hi <= card_hi) return;
-    if (card_lo && card_hi)
-    {
-        if (lo < card_lo)
-        {
-            if (mmap( lo, card_lo - lo, PROT_READ | PROT_WRITE,
-                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0 ) == MAP_FAILED)
-            {
-                TRACE( "card-table seed lo %p size %p skipped, errno %d\n", lo, (void *)(card_lo - lo), errno );
-                return;
-            }
-            card_lo = lo;
-        }
-        if (hi > card_hi)
-        {
-            if (mmap( card_hi, hi - card_hi, PROT_READ | PROT_WRITE,
-                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0 ) == MAP_FAILED)
-            {
-                TRACE( "card-table seed hi %p size %p skipped, errno %d\n", card_hi, (void *)(hi - card_hi), errno );
-                return;
-            }
-            card_hi = hi;
-        }
-        return;
-    }
-    if (mmap( lo, hi - lo, PROT_READ | PROT_WRITE,
-              MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0 ) == MAP_FAILED)
-    {
-        TRACE( "card-table seed at %p size %p skipped, errno %d\n", lo, (void *)(hi - lo), errno );
-        return;
-    }
-    card_lo = lo;
-    card_hi = hi;
-}
 
 static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
                           unsigned int alloc_type, unsigned int vprot,
@@ -2325,7 +2275,6 @@ static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
             kernel_writewatch_register_range( view, base, size );
             reset_write_watches( base, size );
         }
-        seed_card_shadow( base, size, unix_prot );
         *view_ret = view;
         return STATUS_SUCCESS;
     }
@@ -2395,7 +2344,6 @@ static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
         }
     }
 done:
-    if (unix_prot != PROT_NONE || size < 0x40000000) seed_card_shadow( ptr, size, unix_prot );
     status = create_view( view_ret, ptr, size, vprot );
     if (status != STATUS_SUCCESS) unmap_area( ptr, size );
     return status;
@@ -6234,10 +6182,13 @@ static NTSTATUS allocate_virtual_memory( void **ret, SIZE_T *size_ptr, ULONG typ
     else if (type & (MEM_RESET | MEM_RESET_UNDO))
     {
         if (!(view = find_view( base, size ))) status = STATUS_NOT_MAPPED_VIEW;
-#ifdef MADV_FREE
-        else if (type & MEM_RESET) madvise( base, size, MADV_FREE );
-#elif defined(MADV_DONTNEED)
+#if defined(MADV_DONTNEED)
+        /* MEM_RESET must guarantee zero-fill on next access: MADV_FREE only
+         * frees lazily, so reads can return stale pre-reset data, which
+         * .NET Native's GC (and its UWP apps) treat as live objects. */
         else if (type & MEM_RESET) madvise( base, size, MADV_DONTNEED );
+#elif defined(MADV_FREE)
+        else if (type & MEM_RESET) madvise( base, size, MADV_FREE );
 #endif
     }
     else  /* commit the pages */
@@ -6302,8 +6253,13 @@ static NTSTATUS allocate_virtual_memory( void **ret, SIZE_T *size_ptr, ULONG typ
             }
 
 #ifdef MADV_HUGEPAGE
-            /* Enable Transparent Huge Pages for large anonymous allocations (>= 2MB) */
-            if (!status && size >= 2 * 1024 * 1024 && view && !(view->protect & SEC_FILE))
+            /* Enable Transparent Huge Pages for large anonymous allocations (>= 2MB).
+             * Never on write-watch views: THP collapses the per-page protections the
+             * write-watch fault arming depends on, so dirtied pages stop faulting and
+             * GetWriteWatch silently misses them (observed as CoreRT GC heap
+             * corruption in mrt100_app-based UWP apps). */
+            if (!status && size >= 2 * 1024 * 1024 && view && !(view->protect & SEC_FILE) &&
+                !(view->protect & VPROT_WRITEWATCH))
             {
                 madvise( base, size, MADV_HUGEPAGE );
             }

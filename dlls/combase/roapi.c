@@ -765,14 +765,21 @@ struct roapi_tracker_record
 
 struct roapi_tracker_face
 {
-    const void *lpVtbl;             /* IReferenceTracker face */
+    /* Two ABIs share one object.  Standard COM callers read [obj] as the vtbl
+     * pointer; CoreRT's Mda glue reads the leading slots FLAT ([obj + 8*k]),
+     * so McgMarshal.ComRelease_StdCall invokes [obj+0x10] directly as Release
+     * and RCWWalker dereferences [obj] -> vtbl[slot].  Duplicating AddRef and
+     * Release right after the vtbl pointer satisfies both. */
+    const void *lpVtbl;             /* [obj] -> &vtbl[0] */
+    const void *flat_addref;        /* [obj+0x08] */
+    const void *flat_release;       /* [obj+0x10] */
+    const void *vtbl[11];           /* QI, AddRef, Release, tracker/value slots */
     const void *propval_lpVtbl;     /* WinRT IPropertyValue face */
     struct roapi_tracker_record rec5, rec6, rec7, rec8, rec9, rec10;
     void *owner;
     INT32 type;
     UINT32 count;
     LONG ref;
-    const void *vtbl[11];           /* Mda 11-slot face for agile_factory */
 };
 
 /* Immortal empty string doubles as the projected ApplicationDataContainer /
@@ -988,7 +995,10 @@ HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void 
 
     if (!out) return E_POINTER;
     if (!(face = calloc( 1, sizeof(*face) ))) return E_OUTOFMEMORY;
-    face->lpVtbl = roapi_com_tracker_vtbl;
+    memcpy( face->vtbl, roapi_com_tracker_vtbl, sizeof( face->vtbl ) );
+    face->lpVtbl = face->vtbl;
+    face->flat_addref = roapi_tracker_AddRef;
+    face->flat_release = roapi_tracker_Release;
     face->propval_lpVtbl = roapi_propval_vtbl;
     face->owner = owner;
     face->type = type;
@@ -1023,6 +1033,8 @@ static HRESULT roapi_get_mda_tracker( void **out )
         roapi_mda_tracker.vtbl[9] = &roapi_mda_tracker.rec9;
         roapi_mda_tracker.vtbl[10] = &roapi_mda_tracker.rec10;
         roapi_mda_tracker.lpVtbl = roapi_mda_tracker.vtbl;
+        roapi_mda_tracker.flat_addref = roapi_tracker_AddRef;
+        roapi_mda_tracker.flat_release = roapi_tracker_Release;
         roapi_mda_tracker.type = PROPERTY_TYPE_INDICATIVE_UNKNOWN;
         roapi_mda_tracker.ref = 1;
         inited = 1;
