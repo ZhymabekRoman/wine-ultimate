@@ -113,6 +113,8 @@ struct builtin_module
 
 static struct list builtin_modules = LIST_INIT( builtin_modules );
 
+struct ww_ledger;   /* write-watch dirty ledger, defined below */
+
 struct file_view
 {
     struct wine_rb_entry entry;  /* entry in global view tree */
@@ -125,7 +127,7 @@ struct file_view
     off_t         pe_size;
     off_t         sec_offset;    /* section offset for private SEC_RESERVE views */
     time_t        pe_mtime;
-    unsigned long *ww_dirty;     /* write-watch dirty ledger, 1 bit per page */
+    struct ww_ledger *ww_dirty;  /* write-watch dirty ledger (sparse, capped) */
 };
 
 /* per-page protection flags */
@@ -525,45 +527,212 @@ static void kernel_writewatch_register_range( struct file_view *view, void *base
  * scans return nothing or phantom ranges.  A non-reset GetWriteWatch must
  * not consume the Windows-visible dirty state, so every scan is folded into
  * the ledger and non-reset queries are answered from it, preserving the
- * documented semantics (dirty since allocation or last reset). */
+ * documented semantics (dirty since allocation or last reset).
+ *
+ * The ledger is sparse: a sorted list of dirty page ranges, capped at
+ * WW_LEDGER_MAX_RANGES entries so that a huge (terabyte-scale) reservation
+ * view can never grow it past a few kilobytes.  Emission walks the range
+ * list instead of the page span, so queries stay O(ranges + returned pages)
+ * no matter how large the view is.  When a view's dirty set no longer fits
+ * the cap the ledger saturates to "everything is dirty", which over-reports
+ * on subsequent non-reset queries but never under-reports. */
+#define WW_LEDGER_MAX_RANGES 256
+
+struct ww_range
+{
+    SIZE_T from, to;    /* [from, to) page indices, relative to view base */
+};
+
+struct ww_ledger
+{
+    unsigned int count;    /* number of ranges in use */
+    BOOL saturated;        /* dirty set exceeded the cap: everything is dirty */
+    struct ww_range ranges[WW_LEDGER_MAX_RANGES];
+};
+
 static struct file_view *find_view( const void *addr, size_t size );
 
-static unsigned long *ww_ledger_get( struct file_view *view )
+static struct ww_ledger *ww_ledger_get( struct file_view *view )
 {
-    size_t pages = (view->size >> page_shift) + 1;
-    size_t longs = (pages + sizeof(unsigned long) * 8 - 1) / (sizeof(unsigned long) * 8);
+    if (!view->ww_dirty)
+    {
+        struct ww_ledger *ledger = calloc( 1, sizeof(*ledger) );
 
-    if (!view->ww_dirty) view->ww_dirty = calloc( longs, sizeof(unsigned long) );
+        if (ledger) view->ww_dirty = ledger;
+    }
     return view->ww_dirty;
 }
 
-static void ww_ledger_set_range( unsigned long *ledger, size_t from, size_t to )
+/* Insert the dirty page range [from, to) into the ledger, merging overlaps
+ * and adjacency (contiguous ranges join exactly, never over-reporting). */
+static void ww_ledger_set_range( struct ww_ledger *ledger, SIZE_T view_pages, SIZE_T from, SIZE_T to )
 {
-    for (; from < to; from++)
-        ledger[from / (sizeof(unsigned long) * 8)] |= 1UL << (from % (sizeof(unsigned long) * 8));
+    unsigned int i, insert;
+    SIZE_T start = from, end = to;
+
+    if (ledger->saturated || from >= to) return;
+
+    for (i = 0; i < ledger->count; ++i)
+    {
+        if (ledger->ranges[i].to >= start && ledger->ranges[i].from <= end)
+        {
+            if (ledger->ranges[i].from < start) start = ledger->ranges[i].from;
+            if (ledger->ranges[i].to > end) end = ledger->ranges[i].to;
+            memmove( &ledger->ranges[i], &ledger->ranges[i + 1],
+                     (ledger->count - i - 1) * sizeof(ledger->ranges[0]) );
+            ledger->count--;
+            i--;
+        }
+    }
+
+    if (ledger->count >= WW_LEDGER_MAX_RANGES)
+    {
+        ledger->saturated = TRUE;
+        ledger->count = 1;
+        ledger->ranges[0].from = 0;
+        ledger->ranges[0].to = view_pages;
+        return;
+    }
+
+    for (insert = 0; insert < ledger->count && ledger->ranges[insert].from < start; ++insert) ;
+    memmove( &ledger->ranges[insert + 1], &ledger->ranges[insert],
+             (ledger->count - insert) * sizeof(ledger->ranges[0]) );
+    ledger->ranges[insert].from = start;
+    ledger->ranges[insert].to = end;
+    ledger->count++;
 }
 
-static void ww_ledger_clear_range( unsigned long *ledger, size_t from, size_t to )
+/* Remove the page range [from, to) from the ledger.  A saturated ledger
+ * becomes the exact complement of the removed range. */
+static void ww_ledger_discard( struct ww_ledger *ledger, SIZE_T view_pages, SIZE_T from, SIZE_T to )
 {
-    for (; from < to; from++)
-        ledger[from / (sizeof(unsigned long) * 8)] &= ~(1UL << (from % (sizeof(unsigned long) * 8)));
+    unsigned int i;
+
+    if (from >= to) return;
+
+    if (ledger->saturated)
+    {
+        ledger->saturated = FALSE;
+        ledger->count = 0;
+        if (from > 0)
+        {
+            ledger->ranges[0].from = 0;
+            ledger->ranges[0].to = from;
+            ledger->count = 1;
+        }
+        if (to < view_pages)
+        {
+            ledger->ranges[ledger->count].from = to;
+            ledger->ranges[ledger->count].to = view_pages;
+            ledger->count++;
+        }
+        return;
+    }
+
+    for (i = 0; i < ledger->count; ++i)
+    {
+        struct ww_range *range = &ledger->ranges[i];
+
+        if (range->to <= from) continue;
+        if (range->from >= to) break;
+
+        if (range->from < from)
+        {
+            if (range->to > to)
+            {
+                /* split into [range.from, from) and [to, range.to) */
+                if (ledger->count < WW_LEDGER_MAX_RANGES)
+                {
+                    memmove( &ledger->ranges[i + 2], &ledger->ranges[i + 1],
+                             (ledger->count - i - 1) * sizeof(ledger->ranges[0]) );
+                    ledger->count++;
+                    ledger->ranges[i + 1].from = to;
+                    ledger->ranges[i + 1].to = range->to;
+                    range->to = from;
+                }
+                else
+                {
+                    /* keep the "everything dirty" invariant instead of
+                     * dropping pages (which would under-report) */
+                    ledger->saturated = TRUE;
+                    ledger->count = 1;
+                    ledger->ranges[0].from = 0;
+                    ledger->ranges[0].to = view_pages;
+                    return;
+                }
+            }
+            else range->to = from;
+            continue;
+        }
+
+        /* range->from >= from: the range starts inside the removed span */
+        if (range->to <= to)
+        {
+            memmove( &ledger->ranges[i], &ledger->ranges[i + 1],
+                     (ledger->count - i - 1) * sizeof(ledger->ranges[0]) );
+            ledger->count--;
+            i--;
+        }
+        else
+        {
+            range->from = to;
+            break;
+        }
+    }
 }
 
-static inline BOOL ww_ledger_test( const unsigned long *ledger, size_t page )
+/* Emit the ledger's dirty pages inside [first_page, last_page) into the
+ * caller's buffer, in ascending address order, honoring *buffer_len.  On
+ * reset the emitted spans are removed from the ledger. */
+static void ww_ledger_emit( struct file_view *view, struct ww_ledger *ledger,
+                            SIZE_T first_page, SIZE_T last_page,
+                            void **buffer, ULONG_PTR *count, SIZE_T *buffer_len, BOOL reset )
 {
-    return (ledger[page / (sizeof(unsigned long) * 8)] >> (page % (sizeof(unsigned long) * 8))) & 1;
+    SIZE_T view_pages = view->size >> page_shift;
+    unsigned int i = 0;
+
+    while (i < ledger->count && *buffer_len)
+    {
+        struct ww_range *range = &ledger->ranges[i];
+        SIZE_T o_from = max( range->from, first_page );
+        SIZE_T o_to   = min( range->to, last_page );
+        SIZE_T page, end;
+
+        if (o_from >= o_to)
+        {
+            i++;
+            continue;
+        }
+
+        end = min( o_to, o_from + *buffer_len );
+        for (page = o_from; page < end; page++)
+            buffer[(*count)++] = (char *)view->base + (page << page_shift);
+        *buffer_len -= end - o_from;
+
+        if (reset)
+        {
+            ww_ledger_discard( ledger, view_pages, o_from, end );
+            i = 0;    /* the list shifted; rescan, emitted pages are gone */
+        }
+        else
+        {
+            i++;
+        }
+    }
 }
 
-/* Clear the ledger bits covering [base, base+size) of the enclosing view. */
+/* Clear the ledger entries covering [base, base+size) of the enclosing view. */
 static void ww_ledger_clear( void *base, SIZE_T size )
 {
     struct file_view *view = find_view( base, size );
-    size_t from, to;
+    struct ww_ledger *ledger;
+    SIZE_T from, to, view_pages;
 
-    if (!view || !view->ww_dirty) return;
+    if (!view || !(ledger = view->ww_dirty)) return;
+    view_pages = view->size >> page_shift;
     from = ((char *)base - (char *)view->base) >> page_shift;
     to = from + (ROUND_SIZE( base, size, host_page_mask ) >> page_shift);
-    ww_ledger_clear_range( view->ww_dirty, from, to );
+    ww_ledger_discard( ledger, view_pages, from, to );
 }
 
 static void kernel_get_write_watches( void *base, SIZE_T size, void **buffer, ULONG_PTR *count, BOOL reset )
@@ -575,8 +744,8 @@ static void kernel_get_write_watches( void *base, SIZE_T size, void **buffer, UL
     int rgn_count, i;
     size_t end, granularity = host_page_size / page_size;
     struct file_view *view = find_view( base, size );
-    unsigned long *ledger = NULL;
-    size_t first_page = 0, last_page = 0;
+    struct ww_ledger *ledger = NULL;
+    size_t view_pages = 0, first_page = 0, last_page = 0;
 
     assert( !(size & page_mask) );
 
@@ -586,6 +755,7 @@ static void kernel_get_write_watches( void *base, SIZE_T size, void **buffer, UL
 
     if (view)
     {
+        view_pages = view->size >> page_shift;
         first_page = ((char *)base - (char *)view->base) >> page_shift;
         last_page = first_page + (size >> page_shift);
         if (!reset) ledger = ww_ledger_get( view );
@@ -607,7 +777,7 @@ static void kernel_get_write_watches( void *base, SIZE_T size, void **buffer, UL
     {
         arg.start = (UINT_PTR)addr;
         arg.end = arg.start + size;
-        if (ledger) arg.max_pages = (size >> page_shift) + 1;
+        if (ledger) arg.max_pages = min( (SIZE_T)((size >> page_shift) + 1), (SIZE_T)1 << 30 );
         else arg.max_pages = (buffer_len + granularity - 1) / granularity;
 
         if ((rgn_count = ioctl( pagemap_fd, PAGEMAP_SCAN, &arg )) < 0)
@@ -629,7 +799,7 @@ static void kernel_get_write_watches( void *base, SIZE_T size, void **buffer, UL
                 size_t from = ((char *)c_addr - (char *)view->base) >> page_shift;
                 size_t to   = ((char *)rgns[i].end - (char *)view->base) >> page_shift;
 
-                ww_ledger_set_range( ledger, from, to );
+                ww_ledger_set_range( ledger, view_pages, from, to );
                 continue;
             }
             while (buffer_len && c_addr < rgns[i].end)
@@ -648,19 +818,7 @@ static void kernel_get_write_watches( void *base, SIZE_T size, void **buffer, UL
     }
 
     if (ledger)
-    {
-        size_t page;
-
-        for (page = first_page; page < last_page && buffer_len; page++)
-        {
-            if (ww_ledger_test( ledger, page ))
-            {
-                buffer[(*count)++] = (char *)view->base + (page << page_shift);
-                if (reset) ww_ledger_clear_range( ledger, page, page + 1 );
-                --buffer_len;
-            }
-        }
-    }
+        ww_ledger_emit( view, ledger, first_page, last_page, buffer, count, &buffer_len, reset );
 }
 #else
 static void kernel_writewatch_init(void)
