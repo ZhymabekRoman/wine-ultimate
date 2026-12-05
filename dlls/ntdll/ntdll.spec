@@ -1825,6 +1825,9 @@
 @ cdecl -norelay __wine_dbg_output(str)
 @ cdecl -norelay __wine_dbg_strdup(str)
 
+# Wine extension: cooperative-GC safepoint poll registry (see loader.c)
+@ stdcall WINE_RegisterGcPoll(ptr)
+
 # Version
 @ cdecl wine_get_version()
 @ cdecl wine_get_build_id()

@@ -4074,7 +4074,17 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                    "movq (%r15),%r8\n\t"           /* 5th argument */
                    "movq 8(%r15),%r9\n\t"          /* 6th argument */
                    "callq *%r12\n\t"
-                   "leaq -0x98(%rbp),%rcx\n\t"
+                   /* GC safepoint poll: a runtime can register a callback
+                    * (WINE_RegisterGcPoll) that parks the thread while a
+                    * cooperative GC suspension is in flight; the callback
+                    * preserves %rax, and %rcx is recomputed below. */
+                   "movq 0x7ffe1008,%r10\n\t"
+                   "testq %r10,%r10\n\t"
+                   "jz 5f\n\t"
+                   "movq %rax,%r11\n\t"
+                   "callq *%r10\n\t"
+                   "movq %r11,%rax\n"
+                   "5:\tleaq -0x98(%rbp),%rcx\n\t"
                    __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_return") ":\n\t"
                    /* push rbp-based kernel stack cfi */
                    __ASM_CFI(".cfi_remember_state\n\t")
@@ -4359,7 +4369,15 @@ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
                    "ldmxcsr 0x33c(%r13)\n\t"       /* amd64_thread_data()->mxcsr */
                    "movq %r8,%rdi\n\t"             /* args */
                    "callq *(%r10,%rdx,8)\n\t"
-                   "movq %rsp,%rcx\n\t"
+                   /* GC safepoint poll, same contract as the syscall
+                    * dispatcher above; %rcx is recomputed below. */
+                   "movq 0x7ffe1008,%r10\n\t"
+                   "testq %r10,%r10\n\t"
+                   "jz 5f\n\t"
+                   "movq %rax,%r11\n\t"
+                   "callq *%r10\n\t"
+                   "movq %r11,%rax\n"
+                   "5:\tmovq %rsp,%rcx\n\t"
                    "ldmxcsr 0xd8(%rcx)\n\t"        /* frame->xsave.MxCsr */
                    "movdqa 0x1c0(%rcx),%xmm6\n\t"
                    "movdqa 0x1d0(%rcx),%xmm7\n\t"

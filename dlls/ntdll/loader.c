@@ -80,6 +80,27 @@ SYSTEM_DLL_INIT_BLOCK LdrSystemDllInitBlock = { 0xf0 };
 void *__wine_syscall_dispatcher = NULL;
 unixlib_handle_t __wine_unixlib_handle = 0;
 
+/*
+ * GC safepoint poll slot (WINE_RegisterGcPoll).  Lives at a fixed address on
+ * the private page behind KUSER_SHARED_DATA (mapped by unix/signal_x86_64.c,
+ * which also parks the syscall dispatcher pointer at 0x7ffe1000) so the
+ * syscall and unix-call dispatchers can test it on every return without an
+ * extra indirection.  A runtime hosting a cooperative GC registers a
+ * callback that parks the calling thread while a suspension is in flight;
+ * NULL disables the poll.  Non-.NET processes never register and pay only
+ * one compare per syscall return.
+ */
+#define GC_POLL_SLOT ((void **)0x7ffe1008)
+
+void WINAPI WINE_RegisterGcPoll( void *callback )
+{
+    /* the private page behind KUSER_SHARED_DATA is created with a raw mmap
+     * in signal_init_process, so it is invisible to NtQueryVirtualMemory;
+     * it always exists by the time any PE code can call this export. */
+    InterlockedExchangePointer( GC_POLL_SLOT, callback );
+    TRACE_(module)( "WINE_RegisterGcPoll(%p): slot %p\n", callback, GC_POLL_SLOT );
+}
+
 /* windows directory */
 const WCHAR windows_dir[] = L"C:\\windows";
 /* system directory with trailing backslash */

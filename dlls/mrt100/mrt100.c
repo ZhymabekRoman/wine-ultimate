@@ -10,6 +10,9 @@
 #include <windows.h>
 #include <initguid.h>
 #include <unknwn.h>
+#if defined(__x86_64__) || defined(_WIN64)
+#include <intrin.h>
+#endif
 #include "wine/debug.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(mrt100);
@@ -57,6 +60,30 @@ static void ensure_sweeper_started(void);
 static void mark_gc_activity(void);
 static BOOL read_thread_qword(void *addr, ULONG64 *out);
 static void *get_thread_list_head(void);
+
+/* Flight-recorder ring (test-env instrumentation, off unless WINE_MRT_LOG is
+ * set): fixed-size records appended to the named file so a run can be
+ * replayed offline. */
+enum
+{
+    RK_SUSP_ARM   = 1,   /* GC suspension armed;            a = RhpTrapThreads value */
+    RK_SUSP_DISM  = 2,   /* GC suspension disarmed;         a = RhpTrapThreads value */
+    RK_POLL_PARK  = 8,   /* thread parked at safepoint;     a = Redhawk thread ptr  */
+    RK_POLL_WAKE  = 9,   /* park loop finished;             a = Redhawk thread ptr  */
+    RK_POLL_SKIP  = 10,  /* armed poll on unmanaged thread; a = skip reason         */
+    RK_POLL_FIRE  = 11,  /* sampled callback entry;         a = fire counter        */
+    RK_THR_STATE  = 12,  /* thread state at sweep;          a = tid<<32 | live/cached/ack/poll mask */
+    RK_CNT        = 13   /* counters snapshot;              a = fires<<32 | parked  */
+};
+
+static void ring_log(ULONG32 kind, ULONG64 a, ULONG64 b);
+
+/* Syscall-return GC safepoint poll (implementation at the bottom) */
+static void register_gc_poll(void);
+static void mark_thread_gc_exempt(void);
+static void drain_poll_events(void);
+static void poll_event_cnt(void);
+static void poll_event(ULONG32 kind, ULONG64 a);
 
 /* Forward declarations */
 typedef struct IManagedRuntimeServicesImpl IManagedRuntimeServicesImpl;
@@ -454,6 +481,7 @@ typedef struct BackgroundThreadArg
     void *pContext;
     const wchar_t *nameW;
     const char *nameA;
+    int exempt_gc;   /* never runs managed code: skip the GC safepoint poll */
 } BackgroundThreadArg;
 
 static void SetCurrentThreadName(const wchar_t *pwszName, const char *pszName)
@@ -483,6 +511,8 @@ static DWORD WINAPI BackgroundThreadProc(LPVOID lpParam)
 
     SetCurrentThreadName(arg->nameW, arg->nameA);
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    if (arg->exempt_gc)
+        mark_thread_gc_exempt();
 
     HeapFree(GetProcessHeap(), 0, arg);
     return cb ? cb(ctx) : 0;
@@ -492,7 +522,8 @@ static HRESULT CreateBackgroundServiceThread(
     ULONG (WINAPI *pfnCallback)(void *),
     void *pContext,
     const wchar_t *nameW,
-    const char *nameA)
+    const char *nameA,
+    int exempt_gc)
 {
     BackgroundThreadArg *arg;
     HANDLE hThread;
@@ -506,6 +537,7 @@ static HRESULT CreateBackgroundServiceThread(
     arg->pContext = pContext;
     arg->nameW = nameW;
     arg->nameA = nameA;
+    arg->exempt_gc = exempt_gc;
 
     hThread = CreateThread(NULL, 0, BackgroundThreadProc, arg, 0, NULL);
     if (!hThread)
@@ -525,7 +557,7 @@ static HRESULT STDMETHODCALLTYPE Services_StartBackgroundGC(
 {
     (void)this;
     ensure_sweeper_started();
-    return CreateBackgroundServiceThread(pfnCallback, pContext, L".NET Background GC", ".NET Background GC");
+    return CreateBackgroundServiceThread(pfnCallback, pContext, L".NET Background GC", ".NET Background GC", 1);
 }
 
 static HRESULT STDMETHODCALLTYPE Services_StartFinalization(
@@ -535,7 +567,9 @@ static HRESULT STDMETHODCALLTYPE Services_StartFinalization(
 {
     (void)this;
     ensure_sweeper_started();
-    return CreateBackgroundServiceThread(pfnCallback, pContext, L".NET Finalizer", ".NET Finalizer");
+    /* the finalizer thread runs managed code, so it must still observe the
+     * GC safepoint poll like any other managed thread */
+    return CreateBackgroundServiceThread(pfnCallback, pContext, L".NET Finalizer", ".NET Finalizer", 0);
 }
 
 /* Fill the Redhawk limited context from a full Win32 CONTEXT. */
@@ -962,6 +996,8 @@ __declspec(dllexport) HRESULT WINAPI GetManagedRuntimeService(const GUID *guid, 
     if (!guid || !out)
         return E_POINTER;
 
+    register_gc_poll();
+
     if (InlineIsEqualGUID(guid, &IID_IManagedRuntimeServices) ||
         InlineIsEqualGUID(guid, &IID_IUnknown))
     {
@@ -1047,11 +1083,15 @@ static void mark_gc_activity(void)
     if (suspending_in_progress())
     {
         if (!InterlockedCompareExchange(&g_suspension_active, 1, 0))
+        {
             g_suspension_swept = 0;
+            ring_log(RK_SUSP_ARM, *g_trap_threads, 0);
+        }
     }
     else
     {
-        g_suspension_active = 0;
+        if (InterlockedCompareExchange(&g_suspension_active, 0, 1) == 1)
+            ring_log(RK_SUSP_DISM, *g_trap_threads, 0);
     }
 }
 
@@ -1093,25 +1133,42 @@ static void *get_thread_list_head(void)
 }
 
 /* While a GC holds the suspension flag, keep every thread's cached frame in
- * sync with its live frame (see the block comment above). */
+ * sync with its live frame (see the block comment above).  Also dump each
+ * thread's suspension-relevant state into the event buffer (change-detected)
+ * so a stalled suspension can be diagnosed offline: the runtime's loop
+ * settles a thread only when +0x60 is non-zero (or +0x50 carries a cached
+ * frame it can copy from) and +0x70 is clear. */
 static void sweep_during_gc(void)
 {
+    static ULONG64 last_mask[256];
     void *t;
     int n;
 
     for (t = get_thread_list_head(), n = 0; t && n < 256; n++)
     {
         char *th = (char *)t;
-        ULONG64 live, cached;
+        ULONG64 live, cached, ack, poll, tid32;
+        ULONG64 mask;
         void *next;
 
         if (!read_thread_qword(th + 0x40, &live) ||
             !read_thread_qword(th + 0x50, &cached) ||
-            !read_thread_qword(th + 0x58, (ULONG64 *)&next))
+            !read_thread_qword(th + 0x58, (ULONG64 *)&next) ||
+            !read_thread_qword(th + 0x60, &ack) ||
+            !read_thread_qword(th + 0x70, &poll))
             break;
 
         if (live && cached != live)
             *(void *volatile *)(th + 0x50) = (void *)live;
+
+        mask = (live ? 1 : 0) | (cached ? 2 : 0) | (ack ? 4 : 0) |
+               (poll ? 8 : 0) | ((ULONG64)n << 4);
+        if (mask != last_mask[n])
+        {
+            last_mask[n] = mask;
+            tid32 = *(volatile ULONG32 *)(th + 0xa8);
+            poll_event(RK_THR_STATE, (tid32 << 32) | (mask & 0xf));
+        }
         t = next;
     }
 }
@@ -1130,10 +1187,13 @@ static void refresh_caches_for_suspension(void)
 static DWORD WINAPI sweeper_proc(LPVOID arg)
 {
     TRACE("stale transition-frame sweeper started\n");
+    mark_thread_gc_exempt();
     while (!g_sweeper_quit)
     {
         void *t;
         int n;
+
+        drain_poll_events();
 
         if (suspending_in_progress())
         {
@@ -1148,8 +1208,10 @@ static DWORD WINAPI sweeper_proc(LPVOID arg)
                 {
                     last_rpt = tsc.QuadPart;
                     sweep_during_gc();
+                    poll_event_cnt();
                     SwitchToThread();
                 }
+                drain_poll_events();
             }
             continue;
         }
@@ -1205,6 +1267,224 @@ static void ensure_sweeper_started(void)
         InterlockedExchange(&g_sweeper_started, 0);
 }
 
+/* ========================================================================= */
+/* 12. Flight-recorder ring (test-env instrumentation)                       */
+/*                                                                           */
+/* Fixed-size records appended to the file named by WINE_MRT_LOG so a gated  */
+/* run can be replayed offline; inert unless the variable is set.            */
+/* ========================================================================= */
+
+typedef struct RING_REC
+{
+    ULONG64 seq;
+    ULONG64 tsc;
+    ULONG32 kind;
+    ULONG32 tid;
+    ULONG64 a;
+    ULONG64 b;
+} RING_REC;
+
+static HANDLE g_ring_file = NULL;
+static char g_ring_path[MAX_PATH] = "";
+static volatile LONG g_ring_mode = -1;   /* -1 unknown, 0 off, 1 on */
+static volatile LONG64 g_ring_seq = 0;
+static volatile LONG64 g_poll_ev_seq;
+
+static void ring_init(void)
+{
+    char envbuf[MAX_PATH];
+
+    if (g_ring_mode != -1) return;
+    if (!GetEnvironmentVariableA("WINE_MRT_LOG", envbuf, sizeof(envbuf)) || !envbuf[0])
+    {
+        InterlockedExchange(&g_ring_mode, 0);
+        return;
+    }
+    lstrcpyA(g_ring_path, envbuf);
+    g_ring_file = CreateFileA(g_ring_path, FILE_APPEND_DATA,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    InterlockedExchange(&g_ring_mode, g_ring_file ? 1 : 0);
+}
+
+static void ring_log(ULONG32 kind, ULONG64 a, ULONG64 b)
+{
+    RING_REC rec;
+    LARGE_INTEGER tsc;
+
+    ring_init();
+    if (g_ring_mode != 1) return;
+    rec.seq = InterlockedIncrement64(&g_ring_seq);
+    QueryPerformanceCounter(&tsc);
+    rec.tsc = tsc.QuadPart;
+    rec.kind = kind;
+    rec.tid = GetCurrentThreadId();
+    rec.a = a;
+    rec.b = b;
+    WriteFile(g_ring_file, &rec, sizeof(rec), NULL, NULL);
+}
+
+/* ========================================================================= */
+/* 13. Syscall-return GC safepoint poll                                      */
+/*                                                                           */
+/* ntdll invokes the registered callback at every syscall and unix-call      */
+/* return (dlls/ntdll/unix/signal_x86_64.c; slot at 0x7ffe1008, registered   */
+/* through WINE_RegisterGcPoll).  A managed thread that was blocked inside a */
+/* wineserver call when a GC suspension started freezes right there,        */
+/* mid-native, instead of completing its RhpPInvokeReturn (state flip plus  */
+/* fresh transition frame) while the GC scan is already walking the cached  */
+/* frame from RhpPInvokeBegin — the race that faulted                       */
+/* StackFrameIterator::InternalInit.  A parked thread keeps that cached      */
+/* transition frame stationary, so the scan sees a consistent stack, and    */
+/* resumes the moment RhpTrapThreads bit 0x2 drops.  Threads without a      */
+/* Redhawk Thread object (XAML render, DCOM, RPC workers) are skipped: they */
+/* never enter managed code, and the runtime's own GC worker and our        */
+/* sweeper are permanently exempted through the slot below because the      */
+/* suspension they are servicing must not park them.                        */
+/*                                                                          */
+/* The callback runs on the ntdll dispatcher's return path, on the kernel   */
+/* stack of an in-flight syscall: a nested PE syscall there (file I/O,      */
+/* SwitchToThread, debug-channel output) would re-enter the dispatcher and  */
+/* corrupt the frame still being returned through, so the callback is pure  */
+/* memory — it freezes the thread on the armed flag with a pause-spin and   */
+/* records events into a lock-free buffer that the sweeper thread drains    */
+/* into the ring.                                                           */
+/* ========================================================================= */
+
+static ULONG64 (WINAPI *pRhpGetCurrentThread)(void);   /* Thread* marker; 0x10 when the caller has no Redhawk Thread */
+static void (WINAPI *pRegisterGcPoll)(void *);
+/* SuspendAllThreads publishes the suspending thread's marker (the same value
+ * RhpGetCurrentThread returns, 0 for GC-service suspenders) here before it
+ * arms RhpTrapThreads; the suspension loop self-skips that thread, so the
+ * poll must not park it either — it is the thread that has to finish the
+ * suspension. */
+static volatile ULONG64 *g_suspend_marker;
+static DWORD g_poll_tls = TLS_OUT_OF_INDEXES;
+static volatile LONG g_poll_registered = 0;
+static volatile LONG g_poll_parked = 0;
+static volatile LONG g_poll_fires = 0;
+static volatile LONG g_poll_skipped = 0;
+
+/* lock-free event buffer, drained by the sweeper (see above) */
+#define POLL_EV_N 64
+static struct
+{
+    volatile ULONG64 seq;
+    volatile ULONG32 kind;
+    volatile ULONG32 tid;
+    volatile ULONG64 a;
+} g_poll_ev[POLL_EV_N];
+static ULONG64 g_poll_ev_drained;
+
+static void poll_event(ULONG32 kind, ULONG64 a)
+{
+    ULONG64 s = InterlockedIncrement64(&g_poll_ev_seq);
+    ULONG i = (ULONG)((s - 1) & (POLL_EV_N - 1));
+
+    g_poll_ev[i].a = a;
+    g_poll_ev[i].tid = GetCurrentThreadId();
+    g_poll_ev[i].kind = kind;
+    g_poll_ev[i].seq = s;   /* publish last */
+}
+
+static void drain_poll_events(void)
+{
+    ULONG64 s = g_poll_ev_seq;
+
+    for (; g_poll_ev_drained < s; g_poll_ev_drained++)
+    {
+        ULONG i = (ULONG)(g_poll_ev_drained & (POLL_EV_N - 1));
+        if (g_poll_ev[i].seq == g_poll_ev_drained + 1)
+            ring_log(g_poll_ev[i].kind, g_poll_ev[i].a, 0);
+    }
+}
+
+static void poll_event_cnt(void)
+{
+    poll_event(RK_CNT, ((ULONG64)g_poll_fires << 32) | (ULONG32)g_poll_parked);
+}
+
+static void mark_thread_gc_exempt(void)
+{
+    if (g_poll_tls != TLS_OUT_OF_INDEXES)
+        TlsSetValue(g_poll_tls, (void *)1);
+}
+
+static void WINAPI mrt100_gc_poll(void)
+{
+    ULONG64 th;
+
+    /* hot path: single flag test; out unless a GC suspension is in flight */
+    if (!g_trap_threads || !(*g_trap_threads & 0x2)) return;
+
+    /* sampled count of callback entries that reached the armed window */
+    if ((InterlockedIncrement(&g_poll_fires) & 0xffff) == 1)
+        poll_event(RK_POLL_FIRE, (ULONG64)g_poll_fires);
+
+    /* exempted service threads (background GC, sweeper) never park */
+    if (g_poll_tls != TLS_OUT_OF_INDEXES && TlsGetValue(g_poll_tls))
+        return;
+
+    if (!pRhpGetCurrentThread) return;
+    th = pRhpGetCurrentThread();
+    if (th <= 0x10)   /* no Redhawk Thread on this native thread */
+    {
+        if ((InterlockedIncrement(&g_poll_skipped) & 0x1f) == 1)
+            poll_event(RK_POLL_SKIP, th);
+        return;
+    }
+
+    /* the suspending thread itself must keep running: the suspension loop
+     * self-skips it and only it can complete the suspension */
+    if (g_suspend_marker && th == *g_suspend_marker) return;
+
+    /* park: freeze mid-native until the suspension completes (pure memory
+     * only — see the block comment above) */
+    InterlockedIncrement(&g_poll_parked);
+    poll_event(RK_POLL_PARK, th);
+    while (*g_trap_threads & 0x2)
+        __builtin_ia32_pause();
+    InterlockedDecrement(&g_poll_parked);
+    poll_event(RK_POLL_WAKE, th);
+}
+
+static void register_gc_poll(void)
+{
+    HMODULE mrt, hntdll;
+
+    if (InterlockedCompareExchange(&g_poll_registered, 1, 0) != 0) return;
+
+    /* g_poll_tls is allocated in DllMain(DLL_PROCESS_ATTACH), i.e. before
+     * mrt100_app can start any service thread; the check below only covers
+     * exotic load orders. */
+    if (g_poll_tls == TLS_OUT_OF_INDEXES)
+        g_poll_tls = TlsAlloc();
+
+    mrt = get_mrt100_app();
+    if (!mrt)
+    {
+        InterlockedExchange(&g_poll_registered, 0);
+        return;
+    }
+    g_trap_threads = (volatile ULONG32 *)GetProcAddress(mrt, "RhpTrapThreads");
+    pRhpGetCurrentThread = (ULONG64 (WINAPI *)(void))GetProcAddress(mrt, "RhpGetCurrentThread");
+    g_suspend_marker = (volatile ULONG64 *)((char *)mrt + 0x2eb88);
+
+    hntdll = GetModuleHandleW(L"ntdll.dll");
+    if (hntdll)
+        pRegisterGcPoll = (void (WINAPI *)(void *))GetProcAddress(hntdll, "WINE_RegisterGcPoll");
+
+    if (g_trap_threads && pRegisterGcPoll)
+    {
+        pRegisterGcPoll(mrt100_gc_poll);
+        TRACE("gc safepoint poll registered (trap flag %p)\n", (void *)g_trap_threads);
+    }
+    else
+    {
+        InterlockedExchange(&g_poll_registered, 0);
+    }
+}
+
 BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
 {
     (void)lpvReserved;
@@ -1212,6 +1492,10 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
     {
     case DLL_PROCESS_ATTACH:
         DisableThreadLibraryCalls(hinstDLL);
+        /* allocate the poll slot before any service thread can start, so
+         * mark_thread_gc_exempt() can never miss its window */
+        if (g_poll_tls == TLS_OUT_OF_INDEXES)
+            g_poll_tls = TlsAlloc();
         break;
     case DLL_PROCESS_DETACH:
         InterlockedExchange(&g_sweeper_quit, 1);
