@@ -1,0 +1,5 @@
+MODULE    = mrt100.dll
+IMPORTS   = user32 kernel32
+
+SOURCES = \
+	mrt100.c
