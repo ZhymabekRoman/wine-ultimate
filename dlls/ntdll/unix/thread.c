@@ -2681,13 +2681,36 @@ NTSTATUS WINAPI NtQueryInformationThread( HANDLE handle, THREADINFOCLASS class,
     case ThreadEnableAlignmentFaultFixup:
         return STATUS_INVALID_INFO_CLASS;
 
+    case ThreadSetTlsArrayAddress:
+    {
+        /* read back the current per-thread PE-TLS array; complements
+         * NtSetInformationThread(ThreadSetTlsArrayAddress) */
+        THREAD_BASIC_INFORMATION tbi;
+        TEB *teb;
+        void **buf = data;
+
+        if (length != sizeof(void *)) return STATUS_INFO_LENGTH_MISMATCH;
+        if (!data) return STATUS_ACCESS_VIOLATION;
+        if (handle != GetCurrentThread())
+        {
+            if (NtQueryInformationThread( handle, ThreadBasicInformation, &tbi, sizeof(tbi), NULL ))
+                return STATUS_INVALID_HANDLE;
+            if (!tbi.TebBaseAddress) return STATUS_INVALID_HANDLE;
+            teb = tbi.TebBaseAddress;
+        }
+        else teb = NtCurrentTeb();
+
+        *buf = teb->ThreadLocalStoragePointer;
+        if (ret_len) *ret_len = sizeof(void *);
+        return STATUS_SUCCESS;
+    }
+
     case ThreadPriority:
     case ThreadBasePriority:
     case ThreadImpersonationToken:
     case ThreadEventPair_Reusable:
     case ThreadZeroTlsCell:
     case ThreadPerformanceCount:
-    case ThreadSetTlsArrayAddress:
     default:
         FIXME( "info class %d not supported yet\n", class );
         return STATUS_NOT_IMPLEMENTED;
@@ -2707,6 +2730,35 @@ NTSTATUS WINAPI NtSetInformationThread( HANDLE handle, THREADINFOCLASS class,
 
     switch (class)
     {
+    case ThreadSetTlsArrayAddress:
+    {
+        /* Re-point a thread's PE-TLS array (TEB->ThreadLocalStoragePointer).
+         * Only threads of the calling process can be re-pointed. */
+        void *tls_array;
+        THREAD_BASIC_INFORMATION tbi;
+        TEB *teb;
+        WOW_TEB *wow_teb;
+
+        if (length != sizeof(void *)) return STATUS_INFO_LENGTH_MISMATCH;
+        if (!data) return STATUS_ACCESS_VIOLATION;
+        memcpy( &tls_array, data, sizeof(tls_array) );
+        if (handle != GetCurrentThread())
+        {
+            if (NtQueryInformationThread( handle, ThreadBasicInformation, &tbi, sizeof(tbi), NULL ))
+                return STATUS_INVALID_HANDLE;
+            if (!tbi.TebBaseAddress ||
+                HandleToULong(tbi.ClientId.UniqueProcess) != HandleToULong(NtCurrentTeb()->ClientId.UniqueProcess))
+                return STATUS_INVALID_HANDLE;
+            teb = tbi.TebBaseAddress;
+        }
+        else teb = NtCurrentTeb();
+
+        teb->ThreadLocalStoragePointer = tls_array;
+        if ((wow_teb = get_wow_teb( teb )))
+            wow_teb->ThreadLocalStoragePointer = PtrToUlong( tls_array );
+        return STATUS_SUCCESS;
+    }
+
     case ThreadZeroTlsCell:
         if (handle == GetCurrentThread())
         {
@@ -2949,7 +3001,6 @@ NTSTATUS WINAPI NtSetInformationThread( HANDLE handle, THREADINFOCLASS class,
     case ThreadEventPair_Reusable:
     case ThreadPerformanceCount:
     case ThreadAmILastThread:
-    case ThreadSetTlsArrayAddress:
     case ThreadIsIoPending:
     default:
         FIXME( "info class %d not supported yet\n", class );

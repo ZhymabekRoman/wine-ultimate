@@ -5938,6 +5938,14 @@ void loader_init( CONTEXT *context, void **entry )
 
         if (NtCurrentTeb()->SkipThreadAttach)
         {
+            /* The per-thread TLS array (TEB->ThreadLocalStoragePointer) is
+             * initialized for every thread on Windows, regardless of the
+             * skip-attach flag; the flag only skips the DLL_THREAD_ATTACH
+             * notifications and the per-thread TLS callbacks.  A thread
+             * running without the array would fault on its first static
+             * TLS access in any PE module that uses one. */
+            if ((status = alloc_thread_tls()) != STATUS_SUCCESS)
+                NtTerminateThread( GetCurrentThread(), status );
             RtlLeaveCriticalSection( &loader_section );
             return;
         }
