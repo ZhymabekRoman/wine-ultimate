@@ -90,7 +90,8 @@ unixlib_handle_t __wine_unixlib_handle = 0;
  * NULL disables the poll.  Non-.NET processes never register and pay only
  * one compare per syscall return.
  */
-#define GC_POLL_SLOT ((void **)0x7ffe1008)
+#define GC_POLL_SLOT       ((void **)0x7ffe1008)
+#define GC_POLL_WAIT_SLOT  ((void **)0x7ffe1010)
 
 void WINAPI WINE_RegisterGcPoll( void *callback )
 {
@@ -99,6 +100,17 @@ void WINAPI WINE_RegisterGcPoll( void *callback )
      * it always exists by the time any PE code can call this export. */
     InterlockedExchangePointer( GC_POLL_SLOT, callback );
     TRACE_(module)( "WINE_RegisterGcPoll(%p): slot %p\n", callback, GC_POLL_SLOT );
+}
+
+/* Second poll site: entry into blocking waits (server_wait and the
+ * in-process futex paths).  A managed thread about to block would otherwise
+ * stay unparked for the whole armed window; a runtime registers a callback
+ * here to park it (or refresh its suspension bookkeeping) before the wait
+ * starts.  Same contract as the dispatcher slot: pure memory, no syscalls. */
+void WINAPI WINE_RegisterGcPollWaitEntry( void *callback )
+{
+    InterlockedExchangePointer( GC_POLL_WAIT_SLOT, callback );
+    TRACE_(module)( "WINE_RegisterGcPollWaitEntry(%p): slot %p\n", callback, GC_POLL_WAIT_SLOT );
 }
 
 /* windows directory */

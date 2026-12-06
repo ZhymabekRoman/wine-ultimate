@@ -958,6 +958,12 @@ unsigned int server_wait( const union select_op *select_op, data_size_t size, UI
     unsigned int ret;
     struct user_apc apc;
 
+    /* GC safepoint poll: park here while a cooperative GC suspension is
+     * armed, before the wineserver request is issued, so the GC never waits
+     * for a thread blocked inside a call it cannot complete during the armed
+     * window (see wine_gc_wait_entry_poll in unix_private.h). */
+    wine_gc_wait_entry_poll();
+
     if (abs_timeout < 0)
     {
         /* a relative timeout is given in 100 ns units and counts down; the server

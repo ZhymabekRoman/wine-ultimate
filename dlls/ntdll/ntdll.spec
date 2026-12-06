@@ -1827,6 +1827,7 @@
 
 # Wine extension: cooperative-GC safepoint poll registry (see loader.c)
 @ stdcall WINE_RegisterGcPoll(ptr)
+@ stdcall WINE_RegisterGcPollWaitEntry(ptr)
 
 # Version
 @ cdecl wine_get_version()

@@ -569,6 +569,32 @@ static inline NTSTATUS wait_async( HANDLE handle, BOOL alertable )
     return server_wait_for_object( handle, alertable, NULL );
 }
 
+/* GC safepoint poll at blocking-wait entry.  A runtime hosting a cooperative
+ * GC registers a dispatcher-return callback through WINE_RegisterGcPoll
+ * (dlls/ntdll/loader.c; slot 0x7ffe1008, invoked by the syscall and
+ * unix-call dispatchers on every return) and a wait-entry callback through
+ * WINE_RegisterGcPollWaitEntry (slot 0x7ffe1010, invoked here).  Blocking
+ * waits need the check on the way *in*: a managed thread about to block
+ * inside a wineserver call or an in-process futex wait would otherwise stay
+ * unparked for the whole armed window, and the GC scan would walk its stack
+ * while the thread later resumes through it.  The callback parks the thread
+ * until the suspension completes; same contract as the dispatcher tail,
+ * i.e. pure memory only.  x86_64 only: the slots live on the private page
+ * behind KUSER_SHARED_DATA, which only that dispatcher's page mapping
+ * provides. */
+#ifdef __x86_64__
+extern volatile int wine_gc_poll_ready;   /* set by signal_init_process */
+static inline void wine_gc_wait_entry_poll(void)
+{
+    void (WINAPI *cb)(void);
+    if (!wine_gc_poll_ready) return;
+    cb = *(void (WINAPI **)(void))0x7ffe1010;
+    if (cb) cb();
+}
+#else
+static inline void wine_gc_wait_entry_poll(void) {}
+#endif
+
 static inline BOOL in_wow64_call(void)
 {
     return is_win64 && is_wow64();

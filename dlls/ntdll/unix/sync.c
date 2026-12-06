@@ -419,6 +419,10 @@ static NTSTATUS linux_wait_objs( int device, DWORD count, const int *objs, WAIT_
     struct timespec now;
     int ret;
 
+    /* GC safepoint poll: park before a blocking futex wait, same contract as
+     * the wineserver wait paths (see wine_gc_wait_entry_poll). */
+    wine_gc_wait_entry_poll();
+
     if (!timeout || timeout->QuadPart == TIMEOUT_INFINITE)
     {
         args.timeout = ~(__u64)0;

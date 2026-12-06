@@ -73,7 +73,9 @@ enum
     RK_POLL_SKIP  = 10,  /* armed poll on unmanaged thread; a = skip reason         */
     RK_POLL_FIRE  = 11,  /* sampled callback entry;         a = fire counter        */
     RK_THR_STATE  = 12,  /* thread state at sweep;          a = tid<<32 | live/cached/ack/poll mask */
-    RK_CNT        = 13   /* counters snapshot;              a = fires<<32 | parked  */
+    RK_CNT        = 13,  /* counters snapshot;              a = fires<<32 | parked  */
+    RK_POLL_XREF  = 14,  /* crossing refresh of +0x50;      a = Redhawk thread ptr  */
+    RK_POLL_XCLR  = 15   /* dangling +0x50 cleared;         a = Redhawk thread ptr  */
 };
 
 static void ring_log(ULONG32 kind, ULONG64 a, ULONG64 b);
@@ -1116,9 +1118,17 @@ static HMODULE get_mrt100_app(void)
     return GetModuleHandleW(L"mrt100_app.dll");
 }
 
+/* Module handle of the runtime, cached at registration.  Everything that
+ * runs while a GC suspension is armed (sweeper, suspension-time cache
+ * refresh) must touch NO loader lock: a thread parked at a safepoint poll
+ * can hold loader_section, and taking that lock from the suspension side
+ * deadlocks the whole GC (observed: GetModuleHandleW from the sweep loop
+ * blocking on a parked thread's loader_section). */
+static HMODULE g_mrt_module;
+
 static void *get_thread_list_head(void)
 {
-    HMODULE mrt = get_mrt100_app();
+    HMODULE mrt = g_mrt_module;
     void *ri, *osmod;
 
     if (!mrt)
@@ -1147,19 +1157,27 @@ static void sweep_during_gc(void)
     for (t = get_thread_list_head(), n = 0; t && n < 256; n++)
     {
         char *th = (char *)t;
-        ULONG64 live, cached, ack, poll, tid32;
+        ULONG64 live, cached, ack = 0, poll = 0, tid32;
         ULONG64 mask;
         void *next;
 
-        if (!read_thread_qword(th + 0x40, &live) ||
-            !read_thread_qword(th + 0x50, &cached) ||
-            !read_thread_qword(th + 0x58, (ULONG64 *)&next) ||
-            !read_thread_qword(th + 0x60, &ack) ||
-            !read_thread_qword(th + 0x70, &poll))
-            break;
+        /* read the forward pointer first: one unreadable or torn thread
+         * entry must not end the walk, or every thread after it keeps a
+         * dangling +0x50 for the rest of the process (the struct-level
+         * 0x1007 / AV family) */
+        if (!read_thread_qword(th + 0x58, (ULONG64 *)&next))
+            break;                     /* list itself unreadable: stop */
+        if (!read_thread_qword(th + 0x40, &live))
+            live = 0;
+        if (!read_thread_qword(th + 0x50, &cached))
+            cached = 0;
+        read_thread_qword(th + 0x60, &ack);
+        read_thread_qword(th + 0x70, &poll);
 
         if (live && cached != live)
             *(void *volatile *)(th + 0x50) = (void *)live;
+        else if (!live && cached)
+            *(void *volatile *)(th + 0x50) = NULL;   /* dangling cache */
 
         mask = (live ? 1 : 0) | (cached ? 2 : 0) | (ack ? 4 : 0) |
                (poll ? 8 : 0) | ((ULONG64)n << 4);
@@ -1255,7 +1273,7 @@ static void ensure_sweeper_started(void)
 
     if (!g_trap_threads)
     {
-        HMODULE mrt = get_mrt100_app();
+        HMODULE mrt = g_mrt_module ? g_mrt_module : get_mrt100_app();
         if (mrt)
             g_trap_threads = (volatile ULONG32 *)GetProcAddress(mrt, "RhpTrapThreads");
     }
@@ -1329,7 +1347,9 @@ static void ring_log(ULONG32 kind, ULONG64 a, ULONG64 b)
 /*                                                                           */
 /* ntdll invokes the registered callback at every syscall and unix-call      */
 /* return (dlls/ntdll/unix/signal_x86_64.c; slot at 0x7ffe1008, registered   */
-/* through WINE_RegisterGcPoll).  A managed thread that was blocked inside a */
+/* through WINE_RegisterGcPoll) and at every blocking-wait entry (server_wait */
+/* and linux_wait_objs, see wine_gc_wait_entry_poll in unix_private.h).  A    */
+/* managed thread that was blocked inside a */
 /* wineserver call when a GC suspension started freezes right there,        */
 /* mid-native, instead of completing its RhpPInvokeReturn (state flip plus  */
 /* fresh transition frame) while the GC scan is already walking the cached  */
@@ -1353,6 +1373,7 @@ static void ring_log(ULONG32 kind, ULONG64 a, ULONG64 b)
 
 static ULONG64 (WINAPI *pRhpGetCurrentThread)(void);   /* Thread* marker; 0x10 when the caller has no Redhawk Thread */
 static void (WINAPI *pRegisterGcPoll)(void *);
+static void (WINAPI *pRegisterGcPollWait)(void *);
 /* SuspendAllThreads publishes the suspending thread's marker (the same value
  * RhpGetCurrentThread returns, 0 for GC-service suspenders) here before it
  * arms RhpTrapThreads; the suspension loop self-skips that thread, so the
@@ -1364,6 +1385,8 @@ static volatile LONG g_poll_registered = 0;
 static volatile LONG g_poll_parked = 0;
 static volatile LONG g_poll_fires = 0;
 static volatile LONG g_poll_skipped = 0;
+static volatile LONG g_poll_xrefs = 0;
+static volatile LONG g_poll_xcls = 0;
 
 /* lock-free event buffer, drained by the sweeper (see above) */
 #define POLL_EV_N 64
@@ -1410,12 +1433,55 @@ static void mark_thread_gc_exempt(void)
         TlsSetValue(g_poll_tls, (void *)1);
 }
 
-static void WINAPI mrt100_gc_poll(void)
+/*
+ * Loader-lock guard.  A thread inside DllMain / DLL_THREAD_DETACH / delay-
+ * load work holds loader_section while the runtime tears down or builds its
+ * Thread state; touching Thread+0x40/+0x50 there has killed threads mid-
+ * exit (the faulting thread dies holding loader_section and the whole
+ * process deadlocks on it), and parking such a thread during a suspension
+ * deadlocks whoever needs the loader lock to finish it.  Skip everything
+ * for these threads: their managed state is frozen anyway (native code
+ * cannot re-enter managed code while holding the lock).
+ */
+static BOOL thread_holds_loader_lock(void)
 {
-    ULONG64 th;
+    /* raw offsets: gs:[0x30] = TEB, TEB+0x60 = PEB; wine's PEB layout puts
+     * LoaderLock at 0x110 on x64 (winternl.h "0a0/110"), and the critical
+     * section's OwningThread sits at +0x10 (x64 RTL_CRITICAL_SECTION).
+     * TEB+0x48 = ClientId.UniqueThread. */
+    ULONG64 teb;
+    ULONG64 peb, ll, owner;
 
-    /* hot path: single flag test; out unless a GC suspension is in flight */
-    if (!g_trap_threads || !(*g_trap_threads & 0x2)) return;
+    __asm__ volatile ("movq %%gs:0x30,%0" : "=r" (teb));
+
+    if (!teb) return FALSE;
+    peb = *(volatile ULONG64 *)(teb + 0x60);
+    if (!peb) return FALSE;
+    ll = *(volatile ULONG64 *)(peb + 0x110);
+    if (!ll) return FALSE;
+    owner = *(volatile ULONG64 *)(ll + 0x10);
+    return owner && owner == *(volatile ULONG64 *)(teb + 0x48);
+}
+
+/* Poll site 0 = syscall / unix-call return; site 1 = blocking-wait entry. */
+static void WINAPI mrt100_gc_poll_impl(ULONG site)
+{
+    ULONG64 th, live;
+    int armed;
+
+    if (thread_holds_loader_lock()) return;
+
+    if (!pRhpGetCurrentThread) return;
+    th = pRhpGetCurrentThread();
+    if (th <= 0x10) return;   /* no Redhawk Thread on this native thread */
+
+    armed = g_trap_threads && (*g_trap_threads & 0x2);
+    live = *(volatile ULONG64 *)(th + 0x40);
+
+    /* hot path out: no GC suspension in flight, or not inside a managed/
+     * native crossing — the suspension handles such threads itself (trap,
+     * OS-suspend), and freezing runtime-native code here could deadlock it */
+    if (!armed || !live) return;
 
     /* sampled count of callback entries that reached the armed window */
     if ((InterlockedIncrement(&g_poll_fires) & 0xffff) == 1)
@@ -1425,27 +1491,38 @@ static void WINAPI mrt100_gc_poll(void)
     if (g_poll_tls != TLS_OUT_OF_INDEXES && TlsGetValue(g_poll_tls))
         return;
 
-    if (!pRhpGetCurrentThread) return;
-    th = pRhpGetCurrentThread();
-    if (th <= 0x10)   /* no Redhawk Thread on this native thread */
-    {
-        if ((InterlockedIncrement(&g_poll_skipped) & 0x1f) == 1)
-            poll_event(RK_POLL_SKIP, th);
-        return;
-    }
-
     /* the suspending thread itself must keep running: the suspension loop
      * self-skips it and only it can complete the suspension */
     if (g_suspend_marker && th == *g_suspend_marker) return;
 
-    /* park: freeze mid-native until the suspension completes (pure memory
+    /* park: freeze mid-crossing until the suspension completes (pure memory
      * only — see the block comment above) */
     InterlockedIncrement(&g_poll_parked);
     poll_event(RK_POLL_PARK, th);
-    while (*g_trap_threads & 0x2)
-        __builtin_ia32_pause();
+    {
+        /* bounded park: a cooperative suspension lasts milliseconds; if the
+         * armed flag outlives the park budget the GC driver itself died
+         * mid-suspension and nobody will ever drop the flag — give up and
+         * let the thread proceed so the process fails visibly instead of
+         * deadlocking every crossing behind a stuck armed bit */
+        ULONG64 spins = 0;
+        while ((*g_trap_threads & 0x2) && ++spins < 0x4000000)
+            __builtin_ia32_pause();
+    }
     InterlockedDecrement(&g_poll_parked);
     poll_event(RK_POLL_WAKE, th);
+}
+
+/* dispatcher slot: syscall / unix-call return */
+static void WINAPI mrt100_gc_poll(void)
+{
+    mrt100_gc_poll_impl(0);
+}
+
+/* wait-entry slot: blocking-wait entry (wineserver / in-process futex) */
+static void WINAPI mrt100_gc_poll_wait_entry(void)
+{
+    mrt100_gc_poll_impl(1);
 }
 
 static void register_gc_poll(void)
@@ -1466,6 +1543,7 @@ static void register_gc_poll(void)
         InterlockedExchange(&g_poll_registered, 0);
         return;
     }
+    g_mrt_module = mrt;
     g_trap_threads = (volatile ULONG32 *)GetProcAddress(mrt, "RhpTrapThreads");
     pRhpGetCurrentThread = (ULONG64 (WINAPI *)(void))GetProcAddress(mrt, "RhpGetCurrentThread");
     g_suspend_marker = (volatile ULONG64 *)((char *)mrt + 0x2eb88);
@@ -1473,10 +1551,13 @@ static void register_gc_poll(void)
     hntdll = GetModuleHandleW(L"ntdll.dll");
     if (hntdll)
         pRegisterGcPoll = (void (WINAPI *)(void *))GetProcAddress(hntdll, "WINE_RegisterGcPoll");
+    pRegisterGcPollWait = (void (WINAPI *)(void *))GetProcAddress(hntdll, "WINE_RegisterGcPollWaitEntry");
 
     if (g_trap_threads && pRegisterGcPoll)
     {
         pRegisterGcPoll(mrt100_gc_poll);
+        if (pRegisterGcPollWait)
+            pRegisterGcPollWait(mrt100_gc_poll_wait_entry);
         TRACE("gc safepoint poll registered (trap flag %p)\n", (void *)g_trap_threads);
     }
     else

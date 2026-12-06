@@ -498,6 +498,12 @@ static inline struct amd64_thread_data *amd64_thread_data( struct thread_data *d
 static unsigned int frame_size;
 static unsigned int xstate_size = sizeof(XSAVE_AREA_HEADER);
 static UINT64 xstate_extended_features;
+
+/* GC-poll slot readiness: set once signal_init_process has mapped the
+ * private page behind KUSER_SHARED_DATA (0x7ffe1000/0x7ffe1008); the
+ * blocking-wait entry poll (wine_gc_wait_entry_poll) must not read the slot
+ * before that, i.e. not before the early server handshake is done. */
+volatile int wine_gc_poll_ready = 0;
 static LONG syscall_dispatch_enabled = TRUE;
 
 static inline struct thread_data *get_current_thread_data(void)
@@ -3669,6 +3675,8 @@ void signal_init_process( TEB *teb )
     ptr = (char *)user_shared_data + page_size;
     anon_mmap_fixed( ptr, page_size, PROT_READ | PROT_WRITE, 0 );
     *(void **)ptr = __wine_syscall_dispatcher;
+    /* the GC-poll slot (7ffe1008) is now mapped; wait-entry polls may read it */
+    wine_gc_poll_ready = 1;
     init_fast_leaf_table();
 
     __asm__( "movw %%cs,%0" : "=m" (cs64_sel) );
