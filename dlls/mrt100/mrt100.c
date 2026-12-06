@@ -129,10 +129,15 @@ struct IManagedRuntimeServicesVtbl
     HRESULT (STDMETHODCALLTYPE *PrepareThreadForGC)(IManagedRuntimeServicesImpl *this, void *pThread, HRESULT (WINAPI *pfnCallback)(void *, void *, void *), void *pContext);
     HRESULT (STDMETHODCALLTYPE *WaitForProgress)(IManagedRuntimeServicesImpl *this);
 
-    /* Reentrancy, Exception Handling, and Thunk Allocation (slots 17..19) */
+    /* Reentrancy, Exception Handling, and Thunk Allocation (slots 17..19).
+     * Slot 18 (offset 0x90) is ProjectN's AllocateThunksFromTemplate: mrt100_app
+     * calls it as (module, offsetInModule, regionSize, ppOut) — the thunk
+     * template lives in the calling module's image at [module+offsetInModule]
+     * (its .tks thunk-pool sections) and the host must back the mapping with a
+     * paging-file section so mrt100_app can UnmapViewOfFile it later. */
     HRESULT (STDMETHODCALLTYPE *CompatibleReentrantWaitAny)(IManagedRuntimeServicesImpl *this, int alertable, ULONG timeout, ULONG count, HANDLE *pHandles, ULONG *pIndex);
+    HRESULT (STDMETHODCALLTYPE *AllocateThunksFromTemplate)(IManagedRuntimeServicesImpl *this, void *module, ULONG offsetInModule, ULONG_PTR regionSize, void **ppOut);
     HRESULT (STDMETHODCALLTYPE *SetHardwareExceptionHandler)(IManagedRuntimeServicesImpl *this, HRESULT (WINAPI *pfnHandler)(void *));
-    HRESULT (STDMETHODCALLTYPE *AllocateThunksFromTemplate)(IManagedRuntimeServicesImpl *this, void *pTemplate, ULONG count, ULONG_PTR size, void **ppOut);
 };
 
 struct IManagedRuntimeServicesImpl
@@ -788,64 +793,76 @@ static HRESULT STDMETHODCALLTYPE Services_SetHardwareExceptionHandler(
     return S_OK;
 }
 
+/* TRUE when [start, start+size) is fully committed and readable */
+static BOOL IsValidReadableRange(const void *start, SIZE_T size)
+{
+    MEMORY_BASIC_INFORMATION mbi_head, mbi_tail;
+    const BYTE *first = (const BYTE *)start;
+    const BYTE *last = first + size - 1;
+
+    if (!start || size < 2 || (const BYTE *)start < (const BYTE *)0x10000)
+        return FALSE;
+    if (!VirtualQuery(first, &mbi_head, sizeof(mbi_head)) ||
+        !VirtualQuery(last, &mbi_tail, sizeof(mbi_tail)))
+        return FALSE;
+    if (mbi_head.State != MEM_COMMIT || mbi_tail.State != MEM_COMMIT)
+        return FALSE;
+    if (mbi_head.Protect & PAGE_GUARD) return FALSE;
+    if (mbi_tail.Protect & PAGE_GUARD) return FALSE;
+    return TRUE;
+}
+
 static HRESULT STDMETHODCALLTYPE Services_AllocateThunksFromTemplate(
     IManagedRuntimeServicesImpl *this,
-    void *pTemplate,
-    ULONG count,
-    ULONG_PTR size,
+    void *module,
+    ULONG offsetInModule,
+    ULONG_PTR regionSize,
     void **ppOut)
 {
-    SIZE_T total_size;
+    SIZE_T total_size = (SIZE_T)regionSize;
+    HANDLE section;
     void *mem;
-    ULONG i;
+    const BYTE *tmpl;
 
     (void)this;
     if (!ppOut) return E_POINTER;
-    if (count == 0 || size == 0) return E_INVALIDARG;
+    if (!total_size || total_size > 0x40000000) return E_INVALIDARG;
+    if (!module) return E_INVALIDARG;
 
-    total_size = (SIZE_T)count * (SIZE_T)size;
-    mem = VirtualAlloc(NULL, total_size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    /* The thunk template lives in the requesting module's image (its .tks
+     * thunk-pool sections) at [module+offsetInModule, +regionSize).  The real
+     * ProjectN host backs each allocated mapping with a paging-file section
+     * view: mrt100_app's PalFreeThunksFromTemplate is literally
+     * UnmapViewOfFile, so a bare VirtualAlloc would be unfreeable. */
+    tmpl = (const BYTE *)module + offsetInModule;
+    if (!IsValidReadableRange(tmpl, total_size)) return E_INVALIDARG;
+
+    section = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_EXECUTE_READWRITE,
+                                 (DWORD)((ULONG64)total_size >> 32),
+                                 (DWORD)total_size, NULL);
+    if (!section)
+    {
+        return HRESULT_FROM_WIN32(GetLastError());
+    }
+
+    mem = MapViewOfFile(section, FILE_MAP_ALL_ACCESS, 0, 0, total_size);
+    CloseHandle(section);
     if (!mem)
     {
         return HRESULT_FROM_WIN32(GetLastError());
     }
 
-    if (pTemplate)
-    {
-        for (i = 0; i < count; i++)
-        {
-            memcpy((BYTE *)mem + ((SIZE_T)i * size), pTemplate, size);
-        }
-    }
-    else
-    {
-        ZeroMemory(mem, total_size);
-    }
-
+    memcpy(mem, tmpl, total_size);
     FlushInstructionCache(GetCurrentProcess(), mem, total_size);
     *ppOut = mem;
     return S_OK;
 }
 
-/*
- * Dual-dispatch function for Slot 18 (offset 0x90).
- * In IManagedRuntimeServices2, slot 18 is invoked by mrt100_app.dll as AllocateThunksFromTemplate.
- * In a standard C vtable where slot 18 is SetHardwareExceptionHandler, callers invoke it with 1 arg.
- * This dispatcher inspects arg3/arg4/ppOut to safely invoke the intended method.
- */
-static HRESULT STDMETHODCALLTYPE Services_Slot18_DualDispatch(
-    IManagedRuntimeServicesImpl *this,
-    void *arg2,
-    ULONG_PTR arg3,
-    ULONG_PTR arg4,
-    void **ppOut)
-{
-    if (IsValidWritablePointer(ppOut) && arg3 > 0 && arg4 > 0)
-    {
-        return Services_AllocateThunksFromTemplate(this, arg2, (ULONG)arg3, arg4, ppOut);
-    }
-    return Services_SetHardwareExceptionHandler(this, (HRESULT (WINAPI *)(void *))arg2);
-}
+/* Slot 18 (offset 0x90) is AllocateThunksFromTemplate on both service
+ * interfaces; the thunk-allocating call always arrives with the ProjectN ABI
+ * (module, offsetInModule, regionSize, ppOut), so no argument sniffing is
+ * needed.  SetHardwareExceptionHandler lives at slot 19 here and on the
+ * IManagedRuntimeServicesExtended interface that mrt100_app queries for it. */
 
 /* ========================================================================= */
 /* 8. Auxiliary Interfaces (IWerServices & IManagedRuntimeServicesExtended)   */
@@ -937,11 +954,11 @@ static const IManagedRuntimeServicesVtbl g_ServicesVtbl =
     Services_PrepareThreadForGC,
     Services_WaitForProgress,
     Services_CompatibleReentrantWaitAny,
-    Services_SetHardwareExceptionHandler,
-    Services_AllocateThunksFromTemplate
+    Services_AllocateThunksFromTemplate,
+    Services_SetHardwareExceptionHandler
 };
 
-/* Vtable for IManagedRuntimeServices2 (with dual-dispatch at offset 0x90) */
+/* Vtable for IManagedRuntimeServices2 (same 20-slot layout; slot 18 = thunks) */
 static const IManagedRuntimeServicesVtbl g_Services2Vtbl =
 {
     Services_QueryInterface,
@@ -962,8 +979,8 @@ static const IManagedRuntimeServicesVtbl g_Services2Vtbl =
     Services_PrepareThreadForGC,
     Services_WaitForProgress,
     Services_CompatibleReentrantWaitAny,
-    (HRESULT (STDMETHODCALLTYPE *)(IManagedRuntimeServicesImpl *, HRESULT (WINAPI *)(void *)))(void *)Services_Slot18_DualDispatch,
-    Services_AllocateThunksFromTemplate
+    Services_AllocateThunksFromTemplate,
+    Services_SetHardwareExceptionHandler
 };
 
 static const IWerServicesVtbl g_WerServicesVtbl =
