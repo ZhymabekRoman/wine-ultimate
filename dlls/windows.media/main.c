@@ -104,7 +104,11 @@ static HRESULT WINAPI appdata_map_GetRCN( void *iface, HSTRING *n )
     return WindowsCreateString( cls, (UINT32)wcslen( cls ), n );
 }
 static HRESULT WINAPI appdata_map_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
-static HRESULT WINAPI appdata_map_GetAt( void *iface, void *k, void **out ) { if (out) *out = NULL; return S_OK; }
+/* The container maps Windows serves are empty: every GetAt/Lookup misses, and
+ * the .NET Native classlib expects the Windows HRESULTs for a miss (E_BOUNDS →
+ * KeyNotFoundException) — S_OK with a NULL out makes the JIT'd RCW stub deref
+ * NULL and failfast the process. */
+static HRESULT WINAPI appdata_map_GetAt( void *iface, void *k, void **out ) { return E_BOUNDS; }
 static HRESULT WINAPI appdata_map_get_Size( void *iface, UINT32 *size ) { if (size) *size = 0; return S_OK; }
 static HRESULT WINAPI appdata_map_GetView( void *iface, void **out )
 {
@@ -123,7 +127,7 @@ static HRESULT WINAPI appdata_map_IndexOf( void *iface, void *k, void *v, UINT32
 static HRESULT WINAPI appdata_map_KeyFound( void *iface, boolean *found ) { if (found) *found = FALSE; return S_OK; }
 static HRESULT WINAPI appdata_map_add_ev( void *iface, void *h, EventRegistrationToken *t ) { if (t) t->value = 1; return S_OK; }
 static HRESULT WINAPI appdata_map_rem_ev( void *iface, EventRegistrationToken t ) { return S_OK; }
-static HRESULT WINAPI appdata_map_Lookup( void *iface, void *k, void **out ) { if (out) *out = NULL; return S_OK; }
+static HRESULT WINAPI appdata_map_Lookup( void *iface, void *k, void **out ) { return E_BOUNDS; }
 static HRESULT WINAPI appdata_map_Contains( void *iface, void *k, boolean *found ) { if (found) *found = FALSE; return S_OK; }
 static HRESULT WINAPI appdata_map_GetMany( void *iface, UINT32 start, UINT32 cap, void *items, UINT32 *actual )
 {

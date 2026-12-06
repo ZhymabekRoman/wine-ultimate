@@ -443,7 +443,7 @@ static HRESULT WINAPI smv_GetAt( IMapView_HSTRING_HSTRING_ *iface, UINT32 index,
     struct mwr_string_map *m = CONTAINING_RECORD( iface, struct mwr_string_map, IMapView_HSTRING_HSTRING__iface );
     TRACE( "smv_GetAt %u\n", index );
     if (!item) return E_POINTER;
-    if (index >= m->count) return E_INVALIDARG;
+    if (index >= m->count) return E_BOUNDS;
     return mwr_pair_create( m->keys[index], m->vals[index], item );
 }
 
@@ -486,7 +486,12 @@ static HRESULT WINAPI smv_Lookup( IMapView_HSTRING_HSTRING_ *iface, HSTRING key,
             return S_OK;
         }
     }
-    return hstring_from( L"", value );
+    /* Windows IMapView<HSTRING,V>::Lookup on a missing key (a null HSTRING is
+     * the empty-string key, never an invalid argument) raises E_BOUNDS, which
+     * the .NET Native classlib translates to KeyNotFoundException; returning
+     * S_OK with an empty string or an untranslated E_FAIL makes the JIT'd RCW
+     * stub failfast c0000602 instead. */
+    return E_BOUNDS;
 }
 
 const struct IMapView_HSTRING_HSTRINGVtbl mwr_string_map_vtbl =
@@ -961,13 +966,13 @@ static HRESULT WINAPI nrm_GetAt( IMapView_HSTRING_NAMEDRESOURCE_ *iface, UINT32 
     TRACE( "nrm_GetAt %u\n", index );
     if (!item) return E_POINTER;
     init_pri();
-    if (!the_index || index >= pri_name_count( the_index )) return E_INVALIDARG;
+    if (!the_index || index >= pri_name_count( the_index )) return E_BOUNDS;
     key = HeapAlloc( GetProcessHeap(), 0, 1024 * sizeof(WCHAR) );
     if (!key) return E_OUTOFMEMORY;
     if (!pri_name( the_index, index, key, 1024 ))
     {
         HeapFree( GetProcessHeap(), 0, key );
-        return E_FAIL;
+        return E_BOUNDS;
     }
     hr = hstring_from( key, &k );
     if (hr == S_OK && SUCCEEDED( hr = pri_lookup_dup( the_index, key, NULL, 0, &val ) )
@@ -994,9 +999,21 @@ static HRESULT WINAPI nrm_get_Size( IMapView_HSTRING_NAMEDRESOURCE_ *iface, UINT
 
 static HRESULT WINAPI nrm_HasKey( IMapView_HSTRING_NAMEDRESOURCE_ *iface, HSTRING key, boolean *found )
 {
+    WCHAR *kbuf, *val = NULL;
+    HRESULT hr;
+
     TRACE( "nrm_HasKey\n" );
     if (!found) return E_POINTER;
-    *found = true;
+    *found = false;
+    init_pri();
+    if (!the_index) return S_OK;
+    kbuf = HeapAlloc( GetProcessHeap(), 0, 1024 * sizeof(WCHAR) );
+    if (!kbuf) return E_OUTOFMEMORY;
+    lstrcpynW( kbuf, WindowsGetStringRawBuffer( key, NULL ), 1024 );
+    hr = pri_lookup_dup( the_index, kbuf, NULL, 0, &val );
+    if (SUCCEEDED( hr )) *found = true;
+    HeapFree( GetProcessHeap(), 0, kbuf );
+    HeapFree( GetProcessHeap(), 0, val );
     return S_OK;
 }
 
@@ -1019,6 +1036,11 @@ static HRESULT WINAPI nrm_Lookup( IMapView_HSTRING_NAMEDRESOURCE_ *iface, HSTRIN
     kbuf[klen] = 0;
     if (SUCCEEDED( hr = pri_lookup_dup( the_index, kbuf, NULL, 0, &val ) ))
         hr = named_create( kbuf, val ? val : L"", value );
+    /* A missing key (incl. the empty string a null HSTRING denotes) is E_BOUNDS:
+     * the .NET Native classlib translates it to KeyNotFoundException.  The E_FAIL
+     * pri_lookup_dup reports for a miss reaches the JIT'd RCW stub untranslated
+     * and fails fasts the process (c0000602, WhatsApp CoreRT wall). */
+    if (hr == E_FAIL) hr = E_BOUNDS;
     HeapFree( GetProcessHeap(), 0, kbuf );
     HeapFree( GetProcessHeap(), 0, val );
     return hr;
@@ -1188,7 +1210,9 @@ static HRESULT map_lookup_candidate( const WCHAR *key, IResourceCandidate **out 
         HeapFree( GetProcessHeap(), 0, val );
     }
     HeapFree( GetProcessHeap(), 0, namebuf );
-    return hr;
+    /* A missing key maps to E_BOUNDS (KeyNotFoundException in the .NET Native
+     * classlib), not the untranslated E_FAIL pri_lookup_dup reports for a miss. */
+    return hr == E_FAIL ? E_BOUNDS : hr;
 }
 
 static HRESULT WINAPI map_QueryInterface( IResourceMap *iface, REFIID iid, void **obj )

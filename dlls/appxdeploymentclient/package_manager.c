@@ -2198,7 +2198,11 @@ static HRESULT WINAPI ed_map_GetRuntimeClassName( IInspectable *iface, HSTRING *
 }
 static HRESULT WINAPI ed_map_Lookup( IInspectable *iface, void *k, HSTRING *v )
 {
-    if (v) *v = NULL;
+    /* Uri-keyed map: a null key object is an invalid argument (a null HSTRING
+     * key would denote the empty string, but this map carries no keys at all,
+     * so every lookup misses -> E_BOUNDS, translated to KeyNotFoundException
+     * by the .NET Native classlib). */
+    if (!k) return E_INVALIDARG;
     return E_BOUNDS;
 }
 static HRESULT WINAPI ed_map_get_Size( IInspectable *iface, UINT32 *s ) { if (s) *s = 0; return S_OK; }
