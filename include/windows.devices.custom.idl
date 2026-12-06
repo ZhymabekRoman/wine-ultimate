@@ -39,6 +39,7 @@ namespace Windows.Devices.Custom {
     runtimeclass KnownDeviceTypes;
 
     declare {
+        interface Windows.Foundation.AsyncOperationCompletedHandler<Windows.Devices.Custom.CustomDevice *>;
         interface Windows.Foundation.IAsyncOperation<Windows.Devices.Custom.CustomDevice *>;
     }
 

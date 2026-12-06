@@ -882,6 +882,56 @@ static HRESULT WINAPI roapi_tracker_GetUInt64( void *iface, UINT64 *value )
 }
 static HRESULT WINAPI roapi_tracker_Noop( void *iface ) { return S_OK; }
 
+/* Shared no-op IReferenceTrackerManager behind RoapiGetTrackerFace faces.
+ * IReferenceTracker::GetReferenceTrackerManager (slot 6) must answer S_OK with
+ * a real manager object: CoreCLR's RCW creation caches the result in a
+ * lazily-initialized global and immediately calls SetReferenceTrackerHost
+ * (slot 3) on it; S_OK with a NULL out faults that dereference (Internal CLR
+ * error 0x80131506 → failfast) and E_NOTIMPL surfaces as a managed
+ * NotImplementedException in the app.  The manager accepts a host reference
+ * and answers S_OK to the notification slots. */
+static void *roapi_tracker_manager_host;
+
+static HRESULT WINAPI roapi_manager_QI( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (IsEqualGUID( iid, &IID_IUnknown ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI roapi_manager_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI roapi_manager_Release( void *iface ) { return 1; }
+static HRESULT WINAPI roapi_manager_SetHost( void *iface, void *host )
+{
+    roapi_tracker_manager_host = host;
+    return S_OK;
+}
+static HRESULT WINAPI roapi_manager_Noop( void *iface, void *arg ) { return S_OK; }
+
+static const void *const roapi_tracker_manager_vtbl[] =
+{
+    roapi_manager_QI, roapi_manager_AddRef, roapi_manager_Release,
+    roapi_manager_SetHost, roapi_manager_Noop, roapi_manager_Noop,
+    roapi_manager_Noop, roapi_manager_Noop, roapi_manager_Noop,
+    roapi_manager_Noop, roapi_manager_Noop,
+};
+static struct
+{
+    const void *const *vtbl;
+    LONG ref;
+} roapi_tracker_manager = { roapi_tracker_manager_vtbl, 1 };
+
+static HRESULT WINAPI roapi_tracker_GetReferenceTrackerManager( void *iface, void **out )
+{
+    if (!out) return E_POINTER;
+    *out = &roapi_tracker_manager;
+    return S_OK;
+}
+
 static HRESULT WINAPI roapi_propval_QI( void *iface, REFIID iid, void **out )
 {
     return roapi_tracker_QI( impl_from_propval( iface ), iid, out );
@@ -983,7 +1033,7 @@ static const void *const roapi_com_tracker_vtbl[] =
 {
     roapi_tracker_QI, roapi_tracker_AddRef, roapi_tracker_Release,
     roapi_tracker_Noop, roapi_tracker_Noop, roapi_tracker_Noop,
-    roapi_tracker_GetContainer, roapi_tracker_Noop, roapi_tracker_Noop,
+    roapi_tracker_GetReferenceTrackerManager, roapi_tracker_Noop, roapi_tracker_Noop,
     roapi_tracker_Noop, roapi_tracker_GetUInt64,
 };
 
