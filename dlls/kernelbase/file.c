@@ -46,6 +46,8 @@ WINE_DEFAULT_DEBUG_CHANNEL(file);
 
 static const volatile struct _KUSER_SHARED_DATA *user_shared_data = (struct _KUSER_SHARED_DATA *)0x7ffe0000;
 
+static void census_log_path_probe( LPCWSTR name, DWORD error );
+
 /* info structure for FindFirstFile handle */
 typedef struct
 {

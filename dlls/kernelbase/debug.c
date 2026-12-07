@@ -339,7 +339,7 @@ static void census_log_exception_raise( DWORD code, DWORD count, const ULONG_PTR
     n_frames = RtlCaptureStackBackTrace( 0, ARRAY_SIZE( frames ), frames, NULL );
     len = snprintf( buf, sizeof(buf),
                     "RaiseException code=%08X count=%lu info0=%llX info1=%llX info2=%llX info4=%llX bt=%u\n",
-                    code, (ULONG)count,
+                    (unsigned)code, (ULONG)count,
                     count > 0 ? (unsigned long long)args[0] : 0ull,
                     count > 1 ? (unsigned long long)args[1] : 0ull,
                     count > 2 ? (unsigned long long)args[2] : 0ull,
