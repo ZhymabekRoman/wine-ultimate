@@ -1810,11 +1810,13 @@ static DWORD WINAPI composite_thread_proc(void *iface)
                     BOOL had_pending;
 
                     had_pending = InterlockedExchange(&device->commit_pending, FALSE);
-                    if (composite_device(device) || had_pending || device->last_has_shared)
-                    {
-                        device->last_composite_qpc = dcomp_qpc_now();
-                        idle_ticks = 0;
-                    }
+                    /* A tick ran: record it regardless of the frame yield. When a
+                     * swapchain presents continuously (Chromium GPU process) but
+                     * no frame is queued this pass, leaving the clock stale makes
+                     * every following iteration skip the vblank wait and spin. */
+                    composite_device(device);
+                    device->last_composite_qpc = dcomp_qpc_now();
+                    idle_ticks = 0;
                     dcomp_signal_compositor_clock();
                 }
                 LeaveCriticalSection(&composite_render_cs);
@@ -1822,6 +1824,9 @@ static DWORD WINAPI composite_thread_proc(void *iface)
             else
             {
                 dcomp_signal_compositor_clock();
+                /* Render lock held by a synchronous Commit-side composite: back
+                 * off instead of spinning the poll at full speed. */
+                Sleep(1);
             }
         }
         else
