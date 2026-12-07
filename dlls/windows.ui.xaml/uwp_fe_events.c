@@ -1364,3 +1364,43 @@ const void *uwp_winui_navview_vtbl[128] =
     [55] = uwp_ui_remove_ItemInvoked,
     [56 ... 127] = uwp_generic_noop,
 };
+
+/* Microsoft.UI.Xaml.IUIElementProtected {8f69b9e9-1f00-5834-9bf1-a9257bed39f0}
+ * (WinUI3 winmd): IInspectable(6) + get_ProtectedCursor(6) + put_ProtectedCursor(7).
+ * The WinUI3 WebView2 control consumes it on its content element; a missing
+ * answer made the control deref a null and failfast Application.Start. */
+static HRESULT WINAPI uwp_uiep_get_ProtectedCursor( IInspectable *iface, void **out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    *out = impl ? impl->protected_cursor : NULL;
+    if (*out) IUnknown_AddRef( (IUnknown *)*out );
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_uiep_put_ProtectedCursor( IInspectable *iface, void *cursor )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!impl) return E_POINTER;
+    if (cursor) IUnknown_AddRef( (IUnknown *)cursor );
+    if (impl->protected_cursor)
+    {
+        IUnknown *old = (IUnknown *)impl->protected_cursor;
+        impl->protected_cursor = NULL;
+        IUnknown_Release( old );
+    }
+    impl->protected_cursor = cursor;
+    return S_OK;
+}
+
+const void *uwp_uiep_protected_vtbl[8] =
+{
+    uwp_sub_QueryInterface,
+    uwp_sub_AddRef,
+    uwp_sub_Release,
+    uwp_sub_GetIids,
+    uwp_sub_GetRuntimeClassName,
+    uwp_sub_GetTrustLevel,
+    uwp_uiep_get_ProtectedCursor,   /* 6: get_ProtectedCursor */
+    uwp_uiep_put_ProtectedCursor,   /* 7: put_ProtectedCursor */
+};

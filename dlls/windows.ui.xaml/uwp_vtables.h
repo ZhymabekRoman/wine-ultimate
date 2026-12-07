@@ -100,6 +100,7 @@ extern const void *uwp_do_winui_vtbl[16];
 extern const void *uwp_do2_vtbl[16];
 extern const void *uwp_ui_vtbl[256];
 extern const void *uwp_ui_winui_vtbl[256];
+extern const void *uwp_uiep_protected_vtbl[8];
 extern const void *uwp_fe_vtbl[112];
 extern const void *uwp_fe_winui_vtbl[80];
 extern const void *uwp_xaml_root_winui_vtbl[16];

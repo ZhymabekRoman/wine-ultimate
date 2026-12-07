@@ -1988,6 +1988,49 @@ struct xaml_window *xaml_window_get_current( void )
     return w;
 }
 
+/* WinUI3 XamlRoot private face (dxaml idl microsoft.ui.xaml.xamlroot.idl):
+ * DXAML elements forward QI(IXamlRootNative) to their XamlRoot, and the
+ * WebView2 control reads HostWindow to place its browser controller window.
+ * One shared root singleton answers for every element. */
+const GUID IID_IXamlRootNative =
+    { 0xf88a52af, 0x87d6, 0x4f58, { 0x87, 0x58, 0x55, 0xed, 0x42, 0xbd, 0xcc, 0xf3 } };
+
+static HRESULT WINAPI xamlroot_native_QueryInterface( IXamlRootNative *This, REFIID riid, void **ppvObject )
+{
+    if (!ppvObject) return E_POINTER;
+    *ppvObject = NULL;
+    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IXamlRootNative ))
+    {
+        *ppvObject = This;
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI xamlroot_native_AddRef( IXamlRootNative *This )
+{
+    return 2;  /* static singleton, pinned for the process lifetime */
+}
+static ULONG WINAPI xamlroot_native_Release( IXamlRootNative *This )
+{
+    return 1;
+}
+static HRESULT WINAPI xamlroot_native_GetHostWindow( IXamlRootNative *This, HWND *hwnd )
+{
+    struct xaml_window *win = xaml_window_get_current();
+    *hwnd = (win && win->target_hwnd && IsWindow( win->target_hwnd )) ? win->target_hwnd : NULL;
+    TRACE( "xamlroot_native_GetHostWindow -> %p\n", *hwnd );
+    return S_OK;
+}
+
+static const IXamlRootNativeVtbl xamlroot_native_vtbl =
+{
+    xamlroot_native_QueryInterface,
+    xamlroot_native_AddRef,
+    xamlroot_native_Release,
+    xamlroot_native_GetHostWindow,
+};
+struct IXamlRootNative xamlroot_native_iface = { &xamlroot_native_vtbl };
+
 /* IWindowStatics implementation */
 struct window_statics
 {

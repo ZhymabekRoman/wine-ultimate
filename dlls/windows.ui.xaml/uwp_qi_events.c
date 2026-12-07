@@ -24,6 +24,7 @@
 #include <excpt.h>
 #include "wine/exception.h"
 #include "private.h"
+#include "app_private.h"
 #include "xbf_known_types.h"
 #include "weakreference.h"
 #define WIDL_using_Windows_ApplicationModel
@@ -861,6 +862,8 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
         extern const GUID IID_IUIElement_WinUI;
         extern const GUID IID_IFrameworkElement_WinUI;
         extern const GUID IID_IControl_WinUI;
+        static const GUID IID_IUIElementProtected_WinUI3 =
+            { 0x8f69b9e9, 0x1f00, 0x5834, { 0x9b, 0xf1, 0xa9, 0x25, 0x7b, 0xed, 0x39, 0xf0 } };
         if (IsEqualGUID( iid, &IID_IDependencyObject_UWP ))
             *out = &impl->IDependencyObject_iface;
         else if (IsEqualGUID( iid, &IID_IDependencyObject_WinUI ))
@@ -875,6 +878,8 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
             *out = &impl->IFrameworkElement_WinUI_iface;
         else if (IsEqualGUID( iid, &IID_IControl_WinUI ))
             *out = &impl->IControl_iface;
+        else if (IsEqualGUID( iid, &IID_IUIElementProtected_WinUI3 ))
+            *out = &impl->IUIElementProtected_iface;
         else if (!wcscmp( impl->class_name, L"Windows.UI.Xaml.Media.ThemeShadow" ))
         {
             static const GUID IID_IThemeShadow_local =
@@ -977,6 +982,15 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
             IDCompositionVisual_AddRef( impl->visual );
             return S_OK;
         }
+    }
+
+    if (!*out && IsEqualGUID( iid, &IID_IXamlRootNative ))
+    {
+        /* WinUI3 DXAML elements forward the XamlRoot private face to the root;
+         * the WebView2 control consumes it for the browser host window. */
+        *out = &xamlroot_native_iface;
+        TRACE( "uwp_nondelegating_QI: %s -> IXamlRootNative on %s\n", debugstr_guid(iid), debugstr_w(impl->class_name) );
+        return S_OK;
     }
 
     if (*out)

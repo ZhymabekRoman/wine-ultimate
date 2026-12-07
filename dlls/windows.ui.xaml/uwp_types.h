@@ -914,6 +914,10 @@ struct uwp_element
     BYTE cached_content_flags;
     /* Tri-state cache for QI(outer, IID_IControlOverrides_UWP): 0=unknown, 1=yes, -1=no */
     signed char has_ctrl_overrides;
+    /* WinUI3 IUIElementProtected {8f69b9e9}: the WebView2 control stores the
+     * pointer cursor here for its content.  Kept last: no earlier offsets move. */
+    IInspectable IUIElementProtected_iface;
+    void *protected_cursor;
 };
 
 #define UWP_ELEM_MAGIC 0x55575045u

@@ -114,6 +114,22 @@ typedef struct IWindowNativeVtbl
 } IWindowNativeVtbl;
 struct IWindowNative { const IWindowNativeVtbl *lpVtbl; };
 
+/* WinUI3 XamlRoot private face (dxaml idl microsoft.ui.xaml.xamlroot.idl):
+ * DXAML elements forward QI(IXamlRootNative) to their XamlRoot, and the
+ * WebView2 control consumes HostWindow to place its browser controller
+ * window.  Served by the shared root singleton below (xaml_window.c). */
+typedef struct IXamlRootNative IXamlRootNative;
+typedef struct IXamlRootNativeVtbl
+{
+    HRESULT (WINAPI *QueryInterface)( IXamlRootNative *This, REFIID riid, void **ppvObject );
+    ULONG (WINAPI *AddRef)( IXamlRootNative *This );
+    ULONG (WINAPI *Release)( IXamlRootNative *This );
+    HRESULT (WINAPI *GetHostWindow)( IXamlRootNative *This, HWND *hwnd );
+} IXamlRootNativeVtbl;
+struct IXamlRootNative { const IXamlRootNativeVtbl *lpVtbl; };
+extern const GUID IID_IXamlRootNative;
+extern struct IXamlRootNative xamlroot_native_iface;
+
 struct xaml_window
 {
     IInspectable IInspectable_iface;
