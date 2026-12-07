@@ -1070,6 +1070,34 @@ static HSTRING wv2_extract_uri_string( IInspectable *obj )
     return hstr;
 }
 
+/* Census (WV2_CENSUS): visibility-decision counters (Navigate, CEOL attach),
+ * written straight to the census file so the observed flow is not perturbed
+ * by WINEDEBUG tracing. */
+void wv2_census_log( const char *tag, const WCHAR *detail )
+{
+    WCHAR path[260];
+    HANDLE file;
+    DWORD written;
+    char buf[1200], utf8[700];
+    int len;
+
+    if (!GetEnvironmentVariableW( L"WV2_CENSUS", path, ARRAY_SIZE( path ) )) return;
+    file = CreateFileW( path, FILE_APPEND_DATA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        NULL, OPEN_ALWAYS, 0, NULL );
+    if (file == INVALID_HANDLE_VALUE) return;
+    len = snprintf( buf, sizeof(buf), "%s", tag );
+    if (detail && WideCharToMultiByte( CP_UTF8, 0, detail, -1, utf8, sizeof(utf8), NULL, NULL ))
+    {
+        size_t plen = strnlen( utf8, sizeof(utf8) );
+        if (plen > 300) plen = 300;
+        memcpy( buf + len, utf8, plen );
+        len += plen;
+    }
+    len += snprintf( buf + len, sizeof(buf) - len, "\n" );
+    WriteFile( file, buf, (DWORD)len, &written, NULL );
+    CloseHandle( file );
+}
+
 static void wv2_navigate_once( struct xaml_element *impl )
 {
     const WCHAR *url = NULL;
@@ -1094,6 +1122,11 @@ static void wv2_navigate_once( struct xaml_element *impl )
         HRESULT hr = wv2_call_navigate( impl->loader_core, impl->real_loader, 5, 6, url );
         TRACE( "wv2_navigate_once (%s): loader_core %p url=%s hr %#lx\n",
                impl->real_loader ? "real" : "builtin", impl->loader_core, debugstr_w( url ), hr );
+        {
+            char ntag[96];
+            snprintf( ntag, sizeof(ntag), "NavigateOnce hr=%08lx url=", (ULONG)hr );
+            wv2_census_log( ntag, url );
+        }
     }
 }
 

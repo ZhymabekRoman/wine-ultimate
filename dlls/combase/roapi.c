@@ -1590,6 +1590,35 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
     hr = get_library_for_classid(raw, &library);
     if (FAILED(hr))
     {
+        /* Census (WV2_CENSUS): activation misses between controller-complete
+         * and CEOL attach name the next gate without WINEDEBUG perturbation. */
+        {
+            WCHAR cpath[260];
+            HANDLE cfile;
+            DWORD written;
+            char cbuf[1000], utf8[400];
+            int clen;
+            static int census_rokaf_misses;
+
+            if (census_rokaf_misses < 40 &&
+                GetEnvironmentVariableW( L"WV2_CENSUS", cpath, ARRAY_SIZE( cpath ) ) &&
+                (cfile = CreateFileW( cpath, FILE_APPEND_DATA | SYNCHRONIZE,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, 0, NULL )) != INVALID_HANDLE_VALUE)
+            {
+                census_rokaf_misses++;
+                clen = snprintf( cbuf, sizeof(cbuf), "RoGAFmiss hr=%08X class=", (UINT)hr );
+                if (raw && WideCharToMultiByte( CP_UTF8, 0, raw, -1, utf8, sizeof(utf8), NULL, NULL ))
+                {
+                    size_t plen = strnlen( utf8, sizeof(utf8) );
+                    if (plen > 200) plen = 200;
+                    memcpy( cbuf + clen, utf8, plen );
+                    clen += plen;
+                }
+                clen += snprintf( cbuf + clen, sizeof(cbuf) - clen, "\n" );
+                WriteFile( cfile, cbuf, (DWORD)clen, &written, NULL );
+                CloseHandle( cfile );
+            }
+        }
         ERR("Failed to find library for %s\n", debugstr_hstring(classid));
         return hr;
     }

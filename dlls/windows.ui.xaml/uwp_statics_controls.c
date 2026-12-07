@@ -30,6 +30,7 @@
 #define WIDL_using_Windows_UI_Composition
 #include "windows.ui.composition.h"
 #include "uwp_private.h"
+#include "wv2_private.h"
 #include "uwp_layout_render.h"
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
@@ -1084,6 +1085,7 @@ static HRESULT WINAPI ceol_target_SetRoot( void *iface, IDCompositionVisual *vis
 {
     struct xaml_ceol *impl = ceol_from_target( iface );
     HRESULT hr = S_OK;
+    wv2_census_log( "CEOL SetRoot visual=", L"called" );
     TRACE( "ceol_target_SetRoot(impl=%p, visual=%p, placement_dcomp_vis=%p)\n", impl, visual, impl->placement_dcomp_vis );
     if (impl->placement_dcomp_vis)
     {
@@ -1118,6 +1120,7 @@ static const void *ceol_target_vtbl[4] =
 static HRESULT WINAPI ceol_statics_Create( void *iface, void *compositor_arg, void **out )
 {
     __x_ABI_CWindows_CUI_CComposition_CICompositor *comp = ecp_get_compositor();
+    wv2_census_log( "CEOL Create invoked comp=", comp ? L"yes" : L"NULL" );
     struct xaml_ceol *impl;
     HRESULT hr;
     if (!out) return E_POINTER;
