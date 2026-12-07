@@ -1590,35 +1590,6 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
     hr = get_library_for_classid(raw, &library);
     if (FAILED(hr))
     {
-        /* Census (WV2_CENSUS): activation misses between controller-complete
-         * and CEOL attach name the next gate without WINEDEBUG perturbation. */
-        {
-            WCHAR cpath[260];
-            HANDLE cfile;
-            DWORD written;
-            char cbuf[1000], utf8[400];
-            int clen;
-            static int census_rokaf_misses;
-
-            if (census_rokaf_misses < 40 &&
-                GetEnvironmentVariableW( L"WV2_CENSUS", cpath, ARRAY_SIZE( cpath ) ) &&
-                (cfile = CreateFileW( cpath, FILE_APPEND_DATA | SYNCHRONIZE,
-                                      FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, 0, NULL )) != INVALID_HANDLE_VALUE)
-            {
-                census_rokaf_misses++;
-                clen = snprintf( cbuf, sizeof(cbuf), "RoGAFmiss hr=%08X class=", (UINT)hr );
-                if (raw && WideCharToMultiByte( CP_UTF8, 0, raw, -1, utf8, sizeof(utf8), NULL, NULL ))
-                {
-                    size_t plen = strnlen( utf8, sizeof(utf8) );
-                    if (plen > 200) plen = 200;
-                    memcpy( cbuf + clen, utf8, plen );
-                    clen += plen;
-                }
-                clen += snprintf( cbuf + clen, sizeof(cbuf) - clen, "\n" );
-                WriteFile( cfile, cbuf, (DWORD)clen, &written, NULL );
-                CloseHandle( cfile );
-            }
-        }
         ERR("Failed to find library for %s\n", debugstr_hstring(classid));
         return hr;
     }
@@ -3421,99 +3392,6 @@ HRESULT WINAPI SetRestrictedErrorInfo(IRestrictedErrorInfo *info)
     return S_OK;
 }
 
-/* Census hook: dump language-exception details to the WV2_CENSUS file without
- * needing WINEDEBUG (which perturbs the traced process enough to hide the
- * failure). Generic: keyed on the environment variable, no per-app logic. */
-static void census_log_language_exception( HRESULT error, HSTRING message, IUnknown *language_exception )
-{
-    WCHAR path[260];
-    HANDLE file;
-    void *frames[24];
-    USHORT n_frames, k;
-    DWORD written;
-    char buf[8192];
-    int len;
-    IInspectable *insp = NULL;
-    IInspectable *stringable = NULL;
-    static const GUID IID_IStringable =
-        { 0x96369f54, 0x8eb6, 0x48f0, { 0xab, 0xce, 0xc1, 0xb2, 0x11, 0xe6, 0x27, 0xc3 } };
-
-    if (!GetEnvironmentVariableW( L"WV2_CENSUS", path, ARRAY_SIZE( path ) )) return;
-    file = CreateFileW( path, FILE_APPEND_DATA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                        NULL, OPEN_ALWAYS, 0, NULL );
-    if (file == INVALID_HANDLE_VALUE) return;
-
-    len = snprintf( buf, sizeof(buf), "RoOriginateLanguageException hr=%08X msg=", (UINT)error );
-    {
-        const WCHAR *wmsg = WindowsGetStringRawBuffer( message, NULL );
-        char utf8[2048];
-        if (wmsg && WideCharToMultiByte( CP_UTF8, 0, wmsg, -1, utf8, sizeof(utf8), NULL, NULL ))
-        {
-            size_t plen = strnlen( utf8, sizeof(utf8) );
-            if (plen > 400) plen = 400;
-            memcpy( buf + len, utf8, plen );
-            len += plen;
-        }
-    }
-    len += snprintf( buf + len, sizeof(buf) - len, "\n" );
-    n_frames = RtlCaptureStackBackTrace( 0, ARRAY_SIZE( frames ), frames, NULL );
-    for (k = 0; k < n_frames && (size_t)len < sizeof(buf) - 300; k++)
-    {
-        HMODULE mod = NULL;
-        ULONG_PTR base = 0, off;
-        char aname[64] = "?";
-        if (GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                (LPCWSTR)frames[k], &mod ) && mod)
-        {
-            WCHAR wpath[260], *w = wpath, *tail = wpath;
-            base = (ULONG_PTR)mod;
-            if (GetModuleFileNameW( mod, wpath, ARRAY_SIZE( wpath ) ))
-            {
-                DWORD nl = 0;
-                while (*w) { if (*w == '\\' || *w == '/') tail = w + 1; w++; }
-                while (tail[nl] && nl < ARRAY_SIZE(aname) - 1) { aname[nl] = (char)tail[nl]; nl++; }
-                aname[nl] = 0;
-            }
-        }
-        off = base ? (ULONG_PTR)frames[k] - base : 0;
-        len += snprintf( buf + len, sizeof(buf) - len, "  bt[%u]=%p mod=%llX off=%llX %s\n",
-                         (unsigned)k, frames[k], (unsigned long long)base,
-                         (unsigned long long)off, aname );
-        if (len < 0) break;
-    }
-
-    if (language_exception && SUCCEEDED(IUnknown_QueryInterface( language_exception, &IID_IInspectable, (void **)&insp )))
-    {
-        HSTRING rname = NULL;
-        char utf8[512];
-        if (SUCCEEDED(insp->lpVtbl->GetRuntimeClassName( insp, &rname )) && rname)
-        {
-            const WCHAR *wr = WindowsGetStringRawBuffer( rname, NULL );
-            if (wr && WideCharToMultiByte( CP_UTF8, 0, wr, -1, utf8, sizeof(utf8), NULL, NULL ))
-                len += snprintf( buf + len, sizeof(buf) - len, "class=%s\n", utf8 );
-            WindowsDeleteString( rname );
-        }
-        if (SUCCEEDED(IUnknown_QueryInterface( insp, &IID_IStringable, (void **)&stringable )))
-        {
-            void **s_vtbl = *(void ***)stringable;
-            HRESULT (WINAPI *pToString)( void *, HSTRING * ) = (void *)s_vtbl[6];
-            HSTRING str = NULL;
-            if (SUCCEEDED(pToString( stringable, &str )) && str)
-            {
-                const WCHAR *ws = WindowsGetStringRawBuffer( str, NULL );
-                char utf8s[2048];
-                if (ws && WideCharToMultiByte( CP_UTF8, 0, ws, -1, utf8s, sizeof(utf8s), NULL, NULL ))
-                    len += snprintf( buf + len, sizeof(buf) - len, "text=%s\n", utf8s );
-                WindowsDeleteString( str );
-            }
-            IInspectable_Release( stringable );
-        }
-        IInspectable_Release( insp );
-    }
-    WriteFile( file, buf, (DWORD)len, &written, NULL );
-    CloseHandle( file );
-}
-
 /***********************************************************************
  *      RoOriginateLanguageException (combase.@)
  */
@@ -3521,8 +3399,6 @@ BOOL WINAPI RoOriginateLanguageException(HRESULT error, HSTRING message, IUnknow
 {
     IRestrictedErrorInfo *info;
     BOOL ret = FALSE;
-
-    census_log_language_exception( error, message, language_exception );
 
     TRACE( "RoOriginateLanguageException error %#lx, message %s, exception %p\n", error, debugstr_hstring( message ), language_exception );
 

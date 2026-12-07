@@ -802,34 +802,6 @@ DWORD WINAPI GetFileVersionInfoSizeExW( DWORD flags, LPCWSTR filename, LPDWORD r
     }
     else
     {
-        /* Census (WV2_CENSUS): version-resource loads of browser-runtime PEs
-         * failing here are converted to HRESULT_FROM_WIN32(GetLastError()) by
-         * callers; record the failure without WINEDEBUG perturbation. */
-        {
-            WCHAR cpath[260];
-            HANDLE cfile;
-            DWORD written;
-            char cbuf[1200], utf8[512];
-            int clen;
-            DWORD gle = GetLastError();
-
-            if (GetEnvironmentVariableW( L"WV2_CENSUS", cpath, ARRAY_SIZE( cpath ) ) &&
-                (cfile = CreateFileW( cpath, FILE_APPEND_DATA | SYNCHRONIZE,
-                                      FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, 0, NULL )) != INVALID_HANDLE_VALUE)
-            {
-                clen = snprintf( cbuf, sizeof(cbuf), "VersionLoadFail gle=%lu name=", (ULONG)gle );
-                if (WideCharToMultiByte( CP_UTF8, 0, filename, -1, utf8, sizeof(utf8), NULL, NULL ))
-                {
-                    size_t plen = strnlen( utf8, sizeof(utf8) );
-                    if (plen > 400) plen = 400;
-                    memcpy( cbuf + clen, utf8, plen );
-                    clen += plen;
-                }
-                clen += snprintf( cbuf + clen, sizeof(cbuf) - clen, "\n" );
-                WriteFile( cfile, cbuf, (DWORD)clen, &written, NULL );
-                CloseHandle( cfile );
-            }
-        }
         HANDLE handle = CreateFileW( filename, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                      NULL, OPEN_EXISTING, 0, 0 );
         if (handle == INVALID_HANDLE_VALUE) return 0;

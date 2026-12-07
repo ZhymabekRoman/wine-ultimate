@@ -22,9 +22,6 @@
 
 /* Include after private.h and uwp_private.h. */
 
-/* ---------- census (WV2_CENSUS env-gated, defined in webview2_bridge.c) ---------- */
-void wv2_census_log( const char *tag, const WCHAR *detail );
-
 /* ---------- COM / WinRT interface identifiers (defined in webview2_bridge.c) ---------- */
 extern const GUID IID_ICoreWebView2_2_com;
 extern const GUID IID_ICoreWebView2_11_com;
