@@ -636,6 +636,35 @@ LSTATUS WINAPI DECLSPEC_HOTPATCH RegCreateKeyExA( HKEY hkey, LPCSTR name, DWORD 
 }
 
 
+/* Census hook (WV2_CENSUS): record failed registry opens that return
+ * ERROR_PATH_NOT_FOUND so browser-runtime registry wiring failures can be
+ * diagnosed without WINEDEBUG perturbation (tracing hides the failure). */
+static void census_log_reg_open( HKEY hkey, LPCWSTR name, LSTATUS ret )
+{
+    WCHAR path[260];
+    HANDLE file;
+    DWORD written;
+    char buf[1000], utf8[512];
+    int len;
+
+    if (ret != ERROR_PATH_NOT_FOUND) return;
+    if (!GetEnvironmentVariableW( L"WV2_CENSUS", path, ARRAY_SIZE( path ) )) return;
+    file = CreateFileW( path, FILE_APPEND_DATA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        NULL, OPEN_ALWAYS, 0, NULL );
+    if (file == INVALID_HANDLE_VALUE) return;
+    len = snprintf( buf, sizeof(buf), "RegPathNotFound hive=%p name=", (void *)(ULONG_PTR)HandleToUlong(hkey) );
+    if (name && WideCharToMultiByte( CP_UTF8, 0, name, -1, utf8, sizeof(utf8), NULL, NULL ))
+    {
+        size_t plen = strnlen( utf8, sizeof(utf8) );
+        if (plen > 300) plen = 300;
+        memcpy( buf + len, utf8, plen );
+        len += plen;
+    }
+    len += snprintf( buf + len, sizeof(buf) - len, "\n" );
+    WriteFile( file, buf, (DWORD)len, &written, NULL );
+    CloseHandle( file );
+}
+
 /******************************************************************************
  * RegOpenKeyExW   (kernelbase.@)
  *
@@ -644,6 +673,7 @@ LSTATUS WINAPI DECLSPEC_HOTPATCH RegCreateKeyExA( HKEY hkey, LPCSTR name, DWORD 
 LSTATUS WINAPI DECLSPEC_HOTPATCH RegOpenKeyExW( HKEY hkey, LPCWSTR name, DWORD options, REGSAM access, PHKEY retkey )
 {
     UNICODE_STRING nameW;
+    LSTATUS ret;
 
     if (retkey && (!name || !name[0]) &&
         (HandleToUlong(hkey) >= HandleToUlong(HKEY_SPECIAL_ROOT_FIRST)) &&
@@ -661,7 +691,9 @@ LSTATUS WINAPI DECLSPEC_HOTPATCH RegOpenKeyExW( HKEY hkey, LPCWSTR name, DWORD o
     if (!(hkey = get_special_root_hkey( hkey ))) return ERROR_INVALID_HANDLE;
 
     RtlInitUnicodeString( &nameW, name );
-    return RtlNtStatusToDosError( open_key( retkey, hkey, &nameW, options, access, FALSE ) );
+    ret = RtlNtStatusToDosError( open_key( retkey, hkey, &nameW, options, access, FALSE ) );
+    census_log_reg_open( hkey, name, ret );
+    return ret;
 }
 
 

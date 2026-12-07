@@ -712,8 +712,48 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessW( const WCHAR *app_name, WCHAR *cmd_
                                               void *env, const WCHAR *cur_dir, STARTUPINFOW *startup_info,
                                               PROCESS_INFORMATION *info )
 {
-    return CreateProcessInternalW( NULL, app_name, cmd_line, process_attr, thread_attr,
-                                   inherit, flags, env, cur_dir, startup_info, info, NULL );
+    BOOL ret = CreateProcessInternalW( NULL, app_name, cmd_line, process_attr, thread_attr,
+                                       inherit, flags, env, cur_dir, startup_info, info, NULL );
+    /* Census hook (WV2_CENSUS): browser-runtime process spawns failing with a
+     * path error are converted to HRESULT_FROM_WIN32 by callers; record them
+     * without WINEDEBUG perturbation. */
+    if (!ret)
+    {
+        DWORD gle = GetLastError();
+        if (gle == ERROR_PATH_NOT_FOUND || gle == ERROR_FILE_NOT_FOUND)
+        {
+            WCHAR cpath[260];
+            HANDLE cfile;
+            DWORD written;
+            char cbuf[1300], utf8[600];
+            int clen;
+            if (GetEnvironmentVariableW( L"WV2_CENSUS", cpath, ARRAY_SIZE( cpath ) ) &&
+                (cfile = CreateFileW( cpath, FILE_APPEND_DATA | SYNCHRONIZE,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, 0, NULL )) != INVALID_HANDLE_VALUE)
+            {
+                clen = snprintf( cbuf, sizeof(cbuf), "ProcessSpawnFail gle=%lu app=", (ULONG)gle );
+                if (app_name && WideCharToMultiByte( CP_UTF8, 0, app_name, -1, utf8, sizeof(utf8), NULL, NULL ))
+                {
+                    size_t plen = strnlen( utf8, sizeof(utf8) );
+                    if (plen > 300) plen = 300;
+                    memcpy( cbuf + clen, utf8, plen );
+                    clen += plen;
+                }
+                clen += snprintf( cbuf + clen, sizeof(cbuf) - clen, " cmd=" );
+                if (cmd_line && WideCharToMultiByte( CP_UTF8, 0, cmd_line, -1, utf8, sizeof(utf8), NULL, NULL ))
+                {
+                    size_t plen = strnlen( utf8, sizeof(utf8) );
+                    if (plen > 280) plen = 280;
+                    memcpy( cbuf + clen, utf8, plen );
+                    clen += plen;
+                }
+                clen += snprintf( cbuf + clen, sizeof(cbuf) - clen, "\n" );
+                WriteFile( cfile, cbuf, (DWORD)clen, &written, NULL );
+                CloseHandle( cfile );
+            }
+        }
+    }
+    return ret;
 }
 
 

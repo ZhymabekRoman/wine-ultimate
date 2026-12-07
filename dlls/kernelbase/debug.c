@@ -313,6 +313,69 @@ void WINAPI DECLSPEC_HOTPATCH OutputDebugStringW( LPCWSTR str )
 }
 
 
+/* Census hook: managed (CLR) and C++ exception raises are rare, and tracing
+ * them through WINEDEBUG perturbs the traced process badly enough to hide the
+ * failure. When WV2_CENSUS names a file, append the raise site backtrace with
+ * per-frame module resolution so offline analysis needs no other channel. */
+static void census_log_exception_raise( DWORD code, DWORD count, const ULONG_PTR *args )
+{
+    WCHAR path[260];
+    HANDLE file;
+    void *frames[32];
+    USHORT n_frames, k;
+    DWORD written;
+    char buf[4096];
+    int len;
+
+    if (code != 0xe0434352 /* CLR */ && code != 0xe06d7363 /* MSVC C++ */ &&
+        code != 0xe0464645 /* CLR fail-fast */ && code != 0xc0000602)
+        return;
+
+    if (!GetEnvironmentVariableW( L"WV2_CENSUS", path, ARRAY_SIZE( path ) )) return;
+    file = CreateFileW( path, FILE_APPEND_DATA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        NULL, OPEN_ALWAYS, 0, NULL );
+    if (file == INVALID_HANDLE_VALUE) return;
+
+    n_frames = RtlCaptureStackBackTrace( 0, ARRAY_SIZE( frames ), frames, NULL );
+    len = snprintf( buf, sizeof(buf),
+                    "RaiseException code=%08X count=%lu info0=%llX info1=%llX info2=%llX info4=%llX bt=%u\n",
+                    code, (ULONG)count,
+                    count > 0 ? (unsigned long long)args[0] : 0ull,
+                    count > 1 ? (unsigned long long)args[1] : 0ull,
+                    count > 2 ? (unsigned long long)args[2] : 0ull,
+                    count > 4 ? (unsigned long long)args[4] : 0ull,
+                    (unsigned)n_frames );
+    if (len < 0) len = 0;
+    for (k = 0; k < n_frames && (size_t)len < sizeof(buf) - 300; k++)
+    {
+        HMODULE mod = NULL;
+        ULONG_PTR base = 0, off;
+        char aname[64] = "?";
+        if (GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                (LPCWSTR)frames[k], &mod ) && mod)
+        {
+            WCHAR wpath[260], *w = wpath, *tail = wpath;
+            base = (ULONG_PTR)mod;
+            if (GetModuleFileNameW( mod, wpath, ARRAY_SIZE( wpath ) ))
+            {
+                while (*w) { if (*w == '\\' || *w == '/') tail = w + 1; w++; }
+                {
+                    DWORD nl = 0;
+                    while (tail[nl] && nl < ARRAY_SIZE(aname) - 1) { aname[nl] = (char)tail[nl]; nl++; }
+                    aname[nl] = 0;
+                }
+            }
+        }
+        off = base ? (ULONG_PTR)frames[k] - base : 0;
+        len += snprintf( buf + len, sizeof(buf) - len, "  bt[%u]=%p mod=%llX off=%llX %s\n",
+                         (unsigned)k, frames[k], (unsigned long long)base,
+                         (unsigned long long)off, aname );
+        if (len < 0) break;
+    }
+    WriteFile( file, buf, (DWORD)len, &written, NULL );
+    CloseHandle( file );
+}
+
 /*******************************************************************
  *           RaiseException  (kernelbase.@)
  */
@@ -320,6 +383,7 @@ void WINAPI DECLSPEC_HOTPATCH RaiseException( DWORD code, DWORD flags, DWORD cou
 {
     EXCEPTION_RECORD record;
 
+    census_log_exception_raise( code, count, count ? args : NULL );
     record.ExceptionCode    = code;
     record.ExceptionFlags   = flags & EXCEPTION_NONCONTINUABLE;
     record.ExceptionRecord  = NULL;

@@ -779,6 +779,7 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateDirectoryW( LPCWSTR path, LPSECURITY_ATTRIBU
     if (!(fast = dos_to_nt_path_fast( path, &nt_name, buf, NULL )) &&
         !RtlDosPathNameToNtPathName_U( path, &nt_name, NULL, NULL ))
     {
+        census_log_path_probe( path, ERROR_PATH_NOT_FOUND );
         SetLastError( ERROR_PATH_NOT_FOUND );
         return FALSE;
     }
@@ -787,6 +788,7 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateDirectoryW( LPCWSTR path, LPSECURITY_ATTRIBU
                            FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_CREATE,
                            FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT, NULL, 0 );
     if (status == STATUS_SUCCESS) NtClose( handle );
+    else census_log_path_probe( path, RtlNtStatusToDosError( status ) );
 
     if (!fast) RtlFreeUnicodeString( &nt_name );
     return set_ntstatus( status );
@@ -1031,6 +1033,7 @@ HANDLE WINAPI DECLSPEC_HOTPATCH CreateFileW( LPCWSTR filename, DWORD access, DWO
         }
 
         WARN("Unable to create file %s (status %lx)\n", debugstr_w(filename), status);
+        census_log_path_probe( filename, RtlNtStatusToDosError(status) );
         ret = INVALID_HANDLE_VALUE;
 
         /* In the case file creation was rejected due to CREATE_NEW flag
@@ -1524,7 +1527,10 @@ HANDLE WINAPI DECLSPEC_HOTPATCH FindFirstFileExW( LPCWSTR filename, FINDEX_INFO_
     if (status != STATUS_SUCCESS)
     {
         if (status == STATUS_OBJECT_NAME_NOT_FOUND)
+        {
+            census_log_path_probe( filename, RtlNtStatusToDosError(status) );
             SetLastError( ERROR_PATH_NOT_FOUND );
+        }
         else
             SetLastError( RtlNtStatusToDosError(status) );
         goto error;
@@ -1903,6 +1909,37 @@ UINT WINAPI DECLSPEC_HOTPATCH GetCurrentDirectoryW( UINT buflen, LPWSTR buf )
 }
 
 
+/* Census hook (WV2_CENSUS): record failed file probes at sites whose callers
+ * convert the error to HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND), so
+ * browser-runtime path wiring failures can be diagnosed without WINEDEBUG
+ * perturbation (tracing hides the failure). */
+static void census_log_path_probe( LPCWSTR name, DWORD error )
+{
+    WCHAR path[260];
+    HANDLE file;
+    DWORD written;
+    char buf[1200], utf8[512];
+    int len;
+
+    if (error != ERROR_PATH_NOT_FOUND && error != ERROR_FILE_NOT_FOUND) return;
+    if (!GetEnvironmentVariableW( L"WV2_CENSUS", path, ARRAY_SIZE( path ) )) return;
+    file = CreateFileW( path, FILE_APPEND_DATA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        NULL, OPEN_ALWAYS, 0, NULL );
+    if (file == INVALID_HANDLE_VALUE) return;
+    len = snprintf( buf, sizeof(buf), "PathNotFoundProbe gle=%lu name=", (ULONG)error );
+    if (name && WideCharToMultiByte( CP_UTF8, 0, name, -1, utf8, sizeof(utf8), NULL, NULL ))
+    {
+        size_t plen = strnlen( utf8, sizeof(utf8) );
+        if (plen > 400) plen = 400;
+        memcpy( buf + len, utf8, plen );
+        len += plen;
+    }
+    len += snprintf( buf + len, sizeof(buf) - len, "\n" );
+    WriteFile( file, buf, (DWORD)len, &written, NULL );
+    CloseHandle( file );
+}
+
+
 /**************************************************************************
  *	GetFileAttributesA   (kernelbase.@)
  */
@@ -1945,6 +1982,7 @@ DWORD WINAPI DECLSPEC_HOTPATCH GetFileAttributesW( LPCWSTR name )
     /* NtQueryAttributesFile fails on devices, but GetFileAttributesW succeeds */
     if (RtlIsDosDeviceName_U( name )) return FILE_ATTRIBUTE_ARCHIVE;
 
+    census_log_path_probe( name, RtlNtStatusToDosError(status) );
     SetLastError( RtlNtStatusToDosError(status) );
     return INVALID_FILE_ATTRIBUTES;
 }
@@ -1993,7 +2031,11 @@ BOOL WINAPI DECLSPEC_HOTPATCH GetFileAttributesExW( LPCWSTR name, GET_FILEEX_INF
     InitializeObjectAttributes( &attr, &nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
     status = NtQueryFullAttributesFile( &attr, &info );
     if (!fast) RtlFreeUnicodeString( &nt_name );
-    if (!set_ntstatus( status )) return FALSE;
+    if (!set_ntstatus( status ))
+    {
+        census_log_path_probe( name, RtlNtStatusToDosError(status) );
+        return FALSE;
+    }
 
     data->dwFileAttributes                = info.FileAttributes;
     data->ftCreationTime.dwLowDateTime    = info.CreationTime.u.LowPart;
