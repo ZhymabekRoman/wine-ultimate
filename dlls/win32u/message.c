@@ -138,6 +138,16 @@ static inline void msg_shm_spin_unlock( uint32_t *lock )
 
 static struct msg_shm *get_msg_shm(void)
 {
+    /* Disabled: the shared-memory message fast path corrupts memory outside
+     * its mapping.  Service processes with no message pump (e.g. plugplay.exe)
+     * die with EXCEPTION_INT_DIVIDE_BY_ZERO whose faulting context points into
+     * the msg_shm mapping itself, and the corrupted exception context is
+     * rejected by the SEH unwinder ("invalid frame"), so nothing can catch it.
+     * A dead plugplay takes the \pipe\wine_plugplay PnP RPC endpoint down with
+     * it, turning every CM_* / PnP RPC client in the prefix into
+     * RPC_S_SERVER_UNAVAILABLE.  Fall back to the server-mediated message path
+     * until the corruption is root-caused. */
+    return NULL;
     struct msg_shm *shm = __atomic_load_n( &msg_shm, __ATOMIC_ACQUIRE );
     struct stat st;
     const char *prefix;
@@ -4723,7 +4733,6 @@ LRESULT WINAPI NtUserDispatchMessage( const MSG *msg )
     if (msg->lParam && msg->message == WM_TIMER)
     {
         params.func = (WNDPROC)msg->lParam;
-        fprintf( stderr, "DISPATCH-timer msg=%x hwnd=%p func=%p\n", msg->message, msg->hwnd, params.func );
         if (!init_win_proc_params( &params, msg->hwnd, msg->message,
                                    msg->wParam, NtGetTickCount(), FALSE ))
             return 0;
@@ -4750,7 +4759,6 @@ LRESULT WINAPI NtUserDispatchMessage( const MSG *msg )
     if (init_window_call_params( &params, msg->hwnd, msg->message, msg->wParam, msg->lParam,
                                  FALSE, WMCHAR_MAP_DISPATCHMESSAGE ))
     {
-        fprintf( stderr, "DISPATCH msg=%x hwnd=%p func=%p\n", msg->message, msg->hwnd, params.func );
         retval = dispatch_win_proc_params( &params, sizeof(params), NULL, NULL );
     }
     else if (!is_window( msg->hwnd )) RtlSetLastWin32Error( ERROR_INVALID_WINDOW_HANDLE );

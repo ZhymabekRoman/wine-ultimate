@@ -22,6 +22,7 @@
 #include <dbt.h>
 #include "winsvc.h"
 #include "wine/debug.h"
+#include "wine/exception.h"
 #include "wine/list.h"
 #include "plugplay.h"
 
@@ -139,6 +140,12 @@ void __cdecl plugplay_unregister_listener( plugplay_rpc_handle handle )
     destroy_listener( handle );
 }
 
+static LONG WINAPI broadcast_filter( EXCEPTION_POINTERS *eptr )
+{
+    WARN( "device broadcast fault, exception %#lx\n", eptr->ExceptionRecord->ExceptionCode );
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
 void __cdecl plugplay_send_event( const WCHAR *path, DWORD code, const BYTE *data, unsigned int size )
 {
     struct listener *listener;
@@ -147,8 +154,21 @@ void __cdecl plugplay_send_event( const WCHAR *path, DWORD code, const BYTE *dat
 
     if (header->dbch_devicetype == DBT_DEVTYP_DEVICEINTERFACE)
     {
-        BroadcastSystemMessageW( 0, NULL, WM_DEVICECHANGE, code, (LPARAM)data );
-        BroadcastSystemMessageW( 0, NULL, WM_DEVICECHANGE, DBT_DEVNODES_CHANGED, 0 );
+        /* A broadcast failure must never take the service down: the PnP RPC
+         * endpoint (\pipe\wine_plugplay) lives in this process, and losing it
+         * turns every CM_* / PnP RPC client in the prefix into
+         * RPC_S_SERVER_UNAVAILABLE.  Windows services tolerate broadcast
+         * failures, so match that contract instead of dying on a fault inside
+         * the window-station enumeration. */
+        __TRY
+        {
+            BroadcastSystemMessageW( 0, NULL, WM_DEVICECHANGE, code, (LPARAM)data );
+            BroadcastSystemMessageW( 0, NULL, WM_DEVICECHANGE, DBT_DEVNODES_CHANGED, 0 );
+        }
+        __EXCEPT(broadcast_filter)
+        {
+        }
+        __ENDTRY
     }
 
     EnterCriticalSection( &plugplay_cs );
