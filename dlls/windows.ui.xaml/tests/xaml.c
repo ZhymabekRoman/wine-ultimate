@@ -2712,6 +2712,343 @@ static void test_FontFamily(void)
     factory->lpVtbl->Release( factory );
 }
 
+/* ==== Custom XAML member collection routing (wall #2: AddToVector failfast) ====
+ *
+ * The generated IXamlMember.SetValue for collection-typed members routes into
+ * the stringly-typed XamlSystemBaseType.AddToVector helper, which throws
+ * NotImplementedException when the collection does not cast to
+ * IVector<Object>/IMap<Object,Object> (Calculator handles the exception,
+ * Clock fail-fasts).  Windows-correct parser behavior: collection members
+ * must be appended via the collection's own IVector, never SetValue.
+ */
+
+struct test_meta_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+};
+
+/* mock app object exposing IXamlMetadataProvider */
+static const GUID test_iid_metadata = { 0xb3765d69, 0x68a5, 0x4b32, { 0x88, 0x61, 0xfd, 0xb9, 0x0c, 0x1f, 0x58, 0x36 } };
+static const GUID test_iid_ivector_object = { 0xb32bdca4, 0x5e52, 0x5b27, { 0xbc, 0x5d, 0xd6, 0x6a, 0x1a, 0x26, 0x8c, 0x2a } };
+
+static HRESULT WINAPI test_meta_QI( void *iface, REFIID iid, void **out );
+static ULONG WINAPI test_meta_AddRef( void *iface );
+static ULONG WINAPI test_meta_Release( void *iface );
+
+struct test_meta { const struct test_meta_vtbl *lpVtbl; LONG ref; };
+
+static const struct test_meta_vtbl test_meta_vtbl =
+{
+    test_meta_QI,
+    test_meta_AddRef,
+    test_meta_Release,
+};
+
+/* provider vtbl: QI/AddRef/Release + pad + GetXamlTypeByFullName (slot 7) */
+struct test_provider_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    void *pad3, *pad4, *pad5, *pad6;
+    HRESULT (WINAPI *GetXamlTypeByFullName)( void *, HSTRING, void ** );
+};
+
+static HRESULT WINAPI test_provider_GetXamlTypeByFullName( void *iface, HSTRING name, void **type );
+
+struct test_provider { const struct test_provider_vtbl *lpVtbl; LONG ref; };
+
+static const struct test_provider_vtbl test_provider_vtbl =
+{
+    test_meta_QI,          /* shared QI: answers metadata IID on the provider object */
+    test_meta_AddRef,
+    test_meta_Release,
+    NULL, NULL, NULL, NULL,
+    test_provider_GetXamlTypeByFullName,
+};
+
+/* owner xaml_type: FullName + GetMember */
+struct test_owner_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    void *pad3, *pad4, *pad5, *pad6, *pad7;
+    HRESULT (WINAPI *get_FullName)( void *, HSTRING * );
+    void *pad9, *pad10, *pad11, *pad12, *pad13, *pad14, *pad15, *pad16, *pad17;
+    void *pad18, *pad19;
+    HRESULT (WINAPI *GetMember)( void *, HSTRING, void ** );
+    void *pad21, *pad22;
+};
+
+static HRESULT WINAPI test_type_QI( void *iface, REFIID iid, void **out );
+static ULONG WINAPI test_type_AddRef( void *iface );
+static ULONG WINAPI test_type_Release( void *iface );
+static HRESULT WINAPI test_owner_FullName( void *iface, HSTRING *name );
+static HRESULT WINAPI test_owner_GetMember( void *iface, HSTRING name, void **member );
+
+struct test_owner { const struct test_owner_vtbl *lpVtbl; LONG ref; };
+
+static const struct test_owner_vtbl test_owner_vtbl =
+{
+    test_type_QI, test_type_AddRef, test_type_Release,
+    NULL, NULL, NULL, NULL, NULL,
+    test_owner_FullName,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    NULL, NULL,
+    test_owner_GetMember,
+    NULL, NULL,
+};
+
+/* member type: FullName only (a system-collection stub) */
+struct test_mtype_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    void *pad3, *pad4, *pad5, *pad6, *pad7;
+    HRESULT (WINAPI *get_FullName)( void *, HSTRING * );
+};
+
+static HRESULT WINAPI test_mtype_FullName( void *iface, HSTRING *name );
+
+struct test_mtype { const struct test_mtype_vtbl *lpVtbl; LONG ref; };
+
+static const struct test_mtype_vtbl test_mtype_vtbl =
+{
+    test_type_QI, test_type_AddRef, test_type_Release,
+    NULL, NULL, NULL, NULL, NULL,
+    test_mtype_FullName,
+};
+
+/* member: get_Type + GetValue + SetValue (records use) */
+struct test_member_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    void *pad3, *pad4, *pad5;
+    void *pad6, *pad7, *pad8, *pad9, *pad10;
+    HRESULT (WINAPI *get_Type)( void *, void ** );
+    HRESULT (WINAPI *GetValue)( void *, void *, IInspectable ** );
+    HRESULT (WINAPI *SetValue)( void *, void *, void * );
+};
+
+static HRESULT WINAPI test_member_get_Type( void *iface, void **type );
+static HRESULT WINAPI test_member_GetValue( void *iface, void *instance, IInspectable **value );
+static HRESULT WINAPI test_member_SetValue( void *iface, void *instance, void *value );
+
+struct test_member { const struct test_member_vtbl *lpVtbl; LONG ref; };
+
+static const struct test_member_vtbl test_member_vtbl =
+{
+    test_type_QI, test_type_AddRef, test_type_Release,
+    NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL,
+    test_member_get_Type,
+    test_member_GetValue,
+    test_member_SetValue,
+};
+
+/* collection implementing IVector<Object> with a recording Append */
+struct test_coll_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    void *pad3, *pad4, *pad5;
+    void *GetAt, *get_Size, *GetView, *IndexOf, *SetAt, *InsertAt, *RemoveAt;
+    HRESULT (WINAPI *Append)( void *, void * );
+};
+
+static HRESULT WINAPI test_coll_QI( void *iface, REFIID iid, void **out );
+static ULONG WINAPI test_coll_AddRef( void *iface );
+static ULONG WINAPI test_coll_Release( void *iface );
+static HRESULT WINAPI test_coll_Append( void *iface, void *item );
+
+struct test_coll { const struct test_coll_vtbl *lpVtbl; LONG ref; int append_count; IInspectable *last_item; };
+
+static const struct test_coll_vtbl test_coll_vtbl =
+{
+    test_coll_QI, test_coll_AddRef, test_coll_Release,
+    NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    test_coll_Append,
+};
+
+/* plain item object */
+static HRESULT WINAPI test_meta_QI( void *iface, REFIID iid, void **out )
+{
+    struct test_meta *m = (struct test_meta *)iface;
+
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &test_iid_metadata ))
+    {
+        *out = iface;
+        InterlockedIncrement( &m->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI test_meta_AddRef( void *iface )
+{
+    struct test_meta *m = (struct test_meta *)iface;
+    return InterlockedIncrement( &m->ref );
+}
+
+static ULONG WINAPI test_meta_Release( void *iface )
+{
+    struct test_meta *m = (struct test_meta *)iface;
+    return InterlockedDecrement( &m->ref );
+}
+
+static HRESULT WINAPI test_provider_GetXamlTypeByFullName( void *iface, HSTRING name, void **type )
+{
+    static struct test_owner owner = { &test_owner_vtbl, 1 };
+
+    *type = &owner;
+    InterlockedIncrement( &owner.ref );
+    return S_OK;
+}
+
+static HRESULT WINAPI test_type_QI( void *iface, REFIID iid, void **out )
+{
+    struct test_owner *t = (struct test_owner *)iface;
+
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ))
+    {
+        *out = iface;
+        InterlockedIncrement( &t->ref );
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI test_type_AddRef( void *iface )
+{
+    struct test_owner *t = (struct test_owner *)iface;
+    return InterlockedIncrement( &t->ref );
+}
+
+static ULONG WINAPI test_type_Release( void *iface )
+{
+    struct test_owner *t = (struct test_owner *)iface;
+    return InterlockedDecrement( &t->ref );
+}
+
+static HRESULT WINAPI test_owner_FullName( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"App.TestControl", 14, name );
+}
+
+static HRESULT WINAPI test_owner_GetMember( void *iface, HSTRING name, void **member )
+{
+    static struct test_member mem = { &test_member_vtbl, 1 };
+
+    *member = &mem;
+    InterlockedIncrement( &mem.ref );
+    return S_OK;
+}
+
+static HRESULT WINAPI test_mtype_FullName( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.Foundation.Collections.IVector`1<Windows.UI.Xaml.Controls.SettingEntity>", 89, name );
+}
+
+static HRESULT WINAPI test_member_get_Type( void *iface, void **type )
+{
+    static struct test_mtype mtype = { &test_mtype_vtbl, 1 };
+
+    *type = &mtype;
+    InterlockedIncrement( &mtype.ref );
+    return S_OK;
+}
+
+static struct test_coll g_route_coll = { &test_coll_vtbl, 1, 0, NULL };
+
+static HRESULT WINAPI test_member_GetValue( void *iface, void *instance, IInspectable **value )
+{
+    *value = (IInspectable *)&g_route_coll;
+    InterlockedIncrement( &g_route_coll.ref );
+    return S_OK;
+}
+
+static HRESULT WINAPI test_member_SetValue( void *iface, void *instance, void *value )
+{
+    /* mirrors the generated implementation: the stringly helper throws
+     * NotImplementedException for typed collections, converted to E_NOTIMPL
+     * at the COM boundary */
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI test_coll_QI( void *iface, REFIID iid, void **out )
+{
+    struct test_coll *c = (struct test_coll *)iface;
+
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &test_iid_ivector_object ))
+    {
+        *out = iface;
+        InterlockedIncrement( &c->ref );
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI test_coll_AddRef( void *iface )
+{
+    struct test_coll *c = (struct test_coll *)iface;
+    return InterlockedIncrement( &c->ref );
+}
+
+static ULONG WINAPI test_coll_Release( void *iface )
+{
+    struct test_coll *c = (struct test_coll *)iface;
+    return InterlockedDecrement( &c->ref );
+}
+
+static HRESULT WINAPI test_coll_Append( void *iface, void *item )
+{
+    struct test_coll *c = (struct test_coll *)iface;
+
+    c->append_count++;
+    c->last_item = (IInspectable *)item;
+    return S_OK;
+}
+
+static void test_CustomMemberCollectionRouting(void)
+{
+    /* the dll functions are not WINAPI on x86_64; same ABI */
+    BOOL (CDECL *p_set_member_obj)( void *, const WCHAR *, const WCHAR *, void *, void * ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    static struct test_meta meta = { &test_meta_vtbl, 1 };
+    static struct test_provider provider = { &test_provider_vtbl, 1 };
+    struct test_meta item = { &test_meta_vtbl, 1 };
+    BOOL routed;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_set_member_obj = (void *)GetProcAddress( hmod, "uwp_set_custom_xaml_member_obj" );
+    ok( !!p_set_member_obj, "uwp_set_custom_xaml_member_obj not exported\n" );
+    if (!p_set_member_obj) return;
+
+    /* the app object doubles as the metadata provider */
+    routed = p_set_member_obj( &provider, L"App.TestControl", L"Items", &meta, &item );
+    ok( routed == TRUE,
+        "collection member should be appended, not SetValue'd\n" );
+    /* the GetValue target collection received the item via Append */
+    ok( g_route_coll.append_count == 1, "Append not called, count %d\n", g_route_coll.append_count );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -2732,6 +3069,7 @@ START_TEST(xaml)
     test_EventRegistryAndTransientLifecycle();
     test_WinUINotepadRegressions();
     test_CalculatorQaRegressions();
+    test_CustomMemberCollectionRouting();
 
     RoUninitialize();
 }

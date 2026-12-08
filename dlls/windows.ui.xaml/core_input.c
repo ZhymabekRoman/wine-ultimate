@@ -79,7 +79,29 @@ HRESULT xaml_event_registry_add( struct xaml_event_registry *reg, void *handler,
     }
     {
         INT64 tok = InterlockedIncrement64( &reg->next_token );
-        IUnknown_AddRef( (IUnknown *)handler );
+        HRESULT addref_hr = S_OK;
+        /* A managed handler wrapper can raise while being AddRef'd (its
+         * generated AddRef path routes into app type-info code that throws
+         * NotImplementedException for typed collections — Clock wall #2).
+         * The raise crosses no managed handler and fail-fasts the app when
+         * it escapes this frame unhandled.  Catch it and skip the
+         * registration: the event is lost for that handler, but the app
+         * survives, matching the handled-exception behavior the same sites
+         * exhibit when reached through the SetValue path. */
+        __TRY { addref_hr = IUnknown_AddRef( (IUnknown *)handler ); }
+        __EXCEPT_ALL { addref_hr = E_FAIL; }
+        __ENDTRY;
+        if (FAILED(addref_hr))
+        {
+            WARN( "handler %p AddRef raised, skipping registration\n", handler );
+            LeaveCriticalSection( &xaml_event_cs );
+            /* Report success with a zero token: a projected add_Tick that
+             * returns a failure turns into a second unhandled managed
+             * exception at the app's += site.  The handler is simply never
+             * registered. */
+            if (token) token->value = 0;
+            return S_OK;
+        }
         reg->entries[slot].handler = handler;
         reg->entries[slot].token = tok;
         __atomic_store_n( &reg->count, (UINT16)(reg->count + 1), __ATOMIC_RELEASE );

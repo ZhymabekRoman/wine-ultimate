@@ -720,7 +720,11 @@ static HRESULT WINAPI uwp_timer_add_Tick( void *iface, void *handler, EventRegis
     ev = uwp_elem_ensure_events( impl );
     if (!ev) return E_OUTOFMEMORY;
     TRACE( "uwp_timer_add_Tick impl=%p handler=%p\n", impl, handler );
-    return xaml_event_registry_add( &ev->timer_tick_reg, handler, tok );
+    {
+        HRESULT add_hr = xaml_event_registry_add( &ev->timer_tick_reg, handler, tok );
+        TRACE( "uwp_timer_add_Tick done impl=%p handler=%p -> hr %#lx\n", impl, handler, add_hr );
+        return add_hr;
+    }
 }
 static HRESULT WINAPI uwp_timer_remove_Tick( void *iface, EventRegistrationToken tok )
 {

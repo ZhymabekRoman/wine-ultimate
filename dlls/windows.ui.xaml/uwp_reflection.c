@@ -158,6 +158,129 @@ BOOL uwp_get_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
     return ok;
 }
 
+/* Return TRUE when the member's type is a collection-shaped system type
+ * (IVector`1/IVectorView`1/IMap`2/IBindableVector/ICollection`1/IList`1).
+ * The generated XamlSystemBaseType stubs raise from IsCollection-style
+ * probes, so the closed-generic full name is the safe discriminator
+ * (r90/r91 lesson: element-type-qualified names carry the `1/`2 arity
+ * marker).  The DXAML parser appends items to such members via the member
+ * type's AddToVector / the collection's own IVector, never via
+ * IXamlMember::SetValue, whose generated implementation routes into the
+ * stringly-typed helper and throws NotImplementedException for typed
+ * collections (Clock/Calculator wall #2). */
+static BOOL uwp_xaml_member_type_is_collection( struct xaml_type *mt )
+{
+    static const WCHAR *const coll_marks[] =
+    {
+        L"IVector`1", L"IVectorView`1", L"IMap`2", L"IMapView`2",
+        L"IBindableVector", L"IBindableIterable", L"ICollection`1", L"IList`1",
+        L"IObservableVector`1", L"List`1", L"Dictionary`2",
+    };
+    HRESULT hr;
+    HSTRING h_name = NULL;
+    const WCHAR *name;
+    unsigned int i;
+
+    if (!mt || !mt->lpVtbl->get_FullName) return FALSE;
+    __TRY { hr = mt->lpVtbl->get_FullName( mt, &h_name ); }
+    __EXCEPT_ALL { hr = E_FAIL; h_name = NULL; }
+    __ENDTRY;
+    if (FAILED(hr) || !h_name) return FALSE;
+    name = WindowsGetStringRawBuffer( h_name, NULL );
+    if (name)
+    {
+        for (i = 0; i < ARRAY_SIZE(coll_marks); i++)
+        {
+            if (wcsstr( name, coll_marks[i] ))
+            {
+                WindowsDeleteString( h_name );
+                return TRUE;
+            }
+        }
+    }
+    WindowsDeleteString( h_name );
+    return FALSE;
+}
+
+/* Insert (key,item) into an IMap`2<Object,Object>-shaped collection. */
+struct abi_winrt_map_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *This, REFIID riid, void **ppv );
+    ULONG (WINAPI *AddRef)( void *This );
+    ULONG (WINAPI *Release)( void *This );
+    void *pad3_5[3];
+    HRESULT (WINAPI *get_Size)( void *This, unsigned int *size );               /* slot 6 */
+    HRESULT (WINAPI *GetView)( void *This, void **view );                       /* slot 7 */
+    HRESULT (WINAPI *HasKey)( void *This, void *key, boolean *found );          /* slot 8 */
+    HRESULT (WINAPI *Lookup)( void *This, void *key, void **value );            /* slot 9 */
+    HRESULT (WINAPI *Insert)( void *This, void *key, void *item, boolean *replaced ); /* slot 10 */
+};
+
+static HRESULT xaml_append_to_winrt_vector( IInspectable *coll, IInspectable *item );
+
+static HRESULT uwp_insert_into_winrt_map( IInspectable *coll, IInspectable *key, IInspectable *item )
+{
+    static const GUID IID_IMap_OO_WinUI =
+        { 0x1c200999, 0x1a6d, 0x5f79, { 0xb6, 0x10, 0xf8, 0x5a, 0x2c, 0xd7, 0x77, 0xd8 } };
+    static const GUID IID_IMap_OO_UWP =
+        { 0x9f03235a, 0xf3e2, 0x5cbe, { 0x81, 0x22, 0x21, 0xf7, 0xf4, 0xda, 0xd6, 0xf6 } };
+    static const GUID *const map_iids[] = { &IID_IMap_OO_WinUI, &IID_IMap_OO_UWP };
+    unsigned int qi;
+
+    if (!coll || !key || !item) return E_INVALIDARG;
+    for (qi = 0; qi < ARRAY_SIZE(map_iids); qi++)
+    {
+        void *map = NULL;
+        if (SUCCEEDED(IInspectable_QueryInterface( coll, map_iids[qi], &map )) && map)
+        {
+            const struct abi_winrt_map_vtbl *amap = (const struct abi_winrt_map_vtbl *)map;
+            boolean replaced = FALSE;
+            HRESULT hr = E_NOTIMPL;
+            if (amap->Insert)
+                hr = amap->Insert( map, key, item, &replaced );
+            IUnknown_Release( (IUnknown *)map );
+            return hr;
+        }
+    }
+    return E_NOINTERFACE;
+}
+
+/* Fetch the collection stored on the member and add item to it.  System-
+ * collection stubs (IVector`1<Object> etc.) route straight to the
+ * collection's own IVector/IBindableVector Append — their AddToVector is
+ * the stringly-typed helper that throws NotImplementedException for typed
+ * collections.  User collection types add via their typed
+ * IXamlType::AddToVector (DXAML parser semantics), with the collection's
+ * own Append as fallback. */
+static HRESULT uwp_custom_member_collection_append( struct xaml_member *xm, void *target_obj,
+                                                    struct xaml_type *mt, IInspectable *item )
+{
+    IInspectable *coll = NULL;
+    HRESULT hr = E_FAIL;
+
+    if (!xm || !xm->lpVtbl->GetValue) return E_FAIL;
+    __TRY { hr = xm->lpVtbl->GetValue( xm, target_obj, &coll ); }
+    __EXCEPT_ALL { hr = E_FAIL; coll = NULL; }
+    __ENDTRY;
+    if (FAILED(hr) || !coll) return FAILED(hr) ? hr : E_FAIL;
+
+    hr = E_NOTIMPL;
+    if (mt && mt->lpVtbl->AddToVector && !uwp_xaml_member_type_is_collection( mt ))
+    {
+        __TRY { hr = mt->lpVtbl->AddToVector( mt, coll, item ); }
+        __EXCEPT_ALL { hr = E_FAIL; }
+        __ENDTRY;
+    }
+    if (FAILED(hr))
+    {
+        hr = xaml_append_to_winrt_vector( coll, item );
+        if (FAILED(hr))
+            hr = uwp_insert_into_winrt_map( coll, item, item );
+    }
+    IInspectable_Release( coll );
+    return hr;
+}
+
 void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
                                  const WCHAR *prop_name, void *target_obj, const WCHAR *str_val )
 {
@@ -169,6 +292,8 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
     if (FAILED(uwp_qi_metadata_provider( app_outer, &provider )) || !provider)
         return;
 
+    TRACE( "uwp_set_custom_xaml_member enter owner=%s prop=%s str=%s\n",
+           debugstr_w( owner_type_name ), debugstr_w( prop_name ), debugstr_w( str_val ) );
     xaml_type = uwp_provider_get_xaml_type_cached( (struct xaml_metadata_provider *)provider, owner_type_name );
     if (xaml_type)
     {
@@ -185,7 +310,13 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
             if (SUCCEEDED(gm_hr) && member)
             {
                 struct xaml_member *xm = (struct xaml_member *)member;
-                if (xm->lpVtbl->get_Type && SUCCEEDED(xm->lpVtbl->get_Type( xm, (struct xaml_type **)&member_type )) && member_type)
+                HRESULT gt_hr = E_FAIL;
+                /* stub member types raise from get_Type; catch so the raise
+                 * cannot escape unhandled */
+                __TRY { gt_hr = xm->lpVtbl->get_Type( xm, (struct xaml_type **)&member_type ); }
+                __EXCEPT_ALL { gt_hr = E_FAIL; member_type = NULL; }
+                __ENDTRY;
+                if (xm->lpVtbl->get_Type && SUCCEEDED(gt_hr) && member_type)
                 {
                     struct xaml_type *mt = (struct xaml_type *)member_type;
                     if (mt->lpVtbl->CreateFromString && SUCCEEDED(WindowsCreateString( str_val, wcslen(str_val), &h_val )))
@@ -258,7 +389,18 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
                             __ENDTRY;
                             if (FAILED(hr)) boxed_val = NULL;
                         }
-                        if (SUCCEEDED(hr) && boxed_val && xm->lpVtbl->SetValue)
+                        if (uwp_xaml_member_type_is_collection( mt ))
+                        {
+                            /* Collection-typed member: append the converted
+                             * value via the member type's typed AddToVector
+                             * (DXAML parser semantics); never SetValue, whose
+                             * generated implementation throws for collections. */
+                            hr = uwp_custom_member_collection_append( xm, target_obj, mt,
+                                                                      (IInspectable *)boxed_val );
+                            TRACE( "IXamlMember collection append (%s.%s) -> hr %#lx\n",
+                                   debugstr_w(owner_type_name), debugstr_w(prop_name), hr );
+                        }
+                        else if (SUCCEEDED(hr) && boxed_val && xm->lpVtbl->SetValue)
                         {
                             __TRY { hr = xm->lpVtbl->SetValue( xm, target_obj, boxed_val ); }
                             __EXCEPT_ALL { hr = E_FAIL; }
@@ -298,6 +440,9 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
     if (FAILED(uwp_qi_metadata_provider( app_outer, &provider )) || !provider)
         return FALSE;
 
+    TRACE( "uwp_set_custom_xaml_member_obj enter owner=%s prop=%s val=%p\n",
+           debugstr_w( owner_type_name ), debugstr_w( prop_name ), val_obj );
+
     xaml_type = uwp_provider_get_xaml_type_cached( (struct xaml_metadata_provider *)provider, owner_type_name );
     if (xaml_type)
     {
@@ -314,11 +459,19 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
             if (SUCCEEDED(gm_hr) && member)
             {
                 struct xaml_member *xm = (struct xaml_member *)member;
-                BOOL type_mismatch = FALSE;
-                if (uwp_elem_from_any( val_obj ) && xm->lpVtbl->get_Type)
+                BOOL type_mismatch = FALSE, is_collection = FALSE;
+                struct xaml_type *mt = NULL;
+                HRESULT gt_hr = E_FAIL;
+                /* XamlSystemBaseType stubs raise from get_Type; the raise
+                 * crosses no managed handler and fail-fasts the app when
+                 * unhandled (Clock wall #2). */
+                __TRY { gt_hr = xm->lpVtbl->get_Type( xm, &mt ); }
+                __EXCEPT_ALL { gt_hr = E_FAIL; mt = NULL; }
+                __ENDTRY;
+                if (SUCCEEDED(gt_hr) && mt)
                 {
-                    struct xaml_type *mt = NULL;
-                    if (SUCCEEDED(xm->lpVtbl->get_Type( xm, &mt )) && mt)
+                    is_collection = uwp_xaml_member_type_is_collection( mt );
+                    if (!is_collection && uwp_elem_from_any( val_obj ))
                     {
                         HSTRING h_mt = NULL;
                         if (mt->lpVtbl->get_FullName && SUCCEEDED(mt->lpVtbl->get_FullName( mt, &h_mt )) && h_mt)
@@ -334,10 +487,23 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
                                 type_mismatch = TRUE;
                             WindowsDeleteString( h_mt );
                         }
-                        IInspectable_Release( (IInspectable *)mt );
                     }
+                    IInspectable_Release( (IInspectable *)mt );
                 }
-                if (!type_mismatch && xm->lpVtbl->SetValue)
+                if (is_collection)
+                {
+                    /* Collection-typed member: append via the collection's
+                     * own storage (typed AddToVector / IVector Append),
+                     * never SetValue, whose generated implementation routes
+                     * into the stringly-typed helper and throws for typed
+                     * collections (Clock/Calculator wall #2). */
+                    hr = uwp_custom_member_collection_append( xm, target_obj, mt,
+                                                              (IInspectable *)val_obj );
+                    ok = SUCCEEDED(hr);
+                    TRACE( "IXamlMember collection append obj (%s.%s) -> hr %#lx\n",
+                           debugstr_w(owner_type_name), debugstr_w(prop_name), hr );
+                }
+                else if (!type_mismatch && xm->lpVtbl->SetValue)
                 {
                     __TRY
                     {
@@ -425,8 +591,13 @@ BOOL uwp_add_custom_xaml_collection_item( void *app_outer, const WCHAR *owner_ty
                         xm->lpVtbl->get_IsAttachable( xm, &is_attachable );
                     if (is_attachable && (!tel || (tel->class_flags2 & (UWP_CF2_COLLECTION | UWP_CF2_ANIMATION_SET))))
                         target_is_coll = TRUE;
-                    if (SUCCEEDED(xm->lpVtbl->get_Type( xm, (struct xaml_type **)&member_type )) && member_type && !target_is_coll)
                     {
+                        HRESULT gt_hr = E_FAIL;
+                        __TRY { gt_hr = xm->lpVtbl->get_Type( xm, (struct xaml_type **)&member_type ); }
+                        __EXCEPT_ALL { gt_hr = E_FAIL; member_type = NULL; }
+                        __ENDTRY;
+                        if (SUCCEEDED(gt_hr) && member_type && !target_is_coll)
+                        {
                         struct xaml_type *mt = (struct xaml_type *)member_type;
                         HSTRING h_mt = NULL, h_tc = NULL;
                         if (mt->lpVtbl->get_FullName && SUCCEEDED(mt->lpVtbl->get_FullName( mt, &h_mt )) && h_mt &&
@@ -440,6 +611,7 @@ BOOL uwp_add_custom_xaml_collection_item( void *app_outer, const WCHAR *owner_ty
                         }
                         if (h_mt) WindowsDeleteString( h_mt );
                         if (h_tc) WindowsDeleteString( h_tc );
+                        }
                     }
                     if (target_is_coll)
                     {

@@ -13,3 +13,8 @@
 @ stub InitializeXamlDiagnosticsEx
 @ stub OverrideXamlMetadataProvider
 @ stub OverrideXamlResourcePropertyBag
+
+# test hooks (wine test module drives the custom-member routing directly)
+@ stdcall uwp_set_custom_xaml_member(ptr ptr ptr ptr ptr)
+@ stdcall uwp_set_custom_xaml_member_obj(ptr ptr ptr ptr ptr)
+@ stdcall uwp_add_custom_xaml_collection_item(ptr ptr ptr ptr ptr)
