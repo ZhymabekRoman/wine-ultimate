@@ -41,10 +41,18 @@ HRESULT xaml_event_registry_add( struct xaml_event_registry *reg, void *handler,
 {
     unsigned int i, slot;
 
+    /* .NET Native (mrt100/MCG) marshals a null projected interface as the
+     * sentinel (void *)1 — observed live from a UWP app's generated
+     * Application.add_Suspending stub (handler = token = 1).  A real
+     * handler never lives below 64 KiB, so treat sub-64K pointers as
+     * absent on both the handler and the token-out side: Windows-correct
+     * add(null) is a no-op success, not a dereference of 1 that turns
+     * into an unhandled AV and a .NET Native fail-fast. */
     if (!reg) return E_INVALIDARG;
-    if (!handler)
+    if (!handler || (ULONG_PTR)handler < 0x10000)
     {
-        if (token) token->value = 0;
+        WARN( "handler %p is a null sentinel, skipping registration\n", handler );
+        if (token && (ULONG_PTR)token >= 0x10000) token->value = 0;
         return S_OK;
     }
 
@@ -99,13 +107,13 @@ HRESULT xaml_event_registry_add( struct xaml_event_registry *reg, void *handler,
              * returns a failure turns into a second unhandled managed
              * exception at the app's += site.  The handler is simply never
              * registered. */
-            if (token) token->value = 0;
+            if (token && (ULONG_PTR)token >= 0x10000) token->value = 0;
             return S_OK;
         }
         reg->entries[slot].handler = handler;
         reg->entries[slot].token = tok;
         __atomic_store_n( &reg->count, (UINT16)(reg->count + 1), __ATOMIC_RELEASE );
-        if (token) token->value = tok;
+        if (token && (ULONG_PTR)token >= 0x10000) token->value = tok;
     }
     LeaveCriticalSection( &xaml_event_cs );
     return S_OK;

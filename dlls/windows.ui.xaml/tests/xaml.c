@@ -3049,6 +3049,68 @@ static void test_CustomMemberCollectionRouting(void)
     ok( g_route_coll.append_count == 1, "Append not called, count %d\n", g_route_coll.append_count );
 }
 
+/* ---- .NET Native null-interface sentinel (observed live: a UWP app's
+ * generated Application.add_Suspending stub marshals a null handler as
+ * (void *)1 and passes a sentinel token-out as (void *)1 too; registry_add
+ * must no-op instead of dereferencing 1 and failing fast) ---- */
+static void test_EventRegistryNullSentinel( void )
+{
+    static const GUID IID_IApplication_t = { 0x78f13b8e, 0x9091, 0x4178, { 0x9e, 0x5c, 0xc7, 0xea, 0x32, 0x15, 0x26, 0x4b } };
+    typedef HRESULT (WINAPI *add_Suspending_t)( void *, void *, EventRegistrationToken * );
+    /* Windows.UI.Xaml.IApplication vtbl order: get/put Resources,
+     * add/remove UnhandledException, add/remove Suspending, add/remove
+     * Resuming, Exit — after the IInspectable slots. */
+    IActivationFactory *factory = NULL;
+    IInspectable *app = NULL, *iapp = NULL;
+    HSTRING str;
+    HRESULT hr;
+    struct test_dummy_handler h = { test_dh_vtbl, 1, 0 };
+    EventRegistrationToken tok = { 12345 };
+    add_Suspending_t add_susp;
+
+    /* level 1: registry_add via the projected Application.add_Suspending */
+    hr = WindowsCreateString( L"Windows.UI.Xaml.Application", 27, &str );
+    ok( hr == S_OK, "WindowsCreateString failed, hr %#lx\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    if (FAILED(hr) || !factory)
+    {
+        win_skip( "Application activation factory unavailable (hr %#lx)\n", hr );
+        return;
+    }
+    hr = IActivationFactory_ActivateInstance( factory, &app );
+    IActivationFactory_Release( factory );
+    if (FAILED(hr) || !app)
+    {
+        win_skip( "Application activation unavailable (hr %#lx)\n", hr );
+        return;
+    }
+    hr = IInspectable_QueryInterface( app, &IID_IApplication_t, (void **)&iapp );
+    ok( hr == S_OK, "QI IApplication got hr %#lx\n", hr );
+    if (SUCCEEDED(hr))
+    {
+        void *iface = (void *)iapp;
+        void **obj = (void **)iface;
+        const void **vt = (const void **)obj[0];
+        add_susp = (add_Suspending_t)vt[10];
+
+        hr = add_susp( iface, (void *)1, &tok );
+        ok( hr == S_OK, "add_Suspending(null-sentinel handler) got hr %#lx\n", hr );
+        ok( tok.value == 0, "null-sentinel add must leave a zero token, got %I64d\n", tok.value );
+        /* a sentinel token-out cannot report the token back, but the
+         * registration itself is real Windows behavior: the handler is
+         * registered and AddRef'd */
+        hr = add_susp( iface, &h, (EventRegistrationToken *)1 );
+        ok( hr == S_OK, "add_Suspending(sentinel token-out) got hr %#lx\n", hr );
+        ok( h.ref == 2, "sentinel token-out add registers the handler, ref=%ld\n", h.ref );
+        tok.value = 0;
+        hr = add_susp( iface, &h, &tok );
+        ok( hr == S_OK && tok.value != 0 && h.ref == 3, "real add got hr %#lx tok %I64d ref %ld\n", hr, tok.value, h.ref );
+        IUnknown_Release( (IUnknown *)iface );
+    }
+    IInspectable_Release( app );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -3067,6 +3129,7 @@ START_TEST(xaml)
     test_VectorGrowthBeyondOldCaps();
     test_TruncatedXbfBounds();
     test_EventRegistryAndTransientLifecycle();
+    test_EventRegistryNullSentinel();
     test_WinUINotepadRegressions();
     test_CalculatorQaRegressions();
     test_CustomMemberCollectionRouting();
