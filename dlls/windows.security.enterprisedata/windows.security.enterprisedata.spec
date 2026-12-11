@@ -1,0 +1,1 @@
+@ stdcall DllGetActivationFactory(ptr ptr)

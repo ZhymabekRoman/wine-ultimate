@@ -1,0 +1,8 @@
+MODULE  = windows.security.enterprisedata.dll
+ENABLE_ARCHS = x86_64
+IMPORTS = combase uuid
+
+EXTRADLLFLAGS = -Wb,--prefer-native
+
+SOURCES = \
+	main.c

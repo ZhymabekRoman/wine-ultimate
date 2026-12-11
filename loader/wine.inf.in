@@ -914,6 +914,12 @@ HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.Crede
 HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.Credentials.WebAccount,,16
 HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.Credentials.WebAccount,"DllPath",2,"%12%\windows.security.authentication.web.core.dll"
 HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.Credentials.WebAccount,"ThreadingModel",0x10001,2
+HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.EnterpriseData.ProtectionPolicyManager,,16
+HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.EnterpriseData.ProtectionPolicyManager,"DllPath",2,"%11%\windows.security.enterprisedata.dll"
+HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.EnterpriseData.ProtectionPolicyManager,"ThreadingModel",0x10001,2
+HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.EnterpriseData.FileProtectionManager,,16
+HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.EnterpriseData.FileProtectionManager,"DllPath",2,"%11%\windows.security.enterprisedata.dll"
+HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.EnterpriseData.FileProtectionManager,"ThreadingModel",0x10001,2
 HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.Credentials.PasswordVault,,16
 HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.Credentials.PasswordVault,"DllPath",2,"%12%\windows.security.credentials.dll"
 HKLM,Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Security.Credentials.PasswordVault,"ThreadingModel",0x10001,2
