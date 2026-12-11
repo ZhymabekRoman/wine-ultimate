@@ -1123,6 +1123,35 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             *out = (void *)&f->IComposableFactory_iface;
             return S_OK;
         }
+        {
+            /* App-generated XamlTypeInfo ActivateInstance() materialises a
+             * user control by asking the base class's composable factory
+             * (ISliderFactory / IToggleSwitchFactory / IItemsControlFactory /
+             * IContentPresenterFactory: CreateInstance(outer, inner, instance)
+             * at slot 6).  Camera's NarratableSlider / ArcControl / ModePivot
+             * all ride this path; without these faces the ActivateInstance
+             * call fails E_NOINTERFACE and the app-side fallback RoGets the
+             * app-local class name, which cannot resolve. */
+            static const GUID IID_ISliderFactory_UWP =
+                { 0x03a67b37, 0xc7bf, 0x437c, { 0x84, 0x8f, 0x8c, 0xb5, 0xb7, 0x53, 0xea, 0xb4 } };
+            static const GUID IID_IToggleSwitchFactory_UWP =
+                { 0x1d37147f, 0x97df, 0x4226, { 0x92, 0xca, 0xdd, 0xf4, 0x53, 0xd7, 0xfd, 0x5a } };
+            static const GUID IID_IItemsControlFactory_UWP =
+                { 0xf7bbc359, 0xf8fd, 0x471c, { 0xbc, 0xb2, 0x2c, 0x74, 0xbe, 0x8e, 0xbf, 0x8c } };
+            static const GUID IID_IContentPresenterFactory_UWP =
+                { 0x18c2893b, 0xda2e, 0x4426, { 0xb8, 0x5a, 0x2c, 0x7e, 0x21, 0x71, 0xbe, 0xdf } };
+            static const GUID IID_IPathFactory_UWP =
+                { 0x2340a4e3, 0x5a86, 0x4fc6, { 0x9a, 0x50, 0xcb, 0xb9, 0x3b, 0x82, 0x87, 0x66 } };
+            if (IsEqualGUID( iid, &IID_ISliderFactory_UWP ) ||
+                IsEqualGUID( iid, &IID_IToggleSwitchFactory_UWP ) ||
+                IsEqualGUID( iid, &IID_IItemsControlFactory_UWP ) ||
+                IsEqualGUID( iid, &IID_IContentPresenterFactory_UWP ) ||
+                IsEqualGUID( iid, &IID_IPathFactory_UWP ))
+            {
+                *out = (void *)&f->IComposableFactory_iface;
+                return S_OK;
+            }
+        }
         if (IsEqualGUID( iid, &IID_IStoryboardStatics_UWP ))
         {
             *out = (void *)&sb_factory_obj.IStatics_iface;
@@ -1403,7 +1432,11 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             *out = (void *)&f->IBitmapImageFactory_iface;
             return S_OK;
         }
-        if (IsEqualGUID( iid, &IID_IFontFamilyFactory_UWP ) && f->IFontFamilyFactory_iface.lpVtbl)
+        if ((IsEqualGUID( iid, &IID_IFontFamilyFactory_UWP ) ||
+              /* WinUI3 IFontFamilyFactory, hit by Camera's FontFamily("...")
+               * setters through the app's generated XamlTypeInfo */
+              IsEqualGUID( iid, &IID_IFontFamilyFactory_WinUI3 )) &&
+            f->IFontFamilyFactory_iface.lpVtbl)
         {
             *out = (void *)&f->IFontFamilyFactory_iface;
             return S_OK;

@@ -3214,6 +3214,63 @@ static void test_DispatcherTimerProjectionLayout(void)
     IActivationFactory_Release( factory );
 }
 
+/* App-generated XamlTypeInfo ActivateInstance() resolves a user control's
+ * base instance through the base class's composable factory interface
+ * (ISliderFactory et al: CreateInstance(outer, inner, instance) at slot 6). */
+static void test_ControlComposableFactories(void)
+{
+    static const struct
+    {
+        const WCHAR *cls;
+        GUID iid;
+    } factories[] =
+    {
+        { L"Windows.UI.Xaml.Controls.Slider",       { 0x03a67b37, 0xc7bf, 0x437c, { 0x84, 0x8f, 0x8c, 0xb5, 0xb7, 0x53, 0xea, 0xb4 } } },
+        { L"Windows.UI.Xaml.Controls.ToggleSwitch", { 0x1d37147f, 0x97df, 0x4226, { 0x92, 0xca, 0xdd, 0xf4, 0x53, 0xd7, 0xfd, 0x5a } } },
+        { L"Windows.UI.Xaml.Controls.ItemsControl", { 0xf7bbc359, 0xf8fd, 0x471c, { 0xbc, 0xb2, 0x2c, 0x74, 0xbe, 0x8e, 0xbf, 0x8c } } },
+        { L"Windows.UI.Xaml.Controls.ContentPresenter", { 0x18c2893b, 0xda2e, 0x4426, { 0xb8, 0x5a, 0x2c, 0x7e, 0x21, 0x71, 0xbe, 0xdf } } },
+    };
+    struct test_comp_factory_vtbl
+    {
+        void *pad[6];
+        HRESULT (WINAPI *CreateInstance)( void *, IInspectable *, IInspectable **, void ** );
+    };
+    const struct test_comp_factory_vtbl *comp;
+    IActivationFactory *factory = (void *)0xdeadbeef;
+    IInspectable *inner = (void *)0xdeadbeef;
+    void *instance = (void *)0xdeadbeef;
+    void *face = (void *)0xdeadbeef;
+    HSTRING str;
+    HRESULT hr;
+    unsigned int i;
+
+    for (i = 0; i < ARRAY_SIZE( factories ); i++)
+    {
+        hr = WindowsCreateString( factories[i].cls, wcslen( factories[i].cls ), &str );
+        ok( hr == S_OK, "%u: got hr %#lx.\n", i, hr );
+        hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+        WindowsDeleteString( str );
+        ok( hr == S_OK, "%u %s: got hr %#lx.\n", i, wine_dbgstr_w( factories[i].cls ), hr );
+        if (hr != S_OK) continue;
+
+        hr = IActivationFactory_QueryInterface( factory, &factories[i].iid, &face );
+        ok( hr == S_OK, "%u %s: composable factory QI got hr %#lx.\n",
+            i, wine_dbgstr_w( factories[i].cls ), hr );
+        if (hr != S_OK) { IActivationFactory_Release( factory ); continue; }
+
+        comp = *(const struct test_comp_factory_vtbl **)face;
+        hr = comp->CreateInstance( face, NULL, &inner, &instance );
+        ok( hr == S_OK, "%u %s: CreateInstance got hr %#lx.\n",
+            i, wine_dbgstr_w( factories[i].cls ), hr );
+        ok( instance != NULL && (ULONG_PTR)instance >= 0x10000,
+            "%u %s: CreateInstance returned %p.\n", i, wine_dbgstr_w( factories[i].cls ), instance );
+
+        if (SUCCEEDED( hr ) && instance) IUnknown_Release( (IUnknown *)instance );
+        IUnknown_Release( (IUnknown *)face );
+        IActivationFactory_Release( factory );
+    }
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -3237,6 +3294,7 @@ START_TEST(xaml)
     test_CalculatorQaRegressions();
     test_CustomMemberCollectionRouting();
     test_DispatcherTimerProjectionLayout();
+    test_ControlComposableFactories();
 
     RoUninitialize();
 }

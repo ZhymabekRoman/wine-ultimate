@@ -131,6 +131,7 @@ extern const GUID IID_IFlyoutBase5_UWP;
 extern const GUID IID_IFlyoutBaseFactory_UWP;
 extern const GUID IID_IFlyoutBase_UWP;
 extern const GUID IID_IFontFamilyFactory_UWP;
+extern const GUID IID_IFontFamilyFactory_WinUI3;
 extern const GUID IID_IFontFamily_UWP;
 extern const GUID IID_IFontIcon_UWP;
 extern const GUID IID_IFrame3_UWP;
