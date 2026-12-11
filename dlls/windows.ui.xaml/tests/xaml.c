@@ -3111,6 +3111,109 @@ static void test_EventRegistryNullSentinel( void )
     IInspectable_Release( app );
 }
 
+static void test_DispatcherTimerProjectionLayout(void)
+{
+    static const WCHAR *timer_name = L"Windows.UI.Xaml.DispatcherTimer";
+    /* IDispatcherTimer as the Clock app's projection drives it: Interval(6,7),
+     * bool pair(8,9), IsRunning(10), Start(11), Stop(12), add_Tick(13),
+     * remove_Tick(14). */
+    static const GUID IID_IDispatcherTimer_local =
+        { 0xd160ce46, 0xcd22, 0x4f5f, { 0x8c, 0x97, 0x40, 0xe6, 0x1d, 0xa3, 0xe2, 0xdc } };
+    struct test_timer_vtbl
+    {
+        void *pad0[6];
+        HRESULT (WINAPI *get_Interval)( void *, INT64 * );
+        HRESULT (WINAPI *put_Interval)( void *, INT64 );
+        HRESULT (WINAPI *get_IsEnabled)( void *, boolean * );
+        HRESULT (WINAPI *put_IsEnabled)( void *, boolean );
+        HRESULT (WINAPI *get_IsRunning)( void *, boolean * );
+        HRESULT (WINAPI *Start)( void * );
+        HRESULT (WINAPI *Stop)( void * );
+        HRESULT (WINAPI *add_Tick)( void *, void *, EventRegistrationToken * );
+        HRESULT (WINAPI *remove_Tick)( void *, EventRegistrationToken );
+    };
+    const struct test_timer_vtbl *timer_vtbl;
+    IActivationFactory *factory = (void *)0xdeadbeef;
+    IInspectable *inst = (void *)0xdeadbeef;
+    void *timer = (void *)0xdeadbeef;
+    struct test_dummy_handler handler = { test_dh_vtbl, 0, 0 };
+    EventRegistrationToken tok = {0};
+    boolean running;
+    HSTRING str;
+    HRESULT hr;
+    DWORD deadline;
+    MSG msg;
+    INT64 interval;
+
+    hr = WindowsCreateString( timer_name, wcslen( timer_name ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    if (hr != S_OK) return;
+
+    hr = IActivationFactory_ActivateInstance( factory, &inst );
+    ok( hr == S_OK, "ActivateInstance got hr %#lx.\n", hr );
+    if (hr != S_OK) { IActivationFactory_Release( factory ); return; }
+
+    hr = IInspectable_QueryInterface( inst, &IID_IDispatcherTimer_local, &timer );
+    ok( hr == S_OK, "QI IDispatcherTimer got hr %#lx.\n", hr );
+    if (hr != S_OK) { IInspectable_Release( inst ); IActivationFactory_Release( factory ); return; }
+
+    timer_vtbl = *(const struct test_timer_vtbl **)timer;
+
+    /* slot 10 is the IsRunning getter: it must write the out value and must
+     * not start the timer as a side effect */
+    running = 0xAA;
+    hr = timer_vtbl->get_IsRunning( timer, &running );
+    ok( hr == S_OK, "get_IsRunning got hr %#lx.\n", hr );
+    ok( running == FALSE, "get_IsRunning wrote %d.\n", running );
+
+    hr = timer_vtbl->put_Interval( timer, 500000 /* 50 ms */ );
+    ok( hr == S_OK, "put_Interval got hr %#lx.\n", hr );
+    hr = timer_vtbl->get_Interval( timer, &interval );
+    ok( hr == S_OK && interval == 500000, "get_Interval got hr %#lx interval %s.\n",
+        hr, wine_dbgstr_longlong( interval ) );
+
+    /* slot 13 is add_Tick: it must actually register the handler */
+    hr = timer_vtbl->add_Tick( timer, &handler, &tok );
+    ok( hr == S_OK, "add_Tick got hr %#lx.\n", hr );
+    ok( tok.value != 0, "add_Tick did not register the handler, token %I64d.\n", tok.value );
+    ok( handler.ref >= 1, "add_Tick did not AddRef the handler, ref %ld.\n", handler.ref );
+
+    hr = timer_vtbl->Start( timer );
+    ok( hr == S_OK, "Start got hr %#lx.\n", hr );
+
+    running = 0xAA;
+    hr = timer_vtbl->get_IsRunning( timer, &running );
+    ok( hr == S_OK && running == TRUE, "get_IsRunning after Start got hr %#lx value %d.\n", hr, running );
+
+    deadline = GetTickCount() + 1000;
+    while (handler.invoke_cnt == 0 && GetTickCount() < deadline)
+    {
+        while (PeekMessageW( &msg, NULL, 0, 0, PM_REMOVE ))
+        {
+            TranslateMessage( &msg );
+            DispatchMessageW( &msg );
+        }
+        Sleep( 10 );
+    }
+    ok( handler.invoke_cnt >= 1, "timer never ticked, invokes %ld.\n", handler.invoke_cnt );
+
+    hr = timer_vtbl->Stop( timer );
+    ok( hr == S_OK, "Stop got hr %#lx.\n", hr );
+    running = 0xAA;
+    hr = timer_vtbl->get_IsRunning( timer, &running );
+    ok( hr == S_OK && running == FALSE, "get_IsRunning after Stop got hr %#lx value %d.\n", hr, running );
+
+    hr = timer_vtbl->remove_Tick( timer, tok );
+    ok( hr == S_OK, "remove_Tick got hr %#lx.\n", hr );
+
+    IUnknown_Release( (IUnknown *)timer );
+    IInspectable_Release( inst );
+    IActivationFactory_Release( factory );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -3133,6 +3236,7 @@ START_TEST(xaml)
     test_WinUINotepadRegressions();
     test_CalculatorQaRegressions();
     test_CustomMemberCollectionRouting();
+    test_DispatcherTimerProjectionLayout();
 
     RoUninitialize();
 }

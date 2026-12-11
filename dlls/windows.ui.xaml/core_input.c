@@ -101,7 +101,15 @@ HRESULT xaml_event_registry_add( struct xaml_event_registry *reg, void *handler,
         __ENDTRY;
         if (FAILED(addref_hr))
         {
+            void *bt[32];
+            USHORT bt_n = RtlCaptureStackBackTrace( 0, 32, bt, NULL );
+            USHORT bt_i;
             WARN( "handler %p AddRef raised, skipping registration\n", handler );
+            WARN( "handler %p first qword (as vtbl) %#016x%016x\n", handler,
+                  (unsigned int)((unsigned long long *)handler)[1],
+                  (unsigned int)((unsigned long long *)handler)[0] );
+            for (bt_i = 0; bt_i < bt_n; bt_i++)
+                WARN( "  addref_raise_bt[%u] = %p\n", bt_i, bt[bt_i] );
             LeaveCriticalSection( &xaml_event_cs );
             /* Report success with a zero token: a projected add_Tick that
              * returns a failure turns into a second unhandled managed

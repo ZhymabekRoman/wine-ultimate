@@ -703,6 +703,18 @@ static HRESULT WINAPI uwp_timer_get_IsEnabled( void *iface, boolean *value )
     if (value) *value = (impl && impl->timer_enabled) ? TRUE : FALSE;
     return S_OK;
 }
+/* get_IsRunning: slot 10 of the dispatcher-timer projection the Clock app
+ * drives (Interval, IsRepeating, IsRunning, Start, Stop, Tick).  It must be a
+ * plain getter: the projected interface dispatch stub calls this slot with a
+ * single argument, so a Start() here would receive the method pointer in the
+ * handler register on the next add_Tick and the out value would stay
+ * unwritten. */
+static HRESULT WINAPI uwp_timer_get_IsRunning( void *iface, boolean *value )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (value) *value = (impl && impl->timer_enabled) ? TRUE : FALSE;
+    return S_OK;
+}
 static HRESULT WINAPI uwp_timer_Start( void *iface );
 static HRESULT WINAPI uwp_timer_Stop( void *iface );
 static HRESULT WINAPI uwp_timer_put_IsEnabled( void *iface, boolean value )
@@ -799,15 +811,19 @@ const void *uwp_timer_vtbl[19] =
     [9] = uwp_timer_put_IsEnabled,
     [10] = uwp_timer_Start,
     [11] = uwp_timer_Stop,
-    [12] = uwp_timer_add_Tick,
-    [13] = uwp_timer_remove_Tick,
-    /* Windows App Runtime DispatcherQueueTimer (Microsoft.UI.Dispatching
-     * IDispatcherTimer) inserts Duration + AutoRefresh at 10-13, shifting
-     * Start/Stop/Tick to 14-17; the same object answers both projections. */
-    [14] = uwp_timer_Start,
-    [15] = uwp_timer_Stop,
-    [16] = uwp_timer_add_Tick,
-    [17] = uwp_timer_remove_Tick,
+    /* Live projection layout, pinned against the Clock app's generated
+     * dispatch stubs (Time.dll interface cache slot calls vtbl[k] with a
+     * single argument): Interval(6,7), IsRepeating/IsEnabled bool pair(8,9),
+     * IsRunning getter(10), Start(11), Stop(12), add_Tick(13),
+     * remove_Tick(14).  Slots 10-12 were previously Start/Stop/add_Tick,
+     * which routed the app's Stop() into add_Tick with the method pointer
+     * as the handler and dropped every real Tick registration on slot 13. */
+    [10] = uwp_timer_get_IsRunning,
+    [11] = uwp_timer_Start,
+    [12] = uwp_timer_Stop,
+    [13] = uwp_timer_add_Tick,
+    [14] = uwp_timer_remove_Tick,
+    [15 ... 18] = uwp_generic_noop,
 };
 
 /* CoreRT's McgMarshal.ComInterfaceToObject wraps a projected IInspectable in a
