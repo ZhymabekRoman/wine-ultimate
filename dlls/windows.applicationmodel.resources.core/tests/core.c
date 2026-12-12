@@ -856,6 +856,76 @@ static void test_current_context_reentrancy( void )
  * arguments point at mapped sentinels, so the old vtable clobbers them (red)
  * and the tracker contract leaves them untouched (green).
  */
+/* SharedLibrary's MCG glue reads the tracker face FLAT ([obj + 8k], the same
+ * contract test_dotnet_native_tracker_gc_manager pins on combase's faces):
+ * RCWWalker.AfterJupiterRCWCreated invokes [obj+0x18] as IReferenceTracker::
+ * Connect(face, arg) with an uninitialized second register, RCWWalker.
+ * Initialize invokes [obj+0x30] as GetGCManager(face, &manager), and
+ * McgMarshal.ComRelease_StdCall invokes [obj+0x10] directly as Release.  A
+ * bare {vtbl, ...} tracker layout puts unrelated members (or heap past the
+ * struct) under those call sites -- clock's failfast 0x1007 came from exactly
+ * this class.  The face must carry real methods in the flat slots. */
+static void test_flat_tracker_slots( void )
+{
+    static const IID IID_IReferenceTracker_loc = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
+    void *factory = NULL, *rt = NULL;
+    void *sentinel = (void *)0x5b5b5b5b;
+    void *mgr = (void *)0x1;
+    HRESULT hr;
+
+    hr = get_factory( L"Windows.ApplicationModel.Resources.Core.ResourceManager", &factory );
+    ok( hr == S_OK, "flat: factory hr=%08x\n", hr );
+    if (hr != S_OK) return;
+
+    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT( factory, 0 ))( factory, &IID_IReferenceTracker_loc, &rt );
+    ok( hr == S_OK && rt, "flat: QI(IReferenceTracker) hr=%08x obj=%p\n", hr, rt );
+    if (FAILED( hr ) || !rt) { CALL( factory, 2, &hr ); return; }
+
+    {
+        void **flat = (void **)rt;
+        void *code;
+
+        /* flat k1 AddRef and k2 Release must be callable code, not data. */
+        code = flat[1];
+        ok( code != NULL && ((SIZE_T)code & 1) == 0 && code != (void *)0x5b5b5b5b,
+            "flat: [obj+0x08] is not callable code (%p)\n", code );
+        code = flat[2];
+        ok( code != NULL && ((SIZE_T)code & 1) == 0 && code != (void *)0x5b5b5b5b,
+            "flat: [obj+0x10] is not callable code (%p)\n", code );
+
+        /* flat k3 Connect(face, arg): the second argument register is
+         * uninitialized at the MCG call site, so the slot must never write
+         * through it. */
+        hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, void *, void **))flat[3])( rt, (void *)0x1, &sentinel );
+        ok( hr == S_OK, "flat: k3 connect hr=%08x\n", hr );
+        ok( sentinel == (void *)0x5b5b5b5b, "flat: k3 wrote the caller's out param (%p)\n", sentinel );
+
+        /* flat k7 addref-from-tracker-source: same no-write rule. */
+        hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, void *, void **))flat[7])( rt, (void *)0x1, &sentinel );
+        ok( hr == S_OK, "flat: k7 addref-from-tracker-source hr=%08x\n", hr );
+        ok( sentinel == (void *)0x5b5b5b5b, "flat: k7 wrote the caller's out param (%p)\n", sentinel );
+
+        /* flat k6 GetGCManager(face, &manager): must hand back a manager
+         * whose AddRef (vtbl[1]) and SetReferenceTrackerHost (vtbl[6]) are
+         * callable -- RCWWalker calls both right after. */
+        hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, void **))flat[6])( rt, &mgr );
+        ok( hr == S_OK && mgr, "flat: k6 GetGCManager hr=%08x mgr=%p\n", hr, mgr );
+        if (SUCCEEDED( hr ) && mgr)
+        {
+            void **mvt = *(void ***)mgr;
+            ok( mvt[1] != NULL && mvt[6] != NULL, "flat: manager vtbl[1]/vtbl[6] not callable (%p/%p)\n", mvt[1], mvt[6] );
+            hr = ((ULONG (STDMETHODCALLTYPE *)(void *))mvt[1])( mgr );
+            ok( hr != 0, "flat: manager AddRef returned 0\n" );
+            /* NULL host is E_POINTER; a real face (AddRef-able) must be
+             * accepted without faulting. */
+            hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, void *))mvt[6])( mgr, rt );
+            ok( hr == S_OK, "flat: manager SetReferenceTrackerHost hr=%08x\n", hr );
+        }
+    }
+
+    CALL( factory, 2, &hr );
+}
+
 static void test_reference_tracker_identity( void )
 {
     static const IID IID_IReferenceTracker_loc = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
@@ -2750,6 +2820,7 @@ START_TEST(core)
     test_qualifier_set();
     test_current_context_reentrancy();
     test_reference_tracker_identity();
+    test_flat_tracker_slots();
     test_parameterized_class_names();
     test_memorymanager_activation();
     test_observable_map();

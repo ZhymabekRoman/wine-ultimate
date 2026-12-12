@@ -85,6 +85,7 @@ static HRESULT WINAPI ctx_QueryInterface( void *iface, REFIID iid, void **out )
     }
     if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
     {
+        rc_tracker_init_flat( &impl->rt );
         *out = &impl->rt;
         incr( &impl->ref );
         return S_OK;
@@ -176,6 +177,7 @@ static HRESULT create_context( struct res_context **out )
     ctx->vt_named = res_context_named_vtbl;
     ctx->vt_ctx2 = res_context2_vtbl;
     ctx->rt.vt_tracker = rc_tracker_vtbl;
+    rc_tracker_init_flat( &ctx->rt );
     ctx->rt.primary_off = offsetof( struct res_context, rt );
     ctx->ref = 1;
     ctx->qcount = ARRAYSIZE( default_qualifiers );
@@ -423,6 +425,7 @@ static HRESULT WINAPI rcf_QueryInterface( void *iface, REFIID iid, void **out )
     }
     if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
     {
+        rc_tracker_init_flat( &impl->rt );
         *out = &impl->rt;
         return S_OK;
     }
@@ -545,5 +548,6 @@ static const void *rc_statics4_vtbl[] =
 struct rc_factory rc_factory_inst =
 {
     rc_factory_vtbl, rc_statics_vtbl, rc_statics2_vtbl, rc_statics3_vtbl, rc_statics4_vtbl,
-    { rc_tracker_vtbl, offsetof( struct rc_factory, rt ), 0, 0, 0 },
+    { rc_tracker_vtbl, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+      offsetof( struct rc_factory, rt ), 0, 0, 0 },
 };

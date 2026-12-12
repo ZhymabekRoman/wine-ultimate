@@ -2365,6 +2365,26 @@ static HRESULT WINAPI rt_PegFromTrackerSource( void *iface )
     InterlockedIncrement( &tracker_from( iface )->pegs );
     return S_OK;
 }
+static HRESULT WINAPI rt_Find_Noop( void *iface, void *callback ) { return S_OK; }
+
+/* The MCG flat slots ([obj + 8k], see struct ref_tracker).  k5 uses a real
+ * no-writer no-op: RCWWalker may pass an uninitialized callback register and
+ * an E_POINTER would surface as a managed failfast.  k6 hands back the
+ * module's IReferenceTrackerManager, whose vtbl[1] (AddRef) and vtbl[6]
+ * (SetReferenceTrackerHost) are the two slots RCWWalker calls next. */
+void rc_tracker_init_flat( struct ref_tracker *impl )
+{
+    impl->flat_addref      = rt_AddRef;
+    impl->flat_release     = rt_Release;
+    impl->flat_connect     = rt_ConnectFromTrackerSource;
+    impl->flat_disconnect  = rt_DisconnectFromTrackerSource;
+    impl->flat_find        = rt_Find_Noop;
+    impl->flat_get_manager = rt_GetReferenceTrackerManager;
+    impl->flat_addref_src  = rt_AddRefFromTrackerSource;
+    impl->flat_release_src = rt_ReleaseFromTrackerSource;
+    impl->flat_peg         = rt_PegFromTrackerSource;
+}
+
 const void *rc_tracker_vtbl[] =
 {
     rt_QueryInterface, rt_AddRef, rt_Release,

@@ -131,6 +131,7 @@ static HRESULT WINAPI rm_QueryInterface( void *iface, REFIID iid, void **out )
     }
     if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
     {
+        rc_tracker_init_flat( &impl->rt );
         *out = &impl->rt;
         return S_OK;
     }
@@ -392,7 +393,8 @@ static const void *wasdk_res_manager_vtbl[] =
     wasdk_rm_remove_ResourceNotFound,
 };
 static struct res_manager res_manager_inst = { res_manager_vtbl, res_manager2_vtbl, wasdk_res_manager_vtbl, 1,
-    { rc_tracker_vtbl, offsetof( struct res_manager, rt ), 0, 0, 0 } };
+    { rc_tracker_vtbl, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+      offsetof( struct res_manager, rt ), 0, 0, 0 } };
 
 static const GUID IID_IResourceLoader_WinAppSDK =
     { 0xbc3f76bf, 0xda46, 0x54cd, { 0x87, 0x15, 0x8b, 0x8a, 0xaf, 0x16, 0xea, 0x13 } };
@@ -551,6 +553,7 @@ static HRESULT WINAPI rmf_QueryInterface( void *iface, REFIID iid, void **out )
     }
     if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
     {
+        rc_tracker_init_flat( &impl->rt );
         *out = &impl->rt;
         return S_OK;
     }
@@ -731,7 +734,8 @@ static const void *rm_statics_vtbl[] =
     rms_Current, rms_IsResourceReference,
 };
 static struct rm_factory rm_factory_inst = { rm_factory_vtbl, rm_statics_vtbl,
-    { rc_tracker_vtbl, offsetof( struct rm_factory, rt ), 0, 0, 0 } };
+    { rc_tracker_vtbl, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+      offsetof( struct rm_factory, rt ), 0, 0, 0 } };
 
 /* passive factories for non-activatable classes */
 struct simple_factory

@@ -124,14 +124,36 @@ static inline const void **ccw_vtable( const void *obj ) { return (const void **
 static inline LONG incr( LONG *ref ) { return InterlockedIncrement( ref ); }
 static inline LONG decr( LONG *ref ) { return InterlockedDecrement( ref ); }
 
+/* Two ABIs share one object.  Standard COM callers read [obj] as the vtbl
+ * pointer; CoreRT's MCG glue reads the leading slots FLAT ([obj + 8k]) --
+ * SharedLibrary's RCWWalker.AfterJupiterRCWCreated invokes [obj+0x18] as
+ * IReferenceTracker::Connect(face, arg) with an uninitialized second
+ * register (never write through it), RCWWalker.Initialize invokes [obj+0x30]
+ * as GetGCManager(face, &manager) and then unconditionally ComReleases the
+ * result, and McgMarshal.ComRelease_StdCall invokes [obj+0x10] directly as
+ * Release.  The flat slots must carry real method pointers -- a bare
+ * {vtbl, ...} layout puts unrelated members under those call sites (clock's
+ * failfast 0x1007 came from exactly this class).  rc_tracker_init_flat()
+ * fills them; every face handed out for {11d3b13a} must run it first. */
 struct ref_tracker
 {
-    const void *vt_tracker;  /* IReferenceTracker */
-    SIZE_T primary_off;      /* byte offset of the owning object's primary slot */
-    LONG sources;            /* tracker sources connected */
-    LONG ext_refs;           /* external (GC-held) references bookkept for a source */
-    LONG pegs;               /* PegFromTrackerSource count */
+    const void *vt_tracker;       /* [obj] -> rc_tracker_vtbl */
+    const void *flat_addref;      /* [obj+0x08] */
+    const void *flat_release;     /* [obj+0x10] */
+    const void *flat_connect;     /* [obj+0x18] k3 */
+    const void *flat_disconnect;  /* [obj+0x20] k4 */
+    const void *flat_find;        /* [obj+0x28] k5 */
+    const void *flat_get_manager; /* [obj+0x30] k6 */
+    const void *flat_addref_src;  /* [obj+0x38] k7 */
+    const void *flat_release_src; /* [obj+0x40] k8 */
+    const void *flat_peg;         /* [obj+0x48] k9 */
+    SIZE_T primary_off;           /* byte offset of the owning object's primary slot */
+    LONG sources;                 /* tracker sources connected */
+    LONG ext_refs;                /* external (GC-held) references bookkept for a source */
+    LONG pegs;                    /* PegFromTrackerSource count */
 };
+
+void rc_tracker_init_flat( struct ref_tracker *impl );
 
 struct vec_event_reg;
 
