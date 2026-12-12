@@ -253,6 +253,76 @@ static void test_dcomp_propagation( void )
     IInspectable_Release( instance );
 }
 
+
+/* The MCG flat tracker face: SharedLibrary's RCWWalker reads the
+ * {11d3b13a} face's slots FLAT ([obj + 8k]) on every composition object
+ * it wraps, and ComReleases the face through its COM vtbl[2]. */
+static void test_reference_tracker_face( void )
+{
+    static const IID IID_IReferenceTracker_loc = {0x11d3b13a, 0x180e, 0x4789,
+            {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
+    IActivationFactory *factory = NULL;
+    IInspectable *instance = NULL;
+    ICompositor *compositor = NULL;
+    IContainerVisual *visual = NULL;
+    void *rt = NULL, *rt_vis = NULL, *mgr = NULL;
+    HSTRING str = NULL;
+    HRESULT hr;
+
+    hr = WindowsCreateString( RuntimeClass_Windows_UI_Composition_Compositor,
+            ARRAYSIZE( RuntimeClass_Windows_UI_Composition_Compositor ) - 1, &str );
+    ok( hr == S_OK, "tracker: class string hr=%#lx.\n", hr );
+
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    if (FAILED( hr ))
+    {
+        win_skip( "tracker: RoGetActivationFactory hr=%#lx.\n", hr );
+        return;
+    }
+    hr = IActivationFactory_ActivateInstance( factory, &instance );
+    ok( hr == S_OK && instance, "tracker: ActivateInstance hr=%#lx.\n", hr );
+    IActivationFactory_Release( factory );
+    if (FAILED( hr )) return;
+
+    hr = IInspectable_QueryInterface( instance, &IID_ICompositor, (void **)&compositor );
+    ok( hr == S_OK && compositor, "tracker: QI ICompositor hr=%#lx.\n", hr );
+
+    hr = ICompositor_CreateContainerVisual( compositor, &visual );
+    ok( hr == S_OK && visual, "tracker: CreateContainerVisual hr=%#lx.\n", hr );
+
+    hr = IInspectable_QueryInterface( instance, &IID_IReferenceTracker_loc, &rt );
+    ok( hr == S_OK && rt, "tracker: compositor QI(IReferenceTracker) hr=%#lx obj=%p.\n", hr, rt );
+
+    hr = IContainerVisual_QueryInterface( visual, &IID_IReferenceTracker_loc, &rt_vis );
+    ok( hr == S_OK && rt_vis, "tracker: visual QI(IReferenceTracker) hr=%#lx obj=%p.\n", hr, rt_vis );
+
+    if (SUCCEEDED( hr ) && rt_vis)
+    {
+        /* Flat MCG slots: k3 Connect at [obj+0x18] and k6 GetManager at
+         * [obj+0x30] must carry real functions (RCWWalker.Initialize calls
+         * [obj+0x30] then ComReleases the manager unconditionally). */
+        const void **flat = (const void **)rt_vis;
+        ok( flat[3] != NULL && flat[6] != NULL, "tracker: flat slots %p/%p.\n", flat[3], flat[6] );
+
+        hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, void **))((const void **)rt_vis)[6])( rt_vis, &mgr );
+        ok( hr == S_OK && mgr, "tracker: GetReferenceTrackerManager hr=%#lx mgr=%p.\n", hr, mgr );
+
+        IUnknown_Release( (IUnknown *)rt_vis );
+    }
+
+    if (SUCCEEDED( hr ) && rt)
+    {
+        const void **flat = (const void **)rt;
+        ok( flat[3] != NULL && flat[6] != NULL, "tracker: compositor flat slots %p/%p.\n", flat[3], flat[6] );
+        IUnknown_Release( (IUnknown *)rt );
+    }
+
+    IContainerVisual_Release( visual );
+    ICompositor_Release( compositor );
+    IInspectable_Release( instance );
+}
+
 START_TEST( composition )
 {
     if (FAILED( CoInitializeEx( NULL, COINIT_APARTMENTTHREADED ) ))
@@ -268,6 +338,7 @@ START_TEST( composition )
     }
 
     test_dcomp_propagation();
+    test_reference_tracker_face();
 
     unregister_composition_test_class();
     CoUninitialize();

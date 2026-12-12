@@ -79,9 +79,8 @@ static HRESULT WINAPI target_QueryInterface( struct ICompositionTarget *iface, R
     }
 
     if (is_reference_tracker_target( iid ))
-        TRACE( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    else
-        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+        return comp_tracker_face_qi( iid, iface, out );
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -354,9 +353,8 @@ static HRESULT WINAPI graphics_device_QueryInterface( struct ICompositionGraphic
     }
 
     if (is_reference_tracker_target( iid ))
-        TRACE( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    else
-        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+        return comp_tracker_face_qi( iid, iface, out );
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -603,9 +601,8 @@ static HRESULT WINAPI surface_QueryInterface( struct ICompositionSurface *iface,
     }
 
     if (is_reference_tracker_target( iid ))
-        TRACE( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    else
-        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+        return comp_tracker_face_qi( iid, iface, out );
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -1014,9 +1011,8 @@ static HRESULT WINAPI scoped_batch_QueryInterface( struct ICompositionScopedBatc
     }
 
     if (is_reference_tracker_target( iid ))
-        TRACE( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    else
-        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+        return comp_tracker_face_qi( iid, iface, out );
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -1087,8 +1083,7 @@ static HRESULT WINAPI batch_completed_args_QI( void *iface, REFIID iid, void **o
         *out = iface;
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return comp_tracker_face_qi( iid, iface, out );
 }
 static ULONG WINAPI batch_completed_args_AddRef( void *iface ) { return 2; }
 static ULONG WINAPI batch_completed_args_Release( void *iface ) { return 1; }
@@ -1276,9 +1271,8 @@ static HRESULT WINAPI commit_batch_QueryInterface( struct ICompositionCommitBatc
     }
 
     if (is_reference_tracker_target( iid ))
-        TRACE( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    else
-        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+        return comp_tracker_face_qi( iid, iface, out );
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }

@@ -194,9 +194,8 @@ static HRESULT WINAPI compositor_QueryInterface( struct ICompositor *iface, REFI
     }
 
     if (is_reference_tracker_target( iid ))
-        TRACE( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    else
-        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+        return comp_tracker_face_qi( iid, iface, out );
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -843,8 +842,6 @@ struct comp5_stub
     const void *co4_alt_vtbl;
 };
 
-static const GUID IID_IReferenceTracker_local =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 static const GUID IID_ICompositionObject4_local =
     { 0xf2bd13c3, 0xba7e, 0x4b0f, { 0x91, 0x26, 0xff, 0xb7, 0x53, 0x6b, 0x81, 0x76 } };
 static const GUID IID_ICompositionObject4_winrt =
@@ -854,7 +851,7 @@ static HRESULT WINAPI comp5_stub_QI( void *iface, REFIID iid, void **out )
 {
     struct comp5_stub *obj = iface;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ) || IsEqualGUID( iid, &IID_IMarshal ))
+    if (IsEqualGUID( iid, &IID_IMarshal ))
     {
         *out = NULL;
         return E_NOINTERFACE;
@@ -1983,9 +1980,8 @@ static HRESULT WINAPI factory_QueryInterface( struct IActivationFactory *iface, 
     }
 
     if (is_reference_tracker_target( iid ))
-        TRACE( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    else
-        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+        return comp_tracker_face_qi( iid, iface, out );
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }

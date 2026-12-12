@@ -95,6 +95,24 @@
         return IInspectable_GetTrustLevel( (IInspectable *)&impl->base_iface, trust_level );       \
     }
 
+
+/* The MCG flat tracker face: composition objects answer {11d3b13a} through
+ * combase's shared face (RoapiGetTrackerFace) so the RCW attach path reads a
+ * real flat-slot IReferenceTracker -- RCWWalker reads the slots FLAT
+ * ([obj + 8k]) and ComReleases the face through the COM vtbl -- instead of
+ * E_NOINTERFACE. */
+extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
+
+static inline HRESULT comp_tracker_face_qi( REFIID iid, void *owner, void **out )
+{
+    static const GUID iid_tracker_face =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    *out = NULL;
+    if (IsEqualGUID( iid, &iid_tracker_face ))
+        return RoapiGetTrackerFace( owner, 20, 0, out );
+    return E_NOINTERFACE;
+}
+
 static inline BOOL is_reference_tracker_target( REFIID iid )
 {
     static const GUID iid_reference_tracker_target =

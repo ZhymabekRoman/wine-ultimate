@@ -195,9 +195,8 @@ static HRESULT WINAPI propset_QueryInterface( struct ICompositionPropertySet *if
     }
 
     if (is_reference_tracker_target( iid ))
-        TRACE( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    else
-        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+        return comp_tracker_face_qi( iid, iface, out );
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }

@@ -201,9 +201,8 @@ static HRESULT WINAPI visual_QueryInterface( struct IVisual *iface, REFIID iid, 
     }
 
     if (is_reference_tracker_target( iid ))
-        TRACE( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    else
-        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+        return comp_tracker_face_qi( iid, iface, out );
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -1383,9 +1382,8 @@ static HRESULT WINAPI collection_QueryInterface( struct IVisualCollection *iface
     }
 
     if (is_reference_tracker_target( iid ))
-        TRACE( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    else
-        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+        return comp_tracker_face_qi( iid, iface, out );
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -1705,8 +1703,7 @@ static HRESULT WINAPI visual_iter_QI( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &it->ref );
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return comp_tracker_face_qi( iid, iface, out );
 }
 static ULONG WINAPI visual_iter_AddRef( void *iface ) { return InterlockedIncrement( &((struct visual_iterator *)iface)->ref ); }
 static ULONG WINAPI visual_iter_Release( void *iface )

@@ -36,8 +36,6 @@ static const GUID IID_ICompositionPath_local =
     { 0x66da1d5f, 0x2e10, 0x4f22, { 0x8a, 0x06, 0x0a, 0x81, 0x51, 0x91, 0x9e, 0x60 } };
 static const GUID IID_IGeometrySource2D_local =
     { 0xcaff7902, 0x670c, 0x4181, { 0xa6, 0x24, 0xda, 0x97, 0x72, 0x03, 0xb8, 0x45 } };
-static const GUID IID_IReferenceTracker_local =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 
 struct cesp_obj
 {
@@ -59,8 +57,7 @@ static HRESULT WINAPI cesp_QI( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &((struct cesp_obj *)iface)->ref );
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return comp_tracker_face_qi( iid, iface, out );
 }
 static ULONG WINAPI cesp_AddRef( void *iface ) { return InterlockedIncrement( &((struct cesp_obj *)iface)->ref ); }
 static ULONG WINAPI cesp_Release( void *iface )
@@ -110,8 +107,7 @@ static HRESULT WINAPI cesp_factory_QI( IActivationFactory *iface, REFIID iid, vo
         *out = iface;
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return comp_tracker_face_qi( iid, iface, out );
 }
 static ULONG WINAPI cesp_factory_AddRef( IActivationFactory *iface ) { return 2; }
 static ULONG WINAPI cesp_factory_Release( IActivationFactory *iface ) { return 1; }
@@ -170,14 +166,13 @@ static HRESULT WINAPI cpath_QI( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &((struct cpath_obj *)iface)->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ) || IsEqualGUID( iid, &IID_IMarshal ))
+    if (IsEqualGUID( iid, &IID_IMarshal ))
     {
         *out = NULL;
         return E_NOINTERFACE;
     }
     FIXME( "cpath_QI %s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return comp_tracker_face_qi( iid, iface, out );
 }
 static ULONG WINAPI cpath_AddRef( void *iface ) { return InterlockedIncrement( &((struct cpath_obj *)iface)->ref ); }
 static ULONG WINAPI cpath_Release( void *iface )
@@ -221,8 +216,7 @@ static HRESULT WINAPI cpath_factory_QI( IActivationFactory *iface, REFIID iid, v
         return S_OK;
     }
     FIXME( "cpath_factory_QI %s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return comp_tracker_face_qi( iid, iface, out );
 }
 static ULONG WINAPI cpath_factory_AddRef( IActivationFactory *iface ) { return 2; }
 static ULONG WINAPI cpath_factory_Release( IActivationFactory *iface ) { return 1; }
@@ -277,8 +271,7 @@ static HRESULT WINAPI ccaps_QI( void *iface, REFIID riid, void **out )
         *out = iface;
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return comp_tracker_face_qi( riid, iface, out );
 }
 static ULONG WINAPI ccaps_AddRef( void *iface ) { return 2; }
 static ULONG WINAPI ccaps_Release( void *iface ) { return 1; }
@@ -331,8 +324,7 @@ static HRESULT WINAPI ccaps_factory_QI( void *iface, REFIID riid, void **out )
         *out = iface;
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return comp_tracker_face_qi( riid, iface, out );
 }
 static HRESULT WINAPI ccaps_factory_GetForCurrentView( void *iface, void **out )
 {
