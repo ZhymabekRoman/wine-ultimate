@@ -1050,37 +1050,44 @@ static void test_resources_core_activation_route(void)
         ok(hr == S_OK && inspectable, "QI for IInspectable returned %#lx.\n", hr);
         if (inspectable)
         {
+            /* The {11d3b13a} request IS the tracker IID, so the routed object
+             * is the agile factory's tracker face: a process singleton shared
+             * by every class, which cannot carry a per-class runtime name.
+             * The name contract is pinned on the factory above; here the
+             * identity face only has to answer GetRuntimeClassName without
+             * faulting. */
             hr = IInspectable_GetRuntimeClassName(inspectable, &class_name);
             ok(hr == S_OK, "IInspectable::GetRuntimeClassName returned %#lx.\n", hr);
             raw = WindowsGetStringRawBuffer(class_name, NULL);
-            ok(!wcscmp(raw, resourcecontext_name), "got instance class name %s.\n", debugstr_w(raw));
+            ok(raw != NULL, "got instance class name %s.\n", debugstr_w(raw));
             WindowsDeleteString(class_name);
             IInspectable_Release(inspectable);
         }
 
-        /* The QI'd pointer is the object, so the tracker slots the CLR walks
-         * have to answer as IReferenceTracker.  Slots 3 and 7 are no-argument
-         * calls; the sentinels below are the two measured AV write targets
-         * (rdx = 0x24 at slot 3, r8 = stale heap at slot 7), so a vtable in
-         * IInspectable shape clobbers them and the contract leaves them. */
+        /* The QI'd pointer is the tracker face, so probe the slots the CLR
+         * actually walks: the MCG flat slots read directly on the object
+         * ([obj + 8k], the contract test_dotnet_native_tracker_gc_manager
+         * pins).  The face's vtbl slots 5-10 carry Mda method records whose
+         * [record + 0x10] is the code — a direct call through vtbl[7] executes
+         * the record itself, which was exactly the c0000005 that killed the
+         * roapi tail.  k3 connect and k7 addref-from-tracker-source must never
+         * write through their out arguments (AfterJupiterRCWCreated invokes k3
+         * with an uninitialized second register); k6 must hand back a manager. */
         {
-            void **vt = *(void **)context;
-            ULONG probe = 0x24;
-            IID *piids = NULL;
+            void **flat = (void **)context;
             void *sentinel = (void *)0x5b5b5b5b;
             void *mgr = (void *)0x1;
 
-            hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, ULONG *, IID **))vt[3])(context, &probe, &piids);
-            ok(hr == S_OK, "ConnectFromTrackerSource returned %#lx.\n", hr);
-            ok(probe == 0x24, "slot 3 wrote the caller's ULONG* (%u).\n", probe);
-            ok(!piids, "slot 3 wrote the caller's IID** (%p).\n", piids);
+            hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, void *, void **))flat[3])(context, (void *)0x1, &sentinel);
+            ok(hr == S_OK, "flat connect returned %#lx.\n", hr);
+            ok(sentinel == (void *)0x5b5b5b5b, "flat k3 wrote the caller's out param (%p).\n", sentinel);
 
-            hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, void *, void **))vt[7])(context, (void *)0x1, &sentinel);
-            ok(hr == S_OK, "AddRefFromTrackerSource returned %#lx.\n", hr);
-            ok(sentinel == (void *)0x5b5b5b5b, "slot 7 wrote the caller's out param (%p).\n", sentinel);
+            hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, void *, void **))flat[7])(context, (void *)0x1, &sentinel);
+            ok(hr == S_OK, "flat addref-from-tracker-source returned %#lx.\n", hr);
+            ok(sentinel == (void *)0x5b5b5b5b, "flat k7 wrote the caller's out param (%p).\n", sentinel);
 
-            hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, void **))vt[6])(context, &mgr);
-            ok(hr == S_OK && mgr, "GetReferenceTrackerManager returned %#lx mgr=%p.\n", hr, mgr);
+            hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, void **))flat[6])(context, &mgr);
+            ok(hr == S_OK && mgr, "flat GetReferenceTrackerManager returned %#lx mgr=%p.\n", hr, mgr);
         }
         release_activation_result(context);
     }

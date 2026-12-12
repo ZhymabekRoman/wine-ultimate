@@ -65,7 +65,6 @@ static struct package_dependency package_dependency_obj;
  * and the PackageDependencyContext.PackageGraph name packages the identity APIs
  * also know -- one deployment view, not two. */
 #define APPMODEL_REG_PATH L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages"
-#define MAX_FRAMEWORKS 8
 
 struct framework_entry
 {
@@ -73,19 +72,29 @@ struct framework_entry
     WCHAR path[MAX_PATH];
 };
 
-static UINT32 enum_framework_packages( struct framework_entry *entries, UINT32 max )
+static UINT32 enum_framework_packages( struct framework_entry **entries_out )
 {
     static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
     WCHAR key[600], name[256];
+    struct framework_entry *entries;
     SIZE_T r, j;
-    UINT32 n = 0, i;
+    UINT32 cap = 8, n = 0, i;
+
+    /* The registry plane is unbounded -- a fixed cap silently dropped the
+     * enumeration tail (packages enumerate in key order, so a freshly seeded
+     * one sorted after the cap was never reached).  Grow on demand instead. */
+    if (!(entries = HeapAlloc( GetProcessHeap(), 0, cap * sizeof(*entries) )))
+    {
+        *entries_out = NULL;
+        return 0;
+    }
 
     for (r = 0; r < ARRAY_SIZE( roots ); r++)
     {
         HKEY hkey;
 
         if (RegOpenKeyExW( roots[r], APPMODEL_REG_PATH, 0, KEY_READ, &hkey )) continue;
-        for (i = 0; n < max; i++)
+        for (i = 0; ; i++)
         {
             DWORD len = ARRAY_SIZE( name ), framework = 0, size = sizeof(framework), type = 0;
             HKEY pkg;
@@ -96,20 +105,38 @@ static UINT32 enum_framework_packages( struct framework_entry *entries, UINT32 m
             lstrcatW( key, name );
             if (RegOpenKeyExW( roots[r], key, 0, KEY_READ, &pkg ) != ERROR_SUCCESS) continue;
             RegQueryValueExW( pkg, L"Framework", NULL, &type, (BYTE *)&framework, &size );
-            size = sizeof( entries[n].path );
-            type = 0;
-            entries[n].path[0] = 0;
-            RegQueryValueExW( pkg, L"PackagePath", NULL, &type, (BYTE *)entries[n].path, &size );
             RegCloseKey( pkg );
             if (framework != 1) continue;
             for (j = 0; j < n; j++)
                 if (!wcsicmp( entries[j].full_name, name )) break;
             if (j < n) continue;  /* HKCU wins over HKLM for the same package */
+            if (n == cap)
+            {
+                struct framework_entry *grown;
+
+                if (!(grown = HeapReAlloc( GetProcessHeap(), 0, entries, cap * 2 * sizeof(*entries) ))) break;
+                entries = grown;
+                cap *= 2;
+            }
+            /* Grow BEFORE writing the row: writing entries[n] at n == cap ran
+             * past the allocation and the realloc copy dropped the path. */
+            if (RegOpenKeyExW( roots[r], key, 0, KEY_READ, &pkg ) != ERROR_SUCCESS) continue;
+            size = sizeof( entries[n].path );
+            type = 0;
+            entries[n].path[0] = 0;
+            RegQueryValueExW( pkg, L"PackagePath", NULL, &type, (BYTE *)&entries[n].path, &size );
+            RegCloseKey( pkg );
             lstrcpyW( entries[n].full_name, name );
             n++;
         }
         RegCloseKey( hkey );
     }
+    if (!n)
+    {
+        HeapFree( GetProcessHeap(), 0, entries );
+        entries = NULL;
+    }
+    *entries_out = entries;
     return n;
 }
 
@@ -137,13 +164,14 @@ static const WCHAR winappsdk_family_prefix[] = L"Microsoft.WindowsAppRuntime.";
 
 static BOOL winappsdk_framework( struct framework_entry *out )
 {
-    struct framework_entry entries[MAX_FRAMEWORKS];
-    UINT32 n = enum_framework_packages( entries, MAX_FRAMEWORKS ), i;
+    struct framework_entry *entries;
+    UINT32 n = enum_framework_packages( &entries ), i;
 
     if (!n) return FALSE;
     for (i = 0; i < n; i++)
         if (!wcsncmp( entries[i].full_name, winappsdk_family_prefix, lstrlenW( winappsdk_family_prefix ) )) break;
     *out = entries[i < n ? i : 0];
+    HeapFree( GetProcessHeap(), 0, entries );
     return TRUE;
 }
 
@@ -724,7 +752,7 @@ static const void *packages_view_vtbl[] =
 
 static HRESULT packages_view_create( void **out )
 {
-    struct framework_entry entries[MAX_FRAMEWORKS];
+    struct framework_entry *entries;
     struct packages_view *view;
     UINT32 n, i;
 
@@ -732,9 +760,10 @@ static HRESULT packages_view_create( void **out )
     view->vtbl = packages_view_vtbl;
     view->ref = 1;
 
-    n = enum_framework_packages( entries, MAX_FRAMEWORKS );
+    n = enum_framework_packages( &entries );
     if (n && !(view->items = HeapAlloc( GetProcessHeap(), 0, n * sizeof(*view->items) )))
     {
+        HeapFree( GetProcessHeap(), 0, entries );
         HeapFree( GetProcessHeap(), 0, view );
         return E_OUTOFMEMORY;
     }
@@ -748,6 +777,7 @@ static HRESULT packages_view_create( void **out )
         }
         view->count++;
     }
+    HeapFree( GetProcessHeap(), 0, entries );
     *out = view;
     return S_OK;
 }
@@ -970,7 +1000,7 @@ static const void *package_graph_iterator_vtbl[] =
 
 static HRESULT WINAPI package_graph_First( void *iface, void **iterator )
 {
-    struct framework_entry entries[MAX_FRAMEWORKS];
+    struct framework_entry *entries;
     struct package_graph_iterator *iter;
     UINT32 n, i;
 
@@ -985,9 +1015,10 @@ static HRESULT WINAPI package_graph_First( void *iface, void **iterator )
     iter->items = NULL;
     iter->count = iter->index = 0;
 
-    n = enum_framework_packages( entries, MAX_FRAMEWORKS );
+    n = enum_framework_packages( &entries );
     if (n && !(iter->items = HeapAlloc( GetProcessHeap(), 0, n * sizeof(*iter->items) )))
     {
+        HeapFree( GetProcessHeap(), 0, entries );
         HeapFree( GetProcessHeap(), 0, iter );
         return E_OUTOFMEMORY;
     }
@@ -1006,6 +1037,7 @@ static HRESULT WINAPI package_graph_First( void *iface, void **iterator )
         family_from_full_name( entries[i].full_name, dep->family, ARRAY_SIZE(dep->family) );
         iter->items[iter->count++] = dep;
     }
+    HeapFree( GetProcessHeap(), 0, entries );
     *iterator = iter;
     return S_OK;
 }
