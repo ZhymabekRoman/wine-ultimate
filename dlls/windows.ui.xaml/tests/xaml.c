@@ -3297,7 +3297,11 @@ static void test_ControlComposableFactories(void)
 
     for (i = 0; i < ARRAY_SIZE( factories ); i++)
     {
-        BOOL act_derived = (factories[i].iid.Data1 == 0x1d37147f); /* IToggleSwitchFactory : IActivationFactory */
+        /* IToggleSwitchFactory {1d37147f} and IContentPresenterFactory
+         * {18c2893b} derive from IActivationFactory: slot 6 = inherited
+         * ActivateInstance, slot 7 = CreateInstance (camera evidence). */
+        BOOL act_derived = (factories[i].iid.Data1 == 0x1d37147f ||
+                            factories[i].iid.Data1 == 0x18c2893b);
 
         hr = WindowsCreateString( factories[i].cls, wcslen( factories[i].cls ), &str );
         ok( hr == S_OK, "%u: got hr %#lx.\n", i, hr );
