@@ -4,6 +4,7 @@ IMPORTS = combase kernelbase winhttp
 SOURCES = \
 	appextensions.c \
 	appinfo.c \
+	appservice.c \
 	classes.idl \
 	designmode.c \
 	main.c \

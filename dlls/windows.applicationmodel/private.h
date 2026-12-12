@@ -47,6 +47,7 @@ extern IActivationFactory *design_mode_factory;
 extern IActivationFactory *appinfo_factory;
 
 HRESULT create_package_instance( IPackage **out );
+HRESULT appservice_get_activation_factory( const WCHAR *class_name, IActivationFactory **factory );
 BOOL package_get_reg_str( const WCHAR *prop_name, WCHAR *buf, DWORD cch );
 extern const WCHAR appmodel_reg_key[];
 

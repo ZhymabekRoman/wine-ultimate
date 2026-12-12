@@ -889,6 +889,23 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
         return S_OK;
     }
 
+    /* Windows.ApplicationModel.AppService.* is the cross-app service-pipe
+     * surface (AppServiceConnection + AppService*EventArgs): the Windows Store
+     * constructs an AppServiceConnection during startup and casts it to the
+     * default IAppServiceConnection face; with no route and no
+     * ActivatableClassId key the class fell to REGDB_E_CLASSNOTREG and CoreRT's
+     * castclass wrapper turned that into an unhandled InvalidCastException
+     * (failfast c0000409, exit 9 at t=0).  Windows hosts the namespace in
+     * windows.applicationmodel.dll, whose builtin implements the class's
+     * DllGetActivationFactory (appservice.c), so route the namespace there
+     * under the own-name module rule, exact on the trailing dot. */
+    if (!wcsncmp(classid, L"Windows.ApplicationModel.AppService.",
+        (sizeof(L"Windows.ApplicationModel.AppService.") / sizeof(WCHAR)) - 1))
+    {
+        *out = wcsdup(L"windows.applicationmodel.dll");
+        return S_OK;
+    }
+
     /* Windows.Networking.PushNotifications.* is the WNS channel surface: an
      * unpackaged prefix has no ActivatableClassId key for the classes, so route
      * the namespace to windows.networking.pushnotifications.dll, the module that

@@ -785,6 +785,100 @@ static void test_winappsdk_dependency_graph( void )
     }
 }
 
+static void test_AppServiceConnection(void)
+{
+    static const WCHAR class_name[] = L"Windows.ApplicationModel.AppService.AppServiceConnection";
+    static const GUID IID_IAppServiceConnection_test =
+        { 0x9dd474a2, 0x871f, 0x4d52, { 0x89, 0xa9, 0x9e, 0x09, 0x05, 0x31, 0xbd, 0x27 } };
+    static const GUID IID_IClosable_test =
+        { 0x30d5a829, 0x7fa4, 0x4026, { 0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e } };
+    IActivationFactory *factory;
+    IInspectable *instance = NULL;
+    void *connection = NULL, *closable = NULL;
+    HSTRING str, name = NULL;
+    HRESULT hr;
+    LONG ref;
+
+    hr = WindowsCreateString( class_name, wcslen( class_name ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoGetActivationFactory AppServiceConnection got hr %#lx.\n", hr );
+    if (FAILED( hr )) return;
+
+    hr = IActivationFactory_ActivateInstance( factory, &instance );
+    ok( hr == S_OK && instance, "ActivateInstance got hr %#lx.\n", hr );
+
+    hr = IInspectable_QueryInterface( instance, &IID_IAppServiceConnection_test, &connection );
+    ok( hr == S_OK && connection, "QI IAppServiceConnection got hr %#lx.\n", hr );
+
+    if (SUCCEEDED( hr ))
+    {
+        /* IInspectable = slots 0..5; IAppServiceConnection slots 6..15 =
+         * get/put AppServiceName, get/put PackageFamilyName, OpenAsync,
+         * SendMessageAsync, add/remove RequestReceived, add/remove ServiceClosed */
+        HRESULT (WINAPI *get_name)( void *, HSTRING * ) = (void *)(*(void ***)connection)[6];
+        HRESULT (WINAPI *put_name)( void *, HSTRING ) = (void *)(*(void ***)connection)[7];
+        HRESULT (WINAPI *open_async)( void *, void ** ) = (void *)(*(void ***)connection)[10];
+        HRESULT (WINAPI *add_req)( void *, void *, EventRegistrationToken * ) = (void *)(*(void ***)connection)[12];
+        HRESULT (WINAPI *remove_req)( void *, EventRegistrationToken ) = (void *)(*(void ***)connection)[13];
+        void *op = NULL;
+        EventRegistrationToken token = { 0 };
+        LONG results = 0xdeadbeef;
+
+        hr = get_name( connection, &name );
+        ok( hr == S_OK, "get_AppServiceName got hr %#lx.\n", hr );
+
+        hr = WindowsCreateString( L"Test", 4, &str );
+        ok( hr == S_OK, "got hr %#lx.\n", hr );
+        hr = put_name( connection, str );
+        ok( hr == S_OK, "put_AppServiceName got hr %#lx.\n", hr );
+        hr = get_name( connection, &name );
+        ok( hr == S_OK, "get_AppServiceName got hr %#lx.\n", hr );
+        ok( name && !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Test" ),
+            "AppServiceName roundtrip failed\n" );
+        WindowsDeleteString( str );
+        WindowsDeleteString( name );
+
+        hr = open_async( connection, &op );
+        ok( hr == S_OK && op, "OpenAsync got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ))
+        {
+            HRESULT (WINAPI *get_results)( void *, LONG * ) = (void *)(*(void ***)op)[8];
+            HRESULT (WINAPI *get_status)( void *, UINT32 * ) = (void *)(*(void ***)op)[10];
+            UINT32 status = 0;
+
+            hr = get_status( op, &status );
+            ok( hr == S_OK && status == 1 /* Completed */, "IAsyncInfo.Status got hr %#lx status %u.\n", hr, status );
+            hr = get_results( op, &results );
+            ok( hr == S_OK && results == 0 /* AppServiceConnectionStatus::Success */,
+                "GetResults got hr %#lx value %ld.\n", hr, results );
+        }
+
+        hr = add_req( connection, NULL, &token );
+        ok( hr == S_OK, "add_RequestReceived got hr %#lx.\n", hr );
+        hr = remove_req( connection, token );
+        ok( hr == S_OK, "remove_RequestReceived got hr %#lx.\n", hr );
+
+        hr = IInspectable_QueryInterface( instance, &IID_IClosable_test, &closable );
+        ok( hr == S_OK && closable, "QI IClosable got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ))
+        {
+            HRESULT (WINAPI *close)( void * ) = (void *)(*(void ***)closable)[4];
+            hr = close( closable );
+            ok( hr == S_OK, "IClosable::Close got hr %#lx.\n", hr );
+        }
+
+        ref = IInspectable_Release( connection );
+        ok( ref == 0, "connection ref %ld.\n", ref );
+    }
+
+    ref = IInspectable_Release( instance );
+    ok( ref == 0, "instance ref %ld.\n", ref );
+    IActivationFactory_Release( factory );
+}
+
 START_TEST(model)
 {
     HRESULT hr;
@@ -796,6 +890,7 @@ START_TEST(model)
     test_PackageStatics();
     test_DesignMode();
     test_winappsdk_dependency_graph();
+    test_AppServiceConnection();
 
     RoUninitialize();
 }

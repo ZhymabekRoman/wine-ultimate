@@ -1,0 +1,483 @@
+/* Windows.ApplicationModel.AppService.AppServiceConnection
+ *
+ * The Windows Store (WinStore.App) constructs an AppServiceConnection during
+ * startup and casts the instance to its default IAppServiceConnection face;
+ * with no builtin answering the class, RoGetActivationFactory answered
+ * REGDB_E_CLASSNOTREG and CoreRT's castclass wrapper turned that into an
+ * unhandled InvalidCastException (failfast c0000409, exit 9 at t=0).
+ *
+ * The connection object answers IAppServiceConnection
+ * {9dd474a2-871f-4d52-89a9-9e090531bd27} (windows-rs metadata, UniversalApiContract
+ * 1.0) and IClosable {30d5a829-7fa4-4026-83bb-d75bae4ea99e}
+ * (include/windows.foundation.idl).  OpenAsync is a born-completed
+ * IAsyncOperation<AppServiceConnectionStatus> returning Success (0), the same
+ * tolerated shape as the StartupTask / WindowsAppSDK async objects; the app's
+ * OpenAsync consumer reads the status and continues.
+ *
+ * Copyright 2026 Zhymabek Roman
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ */
+
+#include <stdarg.h>
+#include <stdlib.h>
+#include "private.h"
+#include "appmodel.h"
+#include "winbase.h"
+#include "winstring.h"
+#include "wine/debug.h"
+
+WINE_DEFAULT_DEBUG_CHANNEL(model);
+
+#define CLASS_NAME L"Windows.ApplicationModel.AppService.AppServiceConnection"
+
+static const GUID IID_IAppServiceConnection =
+    { 0x9dd474a2, 0x871f, 0x4d52, { 0x89, 0xa9, 0x9e, 0x09, 0x05, 0x31, 0xbd, 0x27 } };
+
+/* ------------------------------------------------------------------ async op */
+
+struct appsvc_async
+{
+    const void *vtbl;          /* IAsyncOperation<AppServiceConnectionStatus> */
+    const void *vtbl_info;     /* IAsyncInfo */
+    LONG ref;
+};
+
+static inline struct appsvc_async *appsvc_async_from_info( void *iface )
+{
+    return (struct appsvc_async *)((char *)iface - offsetof( struct appsvc_async, vtbl_info ));
+}
+
+static HRESULT WINAPI appsvc_async_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    static const GUID IID_IReferenceTracker =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    static const GUID IID_IReferenceTrackerTarget =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IMarshal =
+        { 0x00000003, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
+        IsEqualGUID( iid, &IID_IMarshal ))
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
+    {
+        *out = &appsvc_async_from_info( iface )->vtbl_info;
+        return S_OK;
+    }
+    *out = iface;
+    return S_OK;
+}
+static ULONG WINAPI appsvc_async_AddRef( void *iface )
+{
+    struct appsvc_async *impl = iface;
+    return InterlockedIncrement( &impl->ref );
+}
+static ULONG WINAPI appsvc_async_Release( void *iface )
+{
+    struct appsvc_async *impl = iface;
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref) free( impl );
+    return ref;
+}
+static HRESULT WINAPI appsvc_async_GetIids( void *iface, ULONG *c, IID **iids )
+{
+    if (c) *c = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_async_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    static const WCHAR cls[] = L"Windows.Foundation.IAsyncOperation`1<Windows.ApplicationModel.AppService.AppServiceConnectionStatus>";
+    return WindowsCreateString( cls, ARRAYSIZE( cls ) - 1, name );
+}
+static HRESULT WINAPI appsvc_async_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_async_put_Completed( void *iface, void *handler )
+{
+    /* born-completed: fire the handler with AsyncStatus_Completed (1) */
+    if (handler)
+    {
+        void **vtbl = *(void ***)handler;
+        HRESULT (STDMETHODCALLTYPE *invoke)( void *, void *, UINT32 ) = (void *)vtbl[3];
+        if (invoke) invoke( handler, iface, 1 );
+    }
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_async_get_Completed( void *iface, void **handler )
+{
+    if (handler) *handler = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_async_GetResults( void *iface, LONG *value )
+{
+    /* AppServiceConnectionStatus::Success = 0 */
+    if (value) *value = 0;
+    return S_OK;
+}
+
+/* IAsyncInfo face */
+static HRESULT WINAPI appsvc_async_info_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return appsvc_async_QueryInterface( appsvc_async_from_info( iface ), iid, out );
+}
+static ULONG WINAPI appsvc_async_info_AddRef( void *iface )
+{
+    return appsvc_async_AddRef( appsvc_async_from_info( iface ) );
+}
+static ULONG WINAPI appsvc_async_info_Release( void *iface )
+{
+    return appsvc_async_Release( appsvc_async_from_info( iface ) );
+}
+static HRESULT WINAPI appsvc_async_info_GetIids( void *iface, ULONG *c, IID **iids )
+{
+    return appsvc_async_GetIids( appsvc_async_from_info( iface ), c, iids );
+}
+static HRESULT WINAPI appsvc_async_info_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return appsvc_async_GetRuntimeClassName( appsvc_async_from_info( iface ), name );
+}
+static HRESULT WINAPI appsvc_async_info_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    return appsvc_async_GetTrustLevel( appsvc_async_from_info( iface ), level );
+}
+static HRESULT WINAPI appsvc_async_get_Id( void *iface, UINT32 *id )
+{
+    if (id) *id = 1;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_async_get_Status( void *iface, UINT32 *status )
+{
+    if (status) *status = 1; /* AsyncStatus::Completed */
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_async_get_ErrorCode( void *iface, HRESULT *code )
+{
+    if (code) *code = S_OK;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_async_Cancel( void *iface ) { return S_OK; }
+static HRESULT WINAPI appsvc_async_Close( void *iface ) { return S_OK; }
+
+static const void *appsvc_async_vtbl[] =
+{
+    appsvc_async_QueryInterface,
+    appsvc_async_AddRef,
+    appsvc_async_Release,
+    appsvc_async_GetIids,
+    appsvc_async_GetRuntimeClassName,
+    appsvc_async_GetTrustLevel,
+    appsvc_async_put_Completed,
+    appsvc_async_get_Completed,
+    appsvc_async_GetResults,
+};
+static const void *appsvc_async_info_vtbl[] =
+{
+    appsvc_async_info_QueryInterface,
+    appsvc_async_info_AddRef,
+    appsvc_async_info_Release,
+    appsvc_async_info_GetIids,
+    appsvc_async_info_GetRuntimeClassName,
+    appsvc_async_info_GetTrustLevel,
+    appsvc_async_get_Id,
+    appsvc_async_get_Status,
+    appsvc_async_get_ErrorCode,
+    appsvc_async_Cancel,
+    appsvc_async_Close,
+};
+
+/* ------------------------------------------------------- connection object */
+
+struct app_service_connection
+{
+    const void *vtbl;          /* IAppServiceConnection */
+    const void *vtbl_closable; /* IClosable */
+    LONG ref;
+    HSTRING app_service_name;
+    HSTRING package_family_name;
+};
+
+static inline struct app_service_connection *appsvc_closable_from_iface( void *iface )
+{
+    return (struct app_service_connection *)((char *)iface - offsetof( struct app_service_connection, vtbl_closable ));
+}
+
+static HRESULT WINAPI appsvc_connection_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
+
+    static const GUID IID_IReferenceTracker =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    static const GUID IID_IReferenceTrackerTarget =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    if (IsEqualGUID( iid, &IID_IAppServiceConnection ) ||
+        IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct app_service_connection *)iface)->ref );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID___x_ABI_CWindows_CFoundation_CIClosable ))
+    {
+        *out = &((struct app_service_connection *)iface)->vtbl_closable;
+        InterlockedIncrement( &((struct app_service_connection *)iface)->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static HRESULT WINAPI appsvc_factory_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IActivationFactory ) ||
+        IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI appsvc_factory_AddRef( void *iface ) { return 2; }
+static ULONG WINAPI appsvc_factory_Release( void *iface ) { return 1; }
+static ULONG WINAPI appsvc_connection_AddRef( void *iface )
+{
+    struct app_service_connection *impl = iface;
+    return InterlockedIncrement( &impl->ref );
+}
+static ULONG WINAPI appsvc_connection_Release( void *iface )
+{
+    struct app_service_connection *impl = iface;
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref)
+    {
+        if (impl->app_service_name) WindowsDeleteString( impl->app_service_name );
+        if (impl->package_family_name) WindowsDeleteString( impl->package_family_name );
+        free( impl );
+    }
+    return ref;
+}
+static HRESULT WINAPI appsvc_connection_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_connection_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( CLASS_NAME, ARRAYSIZE( CLASS_NAME ) - 1, name );
+}
+static HRESULT WINAPI appsvc_connection_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_connection_get_AppServiceName( void *iface, HSTRING *value )
+{
+    struct app_service_connection *impl = iface;
+    TRACE( "iface %p, value %p -> %s.\n", iface, value,
+           impl->app_service_name ? debugstr_hstring( impl->app_service_name ) : "(null)" );
+    if (!value) return E_POINTER;
+    return WindowsDuplicateString( impl->app_service_name, value );
+}
+static HRESULT appsvc_store_string( HSTRING value, HSTRING *field )
+{
+    HSTRING copy = NULL;
+    HRESULT hr = S_OK;
+    if (value && FAILED( (hr = WindowsDuplicateString( value, &copy )) )) return hr;
+    if (*field) WindowsDeleteString( *field );
+    *field = copy;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_connection_put_AppServiceName( void *iface, HSTRING value )
+{
+    struct app_service_connection *impl = iface;
+    TRACE( "iface %p, value %s.\n", iface, debugstr_hstring( value ) );
+    return appsvc_store_string( value, &impl->app_service_name );
+}
+static HRESULT WINAPI appsvc_connection_get_PackageFamilyName( void *iface, HSTRING *value )
+{
+    struct app_service_connection *impl = iface;
+    if (!value) return E_POINTER;
+    return WindowsDuplicateString( impl->package_family_name, value );
+}
+static HRESULT WINAPI appsvc_connection_put_PackageFamilyName( void *iface, HSTRING value )
+{
+    struct app_service_connection *impl = iface;
+    return appsvc_store_string( value, &impl->package_family_name );
+}
+static HRESULT WINAPI appsvc_connection_OpenAsync( void *iface, void **operation )
+{
+    struct appsvc_async *impl;
+    TRACE( "iface %p, operation %p\n", iface, operation );
+    if (!operation) return E_POINTER;
+    if (!(impl = calloc( 1, sizeof( *impl ) ))) return E_OUTOFMEMORY;
+    impl->vtbl = appsvc_async_vtbl;
+    impl->vtbl_info = appsvc_async_info_vtbl;
+    impl->ref = 1;
+    *operation = impl;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_connection_SendMessageAsync( void *iface, void *message, void **operation )
+{
+    struct appsvc_async *impl;
+    TRACE( "iface %p, message %p, operation %p\n", iface, message, operation );
+    if (!operation) return E_POINTER;
+    if (!(impl = calloc( 1, sizeof( *impl ) ))) return E_OUTOFMEMORY;
+    impl->vtbl = appsvc_async_vtbl;
+    impl->vtbl_info = appsvc_async_info_vtbl;
+    impl->ref = 1;
+    *operation = impl;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_connection_add_RequestReceived( void *iface, void *handler, EventRegistrationToken *token )
+{
+    TRACE( "iface %p, handler %p, token %p\n", iface, handler, token );
+    if (token) { token->value = 1; }
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_connection_remove_RequestReceived( void *iface, EventRegistrationToken token )
+{
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_connection_add_ServiceClosed( void *iface, void *handler, EventRegistrationToken *token )
+{
+    TRACE( "iface %p, handler %p, token %p\n", iface, handler, token );
+    if (token) { token->value = 2; }
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_connection_remove_ServiceClosed( void *iface, EventRegistrationToken token )
+{
+    return S_OK;
+}
+
+static const void *appsvc_connection_vtbl[] =
+{
+    appsvc_connection_QueryInterface,
+    appsvc_connection_AddRef,
+    appsvc_connection_Release,
+    appsvc_connection_GetIids,
+    appsvc_connection_GetRuntimeClassName,
+    appsvc_connection_GetTrustLevel,
+    appsvc_connection_get_AppServiceName,
+    appsvc_connection_put_AppServiceName,
+    appsvc_connection_get_PackageFamilyName,
+    appsvc_connection_put_PackageFamilyName,
+    appsvc_connection_OpenAsync,
+    appsvc_connection_SendMessageAsync,
+    appsvc_connection_add_RequestReceived,
+    appsvc_connection_remove_RequestReceived,
+    appsvc_connection_add_ServiceClosed,
+    appsvc_connection_remove_ServiceClosed,
+};
+
+/* IClosable face: IInspectable(0-3) + Close(4) */
+static HRESULT WINAPI appsvc_closable_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return appsvc_connection_QueryInterface( appsvc_closable_from_iface( iface ), iid, out );
+}
+static ULONG WINAPI appsvc_closable_AddRef( void *iface )
+{
+    return appsvc_connection_AddRef( appsvc_closable_from_iface( iface ) );
+}
+static ULONG WINAPI appsvc_closable_Release( void *iface )
+{
+    return appsvc_connection_Release( appsvc_closable_from_iface( iface ) );
+}
+static HRESULT WINAPI appsvc_closable_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    return appsvc_connection_GetIids( appsvc_closable_from_iface( iface ), count, iids );
+}
+static HRESULT WINAPI appsvc_closable_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    static const WCHAR cls[] = L"Windows.Foundation.IClosable";
+    return WindowsCreateString( cls, ARRAYSIZE( cls ) - 1, name );
+}
+static HRESULT WINAPI appsvc_closable_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    return appsvc_connection_GetTrustLevel( appsvc_closable_from_iface( iface ), level );
+}
+static HRESULT WINAPI appsvc_closable_Close( void *iface )
+{
+    TRACE( "iface %p\n", iface );
+    return S_OK;
+}
+
+static const void *appsvc_closable_vtbl[] =
+{
+    appsvc_closable_QueryInterface,
+    appsvc_closable_AddRef,
+    appsvc_closable_Release,
+    appsvc_closable_GetIids,
+    appsvc_closable_GetRuntimeClassName,
+    appsvc_closable_GetTrustLevel,
+    appsvc_closable_Close,
+};
+
+/* -------------------------------------------------------------- the factory */
+
+static HRESULT WINAPI appsvc_factory_ActivateInstance( void *iface, IInspectable **instance )
+{
+    struct app_service_connection *impl;
+    TRACE( "iface %p, instance %p\n", iface, instance );
+    if (!instance) return E_POINTER;
+    if (!(impl = calloc( 1, sizeof( *impl ) ))) return E_OUTOFMEMORY;
+    impl->vtbl = appsvc_connection_vtbl;
+    impl->vtbl_closable = appsvc_closable_vtbl;
+    impl->ref = 1;
+    *instance = (IInspectable *)impl;
+    return S_OK;
+}
+
+static const void *appsvc_factory_vtbl[] =
+{
+    appsvc_factory_QueryInterface,
+    appsvc_factory_AddRef,
+    appsvc_factory_Release,
+    appsvc_connection_GetIids,
+    appsvc_connection_GetRuntimeClassName,
+    appsvc_connection_GetTrustLevel,
+    appsvc_factory_ActivateInstance,
+};
+
+static IActivationFactory app_service_connection_factory = { (const IActivationFactoryVtbl *)appsvc_factory_vtbl };
+
+HRESULT WINAPI appservice_get_activation_factory( const WCHAR *class_name, IActivationFactory **factory )
+{
+    if (!wcscmp( class_name, CLASS_NAME ))
+    {
+        IActivationFactory_QueryInterface( &app_service_connection_factory, &IID_IActivationFactory,
+                                           (void **)factory );
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}

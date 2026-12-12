@@ -562,6 +562,7 @@ static HRESULT WINAPI user_activity_statics_QueryInterface( void *iface, REFIID 
 {
     static const GUID IID_IReferenceTracker =
         { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IReferenceTracker ))
     {
         *out = NULL;
@@ -777,6 +778,12 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
         *factory = user_activity_factory;
     else if (!wcscmp( buffer, L"Windows.ApplicationModel.LimitedAccessFeatures" ))
         *factory = laf_factory;
+    else if (!wcsncmp( buffer, L"Windows.ApplicationModel.AppService.",
+                       (sizeof( L"Windows.ApplicationModel.AppService." ) / sizeof( WCHAR )) - 1 ))
+    {
+        HRESULT hr = appservice_get_activation_factory( buffer, factory );
+        if (SUCCEEDED( hr )) return S_OK;
+    }
     else if (!wcscmp( buffer, L"Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreview" ))
         IActivationFactory_QueryInterface( notes_preview_factory, &IID_IActivationFactory, (void **)factory );
     else if (!wcscmp( buffer, L"Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreviewShowNoteOptions" ))
@@ -784,7 +791,8 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     else if (!wcscmp( buffer, L"Windows.ApplicationModel.AppExtensions.AppExtensionCatalog" ))
         IActivationFactory_QueryInterface( app_extension_catalog_factory,
                                            &IID_IActivationFactory, (void **)factory );
-    else if (!wcsncmp( buffer, L"Windows.ApplicationModel.Calls.", 31 ))
+    else if (!wcsncmp( buffer, L"Windows.ApplicationModel.Calls.",
+                       (sizeof( L"Windows.ApplicationModel.Calls." ) / sizeof( WCHAR )) - 1 ))
     {
         HMODULE mod = LoadLibraryW( L"windows.applicationmodel.calls.dll" );
         if (mod)
@@ -803,8 +811,10 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
                                                    &IID_IActivationFactory, (void **)factory );
                 break;
             }
-        if (!*factory && (!wcsncmp( buffer, L"Windows.ApplicationModel.Store.", 31 ) ||
-                          !wcsncmp( buffer, L"Windows.Services.Store.", 23 )))
+        if (!*factory && (!wcsncmp( buffer, L"Windows.ApplicationModel.Store.",
+                                    (sizeof( L"Windows.ApplicationModel.Store." ) / sizeof( WCHAR )) - 1 ) ||
+                          !wcsncmp( buffer, L"Windows.Services.Store.",
+                                    (sizeof( L"Windows.Services.Store." ) / sizeof( WCHAR )) - 1 )))
         {
             IActivationFactory_QueryInterface( (IActivationFactory *)&app_install_manager_custom_factory,
                                                &IID_IActivationFactory, (void **)factory );
