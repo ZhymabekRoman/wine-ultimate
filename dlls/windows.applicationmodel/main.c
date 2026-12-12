@@ -397,13 +397,6 @@ const void *winappsdk_class_vtbl[] =
     winappsdk_zero_out,
 };
 
-struct winappsdk_factory
-{
-    const void *vtbl;
-    struct winappsdk_class *obj;
-    LONG ref;
-};
-
 HRESULT WINAPI winappsdk_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
     static const GUID IID_IReferenceTracker =
