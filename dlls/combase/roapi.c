@@ -846,7 +846,13 @@ static ULONG WINAPI roapi_tracker_Release( void *iface )
         if (ref < 1) ref = InterlockedIncrement( &impl->ref );
         return ref;
     }
-    if (!ref) free( impl );
+    if (!ref)
+    {
+        /* Face-owned duplicate taken at creation (STRING-type owner). */
+        if (impl->type == PROPERTY_TYPE_STRING && impl->owner)
+            WindowsDeleteString( (HSTRING)impl->owner );
+        free( impl );
+    }
     return ref;
 }
 static HRESULT WINAPI roapi_tracker_AddRefTracker( void *iface, void *target ) { return S_OK; }
@@ -1087,7 +1093,14 @@ HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void 
     face->flat_release_src = roapi_tracker_Noop;
     face->flat_peg = roapi_tracker_Noop;
     face->propval_lpVtbl = roapi_propval_vtbl;
-    face->owner = owner;
+    /* A STRING-type face keeps its own duplicate of the owner string: the
+     * producer can tear down (WindowsDeleteString) its record while the face
+     * is still held, and roapi_propval_GetString then hands the consumer a
+     * duplicate of a freed record whose length field reads garbage. */
+    if (type == PROPERTY_TYPE_STRING && owner)
+        WindowsDuplicateString( (HSTRING)owner, (HSTRING *)&face->owner );
+    else
+        face->owner = owner;
     face->type = type;
     face->count = count;
     face->ref = 1;

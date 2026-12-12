@@ -324,7 +324,18 @@ HRESULT WINAPI WindowsDuplicateString(HSTRING str, HSTRING *out)
     }
     if (hstring_is_virtualized(str))
     {
-        *out = str; /* the handle carries its content: no refcount to bump */
+        /* The handle's backing store is producer-owned: a managed GC object the
+         * collector can move or free, or an inline buffer inside a producer's
+         * temporary.  The consumer keeps the returned record and reads it
+         * (length field included) after the producer is gone, so hand out a
+         * self-owned copy of the decoded content instead of the tagged handle.
+         * Undecodable handles stay unchanged: they are the caller's own. */
+        const WCHAR *buffer;
+        UINT32 length;
+
+        if (decode_virtualized_hstring( str, &buffer, &length ))
+            return WindowsCreateString( buffer, length, out );
+        *out = str;
         return S_OK;
     }
     priv = impl_from_HSTRING(str);
