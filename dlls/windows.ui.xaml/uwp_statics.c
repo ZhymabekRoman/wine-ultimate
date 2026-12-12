@@ -568,6 +568,8 @@ static const GUID IID_IDurationHelperStatics_UWP =
     { 0xbc88093e, 0x3547, 0x4ec0, { 0xb5, 0x19, 0xff, 0xa8, 0xf9, 0xc4, 0x83, 0x8c } };
 static const GUID IID_IWindowsXamlManagerStatics_UWP =
     { 0x28258a12, 0x7d82, 0x505b, { 0xb2, 0x10, 0x71, 0x2b, 0x04, 0xa5, 0x88, 0x82 } };
+static const GUID IID_IWindowsXamlManagerStatics_WinUI3 =
+    { 0x56cb591d, 0xde97, 0x539f, { 0x88, 0x1d, 0x8c, 0xcd, 0xc4, 0x4f, 0xa6, 0xc4 } };
 static const GUID IID_IGridLengthHelperStatics_UWP =
     { 0x9d457b9b, 0x019f, 0x4266, { 0x88, 0x72, 0x21, 0x5f, 0x19, 0x8f, 0x6a, 0x9d } };
 static const GUID IID_IGridLengthHelperStatics_WinUI =
@@ -1706,6 +1708,15 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             IsEqualGUID( iid, &IID_IDataTemplateStatics_UWP ))
         {
             *out = (void *)&f->IStatics_iface;
+            return S_OK;
+        }
+    }
+    if (f->class_name && (!wcscmp( f->class_name, L"Windows.UI.Xaml.Hosting.WindowsXamlManager" ) ||
+                          !wcscmp( f->class_name, L"Microsoft.UI.Xaml.Hosting.WindowsXamlManager" )))
+    {
+        if (IsEqualGUID( iid, &IID_IWindowsXamlManagerStatics_WinUI3 ))
+        {
+            *out = (void *)&uwp_wxm_statics_winui3_obj;
             return S_OK;
         }
     }

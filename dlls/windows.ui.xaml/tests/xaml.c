@@ -3483,6 +3483,71 @@ static void test_ComposableFactoryAggregation(void)
     IActivationFactory_Release( factory );
 }
 
+/* WinUI3 paint cycle-7: PaintUI.dll (C++/WinRT) calls
+ * RoGetActivationFactory("Microsoft.UI.Xaml.Hosting.WindowsXamlManager",
+ * IID_IWindowsXamlManagerStatics {56cb591d-de97-539f-881d-8ccdc44fa6c4})
+ * from its generated factory wrapper (GUID proven against the .rdata blob
+ * next to the 44-char class string in PaintUI.dll); a real Windows App SDK
+ * runtime answers the statics with InitializeForCurrentThread /
+ * UninitializeForCurrentThread. Slot layout 0..5 = IInspectable, 6 =
+ * InitializeForCurrentThread(void **), 7 = UninitializeForCurrentThread(). */
+static void test_WinUI3WindowsXamlManagerStatics(void)
+{
+    static const GUID IID_IWindowsXamlManagerStatics_WinUI3 =
+        { 0x56cb591d, 0xde97, 0x539f, { 0x88, 0x1d, 0x8c, 0xcd, 0xc4, 0x4f, 0xa6, 0xc4 } };
+    static const WCHAR *cls = L"Microsoft.UI.Xaml.Hosting.WindowsXamlManager";
+    struct winui3_wxm_statics_vtbl
+    {
+        void *q, *a, *r, *gi, *grc, *gt;
+        HRESULT (WINAPI *pInitializeForCurrentThread)( void *, void ** );
+        HRESULT (WINAPI *pUninitializeForCurrentThread)( void * );
+    } *statics = NULL;
+    struct winui3_wxm_statics_vtbl vtbl_copy;
+    void *manager = (void *)0xdeadbeef;
+    HSTRING name = NULL;
+    IActivationFactory *factory = NULL;
+    HSTRING str;
+    HRESULT hr;
+    wchar_t *buf;
+
+    hr = WindowsCreateString( cls, wcslen( cls ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoGetActivationFactory failed, hr %#lx.\n", hr );
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_IWindowsXamlManagerStatics_WinUI3, (void **)&statics );
+    ok( hr == S_OK, "WinUI3 WindowsXamlManager statics QI failed, hr %#lx.\n", hr );
+    if (FAILED(hr)) { IActivationFactory_Release( factory ); return; }
+
+    /* the QI hands back the object; its first qword is the vtbl array */
+    memcpy( &vtbl_copy, *(void ***)statics, sizeof( vtbl_copy ) );
+    hr = vtbl_copy.pInitializeForCurrentThread( statics, &manager );
+    ok( hr == S_OK, "InitializeForCurrentThread failed, hr %#lx.\n", hr );
+    ok( manager != NULL && manager != (void *)0xdeadbeef, "manager not created.\n" );
+
+    if (SUCCEEDED(hr) && manager)
+    {
+        /* dialect runtime class name: Microsoft.UI.Xaml.Hosting.WindowsXamlManager (44 chars) */
+        hr = IInspectable_GetRuntimeClassName( (IInspectable *)manager, &name );
+        ok( hr == S_OK, "GetRuntimeClassName failed, hr %#lx.\n", hr );
+        if (SUCCEEDED(hr) && name)
+        {
+            buf = (wchar_t *)WindowsGetStringRawBuffer( name, NULL );
+            ok( buf && !wcscmp( buf, cls ), "runtime class name is not the WinUI3 dialect: %s\n",
+                debugstr_w( buf ) );
+            WindowsDeleteString( name );
+        }
+        IUnknown_Release( (IUnknown *)manager );
+    }
+
+    hr = vtbl_copy.pUninitializeForCurrentThread( statics );
+    ok( hr == S_OK, "UninitializeForCurrentThread failed, hr %#lx.\n", hr );
+
+    IUnknown_Release( (IUnknown *)statics );
+    IActivationFactory_Release( factory );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -3508,6 +3573,7 @@ START_TEST(xaml)
     test_DispatcherTimerProjectionLayout();
     test_ControlComposableFactories();
     test_ComposableFactoryAggregation();
+    test_WinUI3WindowsXamlManagerStatics();
 
     RoUninitialize();
 }

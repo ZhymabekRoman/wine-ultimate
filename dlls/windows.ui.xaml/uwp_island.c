@@ -1117,6 +1117,7 @@ struct uwp_wxm_obj
     const void *lpVtbl;
     const void *lpVtbl_closable;
     LONG ref;
+    BOOL is_winui3;
     IUnknown *dq_controller;
 };
 
@@ -1172,6 +1173,16 @@ static HRESULT WINAPI uwp_wxm_GetRuntimeClassName( void *iface, HSTRING *name )
 {
     return WindowsCreateString( L"Windows.UI.Xaml.Hosting.WindowsXamlManager", 42, name );
 }
+
+/* instance slot: uwp_wxm_obj carries the dialect flag (the statics vtbls share
+ * uwp_wxm_GetRuntimeClassName and must not re-interpret their iface) */
+static HRESULT WINAPI uwp_wxm_instance_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    struct uwp_wxm_obj *impl = CONTAINING_RECORD( iface, struct uwp_wxm_obj, lpVtbl );
+    if (impl->is_winui3)
+        return WindowsCreateString( L"Microsoft.UI.Xaml.Hosting.WindowsXamlManager", 44, name );
+    return WindowsCreateString( L"Windows.UI.Xaml.Hosting.WindowsXamlManager", 42, name );
+}
 static HRESULT WINAPI uwp_wxm_GetTrustLevel( void *iface, TrustLevel *lvl )
 {
     if (lvl) *lvl = BaseTrust;
@@ -1196,7 +1207,7 @@ static HRESULT WINAPI uwp_wxm_closable_Close( void *iface )
 static const void *uwp_wxm_vtbl[] =
 {
     uwp_wxm_QI, uwp_wxm_AddRef, uwp_wxm_Release,
-    uwp_wxm_GetIids, uwp_wxm_GetRuntimeClassName, uwp_wxm_GetTrustLevel,
+    uwp_wxm_GetIids, uwp_wxm_instance_GetRuntimeClassName, uwp_wxm_GetTrustLevel,
 };
 static const void *uwp_wxm_closable_vtbl[] =
 {
@@ -1241,6 +1252,7 @@ static HRESULT WINAPI uwp_wxm_statics_InitializeForCurrentThread( void *iface, v
         if (pfn) pfn( opts, (void **)&impl->dq_controller );
     }
     *out = &impl->lpVtbl;
+    TRACE( "wxm InitializeForCurrentThread iface %p -> manager %p\n", iface, *out );
     return S_OK;
 }
 static const void *uwp_wxm_statics_vtbl[] =
@@ -1250,3 +1262,46 @@ static const void *uwp_wxm_statics_vtbl[] =
     uwp_wxm_statics_InitializeForCurrentThread,
 };
 const void *uwp_wxm_statics_obj = uwp_wxm_statics_vtbl;
+
+/* WinUI3 (Microsoft.UI.Xaml.Hosting.WindowsXamlManager) dialect: the Windows
+ * App SDK projection serves IWindowsXamlManagerStatics
+ * {56cb591d-de97-539f-881d-8ccdc44fa6c4} (GUID proven against PaintUI.dll's
+ * .rdata blob next to the 44-char class name; its generated factory wrapper
+ * failfasts when the activation factory refuses this QI). The statics add
+ * UninitializeForCurrentThread at slot 7. */
+
+static HRESULT WINAPI uwp_wxm_statics_GetRuntimeClassName_WinUI3( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Microsoft.UI.Xaml.Hosting.WindowsXamlManager", 44, name );
+}
+
+static HRESULT WINAPI uwp_wxm_statics_UninitializeForCurrentThread_WinUI3( void *iface )
+{
+    /* The WinUI3 statics tear down the thread's DispatcherQueueController. The
+     * controllers this layer hands out are owned by the caller through the
+     * manager object (released in uwp_wxm_Release), so nothing to unwind here;
+     * return S_OK the way the runtime does for a thread with no live manager. */
+    return S_OK;
+}
+
+/* thin wrapper so the manager object reports the WinUI3 dialect runtime name */
+static HRESULT WINAPI uwp_wxm_statics_InitializeForCurrentThread_WinUI3( void *iface, void **out )
+{
+    struct uwp_wxm_obj *impl;
+    HRESULT hr = uwp_wxm_statics_InitializeForCurrentThread( iface, out );
+    if (SUCCEEDED(hr) && *out)
+    {
+        impl = CONTAINING_RECORD( *out, struct uwp_wxm_obj, lpVtbl );
+        impl->is_winui3 = TRUE;
+    }
+    return hr;
+}
+
+static const void *uwp_wxm_statics_winui3_vtbl[] =
+{
+    uwp_wxm_statics_QI, uwp_wxm_statics_AddRef, uwp_wxm_statics_Release,
+    uwp_wxm_GetIids, uwp_wxm_statics_GetRuntimeClassName_WinUI3, uwp_wxm_GetTrustLevel,
+    uwp_wxm_statics_InitializeForCurrentThread_WinUI3,
+    uwp_wxm_statics_UninitializeForCurrentThread_WinUI3,
+};
+const void *uwp_wxm_statics_winui3_obj = uwp_wxm_statics_winui3_vtbl;

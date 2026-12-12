@@ -265,6 +265,7 @@ COLORREF uwp_paint_resolve_page_bg( struct uwp_element *root_el, struct uwp_elem
 void uwp_compute_uniform_to_fill_uv( int dst_w, int dst_h, int src_w, int src_h, float uv_crop[4] );
 void uwp_compute_uniform_fit_rect( const RECT *rc, int src_w, int src_h, RECT *out_dst );
 extern const void *uwp_wxm_statics_obj;
+extern const void *uwp_wxm_statics_winui3_obj;
 extern __thread int g_paint_win_w, g_paint_win_h;
 BOOL uwp_is_animated_icon( const struct uwp_element *el );
 void uwp_gpu_paint_element( ID3D11DeviceContext *ctx, struct uwp_element *el );
