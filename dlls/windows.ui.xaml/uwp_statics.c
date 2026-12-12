@@ -1142,10 +1142,16 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
                 { 0x18c2893b, 0xda2e, 0x4426, { 0xb8, 0x5a, 0x2c, 0x7e, 0x21, 0x71, 0xbe, 0xdf } };
             static const GUID IID_IPathFactory_UWP =
                 { 0x2340a4e3, 0x5a86, 0x4fc6, { 0x9a, 0x50, 0xcb, 0xb9, 0x3b, 0x82, 0x87, 0x66 } };
-            if (IsEqualGUID( iid, &IID_IToggleSwitchFactory_UWP ))
+            if (IsEqualGUID( iid, &IID_IToggleSwitchFactory_UWP ) ||
+                IsEqualGUID( iid, &IID_IContentPresenterFactory_UWP ))
             {
-                /* IToggleSwitchFactory derives from IActivationFactory:
-                 * slot 6 = inherited ActivateInstance, slot 7 = CreateInstance. */
+                /* These factory IIDs derive from IActivationFactory:
+                 * slot 6 = inherited ActivateInstance, slot 7 = CreateInstance.
+                 * Camera's ModePivot ctor rides IContentPresenterFactory slot 6
+                 * with plain ActivateInstance semantics (outer/inner/inst all
+                 * read the single out-slot in the trace); serving the 3-arg
+                 * CreateInstance there AddRef()ed caller stack garbage and
+                 * corrupted the app frame (execute-AV on uwp_fe_vtbl). */
                 *out = f->IComposableFactoryAct_iface.lpVtbl
                     ? (void *)&f->IComposableFactoryAct_iface
                     : (void *)&f->IComposableFactory_iface;
@@ -1153,7 +1159,6 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             }
             if (IsEqualGUID( iid, &IID_ISliderFactory_UWP ) ||
                 IsEqualGUID( iid, &IID_IItemsControlFactory_UWP ) ||
-                IsEqualGUID( iid, &IID_IContentPresenterFactory_UWP ) ||
                 IsEqualGUID( iid, &IID_IPathFactory_UWP ))
             {
                 *out = (void *)&f->IComposableFactory_iface;
