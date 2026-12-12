@@ -876,6 +876,13 @@ static HRESULT WINAPI comp5_stub_QI( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &obj->ref );
         return S_OK;
     }
+    /* The RCW attach path QIs {11d3b13a} and then drives the result's flat
+     * slots as IReferenceTracker (RCWWalker.AfterJupiterRCWCreated calls
+     * [cached]vtbl[3] as Connect): a self-return here would hand the RCW the
+     * stub itself, whose vtbl[3] is GetIids. */
+    if (is_reference_tracker_target( iid ))
+        return comp_tracker_face_qi( iid, iface, out );
+
     /* Composition shapes, geometries, and visual stubs expose IInspectable + stubbed property slots */
     TRACE( "comp5_stub(%s) QI %s -> returning self\n", debugstr_w(obj->class_name), debugstr_guid(iid) );
     *out = iface;
