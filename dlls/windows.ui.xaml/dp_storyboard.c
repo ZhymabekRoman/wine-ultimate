@@ -174,9 +174,9 @@ static const void *sb_statics_vtbl[16] =
     [13 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory sb_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)uwp_cf_act_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, {(const struct IInspectableVtbl *)sb_statics_vtbl}, L"Windows.UI.Xaml.Media.Animation.Storyboard", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)uwp_cf_act_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)sb_statics_vtbl}, L"Windows.UI.Xaml.Media.Animation.Storyboard", { NULL } };
 struct uwp_class_factory sb_factory_winui3_obj =
-    { {(const struct IActivationFactoryVtbl *)uwp_cf_act_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, {(const struct IInspectableVtbl *)sb_statics_vtbl}, L"Microsoft.UI.Xaml.Media.Animation.Storyboard", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)uwp_cf_act_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)sb_statics_vtbl}, L"Microsoft.UI.Xaml.Media.Animation.Storyboard", { NULL } };
 
     /* VisualTreeHelperStatics */
 static HRESULT WINAPI vth_FindPoint( void *iface, Point pt, void *subtree, void **out )
@@ -342,7 +342,7 @@ static const void *vth_vtbl[16] =
     [14 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory vth_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)vth_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, {(const struct IInspectableVtbl *)vth_vtbl}, L"Windows.UI.Xaml.Media.VisualTreeHelper", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)vth_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)vth_vtbl}, L"Windows.UI.Xaml.Media.VisualTreeHelper", { NULL } };
 
 /* AutomationProperties / ToolTipService / GridStatics attached property helpers */
 static HRESULT WINAPI attached_prop_get_dp( void *iface, void **out )
@@ -417,7 +417,7 @@ static const void *attached_statics_vtbl[128] =
     [33 ... 127] = uwp_generic_noop,
 };
 struct uwp_class_factory auto_props_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)attached_statics_vtbl}, {(const struct IInspectableVtbl *)attached_statics_vtbl}, {(const struct IInspectableVtbl *)attached_statics_vtbl}, L"Windows.UI.Xaml.Automation.AutomationProperties", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)attached_statics_vtbl}, {(const struct IInspectableVtbl *)attached_statics_vtbl}, { NULL }, {(const struct IInspectableVtbl *)attached_statics_vtbl}, L"Windows.UI.Xaml.Automation.AutomationProperties", { NULL } };
 
 struct uwp_auto_peer
 {
@@ -761,7 +761,7 @@ static const void *feap_statics_vtbl[16] =
     [8 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory feap_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)feap_statics_vtbl}, {(const struct IInspectableVtbl *)feap_factory_vtbl}, {(const struct IInspectableVtbl *)feap_statics_vtbl}, L"Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)feap_statics_vtbl}, {(const struct IInspectableVtbl *)feap_factory_vtbl}, { NULL }, {(const struct IInspectableVtbl *)feap_statics_vtbl}, L"Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer", { NULL } };
 
 static HRESULT WINAPI th_FromLengths( void *iface, double left, double top, double right, double bottom, double *out )
 {
@@ -791,7 +791,7 @@ static const void *th_statics_vtbl[16] =
     [8 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory th_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)th_statics_vtbl}, {(const struct IInspectableVtbl *)th_statics_vtbl}, {(const struct IInspectableVtbl *)th_statics_vtbl}, L"Windows.UI.Xaml.ThicknessHelper", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)th_statics_vtbl}, {(const struct IInspectableVtbl *)th_statics_vtbl}, { NULL }, {(const struct IInspectableVtbl *)th_statics_vtbl}, L"Windows.UI.Xaml.ThicknessHelper", { NULL } };
 
 /*
  * Static class -> factory map for the UWP/XAML activation factory.  The classes below
@@ -821,7 +821,7 @@ static const void *ap_statics_vtbl[16] =
     [7 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory ap_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)ap_statics_vtbl}, {(const struct IInspectableVtbl *)ap_statics_vtbl}, {(const struct IInspectableVtbl *)ap_statics_vtbl}, L"Windows.UI.Xaml.Automation.Peers.AutomationPeer", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)ap_statics_vtbl}, {(const struct IInspectableVtbl *)ap_statics_vtbl}, { NULL }, {(const struct IInspectableVtbl *)ap_statics_vtbl}, L"Windows.UI.Xaml.Automation.Peers.AutomationPeer", { NULL } };
 
 static HRESULT WINAPI akm_get_IsDisplayModeEnabled( void *iface, boolean *val )
 {
@@ -857,7 +857,7 @@ static const void *akm_statics_vtbl[16] =
     [10 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory akm_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)akm_statics_vtbl}, {(const struct IInspectableVtbl *)akm_statics_vtbl}, {(const struct IInspectableVtbl *)akm_statics_vtbl}, L"Windows.UI.Xaml.Input.AccessKeyManager", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)akm_statics_vtbl}, {(const struct IInspectableVtbl *)akm_statics_vtbl}, { NULL }, {(const struct IInspectableVtbl *)akm_statics_vtbl}, L"Windows.UI.Xaml.Input.AccessKeyManager", { NULL } };
 
 static IDependencyProperty *g_dt_dp_ext = NULL;
 static HRESULT WINAPI dt_get_ExtensionInstanceProperty( void *iface, void **out )
@@ -919,7 +919,7 @@ static const void *dt_statics_vtbl[16] =
     [9 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory dt_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)dt_statics_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, {(const struct IInspectableVtbl *)dt_statics_vtbl}, L"Windows.UI.Xaml.DataTemplate", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)dt_statics_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)dt_statics_vtbl}, L"Windows.UI.Xaml.DataTemplate", { NULL } };
 
 static const GUID IID_IXamlOptionalChangesStatics =
     { 0xedb65323, 0x1884, 0x51c9, { 0x8b, 0x79, 0x71, 0x95, 0x54, 0xde, 0x4d, 0xd9 } };

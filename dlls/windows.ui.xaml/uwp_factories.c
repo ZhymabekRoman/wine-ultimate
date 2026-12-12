@@ -153,6 +153,7 @@ HRESULT uwp_get_dynamic_activation_factory( const WCHAR *buf, IActivationFactory
                 memcpy( name_copy, buf, len * sizeof(WCHAR) );
                 cf->IActivationFactory_iface.lpVtbl = (const struct IActivationFactoryVtbl *)uwp_cf_act_vtbl;
                 cf->IComposableFactory_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cf_comp_vtbl;
+                cf->IComposableFactoryAct_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cf_comp_act_vtbl;
                 cf->IStatics_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cf_statics_vtbl;
                 cf->IDpStatics_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_dp_statics_vtbl;
                 cf->IBitmapImageFactory_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_bitmap_image_factory_vtbl;

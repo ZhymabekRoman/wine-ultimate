@@ -200,6 +200,7 @@ struct uwp_class_factory
 {
     IActivationFactory IActivationFactory_iface;
     IInspectable IComposableFactory_iface;
+    IInspectable IComposableFactoryAct_iface;
     IInspectable IStatics_iface;
     const WCHAR *class_name;
     IInspectable IDpStatics_iface;

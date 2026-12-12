@@ -3216,7 +3216,9 @@ static void test_DispatcherTimerProjectionLayout(void)
 
 /* App-generated XamlTypeInfo ActivateInstance() resolves a user control's
  * base instance through the base class's composable factory interface
- * (ISliderFactory et al: CreateInstance(outer, inner, instance) at slot 6). */
+ * (ISliderFactory et al: CreateInstance(outer, inner, instance) at slot 6;
+ * IToggleSwitchFactory derives from IActivationFactory, so its slot 6 is the
+ * inherited ActivateInstance and CreateInstance moves to slot 7). */
 static void test_ControlComposableFactories(void)
 {
     static const struct
@@ -3235,7 +3237,14 @@ static void test_ControlComposableFactories(void)
         void *pad[6];
         HRESULT (WINAPI *CreateInstance)( void *, IInspectable *, IInspectable **, void ** );
     };
+    struct test_comp_act_factory_vtbl
+    {
+        void *pad[6];
+        HRESULT (WINAPI *ActivateInstance)( void *, IInspectable ** );
+        HRESULT (WINAPI *CreateInstance)( void *, IInspectable *, IInspectable **, void ** );
+    };
     const struct test_comp_factory_vtbl *comp;
+    const struct test_comp_act_factory_vtbl *comp_act;
     IActivationFactory *factory = (void *)0xdeadbeef;
     IInspectable *inner = (void *)0xdeadbeef;
     void *instance = (void *)0xdeadbeef;
@@ -3246,6 +3255,8 @@ static void test_ControlComposableFactories(void)
 
     for (i = 0; i < ARRAY_SIZE( factories ); i++)
     {
+        BOOL act_derived = (factories[i].iid.Data1 == 0x1d37147f); /* IToggleSwitchFactory : IActivationFactory */
+
         hr = WindowsCreateString( factories[i].cls, wcslen( factories[i].cls ), &str );
         ok( hr == S_OK, "%u: got hr %#lx.\n", i, hr );
         hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
@@ -3258,8 +3269,30 @@ static void test_ControlComposableFactories(void)
             i, wine_dbgstr_w( factories[i].cls ), hr );
         if (hr != S_OK) { IActivationFactory_Release( factory ); continue; }
 
-        comp = *(const struct test_comp_factory_vtbl **)face;
-        hr = comp->CreateInstance( face, NULL, &inner, &instance );
+        if (act_derived)
+        {
+            /* slot 6 = inherited IActivationFactory::ActivateInstance(instance),
+             * slot 7 = CreateInstance(outer, inner, instance). */
+            comp_act = *(const struct test_comp_act_factory_vtbl **)face;
+            instance = (void *)0xdeadbeef;
+            hr = comp_act->ActivateInstance( face, (IInspectable **)&instance );
+            ok( hr == S_OK, "%u %s: ActivateInstance got hr %#lx.\n",
+                i, wine_dbgstr_w( factories[i].cls ), hr );
+            ok( instance != NULL && (ULONG_PTR)instance >= 0x10000,
+                "%u %s: ActivateInstance returned %p.\n", i, wine_dbgstr_w( factories[i].cls ), instance );
+            if (SUCCEEDED( hr ) && instance) IUnknown_Release( (IUnknown *)instance );
+
+            inner = (void *)0xdeadbeef;
+            instance = (void *)0xdeadbeef;
+            hr = comp_act->CreateInstance( face, NULL, &inner, &instance );
+        }
+        else
+        {
+            comp = *(const struct test_comp_factory_vtbl **)face;
+            inner = (void *)0xdeadbeef;
+            instance = (void *)0xdeadbeef;
+            hr = comp->CreateInstance( face, NULL, &inner, &instance );
+        }
         ok( hr == S_OK, "%u %s: CreateInstance got hr %#lx.\n",
             i, wine_dbgstr_w( factories[i].cls ), hr );
         ok( instance != NULL && (ULONG_PTR)instance >= 0x10000,
@@ -3269,6 +3302,139 @@ static void test_ControlComposableFactories(void)
         IUnknown_Release( (IUnknown *)face );
         IActivationFactory_Release( factory );
     }
+}
+
+/* Aggregated composable CreateInstance(outer, inner, instance): the inner's
+ * IUnknown must delegate to the app's outer object; the returned non-delegating
+ * `inner` must not. */
+struct test_agg_outer
+{
+    IInspectable IInspectable_iface;
+    LONG ref;
+    unsigned int addref_cnt, release_cnt, qi_cnt;
+};
+
+static const GUID IID_test_agg_outer_only = { 0x6d6f6d61, 0x6767, 0x6167, { 0x65, 0x6f, 0x6e, 0x6c, 0x79, 0x21, 0x21, 0x21 } };
+
+static HRESULT WINAPI test_agg_outer_QI( IInspectable *iface, REFIID iid, void **out )
+{
+    struct test_agg_outer *o = CONTAINING_RECORD( iface, struct test_agg_outer, IInspectable_iface );
+    o->qi_cnt++;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_test_agg_outer_only ))
+    {
+        *out = &o->IInspectable_iface;
+        InterlockedIncrement( &o->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI test_agg_outer_AddRef( IInspectable *iface )
+{
+    struct test_agg_outer *o = CONTAINING_RECORD( iface, struct test_agg_outer, IInspectable_iface );
+    o->addref_cnt++;
+    return InterlockedIncrement( &o->ref );
+}
+static ULONG WINAPI test_agg_outer_Release( IInspectable *iface )
+{
+    struct test_agg_outer *o = CONTAINING_RECORD( iface, struct test_agg_outer, IInspectable_iface );
+    o->release_cnt++;
+    return InterlockedDecrement( &o->ref );
+}
+static HRESULT WINAPI test_agg_outer_GetIids( IInspectable *iface, ULONG *count, IID **iids )
+{
+    (void)iface;
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI test_agg_outer_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
+{
+    (void)iface;
+    return WindowsCreateString( L"test.agg.outer", 13, name );
+}
+static HRESULT WINAPI test_agg_outer_GetTrustLevel( IInspectable *iface, TrustLevel *level )
+{
+    (void)iface;
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+static const IInspectableVtbl test_agg_outer_vtbl =
+{
+    test_agg_outer_QI,
+    test_agg_outer_AddRef,
+    test_agg_outer_Release,
+    test_agg_outer_GetIids,
+    test_agg_outer_GetRuntimeClassName,
+    test_agg_outer_GetTrustLevel,
+};
+
+static void test_ComposableFactoryAggregation(void)
+{
+    static const GUID IID_ToggleSwitchFactory = { 0x1d37147f, 0x97df, 0x4226, { 0x92, 0xca, 0xdd, 0xf4, 0x53, 0xd7, 0xfd, 0x5a } };
+    struct test_comp_act_factory_vtbl
+    {
+        void *pad[6];
+        HRESULT (WINAPI *ActivateInstance)( void *, IInspectable ** );
+        HRESULT (WINAPI *CreateInstance)( void *, IInspectable *, IInspectable **, void ** );
+    };
+    const struct test_comp_act_factory_vtbl *comp;
+    struct test_agg_outer outer;
+    IActivationFactory *factory = (void *)0xdeadbeef;
+    IInspectable *inner = (void *)0xdeadbeef;
+    void *instance = (void *)0xdeadbeef;
+    void *face = (void *)0xdeadbeef;
+    IUnknown *unk = (void *)0xdeadbeef;
+    HSTRING str;
+    HRESULT hr;
+
+    hr = WindowsCreateString( L"Windows.UI.Xaml.Controls.ToggleSwitch", wcslen( L"Windows.UI.Xaml.Controls.ToggleSwitch" ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    if (hr != S_OK) return;
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_ToggleSwitchFactory, &face );
+    ok( hr == S_OK, "composable factory QI got hr %#lx.\n", hr );
+    if (hr != S_OK) { IActivationFactory_Release( factory ); return; }
+
+    outer.IInspectable_iface.lpVtbl = (const IInspectableVtbl *)&test_agg_outer_vtbl;
+    outer.ref = 1;
+    outer.addref_cnt = outer.release_cnt = outer.qi_cnt = 0;
+
+    comp = *(const struct test_comp_act_factory_vtbl **)face;
+    hr = comp->CreateInstance( face, &outer.IInspectable_iface, &inner, &instance );
+    ok( hr == S_OK, "CreateInstance got hr %#lx.\n", hr );
+    ok( inner != NULL && (ULONG_PTR)inner >= 0x10000, "inner = %p.\n", inner );
+    ok( instance != NULL && (ULONG_PTR)instance >= 0x10000, "instance = %p.\n", instance );
+    ok( outer.addref_cnt >= 1, "outer AddRef count %u.\n", outer.addref_cnt );
+
+    if (SUCCEEDED( hr ))
+    {
+        /* the aggregated instance's IUnknown delegates to the outer */
+        IUnknown_AddRef( (IUnknown *)instance );
+        ok( outer.addref_cnt >= 2, "AddRef(instance) did not reach outer, count %u.\n", outer.addref_cnt );
+        IUnknown_Release( (IUnknown *)instance );
+        ok( outer.release_cnt >= 1, "Release(instance) did not reach outer, count %u.\n", outer.release_cnt );
+
+        unk = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)instance, &IID_test_agg_outer_only, (void **)&unk );
+        ok( hr == S_OK && unk == (void *)&outer.IInspectable_iface,
+            "aggregated QI did not forward to outer: hr %#lx unk %p.\n", hr, unk );
+        if (SUCCEEDED( hr )) IUnknown_Release( (IUnknown *)unk );
+
+        /* the non-delegating inner must NOT forward to the outer */
+        unk = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)inner, &IID_test_agg_outer_only, (void **)&unk );
+        ok( hr == E_NOINTERFACE && unk == NULL, "inner non-delegating QI forwarded: hr %#lx unk %p.\n", hr, unk );
+    }
+
+    if (SUCCEEDED( hr ) && instance) IUnknown_Release( (IUnknown *)instance );
+    if (SUCCEEDED( hr ) && inner) IUnknown_Release( (IUnknown *)inner );
+    IUnknown_Release( (IUnknown *)face );
+    IActivationFactory_Release( factory );
 }
 
 START_TEST(xaml)
@@ -3295,6 +3461,7 @@ START_TEST(xaml)
     test_CustomMemberCollectionRouting();
     test_DispatcherTimerProjectionLayout();
     test_ControlComposableFactories();
+    test_ComposableFactoryAggregation();
 
     RoUninitialize();
 }

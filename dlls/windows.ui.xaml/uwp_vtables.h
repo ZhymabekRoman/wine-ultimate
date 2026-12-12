@@ -137,6 +137,7 @@ HRESULT WINAPI uwp_fe2_put_RequestedTheme( void *iface, int val );
 /* Class factory & statics vtables */
 extern const void *uwp_cf_act_vtbl[16];
 extern const void *uwp_cf_comp_vtbl[64];
+extern const void *uwp_cf_comp_act_vtbl[64];
 extern const void *uwp_cf_statics_vtbl[64];
 extern const void *uwp_dp_statics_vtbl[32];
 extern const void *uwp_bitmap_image_factory_vtbl[16];
@@ -224,6 +225,7 @@ extern const void *uwp_frame3_vtbl[16];
 extern const void *uwp_frame5_vtbl[16];
 extern const void *uwp_frame_winui_vtbl[48];
 extern const void *uwp_cf_comp_vtbl[64];
+extern const void *uwp_cf_comp_act_vtbl[64];
 HRESULT WINAPI uwp_frame2_get_BackStack( void *iface, IInspectable **out );
 HRESULT WINAPI uwp_frame2_get_ForwardStack( void *iface, IInspectable **out );
 HRESULT WINAPI uwp_frame5_get_IsNavigationStackEnabled( void *iface, boolean *value );

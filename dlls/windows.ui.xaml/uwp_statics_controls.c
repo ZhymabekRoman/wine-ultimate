@@ -77,7 +77,7 @@ static HRESULT WINAPI uwp_cf_CreateInstance( void *iface, IInspectable *outer, I
         return hr;
     }
     if ((ULONG_PTR)outer < 0x10000) outer = NULL;
-    TRACE( "uwp_cf_CreateInstance(%s, outer=%p, inner=%p, inst=%p)\n", debugstr_w(cls), outer, inner, instance );
+    TRACE( "uwp_cf_CreateInstance(%s, outer=%p, inner=%p, inst=%p) caller=%p\n", debugstr_w(cls), outer, inner, instance, __builtin_return_address(0) );
     return uwp_element_create( cls, outer, inner, instance );
 }
 
@@ -771,6 +771,34 @@ const void *uwp_cf_act_vtbl[16] =
     [7 ... 15] = uwp_cf_dp_prop,
 };
 
+/* Per-slot tracers: distinguish which vtbl slot the caller used
+ * (IActivationFactory-derived factory faces put ActivateInstance at 6 and
+ * CreateInstance at 7; IFactory<X>-style faces put CreateInstance at 6). */
+static HRESULT WINAPI uwp_cf_CreateInstance_s6( void *iface, IInspectable *outer, IInspectable **inner, void **instance )
+{
+    TRACE( "uwp_cf_CreateInstance slot6 cls=%s outer=%p inner=%p inst=%p\n",
+           debugstr_w( uwp_cf_from_any( iface ) ? uwp_cf_from_any( iface )->class_name : L"?" ), outer, inner, instance );
+    return uwp_cf_CreateInstance( iface, outer, inner, instance );
+}
+static HRESULT WINAPI uwp_cf_CreateInstance_s7( void *iface, IInspectable *outer, IInspectable **inner, void **instance )
+{
+    TRACE( "uwp_cf_CreateInstance slot7 cls=%s outer=%p inner=%p inst=%p\n",
+           debugstr_w( uwp_cf_from_any( iface ) ? uwp_cf_from_any( iface )->class_name : L"?" ), outer, inner, instance );
+    return uwp_cf_CreateInstance( iface, outer, inner, instance );
+}
+static HRESULT WINAPI uwp_cf_CreateInstance_s8( void *iface, IInspectable *outer, IInspectable **inner, void **instance )
+{
+    TRACE( "uwp_cf_CreateInstance slot8 cls=%s outer=%p inner=%p inst=%p\n",
+           debugstr_w( uwp_cf_from_any( iface ) ? uwp_cf_from_any( iface )->class_name : L"?" ), outer, inner, instance );
+    return uwp_cf_CreateInstance( iface, outer, inner, instance );
+}
+static HRESULT WINAPI uwp_cf_CreateInstance_s9( void *iface, IInspectable *outer, IInspectable **inner, void **instance )
+{
+    TRACE( "uwp_cf_CreateInstance slot9 cls=%s outer=%p inner=%p inst=%p\n",
+           debugstr_w( uwp_cf_from_any( iface ) ? uwp_cf_from_any( iface )->class_name : L"?" ), outer, inner, instance );
+    return uwp_cf_CreateInstance( iface, outer, inner, instance );
+}
+
 const void *uwp_cf_comp_vtbl[64] =
 {
     [0] = uwp_cf_QI,
@@ -779,11 +807,31 @@ const void *uwp_cf_comp_vtbl[64] =
     [3] = uwp_cf_GetIids,
     [4] = uwp_cf_GetRuntimeClassName,
     [5] = uwp_cf_GetTrustLevel,
-    [6] = uwp_cf_CreateInstance,
-    [7] = uwp_cf_CreateInstance,
-    [8] = uwp_cf_CreateInstance,
-    [9] = uwp_cf_CreateInstance,
+    [6] = uwp_cf_CreateInstance_s6,
+    [7] = uwp_cf_CreateInstance_s7,
+    [8] = uwp_cf_CreateInstance_s8,
+    [9] = uwp_cf_CreateInstance_s9,
     [10 ... 63] = uwp_generic_noop,
+};
+
+/* Composable factory faces whose WinRT interface derives from
+ * IActivationFactory (e.g. IToggleSwitchFactory {1d37147f}): the inherited
+ * ActivateInstance(out instance) occupies slot 6 and CreateInstance(outer,
+ * inner, instance) shifts to slot 7.  Serving CreateInstance at slot 6 for
+ * these faces makes plain-instance ActivateInstance calls read the out-slot
+ * as `outer` and the stale r8/r9 as inner/instance, then AddRef() through
+ * caller stack garbage (camera failfast 0x1007 @4s). */
+const void *uwp_cf_comp_act_vtbl[64] =
+{
+    [0] = uwp_cf_QI,
+    [1] = uwp_cf_AddRef,
+    [2] = uwp_cf_Release,
+    [3] = uwp_cf_GetIids,
+    [4] = uwp_cf_GetRuntimeClassName,
+    [5] = uwp_cf_GetTrustLevel,
+    [6] = uwp_cf_ActivateInstance,
+    [7] = uwp_cf_CreateInstance,
+    [8 ... 63] = uwp_generic_noop,
 };
 
 static const GUID IID_ICompositor_WinUI_internal =
@@ -1341,7 +1389,7 @@ const void *scb_factory_vtbl[16] =
     [7 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory scb_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)uwp_cf_act_vtbl}, {(const struct IInspectableVtbl *)scb_factory_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_statics_vtbl}, L"Windows.UI.Xaml.Media.SolidColorBrush", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)uwp_cf_act_vtbl}, {(const struct IInspectableVtbl *)scb_factory_vtbl}, { NULL }, {(const struct IInspectableVtbl *)uwp_cf_statics_vtbl}, L"Windows.UI.Xaml.Media.SolidColorBrush", { NULL } };
 
 static HRESULT WINAPI uwp_input_scope_get_Names( void *iface, void **out )
 {

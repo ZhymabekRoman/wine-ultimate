@@ -1908,6 +1908,7 @@ static struct uwp_element *uwp_elem_from_vtbl_fast( void *ptr )
 HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspectable **inner, void **instance )
 {
     struct uwp_element *impl;
+    TRACE( "uwp_element_create(%s) enter outer=%p inner=%p instance=%p\n", debugstr_w(class_name), outer, inner, instance );
     if (!instance) return E_POINTER;
     impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
@@ -2142,7 +2143,10 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         {
             impl->delegating = TRUE;
             if (*(void **)outer)
+            {
+                TRACE( "uwp_element_create(%s) AddRef(outer=%p) *outer=%p\n", debugstr_w(class_name), outer, *(void **)outer );
                 IInspectable_AddRef( outer );
+            }
         }
         else
             InterlockedIncrement( &impl->ref );
