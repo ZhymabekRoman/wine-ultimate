@@ -488,7 +488,6 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
                             WindowsDeleteString( h_mt );
                         }
                     }
-                    IInspectable_Release( (IInspectable *)mt );
                 }
                 if (is_collection)
                 {
@@ -496,7 +495,13 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
                      * own storage (typed AddToVector / IVector Append),
                      * never SetValue, whose generated implementation routes
                      * into the stringly-typed helper and throws for typed
-                     * collections (Clock/Calculator wall #2). */
+                     * collections (Clock/Calculator wall #2).  mt must stay
+                     * referenced through this call: the face is released
+                     * only after the append below, never before — a release
+                     * here let the CCW die and its memory be reused, so the
+                     * stale slot-8 read hit a foreign face's QueryInterface
+                     * thunk and faulted writing [0x30] (Camera e92fdada
+                     * SharedLibrary __vtable_IUnknown.QueryInterface). */
                     hr = uwp_custom_member_collection_append( xm, target_obj, mt,
                                                               (IInspectable *)val_obj );
                     ok = SUCCEEDED(hr);
@@ -515,6 +520,7 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
                     TRACE( "IXamlMember::SetValueObj(%s.%s) -> hr %#lx\n",
                            debugstr_w(owner_type_name), debugstr_w(prop_name), hr );
                 }
+                if (mt) IInspectable_Release( (IInspectable *)mt );
                 IInspectable_Release( (IInspectable *)member );
             }
             WindowsDeleteString( h_prop );
