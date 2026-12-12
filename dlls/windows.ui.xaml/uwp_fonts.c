@@ -483,6 +483,26 @@ const void *uwp_font_family_factory_vtbl[16] =
     [7 ... 15] = uwp_generic_noop,
 };
 
+/* IFontFamilyFactory derives from IActivationFactory (UWP {d5603377} and
+ * WinUI3/camera {52ad7af9} both hit this face): slot 6 is the inherited
+ * ActivateInstance and the named CreateInstance(HSTRING, outer, inner, out)
+ * shifts to slot 7.  Camera's XamlTypeInfo calls slot 6 with ActivateInstance
+ * semantics; serving the 4-arg CreateInstanceWithName there made the call
+ * read the out-slot as the HSTRING name and E_POINTER out of the stale
+ * inner/instance registers (camera failfast exit 7 @4s). */
+const void *uwp_font_family_comp_act_vtbl[64] =
+{
+    [0] = uwp_cf_QI,
+    [1] = uwp_cf_AddRef,
+    [2] = uwp_cf_Release,
+    [3] = uwp_cf_GetIids,
+    [4] = uwp_cf_GetRuntimeClassName,
+    [5] = uwp_cf_GetTrustLevel,
+    [6] = uwp_cf_ActivateInstance,
+    [7] = uwp_ff_factory_CreateInstanceWithName,
+    [8 ... 63] = uwp_generic_noop,
+};
+
 static HRESULT WINAPI uwp_fi_get_FontWeight( void *iface, WORD *out )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );

@@ -34,7 +34,9 @@
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
 
-static HRESULT WINAPI uwp_cf_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
+/* Exported: shared by the IFontFamilyFactory comp-act face in uwp_fonts.c
+ * (slot 6 = inherited ActivateInstance, slot 7 = named CreateInstance). */
+HRESULT WINAPI uwp_cf_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
 {
     struct uwp_class_factory *f = uwp_cf_from_any( iface );
     const WCHAR *cls = f ? f->class_name : L"Windows.UI.Xaml.FrameworkElement";

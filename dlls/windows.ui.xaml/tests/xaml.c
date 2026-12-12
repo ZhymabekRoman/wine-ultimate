@@ -2637,6 +2637,11 @@ static void test_HitTestAndRoutedBubbling( void )
     IInspectable_Release( win );
 }
 
+/* IFontFamilyFactory derives from IActivationFactory (both the UWP
+ * {d5603377} and the WinUI3/camera {52ad7af9} IIDs hit the same face):
+ * slot 6 = inherited ActivateInstance(out instance), slot 7 =
+ * CreateInstance(HSTRING fontName, outer, inner, out instance).  Camera's
+ * XamlTypeInfo calls slot 6 with plain ActivateInstance semantics. */
 struct test_ff_factory_vtbl
 {
     HRESULT (WINAPI *QueryInterface)(void *, REFIID, void **);
@@ -2645,6 +2650,7 @@ struct test_ff_factory_vtbl
     HRESULT (WINAPI *GetIids)(void *, ULONG *, IID **);
     HRESULT (WINAPI *GetRuntimeClassName)(void *, HSTRING *);
     HRESULT (WINAPI *GetTrustLevel)(void *, TrustLevel *);
+    HRESULT (WINAPI *ActivateInstance)(void *, IInspectable **);
     HRESULT (WINAPI *CreateInstanceWithName)(void *, HSTRING, IInspectable *, IInspectable **, void **);
 };
 struct test_ff_factory_iface { const struct test_ff_factory_vtbl *lpVtbl; };
@@ -2665,51 +2671,87 @@ static void test_FontFamily(void)
 {
     static const GUID IID_IFontFamily_t = { 0x92467e64, 0xd66a, 0x4cf4, { 0x93, 0x22, 0x3d, 0x23, 0xb3, 0xc0, 0xc3, 0x61 } };
     static const GUID IID_IFontFamilyFactory_t = { 0xd5603377, 0x3dae, 0x4dcd, { 0xaf, 0x09, 0xf9, 0x49, 0x8e, 0x9e, 0xc6, 0x59 } };
+    static const GUID IID_IFontFamilyFactory_WinUI3_t = { 0x52ad7af9, 0x37e6, 0x4297, { 0xa2, 0x38, 0x97, 0xfb, 0x6a, 0x40, 0x8d, 0x9e } };
     static const WCHAR * const cases[] = {
         L"Segoe UI, Arial",
         L"SymbolThemeFontFamily",
         L"ms-appx:///Assets/MyFont.ttf#My Bundled Font",
     };
+    static const GUID * const factory_iids[] = { &IID_IFontFamilyFactory_t, &IID_IFontFamilyFactory_WinUI3_t };
     struct test_ff_factory_iface *factory = NULL;
     HSTRING cls = NULL;
     HRESULT hr;
-    unsigned int i;
+    unsigned int i, f;
 
     WindowsCreateString( L"Windows.UI.Xaml.Media.FontFamily", 32, &cls );
-    hr = RoGetActivationFactory( cls, &IID_IFontFamilyFactory_t, (void **)&factory );
-    WindowsDeleteString( cls );
-    ok( hr == S_OK && factory != NULL, "RoGetActivationFactory(FontFamily) hr %#lx\n", hr );
-    if (FAILED(hr) || !factory) return;
 
-    for (i = 0; i < ARRAY_SIZE(cases); i++)
+    for (f = 0; f < ARRAY_SIZE(factory_iids); f++)
     {
-        struct test_ff_iface *ff = NULL;
-        HSTRING in_h = NULL, out_h = NULL;
-        const WCHAR *raw;
+        factory = NULL;
+        hr = RoGetActivationFactory( cls, factory_iids[f], (void **)&factory );
+        ok( hr == S_OK && factory != NULL, "iid %u: RoGetActivationFactory(FontFamily) hr %#lx\n", f, hr );
+        if (FAILED(hr) || !factory) continue;
 
-        WindowsCreateString( cases[i], wcslen(cases[i]), &in_h );
-        hr = factory->lpVtbl->CreateInstanceWithName( factory, in_h, NULL, NULL, (void **)&ff );
-        WindowsDeleteString( in_h );
-        ok( hr == S_OK && ff != NULL, "case %u: CreateInstanceWithName hr %#lx\n", i, hr );
-        if (ff)
+        /* slot 6: inherited IActivationFactory::ActivateInstance */
         {
-            struct test_ff_iface *ff2 = NULL;
-            hr = ff->lpVtbl->QueryInterface( ff, &IID_IFontFamily_t, (void **)&ff2 );
-            ok( hr == S_OK && ff2 != NULL, "case %u: QI IFontFamily hr %#lx\n", i, hr );
-            if (ff2)
+            IInspectable *inst = (void *)0xdeadbeef;
+            hr = factory->lpVtbl->ActivateInstance( factory, &inst );
+            ok( hr == S_OK && inst != NULL && (ULONG_PTR)inst >= 0x10000,
+                "iid %u: ActivateInstance got hr %#lx inst %p\n", f, hr, inst );
+            if (SUCCEEDED(hr) && inst)
             {
-                hr = ff2->lpVtbl->get_Source( ff2, &out_h );
-                ok( hr == S_OK && out_h != NULL, "case %u: get_Source hr %#lx\n", i, hr );
-                raw = WindowsGetStringRawBuffer( out_h, NULL );
-                ok( !wcscmp( raw, cases[i] ), "case %u: got %s, expected %s\n", i, wine_dbgstr_w(raw), wine_dbgstr_w(cases[i]) );
-                WindowsDeleteString( out_h );
-                ff2->lpVtbl->Release( ff2 );
+                struct test_ff_iface *ff2 = NULL;
+                HSTRING out_h = NULL;
+                const WCHAR *raw;
+                hr = ((struct test_ff_iface *)inst)->lpVtbl->QueryInterface( inst, &IID_IFontFamily_t, (void **)&ff2 );
+                ok( hr == S_OK && ff2 != NULL, "iid %u: ActivateInstance QI IFontFamily hr %#lx\n", f, hr );
+                if (ff2)
+                {
+                    hr = ff2->lpVtbl->get_Source( ff2, &out_h );
+                    ok( hr == S_OK && out_h != NULL, "iid %u: ActivateInstance get_Source hr %#lx\n", f, hr );
+                    raw = out_h ? WindowsGetStringRawBuffer( out_h, NULL ) : NULL;
+                    ok( raw && raw[0], "iid %u: ActivateInstance Source empty\n", f );
+                    if (out_h) WindowsDeleteString( out_h );
+                    ff2->lpVtbl->Release( ff2 );
+                }
+                IUnknown_Release( (IUnknown *)inst );
             }
-            ff->lpVtbl->Release( ff );
         }
+
+        /* slot 7: CreateInstance(HSTRING fontName, outer, inner, out) */
+        for (i = 0; i < ARRAY_SIZE(cases); i++)
+        {
+            struct test_ff_iface *ff = NULL;
+            HSTRING in_h = NULL, out_h = NULL;
+            const WCHAR *raw;
+
+            WindowsCreateString( cases[i], wcslen(cases[i]), &in_h );
+            hr = factory->lpVtbl->CreateInstanceWithName( factory, in_h, NULL, NULL, (void **)&ff );
+            WindowsDeleteString( in_h );
+            ok( hr == S_OK && ff != NULL, "iid %u case %u: CreateInstanceWithName hr %#lx\n", f, i, hr );
+            if (ff)
+            {
+                struct test_ff_iface *ff2 = NULL;
+                hr = ff->lpVtbl->QueryInterface( ff, &IID_IFontFamily_t, (void **)&ff2 );
+                ok( hr == S_OK && ff2 != NULL, "iid %u case %u: QI IFontFamily hr %#lx\n", f, i, hr );
+                if (ff2)
+                {
+                    hr = ff2->lpVtbl->get_Source( ff2, &out_h );
+                    ok( hr == S_OK && out_h != NULL, "iid %u case %u: get_Source hr %#lx\n", f, i, hr );
+                    raw = out_h ? WindowsGetStringRawBuffer( out_h, NULL ) : NULL;
+                    ok( raw && !wcscmp( raw, cases[i] ), "iid %u case %u: got %s, expected %s\n",
+                        f, i, wine_dbgstr_w(raw), wine_dbgstr_w(cases[i]) );
+                    if (out_h) WindowsDeleteString( out_h );
+                    ff2->lpVtbl->Release( ff2 );
+                }
+                ff->lpVtbl->Release( ff );
+            }
+        }
+
+        factory->lpVtbl->Release( factory );
     }
 
-    factory->lpVtbl->Release( factory );
+    WindowsDeleteString( cls );
 }
 
 /* ==== Custom XAML member collection routing (wall #2: AddToVector failfast) ====

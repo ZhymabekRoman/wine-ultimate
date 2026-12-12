@@ -370,6 +370,7 @@ HRESULT WINAPI uwp_cf_GetIids( IActivationFactory *iface, ULONG *cnt, IID **iids
 HRESULT WINAPI uwp_cf_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name );
 HRESULT WINAPI uwp_cf_GetTrustLevel( IActivationFactory *iface, TrustLevel *lvl );
 HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out );
+HRESULT WINAPI uwp_cf_ActivateInstance( IActivationFactory *iface, IInspectable **instance );
 ULONG WINAPI uwp_cf_Release( IActivationFactory *iface );
 
 #endif /* __WINE_WINDOWS_UI_XAML_UWP_VSM_RD_H */
