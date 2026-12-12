@@ -978,7 +978,10 @@ static void test_virtualized_hstring(void)
     WindowsDeleteString( dup );
     out = NULL;
     ok(WindowsDuplicateString( str, &dup ) == S_OK, "WindowsDuplicateString failed\n");
-    ok(dup == str, "got %p, expected %p\n", dup, str );
+    /* The duplicate must be a self-owned record, not the tagged producer handle:
+     * the handle's backing store is producer-owned and can be freed or GC-moved
+     * while the duplicate is still alive. */
+    ok(dup != str, "got %p, expected a self-owned record, not the tagged handle\n", dup );
     check_decoded( dup, virt_content, 6, FALSE );
     ok(WindowsDeleteString( dup ) == S_OK, "Failed to delete duplicate\n");
     WindowsDeleteString( plain );
@@ -1007,6 +1010,47 @@ static void test_virtualized_hstring(void)
     ok(WindowsDeleteString( plain ) == S_OK, "Failed to delete plain string\n");
 }
 
+/* Producer-teardown lifetime: a duplicated virtualized handle must keep reading
+ * valid length + content after the producer's backing store is freed (observed
+ * in the app's SharedLibrary string-hash path reading a garbage length field
+ * off a record whose backing store had been recycled). */
+static void test_virtualized_duplicate_lifetime(void)
+{
+    BYTE *payload;
+    HSTRING handle, dup;
+    LPCWSTR ptr;
+    UINT32 len;
+
+    payload = malloc( PAYLOAD_SIZE );
+    ok(payload != NULL, "malloc failed\n");
+    if (!payload) return;
+    init_managed( payload, virt_content, 6, 0x0C );
+    handle = make_handle( payload, 7 );
+
+    ok(WindowsDuplicateString( handle, &dup ) == S_OK, "WindowsDuplicateString failed\n");
+    ok(dup != NULL, "duplicate is NULL\n");
+    ok(dup != handle, "duplicate of a virtualized handle must be a self-owned record, not the tagged handle %p\n", handle);
+
+    free( payload ); /* producer teardown: the backing store is gone */
+
+    ok(WindowsGetStringLen( dup ) == 6, "length after producer teardown: %u\n", WindowsGetStringLen( dup ));
+    len = 0x55;
+    ptr = WindowsGetStringRawBuffer( dup, &len );
+    ok(ptr != NULL, "raw buffer NULL after producer teardown\n");
+    if (ptr)
+    {
+        ok(len == 6, "raw length %u after producer teardown\n", len);
+        ok(!memcmp( ptr, virt_content, 6 * sizeof(WCHAR) ), "content corrupted after producer teardown: %s\n",
+           debugstr_wn( ptr, len ));
+        ok(ptr[6] == 0, "raw buffer not NUL-terminated after producer teardown\n");
+    }
+    ok(WindowsIsStringEmpty( dup ) == FALSE, "duplicate reports empty after producer teardown\n");
+    ok(WindowsDeleteString( dup ) == S_OK, "Failed to delete the surviving duplicate\n");
+    /* The allocator must have survived reading the freed producer payload. */
+    ok(WindowsCreateString( virt_content, 6, &handle ) == S_OK, "Allocator corrupted after producer teardown\n");
+    ok(WindowsDeleteString( handle ) == S_OK, "Failed to delete the post-teardown string\n");
+}
+
 START_TEST(string)
 {
     test_create_delete();
@@ -1020,4 +1064,5 @@ START_TEST(string)
     test_hstring_struct();
     test_marshal();
     test_virtualized_hstring();
+    test_virtualized_duplicate_lifetime();
 }
