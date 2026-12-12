@@ -773,6 +773,18 @@ struct roapi_tracker_face
     const void *lpVtbl;             /* [obj] -> &vtbl[0] */
     const void *flat_addref;        /* [obj+0x08] */
     const void *flat_release;       /* [obj+0x10] */
+    /* Flat MCG slots k3..k9: the MCG reads [obj+8k] directly, so these must
+     * carry the standard IReferenceTracker method shapes — k3 Connect
+     * (AfterJupiterRCWCreated calls it with an uninitialized second
+     * register: never write through it), k6 GetReferenceTrackerManager
+     * (RCWWalker.Initialize reads the written-out manager). */
+    const void *flat_connect;       /* [obj+0x18] */
+    const void *flat_disconnect;    /* [obj+0x20] */
+    const void *flat_find;          /* [obj+0x28] */
+    const void *flat_get_manager;   /* [obj+0x30] */
+    const void *flat_addref_src;    /* [obj+0x38] */
+    const void *flat_release_src;   /* [obj+0x40] */
+    const void *flat_peg;           /* [obj+0x48] */
     const void *vtbl[11];           /* QI, AddRef, Release, tracker/value slots */
     const void *propval_lpVtbl;     /* WinRT IPropertyValue face */
     struct roapi_tracker_record rec5, rec6, rec7, rec8, rec9, rec10;
@@ -932,6 +944,24 @@ static HRESULT WINAPI roapi_tracker_GetReferenceTrackerManager( void *iface, voi
     return S_OK;
 }
 
+/* Flat slot 6 of the tracker face ([obj+0x30], read directly on the object
+ * by CoreRT's MCG glue).  SharedLibrary's RCWWalker.Initialize calls it as
+ * (face, &gcManager) and then hands the result to InitializeImpl and an
+ * unconditional McgMarshal.ComRelease; a slot that answers S_OK without
+ * writing the out pointer makes the runtime ComRelease stack garbage
+ * (SharedLibrary+0x82828b AV -> failfast 0x1007).  In the face layout
+ * [obj+0x30] = vtbl[6], so the manager writer IS the standard
+ * GetReferenceTrackerManager slot.  Flat slot 3 ([obj+0x18] = vtbl[3]) is a
+ * DIFFERENT MCG call site — RCWWalker.AfterJupiterRCWCreated invokes it as
+ * IReferenceTracker::Connect(face, arg) and the arg is an uninitialized
+ * register, so that slot must never write through its second argument. */
+static HRESULT WINAPI roapi_tracker_get_gc_manager( void *iface, void **out )
+{
+    if (!out) return E_POINTER;
+    *out = &roapi_tracker_manager;
+    return S_OK;
+}
+
 static HRESULT WINAPI roapi_propval_QI( void *iface, REFIID iid, void **out )
 {
     return roapi_tracker_QI( impl_from_propval( iface ), iid, out );
@@ -1049,12 +1079,30 @@ HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void 
     face->lpVtbl = face->vtbl;
     face->flat_addref = roapi_tracker_AddRef;
     face->flat_release = roapi_tracker_Release;
+    face->flat_connect = roapi_tracker_Noop;
+    face->flat_disconnect = roapi_tracker_Noop;
+    face->flat_find = roapi_tracker_Noop;
+    face->flat_get_manager = roapi_tracker_get_gc_manager;
+    face->flat_addref_src = roapi_tracker_Noop;
+    face->flat_release_src = roapi_tracker_Noop;
+    face->flat_peg = roapi_tracker_Noop;
     face->propval_lpVtbl = roapi_propval_vtbl;
     face->owner = owner;
     face->type = type;
     face->count = count;
     face->ref = 1;
     *out = face;
+    return S_OK;
+}
+
+/* The shared no-op IReferenceTrackerManager, for tracker faces built outside
+ * combase (windows.storage.applicationdata's factory face) whose flat slot 6
+ * must hand the MCG's RCWWalker a manager with AddRef at vtbl[1] and a
+ * callable vtbl[6]. */
+HRESULT WINAPI RoapiGetTrackerManager( void **out )
+{
+    if (!out) return E_POINTER;
+    *out = &roapi_tracker_manager;
     return S_OK;
 }
 
@@ -1085,6 +1133,13 @@ static HRESULT roapi_get_mda_tracker( void **out )
         roapi_mda_tracker.lpVtbl = roapi_mda_tracker.vtbl;
         roapi_mda_tracker.flat_addref = roapi_tracker_AddRef;
         roapi_mda_tracker.flat_release = roapi_tracker_Release;
+        roapi_mda_tracker.flat_connect = roapi_tracker_AddRefTracker;
+        roapi_mda_tracker.flat_disconnect = roapi_tracker_ReleaseTracker;
+        roapi_mda_tracker.flat_find = roapi_tracker_Noop;
+        roapi_mda_tracker.flat_get_manager = roapi_tracker_get_gc_manager;
+        roapi_mda_tracker.flat_addref_src = roapi_tracker_Noop;
+        roapi_mda_tracker.flat_release_src = roapi_tracker_Noop;
+        roapi_mda_tracker.flat_peg = roapi_tracker_Noop;
         roapi_mda_tracker.type = PROPERTY_TYPE_INDICATIVE_UNKNOWN;
         roapi_mda_tracker.ref = 1;
         inited = 1;

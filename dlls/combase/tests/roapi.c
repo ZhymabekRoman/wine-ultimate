@@ -1858,6 +1858,69 @@ static void test_dotnet_native_ae_faces(void)
     RoUninitialize();
 }
 
+/* SharedLibrary's RCWWalker.Initialize reads the tracker face's flat slot 6
+ * ([obj+0x30]) and calls it as (face, &gcManager); the result is passed to
+ * InitializeImpl (which AddRefs it and calls its vtbl[6]) and then handed to
+ * ComRelease unconditionally.  A slot that answers S_OK without writing the
+ * out pointer makes the runtime ComRelease stack garbage — the
+ * McgMarshal.ComRelease AV -> RuntimeExceptionHelpers failfast 0x1007 wall. */
+static void test_dotnet_native_tracker_gc_manager(void)
+{
+    HRESULT (WINAPI *pRoapiGetTrackerFace)(void *, INT32, UINT32, void **);
+    void *face = NULL, *out, *mgr;
+    const void **mvt;
+    HRESULT hr;
+
+    pRoapiGetTrackerFace = (void *)GetProcAddress(GetModuleHandleW(L"combase.dll"), "RoapiGetTrackerFace");
+    ok(!!pRoapiGetTrackerFace, "combase has no RoapiGetTrackerFace export.\n");
+    if (!pRoapiGetTrackerFace) return;
+
+    hr = RoInitialize(RO_INIT_MULTITHREADED);
+    ok(hr == S_OK || hr == S_FALSE, "RoInitialize returned %#lx.\n", hr);
+
+    hr = pRoapiGetTrackerFace((void *)0x1, 20, 0, &face);
+    ok(hr == S_OK && !!face, "RoapiGetTrackerFace returned %#lx, %p.\n", hr, face);
+
+    if (face)
+    {
+        void **flat = (void **)face;
+
+        ok(flat[0] == &flat[10], "face [obj] does not point at the flat vtbl.\n");
+        out = (void *)0xdeadbeef;
+        hr = ((HRESULT (WINAPI *)(void *, void **))flat[6])(face, &out);
+        trace("tracker face %p: flat[6]=%p, slot6(face,&out) -> %#lx, out=%p.\n",
+              face, flat[6], hr, out);
+        ok(hr == S_OK, "flat slot 6 returned %#lx.\n", hr);
+        ok(out != (void *)0xdeadbeef, "flat slot 6 left the out pointer unwritten.\n");
+        ok(!!out, "flat slot 6 wrote a NULL manager.\n");
+
+        if (out && out != (void *)0xdeadbeef)
+        {
+            mgr = out;
+            mvt = (const void **)*(void **)mgr;
+            ok(!!mvt[1] && !!mvt[2] && !!mvt[6], "manager vtbl slots 1/2/6 missing.\n");
+            hr = ((HRESULT (WINAPI *)(void *))mvt[1])(mgr);
+            ok(hr == 2, "manager AddRef returned %#lx.\n", hr);
+            out = (void *)0xdeadbeef;
+            hr = ((HRESULT (WINAPI *)(void *, void **))mvt[6])(mgr, &out);
+            ok(hr == S_OK, "manager slot 6 returned %#lx.\n", hr);
+            hr = ((HRESULT (WINAPI *)(void *))mvt[2])(mgr);
+            ok(hr == 1, "manager Release returned %#lx.\n", hr);
+        }
+
+        /* Flat slot 3 ([obj+0x18] = vtbl[3]) is RCWWalker.AfterJupiterRC-
+         * WCreated's IReferenceTracker::Connect(face, arg) call; the arg is
+         * an uninitialized register there, so the slot must never write
+         * through it (writing made the runtime AV at combase+0x2e7cc). */
+        out = (void *)0xdeadbeef;
+        hr = ((HRESULT (WINAPI *)(void *, void **))flat[3])(face, &out);
+        ok(hr == S_OK, "flat slot 3 returned %#lx.\n", hr);
+        ok(out == (void *)0xdeadbeef, "flat slot 3 wrote through its second argument.\n");
+    }
+
+    RoUninitialize();
+}
+
 static LONG find_class_id(HSTRING *ids, DWORD count, const WCHAR *name)
 {
     DWORD i;
@@ -2375,6 +2438,11 @@ START_TEST(roapi)
 
     test_implicit_mta();
     test_ActivationFactories();
+    /* Before test_resources_core_activation_route: that test crashes the
+     * process (c0000005, pre-existing on this build) and aborts every
+     * later entry, so the tracker-face check must run first to be
+     * observable at all. */
+    test_dotnet_native_tracker_gc_manager();
     test_composition_activation_route();
     test_resources_core_activation_route();
     test_winappsdk_activation_route();

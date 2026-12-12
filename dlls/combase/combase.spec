@@ -290,6 +290,7 @@
 @ stdcall RoActivateInstance(ptr ptr)
 @ stub RoCaptureErrorContext
 @ stdcall RoapiGetTrackerFace(ptr long long ptr)
+@ stdcall RoapiGetTrackerManager(ptr)
 @ stub RoClearError
 @ stdcall RoFailFastWithErrorContext(long)
 @ stub RoFreeParameterizedTypeExtra

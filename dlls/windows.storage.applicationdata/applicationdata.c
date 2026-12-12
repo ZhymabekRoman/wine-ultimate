@@ -74,6 +74,7 @@ static const GUID IID_IReferenceTracker_g =
  * shared per-object tracker face (CoreCLR ComWrappers tolerates the face, so the
  * WhatsApp lane keeps gating). */
 extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
+extern HRESULT WINAPI RoapiGetTrackerManager( void **out );
 
 struct appdata_tracker;
 
@@ -91,9 +92,29 @@ struct appdata_tracker_vtbl
     HRESULT (WINAPI *PegFromTrackerSource)( struct appdata_tracker *iface );
 };
 
+/* Two ABIs share one object (RoapiGetTrackerFace precedent): standard COM
+ * callers read [obj] -> vtbl; CoreRT's MCG glue reads the tracker slots FLAT
+ * ([obj+8k], k = IReferenceTracker method index incl. IUnknown).  Shared-
+ * Library's RCWWalker.Initialize reads [obj+0x30] and calls it as
+ * (iface, &gcManager), then InitializeImpl + an unconditional McgMarshal
+ * .ComRelease the result — flat slot 6 must write a valid manager object or
+ * the runtime ComReleases stack garbage (SharedLibrary+0x82828b AV ->
+ * failfast 0x1007).  [obj+0x38] (AddRefFromTrackerSource) is also called
+ * flat directly.  A tiny {vtbl, ref} pair leaves [obj+0x30] pointing at
+ * unrelated .data bytes. */
 struct appdata_tracker
 {
-    const struct appdata_tracker_vtbl *vtbl;
+    const struct appdata_tracker_vtbl *vtbl;                              /* [obj+0x00] k0 */
+    ULONG (WINAPI *flat_addref)( struct appdata_tracker * );              /* [obj+0x08] k1 */
+    ULONG (WINAPI *flat_release)( struct appdata_tracker * );             /* [obj+0x10] k2 */
+    HRESULT (WINAPI *flat_connect)( struct appdata_tracker * );           /* [obj+0x18] k3 */
+    HRESULT (WINAPI *flat_disconnect)( struct appdata_tracker *, int );   /* [obj+0x20] */
+    HRESULT (WINAPI *flat_find)( struct appdata_tracker *, void * );      /* [obj+0x28] */
+    HRESULT (WINAPI *flat_get_manager)( struct appdata_tracker *, void ** ); /* [obj+0x30] */
+    HRESULT (WINAPI *flat_addref_src)( struct appdata_tracker * );        /* [obj+0x38] */
+    HRESULT (WINAPI *flat_release_src)( struct appdata_tracker * );       /* [obj+0x40] */
+    HRESULT (WINAPI *flat_peg)( struct appdata_tracker * );               /* [obj+0x48] */
+    void *manager;
     LONG ref;
 };
 
@@ -139,9 +160,19 @@ static HRESULT WINAPI tracker_FindTrackerTargets( struct appdata_tracker *iface,
 
 static HRESULT WINAPI tracker_GetReferenceTrackerManager( struct appdata_tracker *iface, void **manager )
 {
+    static void *shared_manager;
+
     TRACE( "tracker %p get manager\n", iface );
-    if (manager) *manager = NULL;
-    return E_NOTIMPL;
+    if (!manager) return E_POINTER;
+    if (!iface->manager)
+    {
+        HRESULT hr = RoapiGetTrackerManager( &iface->manager );
+        if (FAILED( hr )) return hr;
+        if (InterlockedCompareExchangePointer( &shared_manager, iface->manager, NULL ))
+            iface->manager = shared_manager; /* lost the race, share one */
+    }
+    *manager = iface->manager;
+    return S_OK;
 }
 
 static HRESULT WINAPI tracker_AddRefFromTrackerSource( struct appdata_tracker *iface )
@@ -180,8 +211,23 @@ static const struct appdata_tracker_vtbl appdata_tracker_vtbl =
 /* Process-wide singleton: the XAML tracker contract for builtin data objects
  * is satisfied by no-op connect/disconnect/refcount hooks, per-object state
  * is not needed. Shared by the ApplicationData and ApplicationDataContainer
- * faces (propertyset precedent). */
-static struct appdata_tracker appdata_tracker = { &appdata_tracker_vtbl, 1 };
+ * faces (propertyset precedent).  The flat slots mirror vtbl[3..9] so the
+ * MCG's flat reads land on the same handlers, with flat slot 6 handing back
+ * the shared combase IReferenceTrackerManager. */
+static struct appdata_tracker appdata_tracker = {
+    &appdata_tracker_vtbl,
+    tracker_AddRef,
+    tracker_Release,
+    tracker_ConnectFromTrackerSource,
+    tracker_DisconnectFromTrackerSource,
+    tracker_FindTrackerTargets,
+    tracker_GetReferenceTrackerManager,
+    tracker_AddRefFromTrackerSource,
+    tracker_ReleaseFromTrackerSource,
+    tracker_PegFromTrackerSource,
+    NULL,
+    1,
+};
 
 
 /* Arm-3 probe 4 (s232): bounded per-cycle QI(iid) census on the appdata
