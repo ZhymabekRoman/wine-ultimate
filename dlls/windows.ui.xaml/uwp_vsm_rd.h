@@ -219,6 +219,9 @@ struct uwp_class_factory
     IInspectable IThicknessHelperStatics_iface;
     IInspectable IXamlMarkupHelperStatics_iface;
     IInspectable ISwapChainPanelNative2_iface;
+    /* Free-threaded marshaler (agility) — created lazily on the first
+       IID_IMarshal request, served from uwp_cf_QI. */
+    IUnknown *ftm_marshal;
 };
 
 static inline UINT64 uwp_cf_compute_flags( const WCHAR *cls )

@@ -1052,8 +1052,26 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
     struct uwp_class_factory *f = uwp_cf_from_any( iface );
     TRACE( "uwp_cf_QI enter: cls=%s, iid=%s\n", f ? debugstr_w(f->class_name) : "?", debugstr_guid(iid) );
     if (!out) return E_POINTER;
+    /* WinRT objects are agile: serve the free-threaded marshaler so cross-
+       thread factory calls (e.g. a worker thread constructing a BitmapImage)
+       bypass the apartment proxy and its RPC_E_WRONG_THREAD channel check. */
+    if (IsEqualGUID( iid, &IID_IMarshal ))
+    {
+        IUnknown *ftm = f->ftm_marshal;
+        if (!ftm)
+        {
+            IUnknown *created = NULL;
+            if (SUCCEEDED( CoCreateFreeThreadedMarshaler( (IUnknown *)&f->IActivationFactory_iface, &created ) ))
+            {
+                if (InterlockedCompareExchangePointer( (void **)&f->ftm_marshal, created, NULL ))
+                    IUnknown_Release( created ); /* lost the race */
+                ftm = f->ftm_marshal;
+            }
+        }
+        if (!ftm) return E_OUTOFMEMORY;
+        return IUnknown_QueryInterface( ftm, &IID_IMarshal, out );
+    }
     if (!f ||
-        IsEqualGUID( iid, &IID_IMarshal ) ||
         IsEqualGUID( iid, &IID_IReferenceTracker_UWP ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))

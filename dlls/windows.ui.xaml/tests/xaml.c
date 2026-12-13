@@ -56,6 +56,34 @@ static void check_interface_( unsigned int line, void *obj, const IID *iid, BOOL
         IUnknown_Release( unk );
 }
 
+/* Windows WinRT objects are agile: the free-threaded marshaler must be
+ * reachable through IMarshal, or a projection that builds an object on a
+ * worker thread (e.g. the app's TrayIconManager constructing a BitmapImage
+ * off the UI thread) gets a proxy whose channel fails the call with
+ * RPC_E_WRONG_THREAD (0x8001010e). */
+static void test_BitmapImage_factory_agile(void)
+{
+    static const WCHAR *name = L"Microsoft.UI.Xaml.Media.Imaging.BitmapImage";
+    IActivationFactory *factory = (void *)0xdeadbeef;
+    HSTRING str;
+    HRESULT hr;
+
+    winetest_push_context( "BitmapImage factory agile" );
+
+    hr = WindowsCreateString( name, wcslen( name ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoGetActivationFactory got hr %#lx.\n", hr );
+    if (hr != S_OK) return;
+
+    check_interface( factory, &IID_IMarshal, FALSE );
+    check_interface( factory, &IID_IAgileObject, FALSE );
+
+    IActivationFactory_Release( factory );
+    winetest_pop_context();
+}
+
 static void test_ColorHelper(void)
 {
     static const WCHAR *color_helper_statics_name = L"Windows.UI.ColorHelper";
@@ -3732,6 +3760,7 @@ START_TEST(xaml)
     hr = RoInitialize( RO_INIT_MULTITHREADED );
     ok( hr == S_OK, "RoInitialize failed, hr %#lx\n", hr );
 
+    test_BitmapImage_factory_agile();
     test_ColorHelper();
     test_FontFamily();
     test_Application();
