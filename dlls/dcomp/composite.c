@@ -1162,6 +1162,83 @@ static void dcomp_raise_shared_proxy_host(HWND target_hwnd, struct composition_v
     (void)visual;
 }
 
+/* Diagnostic probe for the blank-vs-content presentation split: copy the
+ * shared-proxy surface into a staging texture and FNV-1a hash its bytes so a
+ * blank frame is distinguishable from a painted one in the trace. Only runs
+ * while the dcomp trace channel is on (TRACE evaluates its arguments lazily)
+ * and at most 8 times per process. */
+static RTL_CRITICAL_SECTION_DEBUG probe_cs_debug;
+static CRITICAL_SECTION probe_cs = { &probe_cs_debug, -1, 0, 0, 0, 0 };
+static unsigned shared_proxy_probe_hash(IDXGISurface *dxgi_surface)
+{
+    static unsigned probes_left = 8;
+    ID3D11Device *device = NULL;
+    ID3D11DeviceContext *context = NULL;
+    ID3D11Texture2D *texture = NULL, *staging = NULL;
+    D3D11_TEXTURE2D_DESC desc, staging_desc;
+    D3D11_MAPPED_SUBRESOURCE mapped;
+    unsigned hash = 2166136261u;
+    UINT row, pitch, y;
+
+    EnterCriticalSection(&probe_cs);
+    if (!probes_left)
+    {
+        LeaveCriticalSection(&probe_cs);
+        return 0;
+    }
+    probes_left--;
+    LeaveCriticalSection(&probe_cs);
+
+    if (FAILED(IDXGISurface_QueryInterface(dxgi_surface, &IID_ID3D11Texture2D, (void **)&texture)))
+        return 0;
+    ID3D11Texture2D_GetDesc(texture, &desc);
+    if (desc.ArraySize != 1 || desc.SampleDesc.Count != 1
+            || !desc.Width || !desc.Height)
+        goto done;
+
+    if (FAILED(IDXGISurface_GetDevice(dxgi_surface, &IID_ID3D11Device, (void **)&device)))
+        goto done;
+    ID3D11Device_GetImmediateContext(device, &context);
+    if (!context)
+        goto done;
+
+    staging_desc = desc;
+    staging_desc.BindFlags = 0;
+    staging_desc.MiscFlags = 0;
+    staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    staging_desc.Usage = D3D11_USAGE_STAGING;
+    staging_desc.MipLevels = 1;
+    if (FAILED(ID3D11Device_CreateTexture2D(device, &staging_desc, NULL, &staging)))
+        goto done;
+
+    if (FAILED(ID3D11DeviceContext_Map(context, (ID3D11Resource *)staging, 0,
+            D3D11_MAP_READ, 0, &mapped)))
+        goto done;
+
+    pitch = mapped.RowPitch;
+    for (y = 0; y < desc.Height; ++y)
+    {
+        const BYTE *row_ptr = (const BYTE *)mapped.pData + (SIZE_T)y * pitch;
+        for (row = 0; row < desc.Width * 4; ++row)
+        {
+            hash ^= row_ptr[row];
+            hash *= 16777619u;
+        }
+    }
+    ID3D11DeviceContext_Unmap(context, (ID3D11Resource *)staging, 0);
+
+done:
+    if (staging)
+        ID3D11Texture2D_Release(staging);
+    if (context)
+        ID3D11DeviceContext_Release(context);
+    if (device)
+        ID3D11Device_Release(device);
+    if (texture)
+        ID3D11Texture2D_Release(texture);
+    return hash;
+}
+
 static void render_composite_frame(struct composite_frame *frame)
 {
     IDXGISwapChain *swapchain = NULL;
@@ -1212,8 +1289,9 @@ static void render_composite_frame(struct composite_frame *frame)
          * handle, so the texture view wraps the publisher's GPU resource; the
          * composite samples it on the GPU into this target's presentation
          * swapchain. No CPU staging readback on either side. */
-        TRACE("DCOMP: shared proxy visual %p handle %p to hwnd %p at %ld,%ld\n", visual,
-                visual->shared_content_handle, frame->target_hwnd, frame->pt.x, frame->pt.y);
+        TRACE("DCOMP: shared proxy visual %p handle %p to hwnd %p at %ld,%ld hash %08x\n", visual,
+                visual->shared_content_handle, frame->target_hwnd, frame->pt.x, frame->pt.y,
+                shared_proxy_probe_hash(dxgi_surface));
         if ((dxgi_surface = shared_proxy_open_surface(
                 (frame->target && frame->target->device) ? impl_from_IDCompositionDevice(frame->target->device) : NULL,
                 visual)))
