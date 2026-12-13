@@ -792,6 +792,11 @@ static void test_AppServiceConnection(void)
         { 0x9dd474a2, 0x871f, 0x4d52, { 0x89, 0xa9, 0x9e, 0x09, 0x05, 0x31, 0xbd, 0x27 } };
     static const GUID IID_IClosable_test =
         { 0x30d5a829, 0x7fa4, 0x4026, { 0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e } };
+    /* CoreRT's projection glue treats a pointer whose {11d3b13a} query fails as
+     * a managed object reference; every face handed to the app must answer it
+     * (see RoapiGetTrackerFace). */
+    static const GUID IID_IReferenceTracker_test =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     IActivationFactory *factory;
     IInspectable *instance = NULL;
     void *connection = NULL, *closable = NULL;
@@ -807,8 +812,16 @@ static void test_AppServiceConnection(void)
     ok( hr == S_OK, "RoGetActivationFactory AppServiceConnection got hr %#lx.\n", hr );
     if (FAILED( hr )) return;
 
+    hr = IActivationFactory_QueryInterface( factory, &IID_IReferenceTracker_test, (void **)&connection );
+    ok( hr == S_OK && connection, "factory QI IReferenceTracker got hr %#lx.\n", hr );
+    if (SUCCEEDED( hr )) IInspectable_Release( connection );
+
     hr = IActivationFactory_ActivateInstance( factory, &instance );
     ok( hr == S_OK && instance, "ActivateInstance got hr %#lx.\n", hr );
+
+    hr = IInspectable_QueryInterface( instance, &IID_IReferenceTracker_test, (void **)&connection );
+    ok( hr == S_OK && connection, "instance QI IReferenceTracker got hr %#lx.\n", hr );
+    if (SUCCEEDED( hr )) IInspectable_Release( connection );
 
     hr = IInspectable_QueryInterface( instance, &IID_IAppServiceConnection_test, &connection );
     ok( hr == S_OK && connection, "QI IAppServiceConnection got hr %#lx.\n", hr );
@@ -846,6 +859,13 @@ static void test_AppServiceConnection(void)
         if (SUCCEEDED( hr ))
         {
             HRESULT (WINAPI *get_results)( void *, LONG * ) = (void *)(*(void ***)op)[8];
+            HRESULT (WINAPI *op_qi)( void *, const GUID *, void ** ) = (void *)(*(void ***)op)[0];
+            IInspectable *tracker = NULL;
+
+            hr = op_qi( op, &IID_IReferenceTracker_test, (void **)&tracker );
+            ok( hr == S_OK && tracker, "operation QI IReferenceTracker got hr %#lx.\n", hr );
+            if (SUCCEEDED( hr )) IInspectable_Release( tracker );
+
             HRESULT (WINAPI *get_status)( void *, UINT32 * ) = (void *)(*(void ***)op)[10];
             UINT32 status = 0;
 

@@ -42,6 +42,14 @@ WINE_DEFAULT_DEBUG_CHANNEL(model);
 static const GUID IID_IAppServiceConnection =
     { 0x9dd474a2, 0x871f, 0x4d52, { 0x89, 0xa9, 0x9e, 0x09, 0x05, 0x31, 0xbd, 0x27 } };
 
+/* CoreRT's projection glue treats a pointer whose {11d3b13a} (IReferenceTracker)
+ * query fails as a managed object reference; the GC mark loop and the castclass
+ * wrapper then deref Wine vtables as MethodTables and the app failfasts.  Every
+ * face handed to managed code must answer the query through the shared combase
+ * face (RoapiGetTrackerFace), like the Package factory/instance and the
+ * StorageFolder faces do. */
+extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
+
 /* ------------------------------------------------------------------ async op */
 
 struct appsvc_async
@@ -67,8 +75,9 @@ static HRESULT WINAPI appsvc_async_QueryInterface( void *iface, REFIID iid, void
 
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
-        IsEqualGUID( iid, &IID_IMarshal ))
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
+        return RoapiGetTrackerFace( iface, 20, 0, out );
+    if (IsEqualGUID( iid, &IID_IMarshal ))
     {
         *out = NULL;
         return E_NOINTERFACE;
@@ -230,10 +239,7 @@ static HRESULT WINAPI appsvc_connection_QueryInterface( void *iface, REFIID iid,
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
+        return RoapiGetTrackerFace( iface, 20, 0, out );
     if (IsEqualGUID( iid, &IID_IAppServiceConnection ) ||
         IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
@@ -255,7 +261,15 @@ static HRESULT WINAPI appsvc_connection_QueryInterface( void *iface, REFIID iid,
 
 static HRESULT WINAPI appsvc_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    static const GUID IID_IReferenceTracker =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    static const GUID IID_IReferenceTrackerTarget =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+
     if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
+        return RoapiGetTrackerFace( NULL, 20, 0, out );
     if (IsEqualGUID( iid, &IID_IActivationFactory ) ||
         IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
