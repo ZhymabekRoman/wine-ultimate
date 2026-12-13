@@ -1167,13 +1167,33 @@ static void dcomp_raise_shared_proxy_host(HWND target_hwnd, struct composition_v
  * blank frame is distinguishable from a painted one in the trace. Returns the
  * surface dimensions (width << 16 | height, 0 on failure) so the trace also
  * identifies WHICH buffer was hashed. Only runs while the dcomp trace channel
- * is on (TRACE evaluates its arguments lazily) and at most 8 times per
- * process. */
+ * is on (TRACE evaluates its arguments lazily) and at most 64 times per
+ * process, time-gated to one probe per 500 ms: the composite thread stops
+ * calling this after device teardown, so a call-count budget only ever
+ * samples the first few frames and misses late publisher paints. */
 static RTL_CRITICAL_SECTION_DEBUG probe_cs_debug;
 static CRITICAL_SECTION probe_cs = { &probe_cs_debug, -1, 0, 0, 0, 0 };
+/* Returns TRUE when a probe may run now (budget + 500 ms spacing left). */
+static BOOL shared_proxy_probe_due(void)
+{
+    static unsigned probes_left = 64;
+    static DWORD last_probe_tick;
+    DWORD now = GetTickCount();
+    BOOL due;
+
+    EnterCriticalSection(&probe_cs);
+    due = probes_left && now - last_probe_tick >= 500;
+    if (due)
+    {
+        probes_left--;
+        last_probe_tick = now;
+    }
+    LeaveCriticalSection(&probe_cs);
+    return due;
+}
+
 static unsigned long long shared_proxy_probe_hash(IDXGISurface *dxgi_surface)
 {
-    static unsigned probes_left = 8;
     ID3D11Device *device = NULL;
     ID3D11DeviceContext *context = NULL;
     ID3D11Texture2D *texture = NULL, *staging = NULL;
@@ -1182,15 +1202,6 @@ static unsigned long long shared_proxy_probe_hash(IDXGISurface *dxgi_surface)
     unsigned long long dims = 0;
     unsigned hash = 2166136261u;
     UINT row, pitch, y;
-
-    EnterCriticalSection(&probe_cs);
-    if (!probes_left)
-    {
-        LeaveCriticalSection(&probe_cs);
-        return 0;
-    }
-    probes_left--;
-    LeaveCriticalSection(&probe_cs);
 
     if (FAILED(IDXGISurface_QueryInterface(dxgi_surface, &IID_ID3D11Texture2D, (void **)&texture)))
         return 0;
@@ -1297,12 +1308,12 @@ static void render_composite_frame(struct composite_frame *frame)
                 (frame->target && frame->target->device) ? impl_from_IDCompositionDevice(frame->target->device) : NULL,
                 visual)))
         {
-            if (TRACE_ON(dcomp))
+            if (TRACE_ON(dcomp) && shared_proxy_probe_due())
             {
                 unsigned long long probe = shared_proxy_probe_hash(dxgi_surface);
-                TRACE("DCOMP: shared proxy visual %p handle %p to hwnd %p at %ld,%ld hash %08x dims %ux%u\n", visual,
+                TRACE("DCOMP: shared proxy visual %p handle %p to hwnd %p at %ld,%ld tick %u hash %08x dims %ux%u\n", visual,
                         visual->shared_content_handle, frame->target_hwnd, frame->pt.x, frame->pt.y,
-                        (unsigned)(probe >> 32), (unsigned)(probe >> 16) & 0xffff,
+                        GetTickCount(), (unsigned)(probe >> 32), (unsigned)(probe >> 16) & 0xffff,
                         (unsigned)probe & 0xffff);
             }
             if (do_composite_dxgi_surface(frame->target, visual, frame->target_hwnd, frame->pt,
