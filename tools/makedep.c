@@ -1840,7 +1840,7 @@ static FILE *open_input_makefile( const struct makefile *make )
         input_file_name = output_makefile_name;  /* always use output name for main Makefile */
 
     input_line = 0;
-    if (!(ret = fopen( input_file_name, "r" ))) fatal_perror( "open" );
+    if (!(ret = fopen( input_file_name, "r" ))) fatal_perror( "open %s", input_file_name ? input_file_name : "(null)" );
     return ret;
 }
 

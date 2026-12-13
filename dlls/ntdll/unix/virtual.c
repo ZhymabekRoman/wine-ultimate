@@ -5922,14 +5922,19 @@ void *virtual_setup_exception( struct thread_data *data, void *stack_ptr, size_t
     {
         /* stack overflow on last page, unrecoverable */
         UINT diff = stack_info.start + host_page_size - stack;
+        const char *dump_base = (const char *)stack_info.limit;
+        UINT64 dump_span = (UINT64)((const char *)stack_info.end - dump_base);
         ERR( "stack overflow %u bytes addr %p stack %p (%p-%p-%p)\n",
              diff, rec->ExceptionAddress, stack, stack_info.start, stack_info.limit, stack_info.end );
+        /* The faulting sp sits below the guard, so reads from `stack` fault
+         * (EFAULT, empty dump).  The readable committed region starts at
+         * stack_info.limit — dump from there instead. */
         {
             int fd = open( "/var/tmp/winget_p13_stack.bin", 0x242 /*O_RDWR|O_CREAT|O_TRUNC*/, 0666 );
             if (fd != -1)
             {
-                ssize_t r = write( fd, stack, 0x40000 );
-                if (r == -1) r = write( fd, stack, 0x1000 );
+                ssize_t r = write( fd, dump_base, dump_span < 0x40000 ? dump_span : 0x40000 );
+                if (r == -1) r = write( fd, dump_base, host_page_size );
                 ERR( "stackdump fd=%d r=%d errno=%d\n", fd, (int)r, errno );
                 close( fd );
             }
@@ -5939,7 +5944,8 @@ void *virtual_setup_exception( struct thread_data *data, void *stack_ptr, size_t
             UINT f;
             for (f = 0; f < 8; f++)
             {
-                const char *fr = (const char *)stack + (UINT64)f * 8 * 1024 * 1024 + 32;
+                const char *fr = dump_base + (UINT64)f * 8 * 1024 * 1024 + 32;
+                if (fr >= (const char *)stack_info.end) break;
                 UINT o = 0;
                 while (o < 5300)
                 {
@@ -5961,8 +5967,8 @@ void *virtual_setup_exception( struct thread_data *data, void *stack_ptr, size_t
         {
             static void *tab_key[4096];
             static UINT tab_cnt[4096];
-            const void *src = stack;
-            UINT i, j2, nq = 8 * 1024 * 1024;
+            const void *src = dump_base;
+            UINT i, j2, nq = (UINT)(dump_span / sizeof(void *));
             memset( tab_key, 0, sizeof(tab_key) );
             memset( tab_cnt, 0, sizeof(tab_cnt) );
             for (i = 0; i < nq; i++)
@@ -5970,7 +5976,8 @@ void *virtual_setup_exception( struct thread_data *data, void *stack_ptr, size_t
                 const void *v = ((const void *const *)src)[i];
                 UINT slot;
                 if ((UINT_PTR)v - 0x170000000 > 0x11600000 &&
-                    ((UINT_PTR)v >> 40) != 0x612) continue;
+                    ((UINT_PTR)v >> 40) != 0x612 &&
+                    !((UINT_PTR)v >> 32 >= 0x1 && (UINT_PTR)v >> 32 < 0x100)) continue;
                 slot = (UINT)(((UINT_PTR)v >> 4) & 4095);
                 for (j2 = 0; j2 < 4096; j2++)
                 {

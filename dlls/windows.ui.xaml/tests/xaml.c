@@ -3329,6 +3329,75 @@ static void test_ElementFaceRuntimeClassName(void)
     IInspectable_Release( inst );
 }
 
+/* WinUI3 XBF binds Viewbox.Child through the {510683e8} IViewbox face
+ * (uwp_vb_vtbl).  put_Child must resolve the FACE pointer back to its
+ * element; an unresolvable face must fall out as E_NOINTERFACE / NULL,
+ * never recurse.  When the face vtable is missing from the vtbl->offset
+ * map, resolution falls through to the SELF-identity QI probe and
+ * uwp_sub_QueryInterface re-enters uwp_elem_from_any on the same
+ * unresolved face: unbounded recursion, stack overflow inside XBF
+ * Connect(cid=3) (WhatsApp MainWindow Viewbox). */
+static void test_ViewboxFacePutChild(void)
+{
+    static const GUID IID_IViewbox_t =
+        { 0x510683e8, 0xd0fe, 0x5ef4, { 0x85, 0xbd, 0xe1, 0x13, 0x10, 0x76, 0xac, 0x22 } };
+    struct test_vb_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, DWORD * );
+        HRESULT (WINAPI *get_Child)( void *, void ** );
+        HRESULT (WINAPI *put_Child)( void *, void * );
+    };
+    HRESULT (WINAPI *uwp_element_create_typed)( const WCHAR *, void ** );
+    const struct test_vb_vtbl *v;
+    HMODULE mod;
+    IInspectable *vb_inst = (void *)0xdeadbeef;
+    IInspectable *child_inst = (void *)0xdeadbeef;
+    void *face = (void *)0xdeadbeef;
+    void *out = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    mod = LoadLibraryA( "windows.ui.xaml.dll" );
+    ok( !!mod, "windows.ui.xaml.dll not loaded\n" );
+    if (!mod) return;
+    uwp_element_create_typed = (void *)(ULONG_PTR)GetProcAddress( mod, "uwp_element_create_typed" );
+    ok( !!uwp_element_create_typed, "uwp_element_create_typed not exported\n" );
+    if (!uwp_element_create_typed) { FreeLibrary( mod ); return; }
+
+    hr = uwp_element_create_typed( L"Microsoft.UI.Xaml.Controls.Viewbox", (void **)&vb_inst );
+    ok( hr == S_OK && vb_inst != NULL && (ULONG_PTR)vb_inst >= 0x10000,
+        "Viewbox create hr %#lx inst %p\n", hr, vb_inst );
+    if (hr != S_OK || !vb_inst || (ULONG_PTR)vb_inst < 0x10000) { FreeLibrary( mod ); return; }
+
+    hr = uwp_element_create_typed( L"Microsoft.UI.Xaml.Controls.Border", (void **)&child_inst );
+    ok( hr == S_OK && child_inst != NULL && (ULONG_PTR)child_inst >= 0x10000,
+        "Border create hr %#lx inst %p\n", hr, child_inst );
+    if (hr != S_OK || !child_inst || (ULONG_PTR)child_inst < 0x10000) { FreeLibrary( mod ); IInspectable_Release( vb_inst ); return; }
+
+    hr = IInspectable_QueryInterface( vb_inst, &IID_IViewbox_t, &face );
+    ok( hr == S_OK && face != NULL && (ULONG_PTR)face >= 0x10000,
+        "IViewbox face QI hr %#lx face %p\n", hr, face );
+    if (hr == S_OK && face && (ULONG_PTR)face >= 0x10000)
+    {
+        v = *(const struct test_vb_vtbl **)face;
+        hr = v->put_Child( face, child_inst );
+        ok( hr == S_OK, "put_Child hr %#lx\n", hr );
+        out = (void *)0xdeadbeef;
+        hr = v->get_Child( face, &out );
+        ok( hr == S_OK && out == (void *)child_inst,
+            "get_Child hr %#lx out %p (expected %p)\n", hr, out, child_inst );
+        IUnknown_Release( (IUnknown *)face );
+    }
+
+    IInspectable_Release( child_inst );
+    IInspectable_Release( vb_inst );
+    FreeLibrary( mod );
+}
+
 /* App-generated XamlTypeInfo ActivateInstance() resolves a user control's
  * base instance through the base class's composable factory interface
  * (ISliderFactory et al: CreateInstance(outer, inner, instance) at slot 6;
@@ -3680,6 +3749,7 @@ START_TEST(xaml)
     test_CustomMemberCollectionRouting();
     test_DispatcherTimerProjectionLayout();
     test_ElementFaceRuntimeClassName();
+    test_ViewboxFacePutChild();
     test_ControlComposableFactories();
     test_ComposableFactoryAggregation();
     test_WinUI3WindowsXamlManagerStatics();

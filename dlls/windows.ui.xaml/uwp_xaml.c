@@ -721,12 +721,17 @@ struct uwp_element *uwp_tls_provider_pop( const struct uwp_tls_prov_state *saved
     return res;
 }
 
-struct uwp_element *uwp_elem_from_any( void *ptr )
+/* Table-only resolution: vtbl->offset map + ptr map + negative cache.
+ * NEVER issues QueryInterface.  QI entry points (uwp_sub_QueryInterface et
+ * al) MUST use this, not uwp_elem_from_any(): from_any's fallback probes
+ * call back through our own QueryInterface, so an unregistered sub-face
+ * recursed sub_QI <-> from_any to stack overflow (WhatsApp MainWindow XBF
+ * Connect on the Viewbox IViewbox face, whose vtbl had missed the map). */
+static struct uwp_element *uwp_elem_from_tables( void *ptr )
 {
     struct uwp_element *el;
     const void *vtbl;
-    void *self_iface = NULL;
-    void *inner = NULL;
+
     if (!ptr || (ULONG_PTR)ptr < 0x10000) return NULL;
 
     /* Tier 1: zero-lock O(1) vtable->offset lookup for embedded COM sub-interfaces */
@@ -753,6 +758,19 @@ struct uwp_element *uwp_elem_from_any( void *ptr )
         }
     }
     ReleaseSRWLockShared( &g_all_uwp_elems_lock );
+    return NULL;
+}
+
+struct uwp_element *uwp_elem_from_any( void *ptr )
+{
+    struct uwp_element *el;
+    const void *vtbl;
+    void *self_iface = NULL;
+    void *inner = NULL;
+    if (!ptr || (ULONG_PTR)ptr < 0x10000) return NULL;
+
+    el = uwp_elem_from_tables( ptr );
+    if (el) return el;
 
     /* .NET Native hands us __ComObject RCWs that answer QI from their own
      * projection table (only IUnknown): unwrap get_Inner (slot 6) /
@@ -1064,7 +1082,7 @@ static const struct IWeakReferenceSourceVtbl uwp_wrs_vtbl =
 
 HRESULT WINAPI uwp_sub_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
-    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_element *impl = uwp_elem_from_tables( iface );
     if (!impl) return E_NOINTERFACE;
     /* Private identity IID: answer locally so app-side RCW QIs can be
      * resolved back to our element (delegation to outer loses this). */
@@ -1750,6 +1768,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_ctrl_bg23_vtbl, IControlBg_iface );
     VMAP( uwp_ctrl_prot_vtbl, IControlProtected_iface );
     VMAP( uwp_cc_vtbl, IContentControl_iface );
+    VMAP( uwp_vb_vtbl, IViewbox_iface );
     VMAP( uwp_cc_vtbl, IUserControl_iface );
     VMAP( uwp_page_vtbl, IPage_iface );
     VMAP( uwp_frame_vtbl, IFrame_iface );
@@ -2195,6 +2214,13 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         *instance = &impl->IFrameworkElement_iface;
 
     return S_OK;
+}
+
+/* test hook: UWP-system element creation (XBF executor path) for face-vtbl
+ * tests; element_create_typed covers the winui xaml_element system only. */
+HRESULT WINAPI uwp_element_create_typed( const WCHAR *class_name, void **instance )
+{
+    return uwp_element_create( class_name, NULL, NULL, instance );
 }
 C_ASSERT(sizeof(struct uwp_element) <= 2624);
 
