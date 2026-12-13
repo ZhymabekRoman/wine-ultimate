@@ -3533,8 +3533,26 @@ static void test_WinUI3WindowsXamlManagerStatics(void)
         ok( hr == S_OK, "DllGetActivationFactory failed, hr %#lx.\n", hr );
     }
 
-    hr = IActivationFactory_QueryInterface( factory, &IID_IWindowsXamlManagerStatics_WinUI3, (void **)&statics );
-    ok( hr == S_OK, "WinUI3 WindowsXamlManager statics QI failed, hr %#lx.\n", hr );
+    /* Contract (generic, package-graph driven, no app names): when a packaged
+     * native WinUI3 XAML runtime (Microsoft.ui.xaml.dll) is present the builtin
+     * must NOT shadow it for Hosting.WindowsXamlManager.  A WinUI3 projection
+     * binds these statics at startup; on refusal it falls back to the native
+     * runtime and gets further (PRI/XBF catalog, window creation) than on the
+     * builtin's semi-stub manager.  The builtin face is served only when the
+     * native runtime is absent. */
+    {
+        HMODULE native_mod = LoadLibraryW( L"Microsoft.ui.xaml.dll" );
+        hr = IActivationFactory_QueryInterface( factory, &IID_IWindowsXamlManagerStatics_WinUI3, (void **)&statics );
+        if (native_mod)
+        {
+            ok( hr == E_NOINTERFACE,
+                "WinUI3 wxm statics must be refused when native Microsoft.ui.xaml.dll is present, got hr %#lx.\n", hr );
+            if (SUCCEEDED(hr)) { IUnknown_Release( (IUnknown *)statics ); statics = NULL; }
+            /* leave native_mod loaded: the caller's fallback will use it next */
+        }
+        else
+            ok( hr == S_OK, "WinUI3 WindowsXamlManager statics QI failed, hr %#lx.\n", hr );
+    }
     if (FAILED(hr)) { IActivationFactory_Release( factory ); return; }
 
     /* the QI hands back the object; its first qword is the vtbl array */

@@ -1029,6 +1029,24 @@ static const void *pse_fac_vtbl[] =
 };
 static const void *pse_fac_obj = pse_fac_vtbl;
 
+/* Probe for a packaged native WinUI3 XAML runtime (the WindowsApp SDK
+ * Microsoft.ui.xaml.dll).  Resolved through the normal loader search, which
+ * covers the registered framework-dependency graph of packaged apps.  The
+ * module is left loaded on success: the caller's fallback path uses it next,
+ * so an extra load ref is harmless.  Fail-open: if the probe cannot resolve,
+ * the builtin face is served as before. */
+static BOOL native_winui3_xaml_present( void )
+{
+    static BOOL probed, present;
+    if (!probed)
+    {
+        probed = TRUE;
+        present = LoadLibraryW( L"Microsoft.ui.xaml.dll" ) != NULL;
+        TRACE( "native WinUI3 runtime Microsoft.ui.xaml.dll %s.\n", present ? "present" : "absent" );
+    }
+    return present;
+}
+
 HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct uwp_class_factory *f = uwp_cf_from_any( iface );
@@ -1716,6 +1734,16 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
     {
         if (IsEqualGUID( iid, &IID_IWindowsXamlManagerStatics_WinUI3 ))
         {
+            /* Never shadow a present native WinUI3 runtime for this class: a
+             * WinUI3 projection binds the statics at startup, and on refusal
+             * it falls back to the native runtime, which serves the app
+             * further (PRI/XBF catalog, window creation) than this dll's
+             * semi-stub manager.  Generic package-graph probe, no app names. */
+            if (native_winui3_xaml_present())
+            {
+                TRACE( "wxm WinUI3 statics: native Microsoft.ui.xaml.dll present, refusing %s.\n", debugstr_guid( iid ) );
+                return E_NOINTERFACE;
+            }
             *out = (void *)&uwp_wxm_statics_winui3_obj;
             return S_OK;
         }
