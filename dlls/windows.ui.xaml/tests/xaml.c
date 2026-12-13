@@ -3512,9 +3512,26 @@ static void test_WinUI3WindowsXamlManagerStatics(void)
 
     hr = WindowsCreateString( cls, wcslen( cls ), &str );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
-    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
-    WindowsDeleteString( str );
-    ok( hr == S_OK, "RoGetActivationFactory failed, hr %#lx.\n", hr );
+
+    /* Target the builtin windows.ui.xaml.dll factory directly: routing the
+     * class through RoGetActivationFactory on a prefix with the WindowsAppRuntime
+     * package hands the activation to the packaged native Microsoft.ui.xaml.dll,
+     * whose InitializeForCurrentThread demands live CoreApplication context the
+     * test harness does not have (hr 0x8007139f, then c0000005 on its objects).
+     * The builtin face is what this test owns; DllGetActivationFactory pins it. */
+    {
+        typedef HRESULT (WINAPI *pDllGetActivationFactory_t)( HSTRING, IActivationFactory ** );
+        pDllGetActivationFactory_t pfn;
+        HMODULE xaml_mod = LoadLibraryW( L"windows.ui.xaml.dll" );
+        ok( xaml_mod != NULL, "LoadLibraryW(windows.ui.xaml.dll) failed.\n" );
+        if (!xaml_mod) { WindowsDeleteString( str ); return; }
+        pfn = (pDllGetActivationFactory_t)(void *)GetProcAddress( xaml_mod, "DllGetActivationFactory" );
+        ok( pfn != NULL, "DllGetActivationFactory export missing.\n" );
+        if (!pfn) { WindowsDeleteString( str ); return; }
+        hr = pfn( str, &factory );
+        WindowsDeleteString( str );
+        ok( hr == S_OK, "DllGetActivationFactory failed, hr %#lx.\n", hr );
+    }
 
     hr = IActivationFactory_QueryInterface( factory, &IID_IWindowsXamlManagerStatics_WinUI3, (void **)&statics );
     ok( hr == S_OK, "WinUI3 WindowsXamlManager statics QI failed, hr %#lx.\n", hr );
