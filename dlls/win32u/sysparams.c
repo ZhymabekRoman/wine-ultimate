@@ -346,6 +346,17 @@ static struct ratio make_ratio( UINT num, UINT den )
 {
     UINT d = gcd( num, den );
     struct ratio r = { num / d, den / d };
+
+    /* gcd(0, 0) is 0: a display source with zeroed physical and current
+     * modes (e.g. a non-interactive service session whose driver never
+     * reported a mode) makes monitor_get_dpi call us with num == 0 and
+     * den == 0, and the division below raises a fatal INT_DIVIDE_BY_ZERO
+     * in the unix-side win32u (unresolvable in PE-only minidumps, previously
+     * misattributed to the msg_shm mapping).  Report an identity ratio
+     * instead: no meaningful scale exists for a zero-sized source. */
+    if (!d) return (struct ratio){1, 1};
+    r.num = num / d;
+    r.den = den / d;
     return r;
 }
 
