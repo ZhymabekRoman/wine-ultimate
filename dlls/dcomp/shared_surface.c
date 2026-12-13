@@ -128,6 +128,28 @@ HRESULT WINAPI DCompPrivates_GetLatestSharedVisual(IDCompositionVisual **out)
     return hr;
 }
 
+/* Publish notification: a host (the XAML WebView2 bridge) arms a callback and
+ * performs the root-tree insertion the moment a shared visual handle is
+ * published, because the sync loader export bypasses the async
+ * CompositionController handler that would do it. */
+static void (*g_shared_publisher_notify)( void );
+
+HRESULT WINAPI DCompPrivates_SetSharedPublisherNotify( void (WINAPI *fn)( void ) )
+{
+    g_shared_publisher_notify = fn;
+    TRACE("publisher notify callback %p\n", fn);
+    return S_OK;
+}
+
+/* dcomp_cs must NOT be held: the callback grafts into the host's tree.  The
+ * callback stays armed; the host deduplicates per-visual. */
+static void shared_publisher_notify_fire( void )
+{
+    void (WINAPI *fn)( void ) = g_shared_publisher_notify;
+
+    if (fn) fn();
+}
+
 static IDCompositionVisual *shared_visual_cache_lookup(HANDLE handle)
 {
     struct shared_visual_entry *entry;
@@ -389,7 +411,16 @@ struct composition_visual *resolve_shared_visual_root(HANDLE shared_handle)
         }
     }
 
-    return root;
+    /* No in-process target owns the handle: ask the window server.  A
+     * cross-process publisher (the browser child roots its content into a
+     * shared target created from the handle) resolves to a local proxy bound
+     * to the surface it published; a same-process publisher resolves to its
+     * own root, which the composite walk skips (child_root == visual). */
+    {
+        IDCompositionVisual *iface_root = shared_visual_query_root( shared_handle );
+
+        return iface_root ? impl_from_IDCompositionVisual( iface_root ) : NULL;
+    }
 }
 
 
@@ -847,8 +878,13 @@ HRESULT WINAPI DCompositionCreateSharedVisualHandle(HANDLE *handle)
             SERVER_END_REQ;
             TRACE("DCOMP: DCompositionCreateSharedVisualHandle created and bound target_root %p to handle %p\n", visual, *handle);
             dcomp_lock();
+            /* Carry the handle on the visual: the composite walk resolves a
+             * publisher visual through visual->shared_visual_handle, and the
+             * WebView2 graft inserts the registry's newest publisher. */
+            visual->shared_visual_handle = *handle;
             shared_publisher_add( (IDCompositionVisual *)&visual->IDCompositionVisualUnknown_iface );
             dcomp_unlock();
+            shared_publisher_notify_fire();
         }
     }
 

@@ -38,6 +38,7 @@
 @ stdcall DCompPrivates_OpenSharedDCompositionObject(ptr ptr ptr ptr)
 @ stdcall DCompPrivates_OpenSharedResourceHandle(ptr ptr ptr)
 @ stdcall DCompPrivates_GetLatestSharedVisual(ptr)
+@ stdcall DCompPrivates_SetSharedPublisherNotify(ptr)
 @ stub DCompPrivates_ResizeDCompositionSurface
 @ stdcall DCompPrivates_SetCommitCompletionEvent(ptr ptr)
 @ stdcall DCompPrivates_SetVisualRelativeSize(ptr int64)

@@ -1354,6 +1354,63 @@ static void wv2_graft_published_shared_visual( struct xaml_element *impl, const 
     }
 }
 
+/* dcomp fires this when an app-side component publishes a shared visual
+ * handle (CreateSharedResource / OpenSharedResourceHandle on the desktop
+ * partner device): the managed WebView2 host relies on the async
+ * CompositionController handler for the root-tree insertion, which never runs
+ * on the sync loader path, so graft the published visual into the root tree
+ * the moment it is published. */
+static void WINAPI wv2_shared_publisher_notify( void )
+{
+    static BOOL in_notify;
+    struct xaml_element *impl = g_active_wv2_impl;
+    HWND hw;
+    RECT rc, cr;
+    SIZE sz;
+    float scale = 1.0f;
+
+    if (in_notify) return;
+    in_notify = TRUE;
+
+    hw = impl && impl->parent_hwnd ? impl->parent_hwnd : wv2_get_controller_parent();
+    if (!hw || !IsWindow( hw )) hw = g_wv2_core_hwnd;
+    if (hw && IsWindow( hw ))
+    {
+        xaml_get_layout_metrics( hw, &sz, &scale );
+        SetRect( &rc, 0, 0, sz.cx, sz.cy );
+        if (GetClientRect( hw, &cr ) && cr.right > 0 && cr.bottom > 0)
+            rc = cr;
+        wv2_graft_published_shared_visual( impl, &rc );
+    }
+    else
+    {
+        TRACE( "wv2_shared_publisher_notify: no host window yet, skipping graft\n" );
+    }
+    in_notify = FALSE;
+}
+
+/* Arm the dcomp publish hook: call once the WebView2 host window is ready,
+ * before the browser child spawns and publishes its shared visual. */
+void wv2_arm_shared_graft( void )
+{
+    static BOOL armed;
+    HRESULT (WINAPI *p_set_notify)( void (WINAPI *)( void ) );
+    HMODULE dcomp;
+
+    if (armed) return;
+    armed = TRUE;
+
+    dcomp = GetModuleHandleW( L"dcomp.dll" );
+    if (!dcomp) dcomp = LoadLibraryW( L"dcomp.dll" );
+    if (!dcomp) return;
+    p_set_notify = (void *)GetProcAddress( dcomp, "DCompPrivates_SetSharedPublisherNotify" );
+    if (p_set_notify)
+    {
+        p_set_notify( wv2_shared_publisher_notify );
+        TRACE( "wv2_arm_shared_graft: publisher notify armed\n" );
+    }
+}
+
 static HRESULT WINAPI wv2_ctrl_handler_Invoke( void *t, HRESULT hr, void *controller )
 {
     struct wv2_ctrl_handler *h = t;

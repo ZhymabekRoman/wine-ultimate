@@ -474,6 +474,7 @@ BOOL uwp_fire_element_pointer( struct uwp_element *target, enum xaml_pointer_eve
 
 /* WebView2 bridge & vtable probe slots */
 void wv2_ensure_host_subclass( HWND parent );
+void wv2_arm_shared_graft( void );
 HWND wv2_get_controller_parent( void );
 void wv2_start_browser( struct xaml_element *impl );
 HRESULT WINAPI wv2_statics_get_SourceProperty( void *iface, void **value );

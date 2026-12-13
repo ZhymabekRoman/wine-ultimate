@@ -42,6 +42,7 @@ void xaml_wv2_on_window_ready( HWND hwnd, UINT width, UINT height )
     g_wv2_core_hwnd = hwnd;
     if (g_active_wv2_impl) g_active_wv2_impl->parent_hwnd = hwnd;
     wv2_ensure_host_subclass( hwnd );
+    wv2_arm_shared_graft();
     if (hwnd && IsWindow( hwnd ))
     {
         HANDLE ev = get_xaml_window_ready_event();

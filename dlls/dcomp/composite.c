@@ -572,7 +572,9 @@ static void collect_visual_frames(struct composition_device *device, struct comp
 
     if (visual->shared_visual_handle)
     {
+        TRACE("DCOMP: walking publisher visual %p handle %p\n", visual, visual->shared_visual_handle);
         child_root = resolve_shared_visual_root(visual->shared_visual_handle);
+        TRACE("DCOMP: resolved shared root %p (visual %p)\n", child_root, visual);
         if (child_root && child_root != visual)
             collect_visual_frames(device, target, child_root, target_hwnd, pos_x, pos_y, &world_m,
                     has_transform, xform_ver, effective_clip_ptr, depth + 1, force_redraw, queued);
