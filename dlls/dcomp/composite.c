@@ -1174,7 +1174,7 @@ static void dcomp_raise_shared_proxy_host(HWND target_hwnd, struct composition_v
 static RTL_CRITICAL_SECTION_DEBUG probe_cs_debug;
 static CRITICAL_SECTION probe_cs = { &probe_cs_debug, -1, 0, 0, 0, 0 };
 /* Returns TRUE when a probe may run now (budget + 500 ms spacing left). */
-static BOOL shared_proxy_probe_due(void)
+BOOL shared_proxy_probe_due(void)
 {
     static unsigned probes_left = 64;
     static DWORD last_probe_tick;
@@ -1192,7 +1192,7 @@ static BOOL shared_proxy_probe_due(void)
     return due;
 }
 
-static unsigned long long shared_proxy_probe_hash(IDXGISurface *dxgi_surface)
+unsigned long long shared_proxy_probe_hash(IDXGISurface *dxgi_surface)
 {
     ID3D11Device *device = NULL;
     ID3D11DeviceContext *context = NULL;

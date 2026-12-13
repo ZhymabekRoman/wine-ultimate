@@ -1010,6 +1010,25 @@ BOOL do_composite_dxgi_surface(struct composition_target *target,
         RECT r;
 
         SetRect(&r, dst_x, dst_y, dst_x + (LONG)dst_w, dst_y + (LONG)dst_h);
+        if (TRACE_ON(dcomp) && shared_proxy_probe_due())
+        {
+            /* Same time-gated probe budget as the shared-proxy surface hash:
+             * classify the PRESENT-SIDE source surface (is the app's own
+             * present path carrying Chromium pixels?) and stamp the tick so
+             * the classification aligns with gate screenshots. */
+            IDXGISurface *probe_surface;
+
+            if (SUCCEEDED(IUnknown_QueryInterface(texture, &IID_IDXGISurface,
+                    (void **)&probe_surface)))
+            {
+                unsigned long long probe = shared_proxy_probe_hash(probe_surface);
+
+                TRACE("DCOMP: batch-draw source tick %u hash %08x dims %ux%u\n",
+                        GetTickCount(), (unsigned)(probe >> 32),
+                        (unsigned)(probe >> 16) & 0xffff, (unsigned)probe & 0xffff);
+                IDXGISurface_Release(probe_surface);
+            }
+        }
         TRACE("DCOMP: batch-draw dst %ld,%ld %ux%u buf %ux%u use_proj %u m=[%.3f %.3f %.3f %.3f]\n",
                 dst_x, dst_y, dst_w, dst_h, buf_w, buf_h, use_proj_path,
                 world_transform ? world_transform->m[0][0] : 1.0f,

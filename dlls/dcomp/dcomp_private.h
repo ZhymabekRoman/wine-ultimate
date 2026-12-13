@@ -416,3 +416,8 @@ extern LONG g_batch_id_counter;
 
 
 #endif /* __WINE_DCOMP_PRIVATE_H */
+
+/* Diagnostic surface probe (composite.c): time-gated FNV-1a hash of a
+ * DXGI surface for the blank-vs-content classification traces. */
+BOOL shared_proxy_probe_due(void);
+unsigned long long shared_proxy_probe_hash(IDXGISurface *dxgi_surface);
