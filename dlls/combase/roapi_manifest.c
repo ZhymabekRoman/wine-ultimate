@@ -675,6 +675,7 @@ static BOOL WINAPI init_class_lib_cache( INIT_ONCE *once, void *param, void **ct
         { L"Microsoft.UI.Xaml.FrameworkElement",                        L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.UIElement",                               L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Hosting.ElementCompositionPreview",       L"windows.ui.xaml.dll" },
+        { L"Microsoft.UI.Xaml.Hosting.WindowsXamlManager",              L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Content.ContentExternalOutputLink",            L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Media.CompositionTarget",                 L"windows.ui.xaml.dll" },
         { L"Microsoft.UI.Xaml.Markup.XamlReader",                       L"windows.ui.xaml.dll" },
@@ -1062,6 +1063,7 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
         !wcscmp(classid, L"Microsoft.UI.Xaml.FrameworkElement") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml.UIElement") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml.Hosting.ElementCompositionPreview") ||
+        !wcscmp(classid, L"Microsoft.UI.Xaml.Hosting.WindowsXamlManager") ||
         !wcscmp(classid, L"Microsoft.UI.Content.ContentExternalOutputLink") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml.Media.CompositionTarget") ||
         !wcscmp(classid, L"Microsoft.UI.Xaml.Markup.XamlReader") ||
