@@ -1347,9 +1347,52 @@ static WCHAR *mta_fallback_classid_for( const WCHAR *classid )
     return NULL;
 }
 
+/* Wine builtin dlls load from the wine dll directory (where ntdll itself loads
+ * from) or the prefix's system32 (the atomically deployed copies); a packaged
+ * app's side-by-side provider loads from its package graph (WindowsApps, the
+ * app's own directory).  The builtin factories are apartment-agnostic and
+ * identity-stable (the XAML suite pins QI roundtrip identity on them), so the
+ * agile wrapper never wires the MTA fallback for them. */
+static BOOL module_is_builtin( HMODULE module )
+{
+    static WCHAR wine_dir[MAX_PATH];   /* the wine dll directory, probed once */
+    static SIZE_T wine_dir_len;
+    static BOOL probed;
+    WCHAR path[MAX_PATH];
+    DWORD len;
+    const WCHAR *sep;
+
+    if (!probed)
+    {
+        probed = TRUE;
+        if ((len = GetModuleFileNameW( GetModuleHandleW( L"ntdll.dll" ), wine_dir, MAX_PATH )))
+        {
+            WCHAR *slash = wcsrchr( wine_dir, '\\' );
+            if (slash) { *slash = 0; wine_dir_len = wcslen( wine_dir ); }
+        }
+    }
+    if (!GetModuleFileNameW( module, path, MAX_PATH )) return FALSE;
+    if (wine_dir_len && wcslen( path ) >= wine_dir_len &&
+        !_wcsnicmp( path, wine_dir, wine_dir_len ))
+        return TRUE;
+    for (sep = path; (sep = wcschr( sep, '\\' )); sep++)
+        if (!_wcsnicmp( sep, L"\\system32\\", 10 )) return TRUE;
+    return FALSE;
+}
+
+/* The MTA fallback is wired when the provider factory does not come from a
+ * builtin module: a builtin provider never refuses the caller's apartment, and
+ * a process-registered factory has no module at all — its refusal is exactly
+ * the pathological shape the fallback salvages. */
+static BOOL provider_fallback_eligible( HMODULE provider_mod )
+{
+    return !provider_mod || !module_is_builtin( provider_mod );
+}
+
 /* Wrap a freshly resolved factory for an agile class; a non-agile class (and an
  * out-of-memory wrap) keeps the provider factory as it was. */
-static IActivationFactory *agile_wrap_factory( IActivationFactory *factory, const WCHAR *classid )
+static IActivationFactory *agile_wrap_factory( IActivationFactory *factory, const WCHAR *classid,
+                                               HMODULE provider_mod )
 {
     struct agile_factory *impl;
 
@@ -1359,20 +1402,22 @@ static IActivationFactory *agile_wrap_factory( IActivationFactory *factory, cons
     if (!(impl = malloc( sizeof(*impl) ))) return factory;
     impl->IActivationFactory_iface.lpVtbl = &agile_factory_vtbl;
     impl->inner = factory;
-    impl->fallback_classid = mta_fallback_classid_for( classid );
+    impl->fallback_classid = provider_fallback_eligible( provider_mod ) ?
+                             mta_fallback_classid_for( classid ) : NULL;
     return (IActivationFactory *)impl;
 }
 
-/* The same wrap with the ThreadingModel probe (class_is_agile) already answered by
- * the factory cache's is_agile flag. */
-static IActivationFactory *agile_wrap_agile( IActivationFactory *factory, const WCHAR *classid )
+/* The same wrap with the ThreadingModel probe (class_is_agile) and the provider's
+ * builtin-ness (provider_fallback_eligible) already answered by the factory cache. */
+static IActivationFactory *agile_wrap_agile( IActivationFactory *factory, const WCHAR *classid,
+                                             BOOL builtin_provider )
 {
     struct agile_factory *impl;
 
     if (!(impl = malloc( sizeof(*impl) ))) return factory;
     impl->IActivationFactory_iface.lpVtbl = &agile_factory_vtbl;
     impl->inner = factory;
-    impl->fallback_classid = mta_fallback_classid_for( classid );
+    impl->fallback_classid = !builtin_provider ? mta_fallback_classid_for( classid ) : NULL;
     return (IActivationFactory *)impl;
 }
 
@@ -1409,6 +1454,7 @@ struct factory_cache_entry
     PFNGETACTIVATIONFACTORY pfn;        /* provider DllGetActivationFactory, kept loaded */
     HMODULE pfn_mod;                    /* module holding pfn (kept loaded) */
     BOOL is_agile;                      /* Level B: the factory pfn hands out answers IAgileObject */
+    BOOL builtin_provider;              /* the provider module is a wine builtin (no MTA fallback) */
     UINT64 gen;                         /* registered_factories_gen at resolve time */
 };
 
@@ -1432,7 +1478,7 @@ static UINT32 factory_cache_hash( const WCHAR *classid )
  * Returns TRUE when an entry matched; a hit whose provider call fails falls back to
  * full resolution by the caller. */
 static BOOL factory_cache_lookup( const WCHAR *classid, PFNGETACTIVATIONFACTORY *pfn_out,
-                                  BOOL *is_agile_out )
+                                  BOOL *is_agile_out, BOOL *builtin_provider_out )
 {
     struct factory_cache_entry *entry;
     UINT64 gen = registered_factories_gen;
@@ -1445,6 +1491,7 @@ static BOOL factory_cache_lookup( const WCHAR *classid, PFNGETACTIVATIONFACTORY 
         {
             *pfn_out = entry->pfn;
             *is_agile_out = entry->is_agile;
+            *builtin_provider_out = entry->builtin_provider;
             RtlReleaseSRWLockShared( &factory_cache_lock );
             return TRUE;
         }
@@ -1456,7 +1503,7 @@ static BOOL factory_cache_lookup( const WCHAR *classid, PFNGETACTIVATIONFACTORY 
 /* Exclusive-lock insert/overwrite of the (pfn, pfn_mod, is_agile) triple.  A pfn_mod
  * that is not NULL is kept loaded for the process life. */
 static void factory_cache_store( const WCHAR *classid, PFNGETACTIVATIONFACTORY pfn,
-                                 HMODULE pfn_mod, BOOL is_agile )
+                                 HMODULE pfn_mod, BOOL is_agile, BOOL builtin_provider )
 {
     struct factory_cache_entry *entry;
     UINT32 bucket = factory_cache_hash( classid ) & (FACTORY_CACHE_SIZE - 1);
@@ -1470,6 +1517,7 @@ static void factory_cache_store( const WCHAR *classid, PFNGETACTIVATIONFACTORY p
             entry->pfn = pfn;
             entry->pfn_mod = pfn_mod;
             entry->is_agile = is_agile;
+            entry->builtin_provider = builtin_provider;
             entry->gen = gen;
             RtlReleaseSRWLockExclusive( &factory_cache_lock );
             return;
@@ -1482,6 +1530,7 @@ static void factory_cache_store( const WCHAR *classid, PFNGETACTIVATIONFACTORY p
             entry->pfn = pfn;
             entry->pfn_mod = pfn_mod;
             entry->is_agile = is_agile;
+            entry->builtin_provider = builtin_provider;
             entry->gen = gen;
             entry->next = factory_cache[bucket];
             factory_cache[bucket] = entry;
@@ -1961,6 +2010,7 @@ HRESULT WINAPI DECLSPEC_HOTPATCH RoGetActivationFactory(HSTRING classid, REFIID 
 {
     PFNGETACTIVATIONFACTORY provider_pfn = NULL;
     BOOL cached_agile = FALSE;
+    BOOL cached_builtin = FALSE;
     IActivationFactory *factory;
     const WCHAR *raw;
     HMODULE module = NULL;
@@ -1993,12 +2043,12 @@ HRESULT WINAPI DECLSPEC_HOTPATCH RoGetActivationFactory(HSTRING classid, REFIID 
      * provider factory wrapped for agility when is_agile was recorded, the same object
      * the slow path returns.  Its fresh reference is released by the caller as on the
      * slow path.  A provider that fails this time falls through to full resolution. */
-    if (raw && factory_cache_lookup(raw, &provider_pfn, &cached_agile) && provider_pfn)
+    if (raw && factory_cache_lookup(raw, &provider_pfn, &cached_agile, &cached_builtin) && provider_pfn)
     {
         IActivationFactory *provider = NULL;
         if (SUCCEEDED(hr = provider_pfn(classid, &provider)))
         {
-            IActivationFactory *agile = cached_agile ? agile_wrap_agile( provider, raw ) : provider;
+            IActivationFactory *agile = cached_agile ? agile_wrap_agile( provider, raw, cached_builtin ) : provider;
             hr = IActivationFactory_QueryInterface( agile, iid, class_factory );
             IActivationFactory_Release( agile );
             return hr;
@@ -2008,11 +2058,13 @@ HRESULT WINAPI DECLSPEC_HOTPATCH RoGetActivationFactory(HSTRING classid, REFIID 
     hr = resolve_activation_factory(classid, iid, &factory, &module, &provider_pfn, &pfn_mod);
     if (SUCCEEDED(hr))
     {
+        BOOL builtin_provider = pfn_mod && module_is_builtin( pfn_mod );
+
         /* The apartment answer is RoGetActivationFactory's: wrap an agile class's
          * factory so the returned object answers IAgileObject, then hand out the
          * requested interface (transparently the provider factory's, except the
          * agile marker). */
-        IActivationFactory *agile = agile_wrap_factory( factory, raw );
+        IActivationFactory *agile = agile_wrap_factory( factory, raw, pfn_mod );
         hr = IActivationFactory_QueryInterface( agile, iid, class_factory );
         if (SUCCEEDED(hr))
         {
@@ -2028,7 +2080,7 @@ HRESULT WINAPI DECLSPEC_HOTPATCH RoGetActivationFactory(HSTRING classid, REFIID 
                 IUnknown *probe = NULL;
                 BOOL is_agile = SUCCEEDED(IActivationFactory_QueryInterface( agile, &IID_IAgileObject, (void **)&probe ));
                 if (is_agile) IUnknown_Release( probe );
-                factory_cache_store( raw, provider_pfn, pfn_mod, is_agile );
+                factory_cache_store( raw, provider_pfn, pfn_mod, is_agile, builtin_provider );
             }
         }
         IActivationFactory_Release( agile );
