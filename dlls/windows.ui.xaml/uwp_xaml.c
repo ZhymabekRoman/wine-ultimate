@@ -1265,6 +1265,13 @@ static void uwp_element_destroy( struct uwp_element *impl )
 
     if (!impl) return;
 
+    if (impl->ftm_marshal)
+    {
+        IUnknown *ftm = impl->ftm_marshal;
+        impl->ftm_marshal = NULL;
+        IUnknown_Release( ftm );
+    }
+
     if (g_tls_elem_create.prov_first == impl) g_tls_elem_create.prov_first = NULL;
     if (g_tls_elem_create.prov_uc == impl) g_tls_elem_create.prov_uc = NULL;
 

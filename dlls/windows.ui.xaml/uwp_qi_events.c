@@ -889,6 +889,28 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IMarshal ))
+    {
+        /* WinRT objects are agile: the projection asks the instance for
+         * IMarshal right after activation (TrayIconManager builds the
+         * BitmapImage on a worker thread) and falls back to a proxied
+         * channel that fails with RPC_E_WRONG_THREAD (0x8001010e) when
+         * the instance refuses.  Serve the free-threaded marshaler the
+         * same way the class factories (uwp_cf_QI) do. */
+        IUnknown *ftm = impl->ftm_marshal;
+        if (!ftm)
+        {
+            IUnknown *created = NULL;
+            if (SUCCEEDED( CoCreateFreeThreadedMarshaler( (IUnknown *)&impl->IInspectable_iface, &created ) ))
+            {
+                if (InterlockedCompareExchangePointer( (void **)&impl->ftm_marshal, created, NULL ))
+                    IUnknown_Release( created ); /* lost the race */
+                ftm = impl->ftm_marshal;
+            }
+        }
+        if (!ftm) return E_OUTOFMEMORY;
+        return IUnknown_QueryInterface( ftm, &IID_IMarshal, out );
+    }
     if (IsEqualGUID( iid, &IID_IAgileObject ))
     {
         if (impl->delegating && impl->outer)

@@ -700,13 +700,14 @@ struct uwp_element
     UINT32 scp_seq;
     HWND island_hwnd;
     IInspectable *outer;
+    IUnknown *ftm_marshal;       /* lazy free-threaded marshaler served for IID_IMarshal (agility) */
     UINT8 delegating;            /* outer is a real app-side element (answers IUIElement): refcounts delegate to it */
     UINT8 outer_pinned;          /* visual tree holds an explicit AddRef on outer to prevent GC while live */
     UINT8 in_visual_tree;        /* attached to a live visual tree / window / island / named table */
     enum uwp_elem_kind kind;
     UINT64 class_flags;
     UINT64 class_flags2;
-    WCHAR class_name[128];
+    WCHAR class_name[96];
     WCHAR name[64];
     WCHAR *text;
     UINT32 text_len;

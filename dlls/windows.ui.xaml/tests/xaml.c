@@ -80,6 +80,21 @@ static void test_BitmapImage_factory_agile(void)
     check_interface( factory, &IID_IMarshal, FALSE );
     check_interface( factory, &IID_IAgileObject, FALSE );
 
+    /* the activated instance must be agile too: TrayIconManager builds the
+     * BitmapImage on a worker thread and the projection QIs IAgileObject
+     * right after activation to decide between agile and proxied access */
+    {
+        IInspectable *instance = (void *)0xdeadbeef;
+        hr = IActivationFactory_ActivateInstance( factory, &instance );
+        ok( hr == S_OK, "ActivateInstance got hr %#lx.\n", hr );
+        if (hr == S_OK)
+        {
+            check_interface( instance, &IID_IMarshal, FALSE );
+            check_interface( instance, &IID_IAgileObject, FALSE );
+            IInspectable_Release( instance );
+        }
+    }
+
     IActivationFactory_Release( factory );
     winetest_pop_context();
 }
