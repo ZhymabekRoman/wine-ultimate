@@ -42,11 +42,34 @@ struct startup_task_async
     const void *vtbl;
     const void *vtbl_async_info;
     LONG ref;
+    void *pending_handler;   /* queued by put_Completed, fired at the first getter */
 };
 
 static inline struct startup_task_async *startup_task_async_from_info( void *iface )
 {
     return (struct startup_task_async *)((char *)iface - offsetof(struct startup_task_async, vtbl_async_info));
+}
+
+static inline struct startup_task_async *startup_task_async_from_op( void *iface )
+{
+    return (struct startup_task_async *)((char *)iface - offsetof(struct startup_task_async, vtbl));
+}
+
+/* Born-completed IAsyncOperations on Windows never invoke the handler inside
+ * put_Completed (SchedulerXxx/TP defer it): CoreRT's await glue attaches state
+ * after that call returns, and an inline fire races it.  Queue the handler and
+ * fire it at the first getter call, when the await is fully attached. */
+static void startup_task_async_fire( struct startup_task_async *async )
+{
+    void *handler = async->pending_handler;
+    void **vtbl;
+    HRESULT (STDMETHODCALLTYPE *invoke)( void *, void *, UINT32 );
+
+    if (!handler) return;
+    async->pending_handler = NULL;
+    vtbl = *(void ***)handler;
+    invoke = (void *)vtbl[3];
+    if (invoke) invoke( handler, &async->vtbl, 1 /* Completed */ );
 }
 
 static HRESULT WINAPI startup_task_async_QueryInterface( void *iface, REFIID iid, void **out )
@@ -99,29 +122,50 @@ static HRESULT WINAPI startup_task_async_GetTrustLevel( void *iface, TrustLevel 
 }
 static HRESULT WINAPI startup_task_async_put_Completed( void *iface, void *handler )
 {
-    if (handler)
-    {
-        void **vtbl = *(void ***)handler;
-        HRESULT (STDMETHODCALLTYPE *invoke)(void *, void *, UINT32) = (void *)vtbl[3];
-        if (invoke) invoke( handler, iface, 1 /* Completed */ );
-    }
+    /* born-completed: queue the handler, fire it at the first getter */
+    startup_task_async_from_op( iface )->pending_handler = handler;
     return S_OK;
 }
 static HRESULT WINAPI startup_task_async_get_Completed( void *iface, void **handler )
 {
+    startup_task_async_fire( startup_task_async_from_op( iface ) );
     if (handler) *handler = NULL;
     return S_OK;
 }
 static HRESULT WINAPI startup_task_async_GetResults( void *iface, void **results )
 {
+    startup_task_async_fire( startup_task_async_from_op( iface ) );
     if (results) *results = (void *)&startup_task_obj;
     return S_OK;
 }
-static HRESULT WINAPI startup_task_async_get_Id( void *iface, UINT32 *id ) { if (id) *id = 1; return S_OK; }
-static HRESULT WINAPI startup_task_async_get_Status( void *iface, UINT32 *status ) { if (status) *status = 1 /* Completed */; return S_OK; }
-static HRESULT WINAPI startup_task_async_get_ErrorCode( void *iface, HRESULT *code ) { if (code) *code = S_OK; return S_OK; }
-static HRESULT WINAPI startup_task_async_Cancel( void *iface ) { return S_OK; }
-static HRESULT WINAPI startup_task_async_Close( void *iface ) { return S_OK; }
+static HRESULT WINAPI startup_task_async_get_Id( void *iface, UINT32 *id )
+{
+    startup_task_async_fire( startup_task_async_from_info( iface ) );
+    if (id) *id = 1;
+    return S_OK;
+}
+static HRESULT WINAPI startup_task_async_get_Status( void *iface, UINT32 *status )
+{
+    startup_task_async_fire( startup_task_async_from_info( iface ) );
+    if (status) *status = 1 /* Completed */;
+    return S_OK;
+}
+static HRESULT WINAPI startup_task_async_get_ErrorCode( void *iface, HRESULT *code )
+{
+    startup_task_async_fire( startup_task_async_from_info( iface ) );
+    if (code) *code = S_OK;
+    return S_OK;
+}
+static HRESULT WINAPI startup_task_async_Cancel( void *iface )
+{
+    startup_task_async_fire( startup_task_async_from_info( iface ) );
+    return S_OK;
+}
+static HRESULT WINAPI startup_task_async_Close( void *iface )
+{
+    startup_task_async_fire( startup_task_async_from_info( iface ) );
+    return S_OK;
+}
 
 static HRESULT WINAPI startup_task_async_info_QueryInterface( void *iface, REFIID iid, void **out )
 {

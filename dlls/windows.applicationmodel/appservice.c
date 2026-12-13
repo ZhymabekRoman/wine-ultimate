@@ -57,6 +57,7 @@ struct appsvc_async
     const void *vtbl;          /* IAsyncOperation<AppServiceConnectionStatus> */
     const void *vtbl_info;     /* IAsyncInfo */
     LONG ref;
+    void *pending_handler;     /* queued by put_Completed, fired at the first getter */
 };
 
 static inline struct appsvc_async *appsvc_async_from_info( void *iface )
@@ -118,24 +119,44 @@ static HRESULT WINAPI appsvc_async_GetTrustLevel( void *iface, TrustLevel *level
     if (level) *level = BaseTrust;
     return S_OK;
 }
+/* Born-completed IAsyncOperations on Windows never invoke the handler inside
+ * put_Completed: CoreRT's await glue still attaches state after that call
+ * returns, and an inline fire races it (WinStore.App+0x1c69560 NRE).  Queue
+ * the handler and fire it at the first getter call, when the await is fully
+ * attached — matching the SchedulerXxx/TP-deferred Windows semantics. */
+static void appsvc_async_fire( struct appsvc_async *impl )
+{
+    void *handler = impl->pending_handler;
+    void **vtbl;
+    HRESULT (STDMETHODCALLTYPE *invoke)( void *, void *, UINT32 );
+
+    if (!handler) return;
+    impl->pending_handler = NULL;
+    vtbl = *(void ***)handler;
+    invoke = (void *)vtbl[3];
+    if (invoke) invoke( handler, &impl->vtbl, 1 /* AsyncStatus_Completed */ );
+    ((ULONG (STDMETHODCALLTYPE *)( void * ))vtbl[2])( handler ); /* Release queued ref */
+}
 static HRESULT WINAPI appsvc_async_put_Completed( void *iface, void *handler )
 {
-    /* born-completed: fire the handler with AsyncStatus_Completed (1) */
+    struct appsvc_async *impl = iface;
+    /* born-completed: queue the handler, fire it at the first getter */
     if (handler)
     {
-        void **vtbl = *(void ***)handler;
-        HRESULT (STDMETHODCALLTYPE *invoke)( void *, void *, UINT32 ) = (void *)vtbl[3];
-        if (invoke) invoke( handler, iface, 1 );
+        impl->pending_handler = handler;
+        ((ULONG (STDMETHODCALLTYPE *)( void * ))(*(void ***)handler)[1])( handler ); /* AddRef */
     }
     return S_OK;
 }
 static HRESULT WINAPI appsvc_async_get_Completed( void *iface, void **handler )
 {
+    appsvc_async_fire( iface );
     if (handler) *handler = NULL;
     return S_OK;
 }
 static HRESULT WINAPI appsvc_async_GetResults( void *iface, LONG *value )
 {
+    appsvc_async_fire( iface );
     /* AppServiceConnectionStatus::Success = 0 */
     if (value) *value = 0;
     return S_OK;
@@ -168,21 +189,32 @@ static HRESULT WINAPI appsvc_async_info_GetTrustLevel( void *iface, TrustLevel *
 }
 static HRESULT WINAPI appsvc_async_get_Id( void *iface, UINT32 *id )
 {
+    appsvc_async_fire( appsvc_async_from_info( iface ) );
     if (id) *id = 1;
     return S_OK;
 }
 static HRESULT WINAPI appsvc_async_get_Status( void *iface, UINT32 *status )
 {
+    appsvc_async_fire( appsvc_async_from_info( iface ) );
     if (status) *status = 1; /* AsyncStatus::Completed */
     return S_OK;
 }
 static HRESULT WINAPI appsvc_async_get_ErrorCode( void *iface, HRESULT *code )
 {
+    appsvc_async_fire( appsvc_async_from_info( iface ) );
     if (code) *code = S_OK;
     return S_OK;
 }
-static HRESULT WINAPI appsvc_async_Cancel( void *iface ) { return S_OK; }
-static HRESULT WINAPI appsvc_async_Close( void *iface ) { return S_OK; }
+static HRESULT WINAPI appsvc_async_Cancel( void *iface )
+{
+    appsvc_async_fire( appsvc_async_from_info( iface ) );
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_async_Close( void *iface )
+{
+    appsvc_async_fire( appsvc_async_from_info( iface ) );
+    return S_OK;
+}
 
 static const void *appsvc_async_vtbl[] =
 {

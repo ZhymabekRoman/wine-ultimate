@@ -785,6 +785,34 @@ static void test_winappsdk_dependency_graph( void )
     }
 }
 
+/* Minimal IAsyncOperationCompletedHandler<AppServiceConnectionStatus> for the
+ * born-completed deferral check. */
+struct test_appsvc_handler
+{
+    const void **vtbl;
+    int invoked;
+};
+
+static HRESULT WINAPI test_appsvc_handler_qi( void *t, const GUID *iid, void **out )
+{
+    *out = t;
+    return S_OK;
+}
+static ULONG WINAPI test_appsvc_handler_addref( void *t ) { return 2; }
+static ULONG WINAPI test_appsvc_handler_release( void *t ) { return 1; }
+static HRESULT WINAPI test_appsvc_handler_invoke( void *t, void *async, UINT32 status )
+{
+    ((struct test_appsvc_handler *)t)->invoked++;
+    return S_OK;
+}
+static const void *test_appsvc_handler_vtbl[] =
+{
+    test_appsvc_handler_qi,
+    test_appsvc_handler_addref,
+    test_appsvc_handler_release,
+    test_appsvc_handler_invoke,
+};
+
 static void test_AppServiceConnection(void)
 {
     static const WCHAR class_name[] = L"Windows.ApplicationModel.AppService.AppServiceConnection";
@@ -860,7 +888,16 @@ static void test_AppServiceConnection(void)
         {
             HRESULT (WINAPI *get_results)( void *, LONG * ) = (void *)(*(void ***)op)[8];
             HRESULT (WINAPI *op_qi)( void *, const GUID *, void ** ) = (void *)(*(void ***)op)[0];
+            HRESULT (WINAPI *put_completed)( void *, void * ) = (void *)(*(void ***)op)[6];
+            struct test_appsvc_handler handler = { test_appsvc_handler_vtbl, 0 };
             IInspectable *tracker = NULL;
+
+            /* Born-completed ops must NOT fire the handler inside
+             * put_Completed: Windows defers the completion (SchedulerXxx/TP),
+             * and an inline fire races the await glue's attachment. */
+            hr = put_completed( op, &handler );
+            ok( hr == S_OK, "put_Completed got hr %#lx.\n", hr );
+            ok( handler.invoked == 0, "handler fired inside put_Completed (%d times).\n", handler.invoked );
 
             hr = op_qi( op, &IID_IReferenceTracker_test, (void **)&tracker );
             ok( hr == S_OK && tracker, "operation QI IReferenceTracker got hr %#lx.\n", hr );
@@ -871,6 +908,7 @@ static void test_AppServiceConnection(void)
 
             hr = get_status( op, &status );
             ok( hr == S_OK && status == 1 /* Completed */, "IAsyncInfo.Status got hr %#lx status %u.\n", hr, status );
+            ok( handler.invoked == 1, "handler not fired at the first getter (%d times).\n", handler.invoked );
             hr = get_results( op, &results );
             ok( hr == S_OK && results == 0 /* AppServiceConnectionStatus::Success */,
                 "GetResults got hr %#lx value %ld.\n", hr, results );
