@@ -577,6 +577,132 @@ done:
     IDCompositionDevice_Release(device);
 }
 
+/*
+ * Publisher registry for the sync-controller graft: every visual that owns a
+ * shared visual handle (created through CreateSharedResource(),
+ * OpenSharedResourceHandle() or DCompPrivates_CreateSharedVisualHandle()) is
+ * remembered, newest first, and DCompPrivates_GetLatestSharedVisual() hands
+ * the newest one out.  The WebView2 sync loader export bypasses the async
+ * CompositionController handler, so nothing else inserts the published visual
+ * into the root tree.
+ */
+static void test_shared_visual_publisher_registry(IDXGIDevice *dxgi_device)
+{
+    HMODULE module;
+    HRESULT (WINAPI *pGetLatestSharedVisual)(IDCompositionVisual **visual);
+    IDCompositionDevice *device;
+    IUnknown *partner = NULL, *unknown;
+    IDCompositionVisual *visual1 = NULL, *visual2 = NULL, *latest = NULL;
+    HRESULT (WINAPI *pCreateSharedResource)( void *, REFIID, void ** );
+    HRESULT (WINAPI *pOpenSharedResourceHandle)( void *, IUnknown *, HANDLE * );
+    HANDLE handle1 = NULL, handle2 = NULL;
+    HRESULT hr;
+
+    module = LoadLibraryW(L"dcomp.dll");
+    pGetLatestSharedVisual = (void *)GetProcAddress(module, "DCompPrivates_GetLatestSharedVisual");
+    ok(pGetLatestSharedVisual != NULL, "DCompPrivates_GetLatestSharedVisual is not exported.\n");
+    if (!pGetLatestSharedVisual)
+    {
+        FreeLibrary(module);
+        return;
+    }
+
+    device = NULL;
+    hr = pDCompositionCreateDevice(dxgi_device, &IID_IDCompositionDevice, (void **)&device);
+    ok(hr == S_OK, "DCompositionCreateDevice hr %#lx, expected S_OK.\n", hr);
+    if (FAILED(hr) || !device)
+        goto done;
+
+    hr = IDCompositionDevice_QueryInterface(device, &IID_dcomp_desktop_device_partner, (void **)&partner);
+    ok(hr == S_OK, "partner QI {d14b6158} hr %#lx, expected S_OK.\n", hr);
+    if (FAILED(hr) || !partner)
+        goto done;
+
+    pCreateSharedResource = (void *)((*(void ***)partner)[27]);
+    pOpenSharedResourceHandle = (void *)((*(void ***)partner)[28]);
+
+    /* Publish two visuals in order; the registry must hand back the newest. */
+    hr = pCreateSharedResource(partner, &IID_IDCompositionVisual, (void **)&visual1);
+    ok(hr == S_OK, "CreateSharedResource #1 hr %#lx, expected S_OK.\n", hr);
+    if (FAILED(hr) || !visual1)
+        goto done;
+    hr = pOpenSharedResourceHandle(partner, (IUnknown *)visual1, &handle1);
+    ok(hr == S_OK, "OpenSharedResourceHandle #1 hr %#lx, expected S_OK.\n", hr);
+    if (FAILED(hr))
+        goto done;
+
+    latest = NULL;
+    hr = pGetLatestSharedVisual(&latest);
+    ok(hr == S_OK, "GetLatestSharedVisual after publish #1 hr %#lx, expected S_OK.\n", hr);
+    ok(latest != NULL, "GetLatestSharedVisual returned no visual after publish #1.\n");
+    if (SUCCEEDED(hr) && latest)
+    {
+        unknown = NULL;
+        hr = IDCompositionVisual_QueryInterface(latest, &IID_IDCompositionVisual, (void **)&unknown);
+        ok(hr == S_OK, "latest #1 QI IDCompositionVisual hr %#lx, expected S_OK.\n", hr);
+        if (SUCCEEDED(hr))
+            IUnknown_Release(unknown);
+        hr = IDCompositionVisual_SetOffsetX(latest, 1.0f);
+        ok(hr == S_OK, "latest #1 SetOffsetX hr %#lx, expected S_OK.\n", hr);
+        IDCompositionVisual_Release(latest);
+        latest = NULL;
+    }
+
+    hr = pCreateSharedResource(partner, &IID_IDCompositionVisual, (void **)&visual2);
+    ok(hr == S_OK, "CreateSharedResource #2 hr %#lx, expected S_OK.\n", hr);
+    if (FAILED(hr) || !visual2)
+        goto done;
+    hr = pOpenSharedResourceHandle(partner, (IUnknown *)visual2, &handle2);
+    ok(hr == S_OK, "OpenSharedResourceHandle #2 hr %#lx, expected S_OK.\n", hr);
+    if (FAILED(hr))
+        goto done;
+
+    latest = NULL;
+    hr = pGetLatestSharedVisual(&latest);
+    ok(hr == S_OK, "GetLatestSharedVisual after publish #2 hr %#lx, expected S_OK.\n", hr);
+    ok(latest != NULL, "GetLatestSharedVisual returned no visual after publish #2.\n");
+    ok(latest != (IDCompositionVisual *)visual1, "GetLatestSharedVisual returned the stale visual #1.\n");
+    if (SUCCEEDED(hr) && latest)
+        IDCompositionVisual_Release(latest);
+    latest = NULL;
+
+    /* Releasing the newest publisher drops it from the registry: the latest
+     * entry must no longer be visual #2. */
+    {
+        IDCompositionVisual *stale = visual2;
+        IDCompositionVisual_Release(visual2);
+        visual2 = NULL;
+
+        hr = pGetLatestSharedVisual(&latest);
+        ok(hr == S_OK, "GetLatestSharedVisual after release #2 hr %#lx, expected S_OK.\n", hr);
+        ok(latest != stale, "registry kept a released publisher.\n");
+    }
+    if (SUCCEEDED(hr) && latest)
+        IDCompositionVisual_Release(latest);
+    latest = NULL;
+
+    /* NULL out fails cleanly. */
+    hr = pGetLatestSharedVisual(NULL);
+    ok(hr == E_POINTER, "GetLatestSharedVisual(NULL) hr %#lx, expected E_POINTER.\n", hr);
+
+done:
+    if (latest)
+        IDCompositionVisual_Release(latest);
+    if (visual2)
+        IDCompositionVisual_Release(visual2);
+    if (visual1)
+        IDCompositionVisual_Release(visual1);
+    if (handle1 && handle1 != INVALID_HANDLE_VALUE)
+        CloseHandle(handle1);
+    if (handle2 && handle2 != INVALID_HANDLE_VALUE)
+        CloseHandle(handle2);
+    if (partner)
+        IUnknown_Release(partner);
+    if (device)
+        IDCompositionDevice_Release(device);
+    FreeLibrary(module);
+}
+
 START_TEST(dcomp_chromium)
 {
     IDCompositionDevice *device;
@@ -613,6 +739,7 @@ START_TEST(dcomp_chromium)
     test_virtual_surface(dxgi_device);
     test_device_entry_points_and_state(dxgi_device);
     test_desktop_device_partner(dxgi_device);
+    test_shared_visual_publisher_registry(dxgi_device);
 
     /* A device created without a rendering device must still complete the sequence:
      * the composition surface factory is built on a default D3D11 device. */

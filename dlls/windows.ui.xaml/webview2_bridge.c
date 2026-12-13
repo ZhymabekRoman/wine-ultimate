@@ -1254,6 +1254,106 @@ static ULONG WINAPI wv2h_Release( void *t )
     return r;
 }
 
+/* Composition graft: attach the bridge visual to the root visual tree and
+ * publish it to the browser as the root visual target.  Shared by the async
+ * ctrl handler and the sync loader path (the sync export never runs the ctrl
+ * handler, so without this the browser's shared-visual content is never
+ * inserted into the app's root tree). */
+static BOOL wv2_graft_composition( struct xaml_element *impl, void *controller, const RECT *rc )
+{
+    ICoreWebView2CompositionController *comp_ctrl = NULL;
+    IDCompositionVisual *root, *vis;
+    D2D_RECT_F clip = { 0.0f, 0.0f, (float)rc->right, (float)rc->bottom };
+    HRESULT hr_add, hr_rv;
+
+    if (FAILED( ((IUnknown *)controller)->lpVtbl->QueryInterface(
+            (IUnknown *)controller, &IID_ICoreWebView2CompositionController_g, (void **)&comp_ctrl) ) || !comp_ctrl)
+        return FALSE;
+
+    root = xaml_get_dcomp_root_visual();
+    vis = impl->visual;
+    if (!vis) { xaml_create_dcomp_visual( &impl->visual ); vis = impl->visual; }
+    if (root)
+        IDCompositionVisual_SetClip( root, &clip );
+    if (vis)
+        IDCompositionVisual_SetClip( vis, &clip );
+    if (root && vis && vis != root && !impl->visual_attached)
+    {
+        hr_add = IDCompositionVisual_AddVisual( root, vis, TRUE, NULL );
+        if (SUCCEEDED( hr_add ))
+        {
+            impl->visual_attached = TRUE;
+            xaml_dcomp_commit();
+        }
+        TRACE( "wv2_graft_composition: AddVisual root=%p vis=%p hr=%#lx\n", root, vis, hr_add );
+    }
+    if (vis)
+    {
+        hr_rv = comp_ctrl->lpVtbl->put_RootVisualTarget( comp_ctrl, (IUnknown *)vis );
+        if (SUCCEEDED( hr_rv ))
+        {
+            impl->has_comp_ctrl = TRUE;
+            xaml_dcomp_commit();
+        }
+        TRACE( "wv2_graft_composition: put_RootVisualTarget hr=%#lx\n", hr_rv );
+    }
+    impl->loader_comp_ctrl = comp_ctrl;
+    TRACE( "wv2_graft_composition: controller %p comp_ctrl %p visual %p root %p\n", controller, comp_ctrl, vis, root );
+    return TRUE;
+}
+
+/* Sync-path fallback: the newest app-published shared visual (one that owns a
+ * shared visual handle, registered by dcomp) gets inserted into the root
+ * visual tree — the step the managed host relies on the async
+ * CompositionController handler for, and which the sync loader export
+ * bypasses.  No controller object is involved, so only the root-tree side of
+ * the graft runs; the browser already holds the published handle. */
+static void wv2_graft_published_shared_visual( struct xaml_element *impl, const RECT *rc )
+{
+    static HRESULT (WINAPI *p_get_latest)( IDCompositionVisual ** );
+    static BOOL resolve_attempted;
+    static IDCompositionVisual *grafted;
+    IDCompositionVisual *root, *vis = NULL;
+    D2D_RECT_F clip = { 0.0f, 0.0f, (float)rc->right, (float)rc->bottom };
+    HRESULT hr_add;
+
+    if (!resolve_attempted)
+    {
+        HMODULE dcomp = GetModuleHandleW( L"dcomp.dll" );
+        resolve_attempted = TRUE;
+        if (!dcomp) dcomp = LoadLibraryW( L"dcomp.dll" );
+        if (dcomp)
+            p_get_latest = (void *)GetProcAddress( dcomp, "DCompPrivates_GetLatestSharedVisual" );
+    }
+    if (!p_get_latest || FAILED( p_get_latest( &vis ) ) || !vis)
+        return;
+    if (grafted == vis)
+    {
+        IDCompositionVisual_Release( vis );
+        return;
+    }
+
+    root = xaml_get_dcomp_root_visual();
+    if (!root)
+    {
+        IDCompositionVisual_Release( vis );
+        return;
+    }
+
+    IDCompositionVisual_SetClip( root, &clip );
+    hr_add = IDCompositionVisual_AddVisual( root, vis, TRUE, NULL );
+    TRACE( "wv2_graft_published_shared_visual: AddVisual root=%p shared_vis=%p hr=%#lx\n", root, vis, hr_add );
+    if (SUCCEEDED( hr_add ))
+    {
+        grafted = vis;
+        xaml_dcomp_commit();
+    }
+    else
+    {
+        IDCompositionVisual_Release( vis );
+    }
+}
+
 static HRESULT WINAPI wv2_ctrl_handler_Invoke( void *t, HRESULT hr, void *controller )
 {
     struct wv2_ctrl_handler *h = t;
@@ -1287,40 +1387,9 @@ static HRESULT WINAPI wv2_ctrl_handler_Invoke( void *t, HRESULT hr, void *contro
                     rc = cr;
             }
 
-            if (SUCCEEDED( ((IUnknown *)controller)->lpVtbl->QueryInterface(
-                    (IUnknown *)controller, &IID_ICoreWebView2CompositionController_g, (void **)&comp_ctrl) ) && comp_ctrl)
-            {
-                IDCompositionVisual *root = xaml_get_dcomp_root_visual();
-                IDCompositionVisual *vis = h->impl->visual;
-                D2D_RECT_F clip = { 0.0f, 0.0f, (float)rc.right, (float)rc.bottom };
-                if (!vis) { xaml_create_dcomp_visual( &h->impl->visual ); vis = h->impl->visual; }
-                if (root)
-                    IDCompositionVisual_SetClip( root, &clip );
-                if (vis)
-                    IDCompositionVisual_SetClip( vis, &clip );
-                if (root && vis && vis != root && !h->impl->visual_attached)
-                {
-                    HRESULT hr_add = IDCompositionVisual_AddVisual( root, vis, TRUE, NULL );
-                    if (SUCCEEDED( hr_add ))
-                    {
-                        h->impl->visual_attached = TRUE;
-                        xaml_dcomp_commit();
-                    }
-                    TRACE( "wv2_ctrl_handler_Invoke: AddVisual root=%p vis=%p scale=%.2f hr=%#lx\n", root, vis, scale, hr_add );
-                }
-                TRACE( "wv2_ctrl_handler_Invoke: found CompositionController %p visual=%p root=%p scale=%.2f\n", comp_ctrl, vis, root, scale );
-                if (vis)
-                {
-                    HRESULT hr_rv = comp_ctrl->lpVtbl->put_RootVisualTarget( comp_ctrl, (IUnknown *)vis );
-                    if (SUCCEEDED( hr_rv ))
-                    {
-                        h->impl->has_comp_ctrl = TRUE;
-                        xaml_dcomp_commit();
-                    }
-                    TRACE( "wv2_ctrl_handler_Invoke: put_RootVisualTarget hr=%#lx\n", hr_rv );
-                }
-                h->impl->loader_comp_ctrl = comp_ctrl;
-            }
+            if (wv2_graft_composition( h->impl, controller, &rc ))
+                TRACE( "wv2_ctrl_handler_Invoke: grafted composition controller %p scale=%.2f\n",
+                       h->impl->loader_comp_ctrl, scale );
 
             if (SUCCEEDED( ((IUnknown *)controller)->lpVtbl->QueryInterface(
                     (IUnknown *)controller, &IID_ICoreWebView2Controller_g, (void **)&ctrl) ) && ctrl)
@@ -1571,6 +1640,29 @@ static HRESULT WINAPI wv2_env_handler_Invoke( void *t, HRESULT hr, void *env )
                 h->impl->real_loader = FALSE;
                 h->impl->loader_core = core;
                 trigger_core_webview2_initialized( h->impl, &h->impl->IWebView2_iface );
+            }
+            if (SUCCEEDED( hr2 ) && core)
+            {
+                /* The sync export returns the bare core webview: the ctrl
+                 * handler (and with it the async composition graft) never
+                 * runs on this path.  Complete the wiring against the real
+                 * spawned browser: graft via a CompositionController QI when
+                 * the sync object answers it, otherwise graft the newest
+                 * app-published shared visual into the root tree. */
+                RECT rc;
+                SIZE sz;
+                float scale = 1.0f;
+
+                xaml_get_layout_metrics( hw, &sz, &scale );
+                SetRect( &rc, 0, 0, sz.cx, sz.cy );
+                if (hw && IsWindow( hw ))
+                {
+                    RECT cr;
+                    if (GetClientRect( hw, &cr ) && cr.right > 0 && cr.bottom > 0)
+                        rc = cr;
+                }
+                if (!wv2_graft_composition( h->impl, core, &rc ))
+                    wv2_graft_published_shared_visual( h->impl, &rc );
             }
             {
                 SIZE sz;

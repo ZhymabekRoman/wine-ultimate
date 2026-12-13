@@ -58,6 +58,76 @@ static IDCompositionVisual *shared_visual_cache_lookup(HANDLE handle);
 
 static struct list shared_visual_cache = LIST_INIT(shared_visual_cache);
 
+/*
+ * Publisher registry: app-side visuals that own a shared visual handle.  The
+ * WebView2 sync loader export (CreateCoreWebView2ControllerSync) returns the
+ * bare core webview and bypasses the async CompositionController handler, so
+ * nobody performs the root-tree insertion the async path does; the bridge
+ * grafts the newest publisher with DCompPrivates_GetLatestSharedVisual().
+ */
+struct shared_publisher_entry
+{
+    IDCompositionVisual *visual;
+    struct list entry;
+};
+static struct list shared_publisher_visuals = LIST_INIT(shared_publisher_visuals);
+
+/* dcomp_cs held. */
+static void shared_publisher_add(IDCompositionVisual *visual)
+{
+    struct shared_publisher_entry *entry;
+
+    LIST_FOR_EACH_ENTRY(entry, &shared_publisher_visuals, struct shared_publisher_entry, entry)
+        if (entry->visual == visual)
+            return;
+
+    if ((entry = malloc(sizeof(*entry))))
+    {
+        entry->visual = visual;
+        list_add_head(&shared_publisher_visuals, &entry->entry);
+    }
+}
+
+/* dcomp_cs held. */
+void dcomp_unregister_shared_visual_publisher(struct composition_visual *visual)
+{
+    IDCompositionVisual *iface = (IDCompositionVisual *)&visual->IDCompositionVisualUnknown_iface;
+    struct shared_publisher_entry *entry, *next;
+
+    LIST_FOR_EACH_ENTRY_SAFE(entry, next, &shared_publisher_visuals, struct shared_publisher_entry, entry)
+    {
+        if (entry->visual == iface)
+        {
+            list_remove(&entry->entry);
+            free(entry);
+        }
+    }
+}
+
+HRESULT WINAPI DCompPrivates_GetLatestSharedVisual(IDCompositionVisual **out)
+{
+    struct shared_publisher_entry *entry;
+    HRESULT hr = E_FAIL;
+
+    if (!out)
+        return E_POINTER;
+    *out = NULL;
+
+    dcomp_lock();
+    LIST_FOR_EACH_ENTRY(entry, &shared_publisher_visuals, struct shared_publisher_entry, entry)
+    {
+        IDCompositionVisual_AddRef(entry->visual);
+        *out = entry->visual;
+        hr = S_OK;
+        break;
+    }
+    dcomp_unlock();
+
+    if (SUCCEEDED(hr))
+        TRACE("returning newest publisher visual %p\n", *out);
+    return hr;
+}
+
 static IDCompositionVisual *shared_visual_cache_lookup(HANDLE handle)
 {
     struct shared_visual_entry *entry;
@@ -776,6 +846,9 @@ HRESULT WINAPI DCompositionCreateSharedVisualHandle(HANDLE *handle)
             }
             SERVER_END_REQ;
             TRACE("DCOMP: DCompositionCreateSharedVisualHandle created and bound target_root %p to handle %p\n", visual, *handle);
+            dcomp_lock();
+            shared_publisher_add( (IDCompositionVisual *)&visual->IDCompositionVisualUnknown_iface );
+            dcomp_unlock();
         }
     }
 

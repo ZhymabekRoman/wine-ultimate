@@ -92,6 +92,7 @@ static ULONG STDMETHODCALLTYPE visual_Release(IDCompositionVisualUnknown *iface)
         visual->wined3d_swapchain = NULL;
 
         dcomp_lock();
+        dcomp_unregister_shared_visual_publisher(visual);
         if (visual->is_child)
             list_remove(&visual->entry);
         LIST_FOR_EACH_ENTRY_SAFE(child, tmp, &visual->child_visuals, struct composition_visual, entry)

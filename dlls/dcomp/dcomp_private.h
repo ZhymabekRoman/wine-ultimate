@@ -377,6 +377,7 @@ HRESULT create_target_from_shared_visual_handle(struct composition_device *devic
 HRESULT create_visual(int version, REFIID iid, void **visual);
 HRESULT create_visual_from_shared_visual_handle(HANDLE shared_visual_handle, void **new_visual);
 void visual_publish_shared_content(struct composition_visual *visual, HANDLE *handle, UINT *width, UINT *height);
+void dcomp_unregister_shared_visual_publisher(struct composition_visual *visual);
 void shared_visual_target_set_root(HANDLE shared_visual_handle, IDCompositionVisual *visual);
 IDXGISurface *shared_proxy_open_surface(struct composition_device *comp_dev, struct composition_visual *visual);
 HRESULT create_surface_from_dxgi_surface(struct composition_device *device, IDXGISurface *dxgi_surface, IUnknown **out_surface);
