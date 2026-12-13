@@ -588,6 +588,7 @@ struct uwp_element
     IInspectable IControlBg_iface;
     IInspectable IControlProtected_iface;
     IInspectable IContentControl_iface;
+    IInspectable IViewbox_iface;
     IInspectable IUserControl_iface;
     IInspectable IPage_iface;
     IInspectable IFrame_iface;

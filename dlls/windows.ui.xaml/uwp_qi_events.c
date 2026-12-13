@@ -146,6 +146,48 @@ const void *uwp_progress_ring_vtbl[16] =
     [8 ... 15] = uwp_generic_noop,
 };
 
+/* IViewbox (Microsoft.UI.Xaml.Controls, {510683e8-d0fe-5ef4-85bd-e1131076ac22}):
+ * Child first, Stretch second.  Child shares the ContentControl content
+ * storage so the XAML executor's tree walk sees the same child; Stretch has
+ * no storage behind it yet (accessors are no-ops until a caller needs it). */
+static HRESULT WINAPI uwp_vb_get_Child( void *iface, void **out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (impl && impl->content)
+    {
+        struct uwp_element *ch = uwp_elem_from_any( impl->content );
+        if (ch && ch->outer)
+        {
+            *out = ch->outer;
+            IInspectable_AddRef( (IInspectable *)*out );
+            return S_OK;
+        }
+        *out = impl->content;
+        IInspectable_AddRef( (IInspectable *)*out );
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_vb_put_Child( void *iface, void *val )
+{
+    return uwp_cc_put_Content( iface, val );
+}
+
+const void *uwp_vb_vtbl[16] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_vb_get_Child,
+    [7] = uwp_vb_put_Child,
+    [8 ... 15] = uwp_generic_noop,
+};
+
 static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
 {
     static const GUID IID_IXamlCompositionBrushBaseProtected_UWP =
@@ -815,10 +857,24 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
     UINT32 idx;
     static const GUID IID_IReferenceTracker_local =
         { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    static const GUID IID_IViewbox_local =
+        { 0x510683e8, 0xd0fe, 0x5ef4, { 0x85, 0xbd, 0xe1, 0x13, 0x10, 0x76, 0xac, 0x22 } };
     if (!out) return E_POINTER;
     *out = NULL;
 
     /* Inline fast-paths for hottest IIDs */
+    /* NOTE: do NOT serve IReferenceTrackerTarget here.  Accepting it changes
+     * the .NET ComWrappers RCW-creation flow (tracker dance through
+     * GetStrongValue) and AVs inside ComWrappers.TryGetOrCreateObjectForComInstanceInternal
+     * at Microsoft.UI.Xaml.Controls.Grid..ctor (WhatsApp MainWindow); leaving
+     * it rejected keeps the fallback wrapper path the runtime handles fine. */
+    if (IsEqualGUID( iid, &IID_IViewbox_local ) && impl->class_name &&
+        wcsstr( impl->class_name, L"Viewbox" ))
+    {
+        *out = &impl->IViewbox_iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
     if (IsEqualGUID( iid, &IID_UWP_ELEM_SELF ) ||
         IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ))

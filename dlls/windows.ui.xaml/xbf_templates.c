@@ -158,6 +158,7 @@ void xbf_exec_substream( struct xbf_exec_ctx *ec, int sub_idx, BOOL has_initial_
     st.rd_tbl = rd_tbl;
     st.active_rd_el = active_rd_el;
     st.vsm_collect = vsm_collect;
+    st.root_replaced = FALSE;
     st.val_stack = st.val_stack_stk;
     st.start_off_stack = st.start_off_stk;
     st.is_rd_stack = st.is_rd_stk;

@@ -172,6 +172,7 @@ struct xbf_sub_state
     DWORD last_popped_off;
     BOOL last_popped_is_rd;
     BOOL has_last_popped;
+    BOOL root_replaced;   /* op 0x17 already consumed as the root continuation */
 };
 
 void xbf_parsed_hdr_release( struct xbf_parsed_hdr *h );

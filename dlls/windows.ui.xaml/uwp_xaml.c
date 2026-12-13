@@ -1935,6 +1935,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IControlBg_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ctrl_bg23_vtbl;
     impl->IControlProtected_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ctrl_prot_vtbl;
     impl->IContentControl_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cc_vtbl;
+    impl->IViewbox_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_vb_vtbl;
     impl->IUserControl_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cc_vtbl;
     impl->IPage_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_page_vtbl;
     impl->IFrame_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_frame_vtbl;

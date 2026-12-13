@@ -207,6 +207,7 @@ extern const void *uwp_timer_vtbl[19];
 extern const void *uwp_tmfi_vtbl[16];
 extern const void *uwp_xaml_cmd_vtbl[32];
 extern const void *uwp_cc_vtbl[128];
+extern const void *uwp_vb_vtbl[16];
 extern const void *uwp_border_vtbl[32];
 extern const void *uwp_btn_vtbl[32];
 extern const void *uwp_tbtn_vtbl[32];

@@ -808,7 +808,18 @@ BOOL xbf_exec_push_object( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off 
             uwp_vsm_add_state( &ctx->root_el->vsm_groups[ctx->root_el->vsm_group_cnt - 1], NULL );
     }
 
-    replace_slot0 = (op == 0x17 && st->base_sp == 1 && st->obj_sp >= 1);
+    /* op 0x17 is CreateTypeBeginInit: create the element and push it.  The
+     * single exception is the root continuation: the first 0x17 of a
+     * substream whose component instance was pre-created (the page derives
+     * from its root element, e.g. a Grid) re-binds slot 0 instead of pushing
+     * a duplicate.  Treating EVERY 0x17 as a root replacement (the old
+     * base_sp == 1 test) silently swallowed every later named element: the
+     * element was never created and the generated IComponentConnector.Connect
+     * received the stale top-of-stack (WhatsApp.BrowserNavigationErrorScreenView
+     * got its root Grid for connectionId 3 where the XAML declared a Viewbox
+     * -> 0x80004002 InvalidCastException in the app's generated Connect). */
+    replace_slot0 = (op == 0x17 && ec->reuse_root && st->base_sp >= 1 &&
+                     st->obj_sp == st->base_sp && !st->root_replaced);
     if (!replace_slot0 && !xbf_sub_ensure_val_cap( st, st->obj_sp + 1 ))
     {
         free( sv.setters );
@@ -881,6 +892,7 @@ BOOL xbf_exec_push_object( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off 
     }
     else if (replace_slot0 && ec->reuse_root)
     {
+        st->root_replaced = TRUE;
         el = ctx->root_el;
         inst = ctx->root_comp ? ctx->root_comp : (el ? (el->outer ? el->outer : &el->IInspectable_iface) : NULL);
         if (is_rd_type && ctx->target_rd && el)
