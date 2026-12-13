@@ -33,6 +33,7 @@
 #include "wine/debug.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(win);
+WINE_DECLARE_DEBUG_CHANNEL(surface);
 
 static const struct ratio no_dpi;
 
@@ -614,6 +615,60 @@ void window_surface_unlock( struct window_surface *surface )
     pthread_mutex_unlock( &surface->mutex );
 }
 
+/* FNV-1a content probe on the window-server present layer: hash the whole
+ * color buffer of every window surface at flush time so a run can be
+ * classified live (first non-uniform hash on a hwnd = content arrival).
+ * Gated on TRACE(win) plus a 500 ms per-hwnd spacing with a 64-probe
+ * per-hwnd budget over 16 hwnd slots (recycled when exhausted), so long
+ * gated runs keep sampling late paints on all interesting windows. */
+static pthread_mutex_t surface_probe_cs = PTHREAD_MUTEX_INITIALIZER;
+static struct { HWND hwnd; DWORD last_tick; unsigned probes_left; } surface_probe_slots[16];
+
+static BOOL surface_probe_due( HWND hwnd )
+{
+    struct probe_slot_rec { HWND hwnd; DWORD last_tick; unsigned probes_left; } *slot = NULL, *victim = NULL;
+    DWORD now = NtGetTickCount();
+    BOOL due = FALSE;
+    int i;
+
+    pthread_mutex_lock( &surface_probe_cs );
+    for (i = 0; i < ARRAY_SIZE( surface_probe_slots ); i++)
+    {
+        struct probe_slot_rec *cur = (struct probe_slot_rec *)&surface_probe_slots[i];
+        if (cur->hwnd == hwnd) { slot = cur; break; }
+        if (!cur->hwnd) { slot = cur; cur->probes_left = 64; cur->last_tick = 0; break; }
+        if (!victim || cur->probes_left < victim->probes_left ||
+            (cur->probes_left == victim->probes_left && cur->last_tick < victim->last_tick))
+            victim = cur;
+    }
+    if (!slot) slot = victim;
+    if (slot->hwnd != hwnd)
+    {
+        slot->hwnd = hwnd;
+        slot->probes_left = 64;
+        slot->last_tick = 0;
+    }
+    if (slot->probes_left && now - slot->last_tick >= 500)
+    {
+        slot->probes_left--;
+        slot->last_tick = now;
+        due = TRUE;
+    }
+    pthread_mutex_unlock( &surface_probe_cs );
+    return due;
+}
+
+static unsigned surface_probe_hash( const BITMAPINFO *info, const void *bits )
+{
+    unsigned hash = 2166136261u;
+    const unsigned char *p = bits;
+    unsigned long size = info->bmiHeader.biSizeImage;
+    unsigned long i;
+
+    for (i = 0; i < size; i++) hash = (hash ^ p[i]) * 16777619u;
+    return hash;
+}
+
 void window_surface_flush( struct window_surface *surface )
 {
     char color_buf[FIELD_OFFSET( BITMAPINFO, bmiColors[256] )];
@@ -640,6 +695,20 @@ void window_surface_flush( struct window_surface *surface )
 
         TRACE( "Flushing hwnd %p, surface %p %s, bounds %s, dirty %s\n", surface->hwnd, surface,
                wine_dbgstr_rect( &surface->rect ), wine_dbgstr_rect( &surface->bounds ), wine_dbgstr_rect( &dirty ) );
+
+        if (TRACE_ON(surface) && surface_probe_due( surface->hwnd ))
+        {
+            WCHAR class_buf[64];
+            UNICODE_STRING class_us = { 0, sizeof(class_buf), class_buf };
+            INT class_len;
+
+            class_len = NtUserGetClassName( surface->hwnd, FALSE, &class_us );
+            TRACE_(surface)( "SURFACE: hwnd %p class %s tick %u hash %08x dims %ux%u bpp %u\n",
+                   surface->hwnd, class_len > 0 ? debugstr_w( class_buf ) : "nil", NtGetTickCount(),
+                   surface_probe_hash( color_info, color_bits ),
+                   color_info->bmiHeader.biWidth, abs( color_info->bmiHeader.biHeight ),
+                   color_info->bmiHeader.biBitCount );
+        }
 
         if (surface->funcs->flush( surface, &surface->rect, &dirty, color_info, color_bits,
                                    shape_changed, shape_info, shape_bits ))
