@@ -3256,6 +3256,79 @@ static void test_DispatcherTimerProjectionLayout(void)
     IActivationFactory_Release( factory );
 }
 
+/* GetRuntimeClassName must serve the real class name on EVERY face, not just
+ * the IInspectable base.  The IUIElement face (+0x40) and the
+ * IDependencyObject face (+0x58) carry vtbls whose slot 4 dispatched the raw
+ * base mapper (impl_from_element on a face pointer), so the app read a
+ * class_name pointer from past the struct end (WA ucrtbase+0x48cd8 wcslen(3)
+ * AV during MainWindow tree build).  Drives element_create_typed (exported
+ * test hook) because the caps probe keeps the test process on the UWP
+ * factory path, which never hands out these winui faces. */
+static void test_ElementFaceRuntimeClassName(void)
+{
+    static const GUID IID_IUIElement_WinUI_t =
+        { 0xc3c01020, 0x320c, 0x5cf6, { 0x9d, 0x24, 0xd3, 0x96, 0xbb, 0xfa, 0x4d, 0x8b } };
+    static const GUID IID_IDependencyObject_WinUI_t =
+        { 0xe7beaee7, 0x160e, 0x50f7, { 0x87, 0x89, 0xd6, 0x34, 0x63, 0xf9, 0x79, 0xfa } };
+    static const WCHAR cls[] = L"Microsoft.UI.Xaml.Controls.ContentControl";
+    struct test_face_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    };
+    HRESULT (WINAPI *element_create_typed)( const WCHAR *, void ** );
+    HMODULE mod;
+    IInspectable *inst = (void *)0xdeadbeef;
+    HSTRING name = (void *)0xdeadbeef;
+    unsigned int len = 0xdeadbeef, f;
+    const WCHAR *buf;
+    HRESULT hr;
+
+    mod = LoadLibraryA( "windows.ui.xaml.dll" );
+    ok( !!mod, "windows.ui.xaml.dll not loaded\n" );
+    if (!mod) return;
+    element_create_typed = (void *)(ULONG_PTR)GetProcAddress( mod, "element_create_typed" );
+    ok( !!element_create_typed, "element_create_typed not exported\n" );
+    if (!element_create_typed) { FreeLibrary( mod ); return; }
+
+    hr = element_create_typed( cls, (void **)&inst );
+    ok( hr == S_OK && inst != NULL && (ULONG_PTR)inst >= 0x10000,
+        "element_create_typed hr %#lx inst %p\n", hr, inst );
+    FreeLibrary( mod );
+    if (hr != S_OK || !inst || (ULONG_PTR)inst < 0x10000) return;
+
+    for (f = 0; f < 2; f++)
+    {
+        const GUID *iid = f ? &IID_IDependencyObject_WinUI_t : &IID_IUIElement_WinUI_t;
+        void *face = (void *)0xdeadbeef;
+        const struct test_face_vtbl *v;
+
+        hr = IInspectable_QueryInterface( inst, iid, &face );
+        ok( hr == S_OK && face != NULL && (ULONG_PTR)face >= 0x10000,
+            "%u: face QI hr %#lx face %p\n", f, hr, face );
+        if (hr != S_OK || !face || (ULONG_PTR)face < 0x10000) continue;
+
+        v = *(const struct test_face_vtbl **)face;
+        name = (void *)0xdeadbeef;
+        hr = v->GetRuntimeClassName( face, &name );
+        ok( hr == S_OK, "%u: GetRuntimeClassName hr %#lx\n", f, hr );
+        if (hr == S_OK)
+        {
+            buf = WindowsGetStringRawBuffer( name, &len );
+            ok( len == wcslen( cls ) && buf && !wcscmp( buf, cls ),
+                "%u: face class name %s len %u (expected %s)\n",
+                f, wine_dbgstr_w( buf ), len, wine_dbgstr_w( cls ) );
+            WindowsDeleteString( name );
+        }
+        IUnknown_Release( (IUnknown *)face );
+    }
+
+    IInspectable_Release( inst );
+}
+
 /* App-generated XamlTypeInfo ActivateInstance() resolves a user control's
  * base instance through the base class's composable factory interface
  * (ISliderFactory et al: CreateInstance(outer, inner, instance) at slot 6;
@@ -3606,6 +3679,7 @@ START_TEST(xaml)
     test_CalculatorQaRegressions();
     test_CustomMemberCollectionRouting();
     test_DispatcherTimerProjectionLayout();
+    test_ElementFaceRuntimeClassName();
     test_ControlComposableFactories();
     test_ComposableFactoryAggregation();
     test_WinUI3WindowsXamlManagerStatics();

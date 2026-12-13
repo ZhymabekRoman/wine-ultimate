@@ -415,13 +415,21 @@ DEFINE_UIE_EV_ADD( PointerExited, WINUI_EV_POINTER_EXITED )
 DEFINE_UIE_EV_ADD( PointerCaptureLost, WINUI_EV_POINTER_CAPTURE_LOST )
 DEFINE_UIE_EV_ADD( PointerWheelChanged, WINUI_EV_POINTER_WHEEL )
 
+/* Face-safe slot 4: the raw base mapper reads class_name past the struct
+ * end when called through the IUIElement face (WA ucrtbase+0x48cd8 AV). */
+static HRESULT WINAPI uie_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    struct xaml_element *impl = impl_from_IUIElement( iface );
+    return element_GetRuntimeClassName( &impl->IInspectable_iface, name );
+}
+
 static const void *uielement_vtbl[256] =
 {
     [0] = uie_QueryInterface,
     [1] = uie_AddRef,
     [2] = uie_Release,
     [3] = element_GetIids,
-    [4] = element_GetRuntimeClassName,
+    [4] = uie_GetRuntimeClassName,
     [5] = element_GetTrustLevel,
     [6 ... 7] = element_generic_slot,
     [8] = uie_get_ptr,   /* GetValue */

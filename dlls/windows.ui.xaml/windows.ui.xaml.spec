@@ -18,3 +18,5 @@
 @ stdcall uwp_set_custom_xaml_member(ptr ptr ptr ptr ptr)
 @ stdcall uwp_set_custom_xaml_member_obj(ptr ptr ptr ptr ptr)
 @ stdcall uwp_add_custom_xaml_collection_item(ptr ptr ptr ptr ptr)
+# test hook: winui element creation for face-vtbl tests (drives element_create_typed directly)
+@ stdcall element_create_typed(ptr ptr)

@@ -2312,6 +2312,14 @@ static ULONG WINAPI wv2_do_Release( IInspectable *iface )
     struct xaml_element *impl = impl_from_IDependencyObject( iface );
     return element_Release( &impl->IInspectable_iface );
 }
+/* Face-safe slot 4: the raw base mapper reads class_name past the struct
+ * end when called through the IDependencyObject face (WA ucrtbase+0x48cd8 AV). */
+static HRESULT WINAPI wv2_do_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
+{
+    struct xaml_element *impl = impl_from_IDependencyObject( iface );
+    return element_GetRuntimeClassName( &impl->IInspectable_iface, name );
+}
+
 static HRESULT WINAPI wv2_do_GetValue( void *iface, void *dp, IInspectable **out )
 {
     struct xaml_element *impl = impl_from_IDependencyObject( iface );
@@ -2377,7 +2385,7 @@ const void *wv2_do_vtbl[64] =
     [1] = wv2_do_AddRef,
     [2] = wv2_do_Release,
     [3] = element_GetIids,
-    [4] = element_GetRuntimeClassName,
+    [4] = wv2_do_GetRuntimeClassName,
     [5] = element_GetTrustLevel,
     [6] = wv2_do_GetValue,
     [7] = wv2_do_SetValue,

@@ -82,6 +82,23 @@ extern struct xaml_element *impl_from_IDependencyObject( void *iface )
     return CONTAINING_RECORD( iface, struct xaml_element, IDependencyObject_iface );
 }
 
+/* Face-safe GetRuntimeClassName mappers: a vtbl installed on a non-base
+ * IInspectable member must map through that member, else impl_from_element
+ * reads class_name past the struct end (WA ucrtbase+0x48cd8 wcslen(3) AV:
+ * the app's C#/WinRT RCW called GetRuntimeClassName on the IUIElement face
+ * and our raw slot 4 handed back a garbage pointer for wcslen). */
+#define DEFINE_ELEMENT_FACE_RC( name, member ) \
+    static HRESULT WINAPI name( IInspectable *iface, HSTRING *name_arg ) \
+    { \
+        struct xaml_element *impl = CONTAINING_RECORD( iface, struct xaml_element, member ); \
+        return element_GetRuntimeClassName( &impl->IInspectable_iface, name_arg ); \
+    }
+
+DEFINE_ELEMENT_FACE_RC( element_grid_face_GetRuntimeClassName, IGrid_iface )
+DEFINE_ELEMENT_FACE_RC( element_cc_face_GetRuntimeClassName, IContentControl_iface )
+DEFINE_ELEMENT_FACE_RC( element_rowdef_face_GetRuntimeClassName, IRowDefinition_iface )
+DEFINE_ELEMENT_FACE_RC( element_coldef_face_GetRuntimeClassName, IColumnDefinition_iface )
+
 HRESULT WINAPI element_QueryInterface( IInspectable *iface, REFIID iid, void **out );
 HRESULT WINAPI element_GetRuntimeClassName( IInspectable *iface, HSTRING *name );
 ULONG WINAPI element_AddRef( IInspectable *iface );
@@ -505,7 +522,8 @@ HRESULT WINAPI element_GetIids( IInspectable *iface, ULONG *count, IID **iids )
 HRESULT WINAPI element_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
 {
     struct xaml_element *impl = impl_from_element( iface );
-    const WCHAR *str = impl->class_name ? impl->class_name : L"Windows.UI.Xaml.FrameworkElement";
+    const WCHAR *str = (impl->class_name && *impl->class_name) ? impl->class_name
+                          : L"Windows.UI.Xaml.FrameworkElement";
     TRACE( "element_GetRuntimeClassName on %p -> %s\n", iface, debugstr_w(str) );
     return WindowsCreateString( str, wcslen(str), name );
 }
@@ -890,7 +908,7 @@ const void *grid_vtbl[256] =
     [1] = element_AddRef,
     [2] = element_Release,
     [3] = element_GetIids,
-    [4] = element_GetRuntimeClassName,
+    [4] = element_grid_face_GetRuntimeClassName,
     [5] = element_GetTrustLevel,
     [6] = element_grid_get_RowDefinitions,
     [7] = element_grid_get_ColumnDefinitions,
@@ -969,7 +987,7 @@ const void *content_control_vtbl[256] =
     [1] = element_AddRef,
     [2] = element_Release,
     [3] = element_GetIids,
-    [4] = element_GetRuntimeClassName,
+    [4] = element_cc_face_GetRuntimeClassName,
     [5] = element_GetTrustLevel,
     [6] = xaml_ConnectFromTrackerSource,
     [7] = xaml_AddRefFromTrackerSource,
@@ -1035,7 +1053,7 @@ const void *row_def_vtbl[256] =
     [1] = element_AddRef,
     [2] = element_Release,
     [3] = element_GetIids,
-    [4] = element_GetRuntimeClassName,
+    [4] = element_rowdef_face_GetRuntimeClassName,
     [5] = element_GetTrustLevel,
     /* CsWinRT IRowDefinition: 6 ActualHeight, 7 get_Height, 8 set_Height,
      * 9 get_MaxHeight, 10 set_MaxHeight, 11 get_MinHeight, 12 set_MinHeight. */
@@ -1058,7 +1076,7 @@ const void *col_def_vtbl[256] =
     [1] = element_AddRef,
     [2] = element_Release,
     [3] = element_GetIids,
-    [4] = element_GetRuntimeClassName,
+    [4] = element_coldef_face_GetRuntimeClassName,
     [5] = element_GetTrustLevel,
     /* CsWinRT IColumnDefinition: 6 ActualWidth, 7 get_Width, 8 set_Width,
      * 9 get_MaxWidth, 10 set_MaxWidth, 11 get_MinWidth, 12 set_MinWidth. */
