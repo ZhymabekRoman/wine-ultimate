@@ -60,6 +60,8 @@ WINE_DEFAULT_DEBUG_CHANNEL(messaging);
  * infrastructure (Microsoft.ui.xaml.dll imports it directly); resolving per
  * call covers the ordering window and keeps the forwarders stateless.
  */
+static void cmxp_ensure_test_host( HMODULE module );
+
 static void *cmxp_entry( const char *name )
 {
     static const WCHAR nameW[] = {'C','o','r','e','M','e','s','s','a','g','i','n','g','X','P','.','d','l','l',0};
@@ -67,7 +69,71 @@ static void *cmxp_entry( const char *name )
 
     if (!(module = GetModuleHandleW( nameW ))) module = LoadLibraryW( nameW );
     if (!module) return NULL;
+    cmxp_ensure_test_host( module );
     return (void *)GetProcAddress( module, name );
+}
+
+/*
+ * Engine test-host handshake, run once when the MS engine is first used
+ * through this boundary.  CoreMessagingXP.dll exports the CoreUI test-host
+ * escape hatches (CoreUIConfigureTestHost, CoreUIInitializeTestService,
+ * CoreUIEnableCrossProcessPrototyping, CoreUIRouteToTestRegistrar) for
+ * exactly this purpose: make the engine's registrar self-contained instead
+ * of delegating it to the out-of-process registrar over ALPC.
+ *
+ * Engine-side contract (CoreMessagingXP 2.7.2.0, decoded from the binary):
+ *  - RegistrarHost::CreateSingleton(runMode) spawns the local registrar
+ *    thread (RegistrarHost::Initialize: two events + RegistrarThreadProc)
+ *    and stores the run mode; CoreUISession::EnsureInitializedWithAddRef
+ *    only auto-creates it with runMode 1 when cross-process prototyping is
+ *    off AND AlpcServerHost::s_runMode is not 2/3, i.e. an engine that was
+ *    pointed at the out-of-proc registrar never becomes self-contained on
+ *    its own.
+ *  - CoreUIInitializeTestService(runMode in 1..3) creates the singleton
+ *    with the chosen mode; CoreUIConfigureTestHost() clears the test-host
+ *    pending flag (0x1800E4078); CoreUIEnableCrossProcessPrototyping()
+ *    arms the prototyping flag (0x1800E5898) so later session inits do not
+ *    fight the pre-created singleton.
+ *  - CoreUIRouteToTestRegistrar(GUID*, ctx) is post-session routing and is
+ *    not needed to make the scheduler self-contained.
+ *
+ * Called before the first CoreUISession init (the first apiset call through
+ * this boundary happens during the app bootstrap, ahead of any session),
+ * which is the window a Windows test host uses.
+ */
+static SRWLOCK cmxp_test_host_lock = SRWLOCK_INIT;
+static BOOL cmxp_test_host_done;
+
+static void cmxp_ensure_test_host( HMODULE module )
+{
+    typedef void (WINAPI *void_fn)( void );
+    typedef HRESULT (WINAPI *hr_fn)( int );
+
+    static const char configure_test_host[] = {'C','o','r','e','U','I','C','o','n','f','i','g','u','r','e','T','e','s','t','H','o','s','t',0};
+    static const char initialize_test_service[] = {'C','o','r','e','U','I','I','n','i','t','i','a','l','i','z','e','T','e','s','t','S','e','r','v','i','c','e',0};
+    static const char enable_prototyping[] = {'C','o','r','e','U','I','E','n','a','b','l','e','C','r','o','s','s','P','r','o','c','e','s','s','P','r','o','t','o','t','y','p','i','n','g',0};
+    void_fn configure, enable;
+    hr_fn initialize;
+
+    if (cmxp_test_host_done) return;
+    AcquireSRWLockExclusive( &cmxp_test_host_lock );
+    if (cmxp_test_host_done)
+    {
+        ReleaseSRWLockExclusive( &cmxp_test_host_lock );
+        return;
+    }
+    cmxp_test_host_done = TRUE; /* attempt once; failures are non-fatal */
+
+    if ((configure = (void_fn)GetProcAddress( module, configure_test_host )))
+        configure();
+    if ((initialize = (hr_fn)GetProcAddress( module, initialize_test_service )))
+    {
+        HRESULT hr = initialize( 1 /* ServiceRunMode: local registrar host */ );
+        TRACE( "CoreUIInitializeTestService(1) -> %08x\n", (unsigned)hr );
+    }
+    if ((enable = (void_fn)GetProcAddress( module, enable_prototyping )))
+        enable();
+    ReleaseSRWLockExclusive( &cmxp_test_host_lock );
 }
 
 #define DEFINE_CMX_FORWARDER( ret, name, params, args )       \
