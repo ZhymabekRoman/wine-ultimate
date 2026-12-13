@@ -14744,6 +14744,24 @@ static void test_toolwindow_width_clamping_size(void)
     DestroyWindow( normal );
 }
 
+static void test_desktop_window_rect(void)
+{
+    /* The desktop window must cover exactly the virtual screen: the server
+       must never override its geometry with a hard-coded size, or every
+       app sizes its windows past the physical display and clips content
+       below the visible fold. */
+    RECT rect;
+    LONG x = GetSystemMetrics( SM_XVIRTUALSCREEN );
+    LONG y = GetSystemMetrics( SM_YVIRTUALSCREEN );
+    LONG cx = GetSystemMetrics( SM_CXVIRTUALSCREEN );
+    LONG cy = GetSystemMetrics( SM_CYVIRTUALSCREEN );
+
+    ok( GetWindowRect( GetDesktopWindow(), &rect ), "GetWindowRect failed\n" );
+    ok( rect.left == x && rect.top == y && rect.right == x + cx && rect.bottom == y + cy,
+        "desktop rect %s != virtual screen %ld,%ld-%ld,%ld\n",
+        wine_dbgstr_rect(&rect), x, y, x + cx, y + cy );
+}
+
 START_TEST(win)
 {
     char **argv;
@@ -14950,6 +14968,7 @@ START_TEST(win)
     test_tile_windows();
     test_GW_ENABLEDPOPUP();
     test_toolwindow_width_clamping_size();
+    test_desktop_window_rect();
 
     /* add the tests above this line */
     if (hhook) UnhookWindowsHookEx(hhook);

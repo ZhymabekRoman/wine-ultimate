@@ -3096,21 +3096,17 @@ DECL_HANDLER(set_window_pos)
        Maximize the WinUI toplevel once: IsZoomed -> cy == h -> EqualRect converges. */
     if (!win->parent && !(win->shared->info.style.ws & WS_MAXIMIZE))
     {
+        /* Only stamp the maximized state (bridge convergence); never override
+           the requested geometry with a hard-coded screen size — the X11
+           driver sizes the desktop from the real display, and forcing
+           2560x1440 made every app lay out past the physical display,
+           clipping the WebView2 content below the visible fold. */
         SHARED_WRITE_BEGIN( win->shared, window_shm_t )
         {
             shared->info.style.ws |= WS_MAXIMIZE;
         }
         SHARED_WRITE_END;
-        window_rect.left = window_rect.top = 0;
-        window_rect.right = 2560;
-        window_rect.bottom = 1440;
-        visible_rect = window_rect;
-        surface_rect = window_rect;
-        client_rect.left = client_rect.top = 0;
-        client_rect.right = 2560;
-        client_rect.bottom = 1408;
-        flags |= SWP_FRAMECHANGED;
-        fprintf( stderr, "SVPMAX forced\n" );
+        fprintf( stderr, "SVPMAX stamp-only\n" );
     }
     {
         static int svp_count;
