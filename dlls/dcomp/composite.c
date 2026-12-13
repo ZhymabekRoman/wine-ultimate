@@ -1164,12 +1164,14 @@ static void dcomp_raise_shared_proxy_host(HWND target_hwnd, struct composition_v
 
 /* Diagnostic probe for the blank-vs-content presentation split: copy the
  * shared-proxy surface into a staging texture and FNV-1a hash its bytes so a
- * blank frame is distinguishable from a painted one in the trace. Only runs
- * while the dcomp trace channel is on (TRACE evaluates its arguments lazily)
- * and at most 8 times per process. */
+ * blank frame is distinguishable from a painted one in the trace. Returns the
+ * surface dimensions (width << 16 | height, 0 on failure) so the trace also
+ * identifies WHICH buffer was hashed. Only runs while the dcomp trace channel
+ * is on (TRACE evaluates its arguments lazily) and at most 8 times per
+ * process. */
 static RTL_CRITICAL_SECTION_DEBUG probe_cs_debug;
 static CRITICAL_SECTION probe_cs = { &probe_cs_debug, -1, 0, 0, 0, 0 };
-static unsigned shared_proxy_probe_hash(IDXGISurface *dxgi_surface)
+static unsigned long long shared_proxy_probe_hash(IDXGISurface *dxgi_surface)
 {
     static unsigned probes_left = 8;
     ID3D11Device *device = NULL;
@@ -1177,6 +1179,7 @@ static unsigned shared_proxy_probe_hash(IDXGISurface *dxgi_surface)
     ID3D11Texture2D *texture = NULL, *staging = NULL;
     D3D11_TEXTURE2D_DESC desc, staging_desc;
     D3D11_MAPPED_SUBRESOURCE mapped;
+    unsigned long long dims = 0;
     unsigned hash = 2166136261u;
     UINT row, pitch, y;
 
@@ -1192,6 +1195,7 @@ static unsigned shared_proxy_probe_hash(IDXGISurface *dxgi_surface)
     if (FAILED(IDXGISurface_QueryInterface(dxgi_surface, &IID_ID3D11Texture2D, (void **)&texture)))
         return 0;
     ID3D11Texture2D_GetDesc(texture, &desc);
+    dims = ((unsigned long long)desc.Width << 16) | desc.Height;
     if (desc.ArraySize != 1 || desc.SampleDesc.Count != 1
             || !desc.Width || !desc.Height)
         goto done;
@@ -1236,7 +1240,7 @@ done:
         ID3D11Device_Release(device);
     if (texture)
         ID3D11Texture2D_Release(texture);
-    return hash;
+    return ((unsigned long long)hash << 32) | dims;
 }
 
 static void render_composite_frame(struct composite_frame *frame)
@@ -1289,13 +1293,18 @@ static void render_composite_frame(struct composite_frame *frame)
          * handle, so the texture view wraps the publisher's GPU resource; the
          * composite samples it on the GPU into this target's presentation
          * swapchain. No CPU staging readback on either side. */
-        TRACE("DCOMP: shared proxy visual %p handle %p to hwnd %p at %ld,%ld hash %08x\n", visual,
-                visual->shared_content_handle, frame->target_hwnd, frame->pt.x, frame->pt.y,
-                shared_proxy_probe_hash(dxgi_surface));
         if ((dxgi_surface = shared_proxy_open_surface(
                 (frame->target && frame->target->device) ? impl_from_IDCompositionDevice(frame->target->device) : NULL,
                 visual)))
         {
+            if (TRACE_ON(dcomp))
+            {
+                unsigned long long probe = shared_proxy_probe_hash(dxgi_surface);
+                TRACE("DCOMP: shared proxy visual %p handle %p to hwnd %p at %ld,%ld hash %08x dims %ux%u\n", visual,
+                        visual->shared_content_handle, frame->target_hwnd, frame->pt.x, frame->pt.y,
+                        (unsigned)(probe >> 32), (unsigned)(probe >> 16) & 0xffff,
+                        (unsigned)probe & 0xffff);
+            }
             if (do_composite_dxgi_surface(frame->target, visual, frame->target_hwnd, frame->pt,
                     dxgi_surface, opacity, clip,
                     frame->has_backdrop_clip, &frame->backdrop_clip, frame->backdrop_radius,
