@@ -26,6 +26,47 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(dxgi);
 WINE_DECLARE_DEBUG_CHANNEL(winediag);
+WINE_DECLARE_DEBUG_CHANNEL(present);
+
+/* Present-path probe: 1 log per 500 ms per swapchain/tag with a 64-probe
+ * budget over 16 recycled slots (same shape as the win32u surface probe).
+ * The entry log carries the running present_count, so call flow between
+ * logs is visible; a stall shows as a RET/SKIP log that never follows its
+ * ENTER. Keyed by the swapchain pointer XORed with the site tag (enter=0,
+ * ret=1, skip=2); lock-free by design — present is single-threaded per
+ * swapchain and a race only mis-throttles the probe. */
+typedef struct { const void *key; DWORD last_tick; unsigned probes_left; } present_probe_slot_t;
+static present_probe_slot_t present_probe_slots[16];
+
+static BOOL present_probe_due( const void *key )
+{
+    present_probe_slot_t *slot = NULL, *victim = NULL, *cur;
+    DWORD now = GetTickCount();
+    BOOL due = FALSE;
+    unsigned i;
+
+    for (i = 0; i < 16; ++i)
+    {
+        cur = &present_probe_slots[i];
+        if (cur->key == key) { slot = cur; break; }
+        if (!cur->key) { slot = cur; cur->last_tick = 0; cur->probes_left = 64; break; }
+        if (!victim || cur->probes_left < victim->probes_left) victim = cur;
+    }
+    if (!slot) slot = victim;
+    if (slot->key != key)
+    {
+        slot->key = key;
+        slot->last_tick = 0;
+        slot->probes_left = 64;
+    }
+    if (slot->probes_left && now - slot->last_tick >= 500)
+    {
+        slot->probes_left--;
+        slot->last_tick = now;
+        due = TRUE;
+    }
+    return due;
+}
 
 static DXGI_SWAP_EFFECT dxgi_swap_effect_from_wined3d(enum wined3d_swap_effect swap_effect)
 {
@@ -1166,6 +1207,11 @@ static HRESULT d3d11_swapchain_present(struct d3d11_swapchain *swapchain,
     TRACE("swapchain %p, hwnd %p, sync_interval %u, flags %#x.\n",
             swapchain, d3d11_swapchain_get_hwnd(swapchain), sync_interval, flags);
 
+    if (TRACE_ON(present) && present_probe_due( swapchain ))
+        TRACE_(present)( "PRESENT-DXGI: sc %p hwnd %p n %u tick %u interval %u flags %#x enter\n",
+                swapchain, d3d11_swapchain_get_hwnd(swapchain),
+                (unsigned)swapchain->present_count, (unsigned)GetTickCount(), sync_interval, flags );
+
     if (sync_interval > 4)
     {
         WARN("Invalid sync interval %u.\n", sync_interval);
@@ -1225,11 +1271,17 @@ static HRESULT d3d11_swapchain_present(struct d3d11_swapchain *swapchain,
         }
         if (sync_interval && !(flags & DXGI_PRESENT_DO_NOT_WAIT))
             Sleep(16);
+        if (TRACE_ON(present) && present_probe_due( (const void *)((UINT_PTR)swapchain ^ 2) ))
+            TRACE_(present)( "PRESENT-DXGI: sc %p n %u tick %u SKIP composition/dcomp-captured hwnd %p\n",
+                    swapchain, (unsigned)swapchain->present_count, (unsigned)GetTickCount(),
+                    d3d11_swapchain_get_hwnd(swapchain) );
         return S_OK;
     }
 
     hr = wined3d_swapchain_present(swapchain->wined3d_swapchain,
             NULL, NULL, NULL, sync_interval, 0);
+    if (TRACE_ON(present) && present_probe_due( (const void *)((UINT_PTR)swapchain ^ 1) ))
+        TRACE_(present)( "PRESENT-DXGI: sc %p tick %u ret hr %#x\n", swapchain, (unsigned)GetTickCount(), (unsigned)hr );
     if (hr == WINED3DOK_PRESENT_OCCLUDED)
         return DXGI_STATUS_OCCLUDED;
     if (SUCCEEDED(hr))
@@ -3393,6 +3445,10 @@ static HRESULT d3d12_swapchain_present(struct d3d12_swapchain *swapchain,
 {
     struct d3d12_swapchain_op *op;
     HRESULT hr;
+
+    if (TRACE_ON(present) && present_probe_due( swapchain ))
+        TRACE_(present)( "PRESENT-DXGI12: sc %p tick %u interval %u flags %#x enter\n",
+                swapchain, (unsigned)GetTickCount(), sync_interval, flags );
 
     if (sync_interval > 4)
     {

@@ -48,6 +48,45 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(wgl);
 WINE_DECLARE_DEBUG_CHANNEL(winediag);
+WINE_DECLARE_DEBUG_CHANNEL(present);
+
+/* Present-path probe: 1 log per 500 ms per drawable with a 64-probe budget
+ * over 16 recycled slots (same shape as the win32u surface probe). A stall
+ * in the GLX/EGL swap below (vsync / SbcOML wait) shows as this log firing
+ * with no matching dxgi/wined3d ret log. Lock-free: a race only
+ * mis-throttles the probe. */
+typedef struct { const void *key; DWORD last_tick; unsigned probes_left; } present_probe_slot_t;
+static present_probe_slot_t present_probe_slots[16];
+
+static BOOL present_probe_due( const void *key )
+{
+    present_probe_slot_t *slot = NULL, *victim = NULL, *cur;
+    DWORD now = NtGetTickCount();
+    BOOL due = FALSE;
+    unsigned i;
+
+    for (i = 0; i < 16; ++i)
+    {
+        cur = &present_probe_slots[i];
+        if (cur->key == key) { slot = cur; break; }
+        if (!cur->key) { slot = cur; cur->last_tick = 0; cur->probes_left = 64; break; }
+        if (!victim || cur->probes_left < victim->probes_left) victim = cur;
+    }
+    if (!slot) slot = victim;
+    if (slot->key != key)
+    {
+        slot->key = key;
+        slot->last_tick = 0;
+        slot->probes_left = 64;
+    }
+    if (slot->probes_left && now - slot->last_tick >= 500)
+    {
+        slot->probes_left--;
+        slot->last_tick = now;
+        due = TRUE;
+    }
+    return due;
+}
 
 #include "wine/opengl_driver.h"
 
@@ -1574,6 +1613,10 @@ static BOOL x11drv_surface_swap( struct opengl_drawable *base )
 
     TRACE( "drawable %s\n", debugstr_opengl_drawable( base ) );
 
+    if (TRACE_ON(present) && present_probe_due( base ))
+        TRACE_(present)( "PRESENT-X11: swap base %p drawable %lx tick %u\n",
+                base, (unsigned long)gl->drawable, (unsigned)NtGetTickCount() );
+
     if (!(offscreen = InterlockedCompareExchange( &base->client->offscreen, 0, 0 )) ||
         !ctx || !pglXSwapBuffersMscOML) pglXSwapBuffers( gdi_display, gl->drawable );
     else
@@ -1601,6 +1644,10 @@ static void x11drv_egl_surface_flush( struct opengl_drawable *base, UINT flags )
     if (flags & GL_FLUSH_INTERVAL) funcs->p_eglSwapInterval( egl->display, abs( base->interval ) );
     if (!(flags & GL_FLUSH_PRESENT)) return;
 
+    if (TRACE_ON(present) && present_probe_due( base ))
+        TRACE_(present)( "PRESENT-X11: egl flush base %p tick %u flags %#x\n",
+                base, (unsigned)NtGetTickCount(), flags );
+
     if (InterlockedCompareExchange( &base->client->offscreen, 0, 0 ))
     {
         if (!(flags & GL_FLUSH_FINISHED))
@@ -1619,6 +1666,9 @@ static BOOL x11drv_egl_surface_swap( struct opengl_drawable *base )
     struct gl_drawable *gl = impl_from_opengl_drawable( base );
 
     TRACE( "%s\n", debugstr_opengl_drawable( base ) );
+
+    if (TRACE_ON(present) && present_probe_due( base ))
+        TRACE_(present)( "PRESENT-X11: egl swap base %p tick %u\n", base, (unsigned)NtGetTickCount() );
 
     funcs->p_eglSwapBuffers( egl->display, gl->base.surface );
 

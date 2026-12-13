@@ -26,6 +26,7 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(d3d);
 WINE_DECLARE_DEBUG_CHANNEL(d3d_perf);
+WINE_DECLARE_DEBUG_CHANNEL(present);
 
 static BOOL set_window_present_rect(HWND hwnd, UINT x, UINT y, UINT width, UINT height)
 {
@@ -219,6 +220,44 @@ void CDECL wined3d_swapchain_set_window(struct wined3d_swapchain *swapchain, HWN
         WARN("Failed to retrieve device context, trying swapchain backup.\n");
 }
 
+/* Present-path probe: 1 log per 500 ms per swapchain/site with a 64-probe
+ * budget over 16 recycled slots (same shape as the win32u surface probe).
+ * Site tags XOR the lowest pointer bit (enter=0, ret=1) so a stall shows as
+ * a ret log that never follows its enter. Lock-free: present is effectively
+ * single-threaded per swapchain and a race only mis-throttles the probe. */
+typedef struct { const void *key; DWORD last_tick; unsigned probes_left; } present_probe_slot_t;
+static present_probe_slot_t present_probe_slots[16];
+
+static BOOL present_probe_due( const void *key )
+{
+    present_probe_slot_t *slot = NULL, *victim = NULL, *cur;
+    DWORD now = GetTickCount();
+    BOOL due = FALSE;
+    unsigned i;
+
+    for (i = 0; i < 16; ++i)
+    {
+        cur = &present_probe_slots[i];
+        if (cur->key == key) { slot = cur; break; }
+        if (!cur->key) { slot = cur; cur->last_tick = 0; cur->probes_left = 64; break; }
+        if (!victim || cur->probes_left < victim->probes_left) victim = cur;
+    }
+    if (!slot) slot = victim;
+    if (slot->key != key)
+    {
+        slot->key = key;
+        slot->last_tick = 0;
+        slot->probes_left = 64;
+    }
+    if (slot->probes_left && now - slot->last_tick >= 500)
+    {
+        slot->probes_left--;
+        slot->last_tick = now;
+        due = TRUE;
+    }
+    return due;
+}
+
 HRESULT CDECL wined3d_swapchain_present(struct wined3d_swapchain *swapchain,
         const RECT *src_rect, const RECT *dst_rect, HWND dst_window_override,
         unsigned int swap_interval, uint32_t flags)
@@ -231,6 +270,11 @@ HRESULT CDECL wined3d_swapchain_present(struct wined3d_swapchain *swapchain,
     TRACE("swapchain %p, src_rect %s, dst_rect %s, dst_window_override %p, swap_interval %u, flags %#x.\n",
             swapchain, wine_dbgstr_rect(src_rect), wine_dbgstr_rect(dst_rect),
             dst_window_override, swap_interval, flags);
+
+    if (TRACE_ON(present) && present_probe_due( swapchain ))
+        TRACE_(present)( "PRESENT-W3D: sc %p hwnd %p tick %u dims %ux%u interval %u flags %#x enter\n",
+                swapchain, swapchain->win_handle, (unsigned)GetTickCount(),
+                desc->backbuffer_width, desc->backbuffer_height, swap_interval, flags );
 
     if (flags)
         FIXME("Ignoring flags %#x.\n", flags);
@@ -299,6 +343,9 @@ HRESULT CDECL wined3d_swapchain_present(struct wined3d_swapchain *swapchain,
             dst_rect, dst_window_override, swap_interval, flags);
 
     wined3d_mutex_unlock();
+
+    if (TRACE_ON(present) && present_probe_due( (const void *)((UINT_PTR)swapchain ^ 1) ))
+        TRACE_(present)( "PRESENT-W3D: sc %p tick %u ret hr %#x\n", swapchain, (unsigned)GetTickCount(), (unsigned)hr );
 
     return hr;
 }
