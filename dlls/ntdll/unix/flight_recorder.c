@@ -194,6 +194,76 @@ void flight_recorder_log_raw( const char *str, unsigned int len )
     }
 }
 
+/* Snapshot /proc/self/maps into the ring.  Called from the fatal-exception
+ * path (thread.c) so a post-mortem trace names the unix-side .so region that
+ * holds the faulting rip - PE module lists in minidumps never include the
+ * ELF mappings of the unix libraries, which left exec-in-.so faults
+ * unresolvable.  Safe for the signal/fatal context: open + read only. */
+void flight_recorder_log_maps( void )
+{
+    char line[512];
+    FILE *f;
+
+    f = fopen( "/proc/self/maps", "r" );
+    if (!f) return;
+    while (fgets( line, sizeof(line), f ))
+    {
+        size_t len = strlen( line );
+        if (len && line[len - 1] == '\n') line[--len] = 0;
+        flight_recorder_log( "MAP %s", line );
+    }
+    fclose( f );
+}
+
+/* Snapshot raw qwords around rsp so a post-mortem trace can resolve return
+ * addresses against the MAP lines and name the fault call chain.  Reads only
+ * from the faulting thread's own stack; safe in the fatal path. */
+#include <signal.h>
+extern void flight_recorder_log_stack( const void *rsp, const CONTEXT *context )
+{
+    char line[512];
+    const UINT64 *sp = (const UINT64 *)((ULONG_PTR)rsp & ~7);
+    int i;
+
+    if (context)
+    {
+#define LOG_REG( name, member ) flight_recorder_log( "REG " name " %016llx", (unsigned long long)(context)->member )
+        LOG_REG( "rax", Rax ); LOG_REG( "rcx", Rcx ); LOG_REG( "rdx", Rdx ); LOG_REG( "rbx", Rbx );
+        LOG_REG( "rsp", Rsp ); LOG_REG( "rbp", Rbp ); LOG_REG( "rsi", Rsi ); LOG_REG( "rdi", Rdi );
+        LOG_REG( "r8",  R8 );  LOG_REG( "r9",  R9 );  LOG_REG( "r10", R10 ); LOG_REG( "r11", R11 );
+        LOG_REG( "r12", R12 ); LOG_REG( "r13", R13 ); LOG_REG( "r14", R14 ); LOG_REG( "r15", R15 );
+#undef LOG_REG
+    }
+    for (i = -32; i < 2200; i++)
+    {
+        UINT64 v = sp[i];
+        if (v) flight_recorder_log( "STK %d %p %016llx", i, sp + i, (unsigned long long)v );
+    }
+
+    /* thread_data start/param + top of the per-thread kernel stack: a
+     * corrupted thread entry pointer or a real frame chain on the kernel
+     * stack names the corrupted transfer site. */
+    {
+        struct thread_data *tdata = get_thread_data();
+        if (tdata)
+        {
+            const UINT64 *ktop = (const UINT64 *)((char *)get_kernel_stack( tdata ) + kernel_stack_size);
+            flight_recorder_log( "TID %u START %p PARAM %p KS_BASE %p",
+                                 (unsigned)tdata->tid, tdata->start, tdata->param, get_kernel_stack( tdata ) );
+            {
+                void * const *gcpoll = (void * const *)0x7ffe1008;
+                void * const *disp   = (void * const *)0x7ffe1000;
+                flight_recorder_log( "GCPOLL_SLOT %p DISPATCHER %p", *gcpoll, *disp );
+            }
+            for (i = -256; i < 0; i++)
+            {
+                UINT64 v = ktop[i];
+                if (v) flight_recorder_log( "KSTK %d %p %016llx", i, ktop + i, (unsigned long long)v );
+            }
+        }
+    }
+}
+
 void flight_recorder_dump( const char *path )
 {
     char fallback_path[256];

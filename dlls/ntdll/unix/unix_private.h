@@ -451,6 +451,8 @@ extern void flight_recorder_log( const char *fmt, ... ) __WINE_PRINTF_ATTR(1,2);
 extern void flight_recorder_vlog( const char *fmt, va_list ap );
 extern void flight_recorder_log_raw( const char *str, unsigned int len );
 extern void flight_recorder_dump( const char *path );
+extern void flight_recorder_log_maps( void );
+extern void flight_recorder_log_stack( const void *rsp, const CONTEXT *context );
 
 extern void close_inproc_sync( HANDLE handle );
 extern void invalidate_type_cache( HANDLE handle );

@@ -1894,6 +1894,8 @@ NTSTATUS WINAPI NtRaiseException( EXCEPTION_RECORD *rec, CONTEXT *context, BOOL 
                          (unsigned int)rec->ExceptionCode, (unsigned int)rec->ExceptionFlags,
                          rec->ExceptionAddress,
                          context ? (void *)context->Rip : NULL, context ? (void *)context->Rsp : NULL );
+    flight_recorder_log_maps();
+    if (context) flight_recorder_log_stack( (const void *)context->Rsp, context );
     write_crash_minidump( rec, context );
     NtTerminateProcess( NtCurrentProcess(), rec->ExceptionCode );
     return STATUS_SUCCESS;
