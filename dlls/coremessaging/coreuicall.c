@@ -74,6 +74,27 @@ static void *cmxp_entry( const char *name )
 }
 
 /*
+ * Engine-load notification for seams outside the apiset forwarders.
+ *
+ * Paint-style WinUI3 apps load the MS engine through their own
+ * Microsoft.ui.xaml.dll import and never call our CoreUICall apiset
+ * forwarders, so the handshake above never fires from cmxp_entry.  Seams
+ * that can prove the engine module is present in this process (our
+ * DllGetActivationFactory, the dcomp compositor-clock waiter the app's
+ * DCompUserAdapter path reaches) call this to fire the handshake once,
+ * before the engine's first CoreUISession init parks its scheduler.
+ * GetModuleHandle-only: never force the engine to load here, the load
+ * order belongs to the app.
+ */
+void __wine_cmxp_notify_engine_module( void )
+{
+    static const WCHAR nameW[] = {'C','o','r','e','M','e','s','s','a','g','i','n','g','X','P','.','d','l','l',0};
+    HMODULE module;
+
+    if ((module = GetModuleHandleW( nameW ))) cmxp_ensure_test_host( module );
+}
+
+/*
  * Engine test-host handshake, run once when the MS engine is first used
  * through this boundary.  CoreMessagingXP.dll exports the CoreUI test-host
  * escape hatches (CoreUIConfigureTestHost, CoreUIInitializeTestService,
