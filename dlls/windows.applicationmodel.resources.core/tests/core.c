@@ -190,6 +190,63 @@ static void set_pri_env(void)
         SetEnvironmentVariableA("WINE_MRT_PRI_PATH", full);
 }
 
+/* IResourceManagerFactory (WinAppSDK MRM, Microsoft.Windows.ApplicationModel.Resources):
+ * consumed by the native Microsoft.ui.xaml engine's ModernResourceProvider::Create,
+ * which does RoGetActivationFactory(ResourceManager runtimeclass, this IID) at
+ * DXamlCore init and failfast-aborts (NtTerminateProcess(NULL,3) abort family)
+ * when the face is missing.
+ * Layout (engine call site Microsoft.ui.xaml.dll+0x3582 fetches vtbl slot 0x30):
+ *   [0..5 IInspectable][6 CreateInstance(HSTRING priPath, IResourceManager **)] */
+static const IID IID_IResourceManagerFactory_loc = {0xd6acf18f, 0x458a, 0x535b, {0xa5, 0xc4, 0xac, 0x2d, 0xc4, 0xe4, 0x90, 0x99}};
+
+static void test_resourcemanager_factory(void)
+{
+    char path[MAX_PATH * 2], full[MAX_PATH * 2];
+    WCHAR wpath[MAX_PATH * 2];
+    char *slash;
+    int wlen;
+    HSTRING_HEADER phdr;
+    HSTRING pri = NULL;
+    void *factory = NULL, *rmf = NULL, *rm = NULL, *map = NULL;
+    HRESULT hr;
+
+    hr = get_factory(L"Microsoft.Windows.ApplicationModel.Resources.ResourceManager", &factory);
+    ok(hr == S_OK, "RoGetActivationFactory(WASDK ResourceManager) hr=%08x\n", hr);
+    if (hr != S_OK) return;
+
+    hr = QI_SLOT(factory, &IID_IResourceManagerFactory_loc, &rmf);
+    ok(hr == S_OK && rmf, "factory QI(IResourceManagerFactory) hr=%08x\n", hr);
+    if (hr != S_OK) goto done;
+
+    /* CreateInstance with the tests/resources.pri fixture, same path the
+     * module's PRI reader is pointed at via set_pri_env() */
+    lstrcpyA(path, __FILE__);
+    slash = strrchr(path, '/');
+    if (!slash) slash = strrchr(path, '\\');
+    if (slash) slash[1] = 0;
+    lstrcatA(path, "resources.pri");
+    ok(GetFullPathNameA(path, sizeof(full), full, NULL), "GetFullPathNameA(%s)\n", path);
+    wlen = MultiByteToWideChar(CP_ACP, 0, full, -1, wpath, ARRAY_SIZE(wpath));
+    hr = WindowsCreateString(wpath, wlen - 1, &pri);
+    ok(hr == S_OK, "WindowsCreateString(pri path) hr=%08x\n", hr);
+    if (hr != S_OK) goto done;
+
+    hr = CALL(rmf, 6, pri, &rm);
+    ok(hr == S_OK && rm != NULL, "IResourceManagerFactory::CreateInstance hr=%08x rm=%p\n", hr, rm);
+    if (FAILED(hr) || !rm) goto done;
+
+    /* the returned manager must expose IResourceManager::MainResourceMap (slot 6) */
+    hr = CALL(rm, 6, &map);
+    ok(hr == S_OK && map != NULL, "created manager MainResourceMap hr=%08x map=%p\n", hr, map);
+    if (map) CALL(map, 2, (ULONG *)&hr);
+
+done:
+    if (pri) WindowsDeleteString(pri);
+    if (rm) CALL(rm, 2, (ULONG *)&hr);
+    if (rmf) CALL(rmf, 2, (ULONG *)&hr);
+    if (factory) CALL(factory, 2, (ULONG *)&hr);
+}
+
 static void test_resourcemanager_lookup(void)
 {
     void *factory = NULL, *rm = NULL, *map = NULL, *cand = NULL;
@@ -2812,6 +2869,7 @@ START_TEST(core)
     test_resourcecontext_activation();
     set_pri_env();
     test_resourcemanager_lookup();
+    test_resourcemanager_factory();
     test_real_pri_lookup();
     test_virtualized_hstring();
     test_ccw_string_key();

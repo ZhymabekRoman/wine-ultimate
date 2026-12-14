@@ -61,6 +61,7 @@ const GUID IID_IResourceContextStatics4_g  = {0x22eb9ccd, 0xfb31, 0x4bfa, {0xb8,
 const GUID IID_IResourceManager_g          = {0xf744d97b, 0x9988, 0x44fb, {0xab, 0xd6, 0x53, 0x78, 0x84, 0x4c, 0xfa, 0x8b}};
 const GUID IID_IResourceManager2_g         = {0x9d66fe6c, 0xa4d7, 0x4c23, {0x9e, 0x85, 0x67, 0x5f, 0x30, 0x4c, 0x25, 0x2d}};
 const GUID IID_IResourceManagerStatics_g   = {0x1cc0fdfc, 0x69ee, 0x4e43, {0x99, 0x01, 0x47, 0xf1, 0x26, 0x87, 0xba, 0xf7}};
+const GUID IID_IResourceManagerFactory_g   = {0xd6acf18f, 0x458a, 0x535b, {0xa5, 0xc4, 0xac, 0x2d, 0xc4, 0xe4, 0x90, 0x99}}; /* WinAppSDK MRM (unverified name, GUID from Microsoft.ui.xaml.dll 2.7.2.0 ModernResourceProvider::Create) */
 const GUID IID_IResourceMap_g              = {0x72284824, 0xdb8c, 0x42f8, {0xb0, 0x8c, 0x53, 0xff, 0x35, 0x7d, 0xad, 0x82}};
 const GUID IID_IResourceMap2_g             = {0xd4a52cd1, 0xc6a5, 0x4824, {0x94, 0x53, 0xcc, 0x86, 0x18, 0x5b, 0x6f, 0xd4}}; /* (unverified) */
 const GUID IID_IResourceContext2_g         = {0xb6d312f1, 0xbc62, 0x4208, {0xb8, 0xa1, 0xb8, 0x42, 0xc0, 0xc4, 0xbb, 0x54}}; /* (unverified) */
@@ -205,6 +206,53 @@ static HRESULT WINAPI rm_DefaultContext( void *iface, void **out )
     TRACE( "rm_DefaultContext enter\n" );
     return get_current_context( out );
 }
+/* Load a PRI file and register its map under the file's schema name in the
+ * all-maps registry (shared by IResourceManager::LoadPriFiles and the
+ * IResourceManagerFactory::CreateInstance face). */
+static HRESULT pri_register_path( const WCHAR *path )
+{
+    pri_index *idx;
+    const WCHAR *sname;
+    struct res_map *rm;
+    UINT32 k;
+    BOOL updated = FALSE;
+
+    if (!path || !*path) return E_INVALIDARG;
+    idx = pri_load( path );
+    sname = pri_schema_name( idx );
+    TRACE( "pri_load(%s) -> %p (schema=%s tops=%u)\n", debugstr_w( path ), idx, debugstr_w( sname ), idx ? pri_top_count( idx ) : 0 );
+    if (!idx || !sname || !sname[0] || all_maps_view.count >= ARRAY_SIZE( all_maps_entries ))
+    {
+        /* best effort: the manager falls back to the global maps */
+        FIXME( "pri %s not registered\n", debugstr_w( path ) );
+        return S_OK;
+    }
+    rm = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*rm) );
+    if (!rm) return E_OUTOFMEMORY;
+    rm->vt_map = res_map_vtbl;
+    rm->vt_map2 = res_map2_vtbl;
+    rm->vt_mapview = res_mapview_vtbl;
+    rm->vt_mapiter = res_mapiter_vtbl;
+    rm->ref = 1;
+    rm->pri = idx;
+    for (k = 0; k < all_maps_view.count; k++)
+    {
+        if (all_maps_entries[k].key && !lstrcmpiW( all_maps_entries[k].key, sname ))
+        {
+            all_maps_entries[k].map = &rm->vt_map;
+            updated = TRUE;
+            break;
+        }
+    }
+    if (!updated)
+    {
+        all_maps_entries[all_maps_view.count].key = lstrdupW( sname );
+        all_maps_entries[all_maps_view.count].map = &rm->vt_map;
+        all_maps_view.count++;
+    }
+    return S_OK;
+}
+
 static HRESULT WINAPI rm_LoadPriFiles( void *iface, void *files )
 {
     static const GUID IID_IIterable_StorageFile_loc =
@@ -241,39 +289,8 @@ static HRESULT WINAPI rm_LoadPriFiles( void *iface, void *files )
                     const WCHAR *path = WindowsGetStringRawBuffer( path_hstr, NULL );
                     if (path && *path)
                     {
-                        pri_index *idx = pri_load( path );
-                        const WCHAR *sname = pri_schema_name( idx );
-                        TRACE( "pri_load(%s) -> %p (schema=%s tops=%u)\n", debugstr_w( path ), idx, debugstr_w( sname ), idx ? pri_top_count( idx ) : 0 );
-                        if (idx && sname && sname[0] && all_maps_view.count < ARRAY_SIZE(all_maps_entries))
-                        {
-                            struct res_map *rm = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*rm) );
-                            if (rm)
-                            {
-                                UINT32 k;
-                                BOOL updated = FALSE;
-                                rm->vt_map = res_map_vtbl;
-                                rm->vt_map2 = res_map2_vtbl;
-                                rm->vt_mapview = res_mapview_vtbl;
-                                rm->vt_mapiter = res_mapiter_vtbl;
-                                rm->ref = 1;
-                                rm->pri = idx;
-                                for (k = 0; k < all_maps_view.count; k++)
-                                {
-                                    if (all_maps_entries[k].key && !lstrcmpiW( all_maps_entries[k].key, sname ))
-                                    {
-                                        all_maps_entries[k].map = &rm->vt_map;
-                                        updated = TRUE;
-                                        break;
-                                    }
-                                }
-                                if (!updated)
-                                {
-                                    all_maps_entries[all_maps_view.count].key = lstrdupW( sname );
-                                    all_maps_entries[all_maps_view.count].map = &rm->vt_map;
-                                    all_maps_view.count++;
-                                }
-                            }
-                        }
+                        HRESULT hrp = pri_register_path( path );
+                        if (FAILED( hrp )) return hrp;
                     }
                     WindowsDeleteString( path_hstr );
                 }
@@ -532,6 +549,7 @@ struct rm_factory
 {
     const void *vt_primary;
     const void *vt_statics;
+    const void *vt_factory;
     struct ref_tracker rt;
 };
 static struct rm_factory *rmf_from( void *iface ) { return (struct rm_factory *)iface; }
@@ -549,6 +567,11 @@ static HRESULT WINAPI rmf_QueryInterface( void *iface, REFIID iid, void **out )
     if (IsEqualGUID( iid, &IID_IResourceManagerStatics_g ))
     {
         *out = &impl->vt_statics;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IResourceManagerFactory_g ))
+    {
+        *out = &impl->vt_factory;
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
@@ -701,10 +724,33 @@ static struct rl_factory rl_factory_inst =
     rl_act_factory_vtbl, rl_factory_vtbl, rl_stat_vtbl
 };
 
-static const void *rm_factory_vtbl[] =
+/* IResourceManagerFactory::CreateInstance(HSTRING priPath, IResourceManager **)
+ * — consumed by the native Microsoft.ui.xaml engine (ModernResourceProvider::Create,
+ * vtbl slot 0x30 = IInspectable + first custom method); its RoGetActivationFactory
+ * for this face failfasts the process when the face is missing. */
+static HRESULT WINAPI rmf_CreateInstance( void *iface, HSTRING pri_path, void **instance )
+{
+    const WCHAR *path = NULL;
+    HRESULT hr;
+
+    TRACE( "iface %p, pri_path %s\n", iface, debugstr_hstring( pri_path ) );
+    if (!instance) return E_POINTER;
+    *instance = NULL;
+    if (pri_path) path = WindowsGetStringRawBuffer( pri_path, NULL );
+    if ((hr = pri_register_path( path )) != S_OK) return hr;
+    *instance = &res_manager_inst.vt_rm;
+    incr( &res_manager_inst.ref );
+    return S_OK;
+}
+static const void *rm_act_factory_vtbl[] =
 {
     rmf_QueryInterface, rmf_AddRef, rmf_Release, rmf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
     rmf_ActivateInstance,
+};
+static const void *rm_factory_vtbl[] =
+{
+    rmf_QueryInterface, rmf_AddRef, rmf_Release, rmf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
+    rmf_CreateInstance,
 };
 static HRESULT WINAPI rms_QueryInterface( void *iface, REFIID iid, void **out ) { return rmf_QueryInterface( rmf_from_s( iface, offsetof(struct rm_factory, vt_statics) ), iid, out ); }
 static ULONG WINAPI rms_AddRef( void *iface ) { return 2; }
@@ -733,7 +779,7 @@ static const void *rm_statics_vtbl[] =
     rms_QueryInterface, rms_AddRef, rms_Release, rms_GetIids, rms_GetRuntimeClassName, rms_GetTrustLevel,
     rms_Current, rms_IsResourceReference,
 };
-static struct rm_factory rm_factory_inst = { rm_factory_vtbl, rm_statics_vtbl,
+static struct rm_factory rm_factory_inst = { rm_act_factory_vtbl, rm_statics_vtbl, rm_factory_vtbl,
     { rc_tracker_vtbl, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
       offsetof( struct rm_factory, rt ), 0, 0, 0 } };
 
