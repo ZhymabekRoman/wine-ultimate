@@ -363,14 +363,28 @@ static HRESULT STDMETHODCALLTYPE dxgi_output_FindClosestMatchingMode(IDXGIOutput
 
 static HRESULT STDMETHODCALLTYPE dxgi_output_WaitForVBlank(IDXGIOutput6 *iface)
 {
-    static BOOL once = FALSE;
+    /* Cycle-27: the GPU process's GpuVSyncThread parks forever when this is an
+     * E_NOTIMPL stub — its DXGI vsync provider waits on an event only a working
+     * vblank source releases, so the whole present pipeline (swapchain Present
+     * bursts AND the app's own render loop) goes silent ~10 s into every run.
+     * winex11 has no real vblank event, so gate on one display refresh the way
+     * dcomp's composite_wait_vblank does: read the current display mode's
+     * refresh rate and sleep one interval. Generic — derived from the display
+     * mode, no per-app branching. */
+    struct dxgi_output *output = impl_from_IDXGIOutput6(iface);
+    struct wined3d_display_mode mode;
+    enum wined3d_display_rotation rotation;
+    HRESULT hr;
 
-    if (!once++)
-        FIXME("iface %p stub!\n", iface);
-    else
-        TRACE("iface %p stub!\n", iface);
-
-    return E_NOTIMPL;
+    wined3d_mutex_lock();
+    hr = wined3d_output_get_display_mode(output->wined3d_output, &mode, &rotation);
+    wined3d_mutex_unlock();
+    if (SUCCEEDED(hr) && mode.refresh_rate)
+    {
+        Sleep(1000 / mode.refresh_rate);
+        return S_OK;
+    }
+    return hr;
 }
 
 static HRESULT STDMETHODCALLTYPE dxgi_output_TakeOwnership(IDXGIOutput6 *iface, IUnknown *device, BOOL exclusive)
