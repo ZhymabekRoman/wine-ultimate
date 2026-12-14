@@ -3699,11 +3699,14 @@ static void wined3d_cs_queue_submit(struct wined3d_cs_queue *queue, struct wined
 
     if (InterlockedCompareExchange(&cs->waiting_for_event, FALSE, TRUE))
     {
+        TRACE("submit: CS waiting (tid %lu), alerting.\n", (unsigned long)cs->thread_id);
         if (pNtAlertThreadByThreadId)
             pNtAlertThreadByThreadId((HANDLE)(ULONG_PTR)cs->thread_id);
         else
             SetEvent(cs->event);
     }
+    else
+        TRACE("submit: CS NOT waiting (no alert).\n");
 }
 
 static void wined3d_cs_mt_submit(struct wined3d_device_context *context, enum wined3d_cs_queue_id queue_id)
@@ -3798,7 +3801,23 @@ static void wined3d_cs_mt_finish(struct wined3d_device_context *context, enum wi
 
     TRACE_(d3d_perf)("Waiting for queue %u to be empty.\n", queue_id);
     while (cs->queue[queue_id].head != *(volatile ULONG *)&cs->queue[queue_id].tail)
+    {
         wined3d_pause(&spin_count);
+
+        /* The command-stream thread can die out from under us while a submitter
+         * waits: the process-terminating thread the server kills with a violent
+         * SIGQUIT (every other thread dies mid-wait) leaves the queue drained by
+         * nobody, and a plain spin would hang the exiting thread forever. Detect
+         * the dead consumer and let the submitter proceed; the process is going
+         * away anyway. */
+        if (!(spin_count & (WINED3D_CS_THREAD_DEAD_CHECK_MASK - 1))
+                && cs->thread
+                && WaitForSingleObject( cs->thread, 0 ) == WAIT_OBJECT_0)
+        {
+            ERR_(d3d_perf)("Command stream thread died; queue %u will not drain.\n", queue_id);
+            return;
+        }
+    }
     TRACE_(d3d_perf)("Queue is now empty.\n");
 }
 
@@ -3856,6 +3875,7 @@ static void wined3d_cs_wait_event(struct wined3d_cs *cs)
         pNtWaitForAlertByThreadId(NULL, timeout);
     else
         NtWaitForSingleObject(cs->event, FALSE, timeout);
+    TRACE("wait_event woke.\n");
 }
 
 static void wined3d_cs_command_lock(const struct wined3d_cs *cs)

@@ -3696,6 +3696,8 @@ enum wined3d_cs_queue_id
 #define WINED3D_CS_QUEUE_SIZE           0x400000u
 #endif
 #define WINED3D_CS_SPIN_COUNT           2000u
+/* Poll the CS thread liveness every this many pause spins in mt_finish. */
+#define WINED3D_CS_THREAD_DEAD_CHECK_MASK 0x10000u
 /* How long to wait for commands when there are active queries, in µs. */
 #define WINED3D_CS_COMMAND_WAIT_WITH_QUERIES_TIMEOUT 100
 /* How long to wait for the CS from the client thread, in µs. */
