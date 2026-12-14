@@ -2413,28 +2413,6 @@ HRESULT WINAPI DCompositionCreateDevice3(IUnknown *rendering_device, REFIID iid,
     return create_device(3, rendering_device, iid, device);
 }
 
-/* Paint-style WinUI3 apps load the MS CoreMessagingXP engine through their own
- * Microsoft.ui.xaml.dll import and never call our coremessaging; the engine's
- * scheduler parks unless its test-host registrar handshake has been fired.
- * This clock waiter is the first Wine-side call such apps make after the
- * engine module is loaded and before its scheduler parks, so nudge
- * coremessaging here.  Bound dynamically: a static coremessaging import would
- * pull coremessaging (and combase) into every DirectComposition user. */
-static void dcomp_notify_coremessaging_engine_module(void)
-{
-    static void (WINAPI *func)(void);
-    static BOOL resolved;
-
-    if (!resolved)
-    {
-        HMODULE mod = LoadLibraryW(L"coremessaging.dll");
-
-        resolved = TRUE;
-        if (mod) func = (void (WINAPI *)(void))GetProcAddress(mod, "__wine_cmxp_notify_engine_module");
-    }
-    if (func) func();
-}
-
 DWORD WINAPI DCompositionWaitForCompositorClock(UINT count, const HANDLE *handles, DWORD timeout)
 {
     LARGE_INTEGER counter, freq;
@@ -2442,7 +2420,6 @@ DWORD WINAPI DCompositionWaitForCompositorClock(UINT count, const HANDLE *handle
     UINT i;
 
     TRACE("(%u, %p, %lu)\n", count, handles, timeout);
-    dcomp_notify_coremessaging_engine_module();
     if (count && handles)
     {
         DWORD ret;

@@ -32,10 +32,6 @@
 
 #include "dispatcherqueue.h"
 
-/* Internal export (coreuicall.c): fire the engine test-host handshake from
- * any seam that can prove CoreMessagingXP.dll is loaded in this process. */
-void __wine_cmxp_notify_engine_module(void);
-
 #include "wine/test.h"
 
 HRESULT WINAPI CoreMsgCreateSession( ULONG flags, void **session );
@@ -658,32 +654,6 @@ static void test_coreuicall_conversation( void )
     IUnknown_Release( (IUnknown *)session );
 }
 
-static void test_engine_module_notify( void )
-{
-    BOOL engine_present;
-    HMODULE cmxp, engine;
-
-    /* The engine-load notification must be callable from any seam: without
-     * the engine module in the process it is a no-op that never forces the
-     * engine to load; with the engine staged it fires the test-host
-     * handshake once and must be safe to repeat (paint-style WinUI3 apps
-     * reach the engine through their own Microsoft.ui.xaml.dll import and
-     * never call our CoreUICall forwarders). */
-    cmxp = LoadLibraryW( L"CoreMessagingXP.dll" );
-    engine_present = !!cmxp;
-
-    __wine_cmxp_notify_engine_module();
-    __wine_cmxp_notify_engine_module();
-
-    engine = GetModuleHandleW( L"CoreMessagingXP.dll" );
-    if (!engine_present)
-        ok( !engine, "engine module got force-loaded by the notification.\n" );
-    else
-        ok( !!engine, "engine module not loadable in this environment.\n" );
-
-    if (cmxp) FreeLibrary( cmxp );
-}
-
 /* ---------------- priority / timer / inspectable helpers ---------------- */
 
 static char recorded[16];
@@ -1093,7 +1063,6 @@ START_TEST(coremessaging)
     test_DispatcherQueue_inspectable();
     test_coreuicall_session();
     test_coreuicall_conversation();
-    test_engine_module_notify();
 
     RoUninitialize();
 }

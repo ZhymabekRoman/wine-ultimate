@@ -28,10 +28,6 @@
 #include "winbase.h"
 #include "winstring.h"
 
-/* coreuicall.c: fire the engine test-host handshake once when the MS
- * CoreMessagingXP.dll module is present in this process (no-op otherwise). */
-void __wine_cmxp_notify_engine_module(void);
-
 #include "activation.h"
 #include "roapi.h"
 

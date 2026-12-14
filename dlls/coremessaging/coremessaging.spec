@@ -1,5 +1,4 @@
 @ stdcall CoreUICallComputeMaximumMessageSize(ptr ptr long long long long ptr)
-@ cdecl __wine_cmxp_notify_engine_module()
 @ stdcall CoreUICallCreateConversationHost(ptr ptr ptr ptr)
 @ stdcall CoreUICallCreateEndpointHost(ptr ptr ptr)
 @ stdcall CoreUICallCreateEndpointHostWithSendPriority(ptr long ptr ptr)

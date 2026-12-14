@@ -2185,13 +2185,6 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
 
     TRACE( "classid %s, factory %p.\n", debugstr_hstring( classid ), factory );
 
-    /* Paint-style WinUI3 apps reach the MS CoreMessagingXP engine through
-     * their own Microsoft.ui.xaml.dll import and never call our CoreUICall
-     * apiset forwarders; this is the earliest our-side seam in their
-     * bootstrap, so give the engine test-host handshake a chance to fire
-     * before the engine's first session init parks its scheduler. */
-    __wine_cmxp_notify_engine_module();
-
     *factory = NULL;
 
     if (!wcscmp( name, RuntimeClass_Windows_System_DispatcherQueueController ) ||
