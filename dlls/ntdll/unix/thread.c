@@ -1542,6 +1542,7 @@ NTSTATUS WINAPI PsCreateSystemThread( HANDLE *handle, ACCESS_MASK access, OBJECT
 void abort_thread( int status )
 {
     pthread_sigmask( SIG_BLOCK, &server_block_set, NULL );
+    fprintf( stderr, "WINE ABORT_THREAD status=%d gettid=%d pid=%d\n", status, gettid(), getpid() );
     if (InterlockedDecrement( &nb_threads ) <= 0) abort_process( status );
     pthread_exit_wrapper( status );
 }
@@ -2002,6 +2003,8 @@ NTSTATUS WINAPI NtTerminateThread( HANDLE handle, LONG exit_code )
 {
     unsigned int ret;
     BOOL self;
+
+    TRACE( "TERMINATE handle %p code %ld caller %p selftid %d\n", handle, (long)exit_code, __builtin_return_address(0), 0 );
 
     SERVER_START_REQ( terminate_thread )
     {

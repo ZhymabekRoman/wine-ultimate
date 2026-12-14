@@ -1648,6 +1648,7 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
     BOOL self;
 
     flight_recorder_log( "TERMINATE_PROC handle=%p exit=%08x", handle, (unsigned int)exit_code );
+    TRACE( "TERMINATE_PROC handle %p exit_code %ld caller %p\n", handle, (long)exit_code, __builtin_return_address(0) );
 
     SERVER_START_REQ( terminate_process )
     {

@@ -1129,6 +1129,8 @@ static void console_ioctl( struct fd *fd, ioctl_code_t code, struct async *async
                 set_error( STATUS_INVALID_PARAMETER );
                 return;
             }
+            fprintf( stderr, "SERVER console signal event=%d group=%x by current=%04x (proc %04x)\n",
+                     event->event, group, current->id, current->process ? current->process->id : 0 );
             propagate_console_signal( console, event->event, group );
             return;
         }

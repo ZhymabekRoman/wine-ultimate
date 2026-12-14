@@ -241,6 +241,8 @@ void WINAPI RtlExitUserThread( ULONG status )
 {
     ULONG last;
 
+    TRACE( "EXIT USER THREAD status %lu caller %p\n", (unsigned long)status, __builtin_return_address(0) );
+
     NtQueryInformationThread( GetCurrentThread(), ThreadAmILastThread, &last, sizeof(last), NULL );
     if (last) RtlExitUserProcess( status );
     LdrShutdownThread();

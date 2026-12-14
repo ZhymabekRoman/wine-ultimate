@@ -3412,6 +3412,7 @@ static void quit_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
     ucontext_t *sigcontext = _sigcontext;
     struct thread_data *data = init_handler( sigcontext );
 
+    fprintf( stderr, "WINE SIGQUIT gettid=%d pid=%d code=%d sender=%d\n", gettid(), getpid(), siginfo ? siginfo->si_code : -1, siginfo ? siginfo->si_pid : 0 );
     if (is_inside_syscall( data, RSP_sig(sigcontext) )) abort_thread( 0 );
     user_mode_abort_thread( 0, get_syscall_frame( data ));
 }

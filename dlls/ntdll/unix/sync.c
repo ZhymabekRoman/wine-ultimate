@@ -5271,15 +5271,18 @@ NTSTATUS WINAPI NtAlertThreadByThreadId( HANDLE tid )
 {
     union tid_alert_entry *entry = get_tid_alert_entry( tid );
 
-    TRACE( "%p\n", tid );
+    TRACE( "%p entry %p\n", tid, entry );
 
     if (!entry) return STATUS_INVALID_CID;
 
 #ifdef USE_FUTEX
     {
         LONG *futex = &entry->futex;
-        if (!InterlockedExchange( futex, 1 ))
-            futex_wake_one( futex );
+        LONG old = InterlockedExchange( futex, 1 );
+        int woken = 0;
+        if (!old)
+            woken = futex_wake_one( futex );
+        TRACE( "alert tid %p entry %p old %ld woken %d unixtid %d\n", tid, entry, old, woken, get_unix_tid() );
         return STATUS_SUCCESS;
     }
 #elif defined(HAVE_KQUEUE)
@@ -5333,7 +5336,7 @@ NTSTATUS WINAPI NtWaitForAlertByThreadId( const void *address, const LARGE_INTEG
 {
     union tid_alert_entry *entry = get_tid_alert_entry( ULongToHandle(get_thread_data()->tid) );
 
-    TRACE( "%p %s\n", address, debugstr_timeout( timeout ) );
+    TRACE( "%p %s entry %p unixtid %d\n", address, debugstr_timeout( timeout ), entry, get_unix_tid() );
 
     if (!entry) return STATUS_INVALID_CID;
 
