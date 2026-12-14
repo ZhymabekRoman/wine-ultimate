@@ -123,6 +123,8 @@ static inline ULONGLONG monotonic_counter(void)
 
 #include <linux/futex.h>
 
+extern int get_unix_tid(void);
+
 static inline int futex_wait( const LONG *addr, int val, struct timespec *timeout )
 {
 #if (defined(__i386__) || defined(__arm__)) && _TIME_BITS==64
@@ -1917,6 +1919,8 @@ NTSTATUS WINAPI NtCreateEvent( HANDLE *handle, ACCESS_MASK access, const OBJECT_
                 __atomic_store_n( &slot->type, (type == NotificationEvent) ? LOCAL_SYNC_EVENT_MANUAL : LOCAL_SYNC_EVENT_AUTO, __ATOMIC_RELEASE );
                 __atomic_store_n( &slot->refcount, 1, __ATOMIC_RELEASE );
                 *handle = make_local_sync_handle( idx, slot->gen );
+                TRACE( "local event -> handle %p, name %s, type %u, state %u\n", *handle,
+                       attr ? debugstr_us(attr->ObjectName) : "(null)", type, state );
                 return STATUS_SUCCESS;
             }
         }
@@ -1937,6 +1941,8 @@ NTSTATUS WINAPI NtCreateEvent( HANDLE *handle, ACCESS_MASK access, const OBJECT_
     SERVER_END_REQ;
 
     free( objattr );
+    TRACE( "server event -> handle %p, name %s, type %u, state %u\n", *handle,
+           attr ? debugstr_us(attr->ObjectName) : "(null)", type, state );
     return ret;
 }
 
@@ -3370,7 +3376,7 @@ NTSTATUS WINAPI NtWaitForMultipleObjects( DWORD count, const HANDLE *handles, WA
 
     if (TRACE_ON(sync))
     {
-        TRACE( "type %u, alertable %u, handles {%p", type, alertable, handles[0] );
+        TRACE( "tid %d, type %u, alertable %u, handles {%p", get_unix_tid(), type, alertable, handles[0] );
         for (i = 1; i < count; i++) TRACE( ", %p", handles[i] );
         TRACE( "}, timeout %s\n", debugstr_timeout(timeout) );
     }
@@ -3451,7 +3457,7 @@ NTSTATUS WINAPI NtWaitForSingleObject( HANDLE handle, BOOLEAN alertable, const L
     UINT flags = SELECT_INTERRUPTIBLE;
     unsigned int ret;
 
-    TRACE( "handle %p, alertable %u, timeout %s\n", handle, alertable, debugstr_timeout(timeout) );
+    TRACE( "tid %d, handle %p, alertable %u, timeout %s\n", get_unix_tid(), handle, alertable, debugstr_timeout(timeout) );
 
     if (wine_uring_async_inflight())
     {

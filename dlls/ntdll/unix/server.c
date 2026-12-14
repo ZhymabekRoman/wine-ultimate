@@ -1712,7 +1712,7 @@ static void send_server_task_port(void)
  *
  * Retrieve the Unix tid to use on the server side for the current thread.
  */
-static int get_unix_tid(void)
+int get_unix_tid(void)
 {
     int ret = -1;
 #ifdef HAVE_PTHREAD_GETTHREADID_NP
@@ -2072,6 +2072,9 @@ NTSTATUS WINAPI NtDuplicateObject( HANDLE source_process, HANDLE source, HANDLE 
 
     if (dest) *dest = 0;
 
+    TRACE( "source_process %p, source %p, dest_process %p, access %#x, attributes %#x, options %#x\n",
+           source_process, source, dest_process, access, attributes, options );
+
     if (source_process == NtCurrentProcess() && is_local_sync_handle( source ))
     {
         HANDLE real_source;
@@ -2141,6 +2144,7 @@ NTSTATUS WINAPI NtDuplicateObject( HANDLE source_process, HANDLE source, HANDLE 
     server_leave_uninterrupted_section( &fd_cache_mutex, &sigset );
 
     if (fd != -1) close( fd );
+    TRACE( "dup -> dest %p, ret %#x\n", dest ? *dest : NULL, ret );
     return ret;
 }
 
