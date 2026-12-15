@@ -1455,13 +1455,16 @@ static HRESULT WINAPI package_id_QueryInterface( IPackageId *iface, REFIID iid, 
 static ULONG WINAPI package_id_AddRef( IPackageId *iface )
 {
     struct package_id *impl = impl_from_IPackageId( iface );
-    return InterlockedIncrement( &impl->ref );
+    ULONG ref = InterlockedIncrement( &impl->ref );
+    TRACE( "package_id %p increasing refcount to %lu.\n", impl, ref );
+    return ref;
 }
 
 static ULONG WINAPI package_id_Release( IPackageId *iface )
 {
     struct package_id *impl = impl_from_IPackageId( iface );
     ULONG ref = InterlockedDecrement( &impl->ref );
+    TRACE( "package_id %p decreasing refcount to %lu.\n", impl, ref );
     if (!ref) free( impl );
     return ref;
 }

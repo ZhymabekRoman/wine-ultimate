@@ -833,7 +833,10 @@ static HRESULT WINAPI roapi_tracker_QI( void *iface, REFIID iid, void **out )
 }
 static ULONG WINAPI roapi_tracker_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct roapi_tracker_face *)iface)->ref );
+    struct roapi_tracker_face *impl = iface;
+    ULONG ref = InterlockedIncrement( &impl->ref );
+    TRACE( "face %p owner %p increasing refcount to %lu.\n", impl, impl->owner, ref );
+    return ref;
 }
 static struct roapi_tracker_face roapi_mda_tracker;
 
@@ -841,6 +844,7 @@ static ULONG WINAPI roapi_tracker_Release( void *iface )
 {
     struct roapi_tracker_face *impl = iface;
     LONG ref = InterlockedDecrement( &impl->ref );
+    TRACE( "face %p owner %p decreasing refcount to %ld.\n", impl, impl->owner, ref );
     if (impl == &roapi_mda_tracker)
     {
         if (ref < 1) ref = InterlockedIncrement( &impl->ref );
@@ -1104,6 +1108,7 @@ HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void 
     face->type = type;
     face->count = count;
     face->ref = 1;
+    TRACE( "face %p owner %p type %d count %u -> ref 1.\n", face, owner, type, count );
     *out = face;
     return S_OK;
 }
