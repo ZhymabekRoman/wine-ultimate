@@ -1847,6 +1847,40 @@ static const void *const dq_weak_source_vtbl[] =
     dq_weak_source_GetWeakReference,
 };
 
+/* CoreMessagingXP (the WinAppSDK-lifted CoreMessaging) keeps its own
+ * per-thread DispatcherQueue registry behind its WinUI* exports.  XAML and
+ * dcompi fetch the queue through WinUIGetDispatcherQueueForCurrentThread,
+ * which always returns S_OK and hands back NULL when that registry has no
+ * queue for the thread; the lifted Compositor then dereferences the NULL
+ * (dcompi RVA 0x7592d, inside Compositor::RuntimeClassInitialize).  Mirror
+ * the native Microsoft.UI.Dispatching implementation, which routes
+ * controller creation into CoreMessagingXP: after creating our own queue,
+ * also create its controller so its registry sees this thread's queue.
+ * Best-effort: CoreMessagingXP may be absent (UWP-only prefixes), and its
+ * create errors out when a queue already exists there.  The controller is
+ * held for the thread's lifetime: releasing it destroys the registered
+ * queue. */
+static void dispatcher_queue_bridge_cmxp( void )
+{
+    static HRESULT (WINAPI *pWinUICreateDispatcherQueueController)( const void *options, void **controller );
+    static BOOL lookup_failed;
+    DispatcherQueueOptions options = { sizeof(options), DQTYPE_THREAD_CURRENT, DQTAT_COM_NONE };
+    void *controller = NULL;
+
+    if (!pWinUICreateDispatcherQueueController && !lookup_failed)
+    {
+        HMODULE cmxp;
+        if ((cmxp = LoadLibraryW( L"CoreMessagingXP.dll" )))
+        {
+            pWinUICreateDispatcherQueueController =
+                    (void *)GetProcAddress( cmxp, "WinUICreateDispatcherQueueController" );
+        }
+        if (!pWinUICreateDispatcherQueueController) lookup_failed = TRUE;
+    }
+    if (!pWinUICreateDispatcherQueueController) return;
+    if (FAILED( pWinUICreateDispatcherQueueController( &options, &controller ) )) return;
+}
+
 static HRESULT dispatcher_queue_create_current( struct dispatcher_queue **out )
 {
     struct dispatcher_queue *queue;
@@ -1860,6 +1894,7 @@ static HRESULT dispatcher_queue_create_current( struct dispatcher_queue **out )
         return hr;
     }
     *out = queue;
+    dispatcher_queue_bridge_cmxp();
     return S_OK;
 }
 

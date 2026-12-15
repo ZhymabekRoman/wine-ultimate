@@ -1049,6 +1049,44 @@ static void test_DispatcherQueue_inspectable( void )
     IDispatcherQueueController_Release( controller );
 }
 
+/* A queue created through our DispatcherQueueController path must also be
+ * visible to CoreMessagingXP's own per-thread registry: its
+ * WinUIGetDispatcherQueueForCurrentThread always returns S_OK, and callers
+ * like the lifted dcompi Compositor dereference the NULL queue it hands back
+ * when the thread has none.  Only asserted where CoreMessagingXP is
+ * loadable; elsewhere the builtin registry alone is the whole story. */
+HRESULT WINAPI CreateDispatcherQueueController( DispatcherQueueOptions options, IDispatcherQueueController **controller );
+
+static void test_dispatcher_queue_cmxp_bridge( void )
+{
+    IDispatcherQueueController *controller = NULL;
+    HRESULT (WINAPI *pGetQueue)( void **queue );
+    DispatcherQueueOptions options = { sizeof(options), DQTYPE_THREAD_CURRENT, DQTAT_COM_NONE };
+    void *cmxp_queue = NULL;
+    HMODULE cmxp;
+    HRESULT hr;
+
+    cmxp = LoadLibraryW( L"CoreMessagingXP.dll" );
+    if (!cmxp)
+    {
+        skip( "CoreMessagingXP.dll not available, skipping dispatcher queue bridge test.\n" );
+        return;
+    }
+    pGetQueue = (void *)GetProcAddress( cmxp, "WinUIGetDispatcherQueueForCurrentThread" );
+    ok( !!pGetQueue, "WinUIGetDispatcherQueueForCurrentThread not found.\n" );
+    if (!pGetQueue) return;
+
+    hr = CreateDispatcherQueueController( options, &controller );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    if (FAILED( hr )) return;
+
+    hr = pGetQueue( &cmxp_queue );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    ok( !!cmxp_queue, "CoreMessagingXP does not see the thread's dispatcher queue.\n" );
+
+    IDispatcherQueueController_Release( controller );
+}
+
 START_TEST(coremessaging)
 {
     HRESULT hr;
@@ -1063,6 +1101,7 @@ START_TEST(coremessaging)
     test_DispatcherQueue_inspectable();
     test_coreuicall_session();
     test_coreuicall_conversation();
+    test_dispatcher_queue_cmxp_bridge();
 
     RoUninitialize();
 }
