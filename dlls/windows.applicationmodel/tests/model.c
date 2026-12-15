@@ -903,10 +903,16 @@ static void test_AppServiceConnection(void)
             ok( hr == S_OK && tracker, "operation QI IReferenceTracker got hr %#lx.\n", hr );
             if (SUCCEEDED( hr )) IInspectable_Release( tracker );
 
-            HRESULT (WINAPI *get_status)( void *, UINT32 * ) = (void *)(*(void ***)op)[10];
+            IAsyncInfo *async_info = NULL;
             UINT32 status = 0;
 
-            hr = get_status( op, &status );
+            /* IAsyncInfo is a separate face (no-injectable COM): the op's
+             * primary IAsyncOperation vtbl holds 9 slots only, so indexing
+             * [10] walks past its end into the adjacent static
+             * (__wine_dbch_model = "\x03model") and executes the string. */
+            hr = op_qi( op, &IID_IAsyncInfo, (void **)&async_info );
+            ok( hr == S_OK && async_info, "operation QI IAsyncInfo got hr %#lx.\n", hr );
+            hr = IAsyncInfo_get_Status( async_info, &status );
             ok( hr == S_OK && status == 1 /* Completed */, "IAsyncInfo.Status got hr %#lx status %u.\n", hr, status );
             ok( handler.invoked == 1, "handler not fired at the first getter (%d times).\n", handler.invoked );
             hr = get_results( op, &results );
@@ -926,10 +932,15 @@ static void test_AppServiceConnection(void)
             HRESULT (WINAPI *close)( void * ) = (void *)(*(void ***)closable)[4];
             hr = close( closable );
             ok( hr == S_OK, "IClosable::Close got hr %#lx.\n", hr );
+            IInspectable_Release( closable );
         }
 
+        ref = IInspectable_Release( (IInspectable *)op );
+
+        /* connection QI AddRefs per face: instance still holds one ref after
+         * the connection face is released */
         ref = IInspectable_Release( connection );
-        ok( ref == 0, "connection ref %ld.\n", ref );
+        ok( ref == 1, "connection ref %ld.\n", ref );
     }
 
     ref = IInspectable_Release( instance );

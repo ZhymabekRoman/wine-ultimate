@@ -85,7 +85,12 @@ static HRESULT WINAPI appsvc_async_QueryInterface( void *iface, REFIID iid, void
     }
     if (IsEqualGUID( iid, &IID_IAsyncInfo ))
     {
-        *out = &appsvc_async_from_info( iface )->vtbl_info;
+        /* iface is either the primary (&impl->vtbl, from the op vtbl) or the
+         * impl base (forwarded from appsvc_async_info_QueryInterface), so the
+         * struct base is the same pointer.  from_info() here would be a
+         * tautology: it subtracts offsetof(vtbl_info) and ->vtbl_info adds it
+         * back, folding to *out = iface — the primary face again. */
+        *out = &((struct appsvc_async *)iface)->vtbl_info;
         return S_OK;
     }
     *out = iface;
