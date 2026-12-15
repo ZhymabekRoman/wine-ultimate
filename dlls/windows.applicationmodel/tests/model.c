@@ -588,6 +588,89 @@ static void test_PackageStatics(void)
     ok( ref == 1, "got ref %ld.\n", ref );
 }
 
+/* Refcount ledger for the paint sequence: activate the Package factory, QI every
+ * face, read Current.Id.Version / FamilyName, then release everything and assert
+ * each Release's returned count.  The factory must land back on its resting ref
+ * (the agile wrapper's inner count), the instance and id freed at 0. */
+static void test_Package_ref_ledger(void)
+{
+    static const WCHAR *package_statics_name = L"Windows.ApplicationModel.Package";
+    IPackageStatics *package_statics;
+    IActivationFactory *factory;
+    IAgileObject *factory_agile, *pkg_agile;
+    IInspectable *inspectable;
+    IPackageId *package_id;
+    IPackage2 *package2;
+    IPackage *package, *factory_def;
+    struct PackageVersion version;
+    HSTRING str, family;
+    HRESULT hr;
+    LONG ref;
+
+    hr = WindowsCreateString( package_statics_name, wcslen( package_statics_name ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK || broken( hr == REGDB_E_CLASSNOTREG ), "got hr %#lx.\n", hr );
+    if (hr == REGDB_E_CLASSNOTREG)
+    {
+        win_skip( "%s runtimeclass not registered, skipping ledger.\n", wine_dbgstr_w( package_statics_name ) );
+        return;
+    }
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_IAgileObject, (void **)&factory_agile );
+    ok( hr == S_OK, "QI IAgileObject got hr %#lx.\n", hr );
+    hr = IActivationFactory_QueryInterface( factory, &IID_IInspectable, (void **)&inspectable );
+    ok( hr == S_OK, "QI IInspectable got hr %#lx.\n", hr );
+    hr = IActivationFactory_QueryInterface( factory, &IID_IPackageStatics, (void **)&package_statics );
+    ok( hr == S_OK, "QI IPackageStatics got hr %#lx.\n", hr );
+    hr = IActivationFactory_QueryInterface( factory, &IID_IPackage, (void **)&factory_def );
+    ok( hr == S_OK, "QI IPackage got hr %#lx.\n", hr );
+
+    hr = IPackageStatics_get_Current( package_statics, &package );
+    ok( hr == S_OK, "get_Current got hr %#lx.\n", hr );
+    if (hr != S_OK || !package) goto done;
+
+    hr = IPackage_QueryInterface( package, &IID_IAgileObject, (void **)&pkg_agile );
+    ok( hr == S_OK, "package QI IAgileObject got hr %#lx.\n", hr );
+    hr = IPackage_QueryInterface( package, &IID_IPackage2, (void **)&package2 );
+    ok( hr == S_OK, "package QI IPackage2 got hr %#lx.\n", hr );
+
+    hr = IPackage_get_Id( package, &package_id );
+    ok( hr == S_OK, "get_Id got hr %#lx.\n", hr );
+    hr = IPackageId_get_Version( package_id, &version );
+    ok( hr == S_OK, "get_Version got hr %#lx.\n", hr );
+    hr = IPackageId_get_FamilyName( package_id, &family );
+    ok( hr == S_OK, "get_FamilyName got hr %#lx.\n", hr );
+    if (SUCCEEDED(hr)) WindowsDeleteString( family );
+
+    /* Teardown: every Release's returned ref asserts the ledger. */
+    ref = IPackageId_Release( package_id );
+    ok( ref == 0, "package_id ref %ld, expected 0.\n", ref );
+    ref = IPackage2_Release( package2 );
+    ok( ref == 2, "package IPackage2 ref %ld, expected 2.\n", ref );
+    ref = IAgileObject_Release( pkg_agile );
+    ok( ref == 1, "package IAgileObject ref %ld, expected 1.\n", ref );
+    ref = IPackage_Release( package );
+    ok( ref == 0, "package ref %ld, expected 0.\n", ref );
+
+    ref = IPackage_Release( factory_def );
+    ok( ref == 5, "factory IPackage ref %ld, expected 5.\n", ref );
+    ref = IPackageStatics_Release( package_statics );
+    ok( ref == 4, "factory IPackageStatics ref %ld, expected 4.\n", ref );
+    ref = IInspectable_Release( inspectable );
+    ok( ref == 3, "factory IInspectable ref %ld, expected 3.\n", ref );
+    ref = IAgileObject_Release( factory_agile );
+    ok( ref == 2, "factory IAgileObject ref %ld, expected 2.\n", ref );
+    ref = IActivationFactory_Release( factory );
+    ok( ref == 1, "factory ref %ld, expected resting 1.\n", ref );
+    return;
+
+done:
+    IActivationFactory_Release( factory );
+}
+
 static void test_DesignMode(void)
 {
     static const WCHAR *class_name = RuntimeClass_Windows_ApplicationModel_DesignMode;
@@ -957,6 +1040,7 @@ START_TEST(model)
 
     test_PackageManager();
     test_PackageStatics();
+    test_Package_ref_ledger();
     test_DesignMode();
     test_winappsdk_dependency_graph();
     test_AppServiceConnection();
