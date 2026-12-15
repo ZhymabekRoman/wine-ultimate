@@ -759,12 +759,19 @@ void hstring_vector_release(IVectorView_HSTRING *iface)
 struct hstring_rcw
 {
     const void **face;
-    const void *face_inline[12];
+    const void *face_inline[2];
     LONG ref;
+    const void *face_ext[10];
     HSTRING str;
     ULONG32 length;
     WCHAR *buffer;
 };
+
+/* The app's CoreRT release guard decrements the count at +0x18 (two face
+ * slots then the count is the native-RCW layout the MCG releases through);
+ * our QI face[0] and that guard must share one count or the guard reads a
+ * face pointer as a refcount, goes huge-negative and fail-fasts. */
+C_ASSERT( offsetof( struct hstring_rcw, ref ) == 0x18 );
 
 static HRESULT WINAPI hstring_rcw_Entry( void *this, struct hstring_rcw *obj, UINT32 arg, HSTRING *out )
 {
@@ -870,7 +877,11 @@ static UINT64 hstring_rcw_wrap( HSTRING str )
     if (!rcw) return (UINT64)(UINT_PTR)str;
     rcw->length = WindowsGetStringLen( str );
     rcw->buffer = (WCHAR *)WindowsGetStringRawBuffer( str, NULL );
+    /* face[0] and face[1] live before the count (the app's projection glue
+     * calls face[0] and its release guard decrements the count at +0x18);
+     * the rest of the array follows the count, indices unchanged. */
     memcpy( (void *)rcw->face_inline, hstring_rcw_vtbl, sizeof(rcw->face_inline) );
+    memcpy( (void *)rcw->face_ext, hstring_rcw_vtbl + 2, sizeof(rcw->face_ext) );
     rcw->face = rcw->face_inline;
     rcw->str = str;
     rcw->ref = 1;
