@@ -405,7 +405,11 @@ namespace Windows.Storage {
     [
         contract(Windows.Foundation.UniversalApiContract, 1.0),
         exclusiveto(Windows.Storage.ApplicationDataContainer),
-        uuid(11d3b13a-180e-4789-a8be-7712882893e6)
+        /* Fresh uuid: this declaration previously reused IReferenceTracker's
+         * uuid {11d3b13a-180e-4789-a8be-7712882893e6}, which made every
+         * projected face's tracker-face QI ambiguous with the methods face in
+         * combase's shared RoapiGetTrackerFace routing. */
+        uuid(8dd8fcc5-cabb-4ce9-a957-c05f9becd05d)
     ]
     interface IApplicationDataContainerMethods : IInspectable
     {

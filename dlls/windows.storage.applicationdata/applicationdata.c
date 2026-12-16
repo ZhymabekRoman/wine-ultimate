@@ -1745,8 +1745,8 @@ static HRESULT WINAPI container_CreateContainer( IApplicationDataContainer *ifac
                                                  IApplicationDataContainer **container );
 static HRESULT WINAPI container_DeleteContainer( IApplicationDataContainer *iface, HSTRING name );
 
-/* Windows projects IApplicationDataContainerMethods ({11d3b13a-...}, slot 6 =
- * GetAllContains) onto the PropertySet class too: the Store app QIs the
+/* Windows projects IApplicationDataContainerMethods (fresh uuid 8dd8fcc5-...,
+ * slot 6 = GetAllContains) onto the PropertySet class too: the Store app QIs the
  * LocalSettings.Values object for it and calls GetAllContains. Without the
  * face the CsWinRT/CoreRT caller sees E_NOINTERFACE and the splash page
  * awaits a data-bound collection that never fills. */
@@ -2763,7 +2763,7 @@ static const struct IApplicationDataContainerVtbl container_vtbl =
 };
 
 /* CsWinRT projection face: the .NET ApplicationDataContainer wrapper dispatches
- * Values/Containers through IApplicationDataContainerMethods (11d3b13a-...);
+ * Values/Containers through IApplicationDataContainerMethods (8dd8fcc5-...);
  * without it the shader decodes get_Values off the property-face ComVirtualMethodData
  * and the Values RCW chain AV-storms (s220-s223, 33M first-chance lines). */
 static HRESULT WINAPI container_methods_QueryInterface( IApplicationDataContainerMethods *iface, REFIID iid, void **out )

@@ -195,6 +195,24 @@ static void test_ApplicationDataContainer(void)
     IActivationFactory_Release( factory );
 }
 
+/* uuid-collision guard: IApplicationDataContainerMethods previously reused
+ * IReferenceTracker's uuid {11d3b13a-180e-4789-a8be-7712882893e6}, so combase's
+ * shared tracker-face QI routing (RoapiGetTrackerFace on {11d3b13a}) was
+ * ambiguous with the methods face. The two IIDs must differ, and the methods
+ * uuid must stay pinned so a future edit cannot silently re-collide. */
+static void test_interface_uuid_no_collision(void)
+{
+    static const IID IID_IReferenceTracker_g =
+        {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
+    static const IID IID_IApplicationDataContainerMethods_expected =
+        {0x8dd8fcc5, 0xcabb, 0x4ce9, {0xa9, 0x57, 0xc0, 0x5f, 0x9b, 0xec, 0xd0, 0x5d}};
+
+    ok( !IsEqualGUID( &IID_IApplicationDataContainerMethods, &IID_IReferenceTracker_g ),
+        "IApplicationDataContainerMethods collides with IReferenceTracker\n" );
+    ok( IsEqualGUID( &IID_IApplicationDataContainerMethods, &IID_IApplicationDataContainerMethods_expected ),
+        "IApplicationDataContainerMethods uuid drifted from 8dd8fcc5-cabb-4ce9-a957-c05f9becd05d\n" );
+}
+
 START_TEST(data)
 {
     HRESULT hr;
@@ -202,6 +220,7 @@ START_TEST(data)
     hr = RoInitialize( RO_INIT_MULTITHREADED );
     ok( hr == S_OK, "RoInitialize failed, hr %#lx\n", hr );
 
+    test_interface_uuid_no_collision();
     test_ApplicationDataStatics();
     test_ApplicationDataContainer();
 
