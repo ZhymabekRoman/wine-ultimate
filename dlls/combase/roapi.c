@@ -399,14 +399,25 @@ static HRESULT mda_guid_probe( HMODULE module, const WCHAR *class_name, int stri
             int strict_pass = !r;
             for (i = 0; i < 12; i++)
             {
+                HRESULT hr;
                 uint32_t off = dir[i * 2], sz = dir[i * 2 + 1];
                 if (off + (uint64_t)sz > size || sz < 16) continue;
-                if (SUCCEEDED( probe_guid_region( view + off, sz, i == 2, strict_pass,
-                                                  class_name, pGetClassObject, not_vtbl, key ) ))
+                hr = probe_guid_region( view + off, sz, i == 2, strict_pass,
+                                        class_name, pGetClassObject, not_vtbl, key );
+                if (hr != S_OK) continue;
+                /* A zero key is a false match: the binder's generic factory answers
+                 * any key and its instances report whatever class name was last
+                 * asked for.  Treat the whole probe as a miss — seeding or returning
+                 * it would write a zero CLSID, and scanning on would only repeat the
+                 * false match across the module's remaining streams. */
+                if (!memcmp( key, &guid_zero, sizeof(*key) ))
+                {
+                    UnmapViewOfFile( view );
+                    return S_FALSE;
+                }
                 {
                     WCHAR cached[64];
-                    if (memcmp( &key, &guid_zero, sizeof(key) )
-                        && SUCCEEDED( StringFromGUID2( key, cached, ARRAY_SIZE( cached ) ) ))
+                    if (SUCCEEDED( StringFromGUID2( key, cached, ARRAY_SIZE( cached ) ) ))
                         seed_inproc_clsid( class_name, cached );
                     TRACE("MDA probe: matched %s -> %s (%s)\n", debugstr_w( class_name ),
                           debugstr_guid( key ), strict_pass ? "exact" : "generic" );
