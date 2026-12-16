@@ -605,6 +605,14 @@ static HRESULT WINAPI subcol_QI( void *iface, REFIID iid, void **out )
             return S_OK;
         }
     }
+    /* CoreRT's RCW probes IReferenceTracker {11d3b13a} on every projected
+     * object; the RCW glue handles the decline, so answer silently (web
+     * module convention, http_async.c). */
+    if (IsEqualGUID( iid, &IID_IReferenceTracker ))
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
     FIXME( "unsupported iid %s (%s)\n", debugstr_guid( iid ), debugstr_w( impl->cls_name ) );
     *out = NULL;
     return E_NOINTERFACE;

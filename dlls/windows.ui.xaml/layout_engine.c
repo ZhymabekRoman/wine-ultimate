@@ -1345,9 +1345,18 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
         return;
     }
 
+    /* Windows applies the child's Margin at the parent's arrange slot: every
+     * panel track (grid tracks, stack slots, wrap cells) already reserves
+     * margin space when sizing its cells, so inset the arrange cell by the
+     * element's own margins here — generically, not per-panel.  Plain inset
+     * (no clamping): legit large margins must be honored. */
+    rc.left   += (int)el->margin_l;
+    rc.top    += (int)el->margin_t;
+    rc.right  -= (int)el->margin_r;
+    rc.bottom -= (int)el->margin_b;
+    if (rc.right < rc.left) rc.right = rc.left;
+    if (rc.bottom < rc.top) rc.bottom = rc.top;
     margin_clamped = FALSE;
-    if (wcsstr( el->class_name, L"TabView" ) && rc.top == 0 && rc.right == 1113 && rc.bottom > 600)
-        margin_clamped = uwp_apply_margins_clamped( el, &rc );
     eff_w = el->width;
     /* Presenters seeded with a literal Width=0 (TabView's TabWidthMode binding
      * default, ContentPresenter template defaults) mean "auto": fall back to

@@ -138,6 +138,17 @@ static void test_ApplicationDataContainer(void)
     if (containers)
     {
         IUnknown *iter = NULL;
+        /* CoreRT's RCW probes IReferenceTracker {11d3b13a} on every projected
+         * object, including the containers map-view face; it must serve the
+         * shared combase tracker face, not E_NOINTERFACE. */
+        {
+            static const IID IID_IReferenceTracker_cmv =
+                {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
+            void *tracker = NULL;
+            hr = IUnknown_QueryInterface( (IUnknown *)containers, &IID_IReferenceTracker_cmv, (void **)&tracker );
+            ok( hr == S_OK && tracker, "QI IReferenceTracker on containers map view hr %#lx\n", hr );
+            if (hr == S_OK && tracker) IUnknown_Release( (IUnknown *)tracker );
+        }
         hr = IMapView_HSTRING_ApplicationDataContainer_get_Size( containers, &sz );
         ok( hr == S_OK && sz >= 1, "get_Size hr %#lx sz %u\n", hr, sz );
         hr = IMapView_HSTRING_ApplicationDataContainer_HasKey( containers, cname, &has );

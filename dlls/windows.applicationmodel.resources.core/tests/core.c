@@ -287,6 +287,27 @@ static void test_resourcemanager_lookup(void)
         void *cand2 = NULL;
         hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(cand, 0))(cand, &IID_IResourceCandidate_loc, &cand2);
         ok(hr == S_OK && cand2, "QI IResourceCandidate hr=%08x\n", hr);
+
+        /* CoreRT's RCW probes IReferenceTracker on every projected object;
+         * the flat ResourceCandidate face must serve the shared tracker face
+         * (E_NOINTERFACE here makes the projection glue treat the candidate
+         * as an unmanaged reference and the fixme spams ~13/run). */
+        {
+            static const IID IID_IReferenceTracker_cand =
+                {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
+            void *tracker = NULL;
+            hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(cand, 0))(cand, &IID_IReferenceTracker_cand, &tracker);
+            ok(hr == S_OK && tracker, "QI IReferenceTracker on ResourceCandidate hr=%08x\n", hr);
+            if (SUCCEEDED(hr) && tracker)
+            {
+                void *mgr = (void *)0x1;
+                /* flat slot 6 (RCWWalker.Initialize) must hand a manager */
+                hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, void **))((void **)tracker)[6])(tracker, &mgr);
+                ok(hr == S_OK && mgr != (void *)0x1, "tracker flat GetReferenceTrackerManager hr=%08x mgr=%p\n", hr, mgr);
+                CALL(tracker, 2, (ULONG*)&hr);
+            }
+        }
+
         if (SUCCEEDED(hr) && cand2)
         {
             /* slot 10: get_ValueAsString */

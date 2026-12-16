@@ -2335,6 +2335,8 @@ static HRESULT WINAPI cmv_QueryInterface( IMapView_HSTRING_ApplicationDataContai
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "cmv unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -3409,6 +3411,8 @@ static HRESULT WINAPI storage_file_QueryInterface( IStorageFile *iface, REFIID i
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -3512,6 +3516,8 @@ static HRESULT WINAPI fras_op_QueryInterface( void *iface, REFIID iid, void **ou
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -3691,6 +3697,8 @@ static HRESULT WINAPI file_ras_QueryInterface( IRandomAccessStream *iface, REFII
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -4088,6 +4096,8 @@ static HRESULT WINAPI file_op_QueryInterface( IAsyncOperation_StorageFile *iface
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -4277,6 +4287,8 @@ static HRESULT WINAPI file_vec_QueryInterface( IVectorView_StorageFile *iface, R
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -4368,6 +4380,8 @@ static HRESULT WINAPI fvit_QI( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &it->ref );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+        return RoapiGetTrackerFace( it, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;

@@ -23,6 +23,11 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(resources);
 
+/* CoreRT's RCW probes IReferenceTracker {11d3b13a} on every projected object,
+ * including the flat ResourceCandidate / NamedResource faces; the shared
+ * combase tracker face answers it (same shape the factory faces serve). */
+extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
+
 /* ------------------------------------------------------------------ */
 /* ResourceQualifier: [II 5][QualifierName 6][QualifierValue 7][IsDefault 8][IsMatch 9][Score 10] */
 /* ------------------------------------------------------------------ */
@@ -108,6 +113,8 @@ static HRESULT WINAPI cand_QueryInterface( void *iface, REFIID iid, void **out )
         incr( &impl->ref );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -899,6 +906,8 @@ static HRESULT WINAPI named_QueryInterface( void *iface, REFIID iid, void **out 
         incr( &impl->ref );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+        return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "%s not implemented (ResourceMapSubtree, NamedResource2)\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
