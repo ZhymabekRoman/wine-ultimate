@@ -7622,11 +7622,50 @@ INT WINAPI DECLSPEC_HOTPATCH NormalizeString(NORM_FORM form, const WCHAR *src, I
 /******************************************************************************
  *	ResolveLocaleName   (kernelbase.@)
  */
-INT WINAPI DECLSPEC_HOTPATCH ResolveLocaleName( LPCWSTR name, LPWSTR buffer, INT len )
+static INT ResolveLocaleName_census( LPCWSTR name, LPWSTR buffer, INT len )
 {
     LCID lcid;
     UINT pos, datalen;
     const NLS_LOCALE_DATA *locale = get_locale_by_name( name, &lcid );
+
+    /* One-shot per-process census of the caller-supplied name: the WinStore
+     * splash wall (.NET Native culture cache init) failfasts when this call
+     * fails; log the first few (name, len) requests out-of-process so the
+     * failing input is visible from a plain gate run. */
+    {
+        static int remaining = 16;
+        if (name && remaining-- > 0)
+        {
+            static const WCHAR census_path[] =
+                L"\\??\\Z:\\var\\tmp\\wa-lanes\\logs\\rln_census.log";
+            UNICODE_STRING str;
+            OBJECT_ATTRIBUTES attr;
+            IO_STATUS_BLOCK iosb;
+            HANDLE handle;
+            char line[LOCALE_NAME_MAX_LENGTH * 4 + 160];
+            int off = 0, i, nlen = wcslen( name );
+            void *caller = __builtin_return_address( 0 );
+
+            RtlInitUnicodeString( &str, census_path );
+            InitializeObjectAttributes( &attr, &str, OBJ_CASE_INSENSITIVE, NULL, NULL );
+            if (!NtCreateFile( &handle, FILE_APPEND_DATA | SYNCHRONIZE, &attr, &iosb, NULL,
+                               FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               FILE_OPEN_IF, FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0 ))
+            {
+                off += snprintf( line, sizeof(line), "rln pid=%04x caller=%p nameptr=%p mt=%016llx %016llx nlen=%d name=",
+                                 (unsigned)(UINT_PTR)NtCurrentTeb()->ClientId.UniqueProcess,
+                                 caller, name,
+                                 (unsigned long long)*(const UINT_PTR *)((const char *)name - 0x0C),
+                                 (unsigned long long)*(const UINT_PTR *)((const char *)name - 0x04),
+                                 nlen );
+                for (i = 0; i < 64 && off < (int)sizeof(line) - 8; i++)
+                    off += snprintf( line + off, sizeof(line) - off, "%04x", name[i] );
+                snprintf( line + off, sizeof(line) - off, " len=%d\n", len );
+                NtWriteFile( handle, NULL, NULL, NULL, &iosb, line, strlen( line ), NULL, NULL );
+                NtClose( handle );
+            }
+        }
+    }
 
     if (!locale)
     {
@@ -7659,6 +7698,39 @@ INT WINAPI DECLSPEC_HOTPATCH ResolveLocaleName( LPCWSTR name, LPWSTR buffer, INT
         return 0;
     }
     return datalen;
+}
+
+/* Census wrapper: appends the resolved length so a plain gate run shows both
+ * the caller-supplied name and whether the resolution failed (the WinStore
+ * .NET Native culture cache treats a zero return as the slow-path trigger). */
+INT WINAPI DECLSPEC_HOTPATCH ResolveLocaleName( LPCWSTR name, LPWSTR buffer, INT len )
+{
+    INT ret = ResolveLocaleName_census( name, buffer, len );
+    static int remaining = 16;
+
+    if (remaining-- > 0)
+    {
+        static const WCHAR census_path[] =
+            L"\\??\\Z:\\var\\tmp\\wa-lanes\\logs\\rln_census.log";
+        UNICODE_STRING str;
+        OBJECT_ATTRIBUTES attr;
+        IO_STATUS_BLOCK iosb;
+        HANDLE handle;
+        char line[64];
+
+        RtlInitUnicodeString( &str, census_path );
+        InitializeObjectAttributes( &attr, &str, OBJ_CASE_INSENSITIVE, NULL, NULL );
+        if (!NtCreateFile( &handle, FILE_APPEND_DATA | SYNCHRONIZE, &attr, &iosb, NULL,
+                           FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           FILE_OPEN_IF, FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0 ))
+        {
+            snprintf( line, sizeof(line), "rln pid=%04x ret=%d\n",
+                      (unsigned)(UINT_PTR)NtCurrentTeb()->ClientId.UniqueProcess, ret );
+            NtWriteFile( handle, NULL, NULL, NULL, &iosb, line, strlen( line ), NULL, NULL );
+            NtClose( handle );
+        }
+    }
+    return ret;
 }
 
 

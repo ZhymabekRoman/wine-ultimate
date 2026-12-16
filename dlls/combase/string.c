@@ -230,6 +230,41 @@ HRESULT WINAPI WindowsCreateString(LPCWSTR ptr, UINT32 len,
 {
     struct hstring_private *priv;
 
+    /* WinStore splash-wall census: the app's culture init resolves a garbage
+     * locale name whose char data is windows.globalization machine code; log
+     * every creation from an executable source buffer with the caller so the
+     * offending return path names itself from a plain gate run. */
+    {
+        static int remaining = 24;
+        MEMORY_BASIC_INFORMATION info;
+
+        if (ptr && remaining-- > 0 && VirtualQuery( ptr, &info, sizeof(info) )
+            && (info.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+                                PAGE_EXECUTE_WRITECOPY | PAGE_EXECUTE)))
+        {
+            static const WCHAR census_path[] =
+                L"\\??\\Z:\\var\\tmp\\wa-lanes\\logs\\wcs_census.log";
+            UNICODE_STRING str;
+            OBJECT_ATTRIBUTES attr;
+            IO_STATUS_BLOCK iosb;
+            HANDLE handle;
+            char line[256];
+
+            RtlInitUnicodeString( &str, census_path );
+            InitializeObjectAttributes( &attr, &str, OBJ_CASE_INSENSITIVE, NULL, NULL );
+            if (!NtCreateFile( &handle, FILE_APPEND_DATA | SYNCHRONIZE, &attr, &iosb, NULL,
+                               FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               FILE_OPEN_IF, FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0 ))
+            {
+                snprintf( line, sizeof(line), "wcs pid=%04x src=%p len=%u caller=%p prot=%08x\n",
+                          (unsigned)(UINT_PTR)NtCurrentTeb()->ClientId.UniqueProcess,
+                          ptr, len, __builtin_return_address( 0 ), info.Protect );
+                NtWriteFile( handle, NULL, NULL, NULL, &iosb, line, strlen( line ), NULL, NULL );
+                NtClose( handle );
+            }
+        }
+    }
+
     TRACE("(%s, %u, %p)\n", debugstr_wn(ptr, len), len, out);
 
     if (out == NULL)
