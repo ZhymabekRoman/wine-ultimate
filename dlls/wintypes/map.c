@@ -19,6 +19,7 @@
 #define COBJMACROS
 #include <winstring.h>
 #include <wine/debug.h>
+#include <wine/winrt_tracker_face.h>
 
 #include "private.h"
 
@@ -141,6 +142,11 @@ static HRESULT WINAPI pair_QueryInterface( IKeyValuePair_HSTRING_IInspectable *i
     {
         IInspectable_AddRef( (*out = &impl->IKeyValuePair_HSTRING_IInspectable_iface) );
         return S_OK;
+    }
+
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
@@ -323,6 +329,11 @@ static HRESULT WINAPI iterator_QueryInterface( IIterator_IKeyValuePair_HSTRING_I
     {
         IInspectable_AddRef( (*out = &impl->IIterator_IKeyValuePair_HSTRING_IInspectable_iface) );
         return S_OK;
+    }
+
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
@@ -545,6 +556,11 @@ static HRESULT WINAPI map_view_QueryInterface( IMapView_HSTRING_IInspectable *if
     {
         IInspectable_AddRef( (*out = &impl->IIterable_IKeyValuePair_HSTRING_IInspectable_iface) );
         return S_OK;
+    }
+
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
@@ -870,6 +886,11 @@ static HRESULT WINAPI map_inner_QueryInterface( IInspectable *iface, REFIID iid,
 
     if (IsEqualGUID( iid, &IID_IPropertySet ) && impl->IInspectable_outer)
         return IInspectable_QueryInterface( impl->IInspectable_outer, iid, out );
+
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -1293,6 +1314,11 @@ static HRESULT WINAPI locked_map_inner_QueryInterface( IInspectable *iface, REFI
         return IInspectable_QueryInterface( impl->IInspectable_outer, iid, out );
 
     if (SUCCEEDED(IInspectable_QueryInterface( impl->inner, iid, out ))) return S_OK;
+
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;

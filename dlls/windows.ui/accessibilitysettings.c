@@ -23,6 +23,7 @@
 #include "objbase.h"
 #include "weakref.h"
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 #include "wine/list.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(ui);
@@ -71,6 +72,10 @@ static HRESULT WINAPI accessibilitysettings_QueryInterface(IAccessibilitySetting
     }
 
     *out = NULL;
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
     return E_NOINTERFACE;
 }

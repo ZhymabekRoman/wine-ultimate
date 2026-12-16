@@ -19,6 +19,7 @@
 
 
 #include "http_private.h"
+#include "wine/winrt_tracker_face.h"
 
 /* --- Header Collections --- */
 
@@ -110,6 +111,10 @@ static HRESULT WINAPI headers_QueryInterface( IHttpHeaderCollection *This, REFII
         *out = &impl->vtbl_map;
         InterlockedIncrement( &impl->ref );
         return S_OK;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( This, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -1503,6 +1508,10 @@ static HRESULT WINAPI kvp_QI( IKeyValuePair_HSTRING_HSTRING *This, REFIID iid, v
         InterlockedIncrement( &((struct hdr_kvp *)This)->ref );
         return S_OK;
     }
+    {
+        HRESULT hr = winrt_tracker_face_qi( This, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -1901,6 +1910,10 @@ static HRESULT WINAPI hdr_val_coll_QI( void *iface, REFIID iid, void **out )
             *out = impl;
             return S_OK;
         }
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;

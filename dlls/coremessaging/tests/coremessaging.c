@@ -1087,6 +1087,56 @@ static void test_dispatcher_queue_cmxp_bridge( void )
     IDispatcherQueueController_Release( controller );
 }
 
+/* The built-in async helper objects (dlls/coremessaging/async.c) must serve
+ * the CoreRT MDA IReferenceTracker face through QueryInterface, the same face
+ * every projected face answers (see combase RoapiGetTrackerFace). */
+
+typedef HRESULT (*async_operation_callback_test)( IUnknown *invoker, IUnknown *param,
+                                                  PROPVARIANT *result, BOOL called_async );
+extern HRESULT async_action_create( IUnknown *invoker, async_operation_callback_test callback,
+                                    IAsyncAction **out );
+
+static HRESULT test_async_callback( IUnknown *invoker, IUnknown *param,
+                                    PROPVARIANT *result, BOOL called_async )
+{
+    return S_OK;
+}
+
+static void test_async_tracker_face(void)
+{
+    static const GUID IID_IReferenceTracker_test =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    IAsyncAction *action;
+    IUnknown *unknown;
+    IPropertyValue *value;
+    PropertyType type;
+    HRESULT hr;
+    ULONG ref;
+
+    hr = async_action_create( NULL, test_async_callback, &action );
+    ok( hr == S_OK, "got hr %#lx\n", hr );
+
+    hr = IUnknown_QueryInterface( (IUnknown *)action, &IID_IReferenceTracker_test, (void **)&unknown );
+    ok( hr == S_OK, "async QI(IReferenceTracker) got hr %#lx\n", hr );
+    if (SUCCEEDED(hr))
+    {
+        hr = IUnknown_QueryInterface( unknown, &IID_IPropertyValue, (void **)&value );
+        ok( hr == S_OK, "face QI(IPropertyValue) got hr %#lx\n", hr );
+        if (SUCCEEDED(hr))
+        {
+            hr = IPropertyValue_get_Type( value, &type );
+            ok( hr == S_OK, "got hr %#lx\n", hr );
+            ok( type == PropertyType_OtherType /* MDA face type 20 */, "got type %d\n", type );
+            IPropertyValue_Release( value );
+        }
+        ref = IUnknown_Release( unknown );
+        ok( !ref, "face last release returned %lu\n", ref );
+    }
+
+    ref = IAsyncAction_Release( action );
+    ok( !ref, "got ref %lu\n", ref );
+}
+
 START_TEST(coremessaging)
 {
     HRESULT hr;
@@ -1102,6 +1152,7 @@ START_TEST(coremessaging)
     test_coreuicall_session();
     test_coreuicall_conversation();
     test_dispatcher_queue_cmxp_bridge();
+    test_async_tracker_face();
 
     RoUninitialize();
 }

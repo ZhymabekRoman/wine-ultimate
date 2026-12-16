@@ -20,6 +20,7 @@
 #include "winbase.h"
 #include "winstring.h"
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 
 #include "private.h"
 
@@ -100,6 +101,10 @@ static HRESULT WINAPI buffer_QueryInterface( void *iface, REFIID iid, void **out
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -166,6 +171,10 @@ static HRESULT WINAPI biter_QueryInterface( void *iface, REFIID iid, void **out 
         *out = iface;
         InterlockedIncrement( &((struct buffer_iter *)iface)->ref );
         return S_OK;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -368,6 +377,10 @@ static HRESULT WINAPI reader_QI( void *iface, REFIID iid, void **out )
         *out = iface;
         InterlockedIncrement( &((struct data_reader *)iface)->ref );
         return S_OK;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -580,6 +593,10 @@ static HRESULT WINAPI factory_QI( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &((struct reader_factory *)iface)->ref );
         return S_OK;
     }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -714,6 +731,10 @@ static HRESULT WINAPI ras_QI( void *iface, REFIID iid, void **out )
         *out = &impl->vtbl_closable;
         InterlockedIncrement( &impl->ref );
         return S_OK;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -1064,6 +1085,10 @@ static HRESULT WINAPI ras_wop_QI( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -1273,6 +1298,10 @@ static HRESULT WINAPI ras_fop_QI( void *iface, REFIID iid, void **out )
         *out = &impl->vtbl_info;
         InterlockedIncrement( &impl->ref );
         return S_OK;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -1590,6 +1619,10 @@ static HRESULT WINAPI bfac_QI( void *iface, REFIID iid, void **out )
         *out = iface;
         InterlockedIncrement( &((struct buffer_factory *)iface)->ref );
         return S_OK;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;

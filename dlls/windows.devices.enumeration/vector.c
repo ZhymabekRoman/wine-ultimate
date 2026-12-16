@@ -20,6 +20,7 @@
 #include "private.h"
 
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(combase);
 
@@ -52,6 +53,11 @@ static HRESULT WINAPI iterator_QueryInterface( IIterator_IInspectable *iface, RE
     {
         IInspectable_AddRef( (*out = &impl->IIterator_IInspectable_iface) );
         return S_OK;
+    }
+
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
@@ -91,8 +97,11 @@ static HRESULT WINAPI iterator_GetIids( IIterator_IInspectable *iface, ULONG *ii
 
 static HRESULT WINAPI iterator_GetRuntimeClassName( IIterator_IInspectable *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Foundation.Collections.IIterator`1<Windows.Foundation.IInspectable>";
+
+    TRACE( "iface %p, class_name %p.\n", iface, class_name );
+    if (!class_name) return E_POINTER;
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI iterator_GetTrustLevel( IIterator_IInspectable *iface, TrustLevel *trust_level )
@@ -189,6 +198,11 @@ static HRESULT WINAPI vector_view_QueryInterface( IVectorView_IInspectable *ifac
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
+
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -226,8 +240,11 @@ static HRESULT WINAPI vector_view_GetIids( IVectorView_IInspectable *iface, ULON
 
 static HRESULT WINAPI vector_view_GetRuntimeClassName( IVectorView_IInspectable *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Foundation.Collections.IVectorView`1<Windows.Foundation.IInspectable>";
+
+    TRACE( "iface %p, class_name %p.\n", iface, class_name );
+    if (!class_name) return E_POINTER;
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI vector_view_GetTrustLevel( IVectorView_IInspectable *iface, TrustLevel *trust_level )
@@ -384,6 +401,11 @@ static HRESULT WINAPI vector_QueryInterface( IVector_IInspectable *iface, REFIID
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
+
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -421,8 +443,11 @@ static HRESULT WINAPI vector_GetIids( IVector_IInspectable *iface, ULONG *iid_co
 
 static HRESULT WINAPI vector_GetRuntimeClassName( IVector_IInspectable *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Foundation.Collections.IVector`1<Windows.Foundation.IInspectable>";
+
+    TRACE( "iface %p, class_name %p.\n", iface, class_name );
+    if (!class_name) return E_POINTER;
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI vector_GetTrustLevel( IVector_IInspectable *iface, TrustLevel *trust_level )

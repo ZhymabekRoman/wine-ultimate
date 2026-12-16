@@ -22,6 +22,7 @@
 
 #include "unixlib.h"
 #include "pri.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(twinapi);
 
@@ -120,7 +121,10 @@ static HRESULT WINAPI dummy_async_QueryInterface( void *iface, REFIID iid, void 
         *out = &impl->vtbl_op;
         return S_OK;
     }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -423,7 +427,10 @@ static HRESULT WINAPI push_notification_factory_QueryInterface( void *iface, REF
         return S_OK;
     }
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     *out = NULL;
     return E_NOINTERFACE;
 }

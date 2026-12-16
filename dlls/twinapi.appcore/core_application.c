@@ -21,6 +21,7 @@
 #include "appmodel.h"
 #include "roapi.h"
 #include "wine/exception.h"
+#include "wine/winrt_tracker_face.h"
 #include "shellapi.h"
 #define WIDL_using_Windows_UI_Core
 #include "windows.ui.core.h"
@@ -170,7 +171,10 @@ static HRESULT WINAPI activation_factory_QueryInterface( IActivationFactory *ifa
     if (IsEqualGUID( iid, &IID_IReferenceTracker_acore ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -342,7 +346,10 @@ static HRESULT WINAPI core_application_view_QueryInterface( ICoreApplicationView
         return S_OK;
     }
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -2058,7 +2065,10 @@ static HRESULT WINAPI core_application_view_title_bar_QueryInterface( ICoreAppli
         return S_OK;
     }
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     *out = NULL;
     return E_NOINTERFACE;
 }

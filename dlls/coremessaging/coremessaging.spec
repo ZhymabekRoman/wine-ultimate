@@ -8,6 +8,8 @@
 @ stdcall CoreUICallSendVaList(ptr ptr long long long ptr ptr)
 @ stdcall CoreMsgCreateSession(long ptr)
 @ stdcall CoreMsgGetExistingSession(ptr)
+# test hook: async helper creation for tracker-face tests (async_action_create)
+@ stdcall async_action_create(ptr ptr ptr)
 @ stub CoreUIConfigureTestHost
 @ stub CoreUIConfigureUserIntegration
 @ stdcall CoreUICreate(ptr)

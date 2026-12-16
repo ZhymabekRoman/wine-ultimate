@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 #include <stdio.h>
 #define UIDBG(...) fprintf(stderr, "UID " __VA_ARGS__)
 #include "appmodel.h"
@@ -124,7 +125,10 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     else if (IsEqualGUID( iid, &IID_IReferenceTracker_cw ))
         return RoapiGetTrackerFace( iface, 20, 0, out );
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     *out = NULL;
     return E_NOINTERFACE;
 }

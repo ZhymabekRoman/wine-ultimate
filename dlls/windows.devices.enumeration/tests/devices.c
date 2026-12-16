@@ -1451,6 +1451,91 @@ static void test_DeviceAccessInformation( void )
     ok( ref == 1, "got ref %lu\n", ref );
 }
 
+/* The built-in collection helper objects (dlls/windows.devices.enumeration/vector.c)
+ * must serve the CoreRT MDA IReferenceTracker face through QueryInterface, the
+ * same face every projected face answers (see combase RoapiGetTrackerFace). */
+
+static void test_collection_tracker_face(void)
+{
+    static const GUID IID_IReferenceTracker_test =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    static const WCHAR device_info_name[] = L"Windows.Devices.Enumeration.DeviceInformation";
+    IAsyncOperation_DeviceInformationCollection *collection_async;
+    IVectorView_DeviceInformation *collection;
+    IIterable_DeviceInformation *iterable;
+    IIterator_DeviceInformation *iterator;
+    IActivationFactory *factory;
+    IDeviceInformationStatics *statics;
+    IUnknown *unknown;
+    IPropertyValue *value;
+    HSTRING str, class_name;
+    PropertyType type;
+    HRESULT hr;
+    ULONG ref;
+
+    hr = WindowsCreateString( device_info_name, ARRAY_SIZE( device_info_name ) - 1, &str );
+    ok( hr == S_OK, "got hr %#lx\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    if (hr == REGDB_E_CLASSNOTREG)
+    {
+        win_skip( "%s runtimeclass, not registered.\n", wine_dbgstr_w( device_info_name ) );
+        WindowsDeleteString( str );
+        return;
+    }
+    ok( hr == S_OK, "got hr %#lx\n", hr );
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_IDeviceInformationStatics, (void **)&statics );
+    ok( hr == S_OK, "got hr %#lx\n", hr );
+    hr = IDeviceInformationStatics_FindAllAsync( statics, &collection_async );
+    ok( hr == S_OK, "got hr %#lx\n", hr );
+
+    await_device_information_collection( collection_async );
+    check_device_information_collection_async_no_id( collection_async, Completed, S_OK, &collection );
+
+    hr = IUnknown_QueryInterface( (IUnknown *)collection, &IID_IReferenceTracker_test, (void **)&unknown );
+    ok( hr == S_OK, "collection view QI(IReferenceTracker) got hr %#lx\n", hr );
+    if (SUCCEEDED(hr))
+    {
+        hr = IUnknown_QueryInterface( unknown, &IID_IPropertyValue, (void **)&value );
+        ok( hr == S_OK, "face QI(IPropertyValue) got hr %#lx\n", hr );
+        if (SUCCEEDED(hr))
+        {
+            hr = IPropertyValue_get_Type( value, &type );
+            ok( hr == S_OK, "got hr %#lx\n", hr );
+            ok( type == PropertyType_OtherType /* MDA face type 20 */, "got type %d\n", type );
+            IPropertyValue_Release( value );
+        }
+        ref = IUnknown_Release( unknown );
+        ok( !ref, "face last release returned %lu\n", ref );
+    }
+
+    hr = IUnknown_QueryInterface( (IUnknown *)collection, &IID_IIterable_DeviceInformation, (void **)&iterable );
+    ok( hr == S_OK, "got hr %#lx\n", hr );
+    hr = IIterable_DeviceInformation_First( iterable, &iterator );
+    ok( hr == S_OK, "got hr %#lx\n", hr );
+    hr = IUnknown_QueryInterface( (IUnknown *)iterator, &IID_IReferenceTracker_test, (void **)&unknown );
+    ok( hr == S_OK, "iterator QI(IReferenceTracker) got hr %#lx\n", hr );
+    if (SUCCEEDED(hr)) IUnknown_Release( unknown );
+
+    class_name = NULL;
+    hr = IIterator_DeviceInformation_GetRuntimeClassName( iterator, &class_name );
+    ok( hr == S_OK, "iterator GetRuntimeClassName got hr %#lx\n", hr );
+    if (SUCCEEDED(hr))
+    {
+        ok( WindowsGetStringLen( class_name ) > 0, "got empty class name\n" );
+        WindowsDeleteString( class_name );
+    }
+
+    IIterator_DeviceInformation_Release( iterator );
+    IIterable_DeviceInformation_Release( iterable );
+    IVectorView_DeviceInformation_Release( collection );
+    IAsyncOperation_DeviceInformationCollection_Release( collection_async );
+    IDeviceInformationStatics_Release( statics );
+    ref = IActivationFactory_Release( factory );
+    ok( ref == 1, "got ref %lu\n", ref );
+    WindowsDeleteString( str );
+}
+
 START_TEST( devices )
 {
     HRESULT hr;
@@ -1461,6 +1546,7 @@ START_TEST( devices )
     test_DeviceInformation();
     test_DeviceAccessInformation();
     test_aqs_filters();
+    test_collection_tracker_face();
 
     RoUninitialize();
 }

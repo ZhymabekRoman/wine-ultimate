@@ -24,6 +24,7 @@
 #include "async_private.h"
 
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(combase);
 
@@ -74,6 +75,11 @@ static HRESULT WINAPI async_impl_QueryInterface( IAsyncInfoImpl *iface, REFIID i
     {
         IInspectable_AddRef( (*out = &impl->IAsyncInfo_iface) );
         return S_OK;
+    }
+
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );

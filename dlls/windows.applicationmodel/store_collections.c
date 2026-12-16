@@ -18,6 +18,7 @@
  */
 
 #include "store_private.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(model);
 
@@ -80,12 +81,15 @@ static HRESULT WINAPI kv_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct winrt_key_value_pair *impl = impl_from_kv( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
         return E_NOINTERFACE;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
@@ -185,12 +189,15 @@ static HRESULT WINAPI vector_view_QueryInterface( void *iface, REFIID iid, void 
 {
     struct winrt_vector_view *impl = impl_from_vector( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
         return E_NOINTERFACE;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
@@ -298,12 +305,15 @@ static HRESULT WINAPI vector_iter_QueryInterface( void *iface, REFIID iid, void 
 {
     struct winrt_vector_iterator *impl = impl_from_vector_iter( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
         return E_NOINTERFACE;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
@@ -471,12 +481,15 @@ static HRESULT WINAPI map_view_QueryInterface( void *iface, REFIID iid, void **o
 {
     struct winrt_map_view *impl = impl_from_map( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
         return E_NOINTERFACE;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
@@ -587,12 +600,15 @@ static HRESULT WINAPI map_iter_QueryInterface( void *iface, REFIID iid, void **o
 {
     struct winrt_map_iterator *impl = impl_from_map_iter( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
         return E_NOINTERFACE;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
         IsEqualGUID( iid, &IID_IInspectable ) ||
@@ -795,14 +811,17 @@ static HRESULT WINAPI store_async_QueryInterface( void *iface, REFIID iid, void 
     if (!out) return E_INVALIDARG;
     ERR( "store_async_QueryInterface iid=%s\n", debugstr_guid(iid) );
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
         IsEqualGUID( iid, &IID_IMarshal ) ||
         IsEqualGUID( iid, &IID_IWeakReferenceSource ))
     {
         *out = NULL;
         return E_NOINTERFACE;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     if (IsEqualGUID( iid, &IID_IAsyncInfo_s ))
     {

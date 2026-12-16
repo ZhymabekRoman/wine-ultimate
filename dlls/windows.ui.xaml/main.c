@@ -20,6 +20,7 @@
 #include "initguid.h"
 #include "private.h"
 #include "wine/exception.h"
+#include "wine/winrt_tracker_face.h"
 #include "uwp_guids.h"
 #include "uwp_abi_vtbls.h"
 
@@ -1730,6 +1731,10 @@ static HRESULT WINAPI nccea_factory_QueryInterface( void *iface, REFIID iid, voi
     {
         *out = &impl->vtbl_factory;
         return S_OK;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     FIXME( "nccea_factory unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
