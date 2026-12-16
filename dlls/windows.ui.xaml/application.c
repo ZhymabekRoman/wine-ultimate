@@ -1469,6 +1469,14 @@ static HRESULT xaml_create_instance_from_provider( const WCHAR *full_name, void 
                         get_is_constructible( act_obj, &constructible );
                     if (!constructible)
                     {
+                        /* Attached-property holders (e.g. an app's
+                         * WinStore.UX.Controls.CardShadowMode) are non-constructible by
+                         * design: Windows XAML never activates them, the class has no
+                         * factory (the app's own binder declines it) and the XBF
+                         * evaluator serves the type reference without an instance.  The
+                         * executor's synthetic-element fallback below handles the
+                         * reference; do not fall through to RoActivateInstance, the
+                         * attempt only fails REGDB_E_CLASSNOTREG. */
                         hr = E_NOTIMPL;
                     }
                     else if (activate)
@@ -1497,7 +1505,8 @@ static HRESULT xaml_create_instance_from_provider( const WCHAR *full_name, void 
                         else
                             TRACE( "ActivateInstance(%s) -> hr %#lx, instance %p\n", debugstr_w(full_name), hr, *out );
                     }
-                    if (FAILED(hr) && SUCCEEDED(WindowsCreateString( full_name, wcslen(full_name), &hname )) && hname)
+                    if (FAILED(hr) && constructible
+                        && SUCCEEDED(WindowsCreateString( full_name, wcslen(full_name), &hname )) && hname)
                     {
                         struct uwp_tls_prov_state saved_tls;
                         struct uwp_element *direct_el = NULL;

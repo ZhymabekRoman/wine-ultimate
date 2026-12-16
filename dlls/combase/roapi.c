@@ -146,6 +146,34 @@ static HRESULT server_clsid_from_classid( const WCHAR *classid, CLSID *clsid )
  * Native / RHBinder binders key their class-object map by this GUID, and combase on
  * Windows hands DllGetClassObject exactly this registry string, so the string form is
  * the key the binder's map lookup expects. */
+/* A usable in-proc CLSID value is the "{...}" string form of a non-zero GUID: the
+ * binder's class-object map keys on that string.  The all-zero key is the binder's
+ * generic factory, whose instances report whatever class name the caller last asked
+ * for, so it matches every probe by accident (observed live: every WinStore class
+ * "matched" the zero key as exact).  A zero or malformed value — left in the
+ * registry by an earlier probe bug — must read as "not seeded" so the probe routes
+ * still run and the key gets re-seeded with the real class GUID. */
+static BOOL clsid_value_usable( const WCHAR *clsid )
+{
+    GUID guid;
+    if (!clsid || clsid[0] != '{')
+    {
+        TRACE( "CLSID value %s rejected: not the brace form\n", debugstr_w( clsid ) );
+        return FALSE;
+    }
+    if (FAILED( CLSIDFromString( (LPOLESTR)clsid, &guid ) ))
+    {
+        TRACE( "CLSID value %s rejected: not parseable\n", debugstr_w( clsid ) );
+        return FALSE;
+    }
+    if (IsEqualGUID( &guid, &guid_zero ))
+    {
+        TRACE( "CLSID value %s rejected: the zero generic key\n", debugstr_w( clsid ) );
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static HRESULT read_inproc_clsid( HKEY root, const WCHAR *classid, WCHAR *buf, DWORD chars )
 {
     static const WCHAR runtime_key[] = L"Software\\Microsoft\\WindowsRuntime\\ActivatableClassId";
@@ -164,7 +192,7 @@ static HRESULT read_inproc_clsid( HKEY root, const WCHAR *classid, WCHAR *buf, D
         && (type == REG_SZ || type == REG_EXPAND_SZ) && buf[0])
     {
         buf[chars - 1] = 0;
-        hr = S_OK;
+        if (clsid_value_usable( buf )) hr = S_OK;
     }
     RegCloseKey( hkey_class );
     return hr;
@@ -203,7 +231,9 @@ static void seed_interop_projection( const WCHAR *class_name )
     GUID guid;
 
     swprintf( interop_name, ARRAY_SIZE( interop_name ), L"%s%s", interop_prefix, class_name );
-    if (read_inproc_clsid( HKEY_CURRENT_USER, interop_name, clsid, ARRAY_SIZE( clsid ) )) return;
+    /* Only a usable seed counts as "already projected": a zero or malformed CLSID
+     * left by an earlier probe bug must be re-seeded with the real type GUID. */
+    if (read_inproc_clsid( HKEY_CURRENT_USER, interop_name, clsid, ARRAY_SIZE( clsid ) ) == S_OK) return;
 
     if (!GetModuleFileNameW( 0, path, ARRAY_SIZE( path ) )) return;
     if (!(dot = wcsrchr( path, '.' )) || wcscmp( dot, L".exe" )) return;
@@ -257,6 +287,14 @@ static HRESULT probe_guid_region( const uint8_t *region, DWORD len, int is_blob,
         if ((g[8] & 0xc0) != 0x80) continue;
 
         memcpy( &guid, g, sizeof(guid) );
+        /* The all-zero key is the binder's generic factory: it accepts the key and
+         * its instances report the class name the caller last asked for, so it
+         * "matches" every class.  Only a class-specific key may match. */
+        if (!memcmp( &guid, &guid_zero, sizeof(guid) ))
+        {
+            TRACE( "MDA probe: skipping the zero generic key\n" );
+            continue;
+        }
         if (SUCCEEDED( pGetClassObject( &guid, &IID_IClassFactory, (void **)&factory ) ) && factory)
             TRACE("MDA probe: binder accepted raw guid %s\n", debugstr_guid( &guid ) );
         else
@@ -367,7 +405,8 @@ static HRESULT mda_guid_probe( HMODULE module, const WCHAR *class_name, int stri
                                                   class_name, pGetClassObject, not_vtbl, key ) ))
                 {
                     WCHAR cached[64];
-                    if (SUCCEEDED( StringFromGUID2( key, cached, ARRAY_SIZE( cached ) ) ))
+                    if (memcmp( &key, &guid_zero, sizeof(key) )
+                        && SUCCEEDED( StringFromGUID2( key, cached, ARRAY_SIZE( cached ) ) ))
                         seed_inproc_clsid( class_name, cached );
                     TRACE("MDA probe: matched %s -> %s (%s)\n", debugstr_w( class_name ),
                           debugstr_guid( key ), strict_pass ? "exact" : "generic" );
@@ -552,7 +591,11 @@ static HRESULT binder_projection_factory( const WCHAR *class_name, IActivationFa
 
     swprintf( interop_name, ARRAY_SIZE( interop_name ), L"%s%s", interop_prefix, class_name );
     server[0] = 0;
-    if (FAILED( read_inproc_clsid( HKEY_CURRENT_USER, interop_name, clsid, ARRAY_SIZE( clsid ) ) ))
+    /* S_FALSE (1) is a MISS, not a failure: FAILED() is false for it, so the miss
+     * must be tested explicitly or the seed read below never runs and the caller
+     * hands the binder an uninitialized clsid (observed live: DllGetClassObject
+     * called with stack garbage / the rejected zero key). */
+    if (read_inproc_clsid( HKEY_CURRENT_USER, interop_name, clsid, ARRAY_SIZE( clsid ) ) != S_OK)
     {
         if (RegOpenKeyExW( HKEY_CURRENT_USER, appmodel_key, 0, KEY_READ, &hkey_root )) return S_FALSE;
         if (RegOpenKeyExW( hkey_root, interop_name, 0, KEY_READ, &hkey_class ))
@@ -561,9 +604,12 @@ static HRESULT binder_projection_factory( const WCHAR *class_name, IActivationFa
             return S_FALSE;
         }
         size = sizeof( clsid );
-        if (RegQueryValueExW( hkey_class, L"CLSID", 0, &type, (BYTE *)clsid, &size )
-                || (type != REG_SZ && type != REG_EXPAND_SZ))
+        hr = RegQueryValueExW( hkey_class, L"CLSID", 0, &type, (BYTE *)clsid, &size );
+        if (FAILED( hr ) || (type != REG_SZ && type != REG_EXPAND_SZ)
+                || !clsid_value_usable( clsid ))
         {
+            TRACE( "binder seed %s: CLSID read hr %#lx rejected\n",
+                   debugstr_w( interop_name ), hr );
             RegCloseKey( hkey_class );
             RegCloseKey( hkey_root );
             return S_FALSE;
@@ -607,7 +653,11 @@ static HRESULT binder_projection_factory( const WCHAR *class_name, IActivationFa
         GUID key;
         WCHAR buf[64];
 
+        /* The all-zero key is the binder's generic factory: it "matches" every
+         * class (its instances report the last-asked class name) and its factory
+         * cannot create instances (0x80004002).  Treat a zero match as a miss. */
         if (SUCCEEDED( mda_guid_probe( module, class_name, 1, NULL, &key ) )
+                && memcmp( &key, &guid_zero, sizeof(key) )
                 && SUCCEEDED( StringFromGUID2( &key, buf, ARRAY_SIZE( buf ) ) ))
         {
             hr = pDllGetClassObject( (REFCLSID)buf, &IID_IClassFactory, (void **)&cf );
@@ -1912,7 +1962,10 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
                          * the binder for the factory whose instance reports this class
                          * name; the winning GUID is seeded into the AppModel registry. */
                         GUID key;
-                        if (SUCCEEDED( mda_guid_probe( *module, raw, 0, NULL, &key ) ))
+                        /* Same zero-key guard: the generic factory answers every
+                         * class but cannot create instances. */
+                        if (SUCCEEDED( mda_guid_probe( *module, raw, 0, NULL, &key ) )
+                                && memcmp( &key, &guid_zero, sizeof(key) ))
                         {
                             hr2 = pDllGetClassObject(&key, &IID_IClassFactory, (void **)&class_factory);
                             TRACE("MDA guid-stream probe for %s (%s) -> %#lx\n", debugstr_w(raw), debugstr_guid(&key), hr2);

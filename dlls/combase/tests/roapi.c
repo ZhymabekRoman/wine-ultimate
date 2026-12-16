@@ -1907,6 +1907,79 @@ static void test_dotnet_native_ae_faces(void)
     RoUninitialize();
 }
 
+/* A probe bug (fixed in roapi.c) matched every class to the binder's all-zero
+ * generic key and seeded "{00000000-0000-0000-0000-000000000000}" as the class's
+ * CLSID in both ActivatableClassId planes (46 keys observed in a live WinStore
+ * prefix).  The zero value is the binder's generic factory key, whose instances
+ * report whatever class name was last asked for, so it must read as "not seeded":
+ * the polluted key must not shadow the DllPath route, and the class must still
+ * activate through its provider. */
+static void test_zero_guid_clsid_pollution(void)
+{
+    static const WCHAR appmodel_key[] =
+        L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\ActivatableClassId";
+    static const WCHAR zero_clsid[] = L"{00000000-0000-0000-0000-000000000000}";
+    static const WCHAR class_name[] = L"Wine.Test.Class";
+    HKEY hkey, hclass;
+    IActivationFactory *factory = NULL;
+    HSTRING str = NULL;
+    HRESULT hr;
+
+    hr = RoInitialize(RO_INIT_MULTITHREADED);
+    ok(hr == S_OK || hr == S_FALSE, "RoInitialize returned %#lx.\n", hr);
+
+    /* Pollute the interop seed the binder route reads first. */
+    if (RegCreateKeyExW( HKEY_CURRENT_USER, appmodel_key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL ) == ERROR_SUCCESS)
+    {
+        if (RegCreateKeyExW( hkey, L"__interop.Wine.Test.Class", 0, NULL, 0, KEY_WRITE, NULL, &hclass, NULL ) == ERROR_SUCCESS)
+        {
+            RegSetValueExW( hclass, L"CLSID", 0, REG_SZ, (const BYTE *)zero_clsid,
+                            (lstrlenW( zero_clsid ) + 1) * sizeof(WCHAR) );
+            RegCloseKey( hclass );
+        }
+        RegCloseKey( hkey );
+    }
+    /* Pollute the class's own ActivatableClassId key next to the DllPath seed. */
+    seed_server_class(HKEY_LOCAL_MACHINE, class_name, L"wine.combase.test.dll");
+    {
+        WCHAR path[MAX_PATH];
+        HKEY sub;
+        lstrcpyW( path, runtime_key );
+        lstrcatW( path, L"\\Wine.Test.Class" );
+        if (RegOpenKeyExW( HKEY_LOCAL_MACHINE, path, 0, KEY_SET_VALUE, &sub ) == ERROR_SUCCESS)
+        {
+            RegSetValueExW( sub, L"CLSID", 0, REG_SZ, (const BYTE *)zero_clsid,
+                            (lstrlenW( zero_clsid ) + 1) * sizeof(WCHAR) );
+            RegCloseKey( sub );
+        }
+    }
+
+    hr = WindowsCreateString( class_name, ARRAY_SIZE(class_name) - 1, &str );
+    ok(hr == S_OK, "WindowsCreateString returned %#lx.\n", hr);
+
+    /* The binder request shape ({00000035-...} is the class-object plane) and the
+     * factory shape must both still answer: the zero CLSID is inert. */
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    ok(hr == S_OK, "RoGetActivationFactory with polluted CLSID returned %#lx.\n", hr);
+    ok(!!factory, "factory %p.\n", factory);
+    if (factory) IActivationFactory_Release( factory );
+
+    {
+        static const GUID iid_binder_plane = {0x35, 0, 0, {0xc0, 0, 0, 0, 0, 0, 0, 0x46}};
+        void *obj = NULL;
+        hr = RoGetActivationFactory( str, &iid_binder_plane, &obj );
+        ok(hr == S_OK, "RoGetActivationFactory(binder plane) returned %#lx.\n", hr);
+        ok(!!obj, "binder-plane object %p.\n", obj);
+        release_activation_result( obj );
+    }
+
+    WindowsDeleteString( str );
+    unseed_server_class( HKEY_LOCAL_MACHINE, class_name );
+    RegDeleteKeyW( HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\ActivatableClassId\\__interop.Wine.Test.Class" );
+
+    RoUninitialize();
+}
+
 /* SharedLibrary's RCWWalker.Initialize reads the tracker face's flat slot 6
  * ([obj+0x30]) and calls it as (face, &gcManager); the result is passed to
  * InitializeImpl (which AddRefs it and calls its vtbl[6]) and then handed to
@@ -2504,6 +2577,7 @@ START_TEST(roapi)
     test_activation_factory_threading_model();
     test_server_class_activation();
     test_dotnet_native_ae_faces();
+    test_zero_guid_clsid_pollution();
     test_RoGetParameterizedTypeInstanceIID();
     test_RoGetAgileReference();
     test_RoGetErrorReportingFlags();
