@@ -402,6 +402,15 @@ static HRESULT mda_guid_probe( HMODULE module, const WCHAR *class_name, int stri
                 HRESULT hr;
                 uint32_t off = dir[i * 2], sz = dir[i * 2 + 1];
                 if (off + (uint64_t)sz > size || sz < 16) continue;
+                /* Only the Guid heap (stream 3) and the blob heap (stream 2,
+                 * which carries the 16-byte GuidAttribute blobs) hold binder
+                 * class keys.  The type/method/string heaps are tens of MB of
+                 * guid-shaped noise; probing them walks ~100 MB per activation
+                 * (19 s per class on a 52 MB .NET Native image) while the
+                 * binder's generic factory false-accepts any guid found there,
+                 * so restricting the probe both bounds the cost and removes
+                 * the noise. */
+                if (i != 2 && i != 3) continue;
                 hr = probe_guid_region( view + off, sz, i == 2, strict_pass,
                                         class_name, pGetClassObject, not_vtbl, key );
                 if (hr != S_OK) continue;
