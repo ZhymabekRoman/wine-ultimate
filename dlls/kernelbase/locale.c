@@ -7642,9 +7642,14 @@ static INT ResolveLocaleName_census( LPCWSTR name, LPWSTR buffer, INT len )
             OBJECT_ATTRIBUTES attr;
             IO_STATUS_BLOCK iosb;
             HANDLE handle;
-            char line[LOCALE_NAME_MAX_LENGTH * 4 + 160];
+            char line[LOCALE_NAME_MAX_LENGTH * 4 + 320];
             int off = 0, i, nlen = wcslen( name );
             void *caller = __builtin_return_address( 0 );
+            void *bt[6] = { 0 };
+            ULONG bt_n = 0, k;
+
+            RtlCaptureStackBackTrace( 0, 6, bt, NULL );
+            while (bt_n < 6 && bt[bt_n]) bt_n++;
 
             RtlInitUnicodeString( &str, census_path );
             InitializeObjectAttributes( &attr, &str, OBJ_CASE_INSENSITIVE, NULL, NULL );
@@ -7660,7 +7665,10 @@ static INT ResolveLocaleName_census( LPCWSTR name, LPWSTR buffer, INT len )
                                  nlen );
                 for (i = 0; i < 64 && off < (int)sizeof(line) - 8; i++)
                     off += snprintf( line + off, sizeof(line) - off, "%04x", name[i] );
-                snprintf( line + off, sizeof(line) - off, " len=%d\n", len );
+                off += snprintf( line + off, sizeof(line) - off, " len=%d bt=", len );
+                for (k = 0; k < bt_n; k++)
+                    off += snprintf( line + off, sizeof(line) - off, "%s%p", k ? "," : "", bt[k] );
+                snprintf( line + off, sizeof(line) - off, "\n" );
                 NtWriteFile( handle, NULL, NULL, NULL, &iosb, line, strlen( line ), NULL, NULL );
                 NtClose( handle );
             }

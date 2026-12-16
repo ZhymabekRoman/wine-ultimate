@@ -328,7 +328,12 @@ static HRESULT STDMETHODCALLTYPE hstring_vector_GetAt(IVectorView_HSTRING *iface
     TRACE("iface %p, index %#x, value %p.\n", iface, index, value);
 
     if (!value) return E_POINTER;
-    if (index >= impl->count) return E_BOUNDS;
+    if (index >= impl->count)
+    {
+        /* WinRT clears the out slot even on E_BOUNDS. */
+        if ((UINT_PTR)value > 0x10000 && (UINT_PTR)value != ~(UINT_PTR)0) *value = NULL;
+        return E_BOUNDS;
+    }
     if ((UINT_PTR)value > 0x10000 && (UINT_PTR)value != ~(UINT_PTR)0)
     {
         HRESULT hr = WindowsDuplicateString(impl->values[index], value);
@@ -758,20 +763,33 @@ void hstring_vector_release(IVectorView_HSTRING *iface)
  */
 struct hstring_rcw
 {
-    const void **face;
-    const void *face_inline[2];
-    LONG ref;
-    const void *face_ext[10];
-    HSTRING str;
-    ULONG32 length;
-    WCHAR *buffer;
+    UINT32 flags;               /* +0x00: HSTRING header flags (0) */
+    UINT32 length;              /* +0x04: the app's HSTRING marshal reads it */
+    const void *face_inline[1]; /* +0x08: face[0] = QI, the app calls this slot */
+    WCHAR *buffer;              /* +0x10: the app's HSTRING marshal reads the
+                                 * char pointer here (HSTRING_HEADER.str) */
+    LONG ref;                   /* +0x18: the app's release-guard count */
+    const void *face_ext[10];   /* +0x20: face[2..11], slot offsets unchanged */
+    HSTRING str;                /* +0x48 */
 };
 
-/* The app's CoreRT release guard decrements the count at +0x18 (two face
- * slots then the count is the native-RCW layout the MCG releases through);
- * our QI face[0] and that guard must share one count or the guard reads a
- * face pointer as a refcount, goes huge-negative and fail-fasts. */
+/* Dual-shape object.  The CoreRT RCW release guard decrements the count at
+ * +0x18 (two face slots then the count is the native-RCW layout the MCG
+ * releases through) and the projection glue calls face[0] at +8, so our QI
+ * face and that guard share one count; the guard reading a face pointer as
+ * a refcount goes huge-negative and fail-fasts.  The MCG string marshal
+ * reads the SAME object as a plain HSTRING header ({flags@0, length@4,
+ * str@16}): the old {face-ptr@0, AddRef-face@16} layout made it read the
+ * face-ptr high dword as the length and the AddRef machine code as the
+ * chars, so the culture cache copied code bytes into a System.String and
+ * ResolveLocaleName got len 153, str L"\01b8".  flags/length/buffer make
+ * the wrapper a valid header for that read; Wine's own accessors
+ * (GetStringLen/RawBuffer/Compare) read it correctly through the same
+ * fields. */
 C_ASSERT( offsetof( struct hstring_rcw, ref ) == 0x18 );
+C_ASSERT( offsetof( struct hstring_rcw, length ) == 0x04 );
+C_ASSERT( offsetof( struct hstring_rcw, buffer ) == 0x10 );
+C_ASSERT( offsetof( struct hstring_rcw, face_ext ) == 0x20 );
 
 static HRESULT WINAPI hstring_rcw_Entry( void *this, struct hstring_rcw *obj, UINT32 arg, HSTRING *out )
 {
@@ -875,14 +893,15 @@ static UINT64 hstring_rcw_wrap( HSTRING str )
     };
     struct hstring_rcw *rcw = calloc( 1, sizeof(*rcw) );
     if (!rcw) return (UINT64)(UINT_PTR)str;
+    rcw->flags = 0;
     rcw->length = WindowsGetStringLen( str );
     rcw->buffer = (WCHAR *)WindowsGetStringRawBuffer( str, NULL );
-    /* face[0] and face[1] live before the count (the app's projection glue
-     * calls face[0] and its release guard decrements the count at +0x18);
-     * the rest of the array follows the count, indices unchanged. */
-    memcpy( (void *)rcw->face_inline, hstring_rcw_vtbl, sizeof(rcw->face_inline) );
+    /* face[0] lives before the count (the app's projection glue calls it at
+     * +8 and its release guard decrements the count at +0x18); face[1]'s old
+     * slot is now the HSTRING header str pointer, and the rest of the array
+     * keeps its offsets after the count, indices unchanged. */
+    rcw->face_inline[0] = hstring_rcw_vtbl[0];
     memcpy( (void *)rcw->face_ext, hstring_rcw_vtbl + 2, sizeof(rcw->face_ext) );
-    rcw->face = rcw->face_inline;
     rcw->str = str;
     rcw->ref = 1;
     return (UINT64)(UINT_PTR)rcw;

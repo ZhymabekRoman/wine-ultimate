@@ -248,7 +248,13 @@ HRESULT WINAPI WindowsCreateString(LPCWSTR ptr, UINT32 len,
             OBJECT_ATTRIBUTES attr;
             IO_STATUS_BLOCK iosb;
             HANDLE handle;
-            char line[256];
+            char line[384];
+            void *bt[6] = { 0 };
+            ULONG bt_n = 0, k;
+            int off;
+
+            RtlCaptureStackBackTrace( 0, 6, bt, NULL );
+            while (bt_n < 6 && bt[bt_n]) bt_n++;
 
             RtlInitUnicodeString( &str, census_path );
             InitializeObjectAttributes( &attr, &str, OBJ_CASE_INSENSITIVE, NULL, NULL );
@@ -256,9 +262,12 @@ HRESULT WINAPI WindowsCreateString(LPCWSTR ptr, UINT32 len,
                                FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                FILE_OPEN_IF, FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0 ))
             {
-                snprintf( line, sizeof(line), "wcs pid=%04x src=%p len=%u caller=%p prot=%08x\n",
-                          (unsigned)(UINT_PTR)NtCurrentTeb()->ClientId.UniqueProcess,
-                          ptr, len, __builtin_return_address( 0 ), info.Protect );
+                off = snprintf( line, sizeof(line), "wcs pid=%04x src=%p len=%u caller=%p prot=%08x bt=",
+                                (unsigned)(UINT_PTR)NtCurrentTeb()->ClientId.UniqueProcess,
+                                ptr, len, __builtin_return_address( 0 ), info.Protect );
+                for (k = 0; k < bt_n; k++)
+                    off += snprintf( line + off, sizeof(line) - off, "%s%p", k ? "," : "", bt[k] );
+                snprintf( line + off, sizeof(line) - off, "\n" );
                 NtWriteFile( handle, NULL, NULL, NULL, &iosb, line, strlen( line ), NULL, NULL );
                 NtClose( handle );
             }
