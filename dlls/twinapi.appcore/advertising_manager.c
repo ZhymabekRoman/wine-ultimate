@@ -54,6 +54,10 @@ static HRESULT WINAPI activation_factory_QueryInterface( IActivationFactory *ifa
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;

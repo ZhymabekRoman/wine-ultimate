@@ -76,6 +76,10 @@ static HRESULT WINAPI result_QueryInterface( const void *iface, REFIID iid, void
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     return E_NOINTERFACE;
 }
@@ -238,6 +242,10 @@ static HRESULT WINAPI response_QueryInterface( const void *iface, REFIID iid, vo
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     return E_NOINTERFACE;
 }
@@ -390,6 +398,10 @@ static HRESULT WINAPI vec_QueryInterface( IVectorView_WebTokenResponse *iface, R
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     return E_NOINTERFACE;
 }
@@ -542,6 +554,10 @@ static HRESULT WINAPI error_QueryInterface( const void *iface, REFIID iid, void 
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     return E_NOINTERFACE;
 }

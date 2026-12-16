@@ -140,6 +140,10 @@ static HRESULT STDMETHODCALLTYPE application_languages_activation_factory_QueryI
         return IVectorView_HSTRING_QueryInterface( hstring_vector_com_iface( view ), iid, out );
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
     *out = NULL;
     return E_NOINTERFACE;

@@ -19,6 +19,7 @@
 
 #include "private.h"
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(onlineid);
 
@@ -57,6 +58,10 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -142,6 +147,10 @@ static HRESULT WINAPI ticket_request_QueryInterface( IOnlineIdServiceTicketReque
         *out = &impl->IOnlineIdServiceTicketRequest_iface;
         InterlockedIncrement( &impl->ref );
         return S_OK;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;

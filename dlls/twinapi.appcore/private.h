@@ -59,6 +59,7 @@
 #include "robuffer.h"
 
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 
 extern IActivationFactory *application_view_factory;
 extern IActivationFactory *client_device_information_factory;

@@ -1273,6 +1273,10 @@ static HRESULT WINAPI base_filter_QueryInterface( IHttpBaseProtocolFilter *This,
         TRACE( "QI IClosable returning *out = %p\n", *out );
         return S_OK;
     }
+    {
+        HRESULT hr = winrt_tracker_face_qi( This, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "unimplemented iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -1628,6 +1632,10 @@ static HRESULT WINAPI filter_factory_QueryInterface( IActivationFactory *iface, 
     {
         *out = iface;
         return S_OK;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     FIXME( "unimplemented iid %s\n", debugstr_guid( iid ) );
     *out = NULL;

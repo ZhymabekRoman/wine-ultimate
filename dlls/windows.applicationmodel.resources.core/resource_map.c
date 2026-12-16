@@ -449,6 +449,10 @@ static HRESULT WINAPI map_QueryInterface( void *iface, REFIID iid, void **out )
         incr( &impl->ref );
         return S_OK;
     }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented (Map3 GetInt32/GetInts/GetUri/GetEmbedded/GetView/GetString)\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;

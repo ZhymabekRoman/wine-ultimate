@@ -78,6 +78,10 @@ static HRESULT WINAPI title_bar_QueryInterface(IApplicationViewTitleBar *iface, 
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
     *out = NULL;
     return E_NOINTERFACE;
@@ -468,6 +472,10 @@ static HRESULT WINAPI application_view_QueryInterface(IApplicationView *iface, R
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
     *out = NULL;
     return E_NOINTERFACE;
@@ -1004,6 +1012,10 @@ static HRESULT WINAPI activation_factory_QueryInterface(IActivationFactory *ifac
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
     *out = NULL;
     return E_NOINTERFACE;

@@ -69,6 +69,7 @@ IVectorView_HSTRING *hstring_vector_com_iface(IVectorView_HSTRING *face);
 HSTRING hstring_rcw_unwrap(HSTRING s); /* projected-string RCW -> plain HSTRING, passthrough */
 
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 #include "wine/list.h"
 
 #define DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from, iface_mem, expr )             \

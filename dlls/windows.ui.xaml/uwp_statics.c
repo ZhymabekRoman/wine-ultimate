@@ -157,6 +157,10 @@ static HRESULT WINAPI ecp_QueryInterface( void *iface, REFIID iid, void **out )
         *out = (void *)&ecp_statics2_obj;
         return S_OK;
     }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     TRACE( "ecp_QueryInterface unknown iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -1070,6 +1074,11 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         }
         if (!ftm) return E_OUTOFMEMORY;
         return IUnknown_QueryInterface( ftm, &IID_IMarshal, out );
+    }
+    if (f)
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     if (!f ||
         IsEqualGUID( iid, &IID_IReferenceTracker_UWP ) ||

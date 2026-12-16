@@ -939,6 +939,11 @@ static HRESULT WINAPI uri_statics_QueryInterface( IActivationFactory *iface, REF
         return uri_query_ftm( (IUnknown *)&impl->IActivationFactory_iface, &impl->ftm, iid, out );
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
+
     if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerInternal ) ||

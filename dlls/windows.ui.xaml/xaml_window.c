@@ -1035,6 +1035,10 @@ static HRESULT WINAPI dummy_wa_QueryInterface( void *iface, REFIID iid, void **o
         dummy_wa_AddRef( iface );
         return S_OK;
     }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -1178,6 +1182,10 @@ static HRESULT WINAPI dummy_vis_QueryInterface( void *iface, REFIID iid, void **
         *out = iface;
         dummy_vis_AddRef( iface );
         return S_OK;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     *out = NULL;
     return E_NOINTERFACE;

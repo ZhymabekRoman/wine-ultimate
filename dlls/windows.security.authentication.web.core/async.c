@@ -98,6 +98,10 @@ static HRESULT WINAPI op_QueryInterface( const void *iface, REFIID iid, void **o
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     return E_NOINTERFACE;
 }

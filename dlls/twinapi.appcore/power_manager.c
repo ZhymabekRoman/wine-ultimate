@@ -125,7 +125,10 @@ static HRESULT WINAPI power_manager_QueryInterface( struct power_manager_factory
         return S_OK;
     }
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+    {
+        HRESULT hr = winrt_tracker_face_qi( impl, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     return E_NOINTERFACE;
 }

@@ -770,6 +770,8 @@ static HRESULT user_list_query( struct user_list *This, REFIID iid, void **out )
         *out = &This->info;
     else
     {
+        HRESULT hr = winrt_tracker_face_qi( This, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
         FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
         *out = NULL;
         return E_NOINTERFACE;

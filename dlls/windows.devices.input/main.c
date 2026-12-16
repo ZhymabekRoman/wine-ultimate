@@ -98,6 +98,10 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     /* The instance interfaces (IPenDevice, IPenDevice2) are not answerable from a statics
      * factory: a PenDevice object only comes out of a successful GetFromPointerId. */
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     return E_NOINTERFACE;
 }

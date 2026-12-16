@@ -729,6 +729,11 @@ static HRESULT STDMETHODCALLTYPE property_value_QueryInterface(IPropertyValue *i
         }
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, riid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
+
     if (property_value_is_known_negative_iid(riid))
     {
         TRACE("PropertyValue (type %d) does not implement %s, returning E_NOINTERFACE.\n",

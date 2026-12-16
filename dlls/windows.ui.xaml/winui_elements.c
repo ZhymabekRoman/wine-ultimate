@@ -293,6 +293,11 @@ HRESULT WINAPI element_QueryInterface( IInspectable *iface, REFIID iid, void **o
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
+
     if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_WinUI ) ||

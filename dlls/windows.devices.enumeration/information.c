@@ -21,6 +21,7 @@
 
 #include "roapi.h"
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(enumeration);
 
@@ -52,6 +53,10 @@ static HRESULT WINAPI device_information_QueryInterface( IDeviceInformation *ifa
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;

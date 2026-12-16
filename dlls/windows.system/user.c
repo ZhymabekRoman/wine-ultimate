@@ -141,6 +141,10 @@ static HRESULT WINAPI user_QueryInterface( IUser *iface, REFIID iid, void **out 
      * (windows-rs Windows/System/mod.rs:2411, :2420); no age-consent service exists in a prefix,
      * so the interface is not advertised.
      */
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     return E_NOINTERFACE;
 }
@@ -383,6 +387,10 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     return E_NOINTERFACE;
 }
@@ -553,6 +561,8 @@ static HRESULT find_list_query( struct user_find_list *This, REFIID iid, void **
     }
     else
     {
+        HRESULT hr = winrt_tracker_face_qi( This, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
         FIXME( "iid %s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
         *out = NULL;
         return E_NOINTERFACE;

@@ -22,6 +22,7 @@
 
 #include "private.h"
 #include "app_private.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
@@ -190,6 +191,10 @@ static HRESULT WINAPI rd_QueryInterface( IInspectable *iface, REFIID iid, void *
         *out = &impl->IIterable_iface;
         rd_AddRef( iface );
         return S_OK;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     TRACE( "rd_QueryInterface iid %s not implemented, returning E_NOINTERFACE\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -480,6 +485,10 @@ static HRESULT WINAPI rd_factory_QueryInterface( void *iface, REFIID iid, void *
         IsEqualGUID( iid, &IID_IResourceDictionary_Mcg ))
     {
         return xaml_resource_dictionary_create( out );
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     *out = NULL;
     return E_NOINTERFACE;

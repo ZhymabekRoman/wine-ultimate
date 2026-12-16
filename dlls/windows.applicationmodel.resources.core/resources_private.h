@@ -33,6 +33,7 @@
 #include "roparameterizediid.h"
 #include "wine/exception.h"
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 
 #define WINRT_PRI_DECLS_ONLY
 #include "wine/winrt_pri.h"

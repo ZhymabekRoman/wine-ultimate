@@ -302,6 +302,10 @@ static HRESULT WINAPI view_QueryInterface( IFrameworkView *iface, REFIID iid, vo
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -578,6 +582,10 @@ static HRESULT WINAPI view_source_QueryInterface( IFrameworkViewSource *iface, R
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -912,6 +920,10 @@ static HRESULT WINAPI application_QueryInterface( IApplication *iface, REFIID ii
         IsEqualGUID( iid, &IID_pinterface_IMapView_HSTRING_IInspectable ))
         return resources_propget( impl, iid, out );
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -1054,6 +1066,10 @@ static HRESULT WINAPI application_inner_QueryInterface( IInspectable *iface, REF
         IsEqualGUID( iid, &IID_pinterface_IMapView_HSTRING_IInspectable ))
         return resources_propget( impl, iid, out );
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -1370,6 +1386,10 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
         return hr;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;

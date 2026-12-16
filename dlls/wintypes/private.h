@@ -24,6 +24,7 @@
 #include "winbase.h"
 #include "winstring.h"
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 #include "objbase.h"
 
 #include "activation.h"

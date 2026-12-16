@@ -1304,7 +1304,7 @@ static void test_IPropertyValueStatics(void)
                 {0xe7beaee7, 0x160e, 0x50f7, {0x87, 0x89, 0xd6, 0x34, 0x63, 0xf9, 0x79, 0xfa}}, /* Microsoft.UI.Xaml.IDependencyObject */
                 {0x02dd3ad0, 0xb9de, 0x4b55, {0xa0, 0xc3, 0x50, 0x72, 0x35, 0xea, 0xe8, 0xea}}, /* DirectUI::IReferenceTrackerInternal */
                 {0x64bd43f8, 0xbfee, 0x4ec4, {0xb7, 0xeb, 0x29, 0x35, 0x15, 0x8d, 0xae, 0x21}}, /* IReferenceTrackerTarget */
-                {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}}, /* IReferenceTracker */
+                /* {11d3b13a} IReferenceTracker moved to the served tracker face (test_property_value_tracker_face) */
                 {0x0c881986, 0x86e1, 0x40b3, {0x96, 0x42, 0x9e, 0x50, 0x90, 0xa8, 0xa6, 0xb0}}, /* DirectUI::DependencyObject */
                 {0xdc678962, 0x0653, 0x4c92, {0x92, 0xcd, 0x95, 0x94, 0x3d, 0x59, 0x39, 0x00}}, /* DirectUI::ExternalObjectReference */
                 {0x1f8cc8ba, 0x0cc5, 0x4799, {0xa5, 0x05, 0xf3, 0x58, 0xc9, 0x88, 0x6d, 0x12}}, /* DirectUI::IExpressionBase */
@@ -1348,6 +1348,79 @@ static void test_IPropertyValueStatics(void)
             IInspectable_Release(pv);
         }
     }
+
+    IPropertyValueStatics_Release(statics);
+    IActivationFactory_Release(factory);
+    WindowsDeleteString(str);
+    RoUninitialize();
+}
+
+static void test_property_value_tracker_face(void)
+{
+    static const GUID IID_IReferenceTracker_mda =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    static const WCHAR *class_name = L"Windows.Foundation.PropertyValue";
+    IPropertyValueStatics *statics = NULL;
+    IActivationFactory *factory = NULL;
+    IUnknown *face = NULL;
+    IInspectable *value = NULL;
+    IPropertyValue *face_value = NULL;
+    enum PropertyType type;
+    HSTRING str;
+    HRESULT hr;
+    ULONG ref;
+
+    hr = RoInitialize(RO_INIT_MULTITHREADED);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+
+    hr = WindowsCreateString(class_name, wcslen(class_name), &str);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    hr = RoGetActivationFactory(str, &IID_IActivationFactory, (void **)&factory);
+    if (hr == REGDB_E_CLASSNOTREG)
+    {
+        win_skip("%s runtimeclass not registered, skipping tracker test.\n", wine_dbgstr_w(class_name));
+        WindowsDeleteString(str);
+        RoUninitialize();
+        return;
+    }
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+
+    hr = IActivationFactory_QueryInterface(factory, &IID_IPropertyValueStatics, (void **)&statics);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+
+    /* CoreRT's RCW queries {11d3b13a} on every wrapped PropertyValue; the
+     * decline made the projection store the raw pointer as a managed ref. */
+    hr = IPropertyValueStatics_CreateUInt32(statics, 0xdeadbeef, &value);
+    ok(hr == S_OK, "CreateUInt32 failed, hr %#lx.\n", hr);
+    hr = IInspectable_QueryInterface(value, &IID_IReferenceTracker_mda, (void **)&face);
+    ok(hr == S_OK, "PropertyValue QI(IReferenceTracker) got hr %#lx.\n", hr);
+    if (SUCCEEDED(hr))
+    {
+        hr = IUnknown_QueryInterface(face, &IID_IPropertyValue, (void **)&face_value);
+        ok(hr == S_OK, "face QI(IPropertyValue) got hr %#lx.\n", hr);
+        if (SUCCEEDED(hr))
+        {
+            hr = IPropertyValue_get_Type(face_value, &type);
+            ok(hr == S_OK, "got hr %#lx.\n", hr);
+            ok(type == PropertyType_OtherType /* MDA face type 20 */, "got type %d\n", type);
+            IPropertyValue_Release(face_value);
+        }
+        ref = IUnknown_Release(face);
+        ok(!ref, "face last release returned %lu\n", ref);
+    }
+    IInspectable_Release(value);
+
+    /* the Uri activation factory serves the same face */
+    WindowsDeleteString(str);
+    hr = WindowsCreateString(L"Windows.Foundation.Uri", wcslen(L"Windows.Foundation.Uri"), &str);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    IActivationFactory_Release(factory);
+    hr = RoGetActivationFactory(str, &IID_IActivationFactory, (void **)&factory);
+    ok(hr == S_OK, "Uri RoGetActivationFactory got hr %#lx.\n", hr);
+    hr = IActivationFactory_QueryInterface(factory, &IID_IReferenceTracker_mda, (void **)&face);
+    ok(hr == S_OK, "Uri factory QI(IReferenceTracker) got hr %#lx.\n", hr);
+    if (SUCCEEDED(hr))
+        IUnknown_Release(face);
 
     IPropertyValueStatics_Release(statics);
     IActivationFactory_Release(factory);
@@ -2475,4 +2548,5 @@ START_TEST(wintypes)
     test_IPropertySet();
     test_PropertySet_MapChanged();
     test_DataWriter();
+    test_property_value_tracker_face();
 }

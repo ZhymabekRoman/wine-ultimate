@@ -34,6 +34,7 @@
 #include "windowscontracts.h"
 
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 
 #define WIDL_using_Windows_Foundation
 #define WIDL_using_Windows_Foundation_Collections

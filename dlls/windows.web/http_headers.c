@@ -1162,6 +1162,10 @@ static HRESULT WINAPI cred_full_QI( IActivationFactory *iface, REFIID iid, void 
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "cred_full_QI unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;

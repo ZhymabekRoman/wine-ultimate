@@ -92,6 +92,10 @@ static HRESULT WINAPI calendar_QueryInterface( ICalendar *iface, REFIID iid, voi
         ITimeZoneOnCalendar_AddRef( *out );
         return S_OK;
     }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "iid %s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -861,6 +865,10 @@ static HRESULT WINAPI cal_factory_QueryInterface( IActivationFactory *iface, REF
         *out = &impl->ICalendarFactory2_iface;
         ICalendarFactory2_AddRef( *out );
         return S_OK;
+    }
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
     }
     FIXME( "cal_factory: iid %s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;

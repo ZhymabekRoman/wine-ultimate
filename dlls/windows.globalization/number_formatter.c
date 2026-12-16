@@ -180,6 +180,8 @@ static HRESULT number_formatter_qi_impl( struct number_formatter *impl, REFIID i
     }
     else
     {
+        HRESULT hr = winrt_tracker_face_qi( impl, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
         FIXME( "number_formatter (kind %d) %s not implemented, returning E_NOINTERFACE.\n",
                impl->kind, debugstr_guid( iid ) );
         *out = NULL;
@@ -1146,6 +1148,10 @@ static HRESULT formatter_factory_qi_impl( struct formatter_factory_impl *impl, R
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( impl, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "formatter_factory (kind %d) %s not implemented, returning E_NOINTERFACE.\n",
            impl->kind, debugstr_guid( iid ) );
     *out = NULL;

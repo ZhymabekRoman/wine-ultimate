@@ -1043,6 +1043,10 @@ static HRESULT WINAPI msmf_QueryInterface( struct mm_factory *impl, REFIID iid, 
         *out = &impl->vt_statics3;
         return S_OK;
     }
+    {
+        HRESULT hr = winrt_tracker_face_qi( impl, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME( "MemoryManager factory interface %s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;

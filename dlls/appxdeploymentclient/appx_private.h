@@ -22,6 +22,7 @@
 
 #include "private.h"
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 
 #include <stdio.h>
 #include <stdlib.h>

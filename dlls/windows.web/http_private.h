@@ -33,6 +33,7 @@
 #include "activation.h"
 #include "roapi.h"
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 #include "wine/exception.h"
 #include "winhttp.h"
 

@@ -25,6 +25,7 @@
 #include "winbase.h"
 #include "winstring.h"
 #include "wine/debug.h"
+#include "wine/winrt_tracker_face.h"
 #include "objbase.h"
 
 #include "activation.h"
@@ -89,6 +90,10 @@ static HRESULT STDMETHODCALLTYPE windows_media_devices_QueryInterface(
         return S_OK;
     }
 
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
     FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
     *out = NULL;
     return E_NOINTERFACE;
