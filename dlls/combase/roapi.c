@@ -1663,6 +1663,26 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
     hr = get_library_for_classid(raw, &library);
     if (FAILED(hr))
     {
+        /* The running executable declares activatable classes itself: .NET Native
+         * (CoreRT) single-file apps export DllGetActivationFactory from their exe and
+         * Windows answers RoGetActivationFactory for app-declared classes (WinStore's
+         * WinStore.UX.Controls.CardShadowMode et al) through that module when no
+         * registry/context entry exists.  The exe must never be unloaded, so the
+         * module pointer stays NULL and only the provider callback is recorded. */
+        HMODULE exe_module = GetModuleHandleW(NULL);
+        PFNGETACTIVATIONFACTORY exe_pfn = exe_module
+            ? (PFNGETACTIVATIONFACTORY)(void *)GetProcAddress(exe_module, "DllGetActivationFactory")
+            : NULL;
+        IActivationFactory *exe_result = NULL;
+
+        if (exe_pfn && SUCCEEDED(exe_pfn(classid, &exe_result)) && exe_result)
+        {
+            TRACE("exe DllGetActivationFactory answers %s\n", debugstr_w(raw));
+            *factory = exe_result;
+            if (pfn_out) *pfn_out = exe_pfn;
+            if (pfn_mod_out) *pfn_mod_out = NULL;
+            return S_OK;
+        }
         ERR("Failed to find library for %s\n", debugstr_hstring(classid));
         return hr;
     }
@@ -2417,8 +2437,14 @@ HRESULT WINAPI RoActivateInstance(HSTRING classid, IInspectable **instance)
 
     /* Complete face: resolve the class's factory through RoGetActivationFactory's
      * registry-backed route and activate through it; same AE-census family as
-     * RoGetActivationFactory, demoted with it. */
+     * RoGetActivationFactory, demoted with it.  Windows guarantees *instance is
+     * NULL when the call fails (the caller tests the out pointer after an error,
+     * a stale value here is the E_POINTER/NRE family); a factory whose
+     * ActivateInstance leaves the slot untouched on failure must not leak that
+     * state to the caller. */
     TRACE("(%s, %p)\n", wine_dbgstr_hstring(classid), instance);
+
+    if (instance) *instance = NULL;
 
     hr = RoGetActivationFactory(classid, &IID_IActivationFactory, (void **)&factory);
     if (SUCCEEDED(hr))

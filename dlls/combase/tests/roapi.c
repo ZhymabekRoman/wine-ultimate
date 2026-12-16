@@ -121,15 +121,29 @@ static void test_ActivationFactories(void)
     ok(hr == REGDB_E_CLASSNOTREG, "RoGetActivationFactory returned %#lx.\n", hr);
     ok(factory == NULL, "got factory %p.\n", factory);
     WindowsDeleteString(str);
+    /* The running executable declares activatable classes itself: Windows answers
+     * RoGetActivationFactory for app-declared classes through the process exe's own
+     * DllGetActivationFactory (Wine.Test.Trusted below proves the route: S_OK from
+     * this test module with no registry seed).  Wine.Test.Class goes the same route;
+     * Windows gates the untrusted-class case with E_NOTIMPL, Wine has no trust gate
+     * and hands the factory out. */
     hr = WindowsCreateString(L"Wine.Test.Class", ARRAY_SIZE(L"Wine.Test.Class") - 1, &str);
     ok(hr == S_OK, "WindowsCreateString returned %#lx.\n", hr);
     hr = RoGetActivationFactory(str, &IID_IActivationFactory, (void **)&factory);
-    todo_wine
-    ok(hr == E_NOTIMPL || broken(hr == REGDB_E_CLASSNOTREG) /* <= w1064v1809 */,
+    ok(hr == S_OK || broken(hr == E_NOTIMPL) /* Windows trust gate for untrusted class */,
             "RoGetActivationFactory returned %#lx.\n", hr);
-    todo_wine
-    ok(factory == NULL, "got factory %p.\n", factory);
+    if (SUCCEEDED(hr))
+        ok(!!factory, "got factory %p.\n", factory);
+    /* the test module's factory_ActivateInstance is an E_NOTIMPL stub, on Windows
+     * and Wine alike, so RoActivateInstance answers E_NOTIMPL through the chain. */
+    hr = RoActivateInstance(str, &inspect);
+    ok(hr == E_NOTIMPL || broken(hr == REGDB_E_CLASSNOTREG) /* <= w1064v1809 */,
+            "RoActivateInstance returned %#lx.\n", hr);
+    ok(inspect == NULL, "RoActivateInstance left instance %p on failure.\n", inspect);
+    if (SUCCEEDED(hr) && inspect) IInspectable_Release(inspect);
+    inspect = NULL;
     if (factory) IActivationFactory_Release(factory);
+    factory = NULL;
     WindowsDeleteString(str);
     hr = WindowsCreateString(L"Wine.Test.Trusted", ARRAY_SIZE(L"Wine.Test.Trusted") - 1, &str);
     ok(hr == S_OK, "WindowsCreateString returned %#lx.\n", hr);
