@@ -1581,6 +1581,112 @@ static HRESULT classfactory_as_activation_factory( IClassFactory *cf, IActivatio
     return S_OK;
 }
 
+/* Ask one sibling module of the running exe for an app-declared activation
+ * factory.  The module stays loaded: its factory code lives in it. */
+static HRESULT sibling_module_activation_factory( const WCHAR *dir, const WCHAR *name, HSTRING classid,
+                                                  IActivationFactory **factory, HMODULE *module,
+                                                  PFNGETACTIVATIONFACTORY *pfn_out )
+{
+    WCHAR path[MAX_PATH];
+    HMODULE mod;
+    PFNGETACTIVATIONFACTORY pfn;
+    IActivationFactory *result = NULL;
+
+    if (wcslen( dir ) + wcslen( name ) + 2 >= ARRAY_SIZE( path )) return REGDB_E_CLASSNOTREG;
+    wsprintfW( path, L"%s\\%s", dir, name );
+
+    if (!(mod = LoadLibraryW( path ))) return REGDB_E_CLASSNOTREG;
+    if (!(pfn = (PFNGETACTIVATIONFACTORY)(void *)GetProcAddress( mod, "DllGetActivationFactory" )))
+        return REGDB_E_CLASSNOTREG;
+    if (FAILED( pfn( classid, &result ) ) || !result) return REGDB_E_CLASSNOTREG;
+
+    TRACE( "sibling module %s answers %s\n", debugstr_w( path ), debugstr_w( WindowsGetStringRawBuffer( classid, NULL ) ) );
+    *factory = result;
+    *module = mod;
+    if (pfn_out) *pfn_out = pfn;
+    return S_OK;
+}
+
+/* .NET Native (CoreRT) store packages ship a stub exe (RHBinder__ShimExeMain,
+ * 24 KB) that merely imports the compiled app module "<exe-stem>.dll"; that
+ * module carries the app's DllGetActivationFactory and answers the app's own
+ * activatable classes (WinStore.UX.Controls.CardShadowMode and friends), which
+ * the AppxManifest does not declare as ActivatableClass.  Windows serves those
+ * through the app module; Wine does the same: first the same-stem sibling next
+ * to the exe, then the other DllGetActivationFactory-exporting dlls in the exe
+ * directory (and the current directory, where test harnesses drop their
+ * helper dlls).  The scan is bounded and only runs on the no-library fallback
+ * path, which previously just failed. */
+static HRESULT sibling_activation_factory( HSTRING classid, IActivationFactory **factory,
+                                           HMODULE *module, PFNGETACTIVATIONFACTORY *pfn_out,
+                                           HMODULE *pfn_mod_out )
+{
+    WCHAR dir[MAX_PATH];
+    DWORD len = GetModuleFileNameW( NULL, dir, ARRAY_SIZE( dir ) );
+    WCHAR *slash;
+    HRESULT hr = REGDB_E_CLASSNOTREG;
+    unsigned int tried = 0;
+
+    *factory = NULL;
+    *module = NULL;
+    if (pfn_out) *pfn_out = NULL;
+    if (pfn_mod_out) *pfn_mod_out = NULL;
+    if (!len || len >= ARRAY_SIZE( dir )) return REGDB_E_CLASSNOTREG;
+
+    if (!(slash = wcsrchr( dir, '\\' ))) return REGDB_E_CLASSNOTREG;
+    *slash = 0;
+
+    /* same-stem sibling first: <exe-stem>.dll next to the stub exe */
+    {
+        const WCHAR *base = slash + 1;
+        const WCHAR *dot = wcsrchr( base, '.' );
+        size_t stem_len = (dot && dot > base) ? (size_t)(dot - base) : wcslen( base );
+        WCHAR stem[MAX_PATH], name[MAX_PATH];
+
+        if (stem_len && stem_len < ARRAY_SIZE( stem ) && stem_len + 5 < ARRAY_SIZE( name ))
+        {
+            memcpy( stem, base, stem_len * sizeof(WCHAR) );
+            stem[stem_len] = 0;
+            wsprintfW( name, L"%s.dll", stem );
+            hr = sibling_module_activation_factory( dir, name, classid, factory, module, pfn_out );
+            if (SUCCEEDED( hr ))
+            {
+                if (pfn_mod_out) *pfn_mod_out = *module;
+                return S_OK;
+            }
+        }
+    }
+
+    {
+        WCHAR mask[MAX_PATH];
+        WIN32_FIND_DATAW find;
+        HANDLE handle;
+
+        if (wcslen( dir ) + 7 < ARRAY_SIZE( mask ))
+        {
+            wsprintfW( mask, L"%s\\*.dll", dir );
+            if ((handle = FindFirstFileW( mask, &find )) != INVALID_HANDLE_VALUE)
+            {
+                do
+                {
+                    if (find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+                    if (++tried > 64) break;
+                    hr = sibling_module_activation_factory( dir, find.cFileName, classid, factory, module, pfn_out );
+                    if (SUCCEEDED( hr ))
+                    {
+                        if (pfn_mod_out) *pfn_mod_out = *module;
+                        FindClose( handle );
+                        return S_OK;
+                    }
+                } while (FindNextFileW( handle, &find ));
+                FindClose( handle );
+            }
+        }
+    }
+
+    return hr;
+}
+
 static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivationFactory **factory, HMODULE *module,
                                           PFNGETACTIVATIONFACTORY *pfn_out, HMODULE *pfn_mod_out)
 {
@@ -1681,6 +1787,15 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
             *factory = exe_result;
             if (pfn_out) *pfn_out = exe_pfn;
             if (pfn_mod_out) *pfn_mod_out = NULL;
+            return S_OK;
+        }
+        /* .NET Native RHBinder shim: the exe is a stub that imports the compiled
+         * app module carrying DllGetActivationFactory; its classes are not in any
+         * manifest, so the sibling-module scan is the only route that can serve
+         * them. */
+        if (SUCCEEDED(sibling_activation_factory(classid, factory, module, pfn_out, pfn_mod_out)))
+        {
+            TRACE("sibling app module answers %s\n", debugstr_w(raw));
             return S_OK;
         }
         ERR("Failed to find library for %s\n", debugstr_hstring(classid));

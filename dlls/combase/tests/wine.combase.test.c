@@ -151,6 +151,14 @@ HRESULT WINAPI DllGetActivationFactory(HSTRING classid, IActivationFactory **fac
         IActivationFactory_AddRef((*factory = &trusted_factory.IActivationFactory_iface));
         return S_OK;
     }
+    /* Deliberately absent from combase.manifest: the class is only answerable
+     * through this module's DllGetActivationFactory, reached as a sibling of a
+     * stub exe (the .NET Native shim layout). */
+    if (!wcscmp(buffer, L"Wine.Test.Shim"))
+    {
+        IActivationFactory_AddRef((*factory = &class_factory.IActivationFactory_iface));
+        return S_OK;
+    }
 
     return REGDB_E_CLASSNOTREG;
 }

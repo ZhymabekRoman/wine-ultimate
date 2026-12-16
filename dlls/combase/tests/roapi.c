@@ -66,9 +66,20 @@ static void load_resource(const WCHAR *filename)
     HANDLE file;
     HRSRC res;
     void *ptr;
+    WCHAR path[MAX_PATH];
+    DWORD len = GetModuleFileNameW(NULL, path, ARRAY_SIZE(path));
+    WCHAR *slash;
 
-    file = CreateFileW(filename, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, 0);
-    ok(file != INVALID_HANDLE_VALUE, "failed to create %s, error %lu\n", debugstr_w(filename), GetLastError());
+    /* Write next to the exe: the sibling-module activation route scans the exe
+     * directory, matching the .NET Native shim layout the route serves. */
+    ok(len && len < ARRAY_SIZE(path), "GetModuleFileNameW failed\n");
+    slash = len ? wcsrchr(path, '\\') : NULL;
+    ok(!!slash, "exe path has no directory\n");
+    if (!slash) return;
+    lstrcpyW(slash + 1, filename);
+
+    file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, 0);
+    ok(file != INVALID_HANDLE_VALUE, "failed to create %s, error %lu\n", debugstr_w(path), GetLastError());
 
     res = FindResourceW(NULL, filename, L"TESTDLL");
     ok(res != 0, "couldn't find resource\n");
@@ -157,6 +168,23 @@ static void test_ActivationFactories(void)
     if (!factory) ref = 0;
     else ref = IActivationFactory_Release(factory);
     ok(ref == 0, "Release returned %lu\n", ref);
+    WindowsDeleteString(str);
+
+    /* .NET Native shim layout: the running exe is a stub with no
+     * DllGetActivationFactory export of its own; the app module sits next to it
+     * (here wine.combase.test.dll, written by START_TEST) and carries the
+     * DllGetActivationFactory that answers the app's own classes.  Wine.Test.Shim
+     * is deliberately absent from combase.manifest, so only the sibling-module
+     * route can answer it. */
+    hr = WindowsCreateString(L"Wine.Test.Shim", ARRAY_SIZE(L"Wine.Test.Shim") - 1, &str);
+    ok(hr == S_OK, "WindowsCreateString returned %#lx.\n", hr);
+    hr = RoGetActivationFactory(str, &IID_IActivationFactory, (void **)&factory);
+    ok(hr == S_OK || broken(hr == REGDB_E_CLASSNOTREG) /* no sibling route yet */,
+            "RoGetActivationFactory returned %#lx.\n", hr);
+    if (SUCCEEDED(hr))
+        ok(!!factory, "got factory %p.\n", factory);
+    if (factory) IActivationFactory_Release(factory);
+    factory = NULL;
     WindowsDeleteString(str);
 
     RoUninitialize();
@@ -2481,7 +2509,13 @@ START_TEST(roapi)
     test_RoGetErrorReportingFlags();
 
     SetLastError(0xdeadbeef);
-    ret = DeleteFileW(L"wine.combase.test.dll");
+    {
+        WCHAR path[MAX_PATH];
+        DWORD len = GetModuleFileNameW(NULL, path, ARRAY_SIZE(path));
+        WCHAR *slash = len ? wcsrchr(path, '\\') : NULL;
+        if (slash) lstrcpyW(slash + 1, L"wine.combase.test.dll");
+        ret = slash && DeleteFileW(path);
+    }
     todo_wine_if(!ret && GetLastError() == ERROR_ACCESS_DENIED)
     ok(ret, "Failed to delete file, error %lu\n", GetLastError());
 }
