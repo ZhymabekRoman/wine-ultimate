@@ -169,7 +169,10 @@ static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, R
     {
         if (IsEqualGUID( iid, type->faces[i].iid ))
         {
-            *out = type->faces[i].face;
+            /* A NULL face entry means the object has exactly one face and it
+             * is the pointer the query arrived on (dynamic single-face
+             * instances); statics tables always name their face. */
+            *out = type->faces[i].face ? type->faces[i].face : iface;
             winrt_obj_addref( obj );
             return S_OK;
         }
