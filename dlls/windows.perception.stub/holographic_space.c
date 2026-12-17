@@ -72,8 +72,9 @@ static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_cou
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    /* LAW 2: caller-freed via WindowsDeleteString, so always a fresh string. */
+    return WindowsCreateString( L"Windows.Graphics.Holographic.HolographicSpace",
+                                ARRAY_SIZE( L"Windows.Graphics.Holographic.HolographicSpace" ) - 1, class_name );
 }
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
@@ -243,8 +244,9 @@ static HRESULT WINAPI holographic_space_GetIids( IHolographicSpace *iface, ULONG
 
 static HRESULT WINAPI holographic_space_GetRuntimeClassName( IHolographicSpace *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    /* LAW 2: caller-freed via WindowsDeleteString, so always a fresh string. */
+    return WindowsCreateString( L"Windows.Graphics.Holographic.HolographicSpace",
+                                ARRAY_SIZE( L"Windows.Graphics.Holographic.HolographicSpace" ) - 1, class_name );
 }
 
 static HRESULT WINAPI holographic_space_GetTrustLevel( IHolographicSpace *iface, TrustLevel *trust_level )

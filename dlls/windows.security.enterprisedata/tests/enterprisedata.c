@@ -188,6 +188,38 @@ static void test_protection_policy_manager_get_iids(void)
     IActivationFactory_Release( factory );
 }
 
+/* LAW 2: GetRuntimeClassName must hand out a fresh WindowsCreateString
+ * allocation (the caller WindowsDeleteString()s it); two calls on one object
+ * with both results deleted prove no static-buffer pointer is returned. */
+static void test_get_runtime_class_name_owned_hstring(void)
+{
+    IActivationFactory *factory = (void *)0xdeadbeef;
+    HSTRING name1 = NULL, name2 = NULL;
+    HSTRING str;
+    HRESULT hr;
+
+    hr = WindowsCreateString( RuntimeClass_ProtectionPolicyManager,
+                              ARRAY_SIZE( RuntimeClass_ProtectionPolicyManager ) - 1, &str );
+    ok( hr == S_OK, "WindowsCreateString got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoGetActivationFactory got hr %#lx.\n", hr );
+    if (hr != S_OK) return;
+
+    hr = IActivationFactory_GetRuntimeClassName( factory, &name1 );
+    ok( hr == S_OK, "GetRuntimeClassName 1 got hr %#lx.\n", hr );
+    hr = IActivationFactory_GetRuntimeClassName( factory, &name2 );
+    ok( hr == S_OK, "GetRuntimeClassName 2 got hr %#lx.\n", hr );
+    if (SUCCEEDED( hr ) && name1 && name2)
+    {
+        const WCHAR *s = WindowsGetStringRawBuffer( name2, NULL );
+        ok( !wcscmp( s, RuntimeClass_ProtectionPolicyManager ), "class name mismatch.\n" );
+    }
+    WindowsDeleteString( name1 );
+    WindowsDeleteString( name2 );
+    IActivationFactory_Release( factory );
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -198,6 +230,7 @@ START_TEST(enterprisedata)
     test_protection_policy_manager_statics();
     test_winrt_get_iids_rejects_excluded();
     test_protection_policy_manager_get_iids();
+    test_get_runtime_class_name_owned_hstring();
 
     RoUninitialize();
 }

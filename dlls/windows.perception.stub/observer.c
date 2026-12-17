@@ -70,8 +70,9 @@ static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_cou
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    /* LAW 2: caller-freed via WindowsDeleteString, so always a fresh string. */
+    return WindowsCreateString( L"Windows.Perception.Spatial.Surfaces.SpatialSurfaceObserver",
+                                ARRAY_SIZE( L"Windows.Perception.Spatial.Surfaces.SpatialSurfaceObserver" ) - 1, class_name );
 }
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )

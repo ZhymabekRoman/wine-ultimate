@@ -163,8 +163,10 @@ static HRESULT WINAPI hostname_GetIids( IHostName *iface, ULONG *iid_count, IID 
 
 static HRESULT WINAPI hostname_GetRuntimeClassName( IHostName *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    /* LAW 2: the caller WindowsDeleteString()s the result, so it must be a
+     * fresh WindowsCreateString allocation, never a static buffer pointer. */
+    return WindowsCreateString( RuntimeClass_Windows_Networking_HostName,
+                                lstrlenW( RuntimeClass_Windows_Networking_HostName ), class_name );
 }
 
 static HRESULT WINAPI hostname_GetTrustLevel( IHostName *iface, TrustLevel *trust_level )
