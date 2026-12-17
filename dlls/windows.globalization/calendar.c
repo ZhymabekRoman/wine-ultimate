@@ -22,8 +22,6 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(glob);
 
-static const GUID IID_IReferenceTracker_cal =
-    { 0xae927363, 0x74e4, 0x47e7, { 0xab, 0x5e, 0x6e, 0x97, 0xd6, 0xc2, 0x88, 0x5b } };
 static const GUID IID_IReferenceTrackerTarget_cal =
     { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 
@@ -71,7 +69,7 @@ static HRESULT WINAPI calendar_QueryInterface( ICalendar *iface, REFIID iid, voi
 {
     struct calendar_obj *impl = impl_from_ICalendar( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_cal ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_cal ))
     {
         *out = NULL;
@@ -839,7 +837,7 @@ static HRESULT WINAPI cal_factory_QueryInterface( IActivationFactory *iface, REF
 {
     struct calendar_factory *impl = cal_fac_from_IActivationFactory( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_cal ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_cal ))
     {
         *out = NULL;
