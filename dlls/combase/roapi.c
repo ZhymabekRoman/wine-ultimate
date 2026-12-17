@@ -1838,6 +1838,10 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
     hr = get_library_for_classid(raw, &library);
     if (FAILED(hr))
     {
+        HMODULE exe_module;
+        PFNGETACTIVATIONFACTORY exe_pfn;
+        IActivationFactory *exe_result;
+
         /* LAW 5: the exe/sibling fallback answers "no registry or manifest
          * route at all" (REGDB_E_CLASSNOTREG, 0x80040154) only.  Any other
          * route failure (REGDB_E_READREGDB, E_OUTOFMEMORY, load errors) is
@@ -1854,11 +1858,11 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
          * WinStore.UX.Controls.CardShadowMode et al) through that module when no
          * registry/context entry exists.  The exe must never be unloaded, so the
          * module pointer stays NULL and only the provider callback is recorded. */
-        HMODULE exe_module = GetModuleHandleW(NULL);
-        PFNGETACTIVATIONFACTORY exe_pfn = exe_module
+        exe_module = GetModuleHandleW(NULL);
+        exe_pfn = exe_module
             ? (PFNGETACTIVATIONFACTORY)(void *)GetProcAddress(exe_module, "DllGetActivationFactory")
             : NULL;
-        IActivationFactory *exe_result = NULL;
+        exe_result = NULL;
 
         if (exe_pfn && SUCCEEDED(exe_pfn(classid, &exe_result)) && exe_result)
         {
