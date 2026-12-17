@@ -23,11 +23,8 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(locale);
 
-const GUID IID_IReferenceTrackerTarget_glob =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
-/* Same GUID as IID_IReferenceTracker_wine in wine/winrt_tracker_face.h; keep in sync. */
-const GUID IID_IReferenceTracker_glob =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+const GUID IID_IReferenceTrackerTarget_glob = IID_IReferenceTracker_wine;
+const GUID IID_IReferenceTracker_glob = IID_IReferenceTracker_wine;
 
 HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **out)
 {

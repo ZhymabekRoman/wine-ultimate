@@ -29,11 +29,8 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
-const GUID IID_IReferenceTrackerTarget_WinUI =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
-/* Same GUID as IID_IReferenceTracker_wine in wine/winrt_tracker_face.h; keep in sync. */
-const GUID IID_IReferenceTracker =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+const GUID IID_IReferenceTrackerTarget_WinUI = IID_IReferenceTracker_wine;
+const GUID IID_IReferenceTracker = IID_IReferenceTracker_wine;
 
 /* Windows.UI.Xaml.Controls.Frame interface GUIDs */
 static const GUID IID_IGridFactory =
