@@ -120,6 +120,15 @@ static inline void winrt_obj_init_faces( struct winrt_obj *obj, const struct win
     obj->instance_faces = faces;
 }
 
+/* Variant for objects whose visible refcount starts at 0 — Windows factory
+ * semantics: the first AddRef returns 1 and a balanced Release returns 0
+ * without destroying (a NULL destroy hook keeps the singleton alive). */
+static inline void winrt_obj_init_refs( struct winrt_obj *obj, const struct winrt_type *type, LONG refs )
+{
+    winrt_obj_init( obj, type );
+    obj->refs = refs;
+}
+
 static inline ULONG WINAPI winrt_obj_addref( struct winrt_obj *obj )
 {
     return InterlockedIncrement( &obj->refs );
