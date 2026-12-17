@@ -59,6 +59,7 @@
 #include <guiddef.h>
 #include <windef.h>
 #include <winerror.h>
+#include <objbase.h>   /* CoTaskMemAlloc (LAW 1 GetIids array ownership) */
 
 #include "wine/winrt_tracker_face.h"
 
@@ -209,6 +210,31 @@ static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, R
 
     *out = NULL;
     return E_NOINTERFACE;
+}
+
+/*
+ * LAW 1 (GetIids ownership + accuracy): the IID array is allocated with
+ * CoTaskMemAlloc (the caller frees it with CoTaskMemFree) and holds exactly
+ * the IIDs the face table serves — never the rejected IIDs (they live in
+ * reject_iids and are declined before any arm, so they never enter the
+ * table) and never a static shared array.  objbase.h (CoTaskMemAlloc) must
+ * be included before this header.
+ */
+static inline HRESULT WINAPI winrt_obj_get_iids( const struct winrt_type *type, ULONG *count, IID **iids )
+{
+    IID *array;
+    size_t i;
+
+    if (!count || !iids) return E_POINTER;
+    *count = 0;
+    *iids = NULL;
+    if (!type->face_count) return S_OK;
+    if (!(array = CoTaskMemAlloc( type->face_count * sizeof(*array) ))) return E_OUTOFMEMORY;
+    for (i = 0; i < type->face_count; i++)
+        array[i] = *type->faces[i].iid;
+    *count = (ULONG)type->face_count;
+    *iids = array;
+    return S_OK;
 }
 
 /* L7/L8: *instance is cleared on entry and on every failure path; a

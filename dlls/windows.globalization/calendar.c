@@ -49,6 +49,7 @@ static inline struct calendar_obj *impl_from_ITimeZoneOnCalendar( ITimeZoneOnCal
 }
 
 static const struct winrt_type calendar_type;   /* defined at the file tail */
+static const struct winrt_type calendar_factory_type;   /* defined at the file tail */
 
 static void cal_get_systime( struct calendar_obj *impl, SYSTEMTIME *st )
 {
@@ -88,9 +89,7 @@ static ULONG WINAPI calendar_Release( ICalendar *iface )
 
 static HRESULT WINAPI calendar_GetIids( ICalendar *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &calendar_type, count, iids );
 }
 
 static HRESULT WINAPI calendar_GetRuntimeClassName( ICalendar *iface, HSTRING *name )
@@ -821,9 +820,7 @@ static ULONG WINAPI cal_factory_AddRef( IActivationFactory *iface ) { return 2; 
 static ULONG WINAPI cal_factory_Release( IActivationFactory *iface ) { return 1; }
 static HRESULT WINAPI cal_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &calendar_factory_type, count, iids );
 }
 static HRESULT WINAPI cal_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name )
 {

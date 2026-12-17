@@ -110,9 +110,7 @@ static ULONG WINAPI ppm_Release( IActivationFactory *iface )
 
 static HRESULT WINAPI ppm_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &ppm_type, count, iids );
 }
 
 static HRESULT WINAPI ppm_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name )

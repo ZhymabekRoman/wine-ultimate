@@ -31,6 +31,7 @@
 #include "roapi.h"
 
 #include "wine/test.h"
+#include "wine/winrt_object.h"
 
 static const WCHAR RuntimeClass_ProtectionPolicyManager[] =
     L"Windows.Security.EnterpriseData.ProtectionPolicyManager";
@@ -96,6 +97,97 @@ static void test_protection_policy_manager_statics(void)
     IActivationFactory_Release( factory );
 }
 
+/* LAW 1 kernel unit: a synthetic type whose face table and reject list are
+ * distinct; GetIids must serve exactly the face-table IIDs (never the
+ * rejected ones) in a CoTaskMemAlloc array the caller frees. */
+static void test_winrt_get_iids_rejects_excluded(void)
+{
+    static const GUID face_iid = {0xb68f9a8c, 0x39e0, 0x4649, {0xb2, 0xe4, 0x07, 0x0a, 0xb8, 0xa5, 0x79, 0xb3}};
+    static const GUID rejected_iid = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
+    static const GUID face2_iid = {0xc0bffc66, 0x8c3d, 0x4d56, {0x88, 0x04, 0xc6, 0x8f, 0x0a, 0xd3, 0x2e, 0xc5}};
+    static void *face_a, *face_b;   /* two distinct faces */
+    static const GUID *rejects[] = { &rejected_iid };
+    const struct winrt_face_entry faces[] =
+    {
+        { &face_iid, &face_a },
+        { &face2_iid, &face_b },
+    };
+    const struct winrt_type type =
+    {
+        "synthetic",
+        faces,
+        ARRAY_SIZE( faces ),
+        0,      /* not agile, not fixed */
+        NULL, NULL,
+        rejects, ARRAY_SIZE( rejects ),
+    };
+    ULONG count, i;
+    IID *iids;
+    HRESULT hr;
+    int face_hits, reject_hits, round;
+
+    for (round = 0; round < 2; round++)
+    {
+        face_hits = 0;
+        reject_hits = 0;
+        count = 0xdeadbeef;
+        iids = (IID *)0xdeadbeef;
+        hr = winrt_obj_get_iids( &type, &count, &iids );
+        ok( hr == S_OK, "round %d: winrt_obj_get_iids got hr %#lx.\n", round, hr );
+        if (hr != S_OK) return;
+        ok( count == 2, "round %d: count %lu.\n", round, count );
+        for (i = 0; i < count; i++)
+        {
+            if (IsEqualGUID( &iids[i], &face_iid ) || IsEqualGUID( &iids[i], &face2_iid )) face_hits++;
+            if (IsEqualGUID( &iids[i], &rejected_iid )) reject_hits++;
+        }
+        ok( face_hits == 2, "round %d: served-face IIDs %d.\n", round, face_hits );
+        ok( reject_hits == 0, "round %d: rejected IID served %d times.\n", round, reject_hits );
+        /* caller owns the array: freed with CoTaskMemFree, twice, no heap error */
+        CoTaskMemFree( iids );
+    }
+}
+
+/* LAW 1 module: the PPM factory's GetIids serves its 3-face table in a
+ * caller-freed array; two rounds with CoTaskMemFree prove no shared static
+ * array and no heap error. */
+static void test_protection_policy_manager_get_iids(void)
+{
+    static const GUID *served[] =
+    {
+        &IID_IActivationFactory,
+        &IID_IProtectionPolicyManagerStatics_A,
+        &IID_IProtectionPolicyManagerStatics_B,
+    };
+    IActivationFactory *factory = (void *)0xdeadbeef;
+    HSTRING str;
+    HRESULT hr;
+    ULONG count, round, i;
+    IID *iids;
+
+    hr = WindowsCreateString( RuntimeClass_ProtectionPolicyManager,
+                              ARRAY_SIZE( RuntimeClass_ProtectionPolicyManager ) - 1, &str );
+    ok( hr == S_OK, "WindowsCreateString got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoGetActivationFactory got hr %#lx.\n", hr );
+    if (hr != S_OK) return;
+
+    for (round = 0; round < 2; round++)
+    {
+        count = 0xdeadbeef;
+        iids = NULL;
+        hr = IActivationFactory_GetIids( factory, &count, &iids );
+        ok( hr == S_OK, "round %u: GetIids got hr %#lx.\n", round, hr );
+        if (hr != S_OK) break;
+        ok( count == ARRAY_SIZE( served ), "round %u: count %lu.\n", round, count );
+        for (i = 0; i < count && i < ARRAY_SIZE( served ); i++)
+            ok( IsEqualGUID( &iids[i], served[i] ), "round %u: iid %u mismatch.\n", round, i );
+        CoTaskMemFree( iids );
+    }
+    IActivationFactory_Release( factory );
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -104,6 +196,8 @@ START_TEST(enterprisedata)
     ok( hr == S_OK || hr == S_FALSE, "RoInitialize failed, hr %#lx\n", hr );
 
     test_protection_policy_manager_statics();
+    test_winrt_get_iids_rejects_excluded();
+    test_protection_policy_manager_get_iids();
 
     RoUninitialize();
 }

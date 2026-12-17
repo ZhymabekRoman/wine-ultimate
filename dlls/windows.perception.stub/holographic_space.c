@@ -25,6 +25,8 @@ WINE_DEFAULT_DEBUG_CHANNEL(perception);
 
 static EventRegistrationToken dummy_cookie = {.value = 0xdeadbeef};
 
+static const struct winrt_type holographic_space_type;   /* defined at the file tail */
+
 struct holographic_space_statics
 {
     struct winrt_obj core;
@@ -65,8 +67,7 @@ static ULONG WINAPI factory_Release( IActivationFactory *iface )
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &holographic_space_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -227,8 +228,17 @@ static ULONG WINAPI holographic_space_Release( IHolographicSpace *iface )
 
 static HRESULT WINAPI holographic_space_GetIids( IHolographicSpace *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    /* LAW 1: exactly the served IID, caller-freed with CoTaskMemFree. */
+    IID *array;
+
+    if (!iid_count || !iids) return E_POINTER;
+    *iid_count = 0;
+    *iids = NULL;
+    if (!(array = CoTaskMemAlloc( sizeof(*array) ))) return E_OUTOFMEMORY;
+    *array = IID_IHolographicSpace;
+    *iid_count = 1;
+    *iids = array;
+    return S_OK;
 }
 
 static HRESULT WINAPI holographic_space_GetRuntimeClassName( IHolographicSpace *iface, HSTRING *class_name )

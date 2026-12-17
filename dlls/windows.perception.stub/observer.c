@@ -24,6 +24,8 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(perception);
 
+static const struct winrt_type observer_type;   /* defined at the file tail */
+
 struct observer
 {
     struct winrt_obj core;
@@ -63,8 +65,7 @@ static ULONG WINAPI factory_Release( IActivationFactory *iface )
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &observer_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
