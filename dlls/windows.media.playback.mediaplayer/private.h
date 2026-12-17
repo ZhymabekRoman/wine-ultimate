@@ -90,4 +90,6 @@ static inline HRESULT winrt_tracker_face( void *owner, REFIID iid, void **out )
 #define DEFINE_IINSPECTABLE( pfx, iface_type, impl_type, base_iface )                              \
     DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from_##iface_type, iface_type##_iface, &impl->base_iface )
 
+#include "wine/winrt_object.h"
+
 #endif
