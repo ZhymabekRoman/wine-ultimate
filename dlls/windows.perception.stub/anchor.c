@@ -27,9 +27,9 @@ WINE_DEFAULT_DEBUG_CHANNEL(perception);
 
 struct exporter
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
     ISpatialAnchorExporterStatics ISpatialAnchorExporterStatics_iface;
-    LONG ref;
 };
 
 static inline struct exporter *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -42,37 +42,13 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     struct exporter *impl = impl_from_IActivationFactory( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_ISpatialAnchorExporterStatics ))
-    {
-        *out = &impl->ISpatialAnchorExporterStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct exporter *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -80,7 +56,7 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct exporter *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -159,9 +135,31 @@ static const struct ISpatialAnchorExporterStaticsVtbl exporter_statics_vtbl =
 
 static struct exporter exporter_statics =
 {
+    { NULL },
     {&factory_vtbl},
     {&exporter_statics_vtbl},
-    1,
 };
 
 IActivationFactory *anchor_exporter_factory = &exporter_statics.IActivationFactory_iface;
+
+/* Table-driven IID dispatch (wine/winrt_object.h). */
+static const struct winrt_face_entry exporter_faces[] =
+{
+    { &IID_IActivationFactory, &exporter_statics.IActivationFactory_iface },
+    { &IID_ISpatialAnchorExporterStatics, &exporter_statics.ISpatialAnchorExporterStatics_iface },
+};
+
+static const struct winrt_type exporter_type =
+{
+    "Windows.Perception.Spatial.SpatialAnchorExporter",
+    exporter_faces,
+    ARRAY_SIZE( exporter_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static object, never freed */
+};
+
+void anchor_exporter_object_init(void)
+{
+    winrt_obj_init( &exporter_statics.core, &exporter_type );
+}

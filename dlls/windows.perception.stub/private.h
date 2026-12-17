@@ -42,9 +42,16 @@
 
 #include "async_private.h"
 
+#include "wine/winrt_object.h"
+
 extern IActivationFactory *observer_factory;
 extern IActivationFactory *holographic_space_factory;
 extern IActivationFactory *anchor_exporter_factory;
+
+/* winrt_object kernel init for the static factory objects (called from DllMain). */
+extern void observer_object_init(void);
+extern void holographic_space_object_init(void);
+extern void anchor_exporter_object_init(void);
 
 extern HRESULT async_operation_request_access_create( IUnknown *invoker, IUnknown *param, async_operation_callback callback,
                                                       IAsyncOperation_SpatialPerceptionAccessStatus **out );

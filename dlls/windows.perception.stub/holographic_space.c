@@ -27,11 +27,11 @@ static EventRegistrationToken dummy_cookie = {.value = 0xdeadbeef};
 
 struct holographic_space_statics
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
     IHolographicSpaceStatics2 IHolographicSpaceStatics2_iface;
     IHolographicSpaceStatics3 IHolographicSpaceStatics3_iface;
     IHolographicSpaceInterop IHolographicSpaceInterop_iface;
-    LONG ref;
 };
 
 static inline struct holographic_space_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -44,51 +44,13 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     struct holographic_space_statics *impl = impl_from_IActivationFactory( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IHolographicSpaceStatics2 ))
-    {
-        *out = &impl->IHolographicSpaceStatics2_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IHolographicSpaceStatics3 ))
-    {
-        *out = &impl->IHolographicSpaceStatics3_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IHolographicSpaceInterop ))
-    {
-        *out = &impl->IHolographicSpaceInterop_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct holographic_space_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -96,7 +58,7 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct holographic_space_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -396,11 +358,35 @@ static const struct IHolographicSpaceInteropVtbl holographic_space_interop_vtbl 
 
 static struct holographic_space_statics holographic_space_statics =
 {
+    { NULL },
     {&factory_vtbl},
     {&holographic_space_statics2_vtbl},
     {&holographic_space_statics3_vtbl},
     {&holographic_space_interop_vtbl},
-    1,
 };
 
 IActivationFactory *holographic_space_factory = &holographic_space_statics.IActivationFactory_iface;
+
+/* Table-driven IID dispatch (wine/winrt_object.h). */
+static const struct winrt_face_entry holographic_space_faces[] =
+{
+    { &IID_IActivationFactory, &holographic_space_statics.IActivationFactory_iface },
+    { &IID_IHolographicSpaceStatics2, &holographic_space_statics.IHolographicSpaceStatics2_iface },
+    { &IID_IHolographicSpaceStatics3, &holographic_space_statics.IHolographicSpaceStatics3_iface },
+    { &IID_IHolographicSpaceInterop, &holographic_space_statics.IHolographicSpaceInterop_iface },
+};
+
+static const struct winrt_type holographic_space_type =
+{
+    "Windows.Graphics.Holographic.HolographicSpace",
+    holographic_space_faces,
+    ARRAY_SIZE( holographic_space_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static object, never freed */
+};
+
+void holographic_space_object_init(void)
+{
+    winrt_obj_init( &holographic_space_statics.core, &holographic_space_type );
+}
