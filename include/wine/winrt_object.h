@@ -96,12 +96,16 @@ struct winrt_type
  * reached through the type table.  Dynamic multi-face objects point
  * instance_faces at a per-instance array parallel to type->faces (entry face
  * NULL then means instance_faces[i]); single-face dynamics leave it NULL and
- * the NULL-face entry serves the queried pointer itself. */
+ * the NULL-face entry serves the queried pointer itself.  instance_iids is
+ * the same idea for generic-collection objects whose face IIDs are chosen per
+ * instance (IVectorView<T> et al): a non-NULL entry overrides the type
+ * table's IID for that slot; a NULL entry falls back to the table. */
 struct winrt_obj
 {
     const struct winrt_type *type;
     volatile LONG refs;
     void *const *instance_faces;
+    const GUID *const *instance_iids;
 };
 
 static inline void winrt_obj_init( struct winrt_obj *obj, const struct winrt_type *type )
@@ -109,6 +113,7 @@ static inline void winrt_obj_init( struct winrt_obj *obj, const struct winrt_typ
     obj->type = type;
     obj->refs = 1;
     obj->instance_faces = NULL;
+    obj->instance_iids = NULL;
 }
 
 /* Variant for dynamic multi-face objects: faces is the per-instance array
@@ -118,6 +123,16 @@ static inline void winrt_obj_init_faces( struct winrt_obj *obj, const struct win
 {
     winrt_obj_init( obj, type );
     obj->instance_faces = faces;
+}
+
+/* Variant for generic-collection objects: faces/iids are per-instance arrays
+ * parallel to type->faces; a NULL iids[i] falls back to the type table IID. */
+static inline void winrt_obj_init_faces_iids( struct winrt_obj *obj, const struct winrt_type *type,
+                                              void *const *faces, const GUID *const *iids )
+{
+    winrt_obj_init( obj, type );
+    obj->instance_faces = faces;
+    obj->instance_iids = iids;
 }
 
 /* Variant for objects whose visible refcount starts at 0 — Windows factory
@@ -216,7 +231,15 @@ static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, R
 
     for (i = 0; i < type->face_count; i++)
     {
-        if (IsEqualGUID( iid, type->faces[i].iid ))
+        /* Generic collections bind their face IIDs per instance: a non-NULL
+         * instance_iids[i] overrides the type table's IID for the slot; a
+         * NULL entry falls back to the table (and a slot with no IID either
+         * way is skipped). */
+        const GUID *slot_iid = obj->instance_iids ? obj->instance_iids[i] : NULL;
+
+        if (!slot_iid) slot_iid = type->faces[i].iid;
+        if (!slot_iid) continue;
+        if (IsEqualGUID( iid, slot_iid ))
         {
             /* A NULL face entry means the object has exactly one face and it
              * is the pointer the query arrived on (dynamic single-face
@@ -242,8 +265,9 @@ static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, R
  * CoTaskMemAlloc (the caller frees it with CoTaskMemFree) and holds exactly
  * the IIDs the face table serves — never the rejected IIDs (they live in
  * reject_iids and are declined before any arm, so they never enter the
- * table) and never a static shared array.  objbase.h (CoTaskMemAlloc) must
- * be included before this header.
+ * table) and never a static shared array.  Type-level only: objects carrying
+ * instance_iids must not use this helper (their served IIDs vary per
+ * instance).  objbase.h (CoTaskMemAlloc) must be included before this header.
  */
 static inline HRESULT WINAPI winrt_obj_get_iids( const struct winrt_type *type, ULONG *count, IID **iids )
 {
