@@ -21,6 +21,7 @@
 #include <wchar.h>
 
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 #include "objbase.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(storage);
@@ -31,8 +32,6 @@ WINE_DEFAULT_DEBUG_CHANNEL(storage);
  * Answer it through combase's shared per-object tracker face. */
 extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
 
-static const GUID IID_IReferenceTracker_local =
-    { 0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6} };
 
 /* -------------------------------------------------------------------------- */
 /* StorageFolder implementation                                               */
@@ -188,7 +187,7 @@ static HRESULT WINAPI storage_folder_QueryInterface( IStorageFolder *iface, REFI
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
 
     WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );

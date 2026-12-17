@@ -23,6 +23,7 @@
 #include <excpt.h>
 #include "wine/exception.h"
 #include "uwp_private.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
@@ -86,8 +87,6 @@ static HRESULT WINAPI uwp_vec_QI( IInspectable *iface, REFIID iid, void **out )
 {
     struct uwp_vec_view *v = CONTAINING_RECORD( iface, struct uwp_vec_view, IInspectable_iface );
     BOOL is_obj_only = (v && v->runtime_class && wcsstr( v->runtime_class, L"<Object>" ) != NULL);
-    static const GUID IID_IReferenceTracker_vec =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     if (!out) return E_POINTER;
     if (is_obj_only)
     {
@@ -147,7 +146,7 @@ static HRESULT WINAPI uwp_vec_QI( IInspectable *iface, REFIID iid, void **out )
     }
     if (IsEqualGUID( iid, &IID_IMarshal ) ||
         IsEqualGUID( iid, &IID_IPropertyValue_g ) ||
-        IsEqualGUID( iid, &IID_IReferenceTracker_vec ) ||
+        IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ) ||
         IsEqualGUID( iid, &IID_IWeakReferenceSource_local ))

@@ -42,6 +42,7 @@
 #include "weakreference.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 static BOOL is_wow64;
 
@@ -1357,8 +1358,6 @@ static void test_IPropertyValueStatics(void)
 
 static void test_property_value_tracker_face(void)
 {
-    static const GUID IID_IReferenceTracker_mda =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const WCHAR *class_name = L"Windows.Foundation.PropertyValue";
     IPropertyValueStatics *statics = NULL;
     IActivationFactory *factory = NULL;
@@ -1392,7 +1391,7 @@ static void test_property_value_tracker_face(void)
      * decline made the projection store the raw pointer as a managed ref. */
     hr = IPropertyValueStatics_CreateUInt32(statics, 0xdeadbeef, &value);
     ok(hr == S_OK, "CreateUInt32 failed, hr %#lx.\n", hr);
-    hr = IInspectable_QueryInterface(value, &IID_IReferenceTracker_mda, (void **)&face);
+    hr = IInspectable_QueryInterface(value, &IID_IReferenceTracker_wine, (void **)&face);
     ok(hr == S_OK, "PropertyValue QI(IReferenceTracker) got hr %#lx.\n", hr);
     if (SUCCEEDED(hr))
     {
@@ -1417,7 +1416,7 @@ static void test_property_value_tracker_face(void)
     IActivationFactory_Release(factory);
     hr = RoGetActivationFactory(str, &IID_IActivationFactory, (void **)&factory);
     ok(hr == S_OK, "Uri RoGetActivationFactory got hr %#lx.\n", hr);
-    hr = IActivationFactory_QueryInterface(factory, &IID_IReferenceTracker_mda, (void **)&face);
+    hr = IActivationFactory_QueryInterface(factory, &IID_IReferenceTracker_wine, (void **)&face);
     ok(hr == S_OK, "Uri factory QI(IReferenceTracker) got hr %#lx.\n", hr);
     if (SUCCEEDED(hr))
         IUnknown_Release(face);

@@ -613,7 +613,7 @@ static HRESULT WINAPI subcol_QI( void *iface, REFIID iid, void **out )
     /* CoreRT's RCW probes IReferenceTracker {11d3b13a} on every projected
      * object; the RCW glue handles the decline, so answer silently (web
      * module convention, http_async.c). */
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = NULL;
         return E_NOINTERFACE;

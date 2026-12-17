@@ -33,6 +33,7 @@
 #include "dispatcherqueue.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 HRESULT WINAPI CoreMsgCreateSession( ULONG flags, void **session );
 HRESULT WINAPI CoreMsgGetExistingSession( void **session );
@@ -1104,8 +1105,6 @@ static HRESULT test_async_callback( IUnknown *invoker, IUnknown *param,
 
 static void test_async_tracker_face(void)
 {
-    static const GUID IID_IReferenceTracker_test =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     IAsyncAction *action;
     IUnknown *unknown;
     IPropertyValue *value;
@@ -1116,7 +1115,7 @@ static void test_async_tracker_face(void)
     hr = async_action_create( NULL, test_async_callback, &action );
     ok( hr == S_OK, "got hr %#lx\n", hr );
 
-    hr = IUnknown_QueryInterface( (IUnknown *)action, &IID_IReferenceTracker_test, (void **)&unknown );
+    hr = IUnknown_QueryInterface( (IUnknown *)action, &IID_IReferenceTracker_wine, (void **)&unknown );
     ok( hr == S_OK, "async QI(IReferenceTracker) got hr %#lx\n", hr );
     if (SUCCEEDED(hr))
     {

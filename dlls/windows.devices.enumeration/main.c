@@ -24,6 +24,7 @@
 
 #include "initguid.h"
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 #include "devquery.h"
 #include "aqs.h"
 #include "devpkey.h"
@@ -37,8 +38,6 @@ WINE_DEFAULT_DEBUG_CHANNEL(enumeration);
  * walks into the Wine vtable (failfast c0000602 at mrt100_app+0x727d0). */
 extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
 
-static const GUID IID_IReferenceTracker_enum =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 
 
 struct devquery_params
@@ -68,7 +67,7 @@ static HRESULT WINAPI devquery_params_QueryInterface( IUnknown *iface, REFIID ii
     }
 
     *out = NULL;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_enum ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl_from_IUnknown( iface ), 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
@@ -169,7 +168,7 @@ static HRESULT WINAPI device_watcher_QueryInterface( IDeviceWatcher *iface, REFI
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_enum ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
@@ -689,7 +688,7 @@ static HRESULT WINAPI activation_factory_QueryInterface( IActivationFactory *ifa
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_enum ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );

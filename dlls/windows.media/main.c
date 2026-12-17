@@ -19,6 +19,7 @@
 
 #include "initguid.h"
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 #include "roapi.h"
 #include <stdint.h>
 
@@ -29,8 +30,6 @@ WINE_DEFAULT_DEBUG_CHANNEL(media);
 /* Windows.Foundation.IReferenceTracker - CoreRT's RCW queries it on every projected
  * object it wraps and drives GC-external refcounts through it; a stateless singleton
  * serves the projection objects. */
-static const GUID IID_IReferenceTracker_local =
-    { 0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6} };
 
 struct reference_tracker
 {
@@ -43,7 +42,7 @@ static HRESULT WINAPI tracker_QI( void *iface, REFIID iid, void **out )
 {
     TRACE( "tracker QI %s\n", debugstr_guid( iid ) );
     if (!IsEqualGUID( iid, &IID_IUnknown ) && !IsEqualGUID( iid, &IID_IInspectable ) &&
-        !IsEqualGUID( iid, &IID_IAgileObject ) && !IsEqualGUID( iid, &IID_IReferenceTracker_local ))
+        !IsEqualGUID( iid, &IID_IAgileObject ) && !IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = NULL;
         return E_NOINTERFACE;
@@ -195,7 +194,7 @@ static HRESULT WINAPI appdata_container_QI( void *iface, REFIID iid, void **out 
     struct appdata_container *impl = CONTAINING_RECORD( iface, struct appdata_container, vtbl );
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IReferenceTracker_local ))
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = &impl->vtbl;
         InterlockedIncrement( &impl->ref );
@@ -354,7 +353,7 @@ static struct reference_tracker reference_tracker_mpi;
 
 static inline BOOL winrt_tracker_QI( REFIID iid, void **out, struct reference_tracker *self )
 {
-    if (!IsEqualGUID( iid, &IID_IReferenceTracker_local )) return FALSE;
+    if (!IsEqualGUID( iid, &IID_IReferenceTracker_wine )) return FALSE;
     *out = (void *)self;
     return TRUE;
 }

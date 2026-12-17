@@ -36,12 +36,11 @@
  * per-object tracker face. */
 extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
 
+#include "wine/winrt_tracker_face.h"
+
 static inline HRESULT winrt_tracker_face( void *owner, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker_mda =
-        { 0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6} };
-    if (!IsEqualGUID( iid, &IID_IReferenceTracker_mda )) return E_NOINTERFACE;
-    return RoapiGetTrackerFace( owner, 20, 0, out );
+    return winrt_tracker_face_qi( owner, iid, out );
 }
 
 #define WIDL_using_Windows_Foundation

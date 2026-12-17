@@ -18,6 +18,7 @@
  */
 
 #include "store_private.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(model);
 
@@ -64,13 +65,11 @@ static inline struct app_install_options_impl *aio_from_vtbl2( void *iface )
 
 static HRESULT WINAPI aio_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const GUID IID_IReferenceTrackerManager =
         { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
     struct app_install_options_impl *impl = aio_from_vtbl1( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTrackerManager ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) || IsEqualGUID( iid, &IID_IReferenceTrackerManager ))
     {
         *out = NULL;
         return E_NOINTERFACE;
@@ -230,11 +229,9 @@ struct app_update_options_impl
 
 static HRESULT WINAPI auo_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     struct app_update_options_impl *impl = iface;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker )) { *out = NULL; return E_NOINTERFACE; }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine )) { *out = NULL; return E_NOINTERFACE; }
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAppUpdateOptions ) ||
         IsEqualGUID( iid, &IID_IAppUpdateOptions2 ))
@@ -356,8 +353,6 @@ static struct app_install_manager_impl app_install_mgr_instance;
 
 static HRESULT WINAPI app_install_mgr_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const GUID IID_IReferenceTrackerManager =
         { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
     struct app_install_manager_impl *mgr = &app_install_mgr_instance;
@@ -365,7 +360,7 @@ static HRESULT WINAPI app_install_mgr_QueryInterface( void *iface, REFIID iid, v
     TRACE( "AppInstallManager::QI iid=%s\n", debugstr_guid(iid) );
 
     if (!out) return E_INVALIDARG;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ))
     {
         *out = NULL;
@@ -1628,8 +1623,6 @@ struct store_configuration_factory_impl store_cfg_factory_instance;
 
 static HRESULT WINAPI store_cfg_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const GUID IID_IReferenceTrackerManager =
         { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
     struct store_configuration_factory_impl *cfg = &store_cfg_factory_instance;
@@ -1637,7 +1630,7 @@ static HRESULT WINAPI store_cfg_QueryInterface( void *iface, REFIID iid, void **
     TRACE( "StoreConfigurationFactory::QI iid=%s\n", debugstr_guid(iid) );
 
     if (!out) return E_INVALIDARG;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ))
     {
         *out = NULL;
@@ -1679,8 +1672,6 @@ struct store_hw_info
 
 static HRESULT WINAPI store_hw_info_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker_hw =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     struct store_hw_info *impl = iface;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) ||
@@ -1692,7 +1683,7 @@ static HRESULT WINAPI store_hw_info_QueryInterface( void *iface, REFIID iid, voi
         *out = impl;
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_hw ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = NULL;
         return E_NOINTERFACE;

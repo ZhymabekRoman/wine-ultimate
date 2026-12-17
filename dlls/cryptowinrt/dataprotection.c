@@ -4,12 +4,12 @@
 #include "roapi.h"
 #include "wincrypt.h"
 #include "robuffer.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(crypto);
 
 static const GUID IID_IDataProtectionProvider = {0x09639948, 0xed22, 0x4270, {0xbd, 0x1c, 0x6d, 0x72, 0xc0, 0x0f, 0x87, 0x87}};
 static const GUID IID_IDataProtectionProviderFactory = {0xadf33dac, 0x4932, 0x4cdf, {0xac, 0x41, 0x72, 0x14, 0x33, 0x35, 0x14, 0xca}};
-static const GUID IID_IReferenceTracker = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
 static const GUID IID_IReferenceTrackerTarget = {0x5c13e51c, 0x4f32, 0x4726, {0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0}};
 
 struct async_buffer
@@ -34,7 +34,7 @@ static HRESULT WINAPI async_buffer_QueryInterface( IInspectable *iface, REFIID i
 {
     struct async_buffer *impl = impl_from_IInspectable( iface );
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
@@ -243,7 +243,7 @@ static HRESULT WINAPI async_action_QueryInterface( IInspectable *iface, REFIID i
 {
     struct async_action *impl = impl_from_async_action_IInspectable( iface );
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
@@ -436,7 +436,7 @@ static HRESULT WINAPI provider_QueryInterface( void *iface, REFIID iid, void **o
 {
     struct data_protection_provider *impl = impl_from_provider( iface );
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;

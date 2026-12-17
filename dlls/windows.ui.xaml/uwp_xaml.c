@@ -24,6 +24,7 @@
 #include <excpt.h>
 #include "wine/exception.h"
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 #include "xbf_known_types.h"
 #include "weakreference.h"
 #define WIDL_using_Windows_ApplicationModel
@@ -1534,8 +1535,6 @@ const struct uwp_rtt_target_vtbl uwp_rtt_vtbl =
     uwp_rtt_GetStrongValue,
 };
 
-static const GUID IID_IReferenceTracker_local =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 static const GUID IID_IReferenceTrackerManager_local =
     { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x6c, 0xe9, 0x9a, 0x32, 0x98 } };
 
@@ -1598,7 +1597,7 @@ static HRESULT WINAPI uwp_rt_QI( IUnknown *iface, REFIID iid, void **out )
 {
     struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, IReferenceTracker_iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = iface;
         uwp_nondelegating_AddRef( &impl->nondelegating_iface );

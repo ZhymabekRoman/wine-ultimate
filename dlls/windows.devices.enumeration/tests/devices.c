@@ -41,6 +41,7 @@
 #include "windows.devices.enumeration.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 #define IDeviceInformationStatics2_CreateWatcher IDeviceInformationStatics2_CreateWatcherWithKindAqsFilterAndAdditionalProperties
 #define check_interface( obj, iid, exp ) check_interface_( __LINE__, obj, iid, exp, FALSE )
@@ -1457,8 +1458,6 @@ static void test_DeviceAccessInformation( void )
 
 static void test_collection_tracker_face(void)
 {
-    static const GUID IID_IReferenceTracker_test =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const WCHAR device_info_name[] = L"Windows.Devices.Enumeration.DeviceInformation";
     IAsyncOperation_DeviceInformationCollection *collection_async;
     IVectorView_DeviceInformation *collection;
@@ -1492,7 +1491,7 @@ static void test_collection_tracker_face(void)
     await_device_information_collection( collection_async );
     check_device_information_collection_async_no_id( collection_async, Completed, S_OK, &collection );
 
-    hr = IUnknown_QueryInterface( (IUnknown *)collection, &IID_IReferenceTracker_test, (void **)&unknown );
+    hr = IUnknown_QueryInterface( (IUnknown *)collection, &IID_IReferenceTracker_wine, (void **)&unknown );
     ok( hr == S_OK, "collection view QI(IReferenceTracker) got hr %#lx\n", hr );
     if (SUCCEEDED(hr))
     {
@@ -1513,7 +1512,7 @@ static void test_collection_tracker_face(void)
     ok( hr == S_OK, "got hr %#lx\n", hr );
     hr = IIterable_DeviceInformation_First( iterable, &iterator );
     ok( hr == S_OK, "got hr %#lx\n", hr );
-    hr = IUnknown_QueryInterface( (IUnknown *)iterator, &IID_IReferenceTracker_test, (void **)&unknown );
+    hr = IUnknown_QueryInterface( (IUnknown *)iterator, &IID_IReferenceTracker_wine, (void **)&unknown );
     ok( hr == S_OK, "iterator QI(IReferenceTracker) got hr %#lx\n", hr );
     if (SUCCEEDED(hr)) IUnknown_Release( unknown );
 

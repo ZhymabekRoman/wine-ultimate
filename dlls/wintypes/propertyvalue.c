@@ -486,7 +486,6 @@ static const struct
  * as runtime type checks.  PropertyValue never implements these interfaces on
  * Windows, so return E_NOINTERFACE explicitly via TRACE without FIXME spam.
  */
-static const GUID IID_IReferenceTracker                = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
 static const GUID IID_IReferenceTrackerTarget          = {0x64bd43f8, 0xbfee, 0x4ec4, {0xb7, 0xeb, 0x29, 0x35, 0x15, 0x8d, 0xae, 0x21}};
 static const GUID IID_IReferenceTrackerInternal        = {0x02dd3ad0, 0xb9de, 0x4b55, {0xa0, 0xc3, 0x50, 0x72, 0x35, 0xea, 0xe8, 0xea}}; /* DirectUI::IReferenceTrackerInternal */
 static const GUID IID_CoreCLR_TaggedImpl               = {0x5c13e51c, 0x4f32, 0x4726, {0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0}}; /* CoreCLR ComWrappers IID_TaggedImpl */
@@ -508,7 +507,7 @@ static BOOL property_value_is_known_negative_iid(REFIID riid)
 {
     static const GUID *const negative_iids[] =
     {
-        &IID_IReferenceTracker,
+        &IID_IReferenceTracker_wine,
         &IID_IReferenceTrackerTarget,
         &IID_IReferenceTrackerInternal,
         &IID_CoreCLR_TaggedImpl,

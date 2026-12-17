@@ -18,11 +18,10 @@
  */
 
 #include "store_private.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(model);
 
-static const GUID IID_IReferenceTracker =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 static const GUID IID_IReferenceTrackerManager =
     { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
 static const GUID IID_IReferenceTrackerTarget =
@@ -114,7 +113,7 @@ static HRESULT WINAPI store_price_QueryInterface( void *iface, REFIID iid, void 
 {
     struct store_price *impl = impl_from_store_price( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
@@ -250,7 +249,7 @@ static HRESULT WINAPI store_image_QueryInterface( void *iface, REFIID iid, void 
 {
     struct store_image *impl = impl_from_store_image( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
@@ -391,7 +390,7 @@ static HRESULT WINAPI store_product_QueryInterface( void *iface, REFIID iid, voi
 {
     struct store_product *impl = impl_from_store_product( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
@@ -655,7 +654,7 @@ static HRESULT WINAPI product_query_result_QueryInterface( void *iface, REFIID i
 {
     struct store_product_query_result *impl = impl_from_product_query_result( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
@@ -757,7 +756,7 @@ static HRESULT WINAPI product_paged_query_result_QueryInterface( void *iface, RE
 {
     struct store_product_paged_query_result *impl = impl_from_product_paged_query_result( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
@@ -845,7 +844,7 @@ static HRESULT WINAPI product_result_QueryInterface( void *iface, REFIID iid, vo
 {
     struct store_product_result *impl = impl_from_product_result( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
@@ -976,7 +975,7 @@ static HRESULT WINAPI store_context_QueryInterface( void *iface, REFIID iid, voi
     TRACE( "StoreContext::QI iid=%s\n", debugstr_guid(iid) );
 
     if (!out) return E_INVALIDARG;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
@@ -1311,7 +1310,7 @@ static HRESULT WINAPI store_context_factory_QueryInterface( void *iface, REFIID 
     TRACE( "StoreContextFactory::QI iid=%s\n", debugstr_guid(iid) );
 
     if (!out) return E_INVALIDARG;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ))
     {
         *out = NULL;

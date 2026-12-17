@@ -2215,7 +2215,7 @@ static HRESULT WINAPI rt_QueryInterface( void *iface, REFIID iid, void **out )
     TRACE( "rt_QueryInterface enter\n" );
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = &impl->vt_tracker;
         if (tracker_owner_valid( impl )) owner_addref( owner );

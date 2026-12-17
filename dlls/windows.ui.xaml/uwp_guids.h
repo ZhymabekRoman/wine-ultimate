@@ -34,7 +34,6 @@ extern const GUID IID_IReferenceTrackerTarget;
 extern const GUID IID_IReferenceTrackerTarget_UWP;
 extern const GUID IID_IReferenceTrackerTarget_UWP2;
 extern const GUID IID_IReferenceTrackerTarget_WinUI;
-extern const GUID IID_IReferenceTracker_UWP;
 extern const GUID IID_IXamlMetadataProvider_WinUI;
 extern const GUID IID_IXamlMetadataProvider_UWP;
 extern const GUID IID_IXamlType_UWP_g;

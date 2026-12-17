@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 #include "app_private.h"
 #include "uwp_abi_vtbls.h"
 #include "weakreference.h"
@@ -139,8 +140,6 @@ static inline struct xaml_window *xaml_window_from_iface( void *iface )
  * walks into the Wine vtable (failfast c0000005 at mrt100_app+0x727d0). */
 extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
 
-static const GUID IID_IReferenceTracker_xaml =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 
 static HRESULT WINAPI xaml_window_QueryInterface_inner( IInspectable *iface, REFIID iid, void **out )
 {
@@ -237,7 +236,7 @@ static HRESULT WINAPI xaml_window_QueryInterface( IInspectable *iface, REFIID ii
 {
     HRESULT hr = xaml_window_QueryInterface_inner( iface, iid, out );
     if (SUCCEEDED( hr )) return hr;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_xaml ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( xaml_window_from_iface( iface ), 20, 0, out );
     if (global_window_outer && !IsEqualGUID( iid, &IID_IUnknown ) && !IsEqualGUID( iid, &IID_IInspectable ))
     {
@@ -2147,7 +2146,7 @@ static HRESULT WINAPI window_statics_QueryInterface( IActivationFactory *iface, 
     /* CoreRT's RCW: failing the {11d3b13a} (IReferenceTracker) query makes the
      * projection glue store the raw pointer as a managed reference and the GC
      * walks into the Wine vtable (failfast c0000005 at mrt100_app+0x727d0). */
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_xaml ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( iface, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );

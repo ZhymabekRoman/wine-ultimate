@@ -19,6 +19,7 @@
 
 #include "initguid.h"
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 #include "wine/exception.h"
 #include "wine/winrt_tracker_face.h"
 #include "uwp_guids.h"
@@ -211,8 +212,6 @@ static inline struct property_metadata_factory *impl_from_pm_IActivationFactory(
     return CONTAINING_RECORD( iface, struct property_metadata_factory, IActivationFactory_iface );
 }
 
-static const GUID IID_IReferenceTracker_local =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 
 static HRESULT WINAPI factory_rt_QueryInterface( void *iface, REFIID iid, void **out )
 {
@@ -275,7 +274,7 @@ static HRESULT WINAPI pm_factory_QueryInterface( IActivationFactory *iface, REFI
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = &impl->IReferenceTracker_iface;
         IActivationFactory_AddRef( &impl->IActivationFactory_iface );
@@ -649,7 +648,7 @@ static HRESULT WINAPI dp_factory_QueryInterface( IActivationFactory *iface, REFI
         IInspectable_AddRef( (IInspectable *)*out );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = &impl->IReferenceTracker_iface;
         IActivationFactory_AddRef( &impl->IActivationFactory_iface );
@@ -1257,8 +1256,6 @@ static const GUID IID_IPropertyChangedEventArgsFactory =
     { 0x6dcc9c03, 0xe0c7, 0x4eee, { 0x8e, 0xa9, 0x37, 0xe3, 0x40, 0x6e, 0xeb, 0x1c } };
 static const GUID IID_IPropertyChangedEventArgsFactory_WinUI =
     { 0x7c0c27a8, 0x0b41, 0x5070, { 0xb1, 0x60, 0xfc, 0x9a, 0xe9, 0x60, 0xa3, 0x6c } };
-static const GUID IID_IReferenceTracker_d =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 
 struct property_changed_event_args
 {
@@ -1281,7 +1278,7 @@ static HRESULT WINAPI pcea_inner_QueryInterface( void *iface, REFIID iid, void *
 {
     struct property_changed_event_args *impl = impl_from_property_changed_inner( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_d ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))
     {
         *out = NULL;

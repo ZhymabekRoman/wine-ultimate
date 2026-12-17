@@ -30,6 +30,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 #include "appmodel.h"
 #include "winbase.h"
 #include "winstring.h"
@@ -67,15 +68,13 @@ static inline struct appsvc_async *appsvc_async_from_info( void *iface )
 
 static HRESULT WINAPI appsvc_async_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const GUID IID_IReferenceTrackerTarget =
         { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
     static const GUID IID_IMarshal =
         { 0x00000003, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
         return RoapiGetTrackerFace( iface, 20, 0, out );
     if (IsEqualGUID( iid, &IID_IMarshal ))
@@ -266,15 +265,13 @@ static inline struct app_service_connection *appsvc_closable_from_iface( void *i
 
 static HRESULT WINAPI appsvc_connection_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const GUID IID_IReferenceTrackerTarget =
         { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
         return RoapiGetTrackerFace( iface, 20, 0, out );
     if (IsEqualGUID( iid, &IID_IAppServiceConnection ) ||
@@ -298,13 +295,11 @@ static HRESULT WINAPI appsvc_connection_QueryInterface( void *iface, REFIID iid,
 
 static HRESULT WINAPI appsvc_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const GUID IID_IReferenceTrackerTarget =
         { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
         return RoapiGetTrackerFace( NULL, 20, 0, out );
     if (IsEqualGUID( iid, &IID_IActivationFactory ) ||

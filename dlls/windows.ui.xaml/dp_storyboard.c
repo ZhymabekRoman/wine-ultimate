@@ -22,6 +22,7 @@
 #include "private.h"
 #include "weakreference.h"
 #include "uwp_private.h"
+#include "wine/winrt_tracker_face.h"
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
 static HRESULT WINAPI sb_get_hstr_empty( void *iface, void *elem, HSTRING *out )
@@ -306,7 +307,7 @@ static HRESULT WINAPI vth_QI( IActivationFactory *iface, REFIID iid, void **out 
         { 0x05af3c36, 0x3990, 0x445e, { 0xb9, 0x22, 0xe7, 0x3b, 0x22, 0x89, 0x79, 0x87 } };
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IMarshal ) ||
-        IsEqualGUID( iid, &IID_IReferenceTracker_UWP ) ||
+        IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))
     {
@@ -473,7 +474,7 @@ static HRESULT WINAPI uwp_peer_QI( void *iface, REFIID iid, void **out )
         return S_OK;
     }
     if (!IsEqualGUID( iid, &IID_IMarshal ) &&
-        !IsEqualGUID( iid, &IID_IReferenceTracker_UWP ) &&
+        !IsEqualGUID( iid, &IID_IReferenceTracker_wine ) &&
         !IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) &&
         !IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ) &&
         !IsEqualGUID( iid, &IID_IWeakReferenceSource_local ) &&

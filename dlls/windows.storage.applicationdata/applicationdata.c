@@ -18,6 +18,7 @@
  */
 
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 #include "appmodel.h"
 #include "wine/debug.h"
 
@@ -65,8 +66,6 @@ static void wrdump( const char *tag )
  * 7 AddRefFromTrackerSource, 8 ReleaseFromTrackerSource, 9 Peg. */
 static const GUID IID_IReferenceTracker =
 { 0x00000035, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46} };
-static const GUID IID_IReferenceTracker_g =
-{ 0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6} };
 
 /* CoreRT (.NET Native) RCW: failing the {11d3b13a} query makes the projection glue
  * store the raw pointer as a managed reference and the GC then walks into the Wine
@@ -121,7 +120,7 @@ struct appdata_tracker
 static HRESULT WINAPI tracker_QueryInterface( struct appdata_tracker *iface, REFIID iid, void **out )
 {
     *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = iface;
         InterlockedIncrement( &iface->ref );
@@ -346,7 +345,7 @@ static HRESULT WINAPI factory_qi_impl( IActivationFactory *iface, REFIID iid, vo
      * refusing it makes the shader store the raw pointer as a managed
      * reference and the castclass at SharedLibrary+0x82828e then reads Wine
      * vtable bytes as a MethodTable. */
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = &appdata_tracker;
         InterlockedIncrement( &appdata_tracker.ref );
@@ -395,7 +394,7 @@ static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_cou
         {
             { (void **)&factory_vtbl, (IID *)&IID_IActivationFactory },
             { (void **)&application_data_statics_vtbl, (IID *)&IID_IApplicationDataStatics },
-            { (void **)&appdata_tracker_vtbl, (IID *)&IID_IReferenceTracker_g },
+            { (void **)&appdata_tracker_vtbl, (IID *)&IID_IReferenceTracker_wine },
         };
         struct com_interface_entry *array = CoTaskMemAlloc( sizeof( entries ) );
         if (!array) return E_OUTOFMEMORY;
@@ -527,7 +526,7 @@ static HRESULT WINAPI application_data_qi_impl( IApplicationData *iface, REFIID 
         *out = NULL;
         return E_NOINTERFACE;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
@@ -1297,7 +1296,7 @@ static HRESULT WINAPI settings_values_QueryInterface( IPropertySet *iface, REFII
      * raw Wine pointer as a managed reference; the GC mark loop / castclass then
      * walks it as a MethodTable (SharedLibrary castclass AV). Serve the shared
      * per-object tracker face like the StorageFolder faces do. */
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "iid %s not implemented.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -1936,7 +1935,7 @@ static HRESULT WINAPI container_qi_impl( IApplicationDataContainer *iface, REFII
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "iid %s not implemented.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -2335,7 +2334,7 @@ static HRESULT WINAPI cmv_QueryInterface( IMapView_HSTRING_ApplicationDataContai
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "cmv unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -3161,7 +3160,7 @@ static HRESULT WINAPI storage_folder_QueryInterface( IStorageFolder *iface, REFI
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "iid %s not implemented.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -3242,7 +3241,7 @@ static HRESULT WINAPI folder_op_QueryInterface( IAsyncOperation_StorageFolder *i
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -3411,7 +3410,7 @@ static HRESULT WINAPI storage_file_QueryInterface( IStorageFile *iface, REFIID i
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -3516,7 +3515,7 @@ static HRESULT WINAPI fras_op_QueryInterface( void *iface, REFIID iid, void **ou
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -3697,7 +3696,7 @@ static HRESULT WINAPI file_ras_QueryInterface( IRandomAccessStream *iface, REFII
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -4096,7 +4095,7 @@ static HRESULT WINAPI file_op_QueryInterface( IAsyncOperation_StorageFile *iface
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -4287,7 +4286,7 @@ static HRESULT WINAPI file_vec_QueryInterface( IVectorView_StorageFile *iface, R
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -4380,7 +4379,7 @@ static HRESULT WINAPI fvit_QI( void *iface, REFIID iid, void **out )
         InterlockedIncrement( &it->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( it, 20, 0, out );
     FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -5142,7 +5141,7 @@ void application_data_preseed( void )
     base[2] = (void **)&application_data_statics_vtbl;
     base[3] = (void *)&IID_IApplicationDataStatics;
     base[4] = (void **)&appdata_tracker_vtbl;
-    base[5] = (void *)&IID_IReferenceTracker_g;
+    base[5] = (void *)&IID_IReferenceTracker_wine;
     base[8] = (void **)&application_data_vtbl;
     base[9] = (void *)&IID_IApplicationData;
     base[10] = (void **)&application_data2_vtbl;

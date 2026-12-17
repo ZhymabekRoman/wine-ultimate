@@ -23,6 +23,7 @@
 #include <excpt.h>
 #include "wine/exception.h"
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 #include "weakreference.h"
 #define WIDL_using_Windows_ApplicationModel
 #define WIDL_using_Windows_Management_Deployment
@@ -1081,7 +1082,7 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
         if (hr != E_NOINTERFACE) return hr;
     }
     if (!f ||
-        IsEqualGUID( iid, &IID_IReferenceTracker_UWP ) ||
+        IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))
     {

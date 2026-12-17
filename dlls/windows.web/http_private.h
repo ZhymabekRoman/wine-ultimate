@@ -56,8 +56,6 @@ HRESULT create_empty_mem_buffer( unsigned long cap, void **out );
 HRESULT create_async_http_op_obj( void *result_obj, void **out );
 HRESULT create_ras_stream_from_buffer( void *buffer, void **out );
 
-/* IReferenceTracker is not covered by the generated headers. */
-static const GUID IID_IReferenceTracker = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
 static const GUID IID_IReferenceTrackerTarget = {0x5c13e51c, 0x4f32, 0x4726, {0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0}};
 
 /* constructors shared across the http_*.c files */

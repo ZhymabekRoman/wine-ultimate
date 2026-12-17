@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 #include "winreg.h"
 #include "objbase.h"
 #include "winhttp.h"
@@ -74,8 +75,6 @@ static void startup_task_async_fire( struct startup_task_async *async )
 
 static HRESULT WINAPI startup_task_async_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const GUID IID_IReferenceTrackerManager =
         { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
     static const GUID IID_IReferenceTrackerTarget =
@@ -85,7 +84,7 @@ static HRESULT WINAPI startup_task_async_QueryInterface( void *iface, REFIID iid
     struct startup_task_async *async = iface;
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
         IsEqualGUID( iid, &IID_IMarshal ) ||
@@ -361,13 +360,11 @@ HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
 
 HRESULT WINAPI winappsdk_class_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const GUID IID_IReferenceTrackerManager =
         { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ))
     {
         *out = NULL;
@@ -443,13 +440,11 @@ const void *winappsdk_class_vtbl[] =
 
 HRESULT WINAPI winappsdk_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const GUID IID_IReferenceTrackerManager =
         { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ))
     {
         *out = NULL;
@@ -551,10 +546,8 @@ winappsdk_classes[] =
 /* Windows.ApplicationModel.UserActivities.UserActivityRequestManager */
 static HRESULT WINAPI user_activity_manager_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = NULL;
         return E_NOINTERFACE;
@@ -597,10 +590,8 @@ static struct { const void **vtbl; } user_activity_manager_obj = { user_activity
 
 static HRESULT WINAPI user_activity_statics_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = NULL;
         return E_NOINTERFACE;

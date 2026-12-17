@@ -15,6 +15,7 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(capability);
 
@@ -23,8 +24,6 @@ WINE_DEFAULT_DEBUG_CHANNEL(capability);
  * walks into the Wine vtable (failfast c0000005 at mrt100_app+0x727d0). */
 extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
 
-static const GUID IID_IReferenceTracker_cap =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 
 static EventRegistrationToken dummy_cookie = {.value = 0xdeadbeef};
 
@@ -63,7 +62,7 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_cap ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented.\n", debugstr_guid( iid ) );
@@ -152,7 +151,7 @@ static HRESULT WINAPI cap_QueryInterface( IAppCapability *iface, REFIID iid, voi
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_cap ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented.\n", debugstr_guid( iid ) );

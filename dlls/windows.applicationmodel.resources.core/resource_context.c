@@ -35,7 +35,7 @@ static const IID *const rc_class_iids[] =
     &IID_IResourceContextStatics2_g,
     &IID_IResourceContextStatics3_g,
     &IID_IResourceContextStatics4_g,
-    &IID_IReferenceTracker_g,
+    &IID_IReferenceTracker_wine,
     &IID_IAgileObject,
 };
 /* Interface set of an activated ResourceContext instance. */
@@ -44,7 +44,7 @@ static const IID *const ctx_class_iids[] =
     &IID_IResourceContext_g,
     &IID_IResourceContext2_g,
     &IID_IResourceContextNamed_g,
-    &IID_IReferenceTracker_g,
+    &IID_IReferenceTracker_wine,
     &IID_IAgileObject,
 };
 
@@ -83,7 +83,7 @@ static HRESULT WINAPI ctx_QueryInterface( void *iface, REFIID iid, void **out )
         incr( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         rc_tracker_init_flat( &impl->rt );
         *out = &impl->rt;
@@ -423,7 +423,7 @@ static HRESULT WINAPI rcf_QueryInterface( void *iface, REFIID iid, void **out )
         *out = &impl->vt_statics4;
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         rc_tracker_init_flat( &impl->rt );
         *out = &impl->rt;

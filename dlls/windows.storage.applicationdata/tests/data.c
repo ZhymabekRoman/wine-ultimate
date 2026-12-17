@@ -32,6 +32,7 @@
 #include "windows.storage.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 #define check_interface( obj, iid ) check_interface_( __LINE__, obj, iid )
 static void check_interface_( unsigned int line, void *obj, const IID *iid )
@@ -142,10 +143,8 @@ static void test_ApplicationDataContainer(void)
          * object, including the containers map-view face; it must serve the
          * shared combase tracker face, not E_NOINTERFACE. */
         {
-            static const IID IID_IReferenceTracker_cmv =
-                {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
             void *tracker = NULL;
-            hr = IUnknown_QueryInterface( (IUnknown *)containers, &IID_IReferenceTracker_cmv, (void **)&tracker );
+            hr = IUnknown_QueryInterface( (IUnknown *)containers, &IID_IReferenceTracker_wine, (void **)&tracker );
             ok( hr == S_OK && tracker, "QI IReferenceTracker on containers map view hr %#lx\n", hr );
             if (hr == S_OK && tracker) IUnknown_Release( (IUnknown *)tracker );
         }
@@ -202,12 +201,10 @@ static void test_ApplicationDataContainer(void)
  * uuid must stay pinned so a future edit cannot silently re-collide. */
 static void test_interface_uuid_no_collision(void)
 {
-    static const IID IID_IReferenceTracker_g =
-        {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
     static const IID IID_IApplicationDataContainerMethods_expected =
         {0x8dd8fcc5, 0xcabb, 0x4ce9, {0xa9, 0x57, 0xc0, 0x5f, 0x9b, 0xec, 0xd0, 0x5d}};
 
-    ok( !IsEqualGUID( &IID_IApplicationDataContainerMethods, &IID_IReferenceTracker_g ),
+    ok( !IsEqualGUID( &IID_IApplicationDataContainerMethods, &IID_IReferenceTracker_wine ),
         "IApplicationDataContainerMethods collides with IReferenceTracker\n" );
     ok( IsEqualGUID( &IID_IApplicationDataContainerMethods, &IID_IApplicationDataContainerMethods_expected ),
         "IApplicationDataContainerMethods uuid drifted from 8dd8fcc5-cabb-4ce9-a957-c05f9becd05d\n" );

@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 #include "winreg.h"
 #include "objbase.h"
 #include "winhttp.h"
@@ -278,8 +279,6 @@ static inline struct winappsdk_async *winappsdk_async_from_info( void *iface )
 
 static HRESULT WINAPI winappsdk_async_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const GUID IID_IReferenceTrackerManager =
         { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
     static const GUID IID_IReferenceTrackerTarget =
@@ -289,7 +288,7 @@ static HRESULT WINAPI winappsdk_async_QueryInterface( void *iface, REFIID iid, v
     struct winappsdk_async *async = iface;
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
         IsEqualGUID( iid, &IID_IMarshal ) ||

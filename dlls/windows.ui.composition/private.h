@@ -103,21 +103,19 @@
  * E_NOINTERFACE. */
 extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
 
+#include "wine/winrt_tracker_face.h"
+
 static inline HRESULT comp_tracker_face_qi( REFIID iid, void *owner, void **out )
 {
-    static const GUID iid_tracker_face =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     *out = NULL;
-    if (IsEqualGUID( iid, &iid_tracker_face ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( owner, 20, 0, out );
     return E_NOINTERFACE;
 }
 
 static inline BOOL is_reference_tracker_target( REFIID iid )
 {
-    static const GUID iid_reference_tracker_target =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
-    return IsEqualGUID( iid, &iid_reference_tracker_target );
+    return IsEqualGUID( iid, &IID_IReferenceTracker_wine );
 }
 
 struct compositor;

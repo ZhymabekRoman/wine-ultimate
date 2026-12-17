@@ -113,7 +113,7 @@ static HRESULT WINAPI cand_QueryInterface( void *iface, REFIID iid, void **out )
         incr( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -910,7 +910,7 @@ static HRESULT WINAPI named_QueryInterface( void *iface, REFIID iid, void **out 
         incr( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "%s not implemented (ResourceMapSubtree, NamedResource2)\n", debugstr_guid( iid ) );
     *out = NULL;

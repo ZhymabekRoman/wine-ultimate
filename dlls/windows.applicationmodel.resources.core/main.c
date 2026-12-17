@@ -77,7 +77,6 @@ const GUID IID_IResourceLoader_g           = {0x59ed1f35, 0x0942, 0x4b61, {0x9a,
 const GUID IID_IResourceLoader2_g          = {0xe29bbb9e, 0xbb14, 0x47d2, {0x9a, 0x2e, 0xf1, 0xa7, 0x4a, 0x58, 0x38, 0x7f}}; /* (unverified, 8.1 metadata) */
 const GUID IID_IResourceQualifier_g        = {0x785da5b2, 0x4afd, 0x4376, {0xa8, 0x88, 0xc5, 0xf9, 0xa6, 0xb7, 0xa0, 0x5c}};
 const GUID IID_IActivationFactory_g_       = {0x00000035, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
-const GUID IID_IReferenceTracker_g         = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
 const GUID IID_IReferenceTrackerManager_g  = {0x3cf184b4, 0x7ccb, 0x4dda, {0x84, 0x55, 0x7e, 0x6c, 0xe9, 0x9a, 0x32, 0x98}};
 const GUID IID_IResourceContextNamed_g     = {0x12f5efaf, 0x45fb, 0x4669, {0x93, 0x5c, 0x3f, 0x38, 0xa9, 0x0d, 0xab, 0x26}}; /* (unverified, 8.1 metadata) */
 const GUID IID_IStringable_g               = {0x96369f54, 0x8eb6, 0x48f0, {0xab, 0xce, 0xc1, 0xb2, 0x11, 0xe6, 0x27, 0xc3}};
@@ -130,7 +129,7 @@ static HRESULT WINAPI rm_QueryInterface( void *iface, REFIID iid, void **out )
         incr( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         rc_tracker_init_flat( &impl->rt );
         *out = &impl->rt;
@@ -574,7 +573,7 @@ static HRESULT WINAPI rmf_QueryInterface( void *iface, REFIID iid, void **out )
         *out = &impl->vt_factory;
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         rc_tracker_init_flat( &impl->rt );
         *out = &impl->rt;

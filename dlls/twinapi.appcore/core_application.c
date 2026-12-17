@@ -90,8 +90,6 @@ static inline struct factory *impl_from_ICoreApplication( ICoreApplication *ifac
  * walks into the Wine vtable (failfast c0000005 at mrt100_app+0x727d0). */
 extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
 
-static const GUID IID_IReferenceTracker_acore =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 
 static HRESULT WINAPI activation_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
@@ -168,7 +166,7 @@ static HRESULT WINAPI activation_factory_QueryInterface( IActivationFactory *ifa
     /* CoreRT's RCW: failing the {11d3b13a} query makes the projection glue store
      * the raw pointer as a managed reference and the GC walks into the Wine
      * vtable (failfast c0000005 at mrt100_app+0x727d0). */
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_acore ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
 
     {
@@ -682,7 +680,7 @@ static HRESULT WINAPI activated_event_args_QueryInterface( __x_ABI_CWindows_CApp
         if (impl->prop_set)
             return IInspectable_QueryInterface( impl->prop_set, iid, out );
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_acore ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( &impl->IActivatedEventArgs_iface, 20, 0, out );
     FIXME( "activated_event_args: %s not implemented.\n", debugstr_guid( iid ) );
     TRACE( "activated_event_args_QI unmatched iid %s kind=%d\n", debugstr_guid( iid ), impl->kind );
@@ -2570,7 +2568,6 @@ static HRESULT WINAPI core_application_remove_Resuming( ICoreApplication *iface,
 
 /* ---- CoreApplication.Properties session persistence (%LOCALAPPDATA%\<FamilyName>\Session\state.ini) ---- */
 
-static const GUID IID_IReferenceTracker_props = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
 static const GUID IID_IMapView_String_IInspectable_props = {0xe8cc1dcf, 0xaa1b, 0x51e7, {0x90, 0xa7, 0x6b, 0x7d, 0x99, 0xbd, 0x99, 0xa0}};
 static const GUID IID_IMapView_StringObject_IInspectable_props = {0x5c13e51c, 0x4f32, 0x4726, {0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0}};
 static const GUID IID_IMap_String_Object_props = {0x8114f3e9, 0xf118, 0x3c7b, {0x91, 0x94, 0x00, 0xa3, 0xa2, 0x4d, 0x96, 0x7d}};
@@ -3137,7 +3134,7 @@ static HRESULT WINAPI core_properties_QueryInterface( IPropertySet *iface, REFII
     if (!out) return E_POINTER;
     *out = NULL;
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_props ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return E_NOINTERFACE;
 
     if (IsEqualGUID( iid, &IID_IUnknown ) ||

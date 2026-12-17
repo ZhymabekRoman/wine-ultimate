@@ -37,6 +37,7 @@
 #include "windows.management.deployment.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 #include "winrt_test.h"
 
 #define DEFINE_ASYNC_COMPLETED_HANDLER( name, iface_type, async_type )                              \
@@ -906,8 +907,6 @@ static void test_AppServiceConnection(void)
     /* CoreRT's projection glue treats a pointer whose {11d3b13a} query fails as
      * a managed object reference; every face handed to the app must answer it
      * (see RoapiGetTrackerFace). */
-    static const GUID IID_IReferenceTracker_test =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     IActivationFactory *factory;
     IInspectable *instance = NULL;
     void *connection = NULL, *closable = NULL;
@@ -923,14 +922,14 @@ static void test_AppServiceConnection(void)
     ok( hr == S_OK, "RoGetActivationFactory AppServiceConnection got hr %#lx.\n", hr );
     if (FAILED( hr )) return;
 
-    hr = IActivationFactory_QueryInterface( factory, &IID_IReferenceTracker_test, (void **)&connection );
+    hr = IActivationFactory_QueryInterface( factory, &IID_IReferenceTracker_wine, (void **)&connection );
     ok( hr == S_OK && connection, "factory QI IReferenceTracker got hr %#lx.\n", hr );
     if (SUCCEEDED( hr )) IInspectable_Release( connection );
 
     hr = IActivationFactory_ActivateInstance( factory, &instance );
     ok( hr == S_OK && instance, "ActivateInstance got hr %#lx.\n", hr );
 
-    hr = IInspectable_QueryInterface( instance, &IID_IReferenceTracker_test, (void **)&connection );
+    hr = IInspectable_QueryInterface( instance, &IID_IReferenceTracker_wine, (void **)&connection );
     ok( hr == S_OK && connection, "instance QI IReferenceTracker got hr %#lx.\n", hr );
     if (SUCCEEDED( hr )) IInspectable_Release( connection );
 
@@ -982,7 +981,7 @@ static void test_AppServiceConnection(void)
             ok( hr == S_OK, "put_Completed got hr %#lx.\n", hr );
             ok( handler.invoked == 0, "handler fired inside put_Completed (%d times).\n", handler.invoked );
 
-            hr = op_qi( op, &IID_IReferenceTracker_test, (void **)&tracker );
+            hr = op_qi( op, &IID_IReferenceTracker_wine, (void **)&tracker );
             ok( hr == S_OK && tracker, "operation QI IReferenceTracker got hr %#lx.\n", hr );
             if (SUCCEEDED( hr )) IInspectable_Release( tracker );
 

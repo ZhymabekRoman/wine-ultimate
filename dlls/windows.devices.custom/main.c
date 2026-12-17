@@ -20,6 +20,7 @@
 
 #define COBJMACROS
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 
 #define WIDL_using_Windows_Foundation
 #include "windows.foundation.h"
@@ -38,8 +39,6 @@ HRESULT WINAPI RoGetParameterizedTypeInstanceIID( UINT32 name_element_count, con
  * walks into the Wine vtable (failfast c0000602 at mrt100_app+0x3a445). */
 extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
 
-static const GUID IID_IReferenceTracker_custom =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 
 static const GUID IID_IAsyncInfo_custom =
     { 0x00000036, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
@@ -117,7 +116,7 @@ static HRESULT WINAPI async_op_QueryInterface( void *iface, REFIID iid, void **o
         *out = &impl->vtbl;
     else if (IsEqualGUID( iid, &IID_IAsyncInfo_custom ))
         *out = &impl->vtbl_async_info;
-    else if (IsEqualGUID( iid, &IID_IReferenceTracker_custom ))
+    else if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     else
         return E_NOINTERFACE;
@@ -384,7 +383,7 @@ static HRESULT WINAPI device_QueryInterface( void *iface, REFIID iid, void **out
         IsEqualGUID( iid, &IID_IAgileObject ) ||
         IsEqualGUID( iid, &IID_ICustomDevice ))
         *out = &impl->vtbl;
-    else if (IsEqualGUID( iid, &IID_IReferenceTracker_custom ))
+    else if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     else
         return E_NOINTERFACE;
@@ -514,7 +513,7 @@ static HRESULT WINAPI statics_QueryInterface( void *iface, REFIID iid, void **ou
         *out = &custom_statics_obj.vtbl_factory;
     else if (IsEqualGUID( iid, &IID_ICustomDeviceStatics ))
         *out = &custom_statics_obj.vtbl_statics;
-    else if (IsEqualGUID( iid, &IID_IReferenceTracker_custom ))
+    else if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( iface, 20, 0, out );
     else
         return E_NOINTERFACE;
@@ -645,7 +644,7 @@ static HRESULT WINAPI ioc_QueryInterface( void *iface, REFIID iid, void **out )
         IsEqualGUID( iid, &IID_IAgileObject ) ||
         IsEqualGUID( iid, &IID_IIOControlCode ))
         *out = &impl->vtbl;
-    else if (IsEqualGUID( iid, &IID_IReferenceTracker_custom ))
+    else if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     else
         return E_NOINTERFACE;
@@ -771,7 +770,7 @@ static HRESULT WINAPI ioc_statics_QueryInterface( void *iface, REFIID iid, void 
         *out = &ioc_statics_obj.vtbl_factory;
     else if (IsEqualGUID( iid, &IID_IIOControlCodeFactory ))
         *out = &ioc_statics_obj.vtbl_factory_iface;
-    else if (IsEqualGUID( iid, &IID_IReferenceTracker_custom ))
+    else if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( iface, 20, 0, out );
     else
         return E_NOINTERFACE;
@@ -843,7 +842,7 @@ static HRESULT WINAPI known_statics_QueryInterface( void *iface, REFIID iid, voi
         *out = &known_statics_obj.vtbl_factory;
     else if (IsEqualGUID( iid, &IID_IKnownDeviceTypesStatics ))
         *out = &known_statics_obj.vtbl_statics;
-    else if (IsEqualGUID( iid, &IID_IReferenceTracker_custom ))
+    else if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( iface, 20, 0, out );
     else
         return E_NOINTERFACE;

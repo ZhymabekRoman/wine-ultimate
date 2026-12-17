@@ -25,6 +25,7 @@
 #include "wine/exception.h"
 #include "private.h"
 #include "uwp_private.h"
+#include "wine/winrt_tracker_face.h"
 #include "controls_nav_private.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
@@ -2164,7 +2165,7 @@ static HRESULT WINAPI uwp_tt_args_QI( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IMarshal ) ||
-        IsEqualGUID( iid, &IID_IReferenceTracker_UWP ) ||
+        IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))
     {

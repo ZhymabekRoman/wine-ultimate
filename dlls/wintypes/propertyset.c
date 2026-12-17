@@ -94,8 +94,6 @@ struct propertyset_reg
  * 0-2 IUnknown, 3 Connect, 4 Disconnect, 5 FindTrackerTargets,
  * 6 GetReferenceTrackerManager, 7 AddRefFromTrackerSource,
  * 8 ReleaseFromTrackerSource, 9 PegFromTrackerSource. */
-static const GUID IID_IReferenceTracker_g =
-{ 0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6} };
 
 /* WindowsAppSDK (1.x) extension face probed by the Windows App Runtime 1.6
  * XAML wrapper alongside the classic tracker: same 10 slots plus
@@ -214,7 +212,7 @@ static HRESULT STDMETHODCALLTYPE tracker_QueryInterface( struct propertyset_refe
                                                          REFIID iid, void **out )
 {
     *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = iface;
         InterlockedIncrement( &iface->ref );
@@ -333,7 +331,7 @@ static HRESULT STDMETHODCALLTYPE propertyset_QueryInterface( IPropertySet *iface
     TRACE( "(%p, %s, %p)\n", iface, debugstr_guid( iid ), out );
 
     *out = NULL;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_g ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return E_NOINTERFACE;
 
     if (IsEqualGUID( iid, &IID_IMapView_HSTRING_IInspectable ) ||
@@ -432,7 +430,7 @@ const struct com_interface_entry propertyset_shared_pairs[4] =
     { (void *)&propertyset_vtbl_full, (IID *)&IID_IPropertySet },
     { (void *)&propertyset_IMapView_vtbl_full, (IID *)&IID_IMapView_HSTRING_IInspectable },
     { (void *)&propertyset_IIterable_vtbl_full, (IID *)&IID_IIterable_IKeyValuePair_HSTRING_IInspectable },
-    { (void *)&propertyset_tracker_vtbl, (IID *)&IID_IReferenceTracker_g },
+    { (void *)&propertyset_tracker_vtbl, (IID *)&IID_IReferenceTracker_wine },
 };
 
 /* Probe 11 mirror: expose the static 4-pair array (the same content
@@ -508,7 +506,7 @@ static HRESULT STDMETHODCALLTYPE propertyset_GetIids( IPropertySet *iface, ULONG
             { (void *)&propertyset_vtbl_full,/* .vtbl @ offset 0 */ (IID *)&IID_IPropertySet },
             { (void *)&propertyset_IMapView_vtbl_full, (IID *)&IID_IMapView_HSTRING_IInspectable },
             { (void *)&propertyset_IIterable_vtbl_full, (IID *)&IID_IIterable_IKeyValuePair_HSTRING_IInspectable },
-            { (void *)&propertyset_tracker_vtbl, (IID *)&IID_IReferenceTracker_g },
+            { (void *)&propertyset_tracker_vtbl, (IID *)&IID_IReferenceTracker_wine },
         };
         if (!impl->iids_cache)
         {
@@ -1374,7 +1372,7 @@ static HRESULT STDMETHODCALLTYPE factory_QueryInterface( IActivationFactory *ifa
         return S_OK;
     }
 
-    if (IsEqualGUID( &IID_IReferenceTracker_g, iid ))
+    if (IsEqualGUID( &IID_IReferenceTracker_wine, iid ))
     {
         *out = NULL;
         return E_NOINTERFACE;

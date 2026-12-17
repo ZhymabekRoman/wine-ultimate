@@ -25,8 +25,6 @@ WINE_DEFAULT_DEBUG_CHANNEL(model);
 /* WinRT generic collection implementation conforming to ABI:
  * IVectorView<T>, IMapView<K, V>, IIterable<T>, IIterator<T>, IKeyValuePair<K, V> */
 
-static const GUID IID_IReferenceTracker =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 static const GUID IID_IReferenceTrackerManager =
     { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
 static const GUID IID_IReferenceTrackerTarget =

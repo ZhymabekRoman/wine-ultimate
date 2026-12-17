@@ -33,6 +33,7 @@
 #include "appmodel.h"
 
 #include "combase_private.h"
+#include "wine/winrt_tracker_face.h"
 
 #include "wine/debug.h"
 
@@ -813,8 +814,6 @@ static void type_guid_gen5( const WCHAR *name, GUID *guid )
  * IPropertyValue slots report the caller-seeded type/count pair so the values
  * match the object being projected (HSTRING → String/length, vector views →
  * IndicativeUnknown/size). */
-static const GUID IID_IReferenceTracker_roapi =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 static const GUID IID_IPropertyValue_roapi =
     { 0x61c17706, 0x2d65, 0x11e0, { 0x9a, 0xe2, 0xd7, 0x8b, 0xcf, 0x49, 0xe2, 0x98 } };
 static const GUID IID_IPropertyValue_winrt =
@@ -892,7 +891,7 @@ static HRESULT WINAPI roapi_tracker_QI( void *iface, REFIID iid, void **out )
     }
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IPropertyValue_roapi ) ||
-        IsEqualGUID( iid, &IID_IReferenceTracker_roapi ))
+        IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         InterlockedIncrement( &impl->ref );
         *out = impl;
@@ -1272,7 +1271,7 @@ static HRESULT WINAPI agile_factory_QueryInterface( IActivationFactory *iface, R
         IActivationFactory_AddRef( impl->inner );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_roapi ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         return roapi_get_mda_tracker( out );
     }

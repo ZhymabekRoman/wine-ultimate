@@ -68,7 +68,6 @@ extern const GUID IID_IResourceLoader_g;
 extern const GUID IID_IResourceLoader2_g;
 extern const GUID IID_IResourceQualifier_g;
 extern const GUID IID_IActivationFactory_g_;
-extern const GUID IID_IReferenceTracker_g;
 extern const GUID IID_IReferenceTrackerManager_g;
 extern const GUID IID_IResourceContextNamed_g;
 extern const GUID IID_IStringable_g;

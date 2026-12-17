@@ -30,6 +30,7 @@
 #include "roapi.h"
 #include "dcomp.h"
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 #define WIDL_using_Windows_Foundation
 #include "windows.foundation.h"
@@ -259,8 +260,6 @@ static void test_dcomp_propagation( void )
  * it wraps, and ComReleases the face through its COM vtbl[2]. */
 static void test_reference_tracker_face( void )
 {
-    static const IID IID_IReferenceTracker_loc = {0x11d3b13a, 0x180e, 0x4789,
-            {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
     IActivationFactory *factory = NULL;
     IInspectable *instance = NULL;
     ICompositor *compositor = NULL;
@@ -291,10 +290,10 @@ static void test_reference_tracker_face( void )
     hr = ICompositor_CreateContainerVisual( compositor, &visual );
     ok( hr == S_OK && visual, "tracker: CreateContainerVisual hr=%#lx.\n", hr );
 
-    hr = IInspectable_QueryInterface( instance, &IID_IReferenceTracker_loc, &rt );
+    hr = IInspectable_QueryInterface( instance, &IID_IReferenceTracker_wine, &rt );
     ok( hr == S_OK && rt, "tracker: compositor QI(IReferenceTracker) hr=%#lx obj=%p.\n", hr, rt );
 
-    hr = IContainerVisual_QueryInterface( visual, &IID_IReferenceTracker_loc, &rt_vis );
+    hr = IContainerVisual_QueryInterface( visual, &IID_IReferenceTracker_wine, &rt_vis );
     ok( hr == S_OK && rt_vis, "tracker: visual QI(IReferenceTracker) hr=%#lx obj=%p.\n", hr, rt_vis );
 
     if (SUCCEEDED( hr ) && rt_vis)

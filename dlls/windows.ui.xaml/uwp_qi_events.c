@@ -24,6 +24,7 @@
 #include <excpt.h>
 #include "wine/exception.h"
 #include "private.h"
+#include "wine/winrt_tracker_face.h"
 #include "app_private.h"
 #include "xbf_known_types.h"
 #include "weakreference.h"
@@ -855,8 +856,6 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
 {
     struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, nondelegating_iface );
     UINT32 idx;
-    static const GUID IID_IReferenceTracker_local =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const GUID IID_IViewbox_local =
         { 0x510683e8, 0xd0fe, 0x5ef4, { 0x85, 0xbd, 0xe1, 0x13, 0x10, 0x76, 0xac, 0x22 } };
     if (!out) return E_POINTER;
@@ -923,7 +922,7 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_local ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = &impl->IReferenceTracker_iface;
         InterlockedIncrement( &impl->ref );

@@ -93,8 +93,6 @@ struct corewindow_statics
  * IApplicationDataContainerMethods(2) + IPropertyValue(3) from one vtable. */
 extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
 
-static const GUID IID_IReferenceTracker_cw =
-    { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
 
 static inline struct corewindow_statics *impl_from_IActivationFactory( IActivationFactory *iface )
 {
@@ -122,7 +120,7 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
         ICoreWindowStatic_AddRef( &impl->ICoreWindowStatic_iface );
         return S_OK;
     }
-    else if (IsEqualGUID( iid, &IID_IReferenceTracker_cw ))
+    else if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( iface, 20, 0, out );
 
     {
@@ -473,7 +471,7 @@ static HRESULT WINAPI core_dispatcher_QueryInterface( ICoreDispatcher *iface, RE
     /* CoreRT's RCW: failing the {11d3b13a} query makes the projection glue store
      * the raw pointer as a managed reference and the GC walks into the Wine
      * vtable (failfast c0000005 at mrt100_app+0x727d0). */
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_cw ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "%s E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL; return E_NOINTERFACE;
@@ -1135,7 +1133,7 @@ static HRESULT WINAPI core_window_QueryInterface( ICoreWindow *iface, REFIID iid
         *out = &impl->IWeakReferenceSource_iface;
         return S_OK;
     }
-    else if (IsEqualGUID( iid, &IID_IReferenceTracker_cw ))
+    else if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( iface, 20, 0, out );
     FIXME( "%s E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL; return E_NOINTERFACE;

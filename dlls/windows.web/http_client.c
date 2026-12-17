@@ -1241,7 +1241,7 @@ static HRESULT WINAPI base_filter_QueryInterface( IHttpBaseProtocolFilter *This,
     struct http_base_protocol_filter *impl = impl_from_filter_base( This );
     TRACE( "This %p, iid %s, out %p\n", This, debugstr_guid( iid ), out );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;

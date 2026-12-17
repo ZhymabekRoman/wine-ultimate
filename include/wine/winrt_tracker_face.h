@@ -41,12 +41,19 @@
  */
 extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
 
+/*
+ * The single definition of the IReferenceTracker IID,
+ * {11d3b13a-180e-4789-a8be-7712882893e6}.  Do not redefine this GUID, or any
+ * IID_IReferenceTracker* alias of it, in a .c or .h file: include this header
+ * and use IID_IReferenceTracker_wine.  The name is deliberately not
+ * IID_IReferenceTracker, which some DLLs already define for other GUIDs.
+ */
+static const GUID IID_IReferenceTracker_wine __attribute__((unused)) =
+    { 0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6} };
+
 static inline HRESULT winrt_tracker_face_qi( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTracker_mda =
-        { 0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6} };
-
-    if (!IsEqualGUID( iid, &IID_IReferenceTracker_mda )) return E_NOINTERFACE;
+    if (!IsEqualGUID( iid, &IID_IReferenceTracker_wine )) return E_NOINTERFACE;
     return RoapiGetTrackerFace( iface, 20 /* PropertyType.OtherType */, 0, out );
 }
 

@@ -70,7 +70,6 @@ void WINAPI UnregisterAppStateChangeNotification( PAPPSTATE_REGISTRATION reg )
 }
 
 /* Async Operation Stub */
-static const GUID IID_IReferenceTracker = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
 static const GUID IID_IReferenceTrackerTarget = {0x5c13e51c, 0x4f32, 0x4726, {0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0}};
 
 enum dummy_async_results_kind
@@ -232,7 +231,7 @@ static HRESULT WINAPI dummy_channel_QueryInterface( void *iface, REFIID iid, voi
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
         IsEqualGUID( iid, &IID_IStringable ))
     {
@@ -1179,7 +1178,7 @@ static struct dummy_async_impl dummy_startup_task_async;
 
 static HRESULT WINAPI dummy_startup_task_async_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
@@ -1246,7 +1245,7 @@ static const void *startup_task_factory_vtbl[];
 static struct { const void *vtbl; } startup_task_factory_obj = { startup_task_factory_vtbl };
 static HRESULT WINAPI startup_task_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
@@ -1935,7 +1934,7 @@ static HRESULT WINAPI bg_obj_QueryInterface( void *iface, REFIID iid, void **out
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
         IsEqualGUID( iid, &IID_IStringable ))
     {
@@ -2121,7 +2120,7 @@ static const void *bg_builder_factory_vtbl[];
 static struct { const void *vtbl; } bg_builder_factory_obj = { bg_builder_factory_vtbl };
 static HRESULT WINAPI bg_builder_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
@@ -2151,7 +2150,7 @@ static const void *push_trigger_factory_vtbl[];
 static struct { const void *vtbl; } push_trigger_factory_obj = { push_trigger_factory_vtbl };
 static HRESULT WINAPI push_trigger_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
@@ -2188,7 +2187,7 @@ struct bg_trigger_obj
 static HRESULT WINAPI bg_trigger_QueryInterface( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
         IsEqualGUID( iid, &IID_IStringable ))
     {
@@ -2289,7 +2288,7 @@ static struct { const void **vtbl; } time_trigger_factory_obj = { time_trigger_f
 static HRESULT WINAPI time_trigger_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
@@ -2334,7 +2333,7 @@ static struct { const void **vtbl; } sys_trigger_factory_obj = { sys_trigger_fac
 static HRESULT WINAPI sys_trigger_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
@@ -2378,7 +2377,7 @@ static struct { const void **vtbl; } sys_condition_factory_obj = { sys_condition
 static HRESULT WINAPI sys_condition_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;

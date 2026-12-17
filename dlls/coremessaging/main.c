@@ -31,6 +31,7 @@
 #include "winternl.h"
 #include "wine/list.h"
 #include "wine/exception.h"
+#include "wine/winrt_tracker_face.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(messaging);
 
@@ -74,7 +75,6 @@ static inline struct dispatcher_queue_controller_statics *impl_from_IActivationF
     return CONTAINING_RECORD( iface, struct dispatcher_queue_controller_statics, IActivationFactory_iface );
 }
 
-static const GUID IID_IReferenceTracker = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
 static const GUID IID_IReferenceTrackerTarget = {0x5c13e51c, 0x4f32, 0x4726, {0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0}};
 static const GUID IID_IMicrosoftDispatcherQueueControllerStatics = {0xf18d6145, 0x722b, 0x593d, {0xbc, 0xf2, 0xa6, 0x1e, 0x71, 0x3f, 0x00, 0x37}};
 
@@ -84,7 +84,7 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
@@ -406,7 +406,7 @@ static inline struct dispatcher_queue *impl_from_IWeakReferenceSource( IUnknown 
 static HRESULT WINAPI dispatcher_queue_QueryInterface( IDispatcherQueue *iface, REFIID iid, void **out )
 {
     struct dispatcher_queue *impl = impl_from_IDispatcherQueue( iface );
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
@@ -1927,7 +1927,7 @@ static HRESULT WINAPI dispatcher_queue_controller_QueryInterface( IDispatcherQue
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;
@@ -2153,7 +2153,7 @@ static const GUID IID_IMicrosoftDispatcherQueueStatics = {0xcd3382ea, 0xa455, 0x
 
 static HRESULT WINAPI dispatcher_queue_statics_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
     {
         *out = NULL;

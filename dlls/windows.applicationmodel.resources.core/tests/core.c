@@ -64,6 +64,7 @@
 #include "roapi.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 static const IID IID_IActivationFactory_loc = {0x00000035, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 static const IID IID_IResourceContext_loc = {0x2fa22f4b, 0x707e, 0x4b27, {0xad, 0x0d, 0xd0, 0xd8, 0xcd, 0x46, 0x8f, 0xd2}};
@@ -293,10 +294,8 @@ static void test_resourcemanager_lookup(void)
          * (E_NOINTERFACE here makes the projection glue treat the candidate
          * as an unmanaged reference and the fixme spams ~13/run). */
         {
-            static const IID IID_IReferenceTracker_cand =
-                {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
             void *tracker = NULL;
-            hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(cand, 0))(cand, &IID_IReferenceTracker_cand, &tracker);
+            hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(cand, 0))(cand, &IID_IReferenceTracker_wine, &tracker);
             ok(hr == S_OK && tracker, "QI IReferenceTracker on ResourceCandidate hr=%08x\n", hr);
             if (SUCCEEDED(hr) && tracker)
             {
@@ -653,7 +652,6 @@ static void test_iagile( void )
  * overflow right after the second ResourceContext activation). */
 static void test_getiids_nullargs( void )
 {
-    static const IID IID_IReferenceTracker_loc = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
     void *factory = NULL, *rt = NULL;
     ULONG count = 0xdead;
     IID *iids = (void *)0x1;
@@ -672,7 +670,7 @@ static void test_getiids_nullargs( void )
     hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, ULONG *, IID **))VT(factory, 3))(factory, NULL, NULL);
     ok( hr == E_POINTER, "getiids: factory GetIids(NULL,NULL) hr=%08x (expect E_POINTER)\n", hr );
 
-    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(factory, 0))(factory, &IID_IReferenceTracker_loc, &rt);
+    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(factory, 0))(factory, &IID_IReferenceTracker_wine, &rt);
     if (SUCCEEDED( hr ) && rt)
     {
         /* IReferenceTracker slots carry no out-params except
@@ -945,7 +943,6 @@ static void test_current_context_reentrancy( void )
  * this class.  The face must carry real methods in the flat slots. */
 static void test_flat_tracker_slots( void )
 {
-    static const IID IID_IReferenceTracker_loc = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
     void *factory = NULL, *rt = NULL;
     void *sentinel = (void *)0x5b5b5b5b;
     void *mgr = (void *)0x1;
@@ -955,7 +952,7 @@ static void test_flat_tracker_slots( void )
     ok( hr == S_OK, "flat: factory hr=%08x\n", hr );
     if (hr != S_OK) return;
 
-    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT( factory, 0 ))( factory, &IID_IReferenceTracker_loc, &rt );
+    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT( factory, 0 ))( factory, &IID_IReferenceTracker_wine, &rt );
     ok( hr == S_OK && rt, "flat: QI(IReferenceTracker) hr=%08x obj=%p\n", hr, rt );
     if (FAILED( hr ) || !rt) { CALL( factory, 2, &hr ); return; }
 
@@ -1006,7 +1003,6 @@ static void test_flat_tracker_slots( void )
 
 static void test_reference_tracker_identity( void )
 {
-    static const IID IID_IReferenceTracker_loc = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
     static const IID IID_IReferenceTrackerManager_loc = {0x3cf184b4, 0x7ccb, 0x4dda, {0x84, 0x55, 0x7e, 0x6c, 0xe9, 0x9a, 0x32, 0x98}};
     void *factory = NULL, *rt = NULL, *rt2 = NULL, *inspectable = NULL;
     void *ctx1 = NULL, *ctx2 = NULL, *mgr = NULL, *cb = NULL;
@@ -1022,7 +1018,7 @@ static void test_reference_tracker_identity( void )
     ok( hr == S_OK, "tracker: factory hr=%08x\n", hr );
     if (hr != S_OK) return;
 
-    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT( factory, 0 ))( factory, &IID_IReferenceTracker_loc, &rt );
+    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT( factory, 0 ))( factory, &IID_IReferenceTracker_wine, &rt );
     ok( hr == S_OK && rt, "tracker: QI(IReferenceTracker) hr=%08x obj=%p\n", hr, rt );
     if (FAILED( hr ) || !rt) { CALL( factory, 2, &hr ); return; }
 
@@ -1088,7 +1084,7 @@ static void test_reference_tracker_identity( void )
      * itself stably and reaches the object's IInspectable (RoGetActivationFactory
      * callers and the CLR tracker both rely on that). */
     rt2 = NULL;
-    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT( rt, 0 ))( rt, &IID_IReferenceTracker_loc, &rt2 );
+    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT( rt, 0 ))( rt, &IID_IReferenceTracker_wine, &rt2 );
     ok( hr == S_OK && rt2 == rt, "tracker: QI back hr=%08x rt2=%p rt=%p\n", hr, rt2, rt );
     if (rt2) CALL( rt2, 2, &hr );
     inspectable = NULL;
@@ -1113,7 +1109,7 @@ static void test_reference_tracker_identity( void )
     arr = iids;
     for (i = 0; arr && i < count; i++)
     {
-        if (!memcmp( &arr[i], &IID_IReferenceTracker_loc, sizeof(IID) )) found_tracker++;
+        if (!memcmp( &arr[i], &IID_IReferenceTracker_wine, sizeof(IID) )) found_tracker++;
         if (!memcmp( &arr[i], &IID_IResourceContextStatics2_loc, sizeof(IID) )) found_statics2++;
         if (!memcmp( &arr[i], &IID_IResourceContext_loc, sizeof(IID) )) found_context++;
     }
@@ -1135,7 +1131,7 @@ static void test_reference_tracker_identity( void )
     if (ctx1)
     {
         rt2 = NULL;
-        hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT( ctx1, 0 ))( ctx1, &IID_IReferenceTracker_loc, &rt2 );
+        hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT( ctx1, 0 ))( ctx1, &IID_IReferenceTracker_wine, &rt2 );
         ok( hr == S_OK && rt2 && rt2 != rt, "tracker: instance carries its own tracker hr=%08x obj=%p\n", hr, rt2 );
         if (rt2)
         {

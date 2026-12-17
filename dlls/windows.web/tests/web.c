@@ -31,6 +31,7 @@
 #include "windows.data.json.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 #define check_interface( obj, iid ) check_interface_( __LINE__, obj, iid )
 static void check_interface_( unsigned int line, void *obj, const IID *iid )
@@ -75,7 +76,6 @@ static const GUID IID_IHttpContentHeaderCollection = {0x40612a44, 0x47ae, 0x4b7e
 
 static const GUID IID_IAsyncOperationWithProgress_HttpResponseMessage_HttpProgress =
     {0x342ec4a0, 0xb09d, 0x55de, {0x9a, 0x07, 0x54, 0xa0, 0x19, 0x4d, 0xb4, 0x8c}};
-static const GUID IID_IReferenceTracker = {0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6}};
 
 /* Local declarations of the Windows.Web.Http interface surface, following
  * the widl-generated ABI of the Windows SDK metadata. */
@@ -1062,7 +1062,7 @@ static void test_HttpClient(void)
     check_interface( client, &IID_IHttpClient );
     check_interface( client, &IID_IHttpClient2 );
     check_interface( client, &IID_web_IClosable );
-    check_nointerface( client, &IID_IReferenceTracker );
+    check_nointerface( client, &IID_IReferenceTracker_wine );
 
     hr = IHttpClient_QueryInterface( client, &IID_IHttpClient2, (void **)&client2 );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
@@ -1083,7 +1083,7 @@ static void test_HttpClient(void)
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     check_interface( op, &IID_IAsyncOperationWithProgress_HttpResponseMessage_HttpProgress );
     check_interface( op, &IID_IAsyncInfo );
-    check_nointerface( op, &IID_IReferenceTracker );
+    check_nointerface( op, &IID_IReferenceTracker_wine );
     check_runtimeclass_str( __LINE__, (IInspectable *)op, async_op_class );
 
     hr = IAsyncOpHttp_QueryInterface( op, &IID_IAsyncInfo, (void **)&info );
