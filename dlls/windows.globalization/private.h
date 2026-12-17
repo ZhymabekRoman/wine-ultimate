@@ -43,6 +43,9 @@ extern IActivationFactory *userprofile_preferences_factory;
 extern IActivationFactory *language_activation_factory;
 extern IActivationFactory *font_group_factory;
 extern IActivationFactory *character_groupings_factory;
+
+/* winrt_object kernel init for migrated static factory objects (called from DllMain). */
+extern void calendar_object_init(void);
 extern IActivationFactory *application_languages_factory;
 extern IActivationFactory *decimal_formatter_factory;
 extern IActivationFactory *currency_formatter_factory;
@@ -70,6 +73,7 @@ HSTRING hstring_rcw_unwrap(HSTRING s); /* projected-string RCW -> plain HSTRING,
 
 #include "wine/debug.h"
 #include "wine/winrt_tracker_face.h"
+#include "wine/winrt_object.h"
 #include "wine/list.h"
 
 #define DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from, iface_mem, expr )             \

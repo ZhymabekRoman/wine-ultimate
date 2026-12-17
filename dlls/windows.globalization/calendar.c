@@ -27,9 +27,10 @@ static const GUID IID_IReferenceTrackerTarget_cal =
 
 struct calendar_obj
 {
+    struct winrt_obj core;
     ICalendar ICalendar_iface;
     ITimeZoneOnCalendar ITimeZoneOnCalendar_iface;
-    LONG ref;
+    void *obj_faces[2];   /* instance face array for the winrt kernel */
     INT64 utc_ticks; /* FILETIME 100ns ticks */
     WCHAR calendar_system[64];
     WCHAR clock[32];
@@ -46,6 +47,8 @@ static inline struct calendar_obj *impl_from_ITimeZoneOnCalendar( ITimeZoneOnCal
 {
     return CONTAINING_RECORD( iface, struct calendar_obj, ITimeZoneOnCalendar_iface );
 }
+
+static const struct winrt_type calendar_type;   /* defined at the file tail */
 
 static void cal_get_systime( struct calendar_obj *impl, SYSTEMTIME *st )
 {
@@ -68,49 +71,19 @@ static HRESULT create_calendar( const WCHAR *cal, const WCHAR *clk, const WCHAR 
 static HRESULT WINAPI calendar_QueryInterface( ICalendar *iface, REFIID iid, void **out )
 {
     struct calendar_obj *impl = impl_from_ICalendar( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_cal ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICalendar ))
-    {
-        *out = &impl->ICalendar_iface;
-        ICalendar_AddRef( *out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ITimeZoneOnCalendar ))
-    {
-        *out = &impl->ITimeZoneOnCalendar_iface;
-        ITimeZoneOnCalendar_AddRef( *out );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "iid %s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI calendar_AddRef( ICalendar *iface )
 {
     struct calendar_obj *impl = impl_from_ICalendar( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI calendar_Release( ICalendar *iface )
 {
     struct calendar_obj *impl = impl_from_ICalendar( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI calendar_GetIids( ICalendar *iface, ULONG *count, IID **iids )
@@ -138,7 +111,9 @@ static HRESULT WINAPI calendar_Clone( ICalendar *iface, ICalendar **value )
     if (!value) return E_POINTER;
     if (!(clone = calloc( 1, sizeof(*clone) ))) return E_OUTOFMEMORY;
     *clone = *impl;
-    clone->ref = 1;
+    winrt_obj_init_faces( &clone->core, &calendar_type, clone->obj_faces );
+    clone->obj_faces[0] = &clone->ICalendar_iface;
+    clone->obj_faces[1] = &clone->ITimeZoneOnCalendar_iface;
     *value = &clone->ICalendar_iface;
     return S_OK;
 }
@@ -801,7 +776,9 @@ static HRESULT create_calendar( const WCHAR *cal, const WCHAR *clk, const WCHAR 
     if (!(obj = calloc( 1, sizeof(*obj) ))) return E_OUTOFMEMORY;
     obj->ICalendar_iface.lpVtbl = &calendar_vtbl;
     obj->ITimeZoneOnCalendar_iface.lpVtbl = &tz_cal_vtbl;
-    obj->ref = 1;
+    winrt_obj_init_faces( &obj->core, &calendar_type, obj->obj_faces );
+    obj->obj_faces[0] = &obj->ICalendar_iface;
+    obj->obj_faces[1] = &obj->ITimeZoneOnCalendar_iface;
     GetSystemTimeAsFileTime( &ft );
     obj->utc_ticks = ((INT64)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
     lstrcpynW( obj->calendar_system, cal && *cal ? cal : L"GregorianCalendar", ARRAY_SIZE(obj->calendar_system) );
@@ -814,10 +791,10 @@ static HRESULT create_calendar( const WCHAR *cal, const WCHAR *clk, const WCHAR 
 
 struct calendar_factory
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
     ICalendarFactory ICalendarFactory_iface;
     ICalendarFactory2 ICalendarFactory2_iface;
-    LONG ref;
 };
 
 static inline struct calendar_factory *cal_fac_from_IActivationFactory( IActivationFactory *iface )
@@ -836,41 +813,8 @@ static inline struct calendar_factory *cal_fac_from_ICalendarFactory2( ICalendar
 static HRESULT WINAPI cal_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct calendar_factory *impl = cal_fac_from_IActivationFactory( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_cal ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IActivationFactory_AddRef( *out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICalendarFactory ))
-    {
-        *out = &impl->ICalendarFactory_iface;
-        ICalendarFactory_AddRef( *out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICalendarFactory2 ))
-    {
-        *out = &impl->ICalendarFactory2_iface;
-        ICalendarFactory2_AddRef( *out );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "cal_factory: iid %s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI cal_factory_AddRef( IActivationFactory *iface ) { return 2; }
@@ -966,10 +910,67 @@ static const struct ICalendarFactory2Vtbl cf2_vtbl =
 
 static struct calendar_factory calendar_factory_obj =
 {
+    { NULL },
     { &cal_act_vtbl },
     { &cf1_vtbl },
     { &cf2_vtbl },
-    1,
 };
 
 IActivationFactory *calendar_factory = &calendar_factory_obj.IActivationFactory_iface;
+
+/* Table-driven IID dispatch (wine/winrt_object.h). */
+static void WINAPI calendar_destroy( struct winrt_obj *obj )
+{
+    struct calendar_obj *impl = CONTAINING_RECORD( obj, struct calendar_obj, core );
+    free( impl );
+}
+
+/* The MDA must not wrap these faces: declined before every arm, exactly like
+ * the hand-written reject arms this table replaces. */
+static const GUID *calendar_rejects[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_cal,
+};
+
+static const struct winrt_face_entry calendar_faces[] =
+{
+    { &IID_ICalendar, NULL },                 /* instance slot 0: the primary face */
+    { &IID_ITimeZoneOnCalendar, NULL },       /* instance slot 1 */
+};
+
+static const struct winrt_type calendar_type =
+{
+    "Windows.Globalization.Calendar",
+    calendar_faces,
+    ARRAY_SIZE( calendar_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,             /* activate */
+    calendar_destroy,
+    calendar_rejects,
+    ARRAY_SIZE( calendar_rejects ),
+};
+
+static const struct winrt_face_entry calendar_factory_faces[] =
+{
+    { &IID_IActivationFactory, &calendar_factory_obj.IActivationFactory_iface },
+    { &IID_ICalendarFactory, &calendar_factory_obj.ICalendarFactory_iface },
+    { &IID_ICalendarFactory2, &calendar_factory_obj.ICalendarFactory2_iface },
+};
+
+static const struct winrt_type calendar_factory_type =
+{
+    "Windows.Globalization.Calendar (factory)",
+    calendar_factory_faces,
+    ARRAY_SIZE( calendar_factory_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,             /* activate */
+    NULL,             /* destroy: static object, never freed */
+    calendar_rejects,
+    ARRAY_SIZE( calendar_rejects ),
+};
+
+void calendar_object_init(void)
+{
+    winrt_obj_init( &calendar_factory_obj.core, &calendar_factory_type );
+}
