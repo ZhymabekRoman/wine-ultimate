@@ -36,7 +36,12 @@
 #define WIDL_using_Windows_Networking_Connectivity
 #include "windows.networking.connectivity.h"
 
+#include "wine/winrt_object.h"
+
 extern IActivationFactory *hostname_factory;
+
+/* winrt_object kernel init for the static factory object (called from DllMain). */
+extern void hostname_object_init(void);
 
 #define DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from, iface_mem, expr )             \
     static inline impl_type *impl_from( iface_type *iface )                                        \

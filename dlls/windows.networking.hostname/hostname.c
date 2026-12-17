@@ -27,10 +27,10 @@ WINE_DEFAULT_DEBUG_CHANNEL(hostname);
 
 struct hostname_statics
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
     IHostNameFactory IHostNameFactory_iface;
     IHostName IHostName_iface;
-    LONG ref;
 };
 
 static inline struct hostname_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -43,43 +43,13 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     struct hostname_statics *impl = impl_from_IActivationFactory( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IHostNameFactory ))
-    {
-        *out = &impl->IHostNameFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    /* Windows aggregates the class default interface (IHostName) on the factory object
-     * (CsWinRT probes the factory for the class interfaces). The factory is not an
-     * instance; instance method calls fail. */
-    if (IsEqualGUID( iid, &IID_IHostName ))
-    {
-        *out = &impl->IHostName_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct hostname_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -87,7 +57,7 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct hostname_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -141,8 +111,8 @@ static const struct IActivationFactoryVtbl factory_vtbl =
 
 struct hostname
 {
+    struct winrt_obj core;
     IHostName IHostName_iface;
-    LONG ref;
 
     HSTRING raw_name;
 };
@@ -157,26 +127,13 @@ static HRESULT WINAPI hostname_QueryInterface( IHostName *iface, REFIID iid, voi
     struct hostname *impl = impl_from_IHostName( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IHostName ))
-    {
-        *out = &impl->IHostName_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI hostname_AddRef( IHostName *iface )
 {
     struct hostname *impl = impl_from_IHostName( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -184,16 +141,8 @@ static ULONG WINAPI hostname_AddRef( IHostName *iface )
 static ULONG WINAPI hostname_Release( IHostName *iface )
 {
     struct hostname *impl = impl_from_IHostName( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        WindowsDeleteString( impl->raw_name );
-        free( impl );
-    }
-
     return ref;
 }
 
@@ -284,6 +233,8 @@ static const struct IHostNameVtbl hostname_vtbl =
 
 DEFINE_IINSPECTABLE( hostname_factory, IHostNameFactory, struct hostname_statics, IActivationFactory_iface )
 
+static const struct winrt_type hostname_type;   /* defined at the file tail */
+
 static HRESULT WINAPI hostname_factory_CreateHostName( IHostNameFactory *iface, HSTRING name, IHostName **value )
 {
     struct hostname *impl;
@@ -296,7 +247,7 @@ static HRESULT WINAPI hostname_factory_CreateHostName( IHostNameFactory *iface, 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
 
     impl->IHostName_iface.lpVtbl = &hostname_vtbl;
-    impl->ref = 1;
+    winrt_obj_init( &impl->core, &hostname_type );
     if (FAILED(hr = WindowsDuplicateString( name, &impl->raw_name )))
     {
         free( impl );
@@ -352,9 +303,58 @@ static const struct IHostNameVtbl hn_def_v =
 
 static struct hostname_statics hostname_statics =
 {
+    { NULL },
     {&factory_vtbl},
     {&hostname_factory_vtbl},
-    {&hn_def_v}, 1,
+    {&hn_def_v},
 };
 
 IActivationFactory *hostname_factory = &hostname_statics.IActivationFactory_iface;
+
+/* Table-driven IID dispatch (wine/winrt_object.h). */
+static void WINAPI hostname_destroy( struct winrt_obj *obj )
+{
+    struct hostname *impl = CONTAINING_RECORD( obj, struct hostname, core );
+    WindowsDeleteString( impl->raw_name );
+    free( impl );
+}
+
+static const struct winrt_face_entry hostname_faces[] =
+{
+    { &IID_IHostName, NULL },   /* NULL = the queried face itself (dynamic instance) */
+};
+
+static const struct winrt_type hostname_type =
+{
+    "Windows.Networking.HostName",
+    hostname_faces,
+    ARRAY_SIZE( hostname_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,            /* activate */
+    hostname_destroy,
+};
+
+static const struct winrt_face_entry hostname_statics_faces[] =
+{
+    { &IID_IActivationFactory, &hostname_statics.IActivationFactory_iface },
+    { &IID_IHostNameFactory, &hostname_statics.IHostNameFactory_iface },
+    /* Windows aggregates the class default interface (IHostName) on the factory
+     * object (CsWinRT probes the factory for the class interfaces). The factory
+     * is not an instance; instance method calls fail. */
+    { &IID_IHostName, &hostname_statics.IHostName_iface },
+};
+
+static const struct winrt_type hostname_statics_type =
+{
+    "Windows.Networking.HostName (factory)",
+    hostname_statics_faces,
+    ARRAY_SIZE( hostname_statics_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static object, never freed */
+};
+
+void hostname_object_init(void)
+{
+    winrt_obj_init( &hostname_statics.core, &hostname_statics_type );
+}
