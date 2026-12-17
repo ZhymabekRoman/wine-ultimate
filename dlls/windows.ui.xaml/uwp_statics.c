@@ -1487,10 +1487,22 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             { 0xc9132978, 0x4810, 0x4e5e, { 0x80, 0x87, 0x03, 0x67, 0x1e, 0xe6, 0x0d, 0x85 } };
         static const GUID IID_IBitmapImageFactory_WinUI =
             { 0xf037e0e9, 0xf229, 0x522e, { 0x95, 0xc9, 0xda, 0x22, 0x11, 0xa1, 0x4b, 0x05 } };
+        static const GUID IID_IBitmapSourceFactory_UWP =
+            { 0xe240420e, 0xd4a7, 0x49a4, { 0xa0, 0xb4, 0xa5, 0x9f, 0xdd, 0x77, 0xe5, 0x08 } };
         if ((IsEqualGUID( iid, &IID_IBitmapImageFactory_UWP ) ||
              IsEqualGUID( iid, &IID_IBitmapImageFactory_WinUI )) && f->IBitmapImageFactory_iface.lpVtbl)
         {
             *out = (void *)&f->IBitmapImageFactory_iface;
+            return S_OK;
+        }
+        /* Abstract BitmapSource: WinStore's ThemeAwareBitmapSource ctor asks for
+         * IBitmapSourceFactory (composable CreateInstance at slot 6) before
+         * its base-class construction. Served only for the BitmapSource class. */
+        if (IsEqualGUID( iid, &IID_IBitmapSourceFactory_UWP ) && f->class_name &&
+            !wcscmp( f->class_name, L"Windows.UI.Xaml.Media.Imaging.BitmapSource" ) &&
+            f->IComposableFactory_iface.lpVtbl)
+        {
+            *out = (void *)&f->IComposableFactory_iface;
             return S_OK;
         }
         if ((IsEqualGUID( iid, &IID_IFontFamilyFactory_UWP ) ||

@@ -99,6 +99,32 @@ static void test_BitmapImage_factory_agile(void)
     winetest_pop_context();
 }
 
+/* WinStore's ThemeAwareBitmapSource constructor reaches the abstract base class
+ * through RoGetActivationFactory(BitmapSource, IBitmapSourceFactory); the
+ * composable factory must be served, or the managed constructor fails with
+ * InvalidCastException (E_NOINTERFACE). */
+static void test_BitmapSource_composable_factory(void)
+{
+    static const WCHAR *name = L"Windows.UI.Xaml.Media.Imaging.BitmapSource";
+    static const GUID iid_bitmap_source_factory =
+        { 0xe240420e, 0xd4a7, 0x49a4, { 0xa0, 0xb4, 0xa5, 0x9f, 0xdd, 0x77, 0xe5, 0x08 } };
+    IUnknown *factory = (void *)0xdeadbeef;
+    HSTRING str;
+    HRESULT hr;
+
+    winetest_push_context( "BitmapSource composable factory" );
+
+    hr = WindowsCreateString( name, wcslen( name ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &iid_bitmap_source_factory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory != NULL, "RoGetActivationFactory got hr %#lx, factory %p.\n", hr, factory );
+    if (hr == S_OK && factory)
+        IUnknown_Release( factory );
+
+    winetest_pop_context();
+}
+
 static void test_ColorHelper(void)
 {
     static const WCHAR *color_helper_statics_name = L"Windows.UI.ColorHelper";
@@ -3776,6 +3802,7 @@ START_TEST(xaml)
     ok( hr == S_OK, "RoInitialize failed, hr %#lx\n", hr );
 
     test_BitmapImage_factory_agile();
+    test_BitmapSource_composable_factory();
     test_ColorHelper();
     test_FontFamily();
     test_Application();
