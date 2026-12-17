@@ -46,6 +46,7 @@ extern IActivationFactory *character_groupings_factory;
 
 /* winrt_object kernel init for migrated static factory objects (called from DllMain). */
 extern void calendar_object_init(void);
+extern void geographic_region_object_init(void);
 extern IActivationFactory *application_languages_factory;
 extern IActivationFactory *decimal_formatter_factory;
 extern IActivationFactory *currency_formatter_factory;

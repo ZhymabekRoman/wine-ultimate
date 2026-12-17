@@ -26,8 +26,8 @@ WINE_DEFAULT_DEBUG_CHANNEL(locale);
 
 struct geographic_region
 {
+    struct winrt_obj core;
     IGeographicRegion IGeographicRegion_iface;
-    LONG ref;
 };
 
 static inline struct geographic_region *impl_from_IGeographicRegion( IGeographicRegion *iface )
@@ -35,34 +35,20 @@ static inline struct geographic_region *impl_from_IGeographicRegion( IGeographic
     return CONTAINING_RECORD( iface, struct geographic_region, IGeographicRegion_iface );
 }
 
+static const struct winrt_type geographic_region_type;   /* defined at the file tail */
+
 static HRESULT WINAPI geographic_region_QueryInterface( IGeographicRegion *iface, REFIID iid, void **out )
 {
     struct geographic_region *impl = impl_from_IGeographicRegion( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IGeographicRegion ))
-    {
-        IInspectable_AddRef( (*out = &impl->IGeographicRegion_iface) );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI geographic_region_AddRef( IGeographicRegion *iface )
 {
     struct geographic_region *impl = impl_from_IGeographicRegion( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -70,9 +56,8 @@ static ULONG WINAPI geographic_region_AddRef( IGeographicRegion *iface )
 static ULONG WINAPI geographic_region_Release( IGeographicRegion *iface )
 {
     struct geographic_region *impl = impl_from_IGeographicRegion( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-    if (!ref) free( impl );
     return ref;
 }
 
@@ -201,10 +186,10 @@ static const struct IGeographicRegionVtbl geographic_region_vtbl =
 
 struct geographic_region_factory
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
     IGeographicRegionFactory IGeographicRegionFactory_iface;
     IGeographicRegion IGeographicRegion_iface;
-    LONG ref;
 };
 
 static inline struct geographic_region_factory *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -217,42 +202,13 @@ static HRESULT WINAPI activation_factory_QueryInterface( IActivationFactory *ifa
     struct geographic_region_factory *factory = impl_from_IActivationFactory( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        IActivationFactory_AddRef( (*out = &factory->IActivationFactory_iface) );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IGeographicRegionFactory ))
-    {
-        IGeographicRegionFactory_AddRef( (*out = &factory->IGeographicRegionFactory_iface) );
-        return S_OK;
-    }
-
-    /* Windows aggregates the class default interface (IGeographicRegion) on the factory object. */
-    if (IsEqualGUID( iid, &IID_IGeographicRegion ))
-    {
-        IInspectable_AddRef( (*out = &factory->IGeographicRegion_iface) );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &factory->core, iface, iid, out );
 }
 
 static ULONG WINAPI activation_factory_AddRef( IActivationFactory *iface )
 {
     struct geographic_region_factory *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -260,7 +216,7 @@ static ULONG WINAPI activation_factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI activation_factory_Release( IActivationFactory *iface )
 {
     struct geographic_region_factory *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -305,7 +261,7 @@ static HRESULT WINAPI activation_factory_ActivateInstance( IActivationFactory *i
 
     if (!(region = calloc( 1, sizeof(*region) ))) return E_OUTOFMEMORY;
     region->IGeographicRegion_iface.lpVtbl = &geographic_region_vtbl;
-    region->ref = 1;
+    winrt_obj_init( &region->core, &geographic_region_type );
 
     *out = (IInspectable *)&region->IGeographicRegion_iface;
     return S_OK;
@@ -386,10 +342,57 @@ static const struct IGeographicRegionVtbl activation_factory_def_vtbl =
 
 static struct geographic_region_factory factory =
 {
+    { NULL },
     {&activation_factory_vtbl},
     {&geographic_region_factory_vtbl},
     {&activation_factory_def_vtbl},
-    1,
 };
 
 IActivationFactory *geographic_region_factory = &factory.IActivationFactory_iface;
+
+/* Table-driven IID dispatch (wine/winrt_object.h). */
+static void WINAPI geographic_region_destroy( struct winrt_obj *obj )
+{
+    struct geographic_region *impl = CONTAINING_RECORD( obj, struct geographic_region, core );
+    free( impl );
+}
+
+static const struct winrt_face_entry geographic_region_faces[] =
+{
+    { &IID_IGeographicRegion, NULL },   /* NULL = the queried face itself (dynamic instance) */
+};
+
+static const struct winrt_type geographic_region_type =
+{
+    "Windows.Globalization.GeographicRegion",
+    geographic_region_faces,
+    ARRAY_SIZE( geographic_region_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,               /* activate */
+    geographic_region_destroy,
+};
+
+static const struct winrt_face_entry geographic_region_factory_faces[] =
+{
+    { &IID_IActivationFactory, &factory.IActivationFactory_iface },
+    { &IID_IGeographicRegionFactory, &factory.IGeographicRegionFactory_iface },
+    /* Windows aggregates the class default interface (IGeographicRegion) on
+     * the factory object (CsWinRT probes the factory for the class
+     * interfaces); the factory is not an instance, instance calls fail. */
+    { &IID_IGeographicRegion, &factory.IGeographicRegion_iface },
+};
+
+static const struct winrt_type geographic_region_factory_type =
+{
+    "Windows.Globalization.GeographicRegion (factory)",
+    geographic_region_factory_faces,
+    ARRAY_SIZE( geographic_region_factory_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static object, never freed */
+};
+
+void geographic_region_object_init(void)
+{
+    winrt_obj_init( &factory.core, &geographic_region_factory_type );
+}

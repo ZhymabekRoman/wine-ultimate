@@ -28,7 +28,11 @@ const GUID IID_IReferenceTracker_glob = IID_IReferenceTracker_wine;
 
 BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
 {
-    if (reason == DLL_PROCESS_ATTACH) calendar_object_init();
+    if (reason == DLL_PROCESS_ATTACH)
+    {
+        calendar_object_init();
+        geographic_region_object_init();
+    }
     return TRUE;
 }
 
