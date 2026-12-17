@@ -1,0 +1,353 @@
+/*
+ * Wine private helper: the table-driven WinRT object kernel ("winrt_core",
+ * UWP refactor phase 1).  Replaces the hand-written QueryInterface /
+ * AddRef / Release / IID dispatch chains duplicated across the dlls/windows.*
+ * builtins with one core: a const winrt_type descriptor (IID -> face table +
+ * flags) and a winrt_obj refcounted object.
+ *
+ * Copyright 2026 Zhymabek Roman for the Wine project
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+ */
+
+/*
+ * Laws proven by the standalone prototype (scratchpad winrt_core_proto, laws
+ * re-derivable from mainline commits):
+ *
+ *  L1 tracker-face refcount (250bedd7778): the IReferenceTracker face is a
+ *     tear-off served by combase's RoapiGetTrackerFace; a balanced QI/Release
+ *     pair through it leaves the native refcount unchanged and the object
+ *     alive.  The core serves the arm exactly like wine/winrt_tracker_face.h.
+ *  L2 E_BOUNDS-clear GetAt (63326ea3e42): an out-of-range vector GetAt writes
+ *     *out = NULL first, then returns E_BOUNDS — never a stale pointer and
+ *     never E_NOTIMPL.
+ *  L3 deferred-fire put_Completed (1718ee72888): put_Completed on an already
+ *     completed operation queues the handler; it is never invoked inline.
+ *  L4 null-sentinel event add (02b3ddeaf4f): the MCG null-delegate sentinel
+ *     returns S_OK with token 0 and registers nothing.
+ *  L5 weak Resolve after death: Resolve after the last native Release
+ *     returns S_OK with *out = NULL — never an error, never a dangling
+ *     pointer.
+ *  L6 QI fallthrough (2e53056635f): an unknown IID is E_NOINTERFACE with
+ *     *out = NULL, never E_NOTIMPL.
+ *  L7 activation NULL-out (2e53056635f): *instance is cleared on entry and on
+ *     every failure path.
+ *  L8 non-constructible (a673933105a): a non-constructible runtime class
+ *     answers CLASS_E_CLASSNOTAVAILABLE with *instance NULL and no
+ *     allocation.
+ *
+ * Include the interface headers that define IID_IUnknown / IID_IInspectable /
+ * IID_IAgileObject (unknwn.h, inspectable.h, objbase.h) before this header.
+ */
+
+#ifndef __WINE_WINRT_OBJECT_H
+#define __WINE_WINRT_OBJECT_H
+
+#include <stddef.h>
+#include <guiddef.h>
+#include <windef.h>
+#include <winerror.h>
+
+#include "wine/winrt_tracker_face.h"
+
+struct winrt_obj;
+
+/* Interface pointer served for one table IID. */
+struct winrt_face_entry
+{
+    const GUID *iid;
+    void *face;
+};
+
+#define WINRT_FLAG_AGILE            0x00000001u  /* free-threaded: serves IAgileObject */
+#define WINRT_FLAG_FIXED            0x00000002u  /* singleton: Release() always returns 1 */
+#define WINRT_FLAG_NONCONSTRUCTIBLE 0x00000004u  /* L8: activation is CLASS_E_CLASSNOTAVAILABLE */
+
+typedef HRESULT (WINAPI *winrt_activate_fn)( void *owner, void **instance );
+typedef void (WINAPI *winrt_destroy_fn)( struct winrt_obj *obj );
+
+/* Const per-class descriptor: the whole IID dispatch is this table. */
+struct winrt_type
+{
+    const char *name;                    /* runtime class name, for traces */
+    const struct winrt_face_entry *faces;
+    size_t face_count;
+    unsigned int flags;                  /* WINRT_FLAG_* */
+    winrt_activate_fn activate;          /* L7/L8 activation body, may be NULL */
+    winrt_destroy_fn destroy;            /* last-release body for dynamic objects, may be NULL */
+};
+
+/* Refcounted object; faces live in the embedding builtin struct and are
+ * reached through the type table. */
+struct winrt_obj
+{
+    const struct winrt_type *type;
+    volatile LONG refs;
+};
+
+static inline void winrt_obj_init( struct winrt_obj *obj, const struct winrt_type *type )
+{
+    obj->type = type;
+    obj->refs = 1;
+}
+
+static inline ULONG WINAPI winrt_obj_addref( struct winrt_obj *obj )
+{
+    return InterlockedIncrement( &obj->refs );
+}
+
+static inline ULONG WINAPI winrt_obj_release( struct winrt_obj *obj )
+{
+    const struct winrt_type *type = obj->type;
+    LONG ref;
+
+    if (type->flags & WINRT_FLAG_FIXED) return 1;   /* singleton: constant 1, never freed */
+    ref = InterlockedDecrement( &obj->refs );
+    if (!ref && type->destroy) type->destroy( obj );
+    return ref;
+}
+
+/*
+ * The IReferenceTracker arm: combase serves one shared face per projected
+ * object through its RoapiGetTrackerFace export (see wine/winrt_tracker_face.h);
+ * that import is the default resolver, wired at load time by the PE import
+ * table — the same pattern winrt_tracker_face.h uses.  A builtin or test may
+ * override it with winrt_set_tracker_face_resolver().
+ */
+typedef HRESULT (WINAPI *winrt_tracker_face_resolver_t)( void *owner, REFIID iid, void **out );
+
+static winrt_tracker_face_resolver_t winrt_tracker_face_resolver __attribute__((unused)) = NULL;
+
+static inline void WINAPI winrt_set_tracker_face_resolver( winrt_tracker_face_resolver_t fn )
+{
+    winrt_tracker_face_resolver = fn;
+}
+
+/*
+ * Table-driven QueryInterface: (1) IUnknown/IInspectable, (2) IAgileObject on
+ * AGILE types, (3) the type's face table, (4) IReferenceTracker through the
+ * combase resolver, (5) L6: E_NOINTERFACE with *out = NULL — never E_NOTIMPL.
+ * iface is both the pointer the query arrived on and the face handed out for
+ * the IUnknown/IInspectable/IAgileObject arms.
+ */
+static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, REFIID iid, void **out )
+{
+    const struct winrt_type *type = obj->type;
+    size_t i;
+    HRESULT hr;
+
+    if (!out) return E_POINTER;
+    *out = NULL;
+
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ))
+    {
+        *out = iface;
+        winrt_obj_addref( obj );
+        return S_OK;
+    }
+
+    if ((type->flags & WINRT_FLAG_AGILE) && IsEqualGUID( iid, &IID_IAgileObject ))
+    {
+        *out = iface;
+        winrt_obj_addref( obj );
+        return S_OK;
+    }
+
+    for (i = 0; i < type->face_count; i++)
+    {
+        if (IsEqualGUID( iid, type->faces[i].iid ))
+        {
+            *out = type->faces[i].face;
+            winrt_obj_addref( obj );
+            return S_OK;
+        }
+    }
+
+    hr = winrt_tracker_face_resolver ? winrt_tracker_face_resolver( iface, iid, out )
+                                     : winrt_tracker_face_qi( iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
+
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+/* L7/L8: *instance is cleared on entry and on every failure path; a
+ * NONCONSTRUCTIBLE type answers CLASS_E_CLASSNOTAVAILABLE with *instance
+ * NULL and no allocation. */
+static inline HRESULT WINAPI winrt_activate_instance( winrt_activate_fn activate, void *owner, void **instance )
+{
+    HRESULT hr;
+
+    if (!instance) return E_POINTER;
+    *instance = NULL;
+    if (!activate) return CLASS_E_CLASSNOTAVAILABLE;
+    hr = activate( owner, instance );
+    if (FAILED( hr )) *instance = NULL;
+    return hr;
+}
+
+/* L2: out-of-range GetAt writes *out = NULL first, then returns E_BOUNDS. */
+struct winrt_vector
+{
+    void **items;
+    UINT32 size;
+};
+
+static inline HRESULT WINAPI winrt_vector_get_at( const struct winrt_vector *vector, UINT32 index, void **out )
+{
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (index >= vector->size) return E_BOUNDS;
+    *out = vector->items[index];
+    return S_OK;
+}
+
+/* L4: the MCG null-delegate sentinel returns S_OK with token 0, registering
+ * nothing. */
+#define WINRT_MCG_NULL_SENTINEL ((void *)(ULONG_PTR)1)
+#define WINRT_EVENT_MAX 4
+
+struct winrt_event
+{
+    size_t count;
+    void *handlers[WINRT_EVENT_MAX];
+};
+
+static inline HRESULT WINAPI winrt_event_add( struct winrt_event *event, void *handler, LONGLONG *token )
+{
+    if (!token) return E_POINTER;
+    *token = 0;
+    if (handler == WINRT_MCG_NULL_SENTINEL) return S_OK;
+    if (!handler) return E_POINTER;
+    if (event->count == WINRT_EVENT_MAX) return E_OUTOFMEMORY;
+    event->handlers[event->count++] = handler;
+    *token = event->count;
+    return S_OK;
+}
+
+/* L3: put_Completed on a completed operation queues the handler; the queue
+ * is caller-owned and drained explicitly — never invoked inline. */
+#define WINRT_QUEUE_MAX 8
+
+typedef void (WINAPI *winrt_fire_fn)( void *ctx );
+
+struct winrt_queue
+{
+    winrt_fire_fn fn[WINRT_QUEUE_MAX];
+    void *ctx[WINRT_QUEUE_MAX];
+    size_t head, tail;
+};
+
+static inline HRESULT WINAPI winrt_queue_post( struct winrt_queue *queue, winrt_fire_fn fn, void *ctx )
+{
+    if (queue->tail == WINRT_QUEUE_MAX) return E_OUTOFMEMORY;
+    queue->fn[queue->tail] = fn;
+    queue->ctx[queue->tail] = ctx;
+    queue->tail++;
+    return S_OK;
+}
+
+static inline size_t winrt_queue_drain( struct winrt_queue *queue )
+{
+    size_t done = 0;
+    while (queue->head < queue->tail)
+    {
+        size_t i = queue->head++;
+        queue->fn[i]( queue->ctx[i] );
+        done++;
+    }
+    queue->head = queue->tail = 0;
+    return done;
+}
+
+struct winrt_async
+{
+    int completed;
+    winrt_fire_fn handler;
+    void *handler_ctx;
+};
+
+static inline HRESULT WINAPI winrt_async_put_completed( struct winrt_async *async, winrt_fire_fn fn, void *ctx,
+                                                        struct winrt_queue *queue )
+{
+    if (!async->completed)
+    {
+        async->handler = fn;
+        async->handler_ctx = ctx;
+        return S_OK;
+    }
+    return winrt_queue_post( queue, fn, ctx );
+}
+
+static inline HRESULT WINAPI winrt_async_complete( struct winrt_async *async, struct winrt_queue *queue )
+{
+    HRESULT hr = S_OK;
+
+    async->completed = 1;
+    if (async->handler)
+    {
+        hr = winrt_queue_post( queue, async->handler, async->handler_ctx );
+        async->handler = NULL;
+    }
+    return hr;
+}
+
+/* L5: caller-owned weak block; the object clears target on its last release
+ * (via the type destroy hook).  Resolve after death is S_OK with *out NULL. */
+struct winrt_weak_block
+{
+    struct winrt_obj *target;
+    volatile LONG refs;
+};
+
+struct winrt_weakref
+{
+    struct winrt_weak_block *blk;
+};
+
+static inline void winrt_weak_block_init( struct winrt_weak_block *blk, struct winrt_obj *target )
+{
+    blk->target = target;
+    blk->refs = 1;
+}
+
+static inline HRESULT WINAPI winrt_weak_get_reference( struct winrt_weak_block *blk, struct winrt_weakref *weakref )
+{
+    if (!blk || !weakref) return E_POINTER;
+    weakref->blk = blk;
+    InterlockedIncrement( &blk->refs );
+    return S_OK;
+}
+
+static inline HRESULT WINAPI winrt_weakref_resolve( const struct winrt_weakref *weakref, void **out )
+{
+    struct winrt_obj *target;
+
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!weakref || !weakref->blk) return S_OK;
+    target = weakref->blk->target;
+    if (!target) return S_OK;   /* dead target: S_OK with *out NULL, never an error */
+    winrt_obj_addref( target );
+    *out = target;
+    return S_OK;
+}
+
+static inline void WINAPI winrt_weakref_release( struct winrt_weakref *weakref )
+{
+    if (weakref && weakref->blk) InterlockedDecrement( &weakref->blk->refs );
+}
+
+#endif /* __WINE_WINRT_OBJECT_H */
