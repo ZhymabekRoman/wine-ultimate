@@ -450,8 +450,9 @@ static HRESULT WINAPI async_access_status_GetRuntimeClassName( IAsyncOperation_S
 
 static HRESULT WINAPI async_access_status_GetTrustLevel( IAsyncOperation_SpatialPerceptionAccessStatus *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    /* LAW 6: every kernel-served object reports BaseTrust. */
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI async_access_status_put_Completed( IAsyncOperation_SpatialPerceptionAccessStatus *iface, IAsyncOperationCompletedHandler_SpatialPerceptionAccessStatus *handler )

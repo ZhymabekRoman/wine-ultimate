@@ -79,8 +79,9 @@ static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HS
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    /* LAW 6: every kernel-served object reports BaseTrust. */
+    *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -251,8 +252,9 @@ static HRESULT WINAPI holographic_space_GetRuntimeClassName( IHolographicSpace *
 
 static HRESULT WINAPI holographic_space_GetTrustLevel( IHolographicSpace *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    /* LAW 6: every kernel-served object reports BaseTrust. */
+    *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI holographic_space_get_PrimaryAdapterId( IHolographicSpace *iface, HolographicAdapterId *value )

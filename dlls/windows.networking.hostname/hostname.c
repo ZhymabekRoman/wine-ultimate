@@ -86,7 +86,8 @@ static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HS
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    *trust_level = FullTrust;
+    /* LAW 6: every kernel-served object reports BaseTrust. */
+    *trust_level = BaseTrust;
     return S_OK;
 }
 
@@ -171,8 +172,9 @@ static HRESULT WINAPI hostname_GetRuntimeClassName( IHostName *iface, HSTRING *c
 
 static HRESULT WINAPI hostname_GetTrustLevel( IHostName *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    /* LAW 6: every kernel-served object reports BaseTrust. */
+    *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI hostname_get_IPInformation( IHostName *iface, IIPInformation **value )

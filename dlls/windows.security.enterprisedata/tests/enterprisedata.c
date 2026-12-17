@@ -289,6 +289,28 @@ static void test_qi_canonical_identity(void)
         }
 }
 
+/* LAW 6: every kernel-served object reports TrustLevel_BaseTrust (1). */
+static void test_get_trust_level_base_trust(void)
+{
+    IActivationFactory *factory = (void *)0xdeadbeef;
+    HSTRING str;
+    TrustLevel level = (TrustLevel)0xdeadbeef;
+    HRESULT hr;
+
+    hr = WindowsCreateString( RuntimeClass_ProtectionPolicyManager,
+                              ARRAY_SIZE( RuntimeClass_ProtectionPolicyManager ) - 1, &str );
+    ok( hr == S_OK, "WindowsCreateString got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoGetActivationFactory got hr %#lx.\n", hr );
+    if (hr != S_OK) return;
+
+    hr = IActivationFactory_GetTrustLevel( factory, &level );
+    ok( hr == S_OK, "GetTrustLevel got hr %#lx.\n", hr );
+    ok( level == BaseTrust, "trust level %d, expected BaseTrust (%d).\n", level, BaseTrust );
+    IActivationFactory_Release( factory );
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -301,6 +323,7 @@ START_TEST(enterprisedata)
     test_protection_policy_manager_get_iids();
     test_get_runtime_class_name_owned_hstring();
     test_qi_canonical_identity();
+    test_get_trust_level_base_trust();
 
     RoUninitialize();
 }
