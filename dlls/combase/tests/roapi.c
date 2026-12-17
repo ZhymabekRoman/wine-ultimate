@@ -2596,6 +2596,33 @@ static void test_factory_cache_never_caches_pointer(void)
     WindowsDeleteString(str);
 }
 
+/* LAW 5 (fallback only on REGDB_E_CLASSNOTREG): a class the registry routes
+ * to a real module whose DllGetActivationFactory declines it surfaces the
+ * provider's own failure — the exe/sibling fallback does not answer it, and
+ * the provider error is not rewritten to REGDB_E_CLASSNOTREG. */
+static void test_provider_failure_not_masked_by_fallback(void)
+{
+    HSTRING str;
+    IActivationFactory *factory = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    hr = WindowsCreateString(L"Windows.ApplicationModel.AppExtensions.NotARealClass",
+                             ARRAY_SIZE(L"Windows.ApplicationModel.AppExtensions.NotARealClass") - 1, &str);
+    ok(hr == S_OK, "WindowsCreateString got %#lx.\n", hr);
+
+    hr = RoInitialize(RO_INIT_MULTITHREADED);
+    ok(hr == S_OK || hr == S_FALSE, "RoInitialize got %#lx.\n", hr);
+
+    hr = RoGetActivationFactory(str, &IID_IActivationFactory, (void **)&factory);
+    /* windows.applicationmodel.dll declines the unknown class with
+     * E_NOINTERFACE; the contract under test: the provider's own failure is
+     * surfaced as-is, never masked by the sibling route (which would answer
+     * S_OK) and never rewritten to REGDB_E_CLASSNOTREG. */
+    ok(hr == E_NOINTERFACE, "got hr %#lx, expected the provider's E_NOINTERFACE.\n", hr);
+    ok(factory == NULL, "got factory %p.\n", factory);
+    WindowsDeleteString(str);
+}
+
 START_TEST(roapi)
 {
     BOOL ret;
@@ -2626,6 +2653,7 @@ START_TEST(roapi)
     test_RoGetAgileReference();
     test_RoGetErrorReportingFlags();
     test_factory_cache_never_caches_pointer();
+    test_provider_failure_not_masked_by_fallback();
 
     SetLastError(0xdeadbeef);
     {

@@ -1838,6 +1838,16 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
     hr = get_library_for_classid(raw, &library);
     if (FAILED(hr))
     {
+        /* LAW 5: the exe/sibling fallback answers "no registry or manifest
+         * route at all" (REGDB_E_CLASSNOTREG, 0x80040154) only.  Any other
+         * route failure (REGDB_E_READREGDB, E_OUTOFMEMORY, load errors) is
+         * returned as-is; the fallback must not mask it. */
+        if (hr != REGDB_E_CLASSNOTREG)
+        {
+            ERR("Failed to find library for %s, hr %#lx\n", debugstr_w(raw), hr);
+            free( library );
+            return hr;
+        }
         /* The running executable declares activatable classes itself: .NET Native
          * (CoreRT) single-file apps export DllGetActivationFactory from their exe and
          * Windows answers RoGetActivationFactory for app-declared classes (WinStore's
@@ -1867,7 +1877,7 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
             TRACE("sibling app module answers %s\n", debugstr_w(raw));
             return S_OK;
         }
-        ERR("Failed to find library for %s\n", debugstr_hstring(classid));
+        ERR("Failed to find library for %s, hr %#lx\n", debugstr_hstring(classid), hr);
         return hr;
     }
 
