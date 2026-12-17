@@ -1756,30 +1756,54 @@ static HRESULT sibling_activation_factory( HSTRING classid, IActivationFactory *
     return hr;
 }
 
-static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivationFactory **factory, HMODULE *module,
-                                          PFNGETACTIVATIONFACTORY *pfn_out, HMODULE *pfn_mod_out)
+/*
+ * Data-driven activation routing: resolve_activation_factory walks a table of
+ * route handlers in a fixed order; each handler contains exactly the block it
+ * had in the former if-chain and returns TRUE when it answered (ctx->hr is the
+ * final status, the out parameters are set as before) and FALSE to pass the
+ * walk to the next route.
+ */
+struct activation_route_ctx
 {
-    PFNGETACTIVATIONFACTORY pDllGetActivationFactory;
-    PFNGETACTIVATIONFACTORY registered_callback;
-    const WCHAR *raw = WindowsGetStringRawBuffer(classid, NULL);
+    HSTRING classid;
+    const WCHAR *raw;
+    REFIID iid;
+    IActivationFactory **factory;
+    HMODULE *module;
+    PFNGETACTIVATIONFACTORY *pfn_out;
+    HMODULE *pfn_mod_out;
+    HRESULT hr;
+};
+
+enum activation_route_id
+{
+    ACT_ROUTE_TWINAPI_RESOURCE_LOADER,    /* hardcoded twinapi.appcore.dll class */
+    ACT_ROUTE_ENSURE_MTA,                 /* apartment gate: fail or continue */
+    ACT_ROUTE_DENY_DIAGNOSTICS_SETTINGS,  /* hardcoded deny */
+    ACT_ROUTE_REGISTERED_FACTORY,         /* RoRegisterActivationFactories */
+    ACT_ROUTE_BINDER_PROJECTION,          /* IID_IInspectable class-object projection */
+    ACT_ROUTE_LIBRARY,                    /* registry/manifest library route: exe,
+                                           * sibling, server, IClassFactory cascade
+                                           * and seed-dll fallback all live here */
+    ACT_ROUTE_COUNT
+};
+
+typedef BOOL (activation_route_fn)( struct activation_route_ctx *ctx );
+
+static BOOL act_route_twinapi_resource_loader( struct activation_route_ctx *ctx )
+{
+    const WCHAR *raw = ctx->raw;
     IActivationFactory *result;
-    WCHAR *library;
     HRESULT hr;
 
-    *factory = NULL;
-    *module = NULL;
-    if (pfn_out) *pfn_out = NULL;
-    if (pfn_mod_out) *pfn_mod_out = NULL;
+    if (wcscmp(raw, L"Windows.ApplicationModel.Resources.ResourceLoader")) return FALSE;
 
-    TRACE("resolve_activation_factory: %s\n", debugstr_w(raw));
-
-    if (!wcscmp(raw, L"Windows.ApplicationModel.Resources.ResourceLoader"))
     {
         HMODULE hMod = LoadLibraryW(L"twinapi.appcore.dll");
         if (hMod)
         {
             PFNGETACTIVATIONFACTORY pfn = (void *)GetProcAddress(hMod, "DllGetActivationFactory");
-            if (pfn && SUCCEEDED(pfn(classid, &result)))
+            if (pfn && SUCCEEDED(pfn(ctx->classid, &result)))
             {
                 /* twinapi.appcore.dll stays loaded, as it did in RoGetActivationFactory:
                  * the factory's code lives in it. */
@@ -1787,54 +1811,91 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
                 IActivationFactory_Release(result);
                 if (SUCCEEDED(hr))
                 {
-                    *factory = result;
-                    if (pfn_out) *pfn_out = pfn;
-                    if (pfn_mod_out) *pfn_mod_out = hMod;
-                    return S_OK;
+                    *ctx->factory = result;
+                    if (ctx->pfn_out) *ctx->pfn_out = pfn;
+                    if (ctx->pfn_mod_out) *ctx->pfn_mod_out = hMod;
+                    ctx->hr = S_OK;
+                    return TRUE;
                 }
-                return hr;
+                ctx->hr = hr;
+                return TRUE;
             }
         }
     }
+    return FALSE;
+}
 
-    if (FAILED(hr = ensure_mta()))
-        return hr;
+static BOOL act_route_ensure_mta( struct activation_route_ctx *ctx )
+{
+    HRESULT hr = ensure_mta();
 
-    if (!wcscmp(raw, L"Windows.System.UserProfile.DiagnosticsSettings"))
+    if (FAILED(hr))
     {
-        TRACE("No activation factory for %s\n", debugstr_hstring(classid));
-        return REGDB_E_CLASSNOTREG;
+        ctx->hr = hr;
+        return TRUE;
     }
+    return FALSE;
+}
 
-    if (find_registered_factory(raw, &registered_callback))
+static BOOL act_route_deny_diagnostics_settings( struct activation_route_ctx *ctx )
+{
+    if (wcscmp(ctx->raw, L"Windows.System.UserProfile.DiagnosticsSettings")) return FALSE;
+    TRACE("No activation factory for %s\n", debugstr_hstring(ctx->classid));
+    ctx->hr = REGDB_E_CLASSNOTREG;
+    return TRUE;
+}
+
+static BOOL act_route_registered_factory( struct activation_route_ctx *ctx )
+{
+    const WCHAR *raw = ctx->raw;
+    PFNGETACTIVATIONFACTORY registered_callback;
+    HRESULT hr;
+
+    if (!find_registered_factory(raw, &registered_callback)) return FALSE;
+
+    /* The process registered this class itself (RoRegisterActivationFactories):
+     * that registration outranks the routes and the ActivatableClassId registry,
+     * it is the process's own statement about its classes. */
+    TRACE("registered factory answers %s\n", debugstr_hstring(ctx->classid));
+    hr = registered_callback(ctx->classid, ctx->factory);
+    if (SUCCEEDED(hr))
     {
-        /* The process registered this class itself (RoRegisterActivationFactories):
-         * that registration outranks the routes and the ActivatableClassId registry,
-         * it is the process's own statement about its classes. */
-        TRACE("registered factory answers %s\n", debugstr_hstring(classid));
-        hr = registered_callback(classid, factory);
-        if (SUCCEEDED(hr))
+        if (ctx->pfn_out) *ctx->pfn_out = registered_callback;
+        if (ctx->pfn_mod_out) *ctx->pfn_mod_out = NULL;
+    }
+    ctx->hr = hr;
+    return TRUE;
+}
+
+static BOOL act_route_binder_projection( struct activation_route_ctx *ctx )
+{
+    static const GUID iid_inspectable = {0x00000035, 0, 0, {0xc0, 0, 0, 0, 0, 0, 0, 0x46}};
+    const WCHAR *raw = ctx->raw;
+
+    if (!IsEqualGUID( ctx->iid, &iid_inspectable )) return FALSE;
+
+    {
+        IActivationFactory *projection = NULL;
+        seed_interop_projection( raw );
+        if (SUCCEEDED( binder_projection_factory( raw, &projection ) ) && projection)
         {
-            if (pfn_out) *pfn_out = registered_callback;
-            if (pfn_mod_out) *pfn_mod_out = NULL;
+            TRACE("binder projection class object answers %s\n", debugstr_w( raw ));
+            *ctx->factory = projection;
+            ctx->hr = S_OK;
+            return TRUE;
         }
-        return hr;
     }
+    return FALSE;
+}
 
-    {
-        static const GUID iid_inspectable = {0x00000035, 0, 0, {0xc0, 0, 0, 0, 0, 0, 0, 0x46}};
-        if (IsEqualGUID( iid, &iid_inspectable ))
-        {
-            IActivationFactory *projection = NULL;
-            seed_interop_projection( raw );
-            if (SUCCEEDED( binder_projection_factory( raw, &projection ) ) && projection)
-            {
-                TRACE("binder projection class object answers %s\n", debugstr_w( raw ));
-                *factory = projection;
-                return S_OK;
-            }
-        }
-    }
+static BOOL act_route_library( struct activation_route_ctx *ctx )
+{
+    const WCHAR *raw = ctx->raw;
+    HSTRING classid = ctx->classid;
+    PFNGETACTIVATIONFACTORY pDllGetActivationFactory;
+    WCHAR *library;
+    HRESULT hr;
+
     hr = get_library_for_classid(raw, &library);
     if (FAILED(hr))
     {
@@ -1850,7 +1911,8 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
         {
             ERR("Failed to find library for %s, hr %#lx\n", debugstr_w(raw), hr);
             free( library );
-            return hr;
+            ctx->hr = hr;
+            return TRUE;
         }
         /* The running executable declares activatable classes itself: .NET Native
          * (CoreRT) single-file apps export DllGetActivationFactory from their exe and
@@ -1867,22 +1929,25 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
         if (exe_pfn && SUCCEEDED(exe_pfn(classid, &exe_result)) && exe_result)
         {
             TRACE("exe DllGetActivationFactory answers %s\n", debugstr_w(raw));
-            *factory = exe_result;
-            if (pfn_out) *pfn_out = exe_pfn;
-            if (pfn_mod_out) *pfn_mod_out = NULL;
-            return S_OK;
+            *ctx->factory = exe_result;
+            if (ctx->pfn_out) *ctx->pfn_out = exe_pfn;
+            if (ctx->pfn_mod_out) *ctx->pfn_mod_out = NULL;
+            ctx->hr = S_OK;
+            return TRUE;
         }
         /* .NET Native RHBinder shim: the exe is a stub that imports the compiled
          * app module carrying DllGetActivationFactory; its classes are not in any
          * manifest, so the sibling-module scan is the only route that can serve
          * them. */
-        if (SUCCEEDED(sibling_activation_factory(classid, factory, module, pfn_out, pfn_mod_out)))
+        if (SUCCEEDED(sibling_activation_factory(classid, ctx->factory, ctx->module, ctx->pfn_out, ctx->pfn_mod_out)))
         {
             TRACE("sibling app module answers %s\n", debugstr_w(raw));
-            return S_OK;
+            ctx->hr = S_OK;
+            return TRUE;
         }
         ERR("Failed to find library for %s, hr %#lx\n", debugstr_hstring(classid), hr);
-        return hr;
+        ctx->hr = hr;
+        return TRUE;
     }
 
     if (!library)
@@ -1897,42 +1962,45 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
          * IActivationFactory.  A class whose Server subkey records no CLSID keeps the Wine
          * convention of activating the class-name string as the CLSID. */
         if (SUCCEEDED( server_clsid_from_classid( raw, &clsid )))
-            hr = CoCreateInstance( &clsid, NULL, CLSCTX_LOCAL_SERVER, &IID_IActivationFactory, (void **)factory );
+            hr = CoCreateInstance( &clsid, NULL, CLSCTX_LOCAL_SERVER, &IID_IActivationFactory, (void **)ctx->factory );
         else
-            hr = CoCreateInstance( (REFCLSID)raw, NULL, CLSCTX_LOCAL_SERVER, &IID_IActivationFactory, (void **)factory );
-        return hr;
+            hr = CoCreateInstance( (REFCLSID)raw, NULL, CLSCTX_LOCAL_SERVER, &IID_IActivationFactory, (void **)ctx->factory );
+        ctx->hr = hr;
+        return TRUE;
     }
 
-    if (!(*module = LoadLibraryExW(library, NULL, wcschr(library, '\\') ? LOAD_WITH_ALTERED_SEARCH_PATH : 0)))
+    if (!(*ctx->module = LoadLibraryExW(library, NULL, wcschr(library, '\\') ? LOAD_WITH_ALTERED_SEARCH_PATH : 0)))
     {
         const WCHAR *base = wcsrchr(library, '\\');
         if (base && base[1])
-            *module = LoadLibraryW(base + 1);
+            *ctx->module = LoadLibraryW(base + 1);
     }
     else if (wcschr(library, '\\'))
     {
         ensure_dll_dir_in_path(library);
     }
-    if (!*module)
+    if (!*ctx->module)
     {
         ERR("Failed to load module %s\n", debugstr_w(library));
         hr = HRESULT_FROM_WIN32(GetLastError());
         free(library);
-        return hr;
+        ctx->hr = hr;
+        return TRUE;
     }
 
-    if (!(pDllGetActivationFactory = (void *)GetProcAddress(*module, "DllGetActivationFactory")))
+    if (!(pDllGetActivationFactory = (void *)GetProcAddress(*ctx->module, "DllGetActivationFactory")))
     {
         HRESULT (WINAPI *pDllGetClassObject)(REFCLSID, REFIID, void **);
         IClassFactory *class_factory = NULL;
 
         /* .NET Native / RHBinder style modules expose their WinRT runtime classes through
          * the classic IClassFactory entry point; the class object QIs to IActivationFactory. */
-        if (!(pDllGetClassObject = (void *)GetProcAddress(*module, "DllGetClassObject")))
+        if (!(pDllGetClassObject = (void *)GetProcAddress(*ctx->module, "DllGetClassObject")))
         {
             ERR("Module %s implements neither DllGetActivationFactory nor DllGetClassObject\n", debugstr_w(library));
             free(library);
-            return E_FAIL;
+            ctx->hr = E_FAIL;
+            return TRUE;
         }
         hr = pDllGetClassObject((REFCLSID)raw, &IID_IClassFactory, (void **)&class_factory);
         if (FAILED(hr) || !class_factory)
@@ -1997,7 +2065,7 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
                         GUID key;
                         /* Same zero-key guard: the generic factory answers every
                          * class but cannot create instances. */
-                        if (SUCCEEDED( mda_guid_probe( *module, raw, 0, NULL, &key ) )
+                        if (SUCCEEDED( mda_guid_probe( *ctx->module, raw, 0, NULL, &key ) )
                                 && memcmp( &key, &guid_zero, sizeof(key) ))
                         {
                             hr2 = pDllGetClassObject(&key, &IID_IClassFactory, (void **)&class_factory);
@@ -2008,7 +2076,8 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
                         {
                             ERR("Module %s DllGetClassObject(%s) -> hr %#lx\n", debugstr_w(library), debugstr_w(raw), hr);
                             free(library);
-                            return FAILED(hr2) ? hr2 : E_FAIL;
+                            ctx->hr = FAILED(hr2) ? hr2 : E_FAIL;
+                            return TRUE;
                         }
                     }
                 }
@@ -2016,25 +2085,28 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
             else
             {
                 free(library);
-                return FAILED(hr) ? hr : E_FAIL;
+                ctx->hr = FAILED(hr) ? hr : E_FAIL;
+                return TRUE;
             }
         }
-        hr = classfactory_as_activation_factory( class_factory, factory );
+        hr = classfactory_as_activation_factory( class_factory, ctx->factory );
         IClassFactory_Release(class_factory);
         if (FAILED(hr))
         {
             ERR("Module %s class object for %s has no IActivationFactory -> hr %#lx\n", debugstr_w(library), debugstr_w(raw), hr);
             free(library);
-            return hr;
+            ctx->hr = hr;
+            return TRUE;
         }
         free(library);
-        return S_OK;
+        ctx->hr = S_OK;
+        return TRUE;
     }
 
     TRACE("Found library %s for class %s\n", debugstr_w(library), debugstr_hstring(classid));
 
-    hr = pDllGetActivationFactory(classid, factory);
-    TRACE( "pDllGetActivationFactory(%s) in %s -> hr %#lx, factory %p\n", debugstr_w(raw), debugstr_w(library), hr, *factory );
+    hr = pDllGetActivationFactory(classid, ctx->factory);
+    TRACE( "pDllGetActivationFactory(%s) in %s -> hr %#lx, factory %p\n", debugstr_w(raw), debugstr_w(library), hr, *ctx->factory );
     if (FAILED(hr))
     {
         WCHAR *seed_lib = NULL;
@@ -2046,15 +2118,16 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
                 if (seed_mod)
                 {
                     PFNGETACTIVATIONFACTORY seed_pfn = (void *)GetProcAddress(seed_mod, "DllGetActivationFactory");
-                    if (seed_pfn && SUCCEEDED(seed_pfn(classid, factory)))
+                    if (seed_pfn && SUCCEEDED(seed_pfn(classid, ctx->factory)))
                     {
                         TRACE("Class %s found in fallback seed %s\n", wine_dbgstr_hstring(classid), debugstr_w(seed_lib));
                         free(seed_lib);
                         free(library);
-                        *module = seed_mod;
-                        if (pfn_out) *pfn_out = seed_pfn;
-                        if (pfn_mod_out) *pfn_mod_out = seed_mod;
-                        return S_OK;
+                        *ctx->module = seed_mod;
+                        if (ctx->pfn_out) *ctx->pfn_out = seed_pfn;
+                        if (ctx->pfn_mod_out) *ctx->pfn_mod_out = seed_mod;
+                        ctx->hr = S_OK;
+                        return TRUE;
                     }
                     FreeLibrary(seed_mod);
                 }
@@ -2065,11 +2138,58 @@ static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivati
     }
     if (SUCCEEDED(hr))
     {
-        if (pfn_out) *pfn_out = pDllGetActivationFactory;
-        if (pfn_mod_out) *pfn_mod_out = *module;
+        if (ctx->pfn_out) *ctx->pfn_out = pDllGetActivationFactory;
+        if (ctx->pfn_mod_out) *ctx->pfn_mod_out = *ctx->module;
     }
     free(library);
-    return hr;
+    ctx->hr = hr;
+    return TRUE;
+}
+
+static const struct activation_route
+{
+    enum activation_route_id id;
+    const char *name;
+    activation_route_fn *handler;
+} activation_routes[ACT_ROUTE_COUNT] =
+{
+    { ACT_ROUTE_TWINAPI_RESOURCE_LOADER,   "twinapi ResourceLoader",   act_route_twinapi_resource_loader },
+    { ACT_ROUTE_ENSURE_MTA,                "ensure_mta",               act_route_ensure_mta },
+    { ACT_ROUTE_DENY_DIAGNOSTICS_SETTINGS, "DiagnosticsSettings deny", act_route_deny_diagnostics_settings },
+    { ACT_ROUTE_REGISTERED_FACTORY,        "registered factory",       act_route_registered_factory },
+    { ACT_ROUTE_BINDER_PROJECTION,         "binder projection",        act_route_binder_projection },
+    { ACT_ROUTE_LIBRARY,                   "library cascade",          act_route_library },
+};
+
+static HRESULT resolve_activation_factory(HSTRING classid, REFIID iid, IActivationFactory **factory, HMODULE *module,
+                                          PFNGETACTIVATIONFACTORY *pfn_out, HMODULE *pfn_mod_out)
+{
+    struct activation_route_ctx ctx =
+    {
+        .classid = classid,
+        .raw = WindowsGetStringRawBuffer(classid, NULL),
+        .iid = iid,
+        .factory = factory,
+        .module = module,
+        .pfn_out = pfn_out,
+        .pfn_mod_out = pfn_mod_out,
+        .hr = S_OK,
+    };
+    size_t i;
+
+    *factory = NULL;
+    *module = NULL;
+    if (pfn_out) *pfn_out = NULL;
+    if (pfn_mod_out) *pfn_mod_out = NULL;
+
+    TRACE("resolve_activation_factory: %s\n", debugstr_w(ctx.raw));
+
+    for (i = 0; i < ACT_ROUTE_COUNT; i++)
+    {
+        TRACE("activation route %s: class %s\n", activation_routes[i].name, debugstr_w(ctx.raw));
+        if (activation_routes[i].handler( &ctx )) return ctx.hr;
+    }
+    return ctx.hr;
 }
 
 /***********************************************************************
