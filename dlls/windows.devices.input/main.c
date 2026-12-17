@@ -60,9 +60,9 @@ WINE_DEFAULT_DEBUG_CHANNEL(devicesinput);
 
 struct pen_device_statics
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
     IPenDeviceStatics IPenDeviceStatics_iface;
-    LONG ref;
 };
 
 static inline struct pen_device_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -76,40 +76,13 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IPenDeviceStatics ))
-    {
-        *out = &impl->IPenDeviceStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    /* The instance interfaces (IPenDevice, IPenDevice2) are not answerable from a statics
-     * factory: a PenDevice object only comes out of a successful GetFromPointerId. */
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct pen_device_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
 
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
@@ -118,7 +91,7 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct pen_device_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
@@ -193,10 +166,32 @@ static const struct IPenDeviceStaticsVtbl statics_vtbl =
 
 static struct pen_device_statics pen_device_statics =
 {
+    { NULL },
     { &factory_vtbl },
     { &statics_vtbl },
-    1,
 };
+
+/* Table-driven IID dispatch (wine/winrt_object.h). */
+static const struct winrt_face_entry pen_device_faces[] =
+{
+    { &IID_IActivationFactory, &pen_device_statics.IActivationFactory_iface },
+    { &IID_IPenDeviceStatics, &pen_device_statics.IPenDeviceStatics_iface },
+};
+
+static const struct winrt_type pen_device_type =
+{
+    "Windows.Devices.Input.PenDevice",
+    pen_device_faces,
+    ARRAY_SIZE( pen_device_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static object, never freed */
+};
+
+void pen_device_object_init(void)
+{
+    winrt_obj_init( &pen_device_statics.core, &pen_device_type );
+}
 
 static const GUID IID_IKeyboardCapabilities =
     {0x3a3f9b56, 0x6798, 0x4bbc, {0x83, 0x3e, 0x0f, 0x34, 0xb1, 0x7c, 0x65, 0xff}};
@@ -378,6 +373,12 @@ static const void *mouse_caps_factory_vtbl[] =
     mouse_caps_factory_ActivateInstance,
 };
 static struct { const void **vtbl; } mouse_caps_factory_obj = { mouse_caps_factory_vtbl };
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    if (reason == DLL_PROCESS_ATTACH) pen_device_object_init();
+    return TRUE;
+}
 
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
 {

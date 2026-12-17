@@ -65,4 +65,9 @@
     DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from_##iface_type, iface_type##_iface,  \
                           &impl->base_iface )
 
+#include "wine/winrt_object.h"
+
+/* winrt_object kernel init for the static factory object (called from DllMain). */
+extern void pen_device_object_init(void);
+
 #endif /* __WINE_WINDOWS_DEVICES_INPUT_PRIVATE_H */
