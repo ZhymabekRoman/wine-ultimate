@@ -106,6 +106,12 @@ struct winrt_obj
     volatile LONG refs;
     void *const *instance_faces;
     const GUID *const *instance_iids;
+    /* Per-instance tracker-face hook: when set it fully owns the
+     * IReferenceTracker arm (the type/module resolver is not consulted) —
+     * for objects that must seed combase's shared face with per-instance
+     * arguments.  Return E_NOINTERFACE to decline (the query then answers
+     * E_NOINTERFACE, not the default resolver). */
+    HRESULT (WINAPI *tracker_face)( struct winrt_obj *obj, REFIID iid, void **out );
 };
 
 static inline void winrt_obj_init( struct winrt_obj *obj, const struct winrt_type *type )
@@ -114,6 +120,7 @@ static inline void winrt_obj_init( struct winrt_obj *obj, const struct winrt_typ
     obj->refs = 1;
     obj->instance_faces = NULL;
     obj->instance_iids = NULL;
+    obj->tracker_face = NULL;
 }
 
 /* Variant for dynamic multi-face objects: faces is the per-instance array
@@ -250,6 +257,16 @@ static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, R
             winrt_obj_addref( obj );
             return S_OK;
         }
+    }
+
+    if (obj->tracker_face)
+    {
+        /* The per-instance hook owns the arm: E_NOINTERFACE from it ends the
+         * query (the default resolver is not consulted). */
+        hr = obj->tracker_face( obj, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+        *out = NULL;
+        return E_NOINTERFACE;
     }
 
     hr = winrt_tracker_face_resolver ? winrt_tracker_face_resolver( iface, iid, out )
