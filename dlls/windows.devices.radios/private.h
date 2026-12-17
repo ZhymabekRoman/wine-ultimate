@@ -89,4 +89,9 @@ extern HRESULT async_operation_inspectable_create( const GUID *iid, IUnknown *in
 #define DEFINE_IINSPECTABLE_OUTER( pfx, iface_type, impl_type, outer_iface )                       \
     DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from_##iface_type, iface_type##_iface, impl->outer_iface )
 
+#include "wine/winrt_object.h"
+
+/* winrt_object kernel init for the static factory object (called from DllMain). */
+extern void radio_object_init(void);
+
 #endif

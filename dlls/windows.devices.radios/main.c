@@ -26,9 +26,9 @@ WINE_DEFAULT_DEBUG_CHANNEL(radios);
 
 struct radio_statics
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
     IRadioStatics IRadioStatics_iface;
-    LONG ref;
 };
 
 static inline struct radio_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -41,33 +41,13 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     struct radio_statics *impl = impl_from_IActivationFactory( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IRadioStatics ))
-    {
-        *out = &impl->IRadioStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct radio_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -75,7 +55,7 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct radio_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -191,17 +171,45 @@ static const struct IRadioStaticsVtbl radio_statics_vtbl =
 
 static struct radio_statics radio_statics =
 {
+    { NULL },
     {&factory_vtbl},
     {&radio_statics_vtbl},
-    1,
 };
 
 static IActivationFactory *radio_factory = &radio_statics.IActivationFactory_iface;
+
+/* Table-driven IID dispatch (wine/winrt_object.h). */
+static const struct winrt_face_entry radio_faces[] =
+{
+    { &IID_IActivationFactory, &radio_statics.IActivationFactory_iface },
+    { &IID_IRadioStatics, &radio_statics.IRadioStatics_iface },
+};
+
+static const struct winrt_type radio_type =
+{
+    "Windows.Devices.Radios.Radio",
+    radio_faces,
+    ARRAY_SIZE( radio_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static object, never freed */
+};
+
+void radio_object_init(void)
+{
+    winrt_obj_init( &radio_statics.core, &radio_type );
+}
 
 HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
 {
     FIXME( "clsid %s, riid %s, out %p stub!\n", debugstr_guid( clsid ), debugstr_guid( riid ), out );
     return CLASS_E_CLASSNOTAVAILABLE;
+}
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    if (reason == DLL_PROCESS_ATTACH) radio_object_init();
+    return TRUE;
 }
 
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
