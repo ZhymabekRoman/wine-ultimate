@@ -64,8 +64,6 @@ static void wrdump( const char *tag )
  * windows.ui.xaml.hosting.referencetracker.h: 0-2 IUnknown, 3 Connect,
  * 4 Disconnect, 5 FindTrackerTargets, 6 GetReferenceTrackerManager,
  * 7 AddRefFromTrackerSource, 8 ReleaseFromTrackerSource, 9 Peg. */
-static const GUID IID_IReferenceTracker =
-{ 0x00000035, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46} };
 
 /* CoreRT (.NET Native) RCW: failing the {11d3b13a} query makes the projection glue
  * store the raw pointer as a managed reference and the GC then walks into the Wine
@@ -337,15 +335,15 @@ static HRESULT WINAPI factory_qi_impl( IActivationFactory *iface, REFIID iid, vo
         return S_OK;
     }
 
-    /* The CoreCLR ComWrappers shader QIs IReferenceTracker ({00000035-...-0046}
-     * canonical, {11d3b13a-...} as observed in-app) on the factory face before
+    /* The CoreCLR ComWrappers shader QIs IReferenceTracker ({11d3b13a-...},
+     * as observed in-app) on the factory face before
      * building the composite; answering it with the factory iface exposes the
      * IActivationFactory slots as tracker slots. Hand out the dedicated
      * no-op tracker face (matches the seeded +0x00 composite's third pair);
      * refusing it makes the shader store the raw pointer as a managed
      * reference and the castclass at SharedLibrary+0x82828e then reads Wine
      * vtable bytes as a MethodTable. */
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = &appdata_tracker;
         InterlockedIncrement( &appdata_tracker.ref );
@@ -526,7 +524,7 @@ static HRESULT WINAPI application_data_qi_impl( IApplicationData *iface, REFIID 
         *out = NULL;
         return E_NOINTERFACE;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
@@ -1935,7 +1933,7 @@ static HRESULT WINAPI container_qi_impl( IApplicationDataContainer *iface, REFII
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) || IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return RoapiGetTrackerFace( impl, 20, 0, out );
     FIXME( "iid %s not implemented.\n", debugstr_guid( iid ) );
     *out = NULL;
