@@ -680,13 +680,17 @@ static inline struct application *impl_from_inner_IInspectable( IInspectable *if
 #define IID_IMap_HSTRING_IInspectable IID___FIMap_2_HSTRING_IInspectable
 #define IID_IMapView_HSTRING_IInspectable IID___FIMapView_2_HSTRING_IInspectable
 
-/* The runtime (pinterface) IIDs the app's CoreRT binder QIs are
- * IMap`2<String,Object> {11d3b13a-...} and IMapView`2<String,Object>
- * {2f13c006-...}. The MIDL projection constants in windows.foundation.h name
- * the C projection of the same shapes with different IIDs
+/* Pinterface IIDs for the map the app's resource dictionary answers. Census
+ * (cycle 54, c54census1_run.log): rd_QueryInterface sees {f5f69427-55ed-5512-
+ * 8429-d4f6626dfcdd} x38 (served as IID_IDictionary_Object_Object in
+ * resource_dict.c), {1b690975} x25 and {11d3b13a} x5. The Application object
+ * itself saw no IMap/IMapView IID. {11d3b13a} is IReferenceTracker, not a map:
+ * the old IMap constant equal to it routed the tracker QI into resources_propget.
+ * The IMapView constant is unchanged from HEAD (no observed traffic).
+ * The MIDL projection of the same shapes uses different IIDs
  * (IID___FIMap_2_HSTRING_IInspectable = {1b0d3570-...}), so match both pairs. */
-static const IID IID_pinterface_IMap_HSTRING_IInspectable =
-    { 0x11d3b13a, 0x180e, 0x4789, {0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6} };
+static const IID IID_pinterface_IMap_Object_Object =
+    { 0xf5f69427, 0x55ed, 0x5512, {0x84, 0x29, 0xd4, 0xf6, 0x62, 0x6d, 0xfc, 0xdd} };
 static const IID IID_pinterface_IMapView_HSTRING_IInspectable =
     { 0x2f13c006, 0xa03a, 0x5f69, {0xb0, 0x90, 0x75, 0xa4, 0x3e, 0x33, 0x42, 0x3e} };
 
@@ -916,14 +920,13 @@ static HRESULT WINAPI application_QueryInterface( IApplication *iface, REFIID ii
     if (IsEqualGUID( iid, &IID_IPropertySet ) ||
         IsEqualGUID( iid, &IID_IMap_HSTRING_IInspectable ) ||
         IsEqualGUID( iid, &IID_IMapView_HSTRING_IInspectable ) ||
-        IsEqualGUID( iid, &IID_pinterface_IMap_HSTRING_IInspectable ) ||
+        IsEqualGUID( iid, &IID_pinterface_IMap_Object_Object ) ||
         IsEqualGUID( iid, &IID_pinterface_IMapView_HSTRING_IInspectable ))
         return resources_propget( impl, iid, out );
 
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
+    /* {11d3b13a} (IReferenceTracker) must decline on the Application object:
+     * serving the combase tracker face here failfasts 0x80004005 at 1 s
+     * (cycle 54, c54v1diag: application_inner_QueryInterface then RaiseFailFast). */
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -1062,14 +1065,12 @@ static HRESULT WINAPI application_inner_QueryInterface( IInspectable *iface, REF
 
     /* The Resources-property projections (IMap`2/IMapView`2 of String,Object):
      * the CoreRT binder QIs these on the Application instance during view load. */
-    if (IsEqualGUID( iid, &IID_pinterface_IMap_HSTRING_IInspectable ) ||
+    if (IsEqualGUID( iid, &IID_pinterface_IMap_Object_Object ) ||
         IsEqualGUID( iid, &IID_pinterface_IMapView_HSTRING_IInspectable ))
         return resources_propget( impl, iid, out );
 
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
+    /* {11d3b13a} on the Application inner object declines too (same reason as
+     * application_QueryInterface). */
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
@@ -1375,7 +1376,7 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     /* The Resources-property projections answered off the factory: activate the
      * Application singleton and delegate (same object the app reads Resources on). */
-    if (IsEqualGUID( iid, &IID_pinterface_IMap_HSTRING_IInspectable ) ||
+    if (IsEqualGUID( iid, &IID_pinterface_IMap_Object_Object ) ||
         IsEqualGUID( iid, &IID_pinterface_IMapView_HSTRING_IInspectable ))
     {
         IInspectable *app = NULL;

@@ -192,10 +192,9 @@ static HRESULT WINAPI rd_QueryInterface( IInspectable *iface, REFIID iid, void *
         rd_AddRef( iface );
         return S_OK;
     }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
+    /* No winrt_tracker_face_qi arm on the resource dictionary object: the combase
+     * tracker face handed to the app's RCW failfasts 0x80004005 (cycle 54,
+     * c54v2gate1: rd_QueryInterface {11d3b13a} then RaiseFailFastException). */
     TRACE( "rd_QueryInterface iid %s not implemented, returning E_NOINTERFACE\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
