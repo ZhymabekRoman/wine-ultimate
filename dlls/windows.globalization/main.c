@@ -32,6 +32,8 @@ BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
     {
         calendar_object_init();
         geographic_region_object_init();
+        userprofile_object_init();
+        language_factory_object_init();
     }
     return TRUE;
 }

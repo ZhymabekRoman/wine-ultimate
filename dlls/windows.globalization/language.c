@@ -23,24 +23,25 @@ WINE_DEFAULT_DEBUG_CHANNEL(locale);
 
 struct windows_globalization
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
     IGlobalizationPreferencesStatics IGlobalizationPreferencesStatics_iface;
-    LONG ref;
 };
 
 struct language_factory
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
     ILanguageFactory ILanguageFactory_iface;
     ILanguageStatics ILanguageStatics_iface;
-    LONG ref;
 };
 
 struct language
 {
+    struct winrt_obj core;
     ILanguage ILanguage_iface;
     ILanguage2 ILanguage2_iface;
-    LONG ref;
+    void *lang_faces[2];   /* instance face array for the winrt kernel */
     WCHAR name[LOCALE_NAME_MAX_LENGTH];
 };
 
@@ -48,6 +49,8 @@ static inline struct windows_globalization *impl_from_IActivationFactory(IActiva
 {
     return CONTAINING_RECORD(iface, struct windows_globalization, IActivationFactory_iface);
 }
+
+static const struct winrt_type language_type;   /* defined at the file tail */
 
 static inline struct language_factory *impl_language_factory_from_IActivationFactory(IActivationFactory *iface)
 {
@@ -80,37 +83,14 @@ static HRESULT STDMETHODCALLTYPE language_QueryInterface(
     struct language *language = impl_from_ILanguage(iface);
 
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
-
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_ILanguage))
-    {
-        IUnknown_AddRef(iface);
-        *out = iface;
-        return S_OK;
-    }
-    else if (IsEqualGUID(iid, &IID_ILanguage2))
-    {
-        IUnknown_AddRef(&language->ILanguage2_iface);
-        *out = &language->ILanguage2_iface;
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &language->core, iface, iid, out );
 }
 
 static ULONG STDMETHODCALLTYPE language_AddRef(
         ILanguage *iface)
 {
     struct language *language = impl_from_ILanguage(iface);
-    ULONG ref = InterlockedIncrement(&language->ref);
+    ULONG ref = winrt_obj_addref( &language->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -119,13 +99,8 @@ static ULONG STDMETHODCALLTYPE language_Release(
         ILanguage *iface)
 {
     struct language *language = impl_from_ILanguage(iface);
-    ULONG ref = InterlockedDecrement(&language->ref);
-
+    ULONG ref = winrt_obj_release( &language->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
-
-    if (!ref)
-        free(language);
-
     return ref;
 }
 
@@ -256,38 +231,14 @@ static HRESULT STDMETHODCALLTYPE windows_globalization_QueryInterface(
 {
     struct windows_globalization *impl = impl_from_IActivationFactory(iface);
     TRACE("iface %p, iid %s, out %p stub!\n", iface, debugstr_guid(iid), out);
-
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_IActivationFactory))
-    {
-        IUnknown_AddRef(iface);
-        *out = &impl->IActivationFactory_iface;
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_IGlobalizationPreferencesStatics))
-    {
-        IUnknown_AddRef(iface);
-        *out = &impl->IGlobalizationPreferencesStatics_iface;
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG STDMETHODCALLTYPE windows_globalization_AddRef(
         IActivationFactory *iface)
 {
     struct windows_globalization *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -296,7 +247,7 @@ static ULONG STDMETHODCALLTYPE windows_globalization_Release(
         IActivationFactory *iface)
 {
     struct windows_globalization *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -483,12 +434,34 @@ static const struct IGlobalizationPreferencesStaticsVtbl globalization_preferenc
 
 static struct windows_globalization userprofile_preferences =
 {
+    { NULL },
     {&activation_factory_vtbl},
     {&globalization_preferences_vtbl},
-    0
 };
 
 IActivationFactory *userprofile_preferences_factory = &userprofile_preferences.IActivationFactory_iface;
+
+/* Table-driven IID dispatch (wine/winrt_object.h). */
+static const struct winrt_face_entry userprofile_faces[] =
+{
+    { &IID_IActivationFactory, &userprofile_preferences.IActivationFactory_iface },
+    { &IID_IGlobalizationPreferencesStatics, &userprofile_preferences.IGlobalizationPreferencesStatics_iface },
+};
+
+static const struct winrt_type userprofile_type =
+{
+    "Windows.Globalization.GlobalizationPreferences (statics)",
+    userprofile_faces,
+    ARRAY_SIZE( userprofile_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static object, never freed */
+};
+
+void userprofile_object_init(void)
+{
+    winrt_obj_init_refs( &userprofile_preferences.core, &userprofile_type, 0 );
+}
 
 static HRESULT STDMETHODCALLTYPE windows_globalization_language_factory_QueryInterface(
         IActivationFactory *iface, REFIID iid, void **out)
@@ -496,50 +469,19 @@ static HRESULT STDMETHODCALLTYPE windows_globalization_language_factory_QueryInt
     struct language_factory *factory = impl_language_factory_from_IActivationFactory(iface);
 
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
-
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_IActivationFactory))
-    {
-        IUnknown_AddRef(iface);
-        *out = iface;
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_ILanguageFactory))
-    {
-        IUnknown_AddRef(iface);
-        *out = &factory->ILanguageFactory_iface;
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_ILanguageStatics))
-    {
-        IUnknown_AddRef(iface);
-        *out = &factory->ILanguageStatics_iface;
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &factory->core, iface, iid, out );
 }
 
 static ULONG STDMETHODCALLTYPE windows_globalization_language_factory_AddRef(IActivationFactory *iface)
 {
     struct language_factory *factory = impl_language_factory_from_IActivationFactory(iface);
-    return InterlockedIncrement(&factory->ref);
+    return winrt_obj_addref( &factory->core );
 }
 
 static ULONG STDMETHODCALLTYPE windows_globalization_language_factory_Release(IActivationFactory *iface)
 {
     struct language_factory *factory = impl_language_factory_from_IActivationFactory(iface);
-    return InterlockedDecrement(&factory->ref);
+    return winrt_obj_release( &factory->core );
 }
 
 static const struct IActivationFactoryVtbl activation_factory_language_vtbl =
@@ -651,7 +593,9 @@ static HRESULT STDMETHODCALLTYPE language_factory_CreateLanguage(
 
     language->ILanguage_iface.lpVtbl = &language_vtbl;
     language->ILanguage2_iface.lpVtbl = &language2_vtbl;
-    language->ref = 1;
+    winrt_obj_init_faces( &language->core, &language_type, language->lang_faces );
+    language->lang_faces[0] = &language->ILanguage_iface;
+    language->lang_faces[1] = &language->ILanguage2_iface;
     wcscpy(language->name, buffer);
 
     *value = &language->ILanguage_iface;
@@ -746,13 +690,57 @@ static const struct ILanguageStaticsVtbl language_statics_vtbl =
 
 static struct language_factory language_factory =
 {
+    { NULL },
     {&activation_factory_language_vtbl},
     {&language_factory_vtbl},
     {&language_statics_vtbl},
-    0
 };
 
 IActivationFactory *language_activation_factory = &language_factory.IActivationFactory_iface;
+
+static void WINAPI language_destroy( struct winrt_obj *obj )
+{
+    struct language *language = CONTAINING_RECORD( obj, struct language, core );
+    free( language );
+}
+
+static const struct winrt_face_entry language_factory_faces[] =
+{
+    { &IID_IActivationFactory, &language_factory.IActivationFactory_iface },
+    { &IID_ILanguageFactory, &language_factory.ILanguageFactory_iface },
+    { &IID_ILanguageStatics, &language_factory.ILanguageStatics_iface },
+};
+
+static const struct winrt_type language_factory_type =
+{
+    "Windows.Globalization.Language (factory)",
+    language_factory_faces,
+    ARRAY_SIZE( language_factory_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static object, never freed */
+};
+
+void language_factory_object_init(void)
+{
+    winrt_obj_init_refs( &language_factory.core, &language_factory_type, 0 );
+}
+
+static const struct winrt_face_entry language_faces[] =
+{
+    { &IID_ILanguage, NULL },    /* instance slot 0: the primary face */
+    { &IID_ILanguage2, NULL },   /* instance slot 1 */
+};
+
+static const struct winrt_type language_type =
+{
+    "Windows.Globalization.Language",
+    language_faces,
+    ARRAY_SIZE( language_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,               /* activate */
+    language_destroy,
+};
 
 /* LanguageFont implementation */
 static HRESULT WINAPI language_font_QueryInterface( void *iface, REFIID iid, void **out )
