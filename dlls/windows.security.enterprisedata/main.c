@@ -33,6 +33,7 @@
 #include "roapi.h"
 
 #include "wine/debug.h"
+#include "wine/winrt_object.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(enterprisedata);
 
@@ -55,43 +56,56 @@ static const GUID IID_IProtectionPolicyManagerStatics_B =
 
 struct ppm_statics
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
-    LONG ref;
 };
 
-static struct ppm_statics ppm_statics = { { NULL }, 1 };
+static struct ppm_statics ppm_statics = { { NULL }, { NULL } };
+
+/* Table-driven IID dispatch (wine/winrt_object.h): every face this factory
+ * serves is the same statics pointer. */
+static const struct winrt_face_entry ppm_faces[] =
+{
+    { &IID_IActivationFactory, &ppm_statics.IActivationFactory_iface },
+    { &IID_IProtectionPolicyManagerStatics_A, &ppm_statics.IActivationFactory_iface },
+    { &IID_IProtectionPolicyManagerStatics_B, &ppm_statics.IActivationFactory_iface },
+};
+
+static const struct winrt_type ppm_type =
+{
+    "Windows.Security.EnterpriseData.ProtectionPolicyManager",
+    ppm_faces,
+    ARRAY_SIZE( ppm_faces ),
+    WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy */
+};
+
 static const IActivationFactoryVtbl *ppm_statics_vtbl[64];
+
+static inline struct ppm_statics *impl_from_IActivationFactory( IActivationFactory *iface )
+{
+    return CONTAINING_RECORD( iface, struct ppm_statics, IActivationFactory_iface );
+}
 
 static HRESULT WINAPI ppm_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
+    struct ppm_statics *impl = impl_from_IActivationFactory( iface );
+
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IProtectionPolicyManagerStatics_A ) ||
-        IsEqualGUID( iid, &IID_IProtectionPolicyManagerStatics_B ))
-    {
-        IActivationFactory_AddRef( iface );
-        *out = iface;
-        return S_OK;
-    }
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI ppm_AddRef( IActivationFactory *iface )
 {
-    struct ppm_statics *impl = CONTAINING_RECORD( iface, struct ppm_statics, IActivationFactory_iface );
-    return InterlockedIncrement( &impl->ref );
+    struct ppm_statics *impl = impl_from_IActivationFactory( iface );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI ppm_Release( IActivationFactory *iface )
 {
-    return 1; /* static object, never freed */
+    struct ppm_statics *impl = impl_from_IActivationFactory( iface );
+    return winrt_obj_release( &impl->core ); /* static object, never freed */
 }
 
 static HRESULT WINAPI ppm_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
@@ -152,6 +166,7 @@ static void init_ppm_statics( void )
 {
     unsigned int i;
     if (ppm_statics.IActivationFactory_iface.lpVtbl) return;
+    winrt_obj_init( &ppm_statics.core, &ppm_type );
     for (i = 0; i < 64; i++) ppm_statics_vtbl[i] = (void *)ppm_noop_zero;
     ppm_statics_vtbl[0] = (void *)ppm_QI;
     ppm_statics_vtbl[1] = (void *)ppm_AddRef;
