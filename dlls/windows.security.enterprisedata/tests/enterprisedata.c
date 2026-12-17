@@ -220,6 +220,75 @@ static void test_get_runtime_class_name_owned_hstring(void)
     IActivationFactory_Release( factory );
 }
 
+/* LAW 3 kernel unit: a static two-face type whose faces are distinct
+ * pointers; QI(IUnknown)/QI(IInspectable)/QI(IAgileObject) from EITHER face
+ * must return the primary (faces[0]) pointer, never the arriving face. */
+static void test_qi_canonical_identity(void)
+{
+    static void *primary_face, *second_face;
+    static const GUID second_iid = {0x20dd55f9, 0x13f1, 0x46c8, {0x92, 0x85, 0x2c, 0x05, 0xfa, 0x3e, 0xda, 0x6f}};
+    const struct winrt_face_entry faces[] =
+    {
+        { &IID_IActivationFactory, &primary_face },
+        { &second_iid, &second_face },
+    };
+    const struct winrt_type type =
+    {
+        "synthetic two-face",
+        faces,
+        ARRAY_SIZE( faces ),
+        WINRT_FLAG_AGILE,
+        NULL, NULL,
+    };
+    struct winrt_obj obj;
+    void *out = (void *)0xdeadbeef, *out2 = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    /* the face entries hold the face pointers themselves (&static = the
+     * "iface struct" address, exactly like the module embeddings) */
+    primary_face = (void *)0x1000;
+    second_face  = (void *)0x2000;
+    winrt_obj_init( &obj, &type );
+
+    /* from the second (non-primary) face: */
+    hr = winrt_obj_qi( &obj, &second_face, &IID_IUnknown, &out );
+    ok( hr == S_OK, "QI(IUnknown) from face 2 got hr %#lx.\n", hr );
+    ok( out == &primary_face, "QI(IUnknown) from face 2 got %p, primary %p.\n", out, &primary_face );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &obj, &second_face, &IID_IInspectable, &out );
+    ok( hr == S_OK, "QI(IInspectable) from face 2 got hr %#lx.\n", hr );
+    ok( out == &primary_face, "QI(IInspectable) from face 2 got %p.\n", out );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &obj, &second_face, &IID_IAgileObject, &out );
+    ok( hr == S_OK, "QI(IAgileObject) from face 2 got hr %#lx.\n", hr );
+    ok( out == &primary_face, "QI(IAgileObject) from face 2 got %p.\n", out );
+
+    /* from the primary face: identical pointer */
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &obj, &primary_face, &IID_IUnknown, &out );
+    ok( hr == S_OK, "QI(IUnknown) from face 1 got hr %#lx.\n", hr );
+    ok( out == &primary_face, "QI(IUnknown) from face 1 got %p.\n", out );
+
+    /* the face-table arm still hands the exact face */
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &obj, &primary_face, &second_iid, &out );
+    ok( hr == S_OK, "QI(face 2 iid) got hr %#lx.\n", hr );
+    ok( out == &second_face, "QI(face 2 iid) got %p, expected %p.\n", out, &second_face );
+
+    /* instance_faces variant: primary = instance_faces[0] */
+    {
+        void *inst_faces[2] = { &primary_face, &second_face };
+        struct winrt_obj obj2;
+        winrt_obj_init_faces( &obj2, &type, inst_faces );
+        out2 = (void *)0xdeadbeef;
+        hr = winrt_obj_qi( &obj2, &second_face, &IID_IUnknown, &out2 );
+        ok( hr == S_OK, "instance_faces QI(IUnknown) got hr %#lx.\n", hr );
+        ok( out2 == &primary_face, "instance_faces QI(IUnknown) got %p.\n", out2 );
+        }
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -231,6 +300,7 @@ START_TEST(enterprisedata)
     test_winrt_get_iids_rejects_excluded();
     test_protection_policy_manager_get_iids();
     test_get_runtime_class_name_owned_hstring();
+    test_qi_canonical_identity();
 
     RoUninitialize();
 }

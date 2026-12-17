@@ -153,11 +153,27 @@ static inline void WINAPI winrt_set_tracker_face_resolver( winrt_tracker_face_re
 }
 
 /*
+ * LAW 3 (canonical QI identity): the object's primary identity pointer, the
+ * one every face's QI(IUnknown)/QI(IInspectable)/QI(IAgileObject) must
+ * return: the primary instance face when the object carries an instance face
+ * array, else the primary table face (faces[0], by convention the default
+ * interface), else the face the query arrived on (single-face dynamics whose
+ * only face is the queried pointer itself).
+ */
+static inline void *winrt_obj_primary_face( const struct winrt_obj *obj, void *iface )
+{
+    if (obj->instance_faces) return obj->instance_faces[0];
+    if (obj->type->face_count && obj->type->faces[0].face) return obj->type->faces[0].face;
+    return iface;
+}
+
+/*
  * Table-driven QueryInterface: (1) IUnknown/IInspectable, (2) IAgileObject on
  * AGILE types, (3) the type's face table, (4) IReferenceTracker through the
  * combase resolver, (5) L6: E_NOINTERFACE with *out = NULL — never E_NOTIMPL.
- * iface is both the pointer the query arrived on and the face handed out for
- * the IUnknown/IInspectable/IAgileObject arms.
+ * iface is the pointer the query arrived on; the IUnknown/IInspectable/
+ * IAgileObject arms return the canonical primary identity (LAW 3), never the
+ * arriving face itself unless it is the primary.
  */
 static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, REFIID iid, void **out )
 {
@@ -177,14 +193,14 @@ static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, R
 
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ))
     {
-        *out = obj->instance_faces ? obj->instance_faces[0] : iface;
+        *out = winrt_obj_primary_face( obj, iface );
         winrt_obj_addref( obj );
         return S_OK;
     }
 
     if ((type->flags & WINRT_FLAG_AGILE) && IsEqualGUID( iid, &IID_IAgileObject ))
     {
-        *out = obj->instance_faces ? obj->instance_faces[0] : iface;
+        *out = winrt_obj_primary_face( obj, iface );
         winrt_obj_addref( obj );
         return S_OK;
     }
