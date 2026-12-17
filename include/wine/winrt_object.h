@@ -87,6 +87,8 @@ struct winrt_type
     unsigned int flags;                  /* WINRT_FLAG_* */
     winrt_activate_fn activate;          /* L7/L8 activation body, may be NULL */
     winrt_destroy_fn destroy;            /* last-release body for dynamic objects, may be NULL */
+    const GUID * const *reject_iids;     /* declined with E_NOINTERFACE before any arm; may be NULL */
+    size_t reject_count;
 };
 
 /* Refcounted object; faces live in the embedding builtin struct and are
@@ -150,6 +152,13 @@ static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, R
 
     if (!out) return E_POINTER;
     *out = NULL;
+
+    /* Rejected IIDs are declined before every arm — including IUnknown and the
+     * combase tracker face.  This preserves the explicit decline behaviour the
+     * globalization objects carry for IReferenceTracker/IReferenceTrackerTarget
+     * (the MDA must not wrap these faces). */
+    for (i = 0; i < type->reject_count; i++)
+        if (IsEqualGUID( iid, type->reject_iids[i] )) return E_NOINTERFACE;
 
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ))
     {
