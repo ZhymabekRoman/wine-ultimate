@@ -22,6 +22,7 @@
 #include "wincodec.h"
 #include "roapi.h"
 #include "wine/winrt_tracker_face.h"
+#include "wine/winrt_object.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(display);
 
@@ -323,10 +324,10 @@ static const struct IAdvancedColorInfoVtbl advanced_color_vtbl =
 
 struct display_info_statics
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
     IDisplayInformationStatics IDisplayInformationStatics_iface;
     IDisplayInformationInterop IDisplayInformationInterop_iface;
-    LONG ref;
 };
 
 static inline struct display_info_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -339,42 +340,13 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     struct display_info_statics *impl = impl_from_IActivationFactory( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown )
-        || IsEqualGUID( iid, &IID_IInspectable )
-        || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IActivationFactory_AddRef( *out );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IDisplayInformationStatics ))
-    {
-        *out = &impl->IDisplayInformationStatics_iface;
-        IDisplayInformationStatics_AddRef( *out );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IDisplayInformationInterop ))
-    {
-        *out = &impl->IDisplayInformationInterop_iface;
-        impl->IDisplayInformationInterop_iface.lpVtbl->AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct display_info_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -382,7 +354,7 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct display_info_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -1443,13 +1415,31 @@ static const struct IDisplayInformationInteropVtbl display_info_interop_vtbl =
 
 static struct display_info_statics display_info_statics =
 {
+    { NULL },
     {&factory_vtbl},
     {&display_info_statics_vtbl},
     {&display_info_interop_vtbl},
-    1,
 };
 
 static IActivationFactory *display_info_factory = &display_info_statics.IActivationFactory_iface;
+
+/* Table-driven IID dispatch (wine/winrt_object.h). */
+static const struct winrt_face_entry display_info_faces[] =
+{
+    { &IID_IActivationFactory, &display_info_statics.IActivationFactory_iface },
+    { &IID_IDisplayInformationStatics, &display_info_statics.IDisplayInformationStatics_iface },
+    { &IID_IDisplayInformationInterop, &display_info_statics.IDisplayInformationInterop_iface },
+};
+
+static const struct winrt_type display_info_type =
+{
+    "Windows.Graphics.Display.DisplayInformation (statics)",
+    display_info_faces,
+    ARRAY_SIZE( display_info_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static object, never freed */
+};
 
 /* ============================================================================
  * Windows.Graphics.Imaging.BitmapTransform
@@ -2860,6 +2850,13 @@ HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
 {
     FIXME( "clsid %s, riid %s, out %p stub!\n", debugstr_guid( clsid ), debugstr_guid( riid ), out );
     return CLASS_E_CLASSNOTAVAILABLE;
+}
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    if (reason == DLL_PROCESS_ATTACH)
+        winrt_obj_init( &display_info_statics.core, &display_info_type );
+    return TRUE;
 }
 
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
