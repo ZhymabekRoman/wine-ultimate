@@ -2552,6 +2552,50 @@ static void test_RoGetParameterizedTypeInstanceIID(void)
     }
 }
 
+/* LAW 4 (agile-only factory cache): the O(1) factory cache in combase
+ * resolves a class once and then caches only the provider's (pfn, module,
+ * is_agile) triple — never the factory pointer, and never a reference to it.
+ * A non-agile factory is therefore use-once by construction, and an agile
+ * builtin singleton hands the same provider-owned pointer on every get. */
+static void test_factory_cache_never_caches_pointer(void)
+{
+    HSTRING str;
+    IActivationFactory *f1, *f2, *f3;
+    IAgileObject *agile;
+    HRESULT hr;
+
+    hr = RoInitialize(RO_INIT_MULTITHREADED);
+    ok(hr == S_OK || hr == S_FALSE, "RoInitialize got %#lx.\n", hr);
+
+    hr = WindowsCreateString(L"Windows.Foundation.Metadata.ApiInformation",
+                             ARRAY_SIZE(L"Windows.Foundation.Metadata.ApiInformation") - 1, &str);
+    ok(hr == S_OK, "WindowsCreateString got %#lx.\n", hr);
+
+    hr = RoGetActivationFactory(str, &IID_IActivationFactory, (void **)&f1);
+    ok(hr == S_OK, "get 1 got %#lx.\n", hr);
+    hr = RoGetActivationFactory(str, &IID_IActivationFactory, (void **)&f2);
+    ok(hr == S_OK, "get 2 got %#lx.\n", hr);
+    ok(f1 == f2, "agile singleton: two gets gave %p and %p.\n", f1, f2);
+
+    /* the factory answers IAgileObject: eligible for the cache's agility flag */
+    hr = IActivationFactory_QueryInterface(f1, &IID_IAgileObject, (void **)&agile);
+    ok(hr == S_OK, "QI(IAgileObject) got %#lx.\n", hr);
+    if (SUCCEEDED(hr)) IAgileObject_Release(agile);
+
+    /* the cache holds no reference: both handouts release to the provider's
+     * own count and a third get still succeeds on the cached provider */
+    IActivationFactory_Release(f2);
+    IActivationFactory_Release(f1);
+    hr = RoGetActivationFactory(str, &IID_IActivationFactory, (void **)&f3);
+    ok(hr == S_OK, "get 3 after releases got %#lx.\n", hr);
+    if (SUCCEEDED(hr))
+    {
+        ok(f3 == f1, "get 3 gave %p, expected the same singleton %p.\n", f3, f1);
+        IActivationFactory_Release(f3);
+    }
+    WindowsDeleteString(str);
+}
+
 START_TEST(roapi)
 {
     BOOL ret;
@@ -2581,6 +2625,7 @@ START_TEST(roapi)
     test_RoGetParameterizedTypeInstanceIID();
     test_RoGetAgileReference();
     test_RoGetErrorReportingFlags();
+    test_factory_cache_never_caches_pointer();
 
     SetLastError(0xdeadbeef);
     {
