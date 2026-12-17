@@ -37,6 +37,8 @@
 #define WIDL_using_Windows_Media_Devices
 #include "windows.media.devices.h"
 
+#include "wine/winrt_object.h"
+
 WINE_DEFAULT_DEBUG_CHANNEL(mmdevapi);
 
 static ERole AudioDeviceRole_to_ERole(AudioDeviceRole role)
@@ -51,9 +53,9 @@ static ERole AudioDeviceRole_to_ERole(AudioDeviceRole role)
 
 struct windows_media_devices
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
     IMediaDeviceStatics IMediaDeviceStatics_iface;
-    LONG ref;
 };
 
 static inline struct windows_media_devices *impl_from_IActivationFactory(IActivationFactory *iface)
@@ -72,38 +74,14 @@ static HRESULT STDMETHODCALLTYPE windows_media_devices_QueryInterface(
     struct windows_media_devices *impl = impl_from_IActivationFactory(iface);
 
     TRACE("iface %p, iid %s, out %p\n", iface, debugstr_guid(iid), out);
-
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-            IsEqualGUID(iid, &IID_IInspectable) ||
-            IsEqualGUID(iid, &IID_IAgileObject) ||
-            IsEqualGUID(iid, &IID_IActivationFactory))
-    {
-        IUnknown_AddRef(iface);
-        *out = iface;
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_IMediaDeviceStatics))
-    {
-        IUnknown_AddRef(iface);
-        *out = &impl->IMediaDeviceStatics_iface;
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG STDMETHODCALLTYPE windows_media_devices_AddRef(
         IActivationFactory *iface)
 {
     struct windows_media_devices *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -112,7 +90,7 @@ static ULONG STDMETHODCALLTYPE windows_media_devices_Release(
         IActivationFactory *iface)
 {
     struct windows_media_devices *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -378,10 +356,34 @@ static IMediaDeviceStaticsVtbl media_device_statics_vtbl = {
 
 static struct windows_media_devices windows_media_devices =
 {
+    { NULL },
     {&activation_factory_vtbl},
     {&media_device_statics_vtbl},
-    1
 };
+
+/* Table-driven IID dispatch (wine/winrt_object.h). */
+static const struct winrt_face_entry media_devices_faces[] =
+{
+    { &IID_IActivationFactory, &windows_media_devices.IActivationFactory_iface },
+    { &IID_IMediaDeviceStatics, &windows_media_devices.IMediaDeviceStatics_iface },
+};
+
+static const struct winrt_type media_devices_type =
+{
+    "Windows.Media.Devices.MediaDevice",
+    media_devices_faces,
+    ARRAY_SIZE( media_devices_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static object, never freed */
+};
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    if (reason == DLL_PROCESS_ATTACH)
+        winrt_obj_init( &windows_media_devices.core, &media_devices_type );
+    return TRUE;
+}
 
 HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **out)
 {
