@@ -92,17 +92,31 @@ struct winrt_type
 };
 
 /* Refcounted object; faces live in the embedding builtin struct and are
- * reached through the type table. */
+ * reached through the type table.  Dynamic multi-face objects point
+ * instance_faces at a per-instance array parallel to type->faces (entry face
+ * NULL then means instance_faces[i]); single-face dynamics leave it NULL and
+ * the NULL-face entry serves the queried pointer itself. */
 struct winrt_obj
 {
     const struct winrt_type *type;
     volatile LONG refs;
+    void *const *instance_faces;
 };
 
 static inline void winrt_obj_init( struct winrt_obj *obj, const struct winrt_type *type )
 {
     obj->type = type;
     obj->refs = 1;
+    obj->instance_faces = NULL;
+}
+
+/* Variant for dynamic multi-face objects: faces is the per-instance array
+ * parallel to type->faces; faces[0] is the primary (IUnknown identity) face. */
+static inline void winrt_obj_init_faces( struct winrt_obj *obj, const struct winrt_type *type,
+                                         void *const *faces )
+{
+    winrt_obj_init( obj, type );
+    obj->instance_faces = faces;
 }
 
 static inline ULONG WINAPI winrt_obj_addref( struct winrt_obj *obj )
@@ -162,14 +176,14 @@ static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, R
 
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ))
     {
-        *out = iface;
+        *out = obj->instance_faces ? obj->instance_faces[0] : iface;
         winrt_obj_addref( obj );
         return S_OK;
     }
 
     if ((type->flags & WINRT_FLAG_AGILE) && IsEqualGUID( iid, &IID_IAgileObject ))
     {
-        *out = iface;
+        *out = obj->instance_faces ? obj->instance_faces[0] : iface;
         winrt_obj_addref( obj );
         return S_OK;
     }
@@ -180,8 +194,10 @@ static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, R
         {
             /* A NULL face entry means the object has exactly one face and it
              * is the pointer the query arrived on (dynamic single-face
-             * instances); statics tables always name their face. */
-            *out = type->faces[i].face ? type->faces[i].face : iface;
+             * instances); with instance_faces set it selects that array's
+             * slot; statics tables always name their face. */
+            *out = type->faces[i].face ? type->faces[i].face
+                 : obj->instance_faces ? obj->instance_faces[i] : iface;
             winrt_obj_addref( obj );
             return S_OK;
         }
