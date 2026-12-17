@@ -178,11 +178,11 @@ static void test_protection_policy_manager_get_iids(void)
         count = 0xdeadbeef;
         iids = NULL;
         hr = IActivationFactory_GetIids( factory, &count, &iids );
-        ok( hr == S_OK, "round %u: GetIids got hr %#lx.\n", round, hr );
+        ok( hr == S_OK, "round %lu: GetIids got hr %#lx.\n", round, hr );
         if (hr != S_OK) break;
-        ok( count == ARRAY_SIZE( served ), "round %u: count %lu.\n", round, count );
+        ok( count == ARRAY_SIZE( served ), "round %lu: count %lu.\n", round, count );
         for (i = 0; i < count && i < ARRAY_SIZE( served ); i++)
-            ok( IsEqualGUID( &iids[i], served[i] ), "round %u: iid %u mismatch.\n", round, i );
+            ok( IsEqualGUID( &iids[i], served[i] ), "round %lu: iid %lu mismatch.\n", round, i );
         CoTaskMemFree( iids );
     }
     IActivationFactory_Release( factory );
@@ -311,6 +311,161 @@ static void test_get_trust_level_base_trust(void)
     IActivationFactory_Release( factory );
 }
 
+/* LAW 7: IWeakReferenceSource is servable on a NON-agile object and the
+ * weak reference keeps working after the object declines IAgileObject.
+ * Kernel-level test: a synthetic type with flags=0 (no WINRT_FLAG_AGILE)
+ * whose face table serves an IWeakReferenceSource tear-off built on the
+ * header's winrt_weak_block primitives. */
+static const GUID test_IID_IWeakReference =
+    { 0x00000037, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+static const GUID test_IID_IWeakReferenceSource =
+    { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+
+struct test_weakref_obj
+{
+    struct winrt_obj core;
+    struct winrt_weak_block blk;
+};
+
+struct test_weak_source   /* IWeakReferenceSource tear-off, embedded */
+{
+    const void *vtbl;
+    struct test_weakref_obj *owner;
+};
+struct test_weak_ref      /* IWeakReference tear-off */
+{
+    const void *vtbl;
+    struct test_weakref_obj *owner;
+};
+
+typedef HRESULT (WINAPI *test_weak_qi_fn)( void *, REFIID, void ** );
+typedef ULONG (WINAPI *test_weak_addref_fn)( void * );
+typedef ULONG (WINAPI *test_weak_release_fn)( void * );
+typedef HRESULT (WINAPI *test_weak_src_get_fn)( void *, void ** );
+typedef HRESULT (WINAPI *test_weak_ref_resolve_fn)( void *, void ** );
+
+static HRESULT WINAPI test_weak_qi( void *iface, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &test_IID_IWeakReference ) ||
+        IsEqualGUID( iid, &test_IID_IWeakReferenceSource ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI test_weak_noop_addref( void *iface ) { return 2; }
+static ULONG WINAPI test_weak_noop_release( void *iface ) { return 1; }
+
+static struct winrt_weakref test_weakref_state;   /* the outstanding weak reference */
+static struct test_weak_ref test_weakref_com;     /* the IWeakReference tear-off */
+
+static HRESULT WINAPI test_weak_source_get( void *iface, void **ref )
+{
+    struct test_weak_source *src = CONTAINING_RECORD( iface, struct test_weak_source, vtbl );
+
+    if (!ref) return E_POINTER;
+    *ref = NULL;
+    if (!src->owner) return E_FAIL;
+    test_weakref_com.owner = src->owner;
+    *ref = &test_weakref_com;
+    return winrt_weak_get_reference( &src->owner->blk, &test_weakref_state );
+}
+
+static HRESULT WINAPI test_weakref_resolve( void *iface, void **out )
+{
+    struct test_weak_ref *ref = CONTAINING_RECORD( iface, struct test_weak_ref, vtbl );
+    struct winrt_weakref w = { &ref->owner->blk };
+
+    /* header primitive: alive target AddRefs and returns it; dead target is
+     * S_OK with *out = NULL */
+    return winrt_weakref_resolve( &w, out );
+}
+
+static const struct
+{
+    test_weak_qi_fn qi;
+    test_weak_addref_fn addref;
+    test_weak_release_fn release;
+    test_weak_src_get_fn get;
+} test_weak_source_vtbl = { test_weak_qi, test_weak_noop_addref, test_weak_noop_release, test_weak_source_get };
+
+static const struct
+{
+    test_weak_qi_fn qi;
+    test_weak_addref_fn addref;
+    test_weak_release_fn release;
+    test_weak_ref_resolve_fn resolve;
+} test_weak_ref_vtbl = { test_weak_qi, test_weak_noop_addref, test_weak_noop_release, test_weakref_resolve };
+
+static void test_weakref_destroy( struct winrt_obj *obj )
+{
+    struct test_weakref_obj *impl = CONTAINING_RECORD( obj, struct test_weakref_obj, core );
+    impl->blk.target = NULL;   /* L5: the object clears the block on last release */
+}
+
+static void test_weak_refs_independent_of_agility(void)
+{
+    static struct test_weakref_obj impl;
+    static struct test_weak_source source;
+    const struct winrt_face_entry faces[] =
+    {
+        { &test_IID_IWeakReferenceSource, &source },
+    };
+    struct winrt_type nonagile_type =
+    {
+        "synthetic non-agile",
+        faces,
+        ARRAY_SIZE( faces ),
+        0,                       /* flags = 0: NOT agile */
+        NULL,
+        test_weakref_destroy,
+    };
+    void *out = (void *)0xdeadbeef, *resolved = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    winrt_obj_init( &impl.core, &nonagile_type );
+    winrt_weak_block_init( &impl.blk, &impl.core );
+    source.vtbl = &test_weak_source_vtbl;
+    source.owner = &impl;
+    test_weakref_com.vtbl = &test_weak_ref_vtbl;
+    test_weakref_com.owner = &impl;
+
+    /* QI(IWeakReferenceSource) succeeds on the non-agile object (face arm) */
+    hr = winrt_obj_qi( &impl.core, &source, &test_IID_IWeakReferenceSource, &out );
+    ok( hr == S_OK, "QI(IWeakReferenceSource) on non-agile type got hr %#lx.\n", hr );
+    ok( out == &source, "QI(IWeakReferenceSource) got %p, expected %p.\n", out, &source );
+
+    /* the object is NOT agile */
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, &source, &IID_IAgileObject, &out );
+    ok( hr == E_NOINTERFACE, "QI(IAgileObject) on non-agile type got hr %#lx.\n", hr );
+
+    /* GetWeakReference hands the IWeakReference tear-off */
+    hr = test_weak_source_get( &source, (void *)&out );
+    ok( hr == S_OK, "GetWeakReference got hr %#lx.\n", hr );
+    ok( out == &test_weakref_com, "GetWeakReference got %p, expected %p.\n", out, &test_weakref_com );
+
+    /* the weak reference resolves while the object is alive */
+    hr = test_weakref_resolve( &test_weakref_com, &resolved );
+    ok( hr == S_OK, "Resolve (alive) got hr %#lx.\n", hr );
+    ok( resolved == &impl.core, "Resolve (alive) got %p, expected %p.\n", resolved, &impl.core );
+
+    /* drop the strong refs: the base ref + the QI AddRef + the Resolve AddRef */
+    winrt_obj_release( &impl.core );
+    winrt_obj_release( &impl.core );
+    winrt_obj_release( &impl.core );
+
+    /* L5 + LAW 7: after the non-agile object's death the weak reference is
+     * still usable: Resolve is S_OK with *out = NULL, never an error */
+    resolved = (void *)0xdeadbeef;
+    hr = test_weakref_resolve( &test_weakref_com, &resolved );
+    ok( hr == S_OK, "Resolve (dead) got hr %#lx.\n", hr );
+    ok( resolved == NULL, "Resolve (dead) got %p, expected NULL.\n", resolved );
+    winrt_weakref_release( &test_weakref_state );
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -324,6 +479,7 @@ START_TEST(enterprisedata)
     test_get_runtime_class_name_owned_hstring();
     test_qi_canonical_identity();
     test_get_trust_level_base_trust();
+    test_weak_refs_independent_of_agility();
 
     RoUninitialize();
 }

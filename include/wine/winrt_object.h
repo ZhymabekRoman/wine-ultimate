@@ -375,7 +375,14 @@ static inline HRESULT WINAPI winrt_async_complete( struct winrt_async *async, st
 }
 
 /* L5: caller-owned weak block; the object clears target on its last release
- * (via the type destroy hook).  Resolve after death is S_OK with *out NULL. */
+ * (via the type destroy hook).  Resolve after death is S_OK with *out NULL.
+ *
+ * LAW 7: IWeakReferenceSource is servable on ANY object regardless of
+ * WINRT_FLAG_AGILE — agility gates only the IAgileObject arm, nothing else.
+ * An object serves the source by adding a face-table entry
+ * { &IID_IWeakReferenceSource, <tear-off> } built on this weak block; the
+ * kernel places no AGILE requirement on face-table arms, so the weak
+ * reference keeps working even though the object declines IAgileObject. */
 struct winrt_weak_block
 {
     struct winrt_obj *target;
