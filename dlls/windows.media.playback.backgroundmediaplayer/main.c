@@ -35,9 +35,9 @@ static CRITICAL_SECTION media_player_cs = { &media_player_cs_debug, -1, 0, 0, 0,
 
 struct background_media_player_statics
 {
+    struct winrt_obj core;
     IActivationFactory IActivationFactory_iface;
     IBackgroundMediaPlayerStatics IBackgroundMediaPlayerStatics_iface;
-    LONG ref;
 
     IMediaPlayer *media_player;
 };
@@ -52,33 +52,13 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     struct background_media_player_statics *impl = impl_from_IActivationFactory( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IBackgroundMediaPlayerStatics ))
-    {
-        *out = &impl->IBackgroundMediaPlayerStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct background_media_player_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -86,21 +66,8 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct background_media_player_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        EnterCriticalSection( &media_player_cs );
-        if (!impl->ref && impl->media_player)
-        {
-            IMediaPlayer_Release( impl->media_player );
-            impl->media_player = NULL;
-        }
-        LeaveCriticalSection( &media_player_cs );
-    }
-
     return ref;
 }
 
@@ -260,12 +227,51 @@ static const struct IBackgroundMediaPlayerStaticsVtbl background_media_player_st
 
 static struct background_media_player_statics background_media_player_statics =
 {
+    { NULL },
     {&factory_vtbl},
     {&background_media_player_statics_vtbl},
-    1,
 };
 
 static IActivationFactory *background_media_player_factory = &background_media_player_statics.IActivationFactory_iface;
+
+/* Table-driven IID dispatch (wine/winrt_object.h).  The statics object itself
+ * is never freed; the destroy hook carries the old refcount-zero side effect:
+ * the cached IMediaPlayer is dropped when the factory refcount hits 0. */
+static void WINAPI background_media_player_destroy( struct winrt_obj *obj )
+{
+    struct background_media_player_statics *impl = CONTAINING_RECORD( obj, struct background_media_player_statics, core );
+
+    EnterCriticalSection( &media_player_cs );
+    if (impl->media_player)
+    {
+        IMediaPlayer_Release( impl->media_player );
+        impl->media_player = NULL;
+    }
+    LeaveCriticalSection( &media_player_cs );
+}
+
+static const struct winrt_face_entry background_media_player_faces[] =
+{
+    { &IID_IActivationFactory, &background_media_player_statics.IActivationFactory_iface },
+    { &IID_IBackgroundMediaPlayerStatics, &background_media_player_statics.IBackgroundMediaPlayerStatics_iface },
+};
+
+static const struct winrt_type background_media_player_type =
+{
+    "Windows.Media.Playback.BackgroundMediaPlayer",
+    background_media_player_faces,
+    ARRAY_SIZE( background_media_player_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,                       /* activate */
+    background_media_player_destroy,
+};
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    if (reason == DLL_PROCESS_ATTACH)
+        winrt_obj_init( &background_media_player_statics.core, &background_media_player_type );
+    return TRUE;
+}
 
 HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
 {
