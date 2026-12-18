@@ -19,6 +19,7 @@
 #include "initguid.h"
 #include "private.h"
 #include "appmodel.h"
+#include <stdlib.h>
 
 #include "unixlib.h"
 #include "pri.h"
@@ -47,10 +48,29 @@ ULONG WINAPI RegisterAppConstrainedChangeNotification( PAPPCONSTRAIN_CHANGE_ROUT
 /***********************************************************************
  *           RegisterAppStateChangeNotification (twinapi.appcore.@)
  */
+/* The AppSDK lifecycle monitor registers for app-state changes and treats
+ * a failed registration as fatal — the notepad startup await stalls when
+ * the bootstrap cannot observe the app state (cycle-71).  Real Windows
+ * accepts the registration and delivers state transitions through the
+ * routine; a foreground app simply never transitions. */
+struct appstate_registration
+{
+    PAPPSTATE_CHANGE_ROUTINE routine;
+    void *context;
+};
+
 ULONG WINAPI RegisterAppStateChangeNotification( PAPPSTATE_CHANGE_ROUTINE routine, void *context, PAPPSTATE_REGISTRATION *reg )
 {
-    FIXME( "routine %p, context %p, reg %p - stub.\n", routine, context, reg );
-    return ERROR_CALL_NOT_IMPLEMENTED;
+    struct appstate_registration *r;
+
+    TRACE( "routine %p, context %p\n", routine, context );
+    if (!routine || !reg) return ERROR_INVALID_PARAMETER;
+    r = malloc( sizeof(*r) );
+    if (!r) return ERROR_OUTOFMEMORY;
+    r->routine = routine;
+    r->context = context;
+    *reg = (PAPPSTATE_REGISTRATION)r;
+    return ERROR_SUCCESS;
 }
 
 /***********************************************************************
@@ -66,7 +86,8 @@ void WINAPI UnregisterAppConstrainedChangeNotification( PAPPCONSTRAIN_REGISTRATI
  */
 void WINAPI UnregisterAppStateChangeNotification( PAPPSTATE_REGISTRATION reg )
 {
-    FIXME( "reg %p - stub.\n", reg );
+    TRACE( "reg %p\n", reg );
+    free( reg );
 }
 
 /* Async Operation Stub */
