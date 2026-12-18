@@ -909,7 +909,22 @@ BOOL xbf_exec_push_object( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off 
     }
     else if (is_app_type)
     {
-        xbf_exec_create_app_node( ec, cls_name, short_n, no_provider, using_ns, &el, &inst );
+        /* op 0x15/0x16 pushes with a parsed scalar/string carry the VALUE
+         * with the type marker (e.g. the media-player's PlaybackRate-keyed
+         * doubles): real XAML pushes the value and never activates the
+         * type — the activation lands on the app's generated codegen stub,
+         * whose NotImplementedException crosses the managed boundary and
+         * failfasts the runtime (cycle-85).  The element creation is for
+         * the object pushes (no parsed value) only. */
+        if ((op == 0x15 || op == 0x16) && sv.kind != UWP_RD_OBJ)
+        {
+            TRACE( "xbf_exec: value push %s kind %d, skipping provider activation\n",
+                   debugstr_w( cls_name ), sv.kind );
+        }
+        else
+        {
+            xbf_exec_create_app_node( ec, cls_name, short_n, no_provider, using_ns, &el, &inst );
+        }
     }
     else
     {
