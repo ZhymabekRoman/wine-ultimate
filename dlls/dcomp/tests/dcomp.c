@@ -2837,6 +2837,45 @@ static void test_enddraw_commit_gating_and_proxy_lifetime(HMODULE module)
     IDXGIDevice_Release(dxgi_device);
 }
 
+static void test_desktop_device_public_abi(void)
+{
+    IDCompositionDesktopDevice *desktop_device;
+    IDCompositionTarget *target = (IDCompositionTarget *)0xdeadbeef;
+    IDXGIDevice *dxgi_device;
+    ULONG refcount;
+    HRESULT hr;
+    HWND hwnd;
+
+    if (!(dxgi_device = create_device(D3D10_CREATE_DEVICE_BGRA_SUPPORT)))
+    {
+        skip("Failed to create device.\n");
+        return;
+    }
+
+    /* The WinUI3 glue QIs IID_IDCompositionDesktopDevice and calls
+     * CreateTargetForHwnd through the PUBLIC ABI slot 7 (after IUnknown +
+     * CreateDevice/CreateSwapChain/CreateDesktop/CreateDesktopDevice).
+     * Cycle-63: the private slot-ABI vtbl served CreateSurfaceFactory
+     * there and the glue's noexcept wrapper terminated. */
+    hr = pDCompositionCreateDevice2((IUnknown *)dxgi_device,
+            &IID_IDCompositionDesktopDevice, (void **)&desktop_device);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+
+    hwnd = CreateWindowW(L"static", L"test", WS_POPUP, 0, 0, 1, 1, 0, 0, 0, 0);
+    ok(!!hwnd, "Failed to create a test window.\n");
+
+    hr = IDCompositionDesktopDevice_CreateTargetForHwnd(desktop_device, hwnd, FALSE, &target);
+    ok(hr == S_OK, "CreateTargetForHwnd through the public ABI slot 7 got hr %#lx.\n", hr);
+    ok(target && target != (IDCompositionTarget *)0xdeadbeef,
+            "CreateTargetForHwnd returned no target.\n");
+    if (SUCCEEDED(hr))
+        IDCompositionTarget_Release(target);
+
+    IDCompositionDesktopDevice_Release(desktop_device);
+    refcount = IDXGIDevice_Release(dxgi_device);
+    ok(!refcount, "Device has %lu references left.\n", refcount);
+}
+
 START_TEST(dcomp)
 {
     HMODULE module;
@@ -2872,6 +2911,7 @@ START_TEST(dcomp)
     test_device_Commit();
     test_device_CreateSurfaceFactory();
     test_device_CreateTargetForHwnd();
+    test_desktop_device_public_abi();
     test_device_CreateVisual();
     test_surface_factory_CreateSurface();
     test_surface_begin_end_Draw();

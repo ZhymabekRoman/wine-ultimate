@@ -278,6 +278,13 @@ static HRESULT STDMETHODCALLTYPE device_QueryInterface(IDCompositionDevice *ifac
         *out = &dcomp_6b556968_obj;
         return S_OK;
     }
+    else if (device->version >= 2
+             && dcomp_is_equal_guid(iid, &IID_IDCompositionDesktopDevice))
+    {
+        IUnknown_AddRef(&device->IDCompositionDeviceUnknown_iface);
+        *out = &device->winui3_face;
+        return S_OK;
+    }
     else if ((device->version >= 2
               && (dcomp_is_equal_guid(iid, &IID_IDCompositionDevice2)
                   || dcomp_is_equal_guid(iid, &IID_IDCompositionDevice3)
@@ -2177,6 +2184,128 @@ static HRESULT STDMETHODCALLTYPE desktop_device_reserved_slot129(IDCompositionDe
  * slots 3..24 and are identical in both layouts), so the device effect creation
  * methods must not be called through an IDCompositionDevice3 pointer.
  */
+/* The real Windows IDCompositionDesktopDevice ABI (10 slots), served for
+ * IID_IDCompositionDesktopDevice — the WinUI3 glue calls CreateTargetForHwnd
+ * through slot 7 (cycle-63: the private slot-ABI vtbl put CreateSurfaceFactory
+ * there and the glue terminated inside its noexcept wrapper). */
+typedef struct
+{
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(struct winui3_desktop_device_face *,
+            REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(struct winui3_desktop_device_face *);
+    ULONG (STDMETHODCALLTYPE *Release)(struct winui3_desktop_device_face *);
+    HRESULT (STDMETHODCALLTYPE *Commit)(struct winui3_desktop_device_face *);
+    HRESULT (STDMETHODCALLTYPE *WaitForCommitCompletion)(struct winui3_desktop_device_face *);
+    HRESULT (STDMETHODCALLTYPE *GetFrameStatistics)(struct winui3_desktop_device_face *, void *);
+    HRESULT (STDMETHODCALLTYPE *CheckDeviceState)(struct winui3_desktop_device_face *, BOOL *);
+    HRESULT (STDMETHODCALLTYPE *CreateTargetForHwnd)(struct winui3_desktop_device_face *,
+            HWND, BOOL, void **);
+    HRESULT (STDMETHODCALLTYPE *CreateSurfaceFromHandle)(struct winui3_desktop_device_face *,
+            HANDLE, void **);
+    HRESULT (STDMETHODCALLTYPE *CreateSurfaceFromHwnd)(struct winui3_desktop_device_face *,
+            HWND, void **);
+} winui3_desktop_device_vtbl_t;
+
+static HRESULT WINAPI winui3_dd_QueryInterface(struct winui3_desktop_device_face *face,
+        REFIID iid, void **out)
+{
+    struct composition_device *device = face->device;
+    return device_QueryInterface(&device->IDCompositionDevice_iface, iid, out);
+}
+
+static ULONG WINAPI winui3_dd_AddRef(struct winui3_desktop_device_face *face)
+{
+    struct composition_device *device = face->device;
+    return IUnknown_AddRef(&device->IDCompositionDeviceUnknown_iface);
+}
+
+static ULONG WINAPI winui3_dd_Release(struct winui3_desktop_device_face *face)
+{
+    struct composition_device *device = face->device;
+    return IUnknown_Release(&device->IDCompositionDeviceUnknown_iface);
+}
+
+static HRESULT WINAPI winui3_dd_Commit(struct winui3_desktop_device_face *face)
+{
+    struct composition_device *device = face->device;
+    return desktop_device_Commit(&device->IDCompositionDeviceUnknown_iface);
+}
+
+static HRESULT WINAPI winui3_dd_WaitForCommitCompletion(struct winui3_desktop_device_face *face)
+{
+    struct composition_device *device = face->device;
+    return desktop_device_WaitForCommitCompletion(&device->IDCompositionDeviceUnknown_iface);
+}
+
+static HRESULT WINAPI winui3_dd_GetFrameStatistics(struct winui3_desktop_device_face *face, void *statistics)
+{
+    struct composition_device *device = face->device;
+    return desktop_device_GetFrameStatistics(&device->IDCompositionDeviceUnknown_iface,
+            (DCOMPOSITION_FRAME_STATISTICS *)statistics);
+}
+
+static HRESULT WINAPI winui3_dd_CheckDeviceState(struct winui3_desktop_device_face *face, BOOL *valid)
+{
+    struct composition_device *device = face->device;
+    return device_CheckDeviceState(&device->IDCompositionDevice_iface, valid);
+}
+
+static HRESULT WINAPI winui3_dd_CreateTargetForHwnd(struct winui3_desktop_device_face *face,
+        HWND hwnd, BOOL topmost, void **target)
+{
+    struct composition_device *device = face->device;
+
+    TRACE("winui3 CreateTargetForHwnd hwnd %p topmost %d.\n", hwnd, topmost);
+    return desktop_device_CreateTargetForHwnd(&device->IDCompositionDeviceUnknown_iface,
+            hwnd, topmost, (IDCompositionTarget **)target);
+}
+
+static HRESULT WINAPI winui3_dd_CreateSurfaceFromHandle(struct winui3_desktop_device_face *face,
+        HANDLE handle, void **surface)
+{
+    struct composition_device *device = face->device;
+    return desktop_device_CreateSurfaceFromHandle(&device->IDCompositionDeviceUnknown_iface,
+            handle, (IUnknown **)surface);
+}
+
+static HRESULT WINAPI winui3_dd_CreateSurfaceFromHwnd(struct winui3_desktop_device_face *face,
+        HWND hwnd, void **surface)
+{
+    struct composition_device *device = face->device;
+    return desktop_device_CreateSurfaceFromHwnd(&device->IDCompositionDeviceUnknown_iface,
+            hwnd, (IUnknown **)surface);
+}
+
+static const struct
+{
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(struct winui3_desktop_device_face *,
+            REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(struct winui3_desktop_device_face *);
+    ULONG (STDMETHODCALLTYPE *Release)(struct winui3_desktop_device_face *);
+    HRESULT (STDMETHODCALLTYPE *Commit)(struct winui3_desktop_device_face *);
+    HRESULT (STDMETHODCALLTYPE *WaitForCommitCompletion)(struct winui3_desktop_device_face *);
+    HRESULT (STDMETHODCALLTYPE *GetFrameStatistics)(struct winui3_desktop_device_face *, void *);
+    HRESULT (STDMETHODCALLTYPE *CheckDeviceState)(struct winui3_desktop_device_face *, BOOL *);
+    HRESULT (STDMETHODCALLTYPE *CreateTargetForHwnd)(struct winui3_desktop_device_face *,
+            HWND, BOOL, void **);
+    HRESULT (STDMETHODCALLTYPE *CreateSurfaceFromHandle)(struct winui3_desktop_device_face *,
+            HANDLE, void **);
+    HRESULT (STDMETHODCALLTYPE *CreateSurfaceFromHwnd)(struct winui3_desktop_device_face *,
+            HWND, void **);
+} winui3_desktop_device_vtbl =
+{
+    winui3_dd_QueryInterface,
+    winui3_dd_AddRef,
+    winui3_dd_Release,
+    winui3_dd_Commit,
+    winui3_dd_WaitForCommitCompletion,
+    winui3_dd_GetFrameStatistics,
+    winui3_dd_CheckDeviceState,
+    winui3_dd_CreateTargetForHwnd,
+    winui3_dd_CreateSurfaceFromHandle,
+    winui3_dd_CreateSurfaceFromHwnd,
+};
+
 static const struct IDCompositionDeviceUnknownVtbl desktop_device_vtbl =
 {
     /* IUnknown methods */
@@ -2330,6 +2459,8 @@ static HRESULT create_device(int version, IUnknown *rendering_device, REFIID iid
     list_init(&device->targets);
     device->IDCompositionDevice_iface.lpVtbl = &device_vtbl;
     device->IDCompositionDeviceUnknown_iface.lpVtbl = &desktop_device_vtbl;
+    device->winui3_face.lpVtbl = &winui3_desktop_device_vtbl;
+    device->winui3_face.device = device;
     device->version = version;
     device->ref = 1;
     QueryPerformanceFrequency(&device->qpc_freq);
