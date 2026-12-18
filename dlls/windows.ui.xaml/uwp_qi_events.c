@@ -60,6 +60,9 @@ enum uwp_qi_guard
     QI_GUARD_NOT_LOADED_SURFACE,
     QI_GUARD_TOGGLE_SWITCH,
     QI_GUARD_COLLECTION,
+    QI_GUARD_TWOPANE,
+    QI_GUARD_ANIM_ICON,
+    QI_GUARD_ANIM_VISUAL_SOURCE,
 };
 
 #define UWP_QI_MAP_SIZE 512
@@ -612,6 +615,15 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
          * InvalidCastException 80004002 when this QI missed. */
         static const GUID IID_INavigationViewItem_WinUI2 =
             { 0x143324cb, 0xbb4c, 0x5261, { 0xad, 0x98, 0xa3, 0x1b, 0x4b, 0x57, 0xa0, 0xcc } };
+        /* The clock's HomePage XBF types (cycle-68): the app's Microsoft.WinUI
+         * metadata derives these pinterface IIDs — each miss failfasted the
+         * app with InvalidCastException 80004002. */
+        static const GUID IID_ITwoPaneView_WinUI =
+            { 0x85edc585, 0x1481, 0x5477, { 0xbb, 0x12, 0x2a, 0x18, 0xa3, 0x2b, 0x83, 0x4e } };
+        static const GUID IID_IAnimatedIcon_WinUI =
+            { 0xf705dfda, 0x8196, 0x56d0, { 0x8d, 0xcf, 0x2b, 0x66, 0xc2, 0xae, 0xd7, 0x91 } };
+        static const GUID IID_IAnimatedVisualSource_WinUI =
+            { 0x1a3b53a7, 0xa8fe, 0x59a1, { 0xb5, 0x44, 0x43, 0xa4, 0xd9, 0xc8, 0x1e, 0xf2 } };
         static const GUID IID_INavigationViewItemBase_WinUI =
             { 0x33586494, 0xaf48, 0x513f, { 0xbe, 0x4d, 0xf6, 0x45, 0xe8, 0xc8, 0x90, 0x05 } };
         static const GUID IID_INavigationViewItemSeparator_WinUI =
@@ -736,6 +748,9 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
         QI_ADD( IID_IItemsRepeater_WinUI, IPanel_iface );
         QI_ADD( IID_INavigationViewItem_WinUI, IStyle_iface );
         QI_ADD_G( IID_INavigationViewItem_WinUI2, IStyle_iface, QI_GUARD_NAVVIEW_ITEM );
+        QI_ADD_G( IID_ITwoPaneView_WinUI, IStyle_iface, QI_GUARD_TWOPANE );
+        QI_ADD_G( IID_IAnimatedIcon_WinUI, IStyle_iface, QI_GUARD_ANIM_ICON );
+        QI_ADD_G( IID_IAnimatedVisualSource_WinUI, IStyle_iface, QI_GUARD_ANIM_VISUAL_SOURCE );
         QI_ADD( IID_INavigationViewItemBase_WinUI, IStyle_iface );
         QI_ADD( IID_INavigationViewItemSeparator_WinUI, IStyle_iface );
         QI_ADD( IID_IVisualState_WinUI, IStyle_iface );
@@ -1029,6 +1044,15 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
                     break;
                 case QI_GUARD_NAVVIEW_ITEM:
                     ok = (impl->class_flags2 & UWP_CF2_NAVVIEW_ITEM_WINUI) != 0;
+                    break;
+                case QI_GUARD_TWOPANE:
+                    ok = (impl->class_flags2 & UWP_CF2_TWOPANEVIEW_WINUI) != 0;
+                    break;
+                case QI_GUARD_ANIM_ICON:
+                    ok = (impl->class_flags2 & UWP_CF2_ANIMATED_ICON_WINUI) != 0;
+                    break;
+                case QI_GUARD_ANIM_VISUAL_SOURCE:
+                    ok = (impl->class_flags2 & UWP_CF2_ANIM_VISUAL_SOURCE) != 0;
                     break;
                 case QI_GUARD_SCROLL_VIEWER:
                     ok = (impl->kind == UWP_KIND_SCROLL_VIEWER || uwp_is_scroll_viewer( impl ));

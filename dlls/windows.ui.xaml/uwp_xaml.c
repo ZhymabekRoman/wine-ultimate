@@ -149,6 +149,9 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
     if (wcsstr( cls, L"Ease" ) || wcsstr( cls, L"EasingFunction" )) flags2 |= UWP_CF2_EASE;
     if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.NavigationView" )) flags2 |= UWP_CF2_NAVVIEW_WINUI;
     if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.NavigationViewItem" )) flags2 |= UWP_CF2_NAVVIEW_ITEM_WINUI;
+    if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.TwoPaneView" )) flags2 |= UWP_CF2_TWOPANEVIEW_WINUI;
+    if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.AnimatedIcon" )) flags2 |= UWP_CF2_ANIMATED_ICON_WINUI;
+    if (wcsstr( cls, L"AnimatedVisuals." )) flags2 |= UWP_CF2_ANIM_VISUAL_SOURCE;
     if (wcsstr( cls, L"Grid" )) flags2 |= UWP_CF2_GRID;
     if (!wcscmp( cls, L"Windows.UI.Xaml.VisualState" ) ||
         !wcscmp( cls, L"Microsoft.UI.Xaml.VisualState" )) flags2 |= UWP_CF2_VISUAL_STATE;

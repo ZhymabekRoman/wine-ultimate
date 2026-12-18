@@ -3837,6 +3837,51 @@ static void test_navigation_view_item_cast_shape(void)
     IInspectable_Release( obj );
 }
 
+static void test_winui3_clock_types_cast_shape(void)
+{
+    static const struct { const WCHAR *cls; DWORD len; GUID iid; const char *what; }
+        probes[] =
+    {
+        { L"Microsoft.UI.Xaml.Controls.TwoPaneView", 44,
+          { 0x85edc585, 0x1481, 0x5477, { 0xbb, 0x12, 0x2a, 0x18, 0xa3, 0x2b, 0x83, 0x4e } },
+          "TwoPaneView" },
+        { L"Microsoft.UI.Xaml.Controls.AnimatedIcon", 44,
+          { 0xf705dfda, 0x8196, 0x56d0, { 0x8d, 0xcf, 0x2b, 0x66, 0xc2, 0xae, 0xd7, 0x91 } },
+          "AnimatedIcon" },
+        { L"Microsoft.UI.Xaml.Controls.AnimatedVisuals.AnimatedBackVisualSource", 70,
+          { 0x1a3b53a7, 0xa8fe, 0x59a1, { 0xb5, 0x44, 0x43, 0xa4, 0xd9, 0xc8, 0x1e, 0xf2 } },
+          "AnimatedBackVisualSource" },
+    };
+    unsigned int i;
+
+    for (i = 0; i < ARRAY_SIZE(probes); i++)
+    {
+        IActivationFactory *af = NULL;
+        IInspectable *obj = NULL, *iface = NULL;
+        HSTRING str = NULL;
+        HRESULT hr;
+
+        WindowsCreateString( probes[i].cls, probes[i].len, &str );
+        hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&af );
+        WindowsDeleteString( str );
+        ok( hr == S_OK && af != NULL, "%s factory hr %#lx\n", probes[i].what, hr );
+        if (FAILED(hr) || !af) continue;
+
+        hr = IActivationFactory_ActivateInstance( af, &obj );
+        IActivationFactory_Release( af );
+        ok( hr == S_OK && obj != NULL, "%s ActivateInstance hr %#lx\n", probes[i].what, hr );
+        if (FAILED(hr) || !obj) continue;
+
+        /* The clock's HomePage casts these to their typed interfaces; the
+         * app's Microsoft.WinUI metadata derives the probed pinterface
+         * IIDs (cycle-67/68: each miss failfasts the app). */
+        hr = IInspectable_QueryInterface( obj, &probes[i].iid, (void **)&iface );
+        ok( hr == S_OK, "%s QI app IID hr %#lx\n", probes[i].what, hr );
+        if (SUCCEEDED(hr)) IInspectable_Release( iface );
+        IInspectable_Release( obj );
+    }
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -3845,6 +3890,7 @@ START_TEST(xaml)
     ok( hr == S_OK, "RoInitialize failed, hr %#lx\n", hr );
 
     test_navigation_view_item_cast_shape();
+    test_winui3_clock_types_cast_shape();
 
     test_BitmapImage_factory_agile();
     test_BitmapSource_composable_factory();
