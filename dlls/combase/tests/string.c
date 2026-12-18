@@ -26,6 +26,7 @@
 #include "winstring.h"
 
 #include "wine/test.h"
+#include "wine/winrt_census.h"
 
 #define check_string(str, content, length, has_null) _check_string(__LINE__, str, content, length, has_null)
 static void _check_string(int line, HSTRING str, LPCWSTR content, UINT32 length, BOOL has_null)
@@ -1051,6 +1052,74 @@ static void test_virtualized_duplicate_lifetime(void)
     ok(WindowsDeleteString( handle ) == S_OK, "Failed to delete the post-teardown string\n");
 }
 
+/* Phase 3 census unification: the buffered writer flushes queued entries to
+ * <category>_census.log and enforces the 16-entries-per-category cap. */
+static void test_census(void)
+{
+    static const char dir[] = "Z:\\var\\tmp\\wa-lanes\\logs";
+    static const char path[] = "Z:\\var\\tmp\\wa-lanes\\logs\\censustest_census.log";
+    char buf[4096];
+    DWORD read, i;
+    int lines, caps;
+    HANDLE file;
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
+
+    CreateDirectoryA( dir, &sa );   /* ok if it exists */
+    DeleteFileA( path );
+
+    SetEnvironmentVariableA( "WINRT_CENSUS", "censustest" );
+
+    /* isolation probe: the same NT path written inline from this thread */
+    {
+        static const WCHAR probe_w[] = L"\\??\\Z:\\var\\tmp\\wa-lanes\\logs\\censustest_census.log";
+        UNICODE_STRING str;
+        OBJECT_ATTRIBUTES attr;
+        IO_STATUS_BLOCK iosb;
+        HANDLE handle;
+        char line[] = "probe\n";
+
+        RtlInitUnicodeString( &str, probe_w );
+        InitializeObjectAttributes( &attr, &str, OBJ_CASE_INSENSITIVE, NULL, NULL );
+        ok( !NtCreateFile( &handle, FILE_APPEND_DATA | SYNCHRONIZE, &attr, &iosb, NULL,
+                           FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           FILE_OPEN_IF, FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0 ),
+            "inline probe NtCreateFile failed\n" );
+        NtWriteFile( handle, NULL, NULL, NULL, &iosb, line, strlen( line ), NULL, NULL );
+        NtClose( handle );
+    }
+    DeleteFileA( path );   /* drop the probe line: the count below is cap-only */
+
+    for (i = 0; i < 20; i++)
+        winrt_census_log( "censustest", "e%d", i );
+
+    ok( winrt_census_state.init == 2, "census not initialized (init=%d)\n", winrt_census_state.init );
+    ok( winrt_census_state.enabled_count == 1, "census categories=%d\n", winrt_census_state.enabled_count );
+    ok( winrt_census_state.thread != NULL, "census writer thread missing\n" );
+    ok( winrt_census_drain( 10000 ), "census writer did not flush in time\n" );
+    ok( winrt_census_state.writer_ticks > 0, "census writer never ran (ticks=0)\n" );
+    ok( !winrt_census_state.writer_status, "census NtCreateFile failed %#x\n", winrt_census_state.writer_status );
+
+    file = CreateFileA( path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                        OPEN_EXISTING, 0, NULL );
+    ok( file != INVALID_HANDLE_VALUE, "census log missing\n" );
+    if (file == INVALID_HANDLE_VALUE) return;
+    ReadFile( file, buf, sizeof(buf) - 1, &read, NULL );
+    CloseHandle( file );
+    buf[read] = 0;
+
+    lines = 0;
+    for (i = 0; (DWORD)i < read; i++) if (buf[i] == '\n') lines++;
+    ok( lines == 16, "census cap: got %d lines, expected 16\n", lines );
+
+    caps = 0;
+    for (i = 0; (DWORD)i < read - 2; i++)
+        if (!strncmp( buf + i, "e15", 3 )) caps++;
+    ok( caps == 1, "census entries beyond the cap leaked (e15 seen %d times)\n", caps );
+
+    DeleteFileA( path );
+    SetEnvironmentVariableA( "WINRT_CENSUS", NULL );
+}
+
 START_TEST(string)
 {
     test_create_delete();
@@ -1065,4 +1134,5 @@ START_TEST(string)
     test_marshal();
     test_virtualized_hstring();
     test_virtualized_duplicate_lifetime();
+    test_census();
 }
