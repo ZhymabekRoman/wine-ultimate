@@ -217,3 +217,5 @@ extern IActivationFactory *notes_preview_factory;
 extern IActivationFactory *notes_show_options_factory;
 
 #endif
+
+HRESULT WINAPI appmodel_DllGetClassObject( REFCLSID clsid, REFIID riid, void **out );

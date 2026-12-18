@@ -340,6 +340,8 @@ static const void *startup_task_factory_vtbl[] =
 
 HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
 {
+    HRESULT hr = appmodel_DllGetClassObject( clsid, riid, out );
+    if (hr != CLASS_E_CLASSNOTAVAILABLE) return hr;
     FIXME( "clsid %s, riid %s, out %p stub!\n", debugstr_guid(clsid), debugstr_guid(riid), out );
     return CLASS_E_CLASSNOTAVAILABLE;
 }

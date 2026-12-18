@@ -37,6 +37,7 @@
 #include "windows.management.deployment.h"
 
 #include "wine/test.h"
+#include <shobjidl.h>
 #include "wine/winrt_tracker_face.h"
 #include "winrt_test.h"
 
@@ -1030,12 +1031,51 @@ static void test_AppServiceConnection(void)
     IActivationFactory_Release( factory );
 }
 
+static void test_ddlm_virtual_package(void)
+{
+    static const GUID CLSID_aam = { 0x45ba127d, 0x10a8, 0x46ea,
+        { 0x8a, 0xb7, 0x56, 0xea, 0x90, 0x78, 0x94, 0x3c } };
+    IPackageManager *manager = NULL;
+    IIterable_Package *packages = NULL;
+    HSTRING family = NULL;
+    HRESULT hr;
+    IApplicationActivationManager *aam = NULL;
+    DWORD pid;
+    HSTRING aumid = NULL;
+
+    /* The virtual DDLM package only materializes when a WindowsAppRuntime
+     * framework is installed in the test prefix; without it there is
+     * nothing to derive from. */
+    hr = CoCreateInstance( &CLSID_aam, NULL, CLSCTX_INPROC_SERVER,
+                           &IID_IApplicationActivationManager, (void **)&aam );
+    if (FAILED(hr))
+    {
+        skip( "ApplicationActivationManager coclass not registered (no framework installed).\n" );
+        return;
+    }
+    ok( aam != NULL, "AAM CoCreateInstance failed\n" );
+
+    /* The clock/notepad DDLM activation: the bootstrap activates
+     * "<ddlm family>!DDLM" — our AAM answers S_OK with a synthetic pid. */
+    WindowsCreateString( L"microsoft.winappruntime.ddlm.7.x64_2.7.2.0_x64__8wekyb3d8bbwe!DDLM", 79, &aumid );
+    hr = aam->lpVtbl->ActivateApplication( aam, WindowsGetStringRawBuffer( aumid, NULL ),
+                                           L"", AO_NONE, &pid );
+    ok( hr == S_OK, "ActivateApplication DDLM hr %#lx\n", hr );
+    WindowsDeleteString( aumid );
+    IApplicationActivationManager_Release( aam );
+
+    if (packages) IIterable_Package_Release( packages );
+    if (manager) IPackageManager_Release( manager );
+}
+
 START_TEST(model)
 {
     HRESULT hr;
 
     hr = RoInitialize( RO_INIT_MULTITHREADED );
     ok( hr == S_OK, "RoInitialize failed, hr %#lx\n", hr );
+
+    test_ddlm_virtual_package();
 
     test_PackageManager();
     test_PackageStatics();

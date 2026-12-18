@@ -200,6 +200,197 @@ void collect_extra_appmodel_packages( struct registration *reg, const WCHAR *fam
  * for. The SID is the single user a prefix has, so the ByUserSecurityId
  * methods answer the same set the plain ones do; types selects frameworks,
  * apps, or both (0 answers both). */
+/* The Windows App SDK bootstrap (MddBootstrapInitialize) enumerates the
+ * DDLM family to find a lifetime-manager app; without one it retries the
+ * whole initialization every 3 seconds forever (cycle-71/72).  Under wine
+ * the lifetime manager's purpose — holding the framework package against
+ * OS servicing — is vacuous, so we materialize a manifest-only DDLM
+ * package derived from the installed WindowsAppRuntime framework: same
+ * version, publisher and architecture, description in the exact shape the
+ * bootstrap's FindDDLMViaEnumeration matches
+ * ("Microsoft Windows App Runtime DDLM <major>.<minor> <version>"). */
+static void ensure_virtual_ddlm_package( struct registration *reg )
+{
+    static const WCHAR ddlm_prefix[] = L"microsoft.winappruntime.ddlm.";
+    static const WCHAR fw_family_prefix[] = L"Microsoft.WindowsAppRuntime.";
+    ULONG i;
+    WCHAR fw_full[PACKAGE_FULL_NAME_MAX_LENGTH + 1] = { 0 };
+    WCHAR fw_path[512] = { 0 };
+    const WCHAR *dash;
+    WCHAR minor[8] = { 0 };
+    const WCHAR *ver_start, *ver_end;
+    SIZE_T ver_len;
+    WCHAR version[64] = { 0 };
+    WCHAR publisher[128] = { 0 };
+    WCHAR arch[16] = L"x64";
+    WCHAR name[128], full_name[PACKAGE_FULL_NAME_MAX_LENGTH + 1];
+    WCHAR dir[512], manifest_path[600];
+    WCHAR desc[192];
+    HKEY root, sub;
+    DWORD disp;
+    HANDLE handle;
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, FALSE };
+    static const WCHAR manifest[] =
+        L"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        L"<Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\"\n"
+        L"         xmlns:uap=\"http://schemas.microsoft.com/appx/manifest/uap/windows10\">\n"
+        L"  <Identity Name=\"%s\" Version=\"%s\" Publisher=\"%s\" />\n"
+        L"  <Properties>\n"
+        L"    <DisplayName>Windows App Runtime DDLM</DisplayName>\n"
+        L"    <PublisherDescription>%s</PublisherDescription>\n"
+        L"    <Description>Microsoft Windows App Runtime DDLM %s %s</Description>\n"
+        L"  </Properties>\n"
+        L"  <Resources>\n"
+        L"    <Resource Language=\"en-us\" />\n"
+        L"  </Resources>\n"
+        L"  <Applications>\n"
+        L"    <Application Id=\"DDLM\">\n"
+        L"      <uap:VisualElements DisplayName=\"DDLM\" Square150x150Logo=\"placeholder.png\"\n"
+        L"                           Square44x44Logo=\"placeholder.png\" Description=\"DDLM\"\n"
+        L"                           BackgroundColor=\"transparent\" />\n"
+        L"    </Application>\n"
+        L"  </Applications>\n"
+        L"</Package>\n";
+
+    /* Already registered? */
+    for (i = 0; i < reg->count; i++)
+        if (!wcsnicmp( reg->records[i].full_name, ddlm_prefix, ARRAY_SIZE( ddlm_prefix ) - 1 ))
+            return;
+
+    /* Find the installed WindowsAppRuntime framework to derive from. */
+    for (i = 0; i < reg->count; i++)
+    {
+        if (!wcsnicmp( reg->records[i].family_name, fw_family_prefix, ARRAY_SIZE( fw_family_prefix ) - 1 ))
+        {
+            lstrcpynW( fw_full, reg->records[i].full_name, ARRAY_SIZE( fw_full ) );
+            lstrcpynW( fw_path, reg->records[i].path, ARRAY_SIZE( fw_path ) );
+            break;
+        }
+    }
+    if (!fw_full[0]) return;
+
+    /* <major>.<minor> from the framework's version field. */
+    ver_start = wcsrchr( fw_full, L'_' );
+    if (!ver_start) return;
+    ver_start++;                              /* version "2.7.2.0_x64__pub" */
+    ver_end = wcschr( ver_start, L'_' );
+    if (!ver_end) return;
+    ver_len = ver_end - ver_start;
+    if (ver_len >= ARRAY_SIZE( version )) return;
+    memcpy( version, ver_start, ver_len * sizeof(WCHAR) );
+    version[ver_len] = 0;
+
+    /* minor = the second version component ("7" of "2.7"). */
+    {
+        const WCHAR *p = version, *dot2 = NULL;
+        int dots = 0;
+        for (; *p; p++)
+        {
+            if (*p == L'.')
+            {
+                if (++dots == 2) { dot2 = p + 1; break; }
+            }
+        }
+        if (!dot2) return;
+        for (i = 0; dot2[i] && dot2[i] != L'.'; i++)
+            if (i < ARRAY_SIZE( minor ) - 1) minor[i] = dot2[i];
+        minor[i] = 0;
+    }
+
+    /* Publisher = the framework full name's suffix after the last '_'. */
+    dash = wcsrchr( fw_full, L'_' );
+    dash = wcsrchr( fw_full - 1, L'_' );  /* second-to-last separator */
+    {
+        const WCHAR *p = fw_full + lstrlenW( fw_full ) - 1;
+        int underscores = 0;
+        while (p > fw_full)
+        {
+            if (*p == L'_')
+            {
+                if (++underscores == 2) { dash = p + 1; break; }
+            }
+            p--;
+        }
+        if (!dash) return;
+        lstrcpynW( publisher, dash, ARRAY_SIZE( publisher ) );
+    }
+
+    lstrcpyW( name, ddlm_prefix );
+    lstrcatW( name, minor );
+    lstrcatW( name, L"." );
+    lstrcatW( name, arch );
+
+    lstrcpyW( full_name, name );
+    lstrcatW( full_name, L"_" );
+    lstrcatW( full_name, version );
+    lstrcatW( full_name, L"_" );
+    lstrcatW( full_name, publisher );
+
+    swprintf( desc, ARRAY_SIZE( desc ), L"Microsoft Windows App Runtime DDLM %s %s", version, version );
+
+    /* Materialize the manifest-only package dir next to the framework. */
+    {
+        const WCHAR *slash = wcsrchr( fw_path, L'\\' );
+        if (!slash) return;
+        lstrcpynW( dir, fw_path, (int)(slash - fw_path + 1) + 1 );
+        dir[slash - fw_path + 1] = 0;
+        lstrcatW( dir, full_name );
+    }
+
+    handle = CreateFileW( dir, GENERIC_READ | GENERIC_WRITE, 0, &sa,
+                          CREATE_NEW, FILE_FLAG_BACKUP_SEMANTICS | FILE_ATTRIBUTE_DIRECTORY, NULL );
+    if (handle == INVALID_HANDLE_VALUE && GetLastError() != ERROR_ALREADY_EXISTS) return;
+    if (handle != INVALID_HANDLE_VALUE) CloseHandle( handle );
+
+    swprintf( manifest_path, ARRAY_SIZE( manifest_path ), L"%s\\AppxManifest.xml", dir );
+    handle = CreateFileW( manifest_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
+    if (handle == INVALID_HANDLE_VALUE) return;
+    {
+        char utf8[2048];
+        DWORD written;
+        int n = WideCharToMultiByte( CP_UTF8, 0, manifest, -1, utf8, sizeof(utf8), NULL, NULL );
+        WriteFile( handle, utf8, n - 1, &written, NULL );
+        CloseHandle( handle );
+    }
+
+    /* Register in the AppModel repository (the enumeration source). */
+    root = HKEY_CURRENT_USER;
+    if (!RegCreateKeyExW( root,
+                          L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages",
+                          0, NULL, 0, KEY_WRITE, NULL, &sub, &disp ))
+    {
+        HKEY pkg;
+        if (!RegCreateKeyExW( sub, full_name, 0, NULL, 0, KEY_WRITE, NULL, &pkg, &disp ))
+        {
+            DWORD zero = 0;
+            RegSetKeyValueW( pkg, NULL, L"PackageFullName", REG_SZ, full_name, (lstrlenW( full_name ) + 1) * sizeof(WCHAR) );
+            RegSetKeyValueW( pkg, NULL, L"PackageRootFolder", REG_SZ, dir, (lstrlenW( dir ) + 1) * sizeof(WCHAR) );
+            RegSetKeyValueW( pkg, NULL, L"Framework", REG_DWORD, &zero, sizeof(zero) );
+            RegCloseKey( pkg );
+
+            /* The AppSDK bootstrap CoCreates the shell activation manager
+             * (CLSCTX_INPROC_SERVER) to activate the DDLM app; the coclass
+             * has no builtin registration on its own — point it at our
+             * windows.applicationmodel host (appxactivation.c). */
+            if (!RegCreateKeyExW( HKEY_LOCAL_MACHINE,
+                                  L"Software\\Classes\\CLSID\\{45ba127d-10a8-46ea-8ab7-56ea9078943c}\\InprocServer32",
+                                  0, NULL, 0, KEY_WRITE, NULL, &pkg, &disp ))
+            {
+                WCHAR dll_path[MAX_PATH];
+                DWORD len = GetModuleFileNameW( GetModuleHandleW( L"windows.applicationmodel.dll" ),
+                                                dll_path, MAX_PATH );
+                if (len && len < MAX_PATH)
+                    RegSetKeyValueW( pkg, NULL, NULL, REG_SZ, dll_path, (len + 1) * sizeof(WCHAR) );
+                RegCloseKey( pkg );
+            }
+        }
+        RegCloseKey( sub );
+    }
+
+    reg_upsert_package( reg, full_name, dir, FALSE );
+    TRACE( "virtual DDLM package %s generated\n", debugstr_w( full_name ) );
+}
+
 static HRESULT find_packages( const WCHAR *family, const WCHAR *name, const WCHAR *publisher,
                               PackageTypes types, IIterable_Package **packages )
 {
@@ -211,6 +402,19 @@ static HRESULT find_packages( const WCHAR *family, const WCHAR *name, const WCHA
 
     if (!packages) return E_INVALIDARG;
     if (!(reg = calloc( 1, sizeof(*reg) ))) return E_OUTOFMEMORY;
+    {
+        /* Materialize the virtual DDLM package once a WindowsAppRuntime
+         * framework is installed — before the filtered read, so the
+         * generated registry entry shows up in this enumeration. */
+        struct registration *fw_reg = calloc( 1, sizeof(*fw_reg) );
+        if (fw_reg)
+        {
+            registration_read( fw_reg, NULL, NULL, NULL );
+            collect_extra_appmodel_packages( fw_reg, NULL, NULL, NULL );
+            ensure_virtual_ddlm_package( fw_reg );
+            free( fw_reg );
+        }
+    }
     registration_read( reg, family, name, publisher );
     collect_extra_appmodel_packages( reg, family, name, publisher );
 
