@@ -326,7 +326,18 @@ static void test_DCompositionCreateDevice2(void)
     check_interface(dcomp_device, &IID_IDCompositionDevice2, TRUE);
     check_interface(dcomp_device, &IID_IDCompositionDesktopDevice, TRUE);
     check_interface(dcomp_device, &IID_IDCompositionDesktopDevicePartner, TRUE);
-    check_inherited_interface(dcomp_device, &IID_IDCompositionDesktopDevice, &IID_IDCompositionDesktopDevicePartner);
+    /* The {5f4633fe} QI serves the real-Windows 10-slot ABI face (a distinct
+     * object) so the WinUI3 glue's slot calls land correctly; only IUnknown
+     * identity is COM-mandated, and the face deliberately diverges from the
+     * partner pointer (cycle-65). */
+    {
+        void *dd = NULL, *ddp = NULL;
+        IUnknown_QueryInterface(dcomp_device, &IID_IDCompositionDesktopDevice, &dd);
+        IUnknown_QueryInterface(dcomp_device, &IID_IDCompositionDesktopDevicePartner, &ddp);
+        ok(dd && ddp && dd != ddp, "Expected distinct DesktopDevice/Partner pointers.\n");
+        IUnknown_Release((IUnknown *)dd);
+        IUnknown_Release((IUnknown *)ddp);
+    }
     check_interface(dcomp_device, &IID_IDCompositionDeviceUnknown, TRUE);
     check_inherited_interface(dcomp_device, &IID_IDCompositionDesktopDevicePartner, &IID_IDCompositionDeviceUnknown);
 
@@ -1082,7 +1093,18 @@ static void test_DCompositionCreateDevice3(void)
     check_interface(dcomp_device, &IID_IDCompositionDevice2, TRUE);
     check_interface(dcomp_device, &IID_IDCompositionDesktopDevice, TRUE);
     check_interface(dcomp_device, &IID_IDCompositionDesktopDevicePartner, TRUE);
-    check_inherited_interface(dcomp_device, &IID_IDCompositionDesktopDevice, &IID_IDCompositionDesktopDevicePartner);
+    /* The {5f4633fe} QI serves the real-Windows 10-slot ABI face (a distinct
+     * object) so the WinUI3 glue's slot calls land correctly; only IUnknown
+     * identity is COM-mandated, and the face deliberately diverges from the
+     * partner pointer (cycle-65). */
+    {
+        void *dd = NULL, *ddp = NULL;
+        IUnknown_QueryInterface(dcomp_device, &IID_IDCompositionDesktopDevice, &dd);
+        IUnknown_QueryInterface(dcomp_device, &IID_IDCompositionDesktopDevicePartner, &ddp);
+        ok(dd && ddp && dd != ddp, "Expected distinct DesktopDevice/Partner pointers.\n");
+        IUnknown_Release((IUnknown *)dd);
+        IUnknown_Release((IUnknown *)ddp);
+    }
     check_interface(dcomp_device, &IID_IDCompositionDeviceUnknown, TRUE);
     check_inherited_interface(dcomp_device, &IID_IDCompositionDesktopDevicePartner, &IID_IDCompositionDeviceUnknown);
 
@@ -2861,11 +2883,32 @@ static void test_desktop_device_public_abi(void)
             &IID_IDCompositionDesktopDevice, (void **)&desktop_device);
     ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
 
-    hwnd = CreateWindowW(L"static", L"test", WS_POPUP, 0, 0, 1, 1, 0, 0, 0, 0);
-    ok(!!hwnd, "Failed to create a test window.\n");
+    /* The {5f4633fe} QI serves the real-Windows 10-slot ABI face; the fork's
+     * IDCompositionDesktopDevice header type carries the fork layout, so the
+     * slot-7 call must go through a locally-declared real-ABI vtbl. */
+    {
+        struct real_desktop_device_vtbl
+        {
+            HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDCompositionDesktopDevice *, REFIID, void **);
+            ULONG (STDMETHODCALLTYPE *AddRef)(IDCompositionDesktopDevice *);
+            ULONG (STDMETHODCALLTYPE *Release)(IDCompositionDesktopDevice *);
+            HRESULT (STDMETHODCALLTYPE *Commit)(IDCompositionDesktopDevice *);
+            HRESULT (STDMETHODCALLTYPE *WaitForCommitCompletion)(IDCompositionDesktopDevice *);
+            HRESULT (STDMETHODCALLTYPE *GetFrameStatistics)(IDCompositionDesktopDevice *, void *);
+            HRESULT (STDMETHODCALLTYPE *CheckDeviceState)(IDCompositionDesktopDevice *, BOOL *);
+            HRESULT (STDMETHODCALLTYPE *CreateTargetForHwnd)(IDCompositionDesktopDevice *, HWND, BOOL, void **);
+            HRESULT (STDMETHODCALLTYPE *CreateSurfaceFromHandle)(IDCompositionDesktopDevice *, HANDLE, void **);
+            HRESULT (STDMETHODCALLTYPE *CreateSurfaceFromHwnd)(IDCompositionDesktopDevice *, HWND, void **);
+        };
+        const struct real_desktop_device_vtbl *real_vtbl =
+                *(const struct real_desktop_device_vtbl **)desktop_device;
+        BOOL valid = FALSE;
 
-    hr = IDCompositionDesktopDevice_CreateTargetForHwnd(desktop_device, hwnd, FALSE, &target);
-    ok(hr == S_OK, "CreateTargetForHwnd through the public ABI slot 7 got hr %#lx.\n", hr);
+        ok(SUCCEEDED(real_vtbl->CheckDeviceState(desktop_device, &valid)) && valid,
+                "CheckDeviceState through the real ABI slot 6 failed.\n");
+        hr = real_vtbl->CreateTargetForHwnd(desktop_device, hwnd, FALSE, (void **)&target);
+        ok(hr == S_OK, "CreateTargetForHwnd through the real ABI slot 7 got hr %#lx.\n", hr);
+    }
     ok(target && target != (IDCompositionTarget *)0xdeadbeef,
             "CreateTargetForHwnd returned no target.\n");
     if (SUCCEEDED(hr))

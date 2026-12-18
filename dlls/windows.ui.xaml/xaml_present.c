@@ -33,8 +33,16 @@ static HRESULT xaml_get_or_create_dcomp_device( IDCompositionDesktopDevice **out
 {
     HRESULT hr = S_OK;
     AcquireSRWLockExclusive( &g_dcomp_dev_lock );
+    /* IID_IDCompositionDevice2, NOT IID_IDCompositionDesktopDevice: the
+     * {5f4633fe} QI now serves the real-Windows 10-slot ABI face for
+     * external WinUI3 glue (cycle-65 clock crash: this in-tree caller got
+     * the face and its fork-layout CreateVisual call landed on the face's
+     * CheckDeviceState slot, writing TRUE into the visual slot).  The
+     * IDCompositionDevice2 QI returns the same private object with the
+     * fork's vtbl layout that every IDCompositionDesktopDevice-typed call
+     * below expects. */
     if (!global_dcomp_device)
-        hr = DCompositionCreateDevice2( NULL, &IID_IDCompositionDesktopDevice, (void **)&global_dcomp_device );
+        hr = DCompositionCreateDevice2( NULL, &IID_IDCompositionDevice2, (void **)&global_dcomp_device );
     if (SUCCEEDED(hr) && global_dcomp_device && out_device)
     {
         *out_device = global_dcomp_device;

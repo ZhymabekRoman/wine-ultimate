@@ -42,8 +42,14 @@ HRESULT compositor_ensure_device( struct compositor *impl )
     if (SUCCEEDED( hr = DCompositionCreateDevice2( NULL, &IID_IDCompositionDevice2,
             (void **)&impl->device2 ) ))
     {
+        /* IID_IDCompositionDevice2, NOT IID_IDCompositionDesktopDevice: the
+         * {5f4633fe} QI serves the real-Windows 10-slot ABI face for
+         * external WinUI3 glue, and the IDCompositionDesktopDevice-typed
+         * calls below use the fork's vtbl layout (cycle-65).  The
+         * IDCompositionDevice2 QI returns the same private object with the
+         * fork's layout. */
         if (FAILED( IDCompositionDevice2_QueryInterface( impl->device2,
-                &IID_IDCompositionDesktopDevice, (void **)&impl->desktop_device ) ))
+                &IID_IDCompositionDevice2, (void **)&impl->desktop_device ) ))
         {
             impl->desktop_device = NULL;
         }
@@ -58,7 +64,7 @@ HRESULT compositor_ensure_device( struct compositor *impl )
     if (SUCCEEDED( hr = DCompositionCreateDevice( NULL, &IID_IDCompositionDevice,
             (void **)&impl->device ) ))
     {
-        IDCompositionDevice_QueryInterface( impl->device, &IID_IDCompositionDesktopDevice,
+        IDCompositionDevice_QueryInterface( impl->device, &IID_IDCompositionDevice2,
                 (void **)&impl->desktop_device );
         IDCompositionDevice_QueryInterface( impl->device, &IID_IDCompositionDevice2,
                 (void **)&impl->device2 );
@@ -2119,7 +2125,7 @@ static HRESULT compositor_init_render_device( struct compositor *impl, IUnknown 
         return hr;
 
     if (FAILED( IDCompositionDevice2_QueryInterface( impl->device2,
-            &IID_IDCompositionDesktopDevice, (void **)&impl->desktop_device ) ))
+            &IID_IDCompositionDevice2, (void **)&impl->desktop_device ) ))
     {
         impl->desktop_device = NULL;
     }
