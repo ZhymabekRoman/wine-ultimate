@@ -1019,8 +1019,10 @@ static HRESULT WINAPI uwp_nea_GetIids( void *iface, ULONG *cnt, IID **iids )
 }
 static HRESULT WINAPI uwp_nea_GetRuntimeClassName( void *iface, HSTRING *name )
 {
-    static const WCHAR cls[] = L"Windows.UI.Xaml.Navigation.NavigationEventArgs";
-    return WindowsCreateString( cls, ARRAY_SIZE(cls) - 1, name );
+    static const WCHAR winui[] = L"Microsoft.UI.Xaml.Navigation.NavigationEventArgs";
+    static const WCHAR uwp[] = L"Windows.UI.Xaml.Navigation.NavigationEventArgs";
+    const WCHAR *cls = xaml_is_winui3() ? winui : uwp;
+    return WindowsCreateString( cls, wcslen( cls ), name );
 }
 static HRESULT WINAPI uwp_nea_GetTrustLevel( void *iface, TrustLevel *lvl ) { if (lvl) *lvl = BaseTrust; return S_OK; }
 static HRESULT WINAPI uwp_nea_get_Content( void *iface, IInspectable **val )

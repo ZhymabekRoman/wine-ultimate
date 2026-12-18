@@ -309,7 +309,11 @@ void uwp_fire_loaded_tree( struct uwp_element *el )
         IInspectable *item_obj = item ? (item->outer ? item->outer : &item->IInspectable_iface) : NULL;
         if (nav) nav->nav_fired = TRUE;
         uwp_nav_fire( el, UWP_EV_REG( el, nav_sel_changed_reg ), item_obj );
-        uwp_nav_fire( el, UWP_EV_REG( el, nav_item_invoked_reg ), item_obj );
+        /* ItemInvoked with a NULL InvokedItem never happens on real Windows;
+         * the app's handler assumes a real item and failfasts on the null
+         * (cycle-70: the clock's HomePage handler). */
+        if (item_obj)
+            uwp_nav_fire( el, UWP_EV_REG( el, nav_item_invoked_reg ), item_obj );
     }
 
     if (el->template_root && el->template_root != el)

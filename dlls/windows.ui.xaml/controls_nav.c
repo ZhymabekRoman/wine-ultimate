@@ -65,13 +65,24 @@ static HRESULT WINAPI uwp_nav_args_get_Item( void *iface, IInspectable **val )
     }
     return S_OK;
 }
+static HRESULT WINAPI uwp_nav_args_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    /* The app's handler casts the args to their typed interface and the RCW
+     * rejects on the runtime class name; the generic uwp_sub fallback served
+     * "Windows.UI.Xaml.FrameworkElement" here and the clock's HomePage cast
+     * threw InvalidCastException (cycle-69). */
+    static const WCHAR winui[] = L"Microsoft.UI.Xaml.Controls.NavigationViewItemInvokedEventArgs";
+    static const WCHAR uwp[] = L"Windows.UI.Xaml.Controls.NavigationViewItemInvokedEventArgs";
+    const WCHAR *cls = xaml_is_winui3() ? winui : uwp;
+    return WindowsCreateString( cls, wcslen( cls ), name );
+}
 static const void *uwp_nav_args_vtbl[16] =
 {
     [0] = uwp_nav_args_QI,
     [1] = uwp_nav_args_AddRef,
     [2] = uwp_nav_args_Release,
     [3] = uwp_sub_GetIids,
-    [4] = uwp_sub_GetRuntimeClassName,
+    [4] = uwp_nav_args_GetRuntimeClassName,
     [5] = uwp_sub_GetTrustLevel,
     [6] = uwp_nav_args_get_Item,
     [7] = uwp_nav_args_get_IsSettingsSelected,
@@ -1119,8 +1130,10 @@ ULONG WINAPI uwp_sel_args_Release( void *iface )
 }
 static HRESULT WINAPI uwp_sel_args_GetRuntimeClassName( void *iface, HSTRING *name )
 {
-    static const WCHAR cls[] = L"Windows.UI.Xaml.Controls.SelectionChangedEventArgs";
-    return WindowsCreateString( cls, ARRAY_SIZE(cls) - 1, name );
+    static const WCHAR winui[] = L"Microsoft.UI.Xaml.Controls.SelectionChangedEventArgs";
+    static const WCHAR uwp[] = L"Windows.UI.Xaml.Controls.SelectionChangedEventArgs";
+    const WCHAR *cls = xaml_is_winui3() ? winui : uwp;
+    return WindowsCreateString( cls, wcslen( cls ), name );
 }
 static HRESULT WINAPI uwp_sel_args_get_RemovedItems( void *iface, void **out )
 {
