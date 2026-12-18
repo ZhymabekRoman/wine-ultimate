@@ -3794,12 +3794,57 @@ static void test_WinUI3WindowsXamlManagerStatics(void)
     IActivationFactory_Release( factory );
 }
 
+static void test_navigation_view_item_cast_shape(void)
+{
+    static const GUID IID_INavigationViewItem_app =
+        { 0x143324cb, 0xbb4c, 0x5261, { 0xad, 0x98, 0xa3, 0x1b, 0x4b, 0x57, 0xa0, 0xcc } };
+    IActivationFactory *af = NULL;
+    IInspectable *obj = NULL, *iface = NULL;
+    HSTRING str = NULL;
+    HRESULT hr;
+
+    WindowsCreateString( L"Microsoft.UI.Xaml.Controls.NavigationViewItem", 45, &str );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&af );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && af != NULL, "NavigationViewItem factory hr %#lx\n", hr );
+    if (FAILED(hr) || !af) return;
+
+    hr = IActivationFactory_ActivateInstance( af, &obj );
+    IActivationFactory_Release( af );
+    ok( hr == S_OK && obj != NULL, "NavigationViewItem ActivateInstance hr %#lx\n", hr );
+    if (FAILED(hr) || !obj) return;
+
+    /* The clock's HomePage casts the item to its typed interface; the
+     * Microsoft.WinUI metadata derives pinterface IID
+     * {143324cb-bb4c-5261-ad98-a31b4b57a0cc} for INavigationViewItem —
+     * cycle-66: the cast threw InvalidCastException when this QI missed. */
+    hr = IInspectable_QueryInterface( obj, &IID_INavigationViewItem_app, (void **)&iface );
+    ok( hr == S_OK, "NavigationViewItem QI app INavigationViewItem hr %#lx\n", hr );
+    if (SUCCEEDED(hr)) IInspectable_Release( iface );
+    IInspectable_Release( obj );
+
+    /* A non-item element must NOT serve the item interface. */
+    WindowsCreateString( L"Microsoft.UI.Xaml.Controls.TextBlock", 36, &str );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&af );
+    WindowsDeleteString( str );
+    if (FAILED(hr) || !af) return;
+    hr = IActivationFactory_ActivateInstance( af, &obj );
+    IActivationFactory_Release( af );
+    ok( hr == S_OK && obj != NULL, "TextBlock ActivateInstance hr %#lx\n", hr );
+    if (FAILED(hr) || !obj) return;
+    hr = IInspectable_QueryInterface( obj, &IID_INavigationViewItem_app, (void **)&iface );
+    ok( hr == E_NOINTERFACE, "TextBlock QI app INavigationViewItem hr %#lx\n", hr );
+    IInspectable_Release( obj );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
 
     hr = RoInitialize( RO_INIT_MULTITHREADED );
     ok( hr == S_OK, "RoInitialize failed, hr %#lx\n", hr );
+
+    test_navigation_view_item_cast_shape();
 
     test_BitmapImage_factory_agile();
     test_BitmapSource_composable_factory();

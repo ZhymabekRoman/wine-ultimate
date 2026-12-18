@@ -606,6 +606,12 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
             { 0x9dabac84, 0xfe81, 0x53d1, { 0xa0, 0x41, 0x7a, 0x3b, 0xef, 0xea, 0x50, 0x5f } };
         static const GUID IID_INavigationViewItem_WinUI =
             { 0x3ab3d503, 0xa37c, 0x5836, { 0x8a, 0xdb, 0x28, 0x82, 0x06, 0x2e, 0x73, 0xa1 } };
+        /* The clock (Microsoft.WindowsAlarms, Microsoft.WinUI 2.x metadata)
+         * derives pinterface IID {143324cb-bb4c-5261-ad98-a31b4b57a0cc} for
+         * INavigationViewItem — cycle-66: HomePage's cast threw
+         * InvalidCastException 80004002 when this QI missed. */
+        static const GUID IID_INavigationViewItem_WinUI2 =
+            { 0x143324cb, 0xbb4c, 0x5261, { 0xad, 0x98, 0xa3, 0x1b, 0x4b, 0x57, 0xa0, 0xcc } };
         static const GUID IID_INavigationViewItemBase_WinUI =
             { 0x33586494, 0xaf48, 0x513f, { 0xbe, 0x4d, 0xf6, 0x45, 0xe8, 0xc8, 0x90, 0x05 } };
         static const GUID IID_INavigationViewItemSeparator_WinUI =
@@ -729,6 +735,7 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
         QI_ADD_G( IID_IDataTemplate_WinUI, IDataTemplate_iface, QI_GUARD_NOT_TEMPLATE_SELECTOR );
         QI_ADD( IID_IItemsRepeater_WinUI, IPanel_iface );
         QI_ADD( IID_INavigationViewItem_WinUI, IStyle_iface );
+        QI_ADD_G( IID_INavigationViewItem_WinUI2, IStyle_iface, QI_GUARD_NAVVIEW_ITEM );
         QI_ADD( IID_INavigationViewItemBase_WinUI, IStyle_iface );
         QI_ADD( IID_INavigationViewItemSeparator_WinUI, IStyle_iface );
         QI_ADD( IID_IVisualState_WinUI, IStyle_iface );
