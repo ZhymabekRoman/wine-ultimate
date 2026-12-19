@@ -19,7 +19,6 @@
 
 #include <windows.h>
 #include <stdio.h>
-#include <ctype.h>
 #include <wchar.h>
 #include <winhttp.h>
 
@@ -333,13 +332,12 @@ static BOOL download_file( const WCHAR *url, const WCHAR *dest_path )
     return ret;
 }
 
-static int pwsh_install_and_spawn( const WCHAR *pwsh_path, SIZE_T cap )
+static int pwsh_install_and_spawn( void )
 {
     WCHAR msi_path[MAX_PATH], cmd[MAX_PATH * 2];
+    WCHAR pwsh_path[MAX_PATH];
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
-    DWORD exit_code = 0;
-    BOOL spawned;
 
     if (!GetTempPathW( MAX_PATH, msi_path )) return 1;
     lstrcatW( msi_path, L"PowerShell-7.7.1-win-x64.msi" );
@@ -369,7 +367,7 @@ static int pwsh_install_and_spawn( const WCHAR *pwsh_path, SIZE_T cap )
     CloseHandle( pi.hProcess );
     DeleteFileW( msi_path );
 
-    if (!pwsh_find( (WCHAR *)pwsh_path, cap ))
+    if (!pwsh_find( pwsh_path, ARRAY_SIZE( pwsh_path ) ))
     {
         WINE_ERR( "the PowerShell install did not produce pwsh.exe\n" );
         return 1;
@@ -428,7 +426,7 @@ int __cdecl wmain(int argc, WCHAR *argv[])
                 L"Wine", MB_OKCANCEL | MB_ICONQUESTION ) != IDOK)
             return delegate_to_cmd();
 
-        res = pwsh_install_and_spawn( pwsh_path, ARRAY_SIZE( pwsh_path ) );
+        res = pwsh_install_and_spawn();
         if (res != (DWORD)-1) return res;
     }
 
