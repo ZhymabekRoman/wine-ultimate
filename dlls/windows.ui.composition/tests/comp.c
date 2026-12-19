@@ -848,6 +848,62 @@ static void test_shape_visual_and_co4( struct ICompositor *compositor )
     }
 }
 
+/* The CompositionAnimationGroup the native renderers acquire via the
+ * Compositor's CreateAnimationGroup: Count/Add/Remove/RemoveAll must hold
+ * real state — the former stub answered the group QIs with itself and
+ * no-op'd Add, and the .NET render loop threw KeyNotFoundException("key")
+ * before the first Commit. */
+static void test_animation_group( struct ICompositor *compositor )
+{
+    static const GUID IID_ICompositor2_local =
+        { 0x735081dc, 0x5e24, 0x45da, { 0xa3, 0x8f, 0xe3, 0x2c, 0xc3, 0x49, 0xa9, 0xa0 } };
+    static const GUID IID_ICompositionAnimationGroup =
+        { 0x5e7cc90c, 0xcd14, 0x4e07, { 0x8a, 0x55, 0xc7, 0x25, 0x27, 0xaa, 0xbd, 0xac } };
+    static const GUID IID_ICompositionAnimationBase =
+        { 0x1c2c2999, 0xe818, 0x48d3, { 0xa6, 0xdd, 0xd7, 0x8c, 0x82, 0xf8, 0xac, 0xe9 } };
+    const void *const **vtbl;
+    void *compositor2 = NULL, *group = NULL, *face = NULL, *kfa = NULL;
+    INT32 count = -1;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)compositor, &IID_ICompositor2_local, &compositor2 );
+    ok( hr == S_OK && compositor2, "failed to QI for ICompositor2, hr %#lx.\n", hr );
+
+    vtbl = (const void *const **)compositor2;
+    hr = ((HRESULT (WINAPI *)( void *, void ** ))(*vtbl)[7])( compositor2, &group );
+    ok( hr == S_OK && group, "failed to create animation group, hr %#lx.\n", hr );
+
+    hr = IUnknown_QueryInterface( (IUnknown *)group, &IID_ICompositionAnimationGroup, &face );
+    ok( hr == S_OK && face, "group QI for ICompositionAnimationGroup failed, hr %#lx.\n", hr );
+    IUnknown_Release( (IUnknown *)face );
+    hr = IUnknown_QueryInterface( (IUnknown *)group, &IID_ICompositionAnimationBase, &face );
+    ok( hr == S_OK && face, "group QI for ICompositionAnimationBase failed, hr %#lx.\n", hr );
+    IUnknown_Release( (IUnknown *)face );
+
+    vtbl = (const void *const **)group;
+    hr = ((HRESULT (WINAPI *)( void *, INT32 * ))(*vtbl)[6])( group, &count );
+    ok( hr == S_OK && count == 0, "fresh group Count = %d, hr %#lx.\n", count, hr );
+
+    hr = ICompositor_CreateScalarKeyFrameAnimation( compositor, (struct IScalarKeyFrameAnimation **)&kfa );
+    ok( hr == S_OK && kfa, "failed to create kfa, hr %#lx.\n", hr );
+
+    hr = ((HRESULT (WINAPI *)( void *, void * ))(*vtbl)[7])( group, kfa );
+    ok( hr == S_OK, "Add failed, hr %#lx.\n", hr );
+
+    hr = ((HRESULT (WINAPI *)( void *, INT32 * ))(*vtbl)[6])( group, &count );
+    ok( hr == S_OK && count == 1, "Count after Add = %d, hr %#lx.\n", count, hr );
+
+    hr = ((HRESULT (WINAPI *)( void * ))(*vtbl)[9])( group );
+    ok( hr == S_OK, "RemoveAll failed, hr %#lx.\n", hr );
+
+    hr = ((HRESULT (WINAPI *)( void *, INT32 * ))(*vtbl)[6])( group, &count );
+    ok( hr == S_OK && count == 0, "Count after RemoveAll = %d, hr %#lx.\n", count, hr );
+
+    IUnknown_Release( (IUnknown *)kfa );
+    IUnknown_Release( (IUnknown *)group );
+    IUnknown_Release( (IUnknown *)compositor2 );
+}
+
 START_TEST( comp )
 {
     struct ICompositor *compositor;
@@ -898,6 +954,7 @@ START_TEST( comp )
     test_property_set( compositor );
     test_brushes_clips_easing( compositor );
     test_shape_visual_and_co4( compositor );
+    test_animation_group( compositor );
 
     hwnd = create_test_window();
     ok( !!hwnd, "failed to create test window, err %lu.\n", GetLastError() );

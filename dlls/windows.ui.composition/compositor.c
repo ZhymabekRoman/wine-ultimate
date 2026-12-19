@@ -1051,6 +1051,145 @@ static HRESULT comp5_stub_create( const WCHAR *name, void **out )
     return S_OK;
 }
 
+/* CompositionAnimationGroup: real Count/Add/Remove/RemoveAll over an item
+ * array. The native renderers acquire the group via the Compositor's
+ * CreateAnimationGroup and then hand it their key-frame animations; the
+ * former stub answered the group QIs with itself and no-op'd Add, so the
+ * .NET render loop threw KeyNotFoundException("key") before the first
+ * Commit. */
+static const GUID IID_ICompositionAnimationGroup =
+    { 0x5e7cc90c, 0xcd14, 0x4e07, { 0x8a, 0x55, 0xc7, 0x25, 0x27, 0xaa, 0xbd, 0xac } };
+
+struct composition_animgroup
+{
+    const void *const *obj_vtbl;
+    LONG ref;
+    struct compositor *compositor;
+    IUnknown **items;
+    UINT32 count;
+    UINT32 cap;
+};
+
+static inline struct composition_animgroup *animgroup_from_obj( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct composition_animgroup, obj_vtbl );
+}
+static HRESULT WINAPI animgroup_QI( void *iface, REFIID iid, void **out )
+{
+    struct composition_animgroup *impl = animgroup_from_obj( iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IClosable ) ||
+        IsEqualGUID( iid, &IID_ICompositionObject ) ||
+        IsEqualGUID( iid, &IID_ICompositionAnimationGroup ) ||
+        IsEqualGUID( iid, &IID_ICompositionAnimationBase ))
+    {
+        *out = &impl->obj_vtbl;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI animgroup_AddRef( void *iface )
+{
+    return InterlockedIncrement( &animgroup_from_obj(iface)->ref );
+}
+static ULONG WINAPI animgroup_Release( void *iface )
+{
+    struct composition_animgroup *impl = animgroup_from_obj( iface );
+    ULONG r = InterlockedDecrement( &impl->ref );
+    if (!r)
+    {
+        UINT32 i;
+        for (i = 0; i < impl->count; ++i) IUnknown_Release( impl->items[i] );
+        free( impl->items );
+        free( impl );
+    }
+    return r;
+}
+static HRESULT WINAPI animgroup_GetIids( void *iface, ULONG *cnt, IID **iids )
+{
+    if (cnt) *cnt = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI animgroup_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.UI.Composition.CompositionAnimationGroup",
+            ARRAYSIZE( L"Windows.UI.Composition.CompositionAnimationGroup" ) - 1, name );
+}
+static HRESULT WINAPI animgroup_GetTrustLevel( void *iface, TrustLevel *lvl )
+{
+    if (lvl) *lvl = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI animgroup_get_Count( void *iface, INT32 *value )
+{
+    struct composition_animgroup *impl = animgroup_from_obj( iface );
+    if (!value) return E_POINTER;
+    *value = impl->count;
+    return S_OK;
+}
+static HRESULT WINAPI animgroup_Add( void *iface, void *value )
+{
+    struct composition_animgroup *impl = animgroup_from_obj( iface );
+    if (!value) return E_POINTER;
+    if (impl->count == impl->cap)
+    {
+        UINT32 newcap = impl->cap ? impl->cap * 2 : 8;
+        IUnknown **grown = realloc( impl->items, newcap * sizeof(*grown) );
+        if (!grown) return E_OUTOFMEMORY;
+        impl->items = grown;
+        impl->cap = newcap;
+    }
+    impl->items[impl->count++] = value;
+    IUnknown_AddRef( (IUnknown *)value );
+    return S_OK;
+}
+static HRESULT WINAPI animgroup_Remove( void *iface, void *value )
+{
+    struct composition_animgroup *impl = animgroup_from_obj( iface );
+    UINT32 i, j = 0;
+    if (!value) return E_POINTER;
+    for (i = 0; i < impl->count; ++i)
+    {
+        if (impl->items[i] == (IUnknown *)value)
+        {
+            IUnknown_Release( impl->items[i] );
+            continue;
+        }
+        impl->items[j++] = impl->items[i];
+    }
+    impl->count = j;
+    return S_OK;
+}
+static HRESULT WINAPI animgroup_RemoveAll( void *iface )
+{
+    struct composition_animgroup *impl = animgroup_from_obj( iface );
+    UINT32 i;
+    for (i = 0; i < impl->count; ++i) IUnknown_Release( impl->items[i] );
+    impl->count = 0;
+    return S_OK;
+}
+static const void *animgroup_vtbl[] =
+{
+    animgroup_QI, animgroup_AddRef, animgroup_Release,
+    animgroup_GetIids, animgroup_GetRuntimeClassName, animgroup_GetTrustLevel,
+    animgroup_get_Count, animgroup_Add, animgroup_Remove, animgroup_RemoveAll,
+};
+static HRESULT composition_animgroup_create( struct compositor *impl, void **out )
+{
+    struct composition_animgroup *obj;
+    if (!out) return E_POINTER;
+    if (!(obj = calloc( 1, sizeof(*obj) ))) return E_OUTOFMEMORY;
+    obj->obj_vtbl = animgroup_vtbl;
+    obj->ref = 1;
+    obj->compositor = impl;
+    *out = &obj->obj_vtbl;
+    return S_OK;
+}
+
 /* ImplicitAnimationCollection: ICompositionObject + IMap<HSTRING, ICompositionAnimationBase> */
 struct implicit_anim_entry
 {
@@ -1630,7 +1769,7 @@ static HRESULT WINAPI compositor2_CreateAmbientLight( void *iface, void **res )
 }
 static HRESULT WINAPI compositor2_CreateAnimationGroup( void *iface, void **res )
 {
-    return comp5_stub_create( L"Windows.UI.Composition.CompositionAnimationGroup", res );
+    return composition_animgroup_create( impl_from_ICompositor2( iface ), res );
 }
 static HRESULT WINAPI compositor2_CreateBackdropBrush( void *iface, void **res )
 {
