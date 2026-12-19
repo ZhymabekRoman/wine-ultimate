@@ -204,6 +204,32 @@ static BOOL handle_add_appx_package(int argc, WCHAR *argv[])
     return FALSE;
 }
 
+/* Delegate to the builtin cmd.exe console shell. The pseudoconsole/stdio
+ * handles are inherited, so a terminal hosting this stub through a pty gets
+ * a live interactive session instead of a stub exit. This is NOT PowerShell
+ * semantics, but a live console shell beats a silent stub exit. */
+static int delegate_to_cmd(void)
+{
+    static const WCHAR cmdlineW[] = L"cmd.exe";
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    DWORD exit_code = 0;
+
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+
+    if (!CreateProcessW( NULL, (WCHAR *)cmdlineW, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi ))
+    {
+        WINE_ERR( "failed to spawn cmd.exe, err %lu\n", GetLastError() );
+        return 1;
+    }
+    WaitForSingleObject( pi.hProcess, INFINITE );
+    GetExitCodeProcess( pi.hProcess, &exit_code );
+    CloseHandle( pi.hThread );
+    CloseHandle( pi.hProcess );
+    return exit_code;
+}
+
 int __cdecl wmain(int argc, WCHAR *argv[])
 {
     int i;
@@ -211,25 +237,6 @@ int __cdecl wmain(int argc, WCHAR *argv[])
     if (handle_add_appx_package(argc, argv))
         return 0;
 
-    WINE_FIXME("stub.\n");
-    for (i = 0; i < argc; i++)
-    {
-        WINE_FIXME("argv[%d] %s\n", i, wine_dbgstr_w(argv[i]));
-        if (!wcsicmp(argv[i], L"-command") && i < argc - 1 && !wcscmp(argv[i + 1], L"-"))
-        {
-            char command[4096], *p;
-
-            ++i;
-            while (fgets(command, sizeof(command), stdin))
-            {
-                WINE_FIXME("command %s.\n", debugstr_a(command));
-                p = command;
-                while (*p && !isspace(*p)) ++p;
-                *p = 0;
-                if (!stricmp(command, "exit"))
-                    break;
-            }
-        }
-    }
-    return 0;
+    WINE_FIXME("no PowerShell implementation, delegating to cmd.exe.\n");
+    return delegate_to_cmd();
 }
