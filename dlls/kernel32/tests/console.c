@@ -5205,6 +5205,20 @@ static void test_condrv_server_as_root_directory(void)
     ok( !status || broken( status == STATUS_OBJECT_PATH_NOT_FOUND ) /* Win7 */,
         "NtCreateFile returned %#lx\n", status );
 
+    /* The Windows Terminal's winconpty shape (src/server/DeviceHandle.cpp):
+     * NtOpenFile with OBJ_CASE_INSENSITIVE|OBJ_INHERIT and GENERIC_ALL.
+     * OBJ_CASE_INSENSITIVE must not break the resolution. */
+    if (!status)
+    {
+        RtlInitUnicodeString( &name, L"\\Device\\ConDrv\\Server" );
+        InitializeObjectAttributes( &attr, &name, OBJ_CASE_INSENSITIVE | OBJ_INHERIT, NULL, NULL );
+        status = NtCreateFile( &handle, GENERIC_ALL, &attr, &iosb, NULL, 0,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               FILE_OPEN, 0, NULL, 0 );
+        ok( !status, "NtOpenFile shape (CASE_INSENSITIVE|INHERIT, GENERIC_ALL) returned %#lx\n", status );
+        if (!status) CloseHandle( handle );
+    }
+
     if (status)
     {
         win_skip( "cannot open \\Device\\ConDrv\\Server, skipping RootDirectory test" );
