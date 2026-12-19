@@ -393,16 +393,194 @@ static HRESULT WINAPI appsvc_connection_OpenAsync( void *iface, void **operation
     *operation = impl;
     return S_OK;
 }
+/* The AppServiceResponse face the store's SendMessageAsync await reads:
+ * Status = Success, Message = an empty PropertySet (the store's handler
+ * walks the message keys and takes its no-data path on the empty set).
+ * The shared LONG-typed operation's GetResults wrote 0 into the
+ * AppServiceResponse* pointer slot and the store's deref NRE'd
+ * (WinStore.App+0x1c6aa40, cycle-90). */
+struct appsvc_response
+{
+    const void **vtbl;
+    LONG ref;
+};
+static const void *appsvc_response_vtbl[];
+
+static HRESULT WINAPI appsvc_response_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    static const GUID IID_IAppServiceResponse_local =
+        { 0x2a1f49a0, 0x9d50, 0x4b52, { 0xa4, 0x1c, 0x82, 0x24, 0x5e, 0x31, 0x93, 0x2d } };
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAppServiceResponse_local ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct appsvc_response *)iface)->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI appsvc_response_AddRef( void *iface )
+{ return InterlockedIncrement( &((struct appsvc_response *)iface)->ref ); }
+static ULONG WINAPI appsvc_response_Release( void *iface )
+{ return InterlockedDecrement( &((struct appsvc_response *)iface)->ref ); }
+static HRESULT WINAPI appsvc_response_GetIids( void *iface, ULONG *c, IID **i )
+{
+    if (c) *c = 0;
+    if (i) *i = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_response_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    static const WCHAR cls[] = L"Windows.ApplicationModel.AppService.AppServiceResponse";
+    return WindowsCreateString( cls, ARRAYSIZE( cls ) - 1, n );
+}
+static HRESULT WINAPI appsvc_response_GetTrustLevel( void *iface, TrustLevel *l )
+{ if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI appsvc_response_get_Status( void *iface, LONG *status )
+{
+    /* AppServiceResponseStatus::Success = 0 */
+    if (status) *status = 0;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_response_get_Message( void *iface, void **valueset )
+{
+    static const WCHAR propset_cls[] = L"Windows.Foundation.Collections.PropertySet";
+    HSTRING cls;
+    IInspectable *propset = NULL;
+    HRESULT hr;
+    if (!valueset) return E_POINTER;
+    *valueset = NULL;
+    if (FAILED((hr = WindowsCreateString( propset_cls, ARRAY_SIZE( propset_cls ) - 1, &cls ))))
+        return hr;
+    hr = RoActivateInstance( cls, &propset );
+    WindowsDeleteString( cls );
+    if (SUCCEEDED(hr)) *valueset = propset;
+    return hr;
+}
+static HRESULT WINAPI appsvc_response_Close( void *iface ) { return S_OK; }
+
+static const void *appsvc_response_vtbl[] =
+{
+    appsvc_response_QueryInterface,
+    appsvc_response_AddRef,
+    appsvc_response_Release,
+    appsvc_response_GetIids,
+    appsvc_response_GetRuntimeClassName,
+    appsvc_response_GetTrustLevel,
+    appsvc_response_get_Status,
+    appsvc_response_get_Message,
+    appsvc_response_Close,
+};
+
+static struct appsvc_response appsvc_response_instance = { appsvc_response_vtbl, 1 };
+
+/* The SendMessageAsync operation: IAsyncOperation<AppServiceResponse*>
+ * (the GetResults returns the response OBJECT, not the status long). */
+struct appsvc_send_async
+{
+    const void **vtbl;
+    LONG ref;
+    void *pending_handler;
+};
+static const void *appsvc_send_async_vtbl[];
+
+static HRESULT WINAPI appsvc_send_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct appsvc_send_async *impl = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ))
+    {
+        *out = iface;
+        InterlockedIncrement( &impl->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI appsvc_send_AddRef( void *iface )
+{ return InterlockedIncrement( &((struct appsvc_send_async *)iface)->ref ); }
+static ULONG WINAPI appsvc_send_Release( void *iface )
+{ return InterlockedDecrement( &((struct appsvc_send_async *)iface)->ref ); }
+static HRESULT WINAPI appsvc_send_GetIids( void *iface, ULONG *c, IID **i )
+{
+    if (c) *c = 0;
+    if (i) *i = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_send_GetRuntimeClassName( void *iface, HSTRING *n )
+{
+    static const WCHAR cls[] = L"Windows.Foundation.IAsyncOperation`1<Windows.ApplicationModel.AppService.AppServiceResponse>";
+    return WindowsCreateString( cls, ARRAYSIZE( cls ) - 1, n );
+}
+static HRESULT WINAPI appsvc_send_GetTrustLevel( void *iface, TrustLevel *l )
+{ if (l) *l = BaseTrust; return S_OK; }
+static void appsvc_send_fire( struct appsvc_send_async *impl )
+{
+    void *handler = impl->pending_handler;
+    void **vtbl;
+    HRESULT (STDMETHODCALLTYPE *invoke)( void *, void *, UINT32 );
+
+    if (!handler) return;
+    impl->pending_handler = NULL;
+    vtbl = *(void ***)handler;
+    invoke = (void *)vtbl[3];
+    if (invoke) invoke( handler, &appsvc_response_instance.vtbl, 1 /* AsyncStatus_Completed */ );
+    ((ULONG (STDMETHODCALLTYPE *)( void * ))vtbl[2])( handler );
+}
+static HRESULT WINAPI appsvc_send_put_Completed( void *iface, void *handler )
+{
+    struct appsvc_send_async *impl = iface;
+    if (handler)
+    {
+        impl->pending_handler = handler;
+        ((ULONG (STDMETHODCALLTYPE *)( void * ))(*(void ***)handler)[1])( handler );
+    }
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_send_get_Completed( void *iface, void **handler )
+{
+    struct appsvc_send_async *impl = iface;
+    appsvc_send_fire( impl );
+    if (handler) *handler = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_send_GetResults( void *iface, void **response )
+{
+    struct appsvc_send_async *impl = iface;
+    appsvc_send_fire( impl );
+    if (response) *response = &appsvc_response_instance;
+    return S_OK;
+}
+static HRESULT WINAPI appsvc_send_Cancel( void *iface ) { return S_OK; }
+static HRESULT WINAPI appsvc_send_Close( void *iface ) { return S_OK; }
+
+static const void *appsvc_send_async_vtbl[] =
+{
+    appsvc_send_QueryInterface,
+    appsvc_send_AddRef,
+    appsvc_send_Release,
+    appsvc_send_GetIids,
+    appsvc_send_GetRuntimeClassName,
+    appsvc_send_GetTrustLevel,
+    appsvc_send_put_Completed,
+    appsvc_send_get_Completed,
+    appsvc_send_GetResults,
+    appsvc_send_Cancel,
+    appsvc_send_Close,
+};
+
+static struct appsvc_send_async appsvc_send_instance = { appsvc_send_async_vtbl, 1, NULL };
+
 static HRESULT WINAPI appsvc_connection_SendMessageAsync( void *iface, void *message, void **operation )
 {
-    struct appsvc_async *impl;
     TRACE( "iface %p, message %p, operation %p\n", iface, message, operation );
     if (!operation) return E_POINTER;
-    if (!(impl = calloc( 1, sizeof( *impl ) ))) return E_OUTOFMEMORY;
-    impl->vtbl = appsvc_async_vtbl;
-    impl->vtbl_info = appsvc_async_info_vtbl;
-    impl->ref = 1;
-    *operation = impl;
+    /* The store's await reads the RESPONSE object from this operation's
+     * GetResults; the shared LONG-typed operation wrote 0 into the
+     * AppServiceResponse* slot and the store's deref NRE'd (cycle-90). */
+    *operation = &appsvc_send_instance;
     return S_OK;
 }
 static HRESULT WINAPI appsvc_connection_add_RequestReceived( void *iface, void *handler, EventRegistrationToken *token )
