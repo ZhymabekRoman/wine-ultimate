@@ -1,5 +1,5 @@
 MODULE    = winepowershell.exe
-IMPORTS   = appxdeploymentclient
+IMPORTS   = appxdeploymentclient winhttp user32
 
 EXTRADLLFLAGS = -mconsole -municode
 
