@@ -408,8 +408,11 @@ static const void *appsvc_response_vtbl[];
 
 static HRESULT WINAPI appsvc_response_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    /* The Windows contract GUID (the ExclusiveTo IAppServiceResponse,
+     * UniversalApiContract 1.0): the store's projected cast QIs THIS IID —
+     * our former local GUID rejected the cast and the store's deref NRE'd. */
     static const GUID IID_IAppServiceResponse_local =
-        { 0x2a1f49a0, 0x9d50, 0x4b52, { 0xa4, 0x1c, 0x82, 0x24, 0x5e, 0x31, 0x93, 0x2d } };
+        { 0x8d503cec, 0x9aa3, 0x4e68, { 0x95, 0x59, 0x9d, 0xe6, 0x3e, 0x37, 0x2c, 0xe4 } };
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAppServiceResponse_local ))
@@ -469,8 +472,8 @@ static const void *appsvc_response_vtbl[] =
     appsvc_response_GetIids,
     appsvc_response_GetRuntimeClassName,
     appsvc_response_GetTrustLevel,
+    appsvc_response_get_Message,   /* the contract order: Message then Status */
     appsvc_response_get_Status,
-    appsvc_response_get_Message,
     appsvc_response_Close,
 };
 
