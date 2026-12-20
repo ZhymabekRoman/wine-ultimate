@@ -615,6 +615,15 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
          * InvalidCastException 80004002 when this QI missed. */
         static const GUID IID_INavigationViewItem_WinUI2 =
             { 0x143324cb, 0xbb4c, 0x5261, { 0xad, 0x98, 0xa3, 0x1b, 0x4b, 0x57, 0xa0, 0xcc } };
+        /* {d94ee683-d437-5523-9c5c-11d4804e471e}: harvested live on the clock
+         * gate (cycle-117) — the app casts our NavigationViewItem wrapper to
+         * this interface (EETypeRva 0x47558, a generic-instantiated interface
+         * per its EEType flags) and the QI miss threw InvalidCastException
+         * 80004002 right at the cast.  The binder interface set lists
+         * INavigationViewItem2/3, Base2 and Factory; the computed-GUID
+         * derivation is app-internal, so the IID is served as harvested. */
+        static const GUID IID_INavigationViewItem_cast2 =
+            { 0xd94ee683, 0xd437, 0x5523, { 0x9c, 0x5c, 0x11, 0xd4, 0x80, 0x4e, 0x47, 0x1e } };
         /* The clock's HomePage XBF types (cycle-68): the app's Microsoft.WinUI
          * metadata derives these pinterface IIDs — each miss failfasted the
          * app with InvalidCastException 80004002. */
@@ -748,6 +757,7 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
         QI_ADD( IID_IItemsRepeater_WinUI, IPanel_iface );
         QI_ADD( IID_INavigationViewItem_WinUI, IStyle_iface );
         QI_ADD_G( IID_INavigationViewItem_WinUI2, IStyle_iface, QI_GUARD_NAVVIEW_ITEM );
+        QI_ADD_G( IID_INavigationViewItem_cast2, IStyle_iface, QI_GUARD_NAVVIEW_ITEM );
         QI_ADD_G( IID_ITwoPaneView_WinUI, IStyle_iface, QI_GUARD_TWOPANE );
         QI_ADD_G( IID_IAnimatedIcon_WinUI, IStyle_iface, QI_GUARD_ANIM_ICON );
         QI_ADD_G( IID_IAnimatedVisualSource_WinUI, IStyle_iface, QI_GUARD_ANIM_VISUAL_SOURCE );

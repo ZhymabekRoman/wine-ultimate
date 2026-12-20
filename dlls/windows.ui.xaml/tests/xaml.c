@@ -3213,12 +3213,23 @@ static BOOL g_nullable_member_mode;
 static void *g_nullable_last_value;
 static LONG g_nullable_set_calls;
 
+static BOOL g_nullable_short_form;   /* 0: the DP-registration bracketed form; 1: the IXamlType short form */
+
 static HRESULT WINAPI test_nullable_mtype_FullName( void *iface, HSTRING *name )
 {
     static const WCHAR full[] = L"System.Nullable`1[[System.TimeSpan, System.Private.CoreLib, "
                                L"Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a]], "
                                L"System.Private.CoreLib, Version=4.0.0.0";
-    return WindowsCreateString( full, lstrlenW( full ), name );
+    static const WCHAR short_form[] = L"System.Nullable`1<TimeSpan>";
+    const WCHAR *s = g_nullable_short_form ? short_form : full;
+    return WindowsCreateString( s, lstrlenW( s ), name );
+}
+
+static HRESULT WINAPI test_nullable_mtype_CreateFromString( void *iface, HSTRING input, void **value )
+{
+    /* the dispatch requires the slot non-NULL to enter the typed block;
+     * the TimeSpan branch never calls it */
+    return E_NOTIMPL;
 }
 
 static const struct test_nullable_mtype_vtbl test_nullable_mtype_vtbl =
@@ -3228,7 +3239,7 @@ static const struct test_nullable_mtype_vtbl test_nullable_mtype_vtbl =
     test_nullable_mtype_FullName,                                       /* slot 8 */
     NULL, NULL, NULL,NULL, NULL, NULL, NULL, NULL, NULL,
     NULL,                                                               /* ActivateInstance (18) */
-    NULL,                                                               /* CreateFromString (19) */
+    test_nullable_mtype_CreateFromString,                               /* slot 19 */
     NULL, NULL, NULL,                                                   /* GetMember/AddToVector/AddToMap */
 };
 
@@ -3255,6 +3266,9 @@ static HRESULT WINAPI test_nullable_member_get_Type( void *iface, void **type )
 
 static HRESULT WINAPI test_nullable_member_SetValue( void *iface, void *instance, void *value )
 {
+    /* mirror the generated setter contract: the value arrives with the
+     * caller's reference, AddRef to keep it past the dispatch's release */
+    IInspectable_AddRef( (IInspectable *)value );
     g_nullable_last_value = value;
     InterlockedIncrement( &g_nullable_set_calls );
     return S_OK;
@@ -3266,9 +3280,7 @@ static void test_CustomMemberNullableTimeSpan(void)
     HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
     static struct test_meta meta = { &test_meta_vtbl, 1 };
     static struct test_provider provider = { &test_provider_vtbl, 1 };
-    IPropertyValue *pv = NULL;
-    HRESULT hr;
-    TimeSpan ts;
+    int form;
 
     ok( !!hmod, "no windows.ui.xaml module\n" );
     if (!hmod) return;
@@ -3278,24 +3290,37 @@ static void test_CustomMemberNullableTimeSpan(void)
 
     g_nullable_mtype.lpVtbl = &test_nullable_mtype_vtbl;
     g_nullable_member.lpVtbl = &test_nullable_member_vtbl;
-    g_nullable_member_mode = TRUE;
-    g_nullable_last_value = NULL;
-    g_nullable_set_calls = 0;
-    p_set_member( &provider, L"App.TestControl", L"Duration", &meta, L"0:0:0.2" );
-    g_nullable_member_mode = FALSE;
 
-    ok( g_nullable_set_calls == 1, "SetValue not called, count %d\n", g_nullable_set_calls );
-    if (!g_nullable_set_calls) return;
-    ok( !!g_nullable_last_value, "no value reached SetValue\n" );
-    hr = IInspectable_QueryInterface( (IInspectable *)g_nullable_last_value,
-                                      &IID_IPropertyValue, (void **)&pv );
-    ok( hr == S_OK, "boxed value is not an IPropertyValue, hr %#lx\n", hr );
-    if (FAILED(hr)) return;
-    hr = IPropertyValue_GetTimeSpan( pv, &ts );
-    ok( hr == S_OK, "GetTimeSpan failed hr %#lx\n", hr );
-    if (SUCCEEDED(hr))
-        ok( ts.Duration == 2000000, "Duration ticks %ld, expected 2000000\n", (LONG)ts.Duration );
-    IPropertyValue_Release( pv );
+    for (form = 0; form < 2; form++)
+    {
+        IPropertyValue *pv = NULL;
+        HRESULT hr;
+        TimeSpan ts;
+
+        g_nullable_short_form = form;
+        g_nullable_member_mode = TRUE;
+        g_nullable_last_value = NULL;
+        g_nullable_set_calls = 0;
+        p_set_member( &provider, L"App.TestControl", L"Duration", &meta, L"0:0:0.2" );
+        g_nullable_member_mode = FALSE;
+
+        ok( g_nullable_set_calls == 1, "form %d: SetValue not called, count %d\n",
+            form, g_nullable_set_calls );
+        if (!g_nullable_set_calls) continue;
+        ok( !!g_nullable_last_value, "form %d: no value reached SetValue\n", form );
+        hr = IInspectable_QueryInterface( (IInspectable *)g_nullable_last_value,
+                                          &IID_IPropertyValue, (void **)&pv );
+        ok( hr == S_OK, "form %d: boxed value is not an IPropertyValue, hr %#lx\n", form, hr );
+        if (FAILED(hr)) continue;
+        hr = IPropertyValue_GetTimeSpan( pv, &ts );
+        ok( hr == S_OK, "form %d: GetTimeSpan failed hr %#lx\n", form, hr );
+        if (SUCCEEDED(hr))
+            ok( ts.Duration == 2000000, "form %d: Duration ticks %ld, expected 2000000\n",
+                form, (LONG)ts.Duration );
+        IPropertyValue_Release( pv );
+        IInspectable_Release( (IInspectable *)g_nullable_last_value );
+        g_nullable_last_value = NULL;
+    }
 }
 
 /* ---- .NET Native null-interface sentinel (observed live: a UWP app's
@@ -3959,6 +3984,17 @@ static void test_navigation_view_item_cast_shape(void)
     hr = IInspectable_QueryInterface( obj, &IID_INavigationViewItem_app, (void **)&iface );
     ok( hr == S_OK, "NavigationViewItem QI app INavigationViewItem hr %#lx\n", hr );
     if (SUCCEEDED(hr)) IInspectable_Release( iface );
+
+    /* {d94ee683-d437-5523-9c5c-11d4804e471e}: harvested live on the clock
+     * gate (cycle-117) — the app casts the wrapper to this interface and the
+     * QI miss threw InvalidCastException 80004002 at the cast. */
+    {
+        static const GUID IID_INavigationViewItem_cast2 =
+            { 0xd94ee683, 0xd437, 0x5523, { 0x9c, 0x5c, 0x11, 0xd4, 0x80, 0x4e, 0x47, 0x1e } };
+        hr = IInspectable_QueryInterface( obj, &IID_INavigationViewItem_cast2, (void **)&iface );
+        ok( hr == S_OK, "NavigationViewItem QI cast2 IID hr %#lx\n", hr );
+        if (SUCCEEDED(hr)) IInspectable_Release( iface );
+    }
     IInspectable_Release( obj );
 
     /* A non-item element must NOT serve the item interface. */

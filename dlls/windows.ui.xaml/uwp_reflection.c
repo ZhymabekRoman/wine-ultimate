@@ -316,6 +316,8 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
                 __TRY { gt_hr = xm->lpVtbl->get_Type( xm, (struct xaml_type **)&member_type ); }
                 __EXCEPT_ALL { gt_hr = E_FAIL; member_type = NULL; }
                 __ENDTRY;
+                TRACE( "uwp_set_custom_xaml_member GetMember(%s.%s) hr %#lx, get_Type hr %#lx type %p\n",
+                       debugstr_w( owner_type_name ), debugstr_w( prop_name ), gm_hr, gt_hr, member_type );
                 if (xm->lpVtbl->get_Type && SUCCEEDED(gt_hr) && member_type)
                 {
                     struct xaml_type *mt = (struct xaml_type *)member_type;
@@ -331,23 +333,45 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
                             const WCHAR *tn = WindowsGetStringRawBuffer( h_tname, NULL );
                             {
                                 /* Nullable<T> members dispatch by their INNER
-                                 * type: the toolkit Animation.Duration
-                                 * registers as System.Nullable`1[[System.TimeSpan,
-                                 * System.Private.CoreLib, ...]] and the generated
-                                 * binder setter converts the boxed primitive,
-                                 * rejecting a raw string with
+                                 * type.  Both live forms: the DP registration
+                                 * carries the bracketed form System.Nullable`1[[T,
+                                 * ...]] while the member's IXamlType.FullName
+                                 * carries the short form System.Nullable`1<T>
+                                 * (observed live on the clock: the Toolkit
+                                 * Animation.Duration's FullName = System.Nullable`1<TimeSpan>).
+                                 * The generated binder setter converts the boxed
+                                 * primitive and rejects a raw string with
                                  * ArgumentException(value, "TimeSpan") — the
                                  * clock's Toolkit Animation Duration="0:0:0.2"
                                  * threw exactly that (16 E_INVALIDARGs per
                                  * gate). */
-                                static const WCHAR nullable_prefix[] = L"System.Nullable`1[[";
+                                static const WCHAR nullable_bracket[] = L"System.Nullable`1[[";
+                                static const WCHAR nullable_short[] = L"System.Nullable`1<";
                                 WCHAR tn_unwrap[160];
-                                const WCHAR *nb = tn ? wcsstr( tn, nullable_prefix ) : NULL;
-                                if (nb)
+                                const WCHAR *inner = NULL;
+                                const WCHAR *end = NULL;
+
+                                if (tn)
                                 {
-                                    const WCHAR *inner = nb + lstrlenW( nullable_prefix );
-                                    const WCHAR *comma = wcschr( inner, L',' );
-                                    size_t len = comma ? (size_t)(comma - inner) : wcslen( inner );
+                                    const WCHAR *nb = wcsstr( tn, nullable_bracket );
+                                    if (nb)
+                                    {
+                                        inner = nb + lstrlenW( nullable_bracket );
+                                        end = wcschr( inner, L',' );
+                                    }
+                                    else
+                                    {
+                                        nb = wcsstr( tn, nullable_short );
+                                        if (nb)
+                                        {
+                                            inner = nb + lstrlenW( nullable_short );
+                                            end = wcschr( inner, L'>' );
+                                        }
+                                    }
+                                }
+                                if (inner)
+                                {
+                                    size_t len = end ? (size_t)(end - inner) : wcslen( inner );
                                     if (len < ARRAY_SIZE( tn_unwrap ))
                                     {
                                         lstrcpynW( tn_unwrap, inner, (INT32)len + 1 );
