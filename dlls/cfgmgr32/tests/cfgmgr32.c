@@ -2058,6 +2058,104 @@ static void test_DevCreateObjectQuery( void )
     CloseHandle( data.closed );
 }
 
+/* DevObjectTypeDevice objects are derived from the DeviceClasses store:
+ * every unique DeviceInstance value must surface exactly once, whatever
+ * number of interfaces reference it. */
+static void test_DevGetObjects_device( void )
+{
+    static const WCHAR class_path[] = L"System\\CurrentControlSet\\Control\\DeviceClasses\\{e118d8af-c2c1-4a7f-8b6e-9d0a1c5e77aa}";
+    static const WCHAR *instances[] = { L"ROOT\\TESTDEV\\0001", L"ROOT\\TESTDEV\\0002" };
+    static const WCHAR *ifaces[] = { L"{e118d8af-c2c1-4a7f-8b6e-9d0a1c5e77b0}",
+                                     L"{e118d8af-c2c1-4a7f-8b6e-9d0a1c5e77b1}",
+                                     L"{e118d8af-c2c1-4a7f-8b6e-9d0a1c5e77b2}" };
+    /* ifaces[0] and [1] share instances[0]; ifaces[2] carries instances[1]. */
+    static const SIZE_T iface_instance[] = { 0, 0, 1 };
+    DEVPROPCOMPKEY prop_key = { DEVPKEY_Device_InstanceId, DEVPROP_STORE_SYSTEM, NULL };
+    const DEV_OBJECT *objects = NULL;
+    WCHAR path[512];
+    ULONG i, j, len = 0;
+    HKEY class_key, iface_key, ref_key;
+    LONG ret;
+    HRESULT hr;
+
+    if (!pDevGetObjects || !pDevFreeObjects || !pDevFindProperty)
+    {
+        win_skip( "Functions unavailable, skipping test. (%p %p %p)\n", pDevGetObjects, pDevFreeObjects, pDevFindProperty );
+        return;
+    }
+
+    ret = RegCreateKeyExW( HKEY_LOCAL_MACHINE, class_path, 0, NULL, 0, KEY_WRITE, NULL, &class_key, NULL );
+    ok( !ret, "got ret %ld\n", ret );
+    if (ret) return;
+
+    for (i = 0; i < ARRAY_SIZE( ifaces ); i++)
+    {
+        swprintf( path, ARRAY_SIZE(path), L"%s\\%s", class_path, ifaces[i] );
+        ret = RegCreateKeyExW( HKEY_LOCAL_MACHINE, path, 0, NULL, 0, KEY_WRITE, NULL, &iface_key, NULL );
+        ok( !ret, "iface %lu: got ret %ld\n", i, ret );
+        if (ret) break;
+        ret = RegSetValueExW( iface_key, L"DeviceInstance", 0, REG_SZ, (const BYTE *)instances[iface_instance[i]],
+                              (lstrlenW( instances[iface_instance[i]] ) + 1) * sizeof(WCHAR) );
+        ok( !ret, "iface %lu: got ret %ld\n", i, ret );
+        ret = RegCreateKeyExW( iface_key, L"0000", 0, NULL, 0, KEY_WRITE, NULL, &ref_key, NULL );
+        ok( !ret, "iface %lu: got ret %ld\n", i, ret );
+        if (!ret) RegCloseKey( ref_key );
+        RegCloseKey( iface_key );
+    }
+    if (ret)
+    {
+        RegDeleteTreeW( HKEY_LOCAL_MACHINE, class_path );
+        RegCloseKey( class_key );
+        return;
+    }
+
+    hr = pDevGetObjects( DevObjectTypeDevice, DevQueryFlagNone, 1, &prop_key, 0, NULL, &len, &objects );
+    ok( hr == S_OK, "got hr %#lx\n", hr );
+    ok( len >= 2, "got len %lu\n", len );
+
+    for (i = 0; i < len; i++)
+    {
+        const DEVPROPERTY *prop;
+        BOOL matched = FALSE;
+
+        winetest_push_context( "object %s", debugstr_w( objects[i].pszObjectId ) );
+        ok( objects[i].ObjectType == DevObjectTypeDevice, "got ObjectType %d\n", objects[i].ObjectType );
+        for (j = 0; j < ARRAY_SIZE( instances ); j++)
+            if (!wcscmp( objects[i].pszObjectId, instances[j] )) matched = TRUE;
+        ok( matched, "unexpected device id\n" );
+        if (matched)
+        {
+            ok( objects[i].cPropertyCount == 1, "got cPropertyCount %lu\n", objects[i].cPropertyCount );
+            prop = pDevFindProperty( &prop_key.Key, prop_key.Store, prop_key.LocaleName,
+                                     objects[i].cPropertyCount, objects[i].pProperties );
+            ok( !!prop, "got prop %p\n", prop );
+            if (prop)
+            {
+                ok( prop->Type == DEVPROP_TYPE_STRING, "got type %d\n", prop->Type );
+                ok( !wcscmp( prop->Buffer, objects[i].pszObjectId ), "instance mismatch\n" );
+            }
+        }
+        winetest_pop_context();
+    }
+    pDevFreeObjects( len, objects );
+
+    ret = RegDeleteTreeW( HKEY_LOCAL_MACHINE, class_path );
+    ok( !ret, "got ret %ld\n", ret );
+    RegCloseKey( class_key );
+
+    /* The dedup must not leave stale devices behind after the cleanup. */
+    hr = pDevGetObjects( DevObjectTypeDevice, DevQueryFlagNone, 1, &prop_key, 0, NULL, &len, &objects );
+    ok( hr == S_OK, "got hr %#lx\n", hr );
+    for (i = 0; i < len; i++)
+    {
+        BOOL matched = FALSE;
+        for (j = 0; j < ARRAY_SIZE( instances ); j++)
+            if (!wcscmp( objects[i].pszObjectId, instances[j] )) matched = TRUE;
+        ok( !matched, "device %s survived the cleanup\n", debugstr_w( objects[i].pszObjectId ) );
+    }
+    pDevFreeObjects( len, objects );
+}
+
 static void test_DevGetObjectProperties_invalid( void )
 {
     HRESULT hr;
@@ -4147,6 +4245,7 @@ START_TEST(cfgmgr32)
     test_CM_Get_DevNode_Property();
     test_CM_Get_DevNode_Property_Keys();
     test_DevGetObjects();
+    test_DevGetObjects_device();
     test_DevCreateObjectQuery();
     test_DevGetObjectProperties_invalid();
     test_DevFindProperty_invalid();

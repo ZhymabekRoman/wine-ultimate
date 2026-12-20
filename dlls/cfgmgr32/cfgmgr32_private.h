@@ -71,6 +71,10 @@ struct device_interface
     WCHAR class[39];
     WCHAR name[MAX_PATH];
     WCHAR refstr[MAX_PATH];
+    /* Raw DeviceInstance value of the owning device (backslashes intact).
+     * Only filled by enum_device_interfaces(); init_device_interface()
+     * leaves it empty since the path form carries no separate instance. */
+    WCHAR instance[MAX_PATH];
 };
 
 static inline const char *debugstr_device_interface( const struct device_interface *iface )

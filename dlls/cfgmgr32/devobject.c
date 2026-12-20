@@ -456,6 +456,42 @@ static LSTATUS enum_dev_objects_device_interface( HKEY hkey, const void *object,
     return err;
 }
 
+/* Device objects (DevObjectTypeDevice) are derived from the device-interface
+ * store: every unique DeviceInstance value across the enumerated interface
+ * classes becomes one device object, carrying the properties of its first
+ * seen interface. */
+struct device_instance_dedup
+{
+    struct enum_dev_object_params *params;
+    WCHAR (*ids)[MAX_PATH];
+    ULONG count, cap;
+};
+
+static LSTATUS enum_dev_objects_device_instance( HKEY hkey, const void *object, const WCHAR *name, UINT name_len,
+                                                 void *context )
+{
+    struct device_instance_dedup *seen = context;
+    const struct device_interface *iface = object;
+    void *tmp;
+    ULONG i;
+
+    for (i = 0; i < seen->count; i++)
+        if (!wcsicmp( seen->ids[i], iface->instance )) return ERROR_SUCCESS;
+
+    if (seen->count == seen->cap)
+    {
+        ULONG cap = seen->cap ? seen->cap * 2 : 16;
+        if (!(tmp = realloc( seen->ids, cap * sizeof(*seen->ids) ))) return ERROR_OUTOFMEMORY;
+        seen->ids = tmp;
+        seen->cap = cap;
+    }
+    wcscpy( seen->ids[seen->count], iface->instance );
+    seen->count++;
+
+    return enum_dev_objects_device_interface( hkey, object, iface->instance, wcslen( iface->instance ) + 1,
+                                              seen->params );
+}
+
 static LSTATUS enum_dev_objects( DEV_OBJECT_TYPE type, const DEVPROPCOMPKEY *props, ULONG props_len, BOOL all_props,
                                  const DEVPROP_FILTER_EXPRESSION *filters, const DEVPROP_FILTER_EXPRESSION *filters_end,
                                  enum_device_object_cb callback, void *context )
@@ -478,8 +514,15 @@ static LSTATUS enum_dev_objects( DEV_OBJECT_TYPE type, const DEVPROPCOMPKEY *pro
     case DevObjectTypeDeviceInterfaceDisplay:
         return enum_device_interfaces( TRUE, enum_dev_objects_device_interface, &params );
 
-    case DevObjectTypeDeviceContainer:
     case DevObjectTypeDevice:
+    {
+        struct device_instance_dedup seen = { .params = &params };
+        LSTATUS err = enum_device_interfaces( TRUE, enum_dev_objects_device_instance, &seen );
+        free( seen.ids );
+        return err;
+    }
+
+    case DevObjectTypeDeviceContainer:
     case DevObjectTypeDeviceInterfaceClass:
     case DevObjectTypeAEP:
     case DevObjectTypeAEPContainer:
@@ -595,7 +638,11 @@ struct device_query_context
     ULONG flags;
     ULONG prop_keys_len;
     DEVPROPCOMPKEY *prop_keys;
-    BOOL filters;
+    /* Shallow copy of the caller's filter array: the DEVPROP value buffers
+     * stay owned by the query creator (the AQS expression tree), which keeps
+     * them alive for the query's lifetime. */
+    DEVPROP_FILTER_EXPRESSION *filters;
+    ULONG filters_len;
 
     CRITICAL_SECTION cs;
     PDEV_QUERY_RESULT_CALLBACK callback;
@@ -710,6 +757,7 @@ static void device_query_context_release( struct device_query_context *ctx )
     if (!InterlockedDecrement( &ctx->ref ))
     {
         free( ctx->prop_keys );
+        free( ctx->filters );
         ctx->cs.DebugInfo->Spare[0] = 0;
         DeleteCriticalSection( &ctx->cs );
         if (ctx->closed) CloseHandle( ctx->closed );
@@ -907,9 +955,8 @@ static void CALLBACK device_query_enum_objects_async( TP_CALLBACK_INSTANCE *inst
     LSTATUS err = ERROR_SUCCESS;
     BOOL success;
 
-    if (!ctx->filters)
-        err = enum_dev_objects( ctx->type, ctx->prop_keys, ctx->prop_keys_len, !!(ctx->flags & DevQueryFlagAllProperties),
-                               0, NULL, device_query_context_add_object, ctx );
+    err = enum_dev_objects( ctx->type, ctx->prop_keys, ctx->prop_keys_len, !!(ctx->flags & DevQueryFlagAllProperties),
+                            ctx->filters, ctx->filters + ctx->filters_len, device_query_context_add_object, ctx );
 
     EnterCriticalSection( &ctx->cs );
     if (ctx->state == DevQueryStateClosed)
@@ -920,7 +967,7 @@ static void CALLBACK device_query_enum_objects_async( TP_CALLBACK_INSTANCE *inst
     case ERROR_SUCCESS:
         ctx->state = DevQueryStateEnumCompleted;
         success = TrySubmitThreadpoolCallback( device_query_context_notify_enum_completed_async, ctx, NULL );
-        if (ctx->filters || !(ctx->flags & DevQueryFlagUpdateResults))
+        if (ctx->filters_len || !(ctx->flags & DevQueryFlagUpdateResults))
             break;
         switch (ctx->type)
         {
@@ -1000,8 +1047,6 @@ HRESULT WINAPI DevCreateObjectQueryEx( DEV_OBJECT_TYPE type, ULONG flags, ULONG 
         || (props_len && (flags & DevQueryFlagAllProperties))
         || (filters && !devprop_filters_validate( filters, filters + filters_len )))
         return E_INVALIDARG;
-    if (filters)
-        FIXME( "Query filters are not supported!\n" );
     if (params)
         FIXME( "Query parameters are not supported!\n" );
 
@@ -1009,7 +1054,18 @@ HRESULT WINAPI DevCreateObjectQueryEx( DEV_OBJECT_TYPE type, ULONG flags, ULONG 
     if (FAILED( hr ))
         return hr;
 
-    ctx->filters = !!filters;
+    if (filters)
+    {
+        /* Shallow copy: the property value buffers stay owned by the caller's
+         * AQS expression tree, which outlives the query. */
+        if (!(ctx->filters = malloc( filters_len * sizeof( *ctx->filters ) )))
+        {
+            device_query_context_release( ctx );
+            return E_OUTOFMEMORY;
+        }
+        memcpy( ctx->filters, filters, filters_len * sizeof( *ctx->filters ) );
+        ctx->filters_len = filters_len;
+    }
     device_query_context_addref( ctx );
     if (!TrySubmitThreadpoolCallback( device_query_enum_objects_async, ctx, NULL ))
         hr = HRESULT_FROM_WIN32( GetLastError() );

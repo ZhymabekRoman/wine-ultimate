@@ -369,6 +369,7 @@ LSTATUS init_device_interface( struct device_interface *iface, const WCHAR *name
     WCHAR *tmp;
     UINT len;
 
+    iface->instance[0] = 0;
     if (wcsncmp( name, L"\\\\?\\", 4 )) return ERROR_FILE_NOT_FOUND;
     len = swprintf( iface->name, MAX_PATH, L"##?#%s", name + 4 );
 
@@ -412,6 +413,7 @@ static LSTATUS enum_class_device_interfaces( HKEY root, struct device_interface 
         if (!(err = query_value( iface_key, L"DeviceInstance", instance, ARRAY_SIZE(instance) )) &&
             (!instance_id || !wcsicmp( instance_id, instance )))
         {
+            wcscpy( iface->instance, instance );
             for (tmp = wcschr( instance, '\\' ); tmp; tmp = wcschr( tmp, '\\' )) *tmp = '#';
             for (UINT j = 0; !err && !(err = RegEnumKeyW( iface_key, j, iface->refstr, ARRAY_SIZE(iface->refstr) )); j++)
             {
