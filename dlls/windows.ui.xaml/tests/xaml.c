@@ -3059,10 +3059,55 @@ static HRESULT WINAPI test_owner_FullName( void *iface, HSTRING *name )
     return WindowsCreateString( L"App.TestControl", 14, name );
 }
 
+/* ---- Nullable<T> member dispatch fixtures (declared before the owner so
+ * test_owner_GetMember can route to them) ---- */
+static BOOL g_nullable_member_mode;
+
+/* mirrors struct xaml_type_vtbl (uwp_types.h): FullName at slot 8,
+ * ActivateInstance 18, CreateFromString 19, GetMember 20 */
+struct test_nullable_mtype_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    void *pad3, *pad4, *pad5, *pad6, *pad7;
+    HRESULT (WINAPI *get_FullName)( void *, HSTRING * );
+    void *pad9, *pad10, *pad11, *pad12, *pad13, *pad14, *pad15, *pad16, *pad17;
+    HRESULT (WINAPI *ActivateInstance)( void *, IInspectable ** );
+    HRESULT (WINAPI *CreateFromString)( void *, HSTRING, void ** );
+    HRESULT (WINAPI *GetMember)( void *, HSTRING, void ** );
+    HRESULT (WINAPI *AddToVector)( void *, void *, void * );
+    HRESULT (WINAPI *AddToMap)( void *, void *, void *, void * );
+};
+
+/* mirrors struct xaml_member_vtbl: get_IsAttachable slot 6, get_Type 11,
+ * GetValue 12, SetValue 13 */
+struct test_nullable_member_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    void *pad3, *pad4, *pad5;
+    HRESULT (WINAPI *get_IsAttachable)( void *, boolean * );
+    void *pad7, *pad8, *pad9, *pad10;
+    HRESULT (WINAPI *get_Type)( void *, void ** );
+    HRESULT (WINAPI *GetValue)( void *, void *, IInspectable ** );
+    HRESULT (WINAPI *SetValue)( void *, void *, void * );
+};
+
+static struct { const struct test_nullable_mtype_vtbl *lpVtbl; LONG ref; } g_nullable_mtype;
+static struct { const struct test_nullable_member_vtbl *lpVtbl; LONG ref; } g_nullable_member;
+
 static HRESULT WINAPI test_owner_GetMember( void *iface, HSTRING name, void **member )
 {
     static struct test_member mem = { &test_member_vtbl, 1 };
 
+    if (g_nullable_member_mode)
+    {
+        *member = &g_nullable_member;
+        InterlockedIncrement( &g_nullable_member.ref );
+        return S_OK;
+    }
     *member = &mem;
     InterlockedIncrement( &mem.ref );
     return S_OK;
@@ -3158,6 +3203,99 @@ static void test_CustomMemberCollectionRouting(void)
         "collection member should be appended, not SetValue'd\n" );
     /* the GetValue target collection received the item via Append */
     ok( g_route_coll.append_count == 1, "Append not called, count %d\n", g_route_coll.append_count );
+}
+
+/* ---- Nullable<T> member dispatch (observed live: the clock's Toolkit
+ * Animation.Duration registers as System.Nullable`1[[System.TimeSpan, ...]];
+ * boxing the XBF string raw made the generated binder setter throw
+ * ArgumentException("0:0:0.2", "TimeSpan") — 16 E_INVALIDARGs per gate) ---- */
+static BOOL g_nullable_member_mode;
+static void *g_nullable_last_value;
+static LONG g_nullable_set_calls;
+
+static HRESULT WINAPI test_nullable_mtype_FullName( void *iface, HSTRING *name )
+{
+    static const WCHAR full[] = L"System.Nullable`1[[System.TimeSpan, System.Private.CoreLib, "
+                               L"Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a]], "
+                               L"System.Private.CoreLib, Version=4.0.0.0";
+    return WindowsCreateString( full, lstrlenW( full ), name );
+}
+
+static const struct test_nullable_mtype_vtbl test_nullable_mtype_vtbl =
+{
+    test_type_QI, test_type_AddRef, test_type_Release,
+    NULL, NULL, NULL, NULL, NULL,
+    test_nullable_mtype_FullName,                                       /* slot 8 */
+    NULL, NULL, NULL,NULL, NULL, NULL, NULL, NULL, NULL,
+    NULL,                                                               /* ActivateInstance (18) */
+    NULL,                                                               /* CreateFromString (19) */
+    NULL, NULL, NULL,                                                   /* GetMember/AddToVector/AddToMap */
+};
+
+static HRESULT WINAPI test_nullable_member_get_Type( void *iface, void **type );
+static HRESULT WINAPI test_nullable_member_SetValue( void *iface, void *instance, void *value );
+
+static const struct test_nullable_member_vtbl test_nullable_member_vtbl =
+{
+    test_type_QI, test_type_AddRef, test_type_Release,
+    NULL, NULL, NULL,
+    NULL,                                                               /* get_IsAttachable (6) */
+    NULL, NULL, NULL, NULL,
+    test_nullable_member_get_Type,                                      /* slot 11 */
+    NULL,                                                               /* GetValue */
+    test_nullable_member_SetValue,                                      /* slot 13 */
+};
+
+static HRESULT WINAPI test_nullable_member_get_Type( void *iface, void **type )
+{
+    *type = &g_nullable_mtype;
+    InterlockedIncrement( &g_nullable_mtype.ref );
+    return S_OK;
+}
+
+static HRESULT WINAPI test_nullable_member_SetValue( void *iface, void *instance, void *value )
+{
+    g_nullable_last_value = value;
+    InterlockedIncrement( &g_nullable_set_calls );
+    return S_OK;
+}
+
+static void test_CustomMemberNullableTimeSpan(void)
+{
+    BOOL (CDECL *p_set_member)( void *, const WCHAR *, const WCHAR *, void *, const WCHAR * ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    static struct test_meta meta = { &test_meta_vtbl, 1 };
+    static struct test_provider provider = { &test_provider_vtbl, 1 };
+    IPropertyValue *pv = NULL;
+    HRESULT hr;
+    TimeSpan ts;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_set_member = (void *)GetProcAddress( hmod, "uwp_set_custom_xaml_member" );
+    ok( !!p_set_member, "uwp_set_custom_xaml_member not exported\n" );
+    if (!p_set_member) return;
+
+    g_nullable_mtype.lpVtbl = &test_nullable_mtype_vtbl;
+    g_nullable_member.lpVtbl = &test_nullable_member_vtbl;
+    g_nullable_member_mode = TRUE;
+    g_nullable_last_value = NULL;
+    g_nullable_set_calls = 0;
+    p_set_member( &provider, L"App.TestControl", L"Duration", &meta, L"0:0:0.2" );
+    g_nullable_member_mode = FALSE;
+
+    ok( g_nullable_set_calls == 1, "SetValue not called, count %d\n", g_nullable_set_calls );
+    if (!g_nullable_set_calls) return;
+    ok( !!g_nullable_last_value, "no value reached SetValue\n" );
+    hr = IInspectable_QueryInterface( (IInspectable *)g_nullable_last_value,
+                                      &IID_IPropertyValue, (void **)&pv );
+    ok( hr == S_OK, "boxed value is not an IPropertyValue, hr %#lx\n", hr );
+    if (FAILED(hr)) return;
+    hr = IPropertyValue_GetTimeSpan( pv, &ts );
+    ok( hr == S_OK, "GetTimeSpan failed hr %#lx\n", hr );
+    if (SUCCEEDED(hr))
+        ok( ts.Duration == 2000000, "Duration ticks %ld, expected 2000000\n", (LONG)ts.Duration );
+    IPropertyValue_Release( pv );
 }
 
 /* ---- .NET Native null-interface sentinel (observed live: a UWP app's
@@ -3909,6 +4047,7 @@ START_TEST(xaml)
     test_WinUINotepadRegressions();
     test_CalculatorQaRegressions();
     test_CustomMemberCollectionRouting();
+    test_CustomMemberNullableTimeSpan();
     test_DispatcherTimerProjectionLayout();
     test_ElementFaceRuntimeClassName();
     test_ViewboxFacePutChild();

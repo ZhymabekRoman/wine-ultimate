@@ -329,6 +329,33 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
                         if (mt->lpVtbl->get_FullName && SUCCEEDED(mt->lpVtbl->get_FullName( mt, &h_tname )) && h_tname)
                         {
                             const WCHAR *tn = WindowsGetStringRawBuffer( h_tname, NULL );
+                            {
+                                /* Nullable<T> members dispatch by their INNER
+                                 * type: the toolkit Animation.Duration
+                                 * registers as System.Nullable`1[[System.TimeSpan,
+                                 * System.Private.CoreLib, ...]] and the generated
+                                 * binder setter converts the boxed primitive,
+                                 * rejecting a raw string with
+                                 * ArgumentException(value, "TimeSpan") — the
+                                 * clock's Toolkit Animation Duration="0:0:0.2"
+                                 * threw exactly that (16 E_INVALIDARGs per
+                                 * gate). */
+                                static const WCHAR nullable_prefix[] = L"System.Nullable`1[[";
+                                WCHAR tn_unwrap[160];
+                                const WCHAR *nb = tn ? wcsstr( tn, nullable_prefix ) : NULL;
+                                if (nb)
+                                {
+                                    const WCHAR *inner = nb + lstrlenW( nullable_prefix );
+                                    const WCHAR *comma = wcschr( inner, L',' );
+                                    size_t len = comma ? (size_t)(comma - inner) : wcslen( inner );
+                                    if (len < ARRAY_SIZE( tn_unwrap ))
+                                    {
+                                        lstrcpynW( tn_unwrap, inner, (INT32)len + 1 );
+                                        tn = tn_unwrap;
+                                    }
+                                }
+                                TRACE( "uwp_set_custom_xaml_member member type tn=%s\n", debugstr_w( tn ) );
+                            }
                             if (tn && (!wcscmp( tn, L"Boolean" ) || !wcscmp( tn, L"System.Boolean" )))
                                 is_bool_type = TRUE;
                             else if (tn && (!wcscmp( tn, L"Int32" ) || !wcscmp( tn, L"System.Int32" )))
