@@ -1,0 +1,61 @@
+/*
+ * Copyright (C) 2026 Zhymabek Roman
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+ */
+
+#ifdef __WIDL__
+#pragma winrt ns_prefix
+#endif
+
+import "inspectable.idl";
+import "eventtoken.idl";
+import "windows.foundation.idl";
+
+namespace Windows.Media.Protection {
+
+    runtimeclass MediaProtectionManager;
+
+    delegate HRESULT ServiceRequestedEventHandler([in] IInspectable *sender, [in] IInspectable *args);
+    delegate HRESULT RebootNeededEventHandler([in] IInspectable *sender);
+    delegate HRESULT ComponentLoadFailedEventHandler([in] IInspectable *sender, [in] IInspectable *args);
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 1.0),
+        exclusiveto(Windows.Media.Protection.MediaProtectionManager),
+        uuid(45694947-c741-434b-a79e-474c12d93d2f)
+    ]
+    interface IMediaProtectionManager : IInspectable
+    {
+        [eventadd] HRESULT ServiceRequested([in] ServiceRequestedEventHandler *handler, [out, retval] EventRegistrationToken *token);
+        [eventremove] HRESULT ServiceRequested([in] EventRegistrationToken token);
+        [eventadd] HRESULT RebootNeeded([in] RebootNeededEventHandler *handler, [out, retval] EventRegistrationToken *token);
+        [eventremove] HRESULT RebootNeeded([in] EventRegistrationToken token);
+        [eventadd] HRESULT ComponentLoadFailed([in] ComponentLoadFailedEventHandler *handler, [out, retval] EventRegistrationToken *token);
+        [eventremove] HRESULT ComponentLoadFailed([in] EventRegistrationToken token);
+        [propget] HRESULT Properties([out, retval] Windows.Foundation.Collections.IPropertySet **value);
+    }
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 1.0),
+        marshaling_behavior(agile),
+        threading(mta),
+        activatable(Windows.Foundation.UniversalApiContract, 1.0)
+    ]
+    runtimeclass MediaProtectionManager
+    {
+        [default] interface IMediaProtectionManager;
+    }
+}

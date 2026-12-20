@@ -198,6 +198,105 @@ static void test_MediaTranscoderStatics(void)
     ok( ref == 1, "got ref %ld.\n", ref );
 }
 
+/* Windows.Media.Protection.IMediaProtectionManager {45694947-c741-434b-a79e-474c12d93d2f}:
+ * the default interface of MediaProtectionManager, hand-declared here because
+ * wine does not ship windows.media.protection.h. */
+static const GUID IID_IMediaProtectionManager_test =
+    { 0x45694947, 0xc741, 0x434b, {0xa7, 0x9e, 0x47, 0x4c, 0x12, 0x93, 0xd2, 0xf} };
+
+static void test_MediaProtectionManager(void)
+{
+    static const WCHAR *mgr_name = L"Windows.Media.Protection.MediaProtectionManager";
+    struct mpm_vtbl_test
+    {
+        /* IUnknown */
+        HRESULT (WINAPI *qi)( void *, REFIID, void ** );
+        ULONG (WINAPI *addref)( void * );
+        ULONG (WINAPI *release)( void * );
+        /* IInspectable */
+        HRESULT (WINAPI *getiids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *getrcn)( void *, HSTRING * );
+        HRESULT (WINAPI *gettl)( void *, TrustLevel * );
+        /* IMediaProtectionManager */
+        HRESULT (WINAPI *add_service_requested)( void *, void *, EventRegistrationToken * );
+        HRESULT (WINAPI *remove_service_requested)( void *, EventRegistrationToken );
+        HRESULT (WINAPI *add_reboot_needed)( void *, void *, EventRegistrationToken * );
+        HRESULT (WINAPI *remove_reboot_needed)( void *, EventRegistrationToken );
+        HRESULT (WINAPI *add_component_load_failed)( void *, void *, EventRegistrationToken * );
+        HRESULT (WINAPI *remove_component_load_failed)( void *, EventRegistrationToken );
+        HRESULT (WINAPI *get_properties)( void *, IInspectable ** );
+    };
+    const struct mpm_vtbl_test *vtbl;
+    IActivationFactory *factory;
+    IInspectable *manager;
+    IInspectable *mgr_iface;
+    IPropertySet *properties;
+    EventRegistrationToken token = {0};
+    HSTRING str;
+    HRESULT hr;
+    ULONG ref;
+
+    hr = WindowsCreateString( mgr_name, wcslen( mgr_name ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    if (hr != S_OK)
+    {
+        win_skip( "%s runtimeclass not registered, skipping tests.\n", wine_dbgstr_w( mgr_name ));
+        return;
+    }
+
+    check_interface( factory, &IID_IUnknown, TRUE );
+    check_interface( factory, &IID_IInspectable, TRUE );
+    check_interface( factory, &IID_IAgileObject, TRUE );
+
+    hr = IActivationFactory_ActivateInstance( factory, &manager );
+    ok( hr == S_OK, "ActivateInstance returned %#lx.\n", hr );
+
+    check_interface( manager, &IID_IUnknown, TRUE );
+    check_interface( manager, &IID_IInspectable, TRUE );
+    check_interface( manager, &IID_IAgileObject, TRUE );
+    check_interface( manager, &IID_IMediaProtectionManager_test, TRUE );
+
+    hr = IInspectable_QueryInterface( manager, &IID_IMediaProtectionManager_test, (void **)&mgr_iface );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+
+    /* The QI hands back the object; the vtable lives behind the object pointer. */
+    vtbl = *(const struct mpm_vtbl_test **)(void *)mgr_iface;
+
+    hr = vtbl->add_service_requested( mgr_iface, NULL, &token );
+    ok( hr == S_OK, "add_ServiceRequested returned %#lx.\n", hr );
+    ok( token.value != 0, "expected a non-zero cookie.\n" );
+    hr = vtbl->remove_service_requested( mgr_iface, token );
+    ok( hr == S_OK, "remove_ServiceRequested returned %#lx.\n", hr );
+
+    hr = vtbl->add_reboot_needed( mgr_iface, NULL, &token );
+    ok( hr == S_OK, "add_RebootNeeded returned %#lx.\n", hr );
+    hr = vtbl->remove_reboot_needed( mgr_iface, token );
+    ok( hr == S_OK, "remove_RebootNeeded returned %#lx.\n", hr );
+
+    hr = vtbl->add_component_load_failed( mgr_iface, NULL, &token );
+    ok( hr == S_OK, "add_ComponentLoadFailed returned %#lx.\n", hr );
+    hr = vtbl->remove_component_load_failed( mgr_iface, token );
+    ok( hr == S_OK, "remove_ComponentLoadFailed returned %#lx.\n", hr );
+
+    properties = NULL;
+    hr = vtbl->get_properties( mgr_iface, (IInspectable **)&properties );
+    ok( hr == S_OK, "get_Properties returned %#lx.\n", hr );
+    ok( properties != NULL, "expected a live Properties set.\n" );
+    if (properties) IPropertySet_Release( properties );
+
+    ref = IUnknown_Release( (IUnknown *)mgr_iface );
+    ok( ref == 1, "expected 1 refcount after interface release, got %lu.\n", ref );
+
+    ref = IInspectable_Release( manager );
+    ok( ref == 0, "expected 0 refcount after release, got %lu.\n", ref );
+
+    IActivationFactory_Release( factory );
+}
+
 START_TEST(media)
 {
     HRESULT hr;
@@ -207,6 +306,7 @@ START_TEST(media)
 
     test_CaptionStatics();
     test_MediaTranscoderStatics();
+    test_MediaProtectionManager();
 
     RoUninitialize();
 }

@@ -2539,6 +2539,135 @@ static const IActivationFactoryVtbl mpl_fac_vtbl =
 };
 static IActivationFactory mpl_factory_obj = { &mpl_fac_vtbl };
 
+/* Windows.Media.Protection.MediaProtectionManager (cycle 121): the ZuneMusic
+ * bootstrap (C++/CX via vccorlib140_app) activates the manager during OnLaunched;
+ * the E_NOINTERFACE abort was caught into a faulted Platform::Exception task and
+ * the app never reached Window.Current.Activate.  The stub serves the default
+ * interface shape: three never-firing event pairs plus a live Properties set. */
+static const GUID IID_IMediaProtectionManager_local =
+    { 0x45694947, 0xc741, 0x434b, {0xa7, 0x9e, 0x47, 0x4c, 0x12, 0x93, 0xd2, 0xf} };
+
+struct media_protection_manager
+{
+    const void **vtbl;
+    LONG ref;
+};
+
+static HRESULT WINAPI mpm_QI( void *iface, REFIID iid, void **out )
+{
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaProtectionManager_local ))
+    {
+        *out = iface;
+        InterlockedIncrement( &((struct media_protection_manager *)iface)->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI mpm_AddRef( void *iface ) { return InterlockedIncrement( &((struct media_protection_manager *)iface)->ref ); }
+static ULONG WINAPI mpm_Release( void *iface )
+{
+    struct media_protection_manager *impl = iface;
+    ULONG r = InterlockedDecrement( &impl->ref );
+    if (!r) free( impl );
+    return r;
+}
+static HRESULT WINAPI mpm_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI mpm_GetRCN( void *iface, HSTRING *n )
+{
+    static const WCHAR cls[] = L"Windows.Media.Protection.MediaProtectionManager";
+    return WindowsCreateString( cls, ARRAY_SIZE(cls) - 1, n );
+}
+static HRESULT WINAPI mpm_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+
+static HRESULT WINAPI mpm_add( void *iface, void *handler, EventRegistrationToken *token )
+{
+    TRACE( "iface %p, handler %p\n", iface, handler );
+    if (token) { token->value = 1; }
+    return S_OK;
+}
+static HRESULT WINAPI mpm_remove( void *iface, EventRegistrationToken token ) { return S_OK; }
+
+static HRESULT WINAPI mpm_get_Properties( void *iface, IInspectable **value )
+{
+    static const WCHAR propset[] = L"Windows.Foundation.Collections.PropertySet";
+    IActivationFactory *factory;
+    IInspectable *obj = NULL;
+    HSTRING class_str;
+    HRESULT hr;
+
+    TRACE( "iface %p, out %p\n", iface, value );
+    if (!value) return E_POINTER;
+    *value = NULL;
+    if (FAILED( hr = WindowsCreateString( propset, ARRAY_SIZE(propset) - 1, &class_str ) )) return hr;
+    hr = E_NOINTERFACE;
+    if (SUCCEEDED( RoGetActivationFactory( class_str, &IID_IActivationFactory, (void **)&factory ) ))
+    {
+        if (SUCCEEDED( IActivationFactory_ActivateInstance( factory, &obj ) ))
+        {
+            *value = obj;
+            hr = S_OK;
+        }
+        IActivationFactory_Release( factory );
+    }
+    WindowsDeleteString( class_str );
+    return hr;
+}
+
+static const void * const mpm_vtbl[] =
+{
+    mpm_QI, mpm_AddRef, mpm_Release,
+    mpm_GetIids, mpm_GetRCN, mpm_GetTL,
+    mpm_add, mpm_remove,   /* ServiceRequested */
+    mpm_add, mpm_remove,   /* RebootNeeded */
+    mpm_add, mpm_remove,   /* ComponentLoadFailed */
+    mpm_get_Properties,
+};
+
+static HRESULT WINAPI mpm_fac_QI( IActivationFactory *iface, REFIID iid, void **out )
+{
+    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = iface;
+        IActivationFactory_AddRef( iface );
+        return S_OK;
+    }
+    FIXME( "unsupported iid %s.\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI mpm_fac_AddRef( IActivationFactory *iface ) { return 2; }
+static ULONG WINAPI mpm_fac_Release( IActivationFactory *iface ) { return 1; }
+static HRESULT WINAPI mpm_fac_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI mpm_fac_GetRCN( IActivationFactory *iface, HSTRING *n )
+{
+    static const WCHAR cls[] = L"Windows.Media.Protection.MediaProtectionManager";
+    return WindowsCreateString( cls, ARRAY_SIZE(cls) - 1, n );
+}
+static HRESULT WINAPI mpm_fac_GetTL( IActivationFactory *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI mpm_fac_ActivateInstance( IActivationFactory *iface, IInspectable **out )
+{
+    struct media_protection_manager *impl;
+    if (!out) return E_POINTER;
+    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
+    impl->vtbl = mpm_vtbl;
+    impl->ref = 1;
+    *out = (IInspectable *)&impl->vtbl;
+    return S_OK;
+}
+static const IActivationFactoryVtbl mpm_fac_vtbl =
+{
+    mpm_fac_QI, mpm_fac_AddRef, mpm_fac_Release,
+    mpm_fac_GetIids, mpm_fac_GetRCN, mpm_fac_GetTL,
+    mpm_fac_ActivateInstance,
+};
+static IActivationFactory mpm_factory_obj = { &mpm_fac_vtbl };
+
 HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **out)
 {
     FIXME( "clsid %s, riid %s, out %p stub!\n", debugstr_guid(clsid), debugstr_guid(riid), out );
@@ -2575,6 +2704,8 @@ HRESULT WINAPI DllGetActivationFactory(HSTRING classid, IActivationFactory **fac
         IActivationFactory_QueryInterface( &mpl_factory_obj, &IID_IActivationFactory, (void **)factory );
     if (!wcscmp( buffer, L"Windows.Media.Playback.MediaPlaybackItem" ))
         IActivationFactory_QueryInterface( &mpi_factory_obj, &IID_IActivationFactory, (void **)factory );
+    if (!wcscmp( buffer, L"Windows.Media.Protection.MediaProtectionManager" ))
+        IActivationFactory_QueryInterface( &mpm_factory_obj, &IID_IActivationFactory, (void **)factory );
 
     if (*factory) return S_OK;
     return E_NOINTERFACE;
