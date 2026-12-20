@@ -179,6 +179,10 @@ static HRESULT WINAPI app_view_activated_Invoke(
             }
         }
     }
+    /* CoreApplication-view apps never query the Window statics; bind the
+     * App.xbf root stub recorded during OnLaunched's resource load as the
+     * implicit window content when the app itself never assigned one. */
+    xaml_window_bind_coreview_root();
     xaml_fire_all_loaded();
     return S_OK;
 }

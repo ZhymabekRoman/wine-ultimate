@@ -23,6 +23,7 @@
 #include "private.h"
 #include "wine/winrt_tracker_face.h"
 #include "app_private.h"
+#include "uwp_types.h"
 #include "uwp_abi_vtbls.h"
 #include "weakreference.h"
 #include "wine/exception.h"
@@ -1250,6 +1251,9 @@ static HRESULT WINAPI xaml_window_Activate( IInspectable *iface )
     HWND hwnd = NULL;
     int i;
     TRACE( "iface %p\n", iface );
+    /* Activation is the natural bind moment for CoreApplication-view apps
+     * that never touch the Window statics; no-op once content is assigned. */
+    if (!impl->content) xaml_window_bind_coreview_root();
     cw = ensure_core_window( impl );
     if (cw)
     {
@@ -1993,6 +1997,29 @@ struct xaml_window *xaml_window_get_current( void )
     w->ref = 1;
     tls_xaml_window = w;
     return w;
+}
+
+/* Implicit window content binding for CoreApplication-view apps: an app
+ * whose shell derives from Application never queries the Window statics,
+ * so nothing assigns xaml_window content and the composited tree stays
+ * empty.  Bind the App.xbf root stub recorded by the XBF executor — but
+ * only when the window still has no content, so an explicit assignment
+ * (Window.Content or XBF_WINDOW_CONTENT) always wins. */
+void xaml_window_bind_coreview_root( void )
+{
+    struct xaml_window *impl = xaml_window_get_current();
+    IInspectable *root;
+    struct uwp_element *el;
+
+    if (!impl || impl->content) return;
+    root = xbf_coreview_root_take();
+    if (!root) return;
+    el = uwp_elem_from_any( root );
+    TRACE( "binding CoreApplication-view root %p (%s) as implicit window content\n",
+           root, el ? debugstr_w( el->class_name ) : "(unknown)" );
+    xaml_window_put_Content( &impl->IInspectable_iface, root, NULL );
+    /* put_Content took its own reference; drop the take() reference. */
+    IInspectable_Release( root );
 }
 
 /* WinUI3 XamlRoot private face (dxaml idl microsoft.ui.xaml.xamlroot.idl):

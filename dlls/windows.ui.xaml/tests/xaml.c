@@ -4056,6 +4056,100 @@ static void test_winui3_clock_types_cast_shape(void)
     }
 }
 
+/* CoreApplication-view implicit window content binding: apps whose shell
+ * derives from Application never query the Window statics, so nothing
+ * assigns Window.Content.  The executor records the non-constructible
+ * App.xbf root stub; binding hands it to an uncontented window at
+ * activation time.  Arm the stub through the exported store hook (the
+ * op-0x17 capture runs only inside real app parses) and verify an
+ * uncontented window binds it on Activate. */
+static void test_CoreviewRootImplicitContent( void )
+{
+    static const GUID IID_IWindow2_WinUI_test =
+        { 0x61f0ec79, 0x5d52, 0x56b5, { 0x86, 0xfb, 0x40, 0xfa, 0x4a, 0xf2, 0x88, 0xb0 } };
+    HMODULE hmod;
+    HRESULT (WINAPI *p_create)( const WCHAR *, void ** );
+    void (WINAPI *p_store)( void * );
+    IActivationFactory *win_af = NULL;
+    IInspectable *win_statics = NULL, *win = NULL, *content = NULL, *root = NULL;
+    HSTRING str;
+    HRESULT hr;
+    void *win2 = NULL;
+
+    hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    ok( !!hmod, "windows.ui.xaml.dll module\n" );
+    if (!hmod) return;
+    p_create = (void *)GetProcAddress( hmod, "uwp_element_create_typed" );
+    p_store  = (void *)GetProcAddress( hmod, "xbf_coreview_root_store_inst" );
+    ok( !!p_create, "uwp_element_create_typed exported\n" );
+    ok( !!p_store, "xbf_coreview_root_store exported\n" );
+    if (!p_create || !p_store) return;
+
+    hr = p_create( L"MS.Test.CoreViewRoot", (void **)&root );
+    ok( hr == S_OK && root != NULL, "stub root create hr %#lx\n", hr );
+    if (FAILED(hr) || !root) return;
+    p_store( root );
+
+
+    WindowsCreateString( L"Windows.UI.Xaml.Window", 22, &str );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&win_af );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "Window factory hr %#lx\n", hr );
+    if (FAILED(hr)) { IInspectable_Release( root ); return; }
+
+    hr = IActivationFactory_QueryInterface( win_af, &IID_IWindowStatics_test, (void **)&win_statics );
+    IActivationFactory_Release( win_af );
+    ok( hr == S_OK, "QI IWindowStatics hr %#lx\n", hr );
+    if (FAILED(hr)) { IInspectable_Release( root ); return; }
+
+    hr = ((const struct test_window_statics_iface *)win_statics)->lpVtbl->get_Current( win_statics, (void **)&win );
+    IInspectable_Release( win_statics );
+    ok( hr == S_OK && win != NULL, "get_Current hr %#lx\n", hr );
+    if (FAILED(hr) || !win) { IInspectable_Release( root ); return; }
+
+    hr = IInspectable_QueryInterface( win, &IID_IWindow2_WinUI_test, (void **)&win2 );
+    ok( hr == S_OK, "QI IWindow2 (WinUI) hr %#lx\n", hr );
+    if (SUCCEEDED(hr))
+    {
+        /* ms_IWindow2 face: get_Content slot 8, Activate slot 26. */
+        struct test_ms_w2_vtbl
+        {
+            void *pad0_8[8];
+            HRESULT (WINAPI *get_Content)( void *, void ** );
+            void *pad9_25[17];
+            HRESULT (WINAPI *Activate)( void * );
+        };
+        struct { const struct test_ms_w2_vtbl *lpVtbl; } *w2 = win2;
+
+        hr = w2->lpVtbl->get_Content( win2, (void **)&content );
+        /* The lazy present hook may already have bound the stub when the
+         * window was created; either way it binds by activation. */
+        ok( hr == S_OK, "pre-Activate get_Content hr %#lx\n", hr );
+        if (content) IInspectable_Release( content );
+        hr = w2->lpVtbl->Activate( win2 );
+        ok( hr == S_OK, "Activate hr %#lx\n", hr );
+        hr = w2->lpVtbl->get_Content( win2, (void **)&content );
+        ok( hr == S_OK && content != NULL, "post-Activate bound content hr %#lx, got %p\n", hr, content );
+        if (content)
+        {
+            /* The bound content must be OUR armed stub element: both faces
+             * QI to the element's one true IUnknown. */
+            IUnknown *unk_c = NULL, *unk_r = NULL;
+            if (SUCCEEDED(IInspectable_QueryInterface( content, &IID_IUnknown, (void **)&unk_c )) &&
+                SUCCEEDED(IInspectable_QueryInterface( root, &IID_IUnknown, (void **)&unk_r )))
+                ok( unk_c == unk_r, "bound content %p is not the armed stub %p\n", unk_c, unk_r );
+            else
+                ok( FALSE, "content/root IUnknown QI failed\n" );
+            if (unk_c) IUnknown_Release( unk_c );
+            if (unk_r) IUnknown_Release( unk_r );
+            IInspectable_Release( content );
+        }
+        IInspectable_Release( win2 );
+    }
+    IInspectable_Release( win );
+    IInspectable_Release( root );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -4090,6 +4184,7 @@ START_TEST(xaml)
     test_ControlComposableFactories();
     test_ComposableFactoryAggregation();
     test_WinUI3WindowsXamlManagerStatics();
+    test_CoreviewRootImplicitContent();
 
     RoUninitialize();
 }

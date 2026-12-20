@@ -33,6 +33,7 @@
 #include "windows.ui.composition.h"
 #include "uwp_private.h"
 #include "xbf_private.h"
+#include "app_private.h"
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
 #define XBF_HDR_CACHE_SLOTS 512
@@ -40,6 +41,38 @@ WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 static SRWLOCK g_xbf_hdr_lock = SRWLOCK_INIT;
 static struct xbf_parsed_hdr *g_xbf_hdr_cache[XBF_HDR_CACHE_SLOTS];
 static UINT64 g_xbf_hdr_lru = 0;
+
+/* CoreApplication-view implicit window content candidate: the synthetic
+ * stub standing in for a non-constructible App.xbf root class.  Held with
+ * its own reference so the stub survives the parse that created it. */
+static IInspectable *g_coreview_root_inst = NULL;
+
+void xbf_coreview_root_store( struct uwp_element *el )
+{
+    IInspectable *inst;
+    if (!el) return;
+    inst = el->outer ? el->outer : &el->IInspectable_iface;
+    IInspectable_AddRef( inst );
+    if (g_coreview_root_inst) IInspectable_Release( g_coreview_root_inst );
+    g_coreview_root_inst = inst;
+    TRACE( "recorded CoreApplication-view root stub %s as implicit window content candidate\n",
+           debugstr_w( el->class_name ) );
+}
+
+IInspectable *xbf_coreview_root_take( void )
+{
+    IInspectable *inst = g_coreview_root_inst;
+    g_coreview_root_inst = NULL;
+    return inst;
+}
+
+/* Test hook: the exported element-creation hooks hand out element ifaces,
+ * not the element base; resolve before storing. */
+void xbf_coreview_root_store_inst( void *inst )
+{
+    struct uwp_element *el = inst ? uwp_elem_from_any( inst ) : NULL;
+    if (el) xbf_coreview_root_store( el );
+}
 
 static BOOL xbf_sub_ensure_val_cap( struct xbf_sub_state *st, int need )
 {
@@ -924,6 +957,17 @@ BOOL xbf_exec_push_object( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off 
         else
         {
             xbf_exec_create_app_node( ec, cls_name, short_n, no_provider, using_ns, &el, &inst );
+            /* CoreApplication-view apps derive their shell class from
+             * Application: the App.xbf root is a non-constructible app class,
+             * the binder declines it and only a synthetic stub element is
+             * created, and such apps never query the Window statics — so
+             * nothing ever assigns xaml_window content.  Record the
+             * stack-bottom stub (the last one wins: App.xbf is the first
+             * root an app parses) so the activation path can bind it as the
+             * implicit window content when the app itself never assigns one. */
+            if (op == 0x17 && st->obj_sp == 0 && el && !is_rd_type &&
+                !ctx->root_el && !el->provider_inst)
+                xbf_coreview_root_store( el );
         }
     }
     else

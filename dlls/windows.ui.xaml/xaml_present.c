@@ -424,6 +424,11 @@ HRESULT xaml_window_present( struct xaml_window *impl )
     if (g_in_xaml_present) return S_OK;
     g_in_xaml_present = TRUE;
 
+    /* Late App.xbf roots (parsed inside OnLaunched, after the view was
+     * already presented) bind here: content is still empty and the app
+     * never assigns one itself. */
+    if (!impl->content) xaml_window_bind_coreview_root();
+
     if (!impl->core_window) ensure_core_window( impl );
     if (impl->core_window)
     {

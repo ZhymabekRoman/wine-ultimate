@@ -206,4 +206,10 @@ void xaml_set_active_swapchain_panel( void *el, void *sc );
 HRESULT xaml_attach_swapchain_panel_content( IUnknown *content, IDCompositionVisual2 **slot );
 HRESULT xaml_attach_swapchain_panel_handle( HANDLE h, IDCompositionVisual2 **slot );
 
+/* ---- CoreApplication-view implicit window content binding ---- */
+void xbf_coreview_root_store( struct uwp_element *el );
+void xbf_coreview_root_store_inst( void *inst );
+IInspectable *xbf_coreview_root_take( void );
+void xaml_window_bind_coreview_root( void );
+
 #endif /* __WINE_WINDOWS_UI_XAML_APP_PRIVATE_H */

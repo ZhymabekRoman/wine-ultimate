@@ -22,3 +22,6 @@
 @ stdcall element_create_typed(ptr ptr)
 # test hook: UWP-system element creation for face-vtbl tests (uwp_element_create)
 @ stdcall uwp_element_create_typed(ptr ptr)
+# test hook: arm the CoreApplication-view implicit-window-content candidate
+# (the executor's op-0x17 capture runs only inside real app XBF parses)
+@ stdcall xbf_coreview_root_store_inst(ptr)
