@@ -57,6 +57,11 @@ void xbf_coreview_root_store( struct uwp_element *el )
     g_coreview_root_inst = inst;
     TRACE( "recorded CoreApplication-view root stub %s as implicit window content candidate\n",
            debugstr_w( el->class_name ) );
+    /* The App.xbf root is often parsed while the view's first present is
+     * already running (resource loads trigger inside view_Run), after the
+     * present-time bind attempt; bind right away so the ongoing present
+     * composites the bound root.  No-op once content is assigned. */
+    xaml_window_bind_coreview_root();
 }
 
 IInspectable *xbf_coreview_root_take( void )
