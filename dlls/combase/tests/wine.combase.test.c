@@ -163,8 +163,62 @@ HRESULT WINAPI DllGetActivationFactory(HSTRING classid, IActivationFactory **fac
     return REGDB_E_CLASSNOTREG;
 }
 
+/* The RHBinder's DllGetClassObject reads its REFCLSID parameter as a WIDE
+ * STRING key (Windows combase hands it the registry CLSID text).  A binder map
+ * can therefore be keyed by the raw class name — the camera gate showed the
+ * app's binder rejecting the gen5 type GUID for Microsoft.CameraApp.ModePivot
+ * while the name sits in the image's binder class-name table.  This module
+ * answers Wine.Test.BinderName only through that form. */
+static HRESULT WINAPI binder_cf_QueryInterface(IClassFactory *iface, REFIID riid, void **out)
+{
+    if (IsEqualGUID(riid, &IID_IUnknown) || IsEqualGUID(riid, &IID_IClassFactory))
+    {
+        IClassFactory_AddRef(iface);
+        *out = iface;
+        return S_OK;
+    }
+    /* The RHBinder class object also answers IActivationFactory (combase QIs
+     * the class factory to it after DllGetClassObject returns). */
+    if (IsEqualGUID(riid, &IID_IActivationFactory))
+        return IActivationFactory_QueryInterface(&class_factory.IActivationFactory_iface, riid, out);
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI binder_cf_AddRef(IClassFactory *iface) { return 2; }
+static ULONG WINAPI binder_cf_Release(IClassFactory *iface) { return 1; }
+
+static HRESULT WINAPI binder_cf_CreateInstance(IClassFactory *iface, IUnknown *outer,
+                                               REFIID riid, void **out)
+{
+    if (outer) return CLASS_E_NOAGGREGATION;
+    return IActivationFactory_QueryInterface(&class_factory.IActivationFactory_iface, riid, out);
+}
+
+static HRESULT WINAPI binder_cf_LockServer(IClassFactory *iface, BOOL lock) { return S_OK; }
+
+static const IClassFactoryVtbl binder_cf_vtbl =
+{
+    binder_cf_QueryInterface,
+    binder_cf_AddRef,
+    binder_cf_Release,
+    binder_cf_CreateInstance,
+    binder_cf_LockServer,
+};
+
+static IClassFactory binder_cf = {&binder_cf_vtbl};
+
 HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **out)
 {
+    static const WCHAR name_key[] = L"Wine.Test.BinderNameMap";
+    const WCHAR *key = (const WCHAR *)clsid;
+
+    if (!wcsncmp( key, name_key, ARRAY_SIZE( name_key ) - 1 )
+            && IsEqualGUID( riid, &IID_IClassFactory ))
+    {
+        *out = &binder_cf;
+        return S_OK;
+    }
     FIXME("clsid %s, riid %s, out %p stub!\n", debugstr_guid(clsid), debugstr_guid(riid), out);
     return CLASS_E_CLASSNOTAVAILABLE;
 }

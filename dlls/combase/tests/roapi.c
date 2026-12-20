@@ -187,6 +187,47 @@ static void test_ActivationFactories(void)
     factory = NULL;
     WindowsDeleteString(str);
 
+    /* RHBinder name-keyed map: the app module's DllGetClassObject reads its
+     * REFCLSID parameter as a wide string, and the binder map can be keyed by
+     * the raw class NAME (the camera gate: WindowsCamera.dll's binder rejects
+     * the gen5 type GUID for Microsoft.CameraApp.ModePivot with
+     * CLASS_E_CLASSNOTAVAILABLE while the name sits in the image's binder
+     * class-name table).  Wine.Test.BinderNameMap is absent from
+     * combase.manifest, so only the binder projection route can answer it —
+     * through the class-name key form of DllGetClassObject.  The __interop
+     * seed is written here because seed_interop_projection's exe-stem .dll
+     * assumption does not hold for the test layout (the binder module is
+     * wine.combase.test.dll, not combase_test.dll). */
+    {
+        WCHAR exe_path[MAX_PATH], stem_dll[MAX_PATH], sibling[MAX_PATH], *slash;
+
+        /* seed_interop_projection derives the binder module as <exe-stem>.dll;
+         * the test layout's binder module is wine.combase.test.dll, so provide
+         * the exe-stem copy the route expects (the .NET Native shim layout). */
+        ok(GetModuleFileNameW(NULL, exe_path, ARRAY_SIZE(exe_path)), "GetModuleFileNameW failed\n");
+        slash = wcsrchr(exe_path, '\\');
+        ok(!!slash, "exe path has no directory\n");
+        if (slash)
+        {
+            *slash = 0;
+            wsprintfW(stem_dll, L"%s\\combase_test.dll", exe_path);
+            wsprintfW(sibling, L"%s\\wine.combase.test.dll", exe_path);
+            ok(CopyFileW(sibling, stem_dll, FALSE), "CopyFileW failed, error %lu\n", GetLastError());
+        }
+    }
+    hr = WindowsCreateString(L"Wine.Test.BinderNameMap", ARRAY_SIZE(L"Wine.Test.BinderNameMap") - 1, &str);
+    ok(hr == S_OK, "WindowsCreateString returned %#lx.\n", hr);
+    hr = RoGetActivationFactory(str, &IID_IActivationFactory, (void **)&factory);
+    ok(hr == S_OK || broken(hr == REGDB_E_CLASSNOTREG) /* no name-key binder route yet */,
+            "RoGetActivationFactory returned %#lx.\n", hr);
+    if (SUCCEEDED(hr))
+    {
+        ok(!!factory, "got factory %p.\n", factory);
+        IActivationFactory_Release(factory);
+    }
+    factory = NULL;
+    WindowsDeleteString(str);
+
     RoUninitialize();
 }
 

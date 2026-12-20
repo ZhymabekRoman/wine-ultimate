@@ -668,6 +668,46 @@ static HRESULT binder_projection_factory( const WCHAR *class_name, IActivationFa
         return hr;
     }
 
+    /* The seeded type-GUID key missed the binder's map.  The RHBinder reads its
+     * REFCLSID parameter as a wide string, so the map can also be keyed by the
+     * raw class NAME (observed live on the camera gate: WindowsCamera.dll's
+     * binder map rejects the gen5 type GUID {3FDC525F-...} with
+     * CLASS_E_CLASSNOTAVAILABLE for Microsoft.CameraApp.ModePivot, yet the name
+     * sits in the image's binder class-name table), or by the braceless gen5
+     * form.  Try both before the MDA stream probe. */
+    hr = pDllGetClassObject( (REFCLSID)class_name, &IID_IClassFactory, (void **)&cf );
+    TRACE( "binder %s: DllGetClassObject(class-name form) -> %#lx cf %p\n",
+           debugstr_w( interop_name ), hr, cf );
+    if (SUCCEEDED( hr ) && cf)
+    {
+        binder_refine_generic( pDllGetClassObject, module, interop_name, class_name, &cf );
+        hr = IClassFactory_QueryInterface( cf, &IID_IActivationFactory, (void **)factory );
+        IClassFactory_Release( cf );
+        return hr;
+    }
+    {
+        GUID type_guid;
+        WCHAR guid_str[64];
+
+        type_guid_gen5( class_name, &type_guid );
+        if (SUCCEEDED( StringFromGUID2( &type_guid, guid_str, ARRAY_SIZE( guid_str ) ) ))
+        {
+            WCHAR *braceless = guid_str + 1;
+            WCHAR *end = wcsrchr( braceless, L'}' );
+            if (end) *end = 0;
+            hr = pDllGetClassObject( (REFCLSID)braceless, &IID_IClassFactory, (void **)&cf );
+            TRACE( "binder %s: DllGetClassObject(braceless gen5) -> %#lx cf %p\n",
+                   debugstr_w( interop_name ), hr, cf );
+            if (SUCCEEDED( hr ) && cf)
+            {
+                binder_refine_generic( pDllGetClassObject, module, interop_name, class_name, &cf );
+                hr = IClassFactory_QueryInterface( cf, &IID_IActivationFactory, (void **)factory );
+                IClassFactory_Release( cf );
+                return hr;
+            }
+        }
+    }
+
     /* The seeded type-GUID key missed the binder's map; probe the image's MDA
      * Guid/Blob streams for the class-specific key (exact-name pass only). */
     {
