@@ -1217,6 +1217,8 @@ HRESULT WINAPI uwp_sub_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
         return hr;
     }
     cls = (impl && impl->class_name[0]) ? impl->class_name : L"Windows.UI.Xaml.FrameworkElement";
+    TRACE( "uwp_sub_GetRuntimeClassName iface %p -> %s on %s.\n", iface,
+           debugstr_w( cls ), debugstr_w( impl ? impl->class_name : NULL ) );
     return uwp_create_runtime_class_hstring( cls, name );
 }
 

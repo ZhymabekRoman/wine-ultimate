@@ -884,6 +884,8 @@ static HRESULT WINAPI application_QueryInterface( IApplication *iface, REFIID ii
         s_qi_app = impl;
         hr = IInspectable_QueryInterface( impl->outer, iid, out );
         s_qi_app = prev;
+        TRACE( "application_QI outer forward iid %s -> hr %#lx, out %p.\n",
+               debugstr_guid( iid ), hr, out ? *out : NULL );
         return hr;
     }
 

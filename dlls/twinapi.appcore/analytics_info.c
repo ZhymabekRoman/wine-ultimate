@@ -251,8 +251,13 @@ static HRESULT WINAPI statics_get_VersionInfo( IAnalyticsInfoStatics *iface, IAn
 
 static HRESULT WINAPI statics_get_DeviceForm( IAnalyticsInfoStatics *iface, HSTRING *value )
 {
-    FIXME( "iface %p, value %p stub!\n", iface, value );
-    return E_NOTIMPL;
+    /* Real desktop Windows reports an empty form factor here; failing the
+     * property (E_NOTIMPL) makes .NET Native projections raise inside the
+     * app's shell-frame initialization (ZuneMusic CFrameImpl ctor chain). */
+    TRACE( "iface %p, value %p.\n", iface, value );
+    if (!value) return E_POINTER;
+    *value = NULL;
+    return WindowsCreateString( L"", 0, value );
 }
 
 static const struct IAnalyticsInfoStaticsVtbl statics_vtbl =
