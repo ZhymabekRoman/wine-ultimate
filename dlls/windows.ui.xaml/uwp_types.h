@@ -716,6 +716,7 @@ struct uwp_element
     UINT32 text_len;
     UINT32 text_cap;
     /* Cold heap-allocated strings (NULL when empty; access via inline getters/setters) */
+    WCHAR *app_class_name;   /* XBF-declared app class of a component-root element (page derives from builtin base) */
     WCHAR *x_class;
     WCHAR *uid;
     WCHAR *accel_text;
@@ -1124,6 +1125,7 @@ BOOL uwp_add_custom_xaml_collection_item( void *app_outer, const WCHAR *owner_ty
                                           const WCHAR *prop_name, void *target_obj, void *item_obj );
 BOOL uwp_xbf_route_known_prop( void *app_outer, const WCHAR *owner_cls,
                                WORD pid, void *target_obj, void *val_obj );
+BOOL uwp_xbf_record_app_class( void *raw, const WCHAR *app_cls );
 
 /* Core element creation, classification, sub-interface & tree lifecycle */
 enum uwp_elem_kind classify_uwp_class( const WCHAR *cls );
@@ -1175,6 +1177,18 @@ static inline const WCHAR *uwp_elem_x_class( const struct uwp_element *el )
 static inline void uwp_elem_set_x_class( struct uwp_element *el, const WCHAR *s )
 {
     if (el) uwp_elem_set_cold_str( &el->x_class, s, 128 );
+}
+
+/* App-provided class name the XBF declared for a component-root element
+ * (the page/control class deriving from a builtin base).  Used by the
+ * app-binder routing to attribute known framework DPs to the app type. */
+static inline const WCHAR *uwp_elem_app_class_name( const struct uwp_element *el )
+{
+    return (el && el->app_class_name) ? el->app_class_name : L"";
+}
+static inline void uwp_elem_set_app_class_name( struct uwp_element *el, const WCHAR *s )
+{
+    if (el) uwp_elem_set_cold_str( &el->app_class_name, s, 128 );
 }
 
 static inline const WCHAR *uwp_elem_uid( const struct uwp_element *el )

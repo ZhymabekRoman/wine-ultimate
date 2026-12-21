@@ -3405,6 +3405,69 @@ static void test_KnownPropObjRoutesToSetValue(void)
     g_member_direct_mode = FALSE;
 }
 
+/* Component-root app class recording (media shell wall c128): a component
+ * root derives from a builtin base (Page/UserControl), so the wine element
+ * carries the base class name while the XBF declares the app class.  The
+ * known-prop routing must pick up the recorded app class and deliver
+ * builtin-pid object values (UserControl.Content 0x83e7) to the app binder
+ * under the real owner type, filling the app's content-host slot. */
+static void test_AppClassRootRoutesKnownProp(void)
+{
+    BOOL (CDECL *p_route)( void *, const WCHAR *, unsigned short, void *, void * ) = NULL;
+    BOOL (CDECL *p_record)( void *, const WCHAR * ) = NULL;
+    HRESULT (WINAPI *p_create)( const WCHAR *, void ** ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    static struct test_provider provider = { &test_provider_vtbl, 1 };
+    struct test_meta meta = { &test_meta_vtbl, 1 };
+    struct test_meta item = { &test_meta_vtbl, 1 };
+    IInspectable *page = NULL;
+    BOOL routed;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_route = (void *)GetProcAddress( hmod, "uwp_xbf_route_known_prop" );
+    ok( !!p_route, "uwp_xbf_route_known_prop not exported\n" );
+    p_record = (void *)GetProcAddress( hmod, "uwp_xbf_record_app_class" );
+    ok( !!p_record, "uwp_xbf_record_app_class not exported\n" );
+    p_create = (void *)GetProcAddress( hmod, "uwp_element_create_typed" );
+    ok( !!p_create, "uwp_element_create_typed not exported\n" );
+    if (!p_route || !p_record || !p_create) return;
+
+    g_member_direct_mode = TRUE;
+    g_member_set_calls = 0;
+
+    /* builtin owner with no recorded app class still does not route */
+    routed = p_route( &provider, L"Windows.UI.Xaml.Controls.Page", 0x83e7, &meta, &item );
+    ok( routed == FALSE, "builtin owner without app class must not route\n" );
+    ok( g_member_set_calls == 0, "SetValue called without app class, count %d\n", g_member_set_calls );
+
+    /* create a builtin Page element and record the XBF-declared app class */
+    if (FAILED( p_create( L"Windows.UI.Xaml.Controls.Page", (void **)&page ) ) || !page)
+    {
+        ok( FALSE, "element_create_typed(Page) failed\n" );
+        g_member_direct_mode = FALSE;
+        return;
+    }
+    ok( p_record( page, L"MS.Test.ShellPage" ), "record app class failed\n" );
+
+    routed = p_route( &provider, L"Windows.UI.Xaml.Controls.Page", 0x83e7, page, &item );
+    ok( routed == TRUE, "Content id on recorded app root must route\n" );
+    ok( g_member_set_calls == 1, "SetValue not called, count %d\n", g_member_set_calls );
+    if (g_member_set_calls == 1)
+    {
+        ok( (void *)g_member_last_instance == page, "wrong SetValue instance\n" );
+        ok( (void *)g_member_last_value == &item, "wrong SetValue value\n" );
+        IInspectable_Release( (IInspectable *)g_member_last_value );
+    }
+
+    /* recording a builtin class name is refused */
+    ok( p_record( page, L"Windows.UI.Xaml.Controls.Grid" ) == FALSE,
+        "builtin class name must be refused\n" );
+
+    IInspectable_Release( page );
+    g_member_direct_mode = FALSE;
+}
+
 /* ---- .NET Native null-interface sentinel (observed live: a UWP app's
  * generated Application.add_Suspending stub marshals a null handler as
  * (void *)1 and passes a sentinel token-out as (void *)1 too; registry_add
@@ -4540,6 +4603,7 @@ START_TEST(xaml)
     test_CustomMemberCollectionRouting();
     test_CustomMemberNullableTimeSpan();
     test_KnownPropObjRoutesToSetValue();
+    test_AppClassRootRoutesKnownProp();
     test_DispatcherTimerProjectionLayout();
     test_ElementFaceRuntimeClassName();
     test_ViewboxFacePutChild();

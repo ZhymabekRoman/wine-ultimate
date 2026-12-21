@@ -603,16 +603,45 @@ BOOL uwp_xbf_route_known_prop( void *app_outer, const WCHAR *owner_cls,
                                WORD pid, void *target_obj, void *val_obj )
 {
     const WCHAR *name;
+    const WCHAR *effective_cls = owner_cls;
 
     if (!owner_cls || !owner_cls[0] || !target_obj || !val_obj) return FALSE;
     if (!wcsncmp( owner_cls, L"Windows.UI.Xaml.", 16 ) ||
         !wcsncmp( owner_cls, L"Microsoft.UI.Xaml.", 18 ))
-        return FALSE;
+    {
+        /* Builtin-named element wrapping an app-provided component root
+         * (the page/control class derives from a builtin base, so the wine
+         * element carries the base class name).  The XBF-declared app class
+         * recorded at root replacement is the real owner for the app binder:
+         * on real Windows DXAML resolves the member against the runtime class
+         * of the instance, not the wine-side element stub. */
+        struct uwp_element *el = uwp_elem_from_any( target_obj );
+        const WCHAR *app_cls = uwp_elem_app_class_name( el );
+        if (!app_cls[0]) return FALSE;
+        effective_cls = app_cls;
+    }
     if (!(pid & 0x8000)) return FALSE;
     name = xbf_bprop_to_name( pid );
     if (!name || !name[0] || !wcscmp( name, L"Name" )) return FALSE;
     return uwp_set_custom_xaml_member_obj( app_outer ? app_outer : uwp_get_app_outer(),
-                                           owner_cls, name, target_obj, val_obj );
+                                           effective_cls, name, target_obj, val_obj );
+}
+
+/* Test hook: record the XBF-declared app class name on an element looked up
+ * from its raw outer, mirroring what the root-replacement push does during a
+ * component XBF exec. */
+BOOL uwp_xbf_record_app_class( void *raw, const WCHAR *app_cls )
+{
+    struct uwp_element *el;
+
+    if (!raw || !app_cls || !app_cls[0]) return FALSE;
+    if (!wcsncmp( app_cls, L"Windows.UI.Xaml.", 16 ) ||
+        !wcsncmp( app_cls, L"Microsoft.UI.Xaml.", 18 ))
+        return FALSE;
+    el = uwp_elem_from_any( raw );
+    if (!el) return FALSE;
+    uwp_elem_set_app_class_name( el, app_cls );
+    return TRUE;
 }
 
 static HRESULT xaml_append_to_winrt_vector( IInspectable *coll, IInspectable *item )

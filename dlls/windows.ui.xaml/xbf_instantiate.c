@@ -938,6 +938,18 @@ BOOL xbf_exec_push_object( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off 
             el->rd_bucket = ctx->target_rd;
             ctx->target_rd->owner_el = el;
         }
+        /* The component root derives from a builtin base (the wine element
+         * carries the base class name); remember the XBF-declared app class
+         * so the app-binder routing attributes framework DPs (Content et al.)
+         * to the real owner type. */
+        if (el && is_app_type && wcscmp( cls_name, el->class_name ) &&
+            wcsncmp( cls_name, L"Windows.UI.Xaml.", 16 ) &&
+            wcsncmp( cls_name, L"Microsoft.UI.Xaml.", 18 ))
+        {
+            uwp_elem_set_app_class_name( el, cls_name );
+            TRACE( "xbf_exec root app class %s recorded on %s\n",
+                   debugstr_w( cls_name ), debugstr_w( el->class_name ) );
+        }
     }
     else if (is_builtin)
     {
@@ -1443,7 +1455,10 @@ static void xbf_exec_add_child( struct xbf_sub_state *st )
         TRACE( "xbf_exec_add_child known-prop route parent=%s pid=%#x child=%s raw=%p\n",
                debugstr_w( parent_el->class_name ), pid,
                child_el ? debugstr_w( child_el->class_name ) : "(raw)", child_raw );
-        uwp_xbf_route_known_prop( ao, parent_el->class_name,
+        uwp_xbf_route_known_prop( ao,
+                                  uwp_elem_app_class_name( parent_el )[0]
+                                      ? uwp_elem_app_class_name( parent_el )
+                                      : parent_el->class_name,
                                   (pid == XBF_PROP_PANEL_CHILDREN) ? XBF_PROP_CONTENT : pid,
                                   parent_raw, child_raw );
     }
@@ -1602,7 +1617,10 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
      * stays authoritative for rendering. */
     if (child_raw && parent_raw && parent_el && (pid & 0x8000))
         uwp_xbf_route_known_prop( ctx->app_outer ? ctx->app_outer : uwp_get_app_outer(),
-                                  parent_el->class_name, pid, parent_raw, child_raw );
+                                  uwp_elem_app_class_name( parent_el )[0]
+                                      ? uwp_elem_app_class_name( parent_el )
+                                      : parent_el->class_name,
+                                  pid, parent_raw, child_raw );
     if (!parent_el && !handled_custom_obj && parent_raw && child_raw &&
         (pid == XBF_PROP_CONTENT || pid == XBF_PROP_WINDOW_CONTENT ||
          (!(pid & 0x8000) && pid < ctx->prop_cnt && !wcscmp( ctx->props[pid].name, L"Content" ))))
