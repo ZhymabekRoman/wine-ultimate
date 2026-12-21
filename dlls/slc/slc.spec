@@ -31,6 +31,8 @@
 @ stub SLInstallProofOfPurchase
 @ stub SLInstallSAMLicense
 @ stdcall SLOpen(ptr) sppc.SLOpen
+@ stdcall SLQueryLicenseValue(wstr ptr ptr long ptr)
+@ stdcall SLQueryLicenseValueFromApp(wstr ptr ptr long ptr)
 @ stub SLReArmWindows
 @ stub SLRegisterEvent
 @ stub SLRegisterWindowsEvent
