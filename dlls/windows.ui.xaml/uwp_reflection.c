@@ -578,6 +578,37 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
                     ok = SUCCEEDED(hr);
                     TRACE( "IXamlMember::SetValueObj(%s.%s) -> hr %#lx\n",
                            debugstr_w(owner_type_name), debugstr_w(prop_name), hr );
+                    if (ok)
+                    {
+                        /* Framework pane-slot storage (clock w130): the app
+                         * binder's SetValue for framework control DPs like
+                         * TwoPaneView.Pane1/Pane2 lands on the generated
+                         * member, which real Windows backs with the DXAML
+                         * property engine.  The wine element stores nothing,
+                         * so the layout engine finds no pane subtrees and the
+                         * view renders empty.  Mirror the framework storage:
+                         * Pane1 fills the content slot, Pane2 the pane slot
+                         * (arrange_two_pane_view reads both back); builtin
+                         * storage stays authoritative for rendering. */
+                        struct uwp_element *pel = uwp_elem_from_any( target_obj );
+                        struct uwp_element *cel = uwp_elem_from_any( val_obj );
+                        if (pel && uwp_is_two_pane_view( pel ) &&
+                            (!wcscmp( prop_name, L"Pane1" ) || !wcscmp( prop_name, L"Pane2" )))
+                        {
+                            IInspectable **slot = !wcscmp( prop_name, L"Pane1" ) ? &pel->content : &pel->pane;
+                            if (*slot != (IInspectable *)val_obj)
+                            {
+                                if (*slot) IInspectable_Release( *slot );
+                                *slot = (IInspectable *)val_obj;
+                                IInspectable_AddRef( (IInspectable *)val_obj );
+                            }
+                            if (cel)
+                            {
+                                cel->parent = pel;
+                                cel->in_visual_tree = TRUE;
+                            }
+                        }
+                    }
                 }
                 if (mt) IInspectable_Release( (IInspectable *)mt );
                 IInspectable_Release( (IInspectable *)member );

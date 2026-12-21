@@ -3468,6 +3468,65 @@ static void test_AppClassRootRoutesKnownProp(void)
     g_member_direct_mode = FALSE;
 }
 
+/* ---- TwoPaneView pane slots (clock w130): the app XAML sets
+ * TwoPaneView.Pane1/Pane2 through the app binder's IXamlMember::SetValue,
+ * which lands on the generated member and stores nothing wine-side — the
+ * layout engine then finds no pane subtrees and the view renders empty.
+ * The obj member dispatch must mirror the framework DP engine: Pane1 fills
+ * the element content slot, Pane2 the pane slot, so arrange/paint reach the
+ * pane subtrees. ---- */
+static void test_TwoPaneViewPaneSlots(void)
+{
+    BOOL (CDECL *p_set_member_obj)( void *, const WCHAR *, const WCHAR *, void *, void * ) = NULL;
+    HRESULT (CDECL *p_slot)( void *, const WCHAR *, void ** ) = NULL;
+    HRESULT (WINAPI *p_create)( const WCHAR *, void ** ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    static struct test_provider provider = { &test_provider_vtbl, 1 };
+    struct test_meta pane1 = { &test_meta_vtbl, 1 };
+    struct test_meta pane2 = { &test_meta_vtbl, 1 };
+    IInspectable *tpv = NULL, *out = NULL;
+    BOOL routed;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_set_member_obj = (void *)GetProcAddress( hmod, "uwp_set_custom_xaml_member_obj" );
+    ok( !!p_set_member_obj, "uwp_set_custom_xaml_member_obj not exported\n" );
+    p_create = (void *)GetProcAddress( hmod, "uwp_element_create_typed" );
+    ok( !!p_create, "uwp_element_create_typed not exported\n" );
+    p_slot = (void *)GetProcAddress( hmod, "uwp_two_pane_slot" );
+    ok( !!p_slot, "uwp_two_pane_slot not exported\n" );
+    if (!p_set_member_obj || !p_create || !p_slot) return;
+
+    g_member_direct_mode = TRUE;
+    g_member_set_calls = 0;
+
+    if (FAILED( p_create( L"Microsoft.UI.Xaml.Controls.TwoPaneView", (void **)&tpv ) ) || !tpv)
+    {
+        ok( FALSE, "element_create_typed(TwoPaneView) failed\n" );
+        g_member_direct_mode = FALSE;
+        return;
+    }
+
+    routed = p_set_member_obj( &provider, L"Microsoft.UI.Xaml.Controls.TwoPaneView", L"Pane1", tpv, &pane1 );
+    ok( routed == TRUE, "Pane1 member dispatch failed\n" );
+    ok( g_member_set_calls == 1, "Pane1 SetValue not called, count %d\n", g_member_set_calls );
+
+    routed = p_set_member_obj( &provider, L"Microsoft.UI.Xaml.Controls.TwoPaneView", L"Pane2", tpv, &pane2 );
+    ok( routed == TRUE, "Pane2 member dispatch failed\n" );
+
+    out = NULL;
+    ok( p_slot( tpv, L"Pane1", (void **)&out ) == S_OK && out == (void *)&pane1,
+        "Pane1 slot did not receive the pane value\n" );
+    if (out) IInspectable_Release( out );
+    out = NULL;
+    ok( p_slot( tpv, L"Pane2", (void **)&out ) == S_OK && out == (void *)&pane2,
+        "Pane2 slot did not receive the pane value\n" );
+    if (out) IInspectable_Release( out );
+
+    IInspectable_Release( tpv );
+    g_member_direct_mode = FALSE;
+}
+
 /* ---- .NET Native null-interface sentinel (observed live: a UWP app's
  * generated Application.add_Suspending stub marshals a null handler as
  * (void *)1 and passes a sentinel token-out as (void *)1 too; registry_add
@@ -4604,6 +4663,7 @@ START_TEST(xaml)
     test_CustomMemberNullableTimeSpan();
     test_KnownPropObjRoutesToSetValue();
     test_AppClassRootRoutesKnownProp();
+    test_TwoPaneViewPaneSlots();
     test_DispatcherTimerProjectionLayout();
     test_ElementFaceRuntimeClassName();
     test_ViewboxFacePutChild();

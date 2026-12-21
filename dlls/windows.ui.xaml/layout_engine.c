@@ -947,14 +947,40 @@ static void arrange_items_repeater( struct uwp_element *el, RECT rc )
 static struct uwp_element *uwp_two_pane_get_pane( struct uwp_element *el, const WCHAR *dp_name )
 {
     int i;
-    if (!el || !el->dp_store || !dp_name) return NULL;
+    if (!el || !dp_name) return NULL;
     for (i = 0; i < el->dp_cnt; i++)
     {
         const WCHAR *dpn = xaml_dp_get_name( el->dp_store[i].dp );
         if (dpn && !wcscmp( dpn, dp_name ) && el->dp_store[i].value)
             return uwp_elem_from_any( el->dp_store[i].value );
     }
+    /* Fallback to the element slots the XBF obj-member dispatch fills when
+     * the app binder's SetValue owns the member (framework DPs like
+     * TwoPaneView.Pane1/Pane2 never reach dp_store): Pane1 mirrors the
+     * content slot, Pane2 the pane slot, matching arrange_two_pane_view. */
+    if (!wcscmp( dp_name, L"Pane1" ))
+        return uwp_elem_from_any( el->content );
+    if (!wcscmp( dp_name, L"Pane2" ))
+        return uwp_elem_from_any( el->pane );
     return NULL;
+}
+
+/* Test hook: read a TwoPaneView pane slot ("Pane1"/"Pane2") as stored by the
+ * XBF obj-member dispatch. */
+HRESULT WINAPI uwp_two_pane_slot( void *el_raw, const WCHAR *name, void **out )
+{
+    struct uwp_element *el = uwp_elem_from_any( el_raw );
+    IInspectable *raw;
+
+    if (!el || !name || !out) return E_POINTER;
+    *out = NULL;
+    if (!wcscmp( name, L"Pane1" )) raw = el->content;
+    else if (!wcscmp( name, L"Pane2" )) raw = el->pane;
+    else return E_INVALIDARG;
+    if (!raw) return S_FALSE;
+    *out = raw;
+    IInspectable_AddRef( raw );
+    return S_OK;
 }
 
 static void arrange_two_pane_view( struct uwp_element *el, RECT rc )
