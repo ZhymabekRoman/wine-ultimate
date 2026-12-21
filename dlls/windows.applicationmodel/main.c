@@ -818,6 +818,8 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
         IActivationFactory_QueryInterface( notes_preview_factory, &IID_IActivationFactory, (void **)factory );
     else if (!wcscmp( buffer, L"Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreviewShowNoteOptions" ))
         IActivationFactory_QueryInterface( notes_show_options_factory, &IID_IActivationFactory, (void **)factory );
+    else if (!wcscmp( buffer, L"Windows.ApplicationModel.Preview.Holographic.HolographicApplicationPreview" ))
+        IActivationFactory_QueryInterface( holographic_preview_factory, &IID_IActivationFactory, (void **)factory );
     else if (!wcscmp( buffer, L"Windows.ApplicationModel.AppExtensions.AppExtensionCatalog" ))
         IActivationFactory_QueryInterface( app_extension_catalog_factory,
                                            &IID_IActivationFactory, (void **)factory );

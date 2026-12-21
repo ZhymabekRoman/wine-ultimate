@@ -1068,6 +1068,44 @@ static void test_ddlm_virtual_package(void)
     if (manager) IPackageManager_Release( manager );
 }
 
+/* ZuneMusic (Media Player) probes
+ * HolographicApplicationPreview.IsCurrentViewPresentedOnHolographicDisplay()
+ * via ApiInformation (present) then the statics face
+ * {FE038691-45A9-4A3A-A2ED-08A2F3191969}; the app RoFailFast's (c0000602) if
+ * the factory cannot be activated.  Desktop Windows semantics: activatable
+ * class, method returns FALSE. */
+static void test_HolographicApplicationPreview(void)
+{
+    static const GUID IID_IHolographicApplicationPreviewStatics_test =
+        { 0xfe038691, 0x45a9, 0x4a3a, { 0xa2, 0xed, 0x08, 0xa2, 0xf3, 0x19, 0x19, 0x69 } };
+    struct test_statics_vtbl
+    {
+        void *pad[6];
+        HRESULT (WINAPI *IsCurrentViewPresentedOnHolographicDisplay)( void *, boolean * );
+    };
+    static const WCHAR *class_name =
+        L"Windows.ApplicationModel.Preview.Holographic.HolographicApplicationPreview";
+    const struct test_statics_vtbl *vtbl;
+    IActivationFactory *factory = (void *)0xdeadbeef;
+    void *face = (void *)0xdeadbeef;
+    boolean presented = TRUE;
+    HSTRING str;
+    HRESULT hr;
+
+    hr = WindowsCreateString( class_name, wcslen( class_name ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IHolographicApplicationPreviewStatics_test, (void **)&face );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "statics factory QI got hr %#lx.\n", hr );
+    if (hr != S_OK) return;
+
+    vtbl = *(const struct test_statics_vtbl **)face;
+    hr = vtbl->IsCurrentViewPresentedOnHolographicDisplay( face, &presented );
+    ok( hr == S_OK, "IsCurrentViewPresentedOnHolographicDisplay got hr %#lx.\n", hr );
+    ok( presented == FALSE, "IsCurrentViewPresentedOnHolographicDisplay returned %d.\n", presented );
+    IUnknown_Release( (IUnknown *)face );
+}
+
 START_TEST(model)
 {
     HRESULT hr;
@@ -1083,6 +1121,7 @@ START_TEST(model)
     test_DesignMode();
     test_winappsdk_dependency_graph();
     test_AppServiceConnection();
+    test_HolographicApplicationPreview();
 
     RoUninitialize();
 }
