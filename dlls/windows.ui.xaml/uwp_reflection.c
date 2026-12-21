@@ -496,6 +496,7 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
            debugstr_w( owner_type_name ), debugstr_w( prop_name ), val_obj );
 
     xaml_type = uwp_provider_get_xaml_type_cached( (struct xaml_metadata_provider *)provider, owner_type_name );
+    TRACE( "uwp_set_custom_xaml_member_obj type lookup (%s) -> %p\n", debugstr_w( owner_type_name ), xaml_type );
     if (xaml_type)
     {
         struct xaml_type *xt = (struct xaml_type *)xaml_type;
@@ -508,6 +509,8 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
             }
             __EXCEPT_ALL { gm_hr = E_FAIL; member = NULL; }
             __ENDTRY;
+            TRACE( "uwp_set_custom_xaml_member_obj GetMember(%s.%s) hr %#lx member %p\n",
+                   debugstr_w( owner_type_name ), debugstr_w( prop_name ), gm_hr, member );
             if (SUCCEEDED(gm_hr) && member)
             {
                 struct xaml_member *xm = (struct xaml_member *)member;
@@ -523,6 +526,8 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
                 if (SUCCEEDED(gt_hr) && mt)
                 {
                     is_collection = uwp_xaml_member_type_is_collection( mt );
+                    TRACE( "uwp_set_custom_xaml_member_obj get_Type(%s.%s) hr %#lx mt %p coll %d\n",
+                           debugstr_w( owner_type_name ), debugstr_w( prop_name ), gt_hr, mt, is_collection );
                     if (!is_collection && uwp_elem_from_any( val_obj ))
                     {
                         HSTRING h_mt = NULL;
@@ -562,6 +567,8 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
                 }
                 else if (!type_mismatch && xm->lpVtbl->SetValue)
                 {
+                    TRACE( "uwp_set_custom_xaml_member_obj dispatch(%s.%s) mismatch %d\n",
+                           debugstr_w( owner_type_name ), debugstr_w( prop_name ), type_mismatch );
                     __TRY
                     {
                         hr = xm->lpVtbl->SetValue( xm, target_obj, val_obj );

@@ -1307,6 +1307,9 @@ static void xbf_exec_add_child( struct xbf_sub_state *st )
     void *ao = ctx->app_outer ? ctx->app_outer : uwp_get_app_outer();
 
     if (!st->has_last_popped || (!parent_el && !parent_raw)) return;
+    TRACE( "xbf_exec_add_child enter pid=%#x parent=%s raw=%p child=%s raw=%p\n",
+           pid, parent_el ? debugstr_w( parent_el->class_name ) : "(raw-only)",
+           parent_raw, child_el ? debugstr_w( child_el->class_name ) : "(raw)", child_raw );
     if (parent_el && pid == XBF_PROP_MERGED_DICTIONARIES && child_el && child_el->kind == UWP_KIND_RESOURCE_DICT)
     {
         struct uwp_rd_bucket *parent_rd = (parent_el->kind == UWP_KIND_RESOURCE_DICT)
@@ -1426,17 +1429,33 @@ static void xbf_exec_add_child( struct xbf_sub_state *st )
         uwp_elem_append_text( parent_el, uwp_elem_text( child_el ) );
         handled_custom = TRUE;
     }
-    /* Implicit content (no property element → default child slot) on an
-     * app-provided parent: on real Windows DXAML sets the type's content
-     * property (Content for ContentControl-derived shells) through the app
-     * binder's IXamlMember::SetValue; builtin children_coll storage below
-     * stays for rendering. */
-    if (!handled_custom && child_raw && parent_raw && parent_el &&
-        pid == XBF_PROP_PANEL_CHILDREN &&
+    /* Known-bprop object values reaching add_child (property element pushed
+     * via op 0x13, implicit content = default child slot) on an app-provided
+     * parent: deliver to the app binder via IXamlMember::SetValue, and keep
+     * the builtin element storage authoritative for rendering (inherited
+     * framework DPs like SplitView.Content are applied by the framework
+     * property engine on real Windows — the app binder's GetMember returns
+     * NULL for them). */
+    if (!handled_custom && child_raw && parent_raw && parent_el && (pid & 0x8000) &&
         parent_el->class_name[0] &&
         !(parent_el->class_flags & (UWP_CF_UWP_PREFIX | UWP_CF_WINUI_PREFIX)))
-        uwp_xbf_route_known_prop( ao, parent_el->class_name, XBF_PROP_CONTENT,
+    {
+        TRACE( "xbf_exec_add_child known-prop route parent=%s pid=%#x child=%s raw=%p\n",
+               debugstr_w( parent_el->class_name ), pid,
+               child_el ? debugstr_w( child_el->class_name ) : "(raw)", child_raw );
+        uwp_xbf_route_known_prop( ao, parent_el->class_name,
+                                  (pid == XBF_PROP_PANEL_CHILDREN) ? XBF_PROP_CONTENT : pid,
                                   parent_raw, child_raw );
+    }
+    if (!handled_custom && child_raw && parent_el &&
+        (pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
+         pid == XBF_PROP_FLYOUT_CONTENT || pid == XBF_PROP_SPLITVIEW_CONTENT) &&
+        !parent_el->content)
+    {
+        parent_el->content = child_raw;
+        IInspectable_AddRef( child_raw );
+        if (child_el) child_el->parent = parent_el;
+    }
     if (!handled_custom && parent_el &&
         (pid == XBF_PROP_PANEL_CHILDREN || pid == XBF_PROP_ITEMS ||
          parent_el->kind == UWP_KIND_GRID || parent_el->kind == UWP_KIND_STACK_PANEL ||
@@ -1703,8 +1722,10 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
         IInspectable_AddRef( child_raw );
         if (child_el) child_el->parent = parent_el;
     }
-    else if (child_raw && child_sv->kind == UWP_RD_OBJ && !(pid & 0x8000) && pid < ctx->prop_cnt &&
-             !wcscmp( ctx->props[pid].name, L"Pane" ))
+    else if (child_raw && child_sv->kind == UWP_RD_OBJ &&
+             ((!(pid & 0x8000) && pid < ctx->prop_cnt &&
+               !wcscmp( ctx->props[pid].name, L"Pane" )) ||
+              (pid == XBF_PROP_SPLITVIEW_PANE)))
     {
         if (parent_el->pane) IInspectable_Release( parent_el->pane );
         parent_el->pane = child_raw;
@@ -1764,7 +1785,7 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
             !wcscmp( pname_fb, L"Transitions" ) || !wcscmp( pname_fb, L"ChildrenTransitions" ) ||
             !wcscmp( pname_fb, L"ContentTransitions" ));
         if ((pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
-             pid == XBF_PROP_FLYOUT_CONTENT ||
+             pid == XBF_PROP_FLYOUT_CONTENT || pid == XBF_PROP_SPLITVIEW_CONTENT ||
              pid == XBF_PROP_BORDER_CHILD || pid == XBF_PROP_RENDER_TRANSFORM_ORIGIN ||
              pid == XBF_PROP_POPUP_CHILD ||
              (!(pid & 0x8000) && !is_non_content_prop && !parent_el->content &&
