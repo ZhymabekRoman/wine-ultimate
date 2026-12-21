@@ -3113,8 +3113,18 @@ static HRESULT WINAPI test_owner_GetMember( void *iface, HSTRING name, void **me
     return S_OK;
 }
 
+/* direct-mode: member type is a plain object type and SetValue records —
+ * used by the known-prop routing test (SplitView.Content/Pane ids on
+ * app-owned types must reach IXamlMember::SetValue) */
+static BOOL g_member_direct_mode;
+static void *g_member_last_instance;
+static void *g_member_last_value;
+static LONG g_member_set_calls;
+
 static HRESULT WINAPI test_mtype_FullName( void *iface, HSTRING *name )
 {
+    if (g_member_direct_mode)
+        return WindowsCreateString( L"Windows.UI.Xaml.Controls.SplitView", 33, name );
     return WindowsCreateString( L"Windows.Foundation.Collections.IVector`1<Windows.UI.Xaml.Controls.SettingEntity>", 89, name );
 }
 
@@ -3141,6 +3151,16 @@ static HRESULT WINAPI test_member_SetValue( void *iface, void *instance, void *v
     /* mirrors the generated implementation: the stringly helper throws
      * NotImplementedException for typed collections, converted to E_NOTIMPL
      * at the COM boundary */
+    if (g_member_direct_mode)
+    {
+        /* the value arrives with the caller's reference; keep it past the
+         * dispatch's release like the generated binder does */
+        IInspectable_AddRef( (IInspectable *)value );
+        g_member_last_instance = instance;
+        g_member_last_value = value;
+        InterlockedIncrement( &g_member_set_calls );
+        return S_OK;
+    }
     return E_NOTIMPL;
 }
 
@@ -3321,6 +3341,68 @@ static void test_CustomMemberNullableTimeSpan(void)
         IInspectable_Release( (IInspectable *)g_nullable_last_value );
         g_nullable_last_value = NULL;
     }
+}
+
+/* Known-bprop object values on app-provided types must reach the app
+ * binder's IXamlMember::SetValue (media shell wall c127: SplitView.Content
+ * 0x85bc / SplitView.Pane 0x85c0 object values on MS.Entertainment.UI.Shell.*
+ * parents were dropped, leaving the app's content-host slot NULL). */
+static void test_KnownPropObjRoutesToSetValue(void)
+{
+    BOOL (CDECL *p_route)( void *, const WCHAR *, unsigned short, void *, void * ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    static struct test_provider provider = { &test_provider_vtbl, 1 };
+    struct test_meta meta = { &test_meta_vtbl, 1 };
+    struct test_meta item = { &test_meta_vtbl, 1 };
+    BOOL routed;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_route = (void *)GetProcAddress( hmod, "uwp_xbf_route_known_prop" );
+    ok( !!p_route, "uwp_xbf_route_known_prop not exported\n" );
+    if (!p_route) return;
+
+    g_member_direct_mode = TRUE;
+    g_member_last_instance = NULL;
+    g_member_last_value = NULL;
+    g_member_set_calls = 0;
+
+    /* SplitView.Content (0x85bc) on an app-owned type routes to SetValue */
+    routed = p_route( &provider, L"MS.Test.ShellWidget", 0x85bc, &meta, &item );
+    ok( routed == TRUE, "SplitView.Content id should route on app-owned type\n" );
+    ok( g_member_set_calls == 1, "SetValue not called, count %d\n", g_member_set_calls );
+    if (g_member_set_calls == 1)
+    {
+        ok( (void *)g_member_last_instance == &meta, "wrong SetValue instance\n" );
+        ok( (void *)g_member_last_value == &item, "wrong SetValue value\n" );
+    }
+    IInspectable_Release( (IInspectable *)g_member_last_value );
+
+    /* SplitView.Pane (0x85c0) routes the same way */
+    g_member_last_instance = NULL;
+    g_member_last_value = NULL;
+    g_member_set_calls = 0;
+    routed = p_route( &provider, L"MS.Test.ShellWidget", 0x85c0, &meta, &item );
+    ok( routed == TRUE, "SplitView.Pane id should route on app-owned type\n" );
+    ok( g_member_set_calls == 1, "Pane SetValue not called, count %d\n", g_member_set_calls );
+    if (g_member_set_calls == 1)
+        IInspectable_Release( (IInspectable *)g_member_last_value );
+
+    /* builtin owners keep the builtin path (no app-binder SetValue) */
+    g_member_set_calls = 0;
+    routed = p_route( &provider, L"Windows.UI.Xaml.Controls.SplitView", 0x85bc, &meta, &item );
+    ok( routed == FALSE, "builtin owner must not route\n" );
+    ok( g_member_set_calls == 0, "SetValue called for builtin owner, count %d\n", g_member_set_calls );
+
+    /* unknown builtin id (no name in the table) never routes */
+    routed = p_route( &provider, L"MS.Test.ShellWidget", 0x8999, &meta, &item );
+    ok( routed == FALSE, "unknown known-prop id must not route\n" );
+
+    /* x:Name is connector-handled, never routed through SetValue */
+    routed = p_route( &provider, L"MS.Test.ShellWidget", 0x8192, &meta, &item );
+    ok( routed == FALSE, "Name must not route\n" );
+
+    g_member_direct_mode = FALSE;
 }
 
 /* ---- .NET Native null-interface sentinel (observed live: a UWP app's
@@ -4457,6 +4539,7 @@ START_TEST(xaml)
     test_CalculatorQaRegressions();
     test_CustomMemberCollectionRouting();
     test_CustomMemberNullableTimeSpan();
+    test_KnownPropObjRoutesToSetValue();
     test_DispatcherTimerProjectionLayout();
     test_ElementFaceRuntimeClassName();
     test_ViewboxFacePutChild();

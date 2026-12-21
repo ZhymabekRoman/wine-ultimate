@@ -1426,6 +1426,17 @@ static void xbf_exec_add_child( struct xbf_sub_state *st )
         uwp_elem_append_text( parent_el, uwp_elem_text( child_el ) );
         handled_custom = TRUE;
     }
+    /* Implicit content (no property element → default child slot) on an
+     * app-provided parent: on real Windows DXAML sets the type's content
+     * property (Content for ContentControl-derived shells) through the app
+     * binder's IXamlMember::SetValue; builtin children_coll storage below
+     * stays for rendering. */
+    if (!handled_custom && child_raw && parent_raw && parent_el &&
+        pid == XBF_PROP_PANEL_CHILDREN &&
+        parent_el->class_name[0] &&
+        !(parent_el->class_flags & (UWP_CF_UWP_PREFIX | UWP_CF_WINUI_PREFIX)))
+        uwp_xbf_route_known_prop( ao, parent_el->class_name, XBF_PROP_CONTENT,
+                                  parent_raw, child_raw );
     if (!handled_custom && parent_el &&
         (pid == XBF_PROP_PANEL_CHILDREN || pid == XBF_PROP_ITEMS ||
          parent_el->kind == UWP_KIND_GRID || parent_el->kind == UWP_KIND_STACK_PANEL ||
@@ -1472,6 +1483,12 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
     }
     if (!parent_el && !parent_raw) return;
 
+    TRACE( "xbf_exec_set_obj_prop pid=%#x parent=%s (%s) child=%s raw=%p known=%d\n",
+           pid, parent_el ? debugstr_w( parent_el->class_name ) : "(raw-only)",
+           (!(pid & 0x8000) && pid < ctx->prop_cnt && ctx->props[pid].owner_tid < ctx->type_cnt)
+               ? debugstr_w( ctx->types[ctx->props[pid].owner_tid].full_name ) : "(builtin)",
+           child_el ? debugstr_w( child_el->class_name ) : "(raw)", child_raw,
+           (pid & 0x8000) ? 1 : 0 );
     if (child_raw && !(pid & 0x8000) && pid < ctx->prop_cnt &&
         ctx->props[pid].owner_tid < ctx->type_cnt &&
         ctx->props[pid].name[0])
@@ -1560,6 +1577,13 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
             }
         }
     }
+    /* Known (builtin-id) object-typed property on an app-provided parent:
+     * deliver the value to the app binder via IXamlMember::SetValue too
+     * (SplitView.Pane/Content on app shells et al.); builtin storage below
+     * stays authoritative for rendering. */
+    if (child_raw && parent_raw && parent_el && (pid & 0x8000))
+        uwp_xbf_route_known_prop( ctx->app_outer ? ctx->app_outer : uwp_get_app_outer(),
+                                  parent_el->class_name, pid, parent_raw, child_raw );
     if (!parent_el && !handled_custom_obj && parent_raw && child_raw &&
         (pid == XBF_PROP_CONTENT || pid == XBF_PROP_WINDOW_CONTENT ||
          (!(pid & 0x8000) && pid < ctx->prop_cnt && !wcscmp( ctx->props[pid].name, L"Content" ))))

@@ -182,6 +182,11 @@ enum xbf_known_prop_id
     XBF_PROP_PROGRESS_RING_IS_ACTIVE = 0x8467,
     XBF_PROP_SELECTOR_ITEM_IS_SELECTED = 0x8468,
     XBF_PROP_BUTTON_FLYOUT = 0x8484,
+    /* SplitView.Content / SplitView.Pane — StableXbfPropertyIndex 1468/1472
+     * (microsoft-ui-xaml dxaml/xcp/core/Parser/StableXbfIndexes.g.h); object
+     * values on app-provided SplitView subclasses must reach the app binder */
+    XBF_PROP_SPLITVIEW_CONTENT = 0x85bc,
+    XBF_PROP_SPLITVIEW_PANE = 0x85c0,
     XBF_PROP_MIN_WINDOW_HEIGHT = 0x8618,  /* AdaptiveTrigger */
     XBF_PROP_MIN_WINDOW_WIDTH = 0x8619,  /* AdaptiveTrigger */
     XBF_PROP_SETTER_TARGET = 0x861a,  /* Setter.Target; observed: Setter.Property */

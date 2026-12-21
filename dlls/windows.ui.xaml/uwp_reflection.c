@@ -26,6 +26,7 @@
 #include "private.h"
 #include "uwp_private.h"
 #include "dp_vsm_private.h"
+#include "xbf_known_types.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
@@ -580,6 +581,31 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
     }
     IInspectable_Release( (IInspectable *)provider );
     return ok;
+}
+
+/* Route an OBJECT-typed value carried by a KNOWN (builtin-id) XBF property
+ * (pid carries the 0x8000 bit) into the app metadata provider's
+ * IXamlMember::SetValue.  The builtin engine keeps its own element storage
+ * for rendering; this additionally delivers the value to the app's generated
+ * binder so app-side typed fields (e.g. a shell content-host slot) populate
+ * like on real Windows, where DXAML drives every member through SetValue.
+ * Generic: no-op unless the owner type is app-provided (no Windows.UI.Xaml./
+ * Microsoft.UI.Xaml. prefix) and the provider actually serves the member;
+ * x:Name is excluded (handled by the connector, not the member surface). */
+BOOL uwp_xbf_route_known_prop( void *app_outer, const WCHAR *owner_cls,
+                               WORD pid, void *target_obj, void *val_obj )
+{
+    const WCHAR *name;
+
+    if (!owner_cls || !owner_cls[0] || !target_obj || !val_obj) return FALSE;
+    if (!wcsncmp( owner_cls, L"Windows.UI.Xaml.", 16 ) ||
+        !wcsncmp( owner_cls, L"Microsoft.UI.Xaml.", 18 ))
+        return FALSE;
+    if (!(pid & 0x8000)) return FALSE;
+    name = xbf_bprop_to_name( pid );
+    if (!name || !name[0] || !wcscmp( name, L"Name" )) return FALSE;
+    return uwp_set_custom_xaml_member_obj( app_outer ? app_outer : uwp_get_app_outer(),
+                                           owner_cls, name, target_obj, val_obj );
 }
 
 static HRESULT xaml_append_to_winrt_vector( IInspectable *coll, IInspectable *item )

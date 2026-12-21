@@ -18,6 +18,8 @@
 @ stdcall uwp_set_custom_xaml_member(ptr ptr ptr ptr ptr)
 @ stdcall uwp_set_custom_xaml_member_obj(ptr ptr ptr ptr ptr)
 @ stdcall uwp_add_custom_xaml_collection_item(ptr ptr ptr ptr ptr)
+# test hook: route a known-bprop object value on an app-owned type through IXamlMember::SetValue
+@ stdcall uwp_xbf_route_known_prop(ptr ptr long ptr ptr)
 # test hook: winui element creation for face-vtbl tests (drives element_create_typed directly)
 @ stdcall element_create_typed(ptr ptr)
 # test hook: UWP-system element creation for face-vtbl tests (uwp_element_create)

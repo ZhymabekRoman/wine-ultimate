@@ -1122,6 +1122,8 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
                                      const WCHAR *prop_name, void *target_obj, void *val_obj );
 BOOL uwp_add_custom_xaml_collection_item( void *app_outer, const WCHAR *owner_type_name,
                                           const WCHAR *prop_name, void *target_obj, void *item_obj );
+BOOL uwp_xbf_route_known_prop( void *app_outer, const WCHAR *owner_cls,
+                               WORD pid, void *target_obj, void *val_obj );
 
 /* Core element creation, classification, sub-interface & tree lifecycle */
 enum uwp_elem_kind classify_uwp_class( const WCHAR *cls );

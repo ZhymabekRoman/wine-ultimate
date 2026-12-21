@@ -961,7 +961,9 @@ const WCHAR *xbf_bprop_to_name( WORD pid )
     case XBF_PROP_RICHTEXTBLOCK_MAX_LINES: return L"MaxLines";
     case XBF_PROP_CONTENT:
     case XBF_PROP_USERCONTROL_CONTENT:
-    case XBF_PROP_FLYOUT_CONTENT: return L"Content";
+    case XBF_PROP_FLYOUT_CONTENT:
+    case XBF_PROP_SPLITVIEW_CONTENT: return L"Content";
+    case XBF_PROP_SPLITVIEW_PANE: return L"Pane";
     case XBF_PROP_FONTICON_GLYPH: return L"Glyph";
     case XBF_PROP_TOGGLE_BUTTON_IS_CHECKED:
     case XBF_PROP_TOGGLE_MENU_FLYOUT_ITEM_IS_CHECKED: return L"IsChecked";
