@@ -1201,6 +1201,17 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
                 { 0x18c2893b, 0xda2e, 0x4426, { 0xb8, 0x5a, 0x2c, 0x7e, 0x21, 0x71, 0xbe, 0xdf } };
             static const GUID IID_IPathFactory_UWP =
                 { 0x2340a4e3, 0x5a86, 0x4fc6, { 0x9a, 0x50, 0xcb, 0xb9, 0x3b, 0x82, 0x87, 0x66 } };
+            /* SplitView's composable factory, as requested by app-generated
+             * XamlTypeInfo helpers: ZuneMusic's SwipeToOpenSplitView (a
+             * SplitView subclass) activation does
+             * GetActivationFactoryByPCWSTR(L"Windows.UI.Xaml.Controls.SplitView",
+             * {f101773a-084e-4fb9-8442-63221b44533f}) and then calls slot 6
+             * with CreateInstance(outer, inner, instance) semantics (IDA on
+             * Music.UI.exe sub_140112488/sub_14010BFB4).  Slot 6 =
+             * CreateInstance, so it rides IComposableFactory_iface like
+             * ISliderFactory. */
+            static const GUID IID_ISplitViewFactory_UWP =
+                { 0xf101773a, 0x084e, 0x4fb9, { 0x84, 0x42, 0x63, 0x22, 0x1b, 0x44, 0x53, 0x3f } };
             if (IsEqualGUID( iid, &IID_IToggleSwitchFactory_UWP ) ||
                 IsEqualGUID( iid, &IID_IContentPresenterFactory_UWP ))
             {
@@ -1218,6 +1229,7 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             }
             if (IsEqualGUID( iid, &IID_ISliderFactory_UWP ) ||
                 IsEqualGUID( iid, &IID_IItemsControlFactory_UWP ) ||
+                IsEqualGUID( iid, &IID_ISplitViewFactory_UWP ) ||
                 IsEqualGUID( iid, &IID_IPathFactory_UWP ))
             {
                 *out = (void *)&f->IComposableFactory_iface;

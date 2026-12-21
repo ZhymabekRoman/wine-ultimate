@@ -3647,6 +3647,12 @@ static void test_ControlComposableFactories(void)
         { L"Windows.UI.Xaml.Controls.ToggleSwitch", { 0x1d37147f, 0x97df, 0x4226, { 0x92, 0xca, 0xdd, 0xf4, 0x53, 0xd7, 0xfd, 0x5a } } },
         { L"Windows.UI.Xaml.Controls.ItemsControl", { 0xf7bbc359, 0xf8fd, 0x471c, { 0xbc, 0xb2, 0x2c, 0x74, 0xbe, 0x8e, 0xbf, 0x8c } } },
         { L"Windows.UI.Xaml.Controls.ContentPresenter", { 0x18c2893b, 0xda2e, 0x4426, { 0xb8, 0x5a, 0x2c, 0x7e, 0x21, 0x71, 0xbe, 0xdf } } },
+        /* ZuneMusic: the app-generated XamlTypeInfo helper for
+         * MS.Entertainment.UI.Shell.SwipeToOpenSplitView (a SplitView
+         * subclass) asks the base SplitView factory for this IID and calls
+         * slot 6 with CreateInstance(outer, inner, instance) semantics
+         * (GetActivationFactoryByPCWSTR evidence in Music.UI.exe). */
+        { L"Windows.UI.Xaml.Controls.SplitView",    { 0xf101773a, 0x084e, 0x4fb9, { 0x84, 0x42, 0x63, 0x22, 0x1b, 0x44, 0x53, 0x3f } } },
     };
     struct test_comp_factory_vtbl
     {
