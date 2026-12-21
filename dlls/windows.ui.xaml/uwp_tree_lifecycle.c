@@ -211,7 +211,16 @@ void uwp_fire_size_and_layout_changed( struct uwp_element *el )
     float prev_w = 0.0f, prev_h = 0.0f;
     if (!el) return;
     if (UWP_EV_CNT( el, size_changed_reg ) == 0 && UWP_EV_CNT( el, layout_updated_reg ) == 0) return;
-    if (el->actual_w <= 0.0 || el->actual_h <= 0.0) return;
+    if (el->actual_w <= 0.0 || el->actual_h <= 0.0)
+    {
+        TRACE( "fire_size %s (%s) skip zero-size %.1fx%.1f\n",
+               debugstr_w( el->class_name ), debugstr_w( el->name ), el->actual_w, el->actual_h );
+        return;
+    }
+    TRACE( "fire_size %s (%s) %.1fx%.1f sc=%u lu=%u last=%.1fx%.1f\n",
+           debugstr_w( el->class_name ), debugstr_w( el->name ), el->actual_w, el->actual_h,
+           UWP_EV_CNT( el, size_changed_reg ), UWP_EV_CNT( el, layout_updated_reg ),
+           el->last_sc_w, el->last_sc_h );
     uwp_apply_template_if_needed( el );
     if (UWP_EV_CNT( el, size_changed_reg ) > 0 && (el->actual_w != el->last_sc_w || el->actual_h != el->last_sc_h))
     {

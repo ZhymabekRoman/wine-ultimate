@@ -33,3 +33,5 @@
 # test hook: arm the CoreApplication-view implicit-window-content candidate
 # (the executor's op-0x17 capture runs only inside real app XBF parses)
 @ stdcall xbf_coreview_root_store_inst(ptr)
+# test hook: drive a root arrange pass on a wine-side element (SizeChanged/first-size tests)
+@ stdcall uwp_test_arrange_root(ptr ptr)

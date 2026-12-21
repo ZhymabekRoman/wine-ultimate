@@ -32,6 +32,15 @@ WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
 static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc );
 
+/* test hook: drive a root arrange pass on a wine-side element so size/loaded
+ * event semantics can be asserted without a window (see tests/xaml.c) */
+void uwp_test_arrange_root( void *raw, const RECT *rc )
+{
+    struct uwp_element *el = raw ? uwp_elem_from_any( raw ) : NULL;
+    if (!el || !rc) return;
+    uwp_arrange_element( el, *rc );
+}
+
 void uwp_arrange_element( struct uwp_element *el, RECT rc )
 {
     static int depth = 0;
@@ -39,6 +48,10 @@ void uwp_arrange_element( struct uwp_element *el, RECT rc )
     if (depth == 0)
     {
         if (++g_layout_gen == 0) g_layout_gen = 1;
+        TRACE( "arrange_root %s (%s) rect %ld,%ld-%ldx%ld gen %u\n",
+               debugstr_w( el->class_name ), debugstr_w( el->name ),
+               (long)rc.left, (long)rc.top, (long)(rc.right - rc.left), (long)(rc.bottom - rc.top),
+               g_layout_gen );
     }
     depth++;
     uwp_arrange_element_inner( el, rc );

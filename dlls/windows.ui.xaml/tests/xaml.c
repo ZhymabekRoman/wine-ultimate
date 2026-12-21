@@ -3468,6 +3468,74 @@ static void test_AppClassRootRoutesKnownProp(void)
     g_member_direct_mode = FALSE;
 }
 
+/* First-size semantics on a root-replaced element (clock w132): the app
+ * subscribes Page.SizeChanged in code-behind while the XBF op-0x17 root
+ * replacement keeps the builtin Page element as the arranged root, so the
+ * fire path must raise SizeChanged on the SAME element instance at the
+ * first arrange.  Drives element_create_typed + the uwp_test_arrange_root
+ * exported hook (no window needed). */
+static void test_SizeChangedFiresOnArrangedRoot(void)
+{
+    static const GUID IID_IFrameworkElement_t = { 0xa391d09b, 0x4a99, 0x4b7c, { 0x9d, 0x8d, 0x6f, 0xa5, 0xd0, 0x1f, 0x6f, 0xbf } };
+    HRESULT (WINAPI *p_create)( const WCHAR *, void ** ) = NULL;
+    void (CDECL *p_arrange)( void *, const RECT * ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    IInspectable *page = NULL;
+    void *fe = NULL;
+    struct test_dummy_handler h = { test_dh_vtbl, 1, 0 };
+    EventRegistrationToken tok = {0};
+    RECT rc = { 0, 0, 800, 600 };
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_create = (void *)GetProcAddress( hmod, "uwp_element_create_typed" );
+    ok( !!p_create, "uwp_element_create_typed not exported\n" );
+    p_arrange = (void *)GetProcAddress( hmod, "uwp_test_arrange_root" );
+    ok( !!p_arrange, "uwp_test_arrange_root not exported\n" );
+    if (!p_create || !p_arrange) return;
+
+    hr = p_create( L"Windows.UI.Xaml.Controls.Page", (void **)&page );
+    ok( hr == S_OK && page != NULL, "element_create_typed(Page) got hr %#lx\n", hr );
+    if (FAILED(hr) || !page) return;
+
+    hr = IInspectable_QueryInterface( page, &IID_IFrameworkElement_t, &fe );
+    ok( hr == S_OK && fe != NULL, "QI IFrameworkElement got hr %#lx\n", hr );
+    if (FAILED(hr) || !fe)
+    {
+        IInspectable_Release( page );
+        return;
+    }
+
+    {
+        const struct test_fe_ev_iface *f = (const struct test_fe_ev_iface *)fe;
+        hr = f->lpVtbl->add_SizeChanged( fe, &h, &tok );
+        ok( hr == S_OK && tok.value != 0, "add_SizeChanged got hr %#lx tok %I64d\n", hr, tok.value );
+    }
+
+    /* first arrange must raise the first-size event on the subscribed element */
+    p_arrange( page, &rc );
+    ok( h.invoke_cnt == 1, "first arrange did not raise SizeChanged, invokes %ld\n", h.invoke_cnt );
+
+    /* re-arrange with the same size must not re-raise (Windows dedups on size) */
+    p_arrange( page, &rc );
+    ok( h.invoke_cnt == 1, "same-size re-arrange re-raised SizeChanged, invokes %ld\n", h.invoke_cnt );
+
+    /* a real size change must re-raise */
+    rc.right = 1024;
+    p_arrange( page, &rc );
+    ok( h.invoke_cnt == 2, "size change did not re-raise SizeChanged, invokes %ld\n", h.invoke_cnt );
+
+    {
+        const struct test_fe_ev_iface *f = (const struct test_fe_ev_iface *)fe;
+        hr = f->lpVtbl->remove_SizeChanged( fe, tok );
+        ok( hr == S_OK, "remove_SizeChanged got hr %#lx\n", hr );
+    }
+
+    IUnknown_Release( (IUnknown *)fe );
+    IInspectable_Release( page );
+}
+
 /* ---- TwoPaneView pane slots (clock w130): the app XAML sets
  * TwoPaneView.Pane1/Pane2 through the app binder's IXamlMember::SetValue,
  * which lands on the generated member and stores nothing wine-side — the
@@ -4703,6 +4771,7 @@ START_TEST(xaml)
     test_CustomMemberNullableTimeSpan();
     test_KnownPropObjRoutesToSetValue();
     test_AppClassRootRoutesKnownProp();
+    test_SizeChangedFiresOnArrangedRoot();
     test_TwoPaneViewPaneSlots();
     test_RdThemeFallbackProbe();
     test_DispatcherTimerProjectionLayout();
