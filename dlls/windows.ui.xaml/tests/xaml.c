@@ -3857,6 +3857,79 @@ static void test_ComposableFactoryAggregation(void)
     IActivationFactory_Release( factory );
 }
 
+/* Cycle-122 cxrl loader UAF: ZuneMusic creates CustomXamlResourceLoader with an
+ * aggregation outer, releases the non-delegating inner immediately (the .NET
+ * Native pattern) and then holds the delegating loader face (put_Current).  The
+ * instance face must hold its own ref so the inner release does not free the
+ * object out from under it; AddRef/Release on the loader face must never touch
+ * the (possibly gone) outer. */
+static void test_CxrlLoaderLifetime(void)
+{
+    static const GUID IID_CxrlFactory = { 0x5bfd7e49, 0x7886, 0x44f3, { 0x8e, 0xd3, 0x6f, 0xec, 0x04, 0x63, 0xed, 0x69 } };
+    static const WCHAR *cls = L"Windows.UI.Xaml.Resources.CustomXamlResourceLoader";
+    struct cxrl_fac_vtbl
+    {
+        void *pad[6];
+        HRESULT (WINAPI *CreateInstance)( void *, IInspectable *, IInspectable **, void ** );
+    } *fac;
+    struct test_agg_outer outer;
+    IActivationFactory *factory = (void *)0xdeadbeef;
+    IInspectable *inner = (void *)0xdeadbeef;
+    void *instance = (void *)0xdeadbeef;
+    void *face = (void *)0xdeadbeef;
+    IUnknown *unk = (void *)0xdeadbeef;
+    HSTRING str;
+    HRESULT hr;
+
+    hr = WindowsCreateString( cls, wcslen( cls ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoGetActivationFactory got hr %#lx.\n", hr );
+    if (hr != S_OK) return;
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_CxrlFactory, &face );
+    ok( hr == S_OK, "factory QI got hr %#lx.\n", hr );
+    if (hr != S_OK) { IActivationFactory_Release( factory ); return; }
+
+    outer.IInspectable_iface.lpVtbl = (const IInspectableVtbl *)&test_agg_outer_vtbl;
+    outer.ref = 1;
+    outer.addref_cnt = outer.release_cnt = outer.qi_cnt = 0;
+
+    fac = *(struct cxrl_fac_vtbl **)face;
+    hr = fac->CreateInstance( face, &outer.IInspectable_iface, &inner, &instance );
+    ok( hr == S_OK, "CreateInstance got hr %#lx.\n", hr );
+    ok( inner != NULL && (ULONG_PTR)inner >= 0x10000, "inner = %p.\n", inner );
+    ok( instance != NULL && (ULONG_PTR)instance >= 0x10000, "instance = %p.\n", instance );
+    ok( outer.addref_cnt == 1, "outer AddRef count %u.\n", outer.addref_cnt );
+
+    if (SUCCEEDED( hr ))
+    {
+        /* the app pattern: drop the inner first, then keep using the instance */
+        IUnknown_Release( (IUnknown *)inner );
+
+        IUnknown_AddRef( (IUnknown *)instance );
+        ok( outer.addref_cnt == 1, "AddRef(instance) delegated to outer, count %u.\n", outer.addref_cnt );
+        IUnknown_Release( (IUnknown *)instance );
+        ok( outer.release_cnt == 0, "Release(instance) delegated to outer, count %u.\n", outer.release_cnt );
+
+        unk = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)instance, &IID_test_agg_outer_only, (void **)&unk );
+        ok( hr == S_OK && unk == (void *)&outer.IInspectable_iface,
+            "aggregated QI did not forward to outer: hr %#lx unk %p.\n", hr, unk );
+        if (SUCCEEDED( hr )) IUnknown_Release( (IUnknown *)unk );
+
+        /* final instance release frees the object and drops our hold on the outer
+         * (release_cnt: one from the QI'd unk above, one from the free path) */
+        IUnknown_Release( (IUnknown *)instance );
+        ok( outer.release_cnt == 2, "outer release count %u.\n", outer.release_cnt );
+        ok( outer.ref == 1, "outer ref not restored.\n" );
+    }
+
+    IUnknown_Release( (IUnknown *)face );
+    IActivationFactory_Release( factory );
+}
+
 /* WinUI3 paint cycle-7: PaintUI.dll (C++/WinRT) calls
  * RoGetActivationFactory("Microsoft.UI.Xaml.Hosting.WindowsXamlManager",
  * IID_IWindowsXamlManagerStatics {56cb591d-de97-539f-881d-8ccdc44fa6c4})
@@ -4183,6 +4256,7 @@ START_TEST(xaml)
     test_ViewboxFacePutChild();
     test_ControlComposableFactories();
     test_ComposableFactoryAggregation();
+    test_CxrlLoaderLifetime();
     test_WinUI3WindowsXamlManagerStatics();
     test_CoreviewRootImplicitContent();
 

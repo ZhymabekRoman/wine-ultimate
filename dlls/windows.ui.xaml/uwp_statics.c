@@ -905,7 +905,12 @@ static ULONG WINAPI cxrl_nd_Release( void *iface )
     struct cxrl_obj *obj = CONTAINING_RECORD( iface, struct cxrl_obj, vt_nd );
     ULONG r = InterlockedDecrement( &obj->ref );
     TRACE( "cxrl_nd_Release obj=%p ref=%lu\n", obj, r );
-    if (!r) free( obj );
+    if (!r)
+    {
+        /* drop the hold taken on the aggregation outer in cxrl_fac_CreateInstance */
+        if (obj->outer) IInspectable_Release( obj->outer );
+        free( obj );
+    }
     return r;
 }
 static HRESULT WINAPI cxrl_loader_QI( void *iface, REFIID riid, void **p )
@@ -914,15 +919,20 @@ static HRESULT WINAPI cxrl_loader_QI( void *iface, REFIID riid, void **p )
     if (obj->outer) return IInspectable_QueryInterface( obj->outer, riid, p );
     return cxrl_nd_QI( &obj->vt_nd, riid, p );
 }
+/* Lifetime is governed by the shared per-object refcount on every face: the
+ * app releases the non-delegating inner as soon as it has grabbed the faces
+ * it wants (.NET Native aggregation pattern), while put_Current/get_Current
+ * AddRef the delegating loader face long after that.  Delegating AddRef to
+ * the outer here would leave the object freed while the loader face is
+ * outstanding (cxrl_loader_AddRef UAF on obj->outer), so all three faces
+ * share obj->ref; only QueryInterface forwards to the outer. */
 static ULONG WINAPI cxrl_loader_AddRef( void *iface )
 {
-    struct cxrl_obj *obj = CONTAINING_RECORD( iface, struct cxrl_obj, vt_loader );
-    return obj->outer ? IInspectable_AddRef( obj->outer ) : cxrl_nd_AddRef( &obj->vt_nd );
+    return cxrl_nd_AddRef( &CONTAINING_RECORD( iface, struct cxrl_obj, vt_loader )->vt_nd );
 }
 static ULONG WINAPI cxrl_loader_Release( void *iface )
 {
-    struct cxrl_obj *obj = CONTAINING_RECORD( iface, struct cxrl_obj, vt_loader );
-    return obj->outer ? IInspectable_Release( obj->outer ) : cxrl_nd_Release( &obj->vt_nd );
+    return cxrl_nd_Release( &CONTAINING_RECORD( iface, struct cxrl_obj, vt_loader )->vt_nd );
 }
 static HRESULT WINAPI cxrl_ovr_QI( void *iface, REFIID riid, void **p )
 {
@@ -932,13 +942,11 @@ static HRESULT WINAPI cxrl_ovr_QI( void *iface, REFIID riid, void **p )
 }
 static ULONG WINAPI cxrl_ovr_AddRef( void *iface )
 {
-    struct cxrl_obj *obj = CONTAINING_RECORD( iface, struct cxrl_obj, vt_ovr );
-    return obj->outer ? IInspectable_AddRef( obj->outer ) : cxrl_nd_AddRef( &obj->vt_nd );
+    return cxrl_nd_AddRef( &CONTAINING_RECORD( iface, struct cxrl_obj, vt_ovr )->vt_nd );
 }
 static ULONG WINAPI cxrl_ovr_Release( void *iface )
 {
-    struct cxrl_obj *obj = CONTAINING_RECORD( iface, struct cxrl_obj, vt_ovr );
-    return obj->outer ? IInspectable_Release( obj->outer ) : cxrl_nd_Release( &obj->vt_nd );
+    return cxrl_nd_Release( &CONTAINING_RECORD( iface, struct cxrl_obj, vt_ovr )->vt_nd );
 }
 static HRESULT WINAPI cxrl_GetResource( void *iface, HSTRING res_id, HSTRING obj_type,
                                         HSTRING prop_name, HSTRING prop_type, IInspectable **res )
@@ -979,11 +987,14 @@ static HRESULT WINAPI cxrl_fac_CreateInstance( void *iface, IInspectable *outer,
     obj->vt_loader = cxrl_loader_vtbl;
     obj->vt_ovr = cxrl_ovr_vtbl;
     obj->outer = outer;
+    /* one ref for each face handed out: the delegating instance and (when
+     * aggregating) the non-delegating inner the caller keeps.  Previously the
+     * outer path gave the instance no ref of its own, so the caller's release
+     * of the inner freed the object while the instance face was outstanding. */
     obj->ref = 1;
-    if (inner) *inner = (IInspectable *)&obj->vt_nd;
+    if (inner) { *inner = (IInspectable *)&obj->vt_nd; InterlockedIncrement( &obj->ref ); }
     *inst = (IInspectable *)&obj->vt_loader;
     if (outer) IInspectable_AddRef( outer );
-    else if (inner) InterlockedIncrement( &obj->ref );
     TRACE( "cxrl_fac_CreateInstance outer=%p inner=%p inst=%p obj=%p\n", outer, inner ? *inner : NULL, *inst, obj );
     return S_OK;
 }
