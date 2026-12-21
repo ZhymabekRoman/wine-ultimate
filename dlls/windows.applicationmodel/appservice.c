@@ -74,6 +74,7 @@ static HRESULT WINAPI appsvc_async_QueryInterface( void *iface, REFIID iid, void
         { 0x00000003, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
 
     if (!out) return E_POINTER;
+    TRACE( "op QI: iid %s\n", debugstr_guid( iid ) );
     if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
         IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
         return RoapiGetTrackerFace( iface, 20, 0, out );
@@ -134,17 +135,24 @@ static void appsvc_async_fire( struct appsvc_async *impl )
     void **vtbl;
     HRESULT (STDMETHODCALLTYPE *invoke)( void *, void *, UINT32 );
 
-    if (!handler) return;
+    if (!handler)
+    {
+        TRACE( "fire: no queued handler\n" );
+        return;
+    }
     impl->pending_handler = NULL;
     vtbl = *(void ***)handler;
     invoke = (void *)vtbl[3];
+    TRACE( "fire: handler %p vtbl %p invoke %p op %p\n", handler, vtbl, invoke, &impl->vtbl );
     if (invoke) invoke( handler, &impl->vtbl, 1 /* AsyncStatus_Completed */ );
+    TRACE( "fire: handler invoke returned\n" );
     ((ULONG (STDMETHODCALLTYPE *)( void * ))vtbl[2])( handler ); /* Release queued ref */
 }
 static HRESULT WINAPI appsvc_async_put_Completed( void *iface, void *handler )
 {
     struct appsvc_async *impl = iface;
     /* born-completed: queue the handler, fire it at the first getter */
+    TRACE( "put_Completed: op %p handler %p\n", iface, handler );
     if (handler)
     {
         impl->pending_handler = handler;
@@ -154,12 +162,14 @@ static HRESULT WINAPI appsvc_async_put_Completed( void *iface, void *handler )
 }
 static HRESULT WINAPI appsvc_async_get_Completed( void *iface, void **handler )
 {
+    TRACE( "get_Completed: op %p\n", iface );
     appsvc_async_fire( iface );
     if (handler) *handler = NULL;
     return S_OK;
 }
 static HRESULT WINAPI appsvc_async_GetResults( void *iface, LONG *value )
 {
+    TRACE( "GetResults: op %p\n", iface );
     appsvc_async_fire( iface );
     /* AppServiceConnectionStatus::Success = 0 */
     if (value) *value = 0;
@@ -199,6 +209,7 @@ static HRESULT WINAPI appsvc_async_get_Id( void *iface, UINT32 *id )
 }
 static HRESULT WINAPI appsvc_async_get_Status( void *iface, UINT32 *status )
 {
+    TRACE( "get_Status: op %p\n", iface );
     appsvc_async_fire( appsvc_async_from_info( iface ) );
     if (status) *status = 1; /* AsyncStatus::Completed */
     return S_OK;
