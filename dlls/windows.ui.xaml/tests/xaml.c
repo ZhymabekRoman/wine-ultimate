@@ -3863,6 +3863,126 @@ static void test_ComposableFactoryAggregation(void)
     IActivationFactory_Release( factory );
 }
 
+/* Cycle 124: the ZuneMusic shell cast that RoFailFasts with 0x80004002 is
+ * (obj as IContentControl) {A26DD1DC-CD44-435C-BE94-01D6241C231C} — NOT
+ * IDataTemplateSelector ({A907D496-46A0-4CD7-8DBE-F9A581DF60B1}), which the
+ * cycle-123 head notes mislabelled (scriptjunkie IID list + winmd agree:
+ * A26DD1DC = IContentControl).  The app-generated XamlTypeInfo helpers cast
+ * shell content hosts (SplitView subclasses, selector stubs, UserControl
+ * pages) through IContentControl's get_Content/put_Content, so every builtin
+ * element must serve the face with a working Content roundtrip. */
+static void test_ContentControlFaceOnStubElements(void)
+{
+    static const GUID IID_IContentControl_check =
+        { 0xa26dd1dc, 0xcd44, 0x435c, { 0xbe, 0x94, 0x01, 0xd6, 0x24, 0x1c, 0x23, 0x1c } };
+    static const GUID IID_IDataTemplateSelector_check =
+        { 0xa907d496, 0x46a0, 0x4cd7, { 0x8d, 0xbe, 0xf9, 0xa5, 0x81, 0xdf, 0x60, 0xb1 } };
+    struct test_cc_vtbl
+    {
+        void *pad[6];
+        HRESULT (WINAPI *get_Content)( void *, IInspectable ** );
+        HRESULT (WINAPI *put_Content)( void *, IInspectable * );
+    };
+    static const struct
+    {
+        const WCHAR *cls;
+        const WCHAR *what;
+    } hosts[] =
+    {
+        { L"Windows.UI.Xaml.Controls.DataTemplateSelector", L"dts stub" },
+        { L"Windows.UI.Xaml.Controls.SplitView",            L"splitview" },
+        { L"Windows.UI.Xaml.Controls.UserControl",          L"usercontrol" },
+        { L"Windows.UI.Xaml.Controls.Page",                 L"page" },
+    };
+    const struct test_cc_vtbl *cc;
+    IActivationFactory *factory;
+    IInspectable *inst, *child, *got;
+    void *face;
+    HSTRING str;
+    HRESULT hr;
+    unsigned int i;
+
+    for (i = 0; i < ARRAY_SIZE( hosts ); i++)
+    {
+        hr = WindowsCreateString( hosts[i].cls, wcslen( hosts[i].cls ), &str );
+        ok( hr == S_OK, "%u %s: create string got hr %#lx.\n", i, hosts[i].what, hr );
+        if (hr != S_OK) continue;
+
+        factory = NULL;
+        hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+        WindowsDeleteString( str );
+        ok( hr == S_OK, "%u %s: RoGetActivationFactory got hr %#lx.\n", i, hosts[i].what, hr );
+        if (hr != S_OK) continue;
+
+        inst = NULL;
+        hr = IActivationFactory_ActivateInstance( factory, &inst );
+        ok( hr == S_OK && inst != NULL, "%u %s: ActivateInstance got hr %#lx inst %p.\n",
+            i, hosts[i].what, hr, inst );
+
+        IActivationFactory_Release( factory );
+        if (!inst) continue;
+
+        /* the instance itself must serve IContentControl with a working
+         * get/put Content roundtrip */
+        face = (void *)0xdeadbeef;
+        hr = IInspectable_QueryInterface( inst, &IID_IContentControl_check, &face );
+        ok( hr == S_OK && face != (void *)0xdeadbeef,
+            "%u %s: instance IContentControl QI got hr %#lx.\n", i, hosts[i].what, hr );
+        if (hr != S_OK) { IUnknown_Release( (IUnknown *)inst ); continue; }
+
+        /* the DataTemplateSelector stub must also serve IDataTemplateSelector */
+        if (i == 0)
+        {
+            void *dts = (void *)0xdeadbeef;
+            hr = IInspectable_QueryInterface( inst, &IID_IDataTemplateSelector_check, &dts );
+            ok( hr == S_OK && dts != (void *)0xdeadbeef,
+                "dts stub: IDataTemplateSelector QI got hr %#lx.\n", hr );
+            if (hr == S_OK) IUnknown_Release( (IUnknown *)dts );
+        }
+
+        cc = *(const struct test_cc_vtbl **)face;
+        got = (void *)0xdeadbeef;
+        hr = cc->get_Content( face, &got );
+        ok( hr == S_OK, "%u %s: get_Content got hr %#lx.\n", i, hosts[i].what, hr );
+        if (SUCCEEDED( hr ) && got) IUnknown_Release( (IUnknown *)got );
+
+        child = NULL;
+        hr = WindowsCreateString( L"Windows.UI.Xaml.Controls.ContentControl",
+                                  wcslen( L"Windows.UI.Xaml.Controls.ContentControl" ), &str );
+        if (hr == S_OK)
+        {
+            IActivationFactory *cfac = NULL;
+            hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&cfac );
+            WindowsDeleteString( str );
+            if (hr == S_OK && cfac)
+            {
+                hr = IActivationFactory_ActivateInstance( cfac, &child );
+                IActivationFactory_Release( cfac );
+            }
+            else
+                child = NULL;
+        }
+        if (SUCCEEDED( hr ) && child)
+        {
+            hr = cc->put_Content( face, child );
+            ok( hr == S_OK, "%u %s: put_Content got hr %#lx.\n", i, hosts[i].what, hr );
+
+            got = (void *)0xdeadbeef;
+            hr = cc->get_Content( face, &got );
+            ok( hr == S_OK && got == child,
+                "%u %s: get_Content roundtrip got hr %#lx got %p want %p.\n",
+                i, hosts[i].what, hr, got, child );
+            if (SUCCEEDED( hr ) && got) IUnknown_Release( (IUnknown *)got );
+            IUnknown_Release( (IUnknown *)child );
+        }
+        else
+            skip( "%u %s: child ContentControl unavailable (hr %#lx).\n", i, hosts[i].what, hr );
+
+        IUnknown_Release( (IUnknown *)face );
+        IUnknown_Release( (IUnknown *)inst );
+    }
+}
+
 /* Cycle-122 cxrl loader UAF: ZuneMusic creates CustomXamlResourceLoader with an
  * aggregation outer, releases the non-delegating inner immediately (the .NET
  * Native pattern) and then holds the delegating loader face (put_Current).  The
@@ -4262,6 +4382,7 @@ START_TEST(xaml)
     test_ViewboxFacePutChild();
     test_ControlComposableFactories();
     test_ComposableFactoryAggregation();
+    test_ContentControlFaceOnStubElements();
     test_CxrlLoaderLifetime();
     test_WinUI3WindowsXamlManagerStatics();
     test_CoreviewRootImplicitContent();
