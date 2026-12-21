@@ -1474,6 +1474,7 @@ HANDLE get_xaml_window_ready_event( void );
 HRESULT xaml_async_action_create( IAsyncAction **out );
 HRESULT uwp_get_fallback_dispatcher( ICoreDispatcher **value );
 HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid, void **out );
+HRESULT uwp_element_get_iids_impl( struct uwp_element *impl, ULONG *count, IID **iids );
 void uwp_event_bag_destroy( struct uwp_event_bag *ev );
 void **vtbl_dup( const void *src );
 

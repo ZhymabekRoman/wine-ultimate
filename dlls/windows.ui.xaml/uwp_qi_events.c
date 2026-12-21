@@ -884,6 +884,204 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     return TRUE;
 }
 
+/* Evaluate a QI map slot's class guard against an element.  Shared between
+ * uwp_nondelegating_QueryInterface and uwp_element_get_iids_impl so GetIids
+ * lists exactly the faces QI would serve.  *chosen_off receives the face
+ * offset (alt_off when the guard selects the alternate face). */
+static BOOL uwp_qi_slot_serves( const struct uwp_qi_slot *s, struct uwp_element *impl, UINT16 *chosen_off )
+{
+    BOOL ok = TRUE;
+    UINT16 off = s->off;
+
+    switch (s->guard)
+    {
+    case QI_GUARD_NONE:
+        break;
+    case QI_GUARD_TOGGLE_MENU_ITEM:
+        ok = (impl->class_flags & (UWP_CF_TOGGLE_MENU_ITEM | UWP_CF_RADIO_MENU_ITEM)) != 0;
+        break;
+    case QI_GUARD_NOT_TEMPLATE_SELECTOR:
+        ok = !(impl->class_flags2 & UWP_CF2_TEMPLATE_SELECTOR);
+        break;
+    case QI_GUARD_MENU_FLYOUT_SUB_ITEM:
+        ok = (impl->class_flags & UWP_CF_MENU_FLYOUT_SUB_ITEM) != 0;
+        break;
+    case QI_GUARD_MENU_FLYOUT_ITEM:
+        ok = (impl->class_flags & UWP_CF_MENU_FLYOUT_ITEM) != 0;
+        break;
+    case QI_GUARD_AUTOSUGGEST_ALT:
+        if (!uwp_is_autosuggest( impl )) off = s->alt_off;
+        break;
+    case QI_GUARD_FRAME:
+        ok = (impl->class_flags2 & UWP_CF2_FRAME) != 0;
+        break;
+    case QI_GUARD_MEDIA_PLAYER:
+        ok = (impl->class_flags & UWP_CF_MEDIA_PLAYER) != 0;
+        break;
+    case QI_GUARD_NAV_TRANSITION:
+        ok = (impl->class_flags2 & UWP_CF2_NAV_TRANSITION) != 0;
+        break;
+    case QI_GUARD_FLYOUT_ALT:
+        if (!uwp_is_flyout( impl )) off = s->alt_off;
+        break;
+    case QI_GUARD_IMAGE:
+        ok = (impl->class_flags2 & UWP_CF2_IMAGE) != 0;
+        break;
+    case QI_GUARD_EASE:
+        ok = (impl->class_flags2 & UWP_CF2_EASE) != 0;
+        break;
+    case QI_GUARD_NAVVIEW_ALT:
+        if (!(impl->class_flags2 & UWP_CF2_NAVVIEW_WINUI))
+            off = s->alt_off;
+        break;
+    case QI_GUARD_NAVVIEW_ITEM:
+        ok = (impl->class_flags2 & UWP_CF2_NAVVIEW_ITEM_WINUI) != 0;
+        break;
+    case QI_GUARD_TWOPANE:
+        ok = (impl->class_flags2 & UWP_CF2_TWOPANEVIEW_WINUI) != 0;
+        break;
+    case QI_GUARD_ANIM_ICON:
+        ok = (impl->class_flags2 & UWP_CF2_ANIMATED_ICON_WINUI) != 0;
+        break;
+    case QI_GUARD_ANIM_VISUAL_SOURCE:
+        ok = (impl->class_flags2 & UWP_CF2_ANIM_VISUAL_SOURCE) != 0;
+        break;
+    case QI_GUARD_SCROLL_VIEWER:
+        ok = (impl->kind == UWP_KIND_SCROLL_VIEWER || uwp_is_scroll_viewer( impl ));
+        break;
+    case QI_GUARD_NOT_FRAME:
+        ok = !(impl->class_flags2 & UWP_CF2_FRAME);
+        break;
+    case QI_GUARD_TABVIEW:
+        ok = uwp_is_tabview( impl );
+        break;
+    case QI_GUARD_NOT_LOADED_SURFACE:
+        ok = !wcsstr( impl->class_name, L"LoadedImageSurface" );
+        break;
+    case QI_GUARD_TOGGLE_SWITCH:
+        ok = uwp_is_toggle_switch( impl );
+        break;
+    case QI_GUARD_COLLECTION:
+        ok = !impl->delegating || (impl->class_flags2 & UWP_CF2_COLLECTION) != 0 ||
+             (impl->class_flags & UWP_CF_LISTVIEW) != 0;
+        break;
+    }
+    *chosen_off = off;
+    return ok;
+}
+
+/* w125: element_GetIids must return the element's REAL served-face list.
+ * .NET Native interop caches RCW projected casts from IInspectable::GetIids;
+ * the old hardcoded 3-IID stub {IReferenceTracker, IWeakReferenceSource, IGrid}
+ * made every real projected cast fail E_NOINTERFACE without a single QI
+ * reaching us (media-player CFrameImpl content-host failfast, deterministic,
+ * rip family 0x608918353b74).  Enumerate the QI map (same guards as QI) plus
+ * the fixed pre-map faces. */
+HRESULT uwp_element_get_iids_impl( struct uwp_element *impl, ULONG *count, IID **iids )
+{
+    /* objbase.h pulls unknwn.h declarations that conflict with the local
+     * IUnknown_* usage below; declare the allocator explicitly instead. */
+    LPVOID WINAPI CoTaskMemAlloc( SIZE_T size );
+    extern const GUID IID_IUIElement_WinUI;
+    extern const GUID IID_IFrameworkElement_WinUI;
+    extern const GUID IID_IControl_WinUI;
+    static const GUID IID_IUIElementProtected_WinUI3 =
+        { 0x8f69b9e9, 0x1f00, 0x5834, { 0x9b, 0xf1, 0xa9, 0x25, 0x7b, 0xed, 0x39, 0xf0 } };
+    static const GUID *fixed[12];
+    UINT32 nfixed = 0;
+    IID *arr;
+    ULONG total = 0, filled = 0, i, j;
+    UINT32 idx;
+
+    fixed[nfixed++] = &IID_IDependencyObject_UWP;
+    fixed[nfixed++] = &IID_IDependencyObject_WinUI;
+    fixed[nfixed++] = &IID_IUIElement_UWP;
+    fixed[nfixed++] = &IID_IUIElement_WinUI;
+    fixed[nfixed++] = &IID_IUIElementProtected_WinUI3;
+    fixed[nfixed++] = &IID_IFrameworkElement_UWP;
+    fixed[nfixed++] = &IID_IFrameworkElement_WinUI;
+    fixed[nfixed++] = &IID_IControl_WinUI;
+    fixed[nfixed++] = &IID_IWeakReferenceSource_local;
+    fixed[nfixed++] = &IID_IReferenceTracker_wine;
+    fixed[nfixed++] = &IID_IXamlRootNative;
+
+    if (!count || !iids) return E_POINTER;
+    *count = 0;
+    *iids = NULL;
+
+    InitOnceExecuteOnce( &g_qi_map_once, init_qi_map, NULL, NULL );
+
+    /* pass 1: count */
+    total += ARRAY_SIZE( fixed );
+    for (idx = 0; idx < UWP_QI_MAP_SIZE; idx++)
+    {
+        const struct uwp_qi_slot *s = &g_qi_map[idx];
+        UINT16 chosen_off;
+        if (!(s->flags & UWP_QI_FLAG_OCCUPIED)) continue;
+        if (uwp_qi_slot_serves( s, impl, &chosen_off )) total++;
+    }
+    if (impl->class_name && !wcscmp( impl->class_name, L"Windows.UI.Xaml.Media.ThemeShadow" )) total++;
+    if (impl->class_name && wcsstr( impl->class_name, L"Viewbox" )) total++;
+    if (impl->visual) total += 2; /* IDCompositionVisual + IDCompositionVisual2 */
+
+    arr = CoTaskMemAlloc( sizeof(IID) * total );
+    if (!arr) return E_OUTOFMEMORY;
+
+    /* pass 2: fill with dedupe (nfixed slots assigned, not ARRAY_SIZE) */
+    for (i = 0; i < nfixed; i++)
+    {
+        BOOL dup = FALSE;
+        for (j = 0; j < filled; j++)
+            if (IsEqualGUID( &arr[j], fixed[i] )) { dup = TRUE; break; }
+        if (!dup) arr[filled++] = *fixed[i];
+    }
+    for (idx = 0; idx < UWP_QI_MAP_SIZE; idx++)
+    {
+        const struct uwp_qi_slot *s = &g_qi_map[idx];
+        UINT16 chosen_off;
+        BOOL dup = FALSE;
+        if (!(s->flags & UWP_QI_FLAG_OCCUPIED)) continue;
+        if (!uwp_qi_slot_serves( s, impl, &chosen_off )) continue;
+        for (j = 0; j < filled; j++)
+            if (IsEqualGUID( &arr[j], &s->iid )) { dup = TRUE; break; }
+        if (!dup) arr[filled++] = s->iid;
+    }
+    if (impl->class_name && !wcscmp( impl->class_name, L"Windows.UI.Xaml.Media.ThemeShadow" ))
+    {
+        static const GUID IID_IThemeShadow_local =
+            { 0x3eccad09, 0x7985, 0x5f39, { 0x8b, 0x62, 0x6c, 0x10, 0x69, 0x6d, 0xca, 0x6f } };
+        BOOL dup = FALSE;
+        for (j = 0; j < filled; j++)
+            if (IsEqualGUID( &arr[j], &IID_IThemeShadow_local )) { dup = TRUE; break; }
+        if (!dup) arr[filled++] = IID_IThemeShadow_local;
+    }
+    if (impl->class_name && wcsstr( impl->class_name, L"Viewbox" ))
+    {
+        static const GUID IID_IViewbox_local =
+            { 0x510683e8, 0xd0fe, 0x5ef4, { 0x85, 0xbd, 0xe1, 0x13, 0x10, 0x76, 0xac, 0x22 } };
+        BOOL dup = FALSE;
+        for (j = 0; j < filled; j++)
+            if (IsEqualGUID( &arr[j], &IID_IViewbox_local )) { dup = TRUE; break; }
+        if (!dup) arr[filled++] = IID_IViewbox_local;
+    }
+    if (impl->visual)
+    {
+        BOOL dup1 = FALSE, dup2 = FALSE;
+        for (j = 0; j < filled; j++)
+        {
+            if (IsEqualGUID( &arr[j], &IID_IDCompositionVisual )) dup1 = TRUE;
+            if (IsEqualGUID( &arr[j], &IID_IDCompositionVisual2 )) dup2 = TRUE;
+        }
+        if (!dup1) arr[filled++] = IID_IDCompositionVisual;
+        if (!dup2) arr[filled++] = IID_IDCompositionVisual2;
+    }
+
+    *count = filled;
+    *iids = arr;
+    TRACE( "uwp_element_get_iids_impl %s -> %lu iids\n", debugstr_w( impl->class_name ), (unsigned long)filled );
+    return S_OK;
+}
+
 HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
     struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, nondelegating_iface );
@@ -1009,82 +1207,9 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
                 ? (s->iid.Data1 == iid->Data1 && s->iid.Data2 == iid->Data2 && s->iid.Data3 == iid->Data3)
                 : IsEqualGUID( &s->iid, iid ))
             {
-                BOOL ok = TRUE;
-                UINT16 chosen_off = s->off;
-                switch (s->guard)
-                {
-                case QI_GUARD_NONE:
-                    break;
-                case QI_GUARD_TOGGLE_MENU_ITEM:
-                    ok = (impl->class_flags & (UWP_CF_TOGGLE_MENU_ITEM | UWP_CF_RADIO_MENU_ITEM)) != 0;
-                    break;
-                case QI_GUARD_NOT_TEMPLATE_SELECTOR:
-                    ok = !(impl->class_flags2 & UWP_CF2_TEMPLATE_SELECTOR);
-                    break;
-                case QI_GUARD_MENU_FLYOUT_SUB_ITEM:
-                    ok = (impl->class_flags & UWP_CF_MENU_FLYOUT_SUB_ITEM) != 0;
-                    break;
-                case QI_GUARD_MENU_FLYOUT_ITEM:
-                    ok = (impl->class_flags & UWP_CF_MENU_FLYOUT_ITEM) != 0;
-                    break;
-                case QI_GUARD_AUTOSUGGEST_ALT:
-                    if (!uwp_is_autosuggest( impl )) chosen_off = s->alt_off;
-                    break;
-                case QI_GUARD_FRAME:
-                    ok = (impl->class_flags2 & UWP_CF2_FRAME) != 0;
-                    break;
-                case QI_GUARD_MEDIA_PLAYER:
-                    ok = (impl->class_flags & UWP_CF_MEDIA_PLAYER) != 0;
-                    break;
-                case QI_GUARD_NAV_TRANSITION:
-                    ok = (impl->class_flags2 & UWP_CF2_NAV_TRANSITION) != 0;
-                    break;
-                case QI_GUARD_FLYOUT_ALT:
-                    if (!uwp_is_flyout( impl )) chosen_off = s->alt_off;
-                    break;
-                case QI_GUARD_IMAGE:
-                    ok = (impl->class_flags2 & UWP_CF2_IMAGE) != 0;
-                    break;
-                case QI_GUARD_EASE:
-                    ok = (impl->class_flags2 & UWP_CF2_EASE) != 0;
-                    break;
-                case QI_GUARD_NAVVIEW_ALT:
-                    if (!(impl->class_flags2 & UWP_CF2_NAVVIEW_WINUI))
-                        chosen_off = s->alt_off;
-                    break;
-                case QI_GUARD_NAVVIEW_ITEM:
-                    ok = (impl->class_flags2 & UWP_CF2_NAVVIEW_ITEM_WINUI) != 0;
-                    break;
-                case QI_GUARD_TWOPANE:
-                    ok = (impl->class_flags2 & UWP_CF2_TWOPANEVIEW_WINUI) != 0;
-                    break;
-                case QI_GUARD_ANIM_ICON:
-                    ok = (impl->class_flags2 & UWP_CF2_ANIMATED_ICON_WINUI) != 0;
-                    break;
-                case QI_GUARD_ANIM_VISUAL_SOURCE:
-                    ok = (impl->class_flags2 & UWP_CF2_ANIM_VISUAL_SOURCE) != 0;
-                    break;
-                case QI_GUARD_SCROLL_VIEWER:
-                    ok = (impl->kind == UWP_KIND_SCROLL_VIEWER || uwp_is_scroll_viewer( impl ));
-                    break;
-                case QI_GUARD_NOT_FRAME:
-                    ok = !(impl->class_flags2 & UWP_CF2_FRAME);
-                    break;
-                case QI_GUARD_TABVIEW:
-                    ok = uwp_is_tabview( impl );
-                    break;
-                case QI_GUARD_NOT_LOADED_SURFACE:
-                    ok = !wcsstr( impl->class_name, L"LoadedImageSurface" );
-                    break;
-                case QI_GUARD_TOGGLE_SWITCH:
-                    ok = uwp_is_toggle_switch( impl );
-                    break;
-                case QI_GUARD_COLLECTION:
-                    ok = !impl->delegating || (impl->class_flags2 & UWP_CF2_COLLECTION) != 0 ||
-                         (impl->class_flags & UWP_CF_LISTVIEW) != 0;
-                    break;
-                }
-                if (ok) *out = (char *)impl + chosen_off;
+                UINT16 chosen_off;
+                if (uwp_qi_slot_serves( s, impl, &chosen_off ))
+                    *out = (char *)impl + chosen_off;
                 break;
             }
             idx = (idx + 1) & (UWP_QI_MAP_SIZE - 1);

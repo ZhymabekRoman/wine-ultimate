@@ -509,17 +509,60 @@ ULONG WINAPI element_Release( IInspectable *iface )
 
 HRESULT WINAPI element_GetIids( IInspectable *iface, ULONG *count, IID **iids )
 {
+    /* w125: return the element's REAL face set.  .NET Native interop caches
+     * RCW projected casts from IInspectable::GetIids; the old hardcoded
+     * 3-IID stub {IReferenceTracker, IWeakReferenceSource, IGrid} made every
+     * real projected cast fail E_NOINTERFACE without a single QI. */
+    struct xaml_element *impl = impl_from_element( iface );
+    static const GUID IID_IUIElementProtected_WinUI3 =
+        { 0x8f69b9e9, 0x1f00, 0x5834, { 0x9b, 0xf1, 0xa9, 0x25, 0x7b, 0xed, 0x39, 0xf0 } };
+    extern const GUID IID_IUIElement_WinUI;
+    extern const GUID IID_IFrameworkElement_WinUI;
+    extern const GUID IID_IControl_WinUI;
     IID *arr;
+    ULONG filled = 0, j;
+    GUID list[16];
+
     if (!count || !iids) return E_POINTER;
     *count = 0;
     *iids = NULL;
-    arr = CoTaskMemAlloc( sizeof(IID) * 3 );
+
+    list[filled++] = IID_IDependencyObject_UWP;
+    list[filled++] = IID_IUIElement_UWP;
+    list[filled++] = IID_IUIElement_WinUI;
+    list[filled++] = IID_IUIElementProtected_WinUI3;
+    list[filled++] = IID_IFrameworkElement_UWP;
+    list[filled++] = IID_IFrameworkElement_WinUI;
+    list[filled++] = IID_IControl_WinUI;
+    list[filled++] = IID_IPanel;
+    list[filled++] = IID_IGrid;
+    list[filled++] = IID_IContentControl_UWP;
+    list[filled++] = IID_IRowDefinition_UWP;
+    list[filled++] = IID_IColumnDefinition_UWP;
+    list[filled++] = IID_ITextBlock_UWP;
+    list[filled++] = IID_IWeakReferenceSource;
+    if (impl && impl->is_webview)
+    {
+        list[filled++] = IID_IWebView2_g;
+        list[filled++] = IID_IWebView22_g;
+    }
+
+    arr = CoTaskMemAlloc( sizeof(IID) * filled );
     if (!arr) return E_OUTOFMEMORY;
-    arr[0] = IID_IReferenceTracker;
-    arr[1] = IID_IWeakReferenceSource;
-    arr[2] = IID_IGrid;
-    TRACE( "element_GetIids arr %p count 3\n", arr );
-    *count = 3;
+    /* compact: skip dups (first wins) */
+    {
+        ULONG out = 0;
+        for (ULONG i = 0; i < filled; i++)
+        {
+            BOOL dup = FALSE;
+            for (j = 0; j < out; j++)
+                if (IsEqualGUID( &arr[j], &list[i] )) { dup = TRUE; break; }
+            if (!dup) arr[out++] = list[i];
+        }
+        filled = out;
+    }
+    TRACE( "element_GetIids %s count %lu\n", debugstr_w( impl ? impl->class_name : NULL ), (unsigned long)filled );
+    *count = filled;
     *iids = arr;
     return S_OK;
 }

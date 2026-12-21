@@ -3983,6 +3983,86 @@ static void test_ContentControlFaceOnStubElements(void)
     }
 }
 
+/* w125: IInspectable::GetIids must return the element's REAL served-face list.
+ * .NET Native interop caches RCW projected casts from GetIids; the old empty /
+ * 3-IID stubs made every real projected cast fail E_NOINTERFACE without a
+ * single QI (media-player CFrameImpl content-host failfast).  The list must be
+ * non-empty, contain the class's own faces, and every listed IID must QI back
+ * successfully on the same object. */
+static void test_GetIidsListsServedFaces(void)
+{
+    static const GUID IID_IDependencyObject_check =
+        { 0x5c526665, 0xf60e, 0x4912, { 0xaf, 0x59, 0x5f, 0xe0, 0x68, 0x0f, 0x08, 0x9d } };
+    static const GUID IID_IContentControl_check =
+        { 0xa26dd1dc, 0xcd44, 0x435c, { 0xbe, 0x94, 0x01, 0xd6, 0x24, 0x1c, 0x23, 0x1c } };
+    struct inspectable_vtbl
+    {
+        void *pad[3];
+        HRESULT (WINAPI *GetIids)( IInspectable *, ULONG *, IID ** );
+    };
+    static const struct
+    {
+        const WCHAR *cls;
+        const GUID *must_have;
+        const char *what;
+    } cases[] =
+    {
+        { L"Windows.UI.Xaml.DependencyObject",          &IID_IDependencyObject_check, "depobj" },
+        { L"Windows.UI.Xaml.Controls.ContentControl",   &IID_IContentControl_check,   "cc" },
+    };
+    unsigned int i;
+
+    for (i = 0; i < ARRAY_SIZE( cases ); i++)
+    {
+        const struct inspectable_vtbl *vt;
+        IActivationFactory *factory;
+        IInspectable *inst;
+        ULONG count = 0xdeadbeef, j;
+        IID *iids = (IID *)0xdeadbeef;
+        HSTRING str;
+        HRESULT hr;
+        BOOL have = FALSE;
+
+        hr = WindowsCreateString( cases[i].cls, wcslen( cases[i].cls ), &str );
+        ok( hr == S_OK, "%s: create string got hr %#lx.\n", cases[i].what, hr );
+        if (hr != S_OK) continue;
+
+        factory = NULL;
+        hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+        WindowsDeleteString( str );
+        ok( hr == S_OK && factory != NULL, "%s: RoGetActivationFactory got hr %#lx.\n", cases[i].what, hr );
+        if (hr != S_OK) continue;
+
+        inst = NULL;
+        hr = IActivationFactory_ActivateInstance( factory, &inst );
+        IActivationFactory_Release( factory );
+        ok( hr == S_OK && inst != NULL, "%s: ActivateInstance got hr %#lx inst %p.\n",
+            cases[i].what, hr, inst );
+        if (hr != S_OK || !inst) continue;
+
+        vt = *(const struct inspectable_vtbl **)inst;
+        hr = vt->GetIids( inst, &count, &iids );
+        ok( hr == S_OK, "%s: GetIids got hr %#lx.\n", cases[i].what, hr );
+        ok( hr == S_OK && count != 0xdeadbeef && count != 0 && iids != (IID *)0xdeadbeef && iids != NULL,
+            "%s: GetIids returned count %lu iids %p.\n", cases[i].what, count, (void *)iids );
+        if (hr != S_OK || !iids) { IUnknown_Release( (IUnknown *)inst ); continue; }
+
+        for (j = 0; j < count; j++)
+        {
+            void *face = (void *)0xdeadbeef;
+            hr = IInspectable_QueryInterface( inst, &iids[j], &face );
+            ok( hr == S_OK && face != (void *)0xdeadbeef,
+                "%s: listed iid %lu QI got hr %#lx.\n", cases[i].what, (unsigned long)j, hr );
+            if (hr == S_OK && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+            if (!have && IsEqualGUID( &iids[j], cases[i].must_have )) have = TRUE;
+        }
+        ok( have, "%s: GetIids list misses the class face.\n", cases[i].what );
+
+        CoTaskMemFree( iids );
+        IUnknown_Release( (IUnknown *)inst );
+    }
+}
+
 /* Cycle-122 cxrl loader UAF: ZuneMusic creates CustomXamlResourceLoader with an
  * aggregation outer, releases the non-delegating inner immediately (the .NET
  * Native pattern) and then holds the delegating loader face (put_Current).  The
@@ -4383,6 +4463,7 @@ START_TEST(xaml)
     test_ControlComposableFactories();
     test_ComposableFactoryAggregation();
     test_ContentControlFaceOnStubElements();
+    test_GetIidsListsServedFaces();
     test_CxrlLoaderLifetime();
     test_WinUI3WindowsXamlManagerStatics();
     test_CoreviewRootImplicitContent();

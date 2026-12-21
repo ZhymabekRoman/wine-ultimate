@@ -1168,6 +1168,16 @@ ULONG WINAPI uwp_sub_Release( IInspectable *iface )
 
 HRESULT WINAPI uwp_sub_GetIids( IInspectable *iface, ULONG *count, IID **iids )
 {
+    /* w125: return the element's REAL served-face list.  .NET Native interop
+     * caches RCW projected casts from IInspectable::GetIids; the old empty-list
+     * stub made every real projected cast fail E_NOINTERFACE without a single
+     * QI reaching our map (media-player CFrameImpl content-host failfast,
+     * deterministic, rip family 0x608918353b74).  uwp_elem_from_tables ONLY:
+     * uwp_sub_GetIids also serves non-element faces (brushes/statics/ease)
+     * where uwp_elem_from_any's vtbl[6]/[7] get_Inner probes would call
+     * unrelated getters with wrong arguments. */
+    struct uwp_element *impl = uwp_elem_from_tables( iface );
+    if (impl) return uwp_element_get_iids_impl( impl, count, iids );
     if (count) *count = 0;
     if (iids) *iids = NULL;
     return S_OK;
