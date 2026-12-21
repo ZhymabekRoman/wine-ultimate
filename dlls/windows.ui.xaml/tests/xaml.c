@@ -3475,6 +3475,46 @@ static void test_AppClassRootRoutesKnownProp(void)
  * The obj member dispatch must mirror the framework DP engine: Pane1 fills
  * the element content slot, Pane2 the pane slot, so arrange/paint reach the
  * pane subtrees. ---- */
+static void test_RdThemeFallbackProbe(void)
+{
+    int (CDECL *p_probe)( const WCHAR *, int, UINT32 * ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    UINT32 argb = 0;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_probe = (void *)GetProcAddress( hmod, "uwp_rd_probe_key" );
+    ok( !!p_probe, "uwp_rd_probe_key not exported\n" );
+    if (!p_probe) return;
+
+    /* seeded fallback: ApplicationPageBackgroundThemeBrush in both themes */
+    ok( p_probe( L"ApplicationPageBackgroundThemeBrush", 0, &argb ) == 1,
+        "fallback dark ApplicationPageBackgroundThemeBrush missing\n" );
+    ok( p_probe( L"ApplicationPageBackgroundThemeBrush", 1, &argb ) == 1,
+        "fallback light ApplicationPageBackgroundThemeBrush missing\n" );
+
+    /* standard SystemControl foreground family: Base* brushes map to the
+     * SystemBase*Color values in both themes (themeresources.xaml) */
+    ok( p_probe( L"SystemControlForegroundBaseHighBrush", 0, &argb ) == 1,
+        "fallback dark SystemControlForegroundBaseHighBrush missing\n" );
+    ok( p_probe( L"SystemControlForegroundBaseHighBrush", 1, &argb ) == 1,
+        "fallback light SystemControlForegroundBaseHighBrush missing\n" );
+    ok( p_probe( L"SystemControlForegroundBaseMediumHighBrush", 0, &argb ) == 1,
+        "fallback dark SystemControlForegroundBaseMediumHighBrush missing\n" );
+    ok( p_probe( L"SystemControlForegroundBaseMediumBrush", 1, &argb ) == 1,
+        "fallback light SystemControlForegroundBaseMediumBrush missing\n" );
+    ok( p_probe( L"SystemControlForegroundBaseMediumLowBrush", 0, &argb ) == 1,
+        "fallback dark SystemControlForegroundBaseMediumLowBrush missing\n" );
+    ok( p_probe( L"SystemControlForegroundBaseLowBrush", 1, &argb ) == 1,
+        "fallback light SystemControlForegroundBaseLowBrush missing\n" );
+    ok( p_probe( L"SystemControlTransparentBrush", 0, &argb ) == 1,
+        "fallback dark SystemControlTransparentBrush missing\n" );
+
+    /* a key nobody seeds must still miss */
+    ok( p_probe( L"NoSuchResourceKeyXYZ", 0, &argb ) == 0,
+        "nonexistent key unexpectedly found\n" );
+}
+
 static void test_TwoPaneViewPaneSlots(void)
 {
     BOOL (CDECL *p_set_member_obj)( void *, const WCHAR *, const WCHAR *, void *, void * ) = NULL;
@@ -4664,6 +4704,7 @@ START_TEST(xaml)
     test_KnownPropObjRoutesToSetValue();
     test_AppClassRootRoutesKnownProp();
     test_TwoPaneViewPaneSlots();
+    test_RdThemeFallbackProbe();
     test_DispatcherTimerProjectionLayout();
     test_ElementFaceRuntimeClassName();
     test_ViewboxFacePutChild();

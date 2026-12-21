@@ -1136,6 +1136,31 @@ static void uwp_seed_theme_fallback_buckets( struct uwp_rd_bucket *theme_b )
         { L"AccentTextFillColorPrimaryBrush",           UWP_RD_BRUSH, 0xff4cc2ffu, 0xff0067c0u },
         { L"AccentButtonBackground",                    UWP_RD_BRUSH, 0xff0078d4u, 0xff0067c0u },
         { L"AccentButtonForeground",                    UWP_RD_BRUSH, 0xffffffffu, 0xffffffffu },
+        /* SystemControl* family (themeresources.xaml): Base* brushes alias the
+         * SystemBase*Color values in both themes; apps index them through the
+         * ResourceDictionary IMap and a miss raises KeyNotFoundException in
+         * managed code */
+        { L"SystemControlForegroundBaseHighBrush",      UWP_RD_BRUSH, 0xffffffffu, 0xff000000u },
+        { L"SystemControlForegroundBaseMediumHighBrush",UWP_RD_BRUSH, 0xccffffffu, 0xcc000000u },
+        { L"SystemControlForegroundBaseMediumBrush",    UWP_RD_BRUSH, 0x99ffffffu, 0x99000000u },
+        { L"SystemControlForegroundBaseMediumLowBrush", UWP_RD_BRUSH, 0x66ffffffu, 0x66000000u },
+        { L"SystemControlForegroundBaseLowBrush",       UWP_RD_BRUSH, 0x33ffffffu, 0x33000000u },
+        { L"SystemControlBackgroundBaseHighBrush",      UWP_RD_BRUSH, 0xffffffffu, 0xff000000u },
+        { L"SystemControlBackgroundBaseMediumHighBrush",UWP_RD_BRUSH, 0xccffffffu, 0xcc000000u },
+        { L"SystemControlBackgroundBaseMediumBrush",    UWP_RD_BRUSH, 0x99ffffffu, 0x99000000u },
+        { L"SystemControlBackgroundBaseMediumLowBrush", UWP_RD_BRUSH, 0x66ffffffu, 0x66000000u },
+        { L"SystemControlBackgroundBaseLowBrush",       UWP_RD_BRUSH, 0x33ffffffu, 0x33000000u },
+        { L"SystemControlHighlightBaseHighBrush",       UWP_RD_BRUSH, 0xffffffffu, 0xff000000u },
+        { L"SystemControlHighlightBaseMediumHighBrush", UWP_RD_BRUSH, 0xccffffffu, 0xcc000000u },
+        { L"SystemControlHighlightBaseMediumBrush",     UWP_RD_BRUSH, 0x99ffffffu, 0x99000000u },
+        { L"SystemControlHighlightBaseMediumLowBrush",  UWP_RD_BRUSH, 0x66ffffffu, 0x66000000u },
+        { L"SystemControlHighlightBaseLowBrush",        UWP_RD_BRUSH, 0x33ffffffu, 0x33000000u },
+        { L"SystemControlDisabledBaseHighBrush",        UWP_RD_BRUSH, 0x5dffffffu, 0x5c000000u },
+        { L"SystemControlDisabledBaseMediumHighBrush",  UWP_RD_BRUSH, 0x8affffffu, 0x8a000000u },
+        { L"SystemControlDisabledBaseMediumBrush",      UWP_RD_BRUSH, 0x74ffffffu, 0x73000000u },
+        { L"SystemControlDisabledBaseMediumLowBrush",   UWP_RD_BRUSH, 0x51ffffffu, 0x51000000u },
+        { L"SystemControlDisabledBaseLowBrush",         UWP_RD_BRUSH, 0x29ffffffu, 0x28000000u },
+        { L"SystemControlTransparentBrush",             UWP_RD_BRUSH, 0x00000000u, 0x00000000u },
     };
     static const struct { const WCHAR *name; enum uwp_rd_kind kind; } accent_keys[] =
     {
@@ -1787,6 +1812,33 @@ BOOL uwp_rd_haskey( void *rd_key, void *key_obj )
     if (uwp_rd_find_entry( b, b ? b->owner_el : NULL, key_str, 0, &e, &found_b ) && e)
         return e->value != NULL || e->kind != UWP_RD_OBJ;
     return FALSE;
+}
+
+/* test hook: probe the resource fallback chain exactly like the COM IMap
+ * Lookup path after an app-scope miss (NULL start bucket, no owner element,
+ * then the app sentinel, then the theme sentinel with its merged fallback
+ * buckets). Returns 1 when the key resolves; writes the entry ARGB for
+ * brush/color kinds so tests can pin the theme values. */
+int uwp_rd_probe_key( const WCHAR *raw_key, int light, UINT32 *out_argb )
+{
+    struct uwp_rd_bucket *app_b, *theme_b, *found_b = NULL;
+    struct uwp_rd_entry *e = NULL;
+    WCHAR key_str[128] = {0};
+
+    if (!raw_key || !raw_key[0]) return 0;
+    uwp_extract_resource_key( raw_key, key_str, ARRAY_SIZE(key_str) );
+    if (!key_str[0]) return 0;
+
+    uwp_ensure_app_resources_loaded();
+    app_b = get_rd_bucket( &g_app_rd_sentinel, FALSE );
+    theme_b = get_rd_bucket( &g_theme_rd_sentinel, FALSE );
+    if ((app_b && uwp_lookup_in_bucket( app_b, key_str, light, 0, &e, &found_b )) ||
+        (theme_b && uwp_lookup_in_bucket( theme_b, key_str, light, 0, &e, &found_b )))
+    {
+        if (out_argb && e && e->has_argb) *out_argb = e->argb;
+        return 1;
+    }
+    return 0;
 }
 
 static void uwp_refresh_theme_tree_depth( struct uwp_element *el, int depth )

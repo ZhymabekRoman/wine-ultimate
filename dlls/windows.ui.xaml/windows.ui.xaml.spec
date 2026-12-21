@@ -28,6 +28,8 @@
 @ stdcall uwp_element_create_typed(ptr ptr)
 # test hook: read a TwoPaneView pane slot ("Pane1"/"Pane2") filled by the obj-member dispatch
 @ stdcall uwp_two_pane_slot(ptr ptr ptr)
+# test hook: probe the app+theme resource fallback chain (NULL start, app then theme sentinel)
+@ stdcall uwp_rd_probe_key(ptr long ptr)
 # test hook: arm the CoreApplication-view implicit-window-content candidate
 # (the executor's op-0x17 capture runs only inside real app XBF parses)
 @ stdcall xbf_coreview_root_store_inst(ptr)
