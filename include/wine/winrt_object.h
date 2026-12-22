@@ -47,6 +47,11 @@
  *  L8 non-constructible (a673933105a): a non-constructible runtime class
  *     answers CLASS_E_CLASSNOTAVAILABLE with *instance NULL and no
  *     allocation.
+ *  L9 flat leading slots (WINRT_FLAG_FLAT): an object whose interface
+ *     pointers are raw vtbl-pointer slots at the head of its embedding
+ *     struct (no IUnknown header) is served through the same QI dispatch:
+ *     each face pointer is base + the slot byte offset, and slot 0 is the
+ *     canonical IUnknown/IInspectable/IAgileObject identity.
  *
  * Include the interface headers that define IID_IUnknown / IID_IInspectable /
  * IID_IAgileObject (unknwn.h, inspectable.h, objbase.h) before this header.
@@ -72,9 +77,19 @@ struct winrt_face_entry
     void *face;
 };
 
+/* Flat-leading-slot face descriptor (WINRT_FLAG_FLAT): the face is served
+ * at the raw vtbl-pointer slot located `offset` bytes from the object base.
+ * See the layout note above winrt_obj_init_flat(). */
+struct winrt_flat_face_entry
+{
+    const GUID *iid;
+    size_t offset;
+};
+
 #define WINRT_FLAG_AGILE            0x00000001u  /* free-threaded: serves IAgileObject */
 #define WINRT_FLAG_FIXED            0x00000002u  /* singleton: Release() always returns 1 */
 #define WINRT_FLAG_NONCONSTRUCTIBLE 0x00000004u  /* L8: activation is CLASS_E_CLASSNOTAVAILABLE */
+#define WINRT_FLAG_FLAT             0x00000008u  /* raw leading vtbl slots instead of a face header */
 
 typedef HRESULT (WINAPI *winrt_activate_fn)( void *owner, void **instance );
 typedef void (WINAPI *winrt_destroy_fn)( struct winrt_obj *obj );
@@ -90,6 +105,11 @@ struct winrt_type
     winrt_destroy_fn destroy;            /* last-release body for dynamic objects, may be NULL */
     const GUID * const *reject_iids;     /* declined with E_NOINTERFACE before any arm; may be NULL */
     size_t reject_count;
+    /* WINRT_FLAG_FLAT only: IID -> raw vtbl-slot byte offset from the object
+     * base.  flat_faces[0] is the canonical primary identity slot (offset 0);
+     * the legacy faces/face_count table is ignored for flat types. */
+    const struct winrt_flat_face_entry *flat_faces;
+    size_t flat_face_count;
 };
 
 /* Refcounted object; faces live in the embedding builtin struct and are
@@ -112,6 +132,7 @@ struct winrt_obj
      * arguments.  Return E_NOINTERFACE to decline (the query then answers
      * E_NOINTERFACE, not the default resolver). */
     HRESULT (WINAPI *tracker_face)( struct winrt_obj *obj, REFIID iid, void **out );
+    void *base;   /* WINRT_FLAG_FLAT only: address of raw slot 0 (the object base) */
 };
 
 static inline void winrt_obj_init( struct winrt_obj *obj, const struct winrt_type *type )
@@ -121,6 +142,7 @@ static inline void winrt_obj_init( struct winrt_obj *obj, const struct winrt_typ
     obj->instance_faces = NULL;
     obj->instance_iids = NULL;
     obj->tracker_face = NULL;
+    obj->base = NULL;
 }
 
 /* Variant for dynamic multi-face objects: faces is the per-instance array
@@ -148,6 +170,34 @@ static inline void winrt_obj_init_faces_iids( struct winrt_obj *obj, const struc
 static inline void winrt_obj_init_refs( struct winrt_obj *obj, const struct winrt_type *type, LONG refs )
 {
     winrt_obj_init( obj, type );
+    obj->refs = refs;
+}
+
+/* Flat leading-slot layout (WINRT_FLAG_FLAT, LAW 9): the object exposes raw
+ * vtbl-pointer slots at the head of the embedding struct — either a lone
+ * lpVtbl first field (struct { const void *lpVtbl; ... }) or several flat
+ * leading slots (const void *lpVtbl_a; const void *lpVtbl_b; ...) over
+ * untyped `const void * const vtbl[]` arrays — with no IUnknown header
+ * struct.  The interface pointer served for a face is the address of its
+ * slot, base + flat_faces[i].offset; slot 0 (offset 0) is the canonical
+ * IUnknown/IInspectable identity.  The winrt_obj control block still sits
+ * anywhere in the same struct (after the leading slots by convention); base
+ * is the address of slot 0 and must be recorded at init.  Face IIDs come
+ * from type->flat_faces/flat_face_count; type->faces is unused.  A flat
+ * object's own AddRef/Release wrappers recover the control block from the
+ * slot address with CONTAINING_RECORD and call winrt_obj_addref/_release. */
+static inline void winrt_obj_init_flat( struct winrt_obj *obj, const struct winrt_type *type,
+                                        void *base )
+{
+    winrt_obj_init( obj, type );
+    obj->base = base;
+}
+
+static inline void winrt_obj_init_flat_refs( struct winrt_obj *obj, const struct winrt_type *type,
+                                             void *base, LONG refs )
+{
+    winrt_obj_init( obj, type );
+    obj->base = base;
     obj->refs = refs;
 }
 
@@ -193,6 +243,12 @@ static inline void WINAPI winrt_set_tracker_face_resolver( winrt_tracker_face_re
  */
 static inline void *winrt_obj_primary_face( const struct winrt_obj *obj, void *iface )
 {
+    if (obj->type->flags & WINRT_FLAG_FLAT)
+    {
+        if (obj->base && obj->type->flat_face_count && obj->type->flat_faces)
+            return (BYTE *)obj->base + obj->type->flat_faces[0].offset;
+        return iface;
+    }
     if (obj->instance_faces) return obj->instance_faces[0];
     if (obj->type->face_count && obj->type->faces[0].face) return obj->type->faces[0].face;
     return iface;
@@ -236,7 +292,22 @@ static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, R
         return S_OK;
     }
 
-    for (i = 0; i < type->face_count; i++)
+    if (type->flags & WINRT_FLAG_FLAT)
+    {
+        /* LAW 9: flat-leading-slot types serve each matching face at the
+         * address of its raw vtbl slot, base + offset. */
+        for (i = 0; i < type->flat_face_count; i++)
+        {
+            if (!type->flat_faces[i].iid) continue;
+            if (IsEqualGUID( iid, type->flat_faces[i].iid ))
+            {
+                *out = (BYTE *)obj->base + type->flat_faces[i].offset;
+                winrt_obj_addref( obj );
+                return S_OK;
+            }
+        }
+    }
+    else for (i = 0; i < type->face_count; i++)
     {
         /* Generic collections bind their face IIDs per instance: a non-NULL
          * instance_iids[i] overrides the type table's IID for the slot; a
@@ -289,11 +360,25 @@ static inline HRESULT WINAPI winrt_obj_qi( struct winrt_obj *obj, void *iface, R
 static inline HRESULT WINAPI winrt_obj_get_iids( const struct winrt_type *type, ULONG *count, IID **iids )
 {
     IID *array;
-    size_t i;
+    size_t i, n;
 
     if (!count || !iids) return E_POINTER;
     *count = 0;
     *iids = NULL;
+    if (type->flags & WINRT_FLAG_FLAT)
+    {
+        n = 0;
+        for (i = 0; i < type->flat_face_count; i++)
+            if (type->flat_faces[i].iid) n++;
+        if (!n) return S_OK;
+        if (!(array = CoTaskMemAlloc( n * sizeof(*array) ))) return E_OUTOFMEMORY;
+        n = 0;
+        for (i = 0; i < type->flat_face_count; i++)
+            if (type->flat_faces[i].iid) array[n++] = *type->flat_faces[i].iid;
+        *count = (ULONG)n;
+        *iids = array;
+        return S_OK;
+    }
     if (!type->face_count) return S_OK;
     if (!(array = CoTaskMemAlloc( type->face_count * sizeof(*array) ))) return E_OUTOFMEMORY;
     for (i = 0; i < type->face_count; i++)

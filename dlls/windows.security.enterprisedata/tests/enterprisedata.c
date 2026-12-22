@@ -779,6 +779,157 @@ static void test_kernel_tracker_face_arm(void)
     ok( obj.refs == 1, "tracker tests changed native refs to %ld.\n", obj.refs );
 }
 
+/* L9 kernel unit: flat leading-slot objects expose raw vtbl-pointer slots at
+ * the head of the embedding struct (no IUnknown header struct).  Each face
+ * pointer is base + the slot's byte offset; IUnknown/IInspectable/
+ * IAgileObject yield the canonical slot-0 identity no matter which slot the
+ * query arrived on (LAW 3), and GetIids enumerates the flat face table. */
+struct test_kernel_flat_obj
+{
+    const void *vt_action;
+    const void *vt_info;
+    struct winrt_obj core;
+};
+
+struct test_kernel_flat_single
+{
+    const void *lpVtbl;
+    struct winrt_obj core;
+};
+
+static void test_kernel_flat_leading_slots(void)
+{
+    static const GUID action_iid =
+        { 0x9c2a71d4, 0x5e83, 0x4b17, { 0x8d, 0x60, 0x2f, 0x14, 0xc5, 0x7a, 0x91, 0x3b } };
+    static const GUID info_iid =
+        { 0x4f7e31b9, 0x2d64, 0x4a0c, { 0xa3, 0x58, 0x6e, 0x20, 0xd1, 0xbb, 0x47, 0xc2 } };
+    static const GUID bogus_iid =
+        { 0xd0e4a2b7, 0x19f5, 0x4c63, { 0x84, 0x2b, 0x6d, 0x9e, 0x05, 0x3f, 0xc1, 0x78 } };
+    static const int flat_marker_a, flat_marker_b;
+    static const void *flat_vtbl_a = &flat_marker_a;
+    static const void *flat_vtbl_b = &flat_marker_b;
+    const struct winrt_flat_face_entry flat_faces[] =
+    {
+        { &action_iid, 0 },
+        { &info_iid, sizeof(void *) },
+    };
+    const struct winrt_type flat_type =
+    {
+        "synthetic flat leading slots",
+        NULL,
+        0,
+        WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+        NULL,   /* activate */
+        NULL,   /* destroy */
+        NULL,   /* reject_iids */
+        0,
+        flat_faces,
+        ARRAY_SIZE( flat_faces ),
+    };
+    const struct winrt_flat_face_entry single_faces[] =
+    {
+        { &action_iid, 0 },
+    };
+    const struct winrt_type single_type =
+    {
+        "synthetic flat single slot",
+        NULL,
+        0,
+        WINRT_FLAG_FLAT,
+        NULL,
+        NULL,
+        NULL,
+        0,
+        single_faces,
+        ARRAY_SIZE( single_faces ),
+    };
+    struct test_kernel_flat_obj impl;
+    struct test_kernel_flat_single single;
+    void *slot_action = &impl.vt_action, *slot_info = &impl.vt_info;
+    void *out = (void *)0xdeadbeef;
+    ULONG count;
+    IID *iids = NULL;
+    HRESULT hr;
+
+    impl.vt_action = &flat_vtbl_a;
+    impl.vt_info = &flat_vtbl_b;
+    winrt_obj_init_flat( &impl.core, &flat_type, &impl.vt_action );
+    ok( impl.core.base == slot_action, "flat base %p, expected slot 0 %p.\n",
+        impl.core.base, slot_action );
+
+    /* canonical identity: slot 0 regardless of the arriving face */
+    hr = winrt_obj_qi( &impl.core, slot_action, &IID_IUnknown, &out );
+    ok( hr == S_OK && out == slot_action, "IUnknown from slot 0 got hr %#lx out %p.\n", hr, out );
+    ok( impl.core.refs == 2, "QI left refs %ld.\n", impl.core.refs );
+    winrt_obj_release( &impl.core );
+    ok( impl.core.refs == 1, "release left refs %ld.\n", impl.core.refs );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, slot_info, &IID_IUnknown, &out );
+    ok( hr == S_OK && out == slot_action, "IUnknown from slot 1 got hr %#lx out %p.\n", hr, out );
+    winrt_obj_release( &impl.core );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, slot_action, &IID_IInspectable, &out );
+    ok( hr == S_OK && out == slot_action, "IInspectable got hr %#lx out %p.\n", hr, out );
+    winrt_obj_release( &impl.core );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, slot_info, &IID_IAgileObject, &out );
+    ok( hr == S_OK && out == slot_action, "IAgileObject got hr %#lx out %p.\n", hr, out );
+    winrt_obj_release( &impl.core );
+
+    /* flat face table serves the address of each raw vtbl slot */
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, slot_action, &action_iid, &out );
+    ok( hr == S_OK && out == slot_action, "action slot QI got hr %#lx out %p.\n", hr, out );
+    winrt_obj_release( &impl.core );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, slot_action, &info_iid, &out );
+    ok( hr == S_OK && out == slot_info, "info slot QI got hr %#lx out %p.\n", hr, out );
+    winrt_obj_release( &impl.core );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, slot_info, &info_iid, &out );
+    ok( hr == S_OK && out == slot_info, "info slot from slot 1 got hr %#lx out %p.\n", hr, out );
+    winrt_obj_release( &impl.core );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, slot_action, &bogus_iid, &out );
+    ok( hr == E_NOINTERFACE && !out, "unknown flat QI got hr %#lx out %p.\n", hr, out );
+    ok( impl.core.refs == 1, "unknown QI changed refs to %ld.\n", impl.core.refs );
+
+    hr = winrt_obj_qi( &impl.core, slot_action, &action_iid, NULL );
+    ok( hr == E_POINTER, "NULL-out flat QI got hr %#lx.\n", hr );
+
+    hr = winrt_obj_get_iids( &flat_type, &count, &iids );
+    ok( hr == S_OK && count == 2 && iids, "flat GetIids got hr %#lx count %lu iids %p.\n",
+        hr, count, iids );
+    if (iids)
+    {
+        ok( IsEqualGUID( &iids[0], &action_iid ), "flat GetIids[0] mismatch.\n" );
+        ok( IsEqualGUID( &iids[1], &info_iid ), "flat GetIids[1] mismatch.\n" );
+        CoTaskMemFree( iids );
+    }
+    winrt_obj_release( &impl.core );
+    ok( impl.core.refs == 0, "flat release left refs %ld.\n", impl.core.refs );
+
+    /* single raw lpVtbl first-field object (no leading-slot pair) */
+    single.lpVtbl = &flat_vtbl_a;
+    winrt_obj_init_flat( &single.core, &single_type, &single.lpVtbl );
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &single.core, &single.lpVtbl, &action_iid, &out );
+    ok( hr == S_OK && out == &single.lpVtbl, "single raw QI got hr %#lx out %p.\n", hr, out );
+    winrt_obj_release( &single.core );
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &single.core, &single.lpVtbl, &IID_IUnknown, &out );
+    ok( hr == S_OK && out == &single.lpVtbl, "single IUnknown got hr %#lx out %p.\n", hr, out );
+    winrt_obj_release( &single.core );
+    winrt_obj_release( &single.core );
+    ok( single.core.refs == 0, "single release left refs %ld.\n", single.core.refs );
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -798,6 +949,7 @@ START_TEST(enterprisedata)
     test_kernel_event_null_sentinel();
     test_kernel_activate_null_out();
     test_kernel_tracker_face_arm();
+    test_kernel_flat_leading_slots();
 
     RoUninitialize();
 }
