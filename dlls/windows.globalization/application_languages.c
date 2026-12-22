@@ -38,15 +38,17 @@ static const struct IApplicationLanguagesVtbl application_languages_instance_vtb
 /* Defined further below; CoreRT Mda projection answered on the factory QI. */
 static const void *const lang_projection_vtbl[];
 
+/* Defined further below; table-driven core type for the ActivateInstance face. */
+static const struct winrt_type application_languages_instance_type;
+
 /* The instance face has no IDL entry in classes.idl; declare it locally. */
 #define IApplicationLanguages_QueryInterface(self,riid,ppv) (self)->lpVtbl->QueryInterface(self,riid,ppv)
 #define IApplicationLanguages_AddRef(self) (self)->lpVtbl->AddRef(self)
 #define IApplicationLanguages_Release(self) (self)->lpVtbl->Release(self)
 
-typedef struct IApplicationLanguagesVtbl IApplicationLanguages;
+typedef struct IApplicationLanguages IApplicationLanguages;
 typedef struct IApplicationLanguagesVtbl
 {
-    const struct IApplicationLanguagesVtbl *lpVtbl;
     HRESULT (STDMETHODCALLTYPE *QueryInterface)(IApplicationLanguages *This, REFIID riid, void **ppvObject);
     ULONG (STDMETHODCALLTYPE *AddRef)(IApplicationLanguages *This);
     ULONG (STDMETHODCALLTYPE *Release)(IApplicationLanguages *This);
@@ -59,14 +61,19 @@ typedef struct IApplicationLanguagesVtbl
     HRESULT (STDMETHODCALLTYPE *add_LanguageProfileChanged)(IApplicationLanguages *This, IUnknown *handler,
                                                            EventRegistrationToken *cookie);
     HRESULT (STDMETHODCALLTYPE *remove_LanguageProfileChanged)(IApplicationLanguages *This, EventRegistrationToken cookie);
-} IApplicationLanguages;
+} IApplicationLanguagesVtbl;
+
+struct IApplicationLanguages
+{
+    const struct IApplicationLanguagesVtbl *lpVtbl;
+};
 
 struct application_languages
 {
     IActivationFactory IActivationFactory_iface;
     IApplicationLanguagesStatics IApplicationLanguagesStatics_iface;
     const void *projection_iface; /* {11d3b13a} Mda projection slot, see lang_projection_vtbl */
-    LONG ref;
+    struct winrt_obj core;
     struct com_interface_entry *iids_cache; /* stable GetIids pair array, see factory_GetIids */
     ULONG iids_count;
     struct com_interface_entry *proj_iids; /* cached projection GetIids pair array */
@@ -109,29 +116,7 @@ static HRESULT STDMETHODCALLTYPE application_languages_activation_factory_QueryI
 
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_IActivationFactory))
-    {
-        IUnknown_AddRef(iface);
-        *out = iface;
-        return S_OK;
-    }
-    else if (IsEqualGUID(iid, &IID_IApplicationLanguagesStatics))
-    {
-        IUnknown_AddRef(&languages->IApplicationLanguagesStatics_iface);
-        *out = &languages->IApplicationLanguagesStatics_iface;
-        return S_OK;
-    }
-    else if (IsEqualGUID(iid, &IID_IReferenceTracker_glob) ||
-             IsEqualGUID(iid, &IID_IReferenceTrackerTarget_glob))
-    {
-        IUnknown_AddRef(iface);
-        *out = &languages->projection_iface;
-        return S_OK;
-    }
-    else if (IsEqualGUID(iid, &IID_IIterable_HSTRING))
+    if (IsEqualGUID(iid, &IID_IIterable_HSTRING))
     {
         /* The Languages collection is reached by QI'ing for the IIterable
          * pinterface; answer with the projected iterable face. */
@@ -140,19 +125,13 @@ static HRESULT STDMETHODCALLTYPE application_languages_activation_factory_QueryI
         return IVectorView_HSTRING_QueryInterface( hstring_vector_com_iface( view ), iid, out );
     }
 
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &languages->core, iface, iid, out );
 }
 
 static ULONG STDMETHODCALLTYPE application_languages_activation_factory_AddRef(IActivationFactory *iface)
 {
     struct application_languages *languages = impl_application_languages_from_IActivationFactory(iface);
-    ULONG ref = InterlockedIncrement(&languages->ref);
+    ULONG ref = winrt_obj_addref(&languages->core);
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -160,7 +139,7 @@ static ULONG STDMETHODCALLTYPE application_languages_activation_factory_AddRef(I
 static ULONG STDMETHODCALLTYPE application_languages_activation_factory_Release(IActivationFactory *iface)
 {
     struct application_languages *languages = impl_application_languages_from_IActivationFactory(iface);
-    ULONG ref = InterlockedDecrement(&languages->ref);
+    ULONG ref = winrt_obj_release(&languages->core);
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -222,7 +201,7 @@ struct language_profile_changed_entry
 struct application_languages_instance
 {
     IApplicationLanguages IApplicationLanguages_iface;
-    LONG ref;
+    struct winrt_obj core;
     ULONG64 next_token;
     struct language_profile_changed_entry entries[16];
 };
@@ -236,7 +215,7 @@ static HRESULT STDMETHODCALLTYPE application_languages_activation_factory_Activa
 
     if (!(impl = LocalAlloc(LPTR, sizeof(*impl)))) return E_OUTOFMEMORY;
     impl->IApplicationLanguages_iface.lpVtbl = &application_languages_instance_vtbl;
-    impl->ref = 1;
+    winrt_obj_init(&impl->core, &application_languages_instance_type);
     impl->next_token = 1;
     *instance = (IInspectable *)&impl->IApplicationLanguages_iface;
     return S_OK;
@@ -559,6 +538,32 @@ static const void *const lang_projection_vtbl[] =
 static const GUID IID_IApplicationLanguages_glob =
     { 0x94ea2b94, 0xe9cc, 0x49e0, { 0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90 } };
 
+static void WINAPI application_languages_instance_destroy( struct winrt_obj *obj )
+{
+    struct application_languages_instance *impl =
+        CONTAINING_RECORD( obj, struct application_languages_instance, core );
+    unsigned int i;
+
+    for (i = 0; i < ARRAYSIZE(impl->entries); i++)
+        if (impl->entries[i].handler) IUnknown_Release(impl->entries[i].handler);
+    LocalFree(impl);
+}
+
+static const struct winrt_face_entry application_languages_instance_faces[] =
+{
+    { &IID_IApplicationLanguages_glob, NULL },   /* primary face: the arriving iface itself */
+};
+
+static const struct winrt_type application_languages_instance_type =
+{
+    "Windows.Globalization.ApplicationLanguages",
+    application_languages_instance_faces,
+    ARRAY_SIZE( application_languages_instance_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    application_languages_instance_destroy,
+};
+
 static inline struct application_languages_instance *application_languages_instance_from_IApplicationLanguages(
         IApplicationLanguages *iface)
 {
@@ -571,47 +576,25 @@ static HRESULT WINAPI application_languages_instance_QueryInterface(
     struct application_languages_instance *impl = application_languages_instance_from_IApplicationLanguages(iface);
 
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
-
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_IApplicationLanguages_glob))
-    {
-        IApplicationLanguages_AddRef(iface);
-        *out = impl;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI application_languages_instance_AddRef(IApplicationLanguages *iface)
 {
     struct application_languages_instance *impl = application_languages_instance_from_IApplicationLanguages(iface);
-    return InterlockedIncrement(&impl->ref);
+    return winrt_obj_addref(&impl->core);
 }
 
 static ULONG WINAPI application_languages_instance_Release(IApplicationLanguages *iface)
 {
     struct application_languages_instance *impl = application_languages_instance_from_IApplicationLanguages(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
-
-    if (!ref)
-    {
-        unsigned int i;
-        for (i = 0; i < ARRAYSIZE(impl->entries); i++)
-            if (impl->entries[i].handler) IUnknown_Release(impl->entries[i].handler);
-        LocalFree(impl);
-    }
-    return ref;
+    return winrt_obj_release(&impl->core);
 }
 
 static HRESULT WINAPI application_languages_instance_GetIids(
         IApplicationLanguages *iface, ULONG *iid_count, IID **iids)
 {
-    *iid_count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &application_languages_instance_type, iid_count, iids );
 }
 
 static HRESULT WINAPI application_languages_instance_GetRuntimeClassName(
@@ -708,7 +691,6 @@ static HRESULT WINAPI application_languages_instance_remove_LanguageProfileChang
 
 static const struct IApplicationLanguagesVtbl application_languages_instance_vtbl =
 {
-    0, /* lpVtbl */
     /* IUnknown methods */
     application_languages_instance_QueryInterface,
     application_languages_instance_AddRef,
@@ -730,7 +712,33 @@ static struct application_languages application_languages =
     {&application_languages_activation_factory_vtbl},
     {&application_languages_statics_vtbl},
     lang_projection_vtbl,
-    1
 };
+
+/* Table-driven IID dispatch (wine/winrt_object.h).  The custom tracker arm
+ * is a face-table entry: both glob tracker GUIDs alias IID_IReferenceTracker_wine
+ * and resolve to the CoreRT projection slot, never combase's shared face.  The
+ * lazy IIterable_HSTRING projection arm stays in the QI wrapper (it creates
+ * the cached Languages view on demand). */
+static const struct winrt_face_entry application_languages_faces[] =
+{
+    { &IID_IActivationFactory, &application_languages.IActivationFactory_iface },
+    { &IID_IApplicationLanguagesStatics, &application_languages.IApplicationLanguagesStatics_iface },
+    { &IID_IReferenceTracker_wine, &application_languages.projection_iface },
+};
+
+static const struct winrt_type application_languages_type =
+{
+    "Windows.Globalization.ApplicationLanguages",
+    application_languages_faces,
+    ARRAY_SIZE( application_languages_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton */
+};
+
+void application_languages_object_init(void)
+{
+    winrt_obj_init( &application_languages.core, &application_languages_type );
+}
 
 IActivationFactory *application_languages_factory = &application_languages.IActivationFactory_iface;

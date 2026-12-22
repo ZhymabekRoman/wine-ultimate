@@ -22,6 +22,7 @@
 #include "winbase.h"
 #include "winerror.h"
 #include "winstring.h"
+#include "objbase.h"
 
 #include "initguid.h"
 #include "roapi.h"
@@ -35,6 +36,7 @@
 #include "windows.system.userprofile.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 /* kernel32.dll */
 static INT (WINAPI *pGetUserDefaultGeoName)(LPWSTR, int);
@@ -459,6 +461,8 @@ static void test_GeographicRegion(void)
 static void test_ApplicationLanguages(void)
 {
     static const WCHAR *class_name = RuntimeClass_Windows_Globalization_ApplicationLanguages;
+    static const GUID IID_IApplicationLanguages_glob =
+        { 0x94ea2b94, 0xe9cc, 0x49e0, { 0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90 } };
     IApplicationLanguagesStatics *application_languages_statics;
     WCHAR locale[LOCALE_NAME_MAX_LENGTH];
     IVectorView_HSTRING *languages;
@@ -491,6 +495,76 @@ static void test_ApplicationLanguages(void)
 
     hr = IActivationFactory_QueryInterface( factory, &IID_IApplicationLanguagesStatics, (void **)&application_languages_statics );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
+
+    /* migrated canonical identity: QI(IUnknown) through the statics face
+     * returns the factory primary face */
+    {
+        void *canonical = NULL;
+        hr = IApplicationLanguagesStatics_QueryInterface( application_languages_statics, &IID_IUnknown, &canonical );
+        ok( hr == S_OK && canonical == (void *)factory,
+            "statics QI(IUnknown) got hr %#lx canonical %p (expected %p).\n",
+            hr, canonical, factory );
+        if (SUCCEEDED( hr )) IUnknown_Release( (IUnknown *)canonical );
+    }
+
+    /* lazy IIterable_HSTRING projection arm stays in the QI wrapper */
+    {
+        IIterable_HSTRING *iterable = NULL;
+        hr = IActivationFactory_QueryInterface( factory, &IID_IIterable_HSTRING, (void **)&iterable );
+        ok( hr == S_OK && iterable, "QI(IIterable_HSTRING) got hr %#lx iterable %p.\n", hr, iterable );
+        if (iterable) IIterable_HSTRING_Release( iterable );
+    }
+
+    /* custom tracker arm: the glob tracker GUID (alias IID_IReferenceTracker_wine)
+     * resolves through the face table to the projection slot, never combase's
+     * shared tracker face */
+    {
+        void *projection = NULL;
+        hr = IActivationFactory_QueryInterface( factory, &IID_IReferenceTracker_wine, &projection );
+        ok( hr == S_OK && projection && projection != (void *)factory
+                && projection != (void *)application_languages_statics,
+            "QI(IReferenceTracker) got hr %#lx out %p (factory %p statics %p).\n",
+            hr, projection, factory, application_languages_statics );
+        /* the tracker arm took one singleton ref; drop it through the factory */
+        ref = IActivationFactory_Release( factory );
+        ok( ref == 3, "got ref %ld after tracker ref compensation.\n", ref );
+    }
+
+    /* ActivateInstance instance face runs through the core table */
+    {
+        IInspectable *instance = NULL;
+        IUnknown *identity = NULL, *languages_face = NULL;
+        ULONG iid_count = 0;
+        IID *iids = NULL;
+
+        hr = ((HRESULT (WINAPI *)(void *, IInspectable **))(*(void ***)factory)[6])( factory, &instance );
+        ok( hr == S_OK && instance, "ActivateInstance got hr %#lx instance %p.\n", hr, instance );
+        if (instance)
+        {
+            hr = IUnknown_QueryInterface( (IUnknown *)instance, &IID_IUnknown, (void **)&identity );
+            ok( hr == S_OK && identity == (void *)instance,
+                "instance QI(IUnknown) got hr %#lx out %p (expected %p).\n",
+                hr, identity, instance );
+            if (SUCCEEDED( hr )) IUnknown_Release( identity );
+
+            hr = IUnknown_QueryInterface( (IUnknown *)instance, &IID_IApplicationLanguages_glob,
+                                          (void **)&languages_face );
+            ok( hr == S_OK && languages_face == (void *)instance,
+                "instance QI(IApplicationLanguages) got hr %#lx out %p.\n", hr, languages_face );
+            if (SUCCEEDED( hr )) IUnknown_Release( languages_face );
+
+            hr = ((HRESULT (WINAPI *)(void *, ULONG *, IID **))(*(void ***)instance)[3])(
+                    instance, &iid_count, &iids );
+            ok( hr == S_OK && iid_count == 1 && iids,
+                "instance GetIids got hr %#lx count %lu iids %p.\n", hr, iid_count, iids );
+            if (iids)
+            {
+                ok( IsEqualGUID( &iids[0], &IID_IApplicationLanguages_glob ), "instance GetIids IID mismatch.\n" );
+                CoTaskMemFree( iids );
+            }
+            IUnknown_Release( (IUnknown *)instance );
+        }
+    }
 
     hr = IApplicationLanguagesStatics_get_Languages( application_languages_statics, &languages );
     ok( hr == S_OK || broken( hr == 0x80073d54 ) /* Win8 */, "got hr %#lx.\n", hr );
