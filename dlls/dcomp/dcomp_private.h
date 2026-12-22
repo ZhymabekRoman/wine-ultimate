@@ -31,24 +31,10 @@ struct wined3d_swapchain;
 struct composite_frame;
 struct target_snapshot;
 
-/* The real Windows IDCompositionDesktopDevice ABI (dcomp.h order:
- * IUnknown, Commit, WaitForCommitCompletion, GetFrameStatistics,
- * CheckDeviceState, CreateTargetForHwnd, CreateSurfaceFromHandle,
- * CreateSurfaceFromHwnd — CreateTargetForHwnd at slot 7).  Served for
- * IID_IDCompositionDesktopDevice so the WinUI3 glue's slot calls land on
- * the right methods (cycle-63: the private slot-ABI vtbl put
- * CreateSurfaceFactory there and the glue terminated). */
-struct winui3_desktop_device_face
-{
-    const void *lpVtbl;
-    struct composition_device *device;
-};
-
 struct composition_device
 {
     IDCompositionDevice IDCompositionDevice_iface;
     IDCompositionDeviceUnknown IDCompositionDeviceUnknown_iface;
-    struct winui3_desktop_device_face winui3_face;
     IDCompositionSurfaceUnknown *drawing_surface;
     struct list targets;
     HANDLE thread;

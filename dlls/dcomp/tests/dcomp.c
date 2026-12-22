@@ -326,18 +326,9 @@ static void test_DCompositionCreateDevice2(void)
     check_interface(dcomp_device, &IID_IDCompositionDevice2, TRUE);
     check_interface(dcomp_device, &IID_IDCompositionDesktopDevice, TRUE);
     check_interface(dcomp_device, &IID_IDCompositionDesktopDevicePartner, TRUE);
-    /* The {5f4633fe} QI serves the real-Windows 10-slot ABI face (a distinct
-     * object) so the WinUI3 glue's slot calls land correctly; only IUnknown
-     * identity is COM-mandated, and the face deliberately diverges from the
-     * partner pointer (cycle-65). */
-    {
-        void *dd = NULL, *ddp = NULL;
-        IUnknown_QueryInterface(dcomp_device, &IID_IDCompositionDesktopDevice, &dd);
-        IUnknown_QueryInterface(dcomp_device, &IID_IDCompositionDesktopDevicePartner, &ddp);
-        ok(dd && ddp && dd != ddp, "Expected distinct DesktopDevice/Partner pointers.\n");
-        IUnknown_Release((IUnknown *)dd);
-        IUnknown_Release((IUnknown *)ddp);
-    }
+    /* IDCompositionDesktopDevice inherits IDCompositionDevice2 and the partner
+     * interface inherits IDCompositionDesktopDevice; all share one object. */
+    check_inherited_interface(dcomp_device, &IID_IDCompositionDesktopDevice, &IID_IDCompositionDesktopDevicePartner);
     check_interface(dcomp_device, &IID_IDCompositionDeviceUnknown, TRUE);
     check_inherited_interface(dcomp_device, &IID_IDCompositionDesktopDevicePartner, &IID_IDCompositionDeviceUnknown);
 
@@ -1093,18 +1084,9 @@ static void test_DCompositionCreateDevice3(void)
     check_interface(dcomp_device, &IID_IDCompositionDevice2, TRUE);
     check_interface(dcomp_device, &IID_IDCompositionDesktopDevice, TRUE);
     check_interface(dcomp_device, &IID_IDCompositionDesktopDevicePartner, TRUE);
-    /* The {5f4633fe} QI serves the real-Windows 10-slot ABI face (a distinct
-     * object) so the WinUI3 glue's slot calls land correctly; only IUnknown
-     * identity is COM-mandated, and the face deliberately diverges from the
-     * partner pointer (cycle-65). */
-    {
-        void *dd = NULL, *ddp = NULL;
-        IUnknown_QueryInterface(dcomp_device, &IID_IDCompositionDesktopDevice, &dd);
-        IUnknown_QueryInterface(dcomp_device, &IID_IDCompositionDesktopDevicePartner, &ddp);
-        ok(dd && ddp && dd != ddp, "Expected distinct DesktopDevice/Partner pointers.\n");
-        IUnknown_Release((IUnknown *)dd);
-        IUnknown_Release((IUnknown *)ddp);
-    }
+    /* IDCompositionDesktopDevice inherits IDCompositionDevice2 and the partner
+     * interface inherits IDCompositionDesktopDevice; all share one object. */
+    check_inherited_interface(dcomp_device, &IID_IDCompositionDesktopDevice, &IID_IDCompositionDesktopDevicePartner);
     check_interface(dcomp_device, &IID_IDCompositionDeviceUnknown, TRUE);
     check_inherited_interface(dcomp_device, &IID_IDCompositionDesktopDevicePartner, &IID_IDCompositionDeviceUnknown);
 
@@ -2862,7 +2844,10 @@ static void test_enddraw_commit_gating_and_proxy_lifetime(HMODULE module)
 static void test_desktop_device_public_abi(void)
 {
     IDCompositionDesktopDevice *desktop_device;
-    IDCompositionTarget *target = (IDCompositionTarget *)0xdeadbeef;
+    IDCompositionDesktopDevicePartner *partner = NULL;
+    IDCompositionVisual2 *visual = NULL;
+    IDCompositionTranslateTransform *transform = NULL;
+    IDCompositionTarget *target = NULL;
     IDXGIDevice *dxgi_device;
     ULONG refcount;
     HRESULT hr;
@@ -2874,46 +2859,40 @@ static void test_desktop_device_public_abi(void)
         return;
     }
 
-    /* The WinUI3 glue QIs IID_IDCompositionDesktopDevice and calls
-     * CreateTargetForHwnd through the PUBLIC ABI slot 7 (after IUnknown +
-     * CreateDevice/CreateSwapChain/CreateDesktop/CreateDesktopDevice).
-     * Cycle-63: the private slot-ABI vtbl served CreateSurfaceFactory
-     * there and the glue's noexcept wrapper terminated. */
+    /* The real Windows IDCompositionDesktopDevice inherits IDCompositionDevice2
+     * (Commit..CreateAnimation at slots 3..23) and adds CreateTargetForHwnd /
+     * CreateSurfaceFromHandle / CreateSurfaceFromHwnd at slots 24..26.
+     * WinUI3's DCompVisual.cpp calls CreateTargetForHwnd through slot 24
+     * (0xc0): serving a truncated 10-slot table there read past the end of the
+     * vtbl and landed on device_CreateTranslateTransform in the adjacent
+     * device_vtbl, writing the transform out-pointer into the HWND value
+     * 0x10092 (write AV) and leaving the bridge members NULL. */
     hr = pDCompositionCreateDevice2((IUnknown *)dxgi_device,
             &IID_IDCompositionDesktopDevice, (void **)&desktop_device);
     ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
 
-    /* The {5f4633fe} QI serves the real-Windows 10-slot ABI face; the fork's
-     * IDCompositionDesktopDevice header type carries the fork layout, so the
-     * slot-7 call must go through a locally-declared real-ABI vtbl. */
-    {
-        struct real_desktop_device_vtbl
-        {
-            HRESULT (STDMETHODCALLTYPE *QueryInterface)(IDCompositionDesktopDevice *, REFIID, void **);
-            ULONG (STDMETHODCALLTYPE *AddRef)(IDCompositionDesktopDevice *);
-            ULONG (STDMETHODCALLTYPE *Release)(IDCompositionDesktopDevice *);
-            HRESULT (STDMETHODCALLTYPE *Commit)(IDCompositionDesktopDevice *);
-            HRESULT (STDMETHODCALLTYPE *WaitForCommitCompletion)(IDCompositionDesktopDevice *);
-            HRESULT (STDMETHODCALLTYPE *GetFrameStatistics)(IDCompositionDesktopDevice *, void *);
-            HRESULT (STDMETHODCALLTYPE *CheckDeviceState)(IDCompositionDesktopDevice *, BOOL *);
-            HRESULT (STDMETHODCALLTYPE *CreateTargetForHwnd)(IDCompositionDesktopDevice *, HWND, BOOL, void **);
-            HRESULT (STDMETHODCALLTYPE *CreateSurfaceFromHandle)(IDCompositionDesktopDevice *, HANDLE, void **);
-            HRESULT (STDMETHODCALLTYPE *CreateSurfaceFromHwnd)(IDCompositionDesktopDevice *, HWND, void **);
-        };
-        const struct real_desktop_device_vtbl *real_vtbl =
-                *(const struct real_desktop_device_vtbl **)desktop_device;
-        BOOL valid = FALSE;
+    hr = IDCompositionDesktopDevice_QueryInterface(desktop_device,
+            &IID_IDCompositionDesktopDevicePartner, (void **)&partner);
+    ok(hr == S_OK && partner == (IDCompositionDesktopDevicePartner *)desktop_device,
+            "DesktopDevice/Partner must share the inherited object identity (hr %#lx).\n", hr);
 
-        ok(SUCCEEDED(real_vtbl->CheckDeviceState(desktop_device, &valid)) && valid,
-                "CheckDeviceState through the real ABI slot 6 failed.\n");
-        hr = real_vtbl->CreateTargetForHwnd(desktop_device, hwnd, FALSE, (void **)&target);
-        ok(hr == S_OK, "CreateTargetForHwnd through the real ABI slot 7 got hr %#lx.\n", hr);
-    }
-    ok(target && target != (IDCompositionTarget *)0xdeadbeef,
-            "CreateTargetForHwnd returned no target.\n");
-    if (SUCCEEDED(hr))
-        IDCompositionTarget_Release(target);
+    /* slot 6: Device2 CreateVisual */
+    hr = IDCompositionDesktopDevice_CreateVisual(desktop_device, &visual);
+    ok(hr == S_OK && visual, "CreateVisual through Device2 slot 6 got hr %#lx.\n", hr);
+    /* slot 10: Device2 CreateTranslateTransform */
+    hr = IDCompositionDesktopDevice_CreateTranslateTransform(desktop_device, &transform);
+    ok(hr == S_OK && transform, "CreateTranslateTransform through Device2 slot 10 got hr %#lx.\n", hr);
+    /* slot 24: DesktopDevice CreateTargetForHwnd */
+    hwnd = CreateWindowW(L"static", L"test", WS_POPUP, 0, 0, 1, 1, 0, 0, 0, 0);
+    ok(!!hwnd, "Failed to create a test window.\n");
+    hr = IDCompositionDesktopDevice_CreateTargetForHwnd(desktop_device, hwnd, FALSE, &target);
+    ok(hr == S_OK && target, "CreateTargetForHwnd through slot 24 got hr %#lx.\n", hr);
 
+    if (target) IDCompositionTarget_Release(target);
+    if (transform) IDCompositionTranslateTransform_Release(transform);
+    if (visual) IDCompositionVisual2_Release(visual);
+    if (partner) IDCompositionDesktopDevicePartner_Release(partner);
+    DestroyWindow(hwnd);
     IDCompositionDesktopDevice_Release(desktop_device);
     refcount = IDXGIDevice_Release(dxgi_device);
     ok(!refcount, "Device has %lu references left.\n", refcount);
