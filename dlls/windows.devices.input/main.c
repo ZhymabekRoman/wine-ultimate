@@ -198,39 +198,45 @@ void pen_device_object_init(void)
 static const GUID IID_IKeyboardCapabilities =
     {0x3a3f9b56, 0x6798, 0x4bbc, {0x83, 0x3e, 0x0f, 0x34, 0xb1, 0x7c, 0x65, 0xff}};
 
+struct caps_object
+{
+    const void **vtbl;
+    struct winrt_obj core;
+};
+struct caps_factory_object
+{
+    const void **vtbl;
+    struct winrt_obj core;
+};
+static const struct winrt_type kbd_caps_type;
+static const struct winrt_type touch_caps_type;
+static const struct winrt_type mouse_caps_type;
+static const struct winrt_type kbd_caps_factory_type;
+static const struct winrt_type touch_caps_factory_type;
+static const struct winrt_type mouse_caps_factory_type;
+
 static HRESULT WINAPI kbd_caps_QI( void *iface, REFIID riid, void **out )
 {
-    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
-        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_IKeyboardCapabilities ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct caps_object *impl = iface;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, riid, out );
 }
-static ULONG WINAPI kbd_caps_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI kbd_caps_Release( void *iface ) { return 1; }
+static ULONG WINAPI kbd_caps_AddRef( void *iface )
+{
+    return winrt_obj_addref( &((struct caps_object *)iface)->core );
+}
+static ULONG WINAPI kbd_caps_Release( void *iface )
+{
+    return winrt_obj_release( &((struct caps_object *)iface)->core );
+}
 
 /* LAW 1: GetIids hands a caller-freed (CoTaskMemAlloc) array of exactly the
  * IIDs the object serves. */
-static HRESULT WINAPI caps_get_iids( const IID *served, ULONG *count, IID **iids )
-{
-    IID *array;
-
-    if (!count || !iids) return E_POINTER;
-    *count = 0;
-    *iids = NULL;
-    if (!(array = CoTaskMemAlloc( sizeof(*array) ))) return E_OUTOFMEMORY;
-    *array = *served;
-    *count = 1;
-    *iids = array;
-    return S_OK;
-}
-
 static HRESULT WINAPI kbd_caps_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    return caps_get_iids( &IID_IKeyboardCapabilities, count, iids );
+    struct caps_object *impl = iface;
+    return winrt_obj_get_iids( impl->core.type, count, iids );
 }
 static HRESULT WINAPI kbd_caps_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -252,22 +258,19 @@ static const void *kbd_caps_vtbl[] =
     kbd_caps_GetIids, kbd_caps_GetRuntimeClassName, kbd_caps_GetTrustLevel,
     kbd_caps_get_KeyboardPresent,
 };
-static struct { const void **vtbl; } kbd_caps_obj = { kbd_caps_vtbl };
+static struct caps_object kbd_caps_obj = { kbd_caps_vtbl };
 
 static HRESULT WINAPI kbd_caps_factory_QI( void *iface, REFIID riid, void **out )
 {
-    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
-        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_IActivationFactory ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct caps_factory_object *impl = iface;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, riid, out );
 }
 static HRESULT WINAPI kbd_caps_factory_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    return caps_get_iids( &IID_IActivationFactory, count, iids );
+    struct caps_factory_object *impl = iface;
+    return winrt_obj_get_iids( impl->core.type, count, iids );
 }
 static HRESULT WINAPI kbd_caps_factory_ActivateInstance( void *iface, IInspectable **out )
 {
@@ -281,21 +284,17 @@ static const void *kbd_caps_factory_vtbl[] =
     kbd_caps_factory_GetIids, kbd_caps_GetRuntimeClassName, kbd_caps_GetTrustLevel,
     kbd_caps_factory_ActivateInstance,
 };
-static struct { const void **vtbl; } kbd_caps_factory_obj = { kbd_caps_factory_vtbl };
+static struct caps_factory_object kbd_caps_factory_obj = { kbd_caps_factory_vtbl };
 
 static const GUID IID_ITouchCapabilities =
     {0x20dd55f9, 0x13f1, 0x46c8, {0x92, 0x85, 0x2c, 0x05, 0xfa, 0x3e, 0xda, 0x6f}};
 
 static HRESULT WINAPI touch_caps_QI( void *iface, REFIID riid, void **out )
 {
-    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
-        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_ITouchCapabilities ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct caps_object *impl = iface;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, riid, out );
 }
 static HRESULT WINAPI touch_caps_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -303,7 +302,8 @@ static HRESULT WINAPI touch_caps_GetRuntimeClassName( void *iface, HSTRING *name
 }
 static HRESULT WINAPI touch_caps_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    return caps_get_iids( &IID_ITouchCapabilities, count, iids );
+    struct caps_object *impl = iface;
+    return winrt_obj_get_iids( impl->core.type, count, iids );
 }
 static HRESULT WINAPI touch_caps_get_TouchPresent( void *iface, INT32 *value )
 {
@@ -323,7 +323,7 @@ static const void *touch_caps_vtbl[] =
     touch_caps_GetIids, touch_caps_GetRuntimeClassName, kbd_caps_GetTrustLevel,
     touch_caps_get_TouchPresent, touch_caps_get_Contacts,
 };
-static struct { const void **vtbl; } touch_caps_obj = { touch_caps_vtbl };
+static struct caps_object touch_caps_obj = { touch_caps_vtbl };
 
 static HRESULT WINAPI touch_caps_factory_ActivateInstance( void *iface, IInspectable **out )
 {
@@ -337,21 +337,17 @@ static const void *touch_caps_factory_vtbl[] =
     kbd_caps_factory_GetIids, touch_caps_GetRuntimeClassName, kbd_caps_GetTrustLevel,
     touch_caps_factory_ActivateInstance,
 };
-static struct { const void **vtbl; } touch_caps_factory_obj = { touch_caps_factory_vtbl };
+static struct caps_factory_object touch_caps_factory_obj = { touch_caps_factory_vtbl };
 
 static const GUID IID_IMouseCapabilities =
     {0xbca5e023, 0x7dd9, 0x4b6b, {0x9a, 0x92, 0x55, 0xd4, 0x3c, 0xb3, 0x8f, 0x73}};
 
 static HRESULT WINAPI mouse_caps_QI( void *iface, REFIID riid, void **out )
 {
-    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
-        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_IMouseCapabilities ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct caps_object *impl = iface;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, riid, out );
 }
 static HRESULT WINAPI mouse_caps_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -359,7 +355,8 @@ static HRESULT WINAPI mouse_caps_GetRuntimeClassName( void *iface, HSTRING *name
 }
 static HRESULT WINAPI mouse_caps_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    return caps_get_iids( &IID_IMouseCapabilities, count, iids );
+    struct caps_object *impl = iface;
+    return winrt_obj_get_iids( impl->core.type, count, iids );
 }
 static HRESULT WINAPI mouse_caps_get_one( void *iface, INT32 *value )
 {
@@ -389,7 +386,7 @@ static const void *mouse_caps_vtbl[] =
     mouse_caps_get_zero, /* SwapButtons */
     mouse_caps_get_NumberOfButtons,
 };
-static struct { const void **vtbl; } mouse_caps_obj = { mouse_caps_vtbl };
+static struct caps_object mouse_caps_obj = { mouse_caps_vtbl };
 
 static HRESULT WINAPI mouse_caps_factory_ActivateInstance( void *iface, IInspectable **out )
 {
@@ -403,11 +400,85 @@ static const void *mouse_caps_factory_vtbl[] =
     kbd_caps_factory_GetIids, mouse_caps_GetRuntimeClassName, kbd_caps_GetTrustLevel,
     mouse_caps_factory_ActivateInstance,
 };
-static struct { const void **vtbl; } mouse_caps_factory_obj = { mouse_caps_factory_vtbl };
+static struct caps_factory_object mouse_caps_factory_obj = { mouse_caps_factory_vtbl };
+
+static const struct winrt_flat_face_entry kbd_caps_faces[] =
+{
+    { &IID_IKeyboardCapabilities, offsetof( struct caps_object, vtbl ) },
+};
+static const struct winrt_type kbd_caps_type =
+{
+    "Windows.Devices.Input.KeyboardCapabilities",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    kbd_caps_faces, ARRAY_SIZE( kbd_caps_faces ),
+};
+
+static const struct winrt_flat_face_entry touch_caps_faces[] =
+{
+    { &IID_ITouchCapabilities, offsetof( struct caps_object, vtbl ) },
+};
+static const struct winrt_type touch_caps_type =
+{
+    "Windows.Devices.Input.TouchCapabilities",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    touch_caps_faces, ARRAY_SIZE( touch_caps_faces ),
+};
+
+static const struct winrt_flat_face_entry mouse_caps_faces[] =
+{
+    { &IID_IMouseCapabilities, offsetof( struct caps_object, vtbl ) },
+};
+static const struct winrt_type mouse_caps_type =
+{
+    "Windows.Devices.Input.MouseCapabilities",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    mouse_caps_faces, ARRAY_SIZE( mouse_caps_faces ),
+};
+
+static const struct winrt_flat_face_entry caps_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct caps_factory_object, vtbl ) },
+};
+static const struct winrt_type kbd_caps_factory_type =
+{
+    "Windows.Devices.Input.KeyboardCapabilities",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    caps_factory_faces, ARRAY_SIZE( caps_factory_faces ),
+};
+static const struct winrt_type touch_caps_factory_type =
+{
+    "Windows.Devices.Input.TouchCapabilities",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    caps_factory_faces, ARRAY_SIZE( caps_factory_faces ),
+};
+static const struct winrt_type mouse_caps_factory_type =
+{
+    "Windows.Devices.Input.MouseCapabilities",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    caps_factory_faces, ARRAY_SIZE( caps_factory_faces ),
+};
 
 BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
 {
-    if (reason == DLL_PROCESS_ATTACH) pen_device_object_init();
+    if (reason == DLL_PROCESS_ATTACH)
+    {
+        pen_device_object_init();
+        winrt_obj_init_flat( &kbd_caps_obj.core, &kbd_caps_type, &kbd_caps_obj.vtbl );
+        winrt_obj_init_flat( &touch_caps_obj.core, &touch_caps_type, &touch_caps_obj.vtbl );
+        winrt_obj_init_flat( &mouse_caps_obj.core, &mouse_caps_type, &mouse_caps_obj.vtbl );
+        winrt_obj_init_flat( &kbd_caps_factory_obj.core, &kbd_caps_factory_type,
+                            &kbd_caps_factory_obj.vtbl );
+        winrt_obj_init_flat( &touch_caps_factory_obj.core, &touch_caps_factory_type,
+                            &touch_caps_factory_obj.vtbl );
+        winrt_obj_init_flat( &mouse_caps_factory_obj.core, &mouse_caps_factory_type,
+                            &mouse_caps_factory_obj.vtbl );
+    }
     return TRUE;
 }
 
