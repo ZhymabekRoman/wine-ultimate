@@ -144,6 +144,7 @@ static void test_request_token_async( void )
     IActivationFactory *factory = (void *)0xdeadbeef;
     WebTokenRequestStatus status = 0xdeadbeef;
     IInspectable *inspectable = (void *)0xdeadbeef;
+    IInspectable *result_inspectable = (void *)0xdeadbeef;
     IAsyncAction *action = (void *)0xdeadbeef;
     void *data = (void *)0xdeadbeef;
     HSTRING str = NULL;
@@ -208,8 +209,8 @@ static void test_request_token_async( void )
 
     hr = IAsyncOperation_WebTokenRequestResult_GetResults( op, &result );
     check_hr( hr, S_OK );
-    hr = IWebTokenRequestResult_QueryInterface( result, &IID_IInspectable, (void **)&inspectable );
-    IInspectable_Release( inspectable );
+    hr = IWebTokenRequestResult_QueryInterface( result, &IID_IInspectable, (void **)&result_inspectable );
+    IInspectable_Release( result_inspectable );
     check_hr( hr, S_OK );
 
     hr = IWebTokenRequestResult_get_ResponseStatus( result, NULL );
