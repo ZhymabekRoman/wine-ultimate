@@ -216,6 +216,60 @@ static void test_activation_factory( void )
     WindowsDeleteString( hstr );
 }
 
+static void test_web_account_provider_command( void )
+{
+    static const GUID IID_IWebAccountProviderCommandFactory_test =
+        { 0xd5658a1b, 0xb176, 0x4776, { 0x84, 0x69, 0xa9, 0xd3, 0xff, 0x0b, 0x3f, 0x59 } };
+    /* Factory view of IWebAccountProviderCommandFactory: slots 0..5 are
+     * IInspectable, slot 6 is CreateInstance(provider, invoked, out). */
+    struct factory_view { const void **vtbl; };
+    static const WCHAR class_name[] = L"Windows.UI.ApplicationSettings.WebAccountProviderCommand";
+    get_activation_factory_func get_factory = pDllGetActivationFactory;
+    struct factory_view *fac_view = (void *)0xdeadbeef;
+    IUnknown *factory = (void *)0xdeadbeef;
+    IUnknown *command = NULL;
+    IUnknown *invoked = NULL;
+    HSTRING hstr;
+    HRESULT (WINAPI *create_instance)( void *fac, IUnknown *provider, IUnknown *invoked, void **out );
+    HRESULT hr;
+
+    WindowsCreateString( class_name, ARRAYSIZE(class_name) - 1, &hstr );
+    trace( "WAPC_A\n" );
+    hr = get_factory( hstr, &factory );
+    WindowsDeleteString( hstr );
+    trace( "WAPC_B hr %#lx\n", hr );
+    ok( hr == S_OK, "Unexpected hr %#lx.\n", hr );
+    if (hr != S_OK)
+    {
+        win_skip( "WebAccountProviderCommand not registered, skipping.\n" );
+        return;
+    }
+
+    trace( "WAPC_C\n" );
+    hr = IUnknown_QueryInterface( factory, &IID_IWebAccountProviderCommandFactory_test, (void **)&fac_view );
+    trace( "WAPC_D hr %#lx\n", hr );
+    ok( hr == S_OK, "factory QI failed, hr %#lx.\n", hr );
+    if (hr == S_OK)
+    {
+        trace( "WAPC_E %p\n", fac_view->vtbl[6] );
+        ok( fac_view->vtbl[6] != NULL, "CreateInstance slot empty.\n" );
+        create_instance = (void *)fac_view->vtbl[6];
+        trace( "WAPC_F\n" );
+        hr = create_instance( fac_view, NULL, NULL, (void **)&command );
+        trace( "WAPC_G hr %#lx\n", hr );
+        ok( hr == S_OK, "CreateInstance failed, hr %#lx.\n", hr );
+        if (hr == S_OK)
+        {
+            hr = IUnknown_QueryInterface( command, &IID_IUnknown, (void **)&invoked );
+            ok( hr == S_OK, "command QI failed, hr %#lx.\n", hr );
+            IUnknown_Release( invoked );
+        }
+        IUnknown_Release( (IUnknown *)fac_view );
+    }
+    if (command) IUnknown_Release( command );
+    if (factory) IUnknown_Release( factory );
+}
+
 START_TEST( windowing )
 {
     HMODULE module;
@@ -231,6 +285,7 @@ START_TEST( windowing )
     test_icon_ids();
     test_display_ids();
     test_activation_factory();
+    test_web_account_provider_command();
 
     FreeLibrary( module );
 }

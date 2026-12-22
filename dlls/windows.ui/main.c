@@ -1147,6 +1147,202 @@ static const void *sc_stat_vtbl[] =
 };
 static IActivationFactory *settings_cmd_factory = (IActivationFactory *)&settings_cmd_factory_obj.vtbl_act;
 
+/* Windows.UI.ApplicationSettings.WebAccountProviderCommand: the command object
+ * apps put on the AccountsSettingsPane command vectors to expose a web account
+ * provider.  The projection reaches it through IWebAccountProviderCommandFactory
+ * (the parameterized-constructor factory interface), not IActivationFactory. */
+static const GUID IID_IWebAccountProviderCommandFactory_local =
+    { 0xd5658a1b, 0xb176, 0x4776, { 0x84, 0x69, 0xa9, 0xd3, 0xff, 0x0b, 0x3f, 0x59 } };
+
+struct wapc_obj
+{
+    const void **vtbl;
+    LONG ref;
+    IInspectable *provider;
+    IUnknown *handler;
+};
+
+static HRESULT WINAPI wapc_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct wapc_obj *impl = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ))
+    {
+        InterlockedIncrement( &impl->ref );
+        *out = iface;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI wapc_AddRef( void *iface )
+{
+    struct wapc_obj *impl = iface;
+    return InterlockedIncrement( &impl->ref );
+}
+
+static ULONG WINAPI wapc_Release( void *iface )
+{
+    struct wapc_obj *impl = iface;
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    if (!ref)
+    {
+        if (impl->provider) IInspectable_Release( impl->provider );
+        if (impl->handler) IUnknown_Release( impl->handler );
+        free( impl );
+    }
+    return ref;
+}
+
+static HRESULT WINAPI wapc_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI wapc_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.UI.ApplicationSettings.WebAccountProviderCommand", 54, name );
+}
+
+static HRESULT WINAPI wapc_GetTrustLevel( void *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+
+static HRESULT WINAPI wapc_get_WebAccountProvider( void *iface, IInspectable **value )
+{
+    struct wapc_obj *impl = iface;
+    if (!value) return E_POINTER;
+    *value = impl->provider;
+    if (*value) IInspectable_AddRef( *value );
+    return S_OK;
+}
+
+static HRESULT WINAPI wapc_get_Invoked( void *iface, IUnknown **value )
+{
+    struct wapc_obj *impl = iface;
+    if (!value) return E_POINTER;
+    *value = impl->handler;
+    if (*value) IUnknown_AddRef( *value );
+    return S_OK;
+}
+
+static HRESULT WINAPI wapc_put_Invoked( void *iface, IUnknown *value )
+{
+    struct wapc_obj *impl = iface;
+    if (impl->handler) IUnknown_Release( impl->handler );
+    impl->handler = value;
+    if (value) IUnknown_AddRef( value );
+    return S_OK;
+}
+
+static const void *wapc_vtbl[] =
+{
+    wapc_QueryInterface,
+    wapc_AddRef,
+    wapc_Release,
+    wapc_GetIids,
+    wapc_GetRuntimeClassName,
+    wapc_GetTrustLevel,
+    wapc_get_WebAccountProvider,
+    wapc_get_Invoked,
+    wapc_put_Invoked,
+};
+
+static HRESULT wapc_create( IInspectable *provider, IUnknown *handler, void **out )
+{
+    struct wapc_obj *obj;
+    if (!out) return E_POINTER;
+    if (!(obj = calloc( 1, sizeof(*obj) ))) return E_OUTOFMEMORY;
+    obj->vtbl = wapc_vtbl;
+    obj->ref = 1;
+    if (provider) { obj->provider = provider; IInspectable_AddRef( provider ); }
+    if (handler) { obj->handler = handler; IUnknown_AddRef( handler ); }
+    *out = obj;
+    return S_OK;
+}
+
+static const void *wapc_act_vtbl[];
+static const void *wapc_fac_vtbl[];
+static struct {
+    const void **vtbl_act;
+    const void **vtbl_fac;
+} wapc_factory_obj = { wapc_act_vtbl, wapc_fac_vtbl };
+static IActivationFactory *wapc_factory = (IActivationFactory *)&wapc_factory_obj.vtbl_act;
+
+static HRESULT WINAPI wapc_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IWebAccountProviderCommandFactory_local ))
+    {
+        *out = (void *)&wapc_factory_obj.vtbl_fac;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI wapc_factory_AddRef( IActivationFactory *iface ) { return 2; }
+static ULONG WINAPI wapc_factory_Release( IActivationFactory *iface ) { return 1; }
+static HRESULT WINAPI wapc_factory_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    if (c) *c = 0;
+    if (i) *i = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI wapc_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
+{
+    return WindowsCreateString( L"Windows.UI.ApplicationSettings.WebAccountProviderCommand", 54, n );
+}
+static HRESULT WINAPI wapc_factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *l )
+{
+    if (l) *l = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI wapc_factory_ActivateInstance( IActivationFactory *iface, IInspectable **out )
+{
+    return wapc_create( NULL, NULL, (void **)out );
+}
+static HRESULT WINAPI wapc_factory_CreateInstance( IActivationFactory *iface, IInspectable *provider,
+                                                   IUnknown *invoked, void **out )
+{
+    return wapc_create( provider, invoked, out );
+}
+
+static const void *wapc_act_vtbl[] =
+{
+    wapc_factory_QueryInterface,
+    wapc_factory_AddRef,
+    wapc_factory_Release,
+    wapc_GetIids,
+    wapc_GetRuntimeClassName,
+    wapc_GetTrustLevel,
+    wapc_factory_ActivateInstance,
+};
+static const void *wapc_fac_vtbl[] =
+{
+    wapc_factory_QueryInterface,
+    wapc_factory_AddRef,
+    wapc_factory_Release,
+    wapc_GetIids,
+    wapc_GetRuntimeClassName,
+    wapc_GetTrustLevel,
+    wapc_factory_CreateInstance,
+};
+
 /* Windows.UI.ApplicationSettings.AccountsSettingsPane */
 static const GUID IID_IAccountsSettingsPane_local =
     { 0x81ea942c, 0x4f09, 0x4406, { 0xa5, 0x38, 0x83, 0x8d, 0x9b, 0x14, 0xb7, 0xe6 } };
@@ -3256,6 +3452,9 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
 
     if (!wcscmp( buffer, L"Windows.UI.ApplicationSettings.SettingsCommand" ))
         IActivationFactory_QueryInterface( settings_cmd_factory, &IID_IActivationFactory, (void **)factory );
+
+    if (!wcscmp( buffer, L"Windows.UI.ApplicationSettings.WebAccountProviderCommand" ))
+        IActivationFactory_QueryInterface( wapc_factory, &IID_IActivationFactory, (void **)factory );
 
     if (!wcscmp( buffer, L"Windows.UI.ApplicationSettings.AccountsSettingsPane" ))
         IActivationFactory_QueryInterface( accounts_settings_pane_factory, &IID_IActivationFactory, (void **)factory );
