@@ -545,6 +545,51 @@ static void test_kernel_deferred_fire_async(void)
     ok( deferred_fire_calls == 2, "completed drain ran handler %d times.\n", deferred_fire_calls );
 }
 
+/* L4 kernel unit (02b3ddeaf4f): the MCG null-delegate sentinel returns S_OK
+ * with token 0 and registers no handler; a real handler registers and gets a
+ * non-zero token; NULL handler/token are E_POINTER; overflow is E_OUTOFMEMORY. */
+static void test_kernel_event_null_sentinel(void)
+{
+    static int handler_marker;
+    struct winrt_event event = { 0 };
+    void *handler = &handler_marker;
+    LONGLONG token = -1;
+    HRESULT hr;
+    unsigned int i;
+
+    hr = winrt_event_add( &event, WINRT_MCG_NULL_SENTINEL, &token );
+    ok( hr == S_OK, "null sentinel add got hr %#lx.\n", hr );
+    ok( token == 0, "null sentinel add token %I64d, expected 0.\n", token );
+    ok( event.count == 0, "null sentinel add registered %Iu handlers.\n", event.count );
+
+    token = -1;
+    hr = winrt_event_add( &event, NULL, &token );
+    ok( hr == E_POINTER, "NULL handler add got hr %#lx.\n", hr );
+    ok( token == 0, "NULL handler add token %I64d, expected 0.\n", token );
+
+    hr = winrt_event_add( &event, handler, NULL );
+    ok( hr == E_POINTER, "NULL token add got hr %#lx.\n", hr );
+    ok( event.count == 0, "NULL token add registered %Iu handlers.\n", event.count );
+
+    for (i = 0; i < WINRT_EVENT_MAX; i++)
+    {
+        token = -1;
+        hr = winrt_event_add( &event, handler, &token );
+        ok( hr == S_OK, "real add %u got hr %#lx.\n", i, hr );
+        ok( token == i + 1, "real add %u token %I64d, expected %u.\n", i, token, i + 1 );
+        ok( event.count == i + 1, "real add %u count %Iu, expected %u.\n",
+            i, event.count, i + 1 );
+        ok( event.handlers[i] == handler, "real add %u stored %p, expected %p.\n",
+            i, event.handlers[i], handler );
+    }
+
+    token = -1;
+    hr = winrt_event_add( &event, handler, &token );
+    ok( hr == E_OUTOFMEMORY, "overflow add got hr %#lx.\n", hr );
+    ok( token == 0, "overflow add token %I64d, expected 0.\n", token );
+    ok( event.count == WINRT_EVENT_MAX, "overflow add changed count to %Iu.\n", event.count );
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -561,6 +606,7 @@ START_TEST(enterprisedata)
     test_weak_refs_independent_of_agility();
     test_kernel_vector_e_bounds_clears_out();
     test_kernel_deferred_fire_async();
+    test_kernel_event_null_sentinel();
 
     RoUninitialize();
 }
