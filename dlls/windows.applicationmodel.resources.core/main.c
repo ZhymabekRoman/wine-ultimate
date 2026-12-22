@@ -50,6 +50,15 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(resources);
 
+static const struct winrt_type res_manager_type;
+static const struct winrt_type res_loader_type;
+static const struct winrt_type rm_factory_type;
+static const struct winrt_type rl_factory_type;
+static const struct winrt_type simple_factory_type;
+static const struct winrt_type memory_manager_type;
+static const struct winrt_type mm_app_report_type;
+static const struct winrt_type mm_factory_type;
+
 /* IIDs from Windows.WinRT metadata (19041). Factory IIDs are the standard
  * {00000035-*}. Named/Factory interfaces predate 19041 metadata; marked
  * (unverified). */
@@ -95,8 +104,8 @@ struct res_manager
     const void *vt_rm;
     const void *vt_rm2;
     const void *vt_wasdk_rm;
-    LONG ref;
     struct ref_tracker rt;
+    struct winrt_obj core;
 };
 static inline struct res_manager *rm_from( void *iface ) { return (struct res_manager *)iface; }
 static inline struct res_manager *rm2_from( void *iface ) { return (struct res_manager *)((BYTE *)iface - sizeof(void *)); }
@@ -107,69 +116,63 @@ struct res_loader
 {
     const void *vt_loader;
     const void *vt_loader2;
-    LONG ref;
     BOOL heap;
     pri_index *pri;
     WCHAR *prefix;
+    struct winrt_obj core;
 };
 static const void *res_loader_vtbl[];
 static const void *res_loader2_vtbl[];
-static struct res_loader res_loader_inst = { res_loader_vtbl, res_loader2_vtbl, 1, FALSE, NULL, NULL };
+static struct res_loader res_loader_inst = { res_loader_vtbl, res_loader2_vtbl, FALSE, NULL, NULL };
 static inline struct res_loader *loader_from( void *iface ) { return (struct res_loader *)iface; }
 static inline struct res_loader *loader2_from( void *iface ) { return (struct res_loader *)((BYTE *)iface - sizeof(void *)); }
 
-static HRESULT WINAPI rm_QueryInterface( void *iface, REFIID iid, void **out )
+static const GUID IID_IResourceManager_WinAppSDK =
+    { 0xac2291ef, 0x81be, 0x5c99, { 0xa0, 0xae, 0xbc, 0xee, 0x01, 0x80, 0xb8, 0xa8 } };
+
+static HRESULT WINAPI res_manager_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
 {
-    struct res_manager *impl = rm_from( iface );
-    TRACE( "iid %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IResourceManager_g ))
-    {
-        *out = &impl->vt_rm;
-        incr( &impl->ref );
-        return S_OK;
-    }
+    struct res_manager *impl = CONTAINING_RECORD( obj, struct res_manager, core );
+
     if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         rc_tracker_init_flat( &impl->rt );
         *out = &impl->rt;
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IResourceManager2_g ))
-    {
-        *out = &impl->vt_rm2;
-        incr( &impl->ref );
-        return S_OK;
-    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static HRESULT WINAPI rm_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct res_manager *impl = rm_from( iface );
+    TRACE( "iid %s\n", debugstr_guid( iid ) );
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IResourceLoader_g ))
     {
         *out = &res_loader_inst.vt_loader;
-        incr( &res_loader_inst.ref );
+        winrt_obj_addref( &res_loader_inst.core );
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_IResourceLoader2_g ))
     {
         *out = &res_loader_inst.vt_loader2;
-        incr( &res_loader_inst.ref );
+        winrt_obj_addref( &res_loader_inst.core );
         return S_OK;
     }
-    {
-        static const GUID IID_IResourceManager_WinAppSDK =
-            { 0xac2291ef, 0x81be, 0x5c99, { 0xa0, 0xae, 0xbc, 0xee, 0x01, 0x80, 0xb8, 0xa8 } };
-        if (IsEqualGUID( iid, &IID_IResourceManager_WinAppSDK ))
-        {
-            *out = &impl->vt_wasdk_rm;
-            incr( &impl->ref );
-            return S_OK;
-        }
-    }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI rm_AddRef( void *iface ) { return incr( &rm_from( iface )->ref ); }
-static ULONG WINAPI rm_Release( void *iface ) { return decr( &rm_from( iface )->ref ); }
-static HRESULT WINAPI rm_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI rm_AddRef( void *iface ) { return winrt_obj_addref( &rm_from( iface )->core ); }
+static ULONG WINAPI rm_Release( void *iface ) { return winrt_obj_release( &rm_from( iface )->core ); }
+static HRESULT WINAPI rm_GetIids( void *iface, ULONG *c, IID **i )
+{
+    static const IID *const served[] =
+    {
+        &IID_IResourceManager_g, &IID_IResourceManager2_g, &IID_IResourceManager_WinAppSDK,
+    };
+    return fill_iids( served, ARRAY_SIZE( served ), c, i );
+}
 static HRESULT WINAPI rm_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCEMANAGER, n ); }
 static HRESULT WINAPI rm_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI rm_MainResourceMap( void *iface, void **out )
@@ -315,8 +318,8 @@ static const void *res_manager_vtbl[] =
     rm_MainResourceMap, rm_AllResourceMaps, rm_DefaultContext, rm_LoadPriFiles, rm_UnloadPriFiles,
 };
 static HRESULT WINAPI rm2_QueryInterface( void *iface, REFIID iid, void **out ) { return rm_QueryInterface( rm2_from( iface ), iid, out ); }
-static ULONG WINAPI rm2_AddRef( void *iface ) { return incr( &rm2_from( iface )->ref ); }
-static ULONG WINAPI rm2_Release( void *iface ) { return decr( &rm2_from( iface )->ref ); }
+static ULONG WINAPI rm2_AddRef( void *iface ) { return winrt_obj_addref( &rm2_from( iface )->core ); }
+static ULONG WINAPI rm2_Release( void *iface ) { return winrt_obj_release( &rm2_from( iface )->core ); }
 static HRESULT WINAPI rm2_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI rm2_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -373,8 +376,8 @@ static const void *res_manager2_vtbl[] =
     rm2_GetAllNamedResourcesForPackage, rm2_GetAllSubtreesForPackage,
 };
 static HRESULT WINAPI wasdk_rm_QueryInterface( void *iface, REFIID iid, void **out ) { return rm_QueryInterface( wasdk_rm_from( iface ), iid, out ); }
-static ULONG WINAPI wasdk_rm_AddRef( void *iface ) { return incr( &wasdk_rm_from( iface )->ref ); }
-static ULONG WINAPI wasdk_rm_Release( void *iface ) { return decr( &wasdk_rm_from( iface )->ref ); }
+static ULONG WINAPI wasdk_rm_AddRef( void *iface ) { return winrt_obj_addref( &wasdk_rm_from( iface )->core ); }
+static ULONG WINAPI wasdk_rm_Release( void *iface ) { return winrt_obj_release( &wasdk_rm_from( iface )->core ); }
 static HRESULT WINAPI wasdk_rm_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI wasdk_rm_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -408,7 +411,7 @@ static const void *wasdk_res_manager_vtbl[] =
     wasdk_rm_add_ResourceNotFound,
     wasdk_rm_remove_ResourceNotFound,
 };
-static struct res_manager res_manager_inst = { res_manager_vtbl, res_manager2_vtbl, wasdk_res_manager_vtbl, 1,
+static struct res_manager res_manager_inst = { res_manager_vtbl, res_manager2_vtbl, wasdk_res_manager_vtbl,
     { rc_tracker_vtbl, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
       offsetof( struct res_manager, rt ), 0, 0, 0 } };
 
@@ -423,39 +426,29 @@ static HRESULT WINAPI loader_QueryInterface( void *iface, REFIID iid, void **out
     struct res_loader *impl = loader_from( iface );
     TRACE( "loader_QueryInterface enter\n" );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IResourceLoader_g ) ||
-        IsEqualGUID( iid, &IID_IResourceLoader_WinAppSDK ) ||
-        IsEqualGUID( iid, &IID_IResourceLoader_WinAppSDK2 ))
-    {
-        *out = &impl->vt_loader;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceLoader2_g ))
-    {
-        *out = &impl->vt_loader2;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI loader_AddRef( void *iface ) { return incr( &loader_from( iface )->ref ); }
-static ULONG WINAPI loader_Release( void *iface )
+static void WINAPI loader_destroy( struct winrt_obj *obj )
 {
-    struct res_loader *impl = loader_from( iface );
-    LONG r = decr( &impl->ref );
-    if (!r && impl->heap)
-    {
-        HeapFree( GetProcessHeap(), 0, impl->prefix );
-        if (impl->pri) pri_release( impl->pri );
-        HeapFree( GetProcessHeap(), 0, impl );
-    }
-    return r;
+    struct res_loader *impl = CONTAINING_RECORD( obj, struct res_loader, core );
+
+    if (!impl->heap) return;
+    HeapFree( GetProcessHeap(), 0, impl->prefix );
+    if (impl->pri) pri_release( impl->pri );
+    HeapFree( GetProcessHeap(), 0, impl );
 }
-static HRESULT WINAPI loader_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI loader_AddRef( void *iface ) { return winrt_obj_addref( &loader_from( iface )->core ); }
+static ULONG WINAPI loader_Release( void *iface ) { return winrt_obj_release( &loader_from( iface )->core ); }
+static HRESULT WINAPI loader_GetIids( void *iface, ULONG *c, IID **i )
+{
+    static const IID *const served[] =
+    {
+        &IID_IResourceLoader_g, &IID_IResourceLoader2_g,
+        &IID_IResourceLoader_WinAppSDK, &IID_IResourceLoader_WinAppSDK2,
+    };
+    return fill_iids( served, ARRAY_SIZE( served ), c, i );
+}
 static HRESULT WINAPI loader_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( L"Microsoft.Windows.ApplicationModel.Resources.ResourceLoader", n ); }
 static HRESULT WINAPI loader_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI loader_GetString( void *iface, HSTRING resource, HSTRING *value )
@@ -517,9 +510,17 @@ static const void *res_loader_vtbl[] =
     loader_GetString, loader_GetStringForUri, loader_MainResourceMap,
 };
 static HRESULT WINAPI loader2_QueryInterface( void *iface, REFIID iid, void **out ) { return loader_QueryInterface( loader2_from( iface ), iid, out ); }
-static ULONG WINAPI loader2_AddRef( void *iface ) { return incr( &loader2_from( iface )->ref ); }
-static ULONG WINAPI loader2_Release( void *iface ) { return loader_Release( loader2_from( iface ) ); }
-static HRESULT WINAPI loader2_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI loader2_AddRef( void *iface ) { return winrt_obj_addref( &loader2_from( iface )->core ); }
+static ULONG WINAPI loader2_Release( void *iface ) { return winrt_obj_release( &loader2_from( iface )->core ); }
+static HRESULT WINAPI loader2_GetIids( void *iface, ULONG *c, IID **i )
+{
+    static const IID *const served[] =
+    {
+        &IID_IResourceLoader_g, &IID_IResourceLoader2_g,
+        &IID_IResourceLoader_WinAppSDK, &IID_IResourceLoader_WinAppSDK2,
+    };
+    return fill_iids( served, ARRAY_SIZE( served ), c, i );
+}
 static HRESULT WINAPI loader2_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( L"Microsoft.Windows.ApplicationModel.Resources.ResourceLoader", n ); }
 static HRESULT WINAPI loader2_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI loader2_Languages( void *iface, void **out )
@@ -550,42 +551,47 @@ struct rm_factory
     const void *vt_statics;
     const void *vt_factory;
     struct ref_tracker rt;
+    struct winrt_obj core;
 };
 static struct rm_factory *rmf_from( void *iface ) { return (struct rm_factory *)iface; }
 static struct rm_factory *rmf_from_s( void *iface, size_t off ) { return (struct rm_factory *)((BYTE *)iface - off); }
 
-static HRESULT WINAPI rmf_QueryInterface( void *iface, REFIID iid, void **out )
+static HRESULT WINAPI rm_factory_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
 {
-    struct rm_factory *impl = rmf_from( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory_g_ ) || IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = &impl->vt_primary;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceManagerStatics_g ))
-    {
-        *out = &impl->vt_statics;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceManagerFactory_g ))
-    {
-        *out = &impl->vt_factory;
-        return S_OK;
-    }
+    struct rm_factory *impl = CONTAINING_RECORD( obj, struct rm_factory, core );
+
     if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         rc_tracker_init_flat( &impl->rt );
         *out = &impl->rt;
         return S_OK;
     }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
-static ULONG WINAPI rmf_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI rmf_Release( void *iface ) { return 1; }
-static HRESULT WINAPI rmf_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+
+static HRESULT WINAPI rmf_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct rm_factory *impl = rmf_from( iface );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
+static HRESULT WINAPI rmff_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    return rmf_QueryInterface( rmf_from_s( iface, offsetof( struct rm_factory, vt_factory ) ), iid, out );
+}
+static ULONG WINAPI rmf_AddRef( void *iface ) { return winrt_obj_addref( &rmf_from( iface )->core ); }
+static ULONG WINAPI rmf_Release( void *iface ) { return winrt_obj_release( &rmf_from( iface )->core ); }
+static ULONG WINAPI rmff_AddRef( void *iface ) { return winrt_obj_addref( &rmf_from_s( iface, offsetof( struct rm_factory, vt_factory ) )->core ); }
+static ULONG WINAPI rmff_Release( void *iface ) { return winrt_obj_release( &rmf_from_s( iface, offsetof( struct rm_factory, vt_factory ) )->core ); }
+static HRESULT WINAPI rmf_GetIids( void *iface, ULONG *c, IID **i )
+{
+    static const IID *const served[] =
+    {
+        &IID_IActivationFactory_g_, &IID_IResourceManagerStatics_g, &IID_IResourceManagerFactory_g,
+    };
+    return fill_iids( served, ARRAY_SIZE( served ), c, i );
+}
 static HRESULT WINAPI rmf_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCEMANAGER, n ); }
 static HRESULT WINAPI rmf_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI rmf_ActivateInstance( void *iface, void **instance )
@@ -593,7 +599,7 @@ static HRESULT WINAPI rmf_ActivateInstance( void *iface, void **instance )
     TRACE( "rmf_ActivateInstance enter\n" );
 
     *instance = &res_manager_inst.vt_rm;
-    incr( &res_manager_inst.ref );
+    winrt_obj_addref( &res_manager_inst.core );
     return S_OK;
 }
 static const GUID IID_IResourceLoaderStatics_WinAppSDK =
@@ -601,38 +607,36 @@ static const GUID IID_IResourceLoaderStatics_WinAppSDK =
 static const GUID IID_IResourceLoaderFactory_WinAppSDK =
     { 0x871f83aa, 0xfb34, 0x50d6, { 0xb9, 0xb9, 0x2c, 0x35, 0xf3, 0xff, 0xc0, 0x04 } };
 
-struct rl_factory { const void *vt_act; const void *vt_rlf; const void *vt_stat; };
+struct rl_factory
+{
+    const void *vt_act;
+    const void *vt_rlf;
+    const void *vt_stat;
+    struct winrt_obj core;
+};
 static struct rl_factory rl_factory_inst;
 
 static HRESULT WINAPI rlf_QueryInterface( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory_g_ ))
+    return winrt_obj_qi( &rl_factory_inst.core, iface, iid, out );
+}
+static ULONG WINAPI rlf_AddRef( void *iface ) { return winrt_obj_addref( &rl_factory_inst.core ); }
+static ULONG WINAPI rlf_Release( void *iface ) { return winrt_obj_release( &rl_factory_inst.core ); }
+static HRESULT WINAPI rlf_GetIids( void *iface, ULONG *c, IID **i )
+{
+    static const IID *const served[] =
     {
-        *out = &rl_factory_inst.vt_act;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceLoaderFactory_WinAppSDK ))
-    {
-        *out = &rl_factory_inst.vt_rlf;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceLoaderStatics_WinAppSDK ))
-    {
-        *out = &rl_factory_inst.vt_stat;
-        return S_OK;
-    }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+        &IID_IActivationFactory_g_, &IID_IResourceLoaderFactory_WinAppSDK, &IID_IResourceLoaderStatics_WinAppSDK,
+    };
+    return fill_iids( served, ARRAY_SIZE( served ), c, i );
 }
 static HRESULT WINAPI rlf_ActivateInstance( void *iface, void **instance )
 {
     TRACE( "iface %p, instance %p\n", iface, instance );
     if (!instance) return E_POINTER;
     *instance = &res_loader_inst.vt_loader;
-    incr( &res_loader_inst.ref );
+    winrt_obj_addref( &res_loader_inst.core );
     return S_OK;
 }
 static HRESULT WINAPI rlf_CreateInstance2( void *iface, HSTRING file_name, HSTRING resource_map, void **instance )
@@ -657,7 +661,7 @@ static HRESULT WINAPI rlf_CreateInstance2( void *iface, HSTRING file_name, HSTRI
     }
     l->vt_loader = res_loader_vtbl;
     l->vt_loader2 = res_loader2_vtbl;
-    l->ref = 1;
+    winrt_obj_init_flat( &l->core, &res_loader_type, &l->vt_loader );
     l->heap = TRUE;
     if (fname) l->pri = pri_load( fname );
     if (rmap)
@@ -704,18 +708,18 @@ static HRESULT WINAPI rls_GetDefaultResourceFilePath( void *iface, HSTRING *out 
 }
 static const void *rl_factory_vtbl[] =
 {
-    rlf_QueryInterface, rmf_AddRef, rmf_Release, rmf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
+    rlf_QueryInterface, rlf_AddRef, rlf_Release, rlf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
     rlf_CreateInstance,
     rlf_CreateInstance2,
 };
 static const void *rl_act_factory_vtbl[] =
 {
-    rlf_QueryInterface, rmf_AddRef, rmf_Release, rmf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
+    rlf_QueryInterface, rlf_AddRef, rlf_Release, rlf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
     rlf_ActivateInstance,
 };
 static const void *rl_stat_vtbl[] =
 {
-    rlf_QueryInterface, rmf_AddRef, rmf_Release, rmf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
+    rlf_QueryInterface, rlf_AddRef, rlf_Release, rlf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
     rls_GetDefaultResourceFilePath,
 };
 static struct rl_factory rl_factory_inst =
@@ -738,7 +742,7 @@ static HRESULT WINAPI rmf_CreateInstance( void *iface, HSTRING pri_path, void **
     if (pri_path) path = WindowsGetStringRawBuffer( pri_path, NULL );
     if ((hr = pri_register_path( path )) != S_OK) return hr;
     *instance = &res_manager_inst.vt_rm;
-    incr( &res_manager_inst.ref );
+    winrt_obj_addref( &res_manager_inst.core );
     return S_OK;
 }
 static const void *rm_act_factory_vtbl[] =
@@ -748,20 +752,20 @@ static const void *rm_act_factory_vtbl[] =
 };
 static const void *rm_factory_vtbl[] =
 {
-    rmf_QueryInterface, rmf_AddRef, rmf_Release, rmf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
+    rmff_QueryInterface, rmff_AddRef, rmff_Release, rmf_GetIids, rmf_GetRuntimeClassName, rmf_GetTrustLevel,
     rmf_CreateInstance,
 };
 static HRESULT WINAPI rms_QueryInterface( void *iface, REFIID iid, void **out ) { return rmf_QueryInterface( rmf_from_s( iface, offsetof(struct rm_factory, vt_statics) ), iid, out ); }
-static ULONG WINAPI rms_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI rms_Release( void *iface ) { return 1; }
-static HRESULT WINAPI rms_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI rms_AddRef( void *iface ) { return winrt_obj_addref( &rmf_from_s( iface, offsetof(struct rm_factory, vt_statics) )->core ); }
+static ULONG WINAPI rms_Release( void *iface ) { return winrt_obj_release( &rmf_from_s( iface, offsetof(struct rm_factory, vt_statics) )->core ); }
+static HRESULT WINAPI rms_GetIids( void *iface, ULONG *c, IID **i ) { return rmf_GetIids( iface, c, i ); }
 static HRESULT WINAPI rms_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCEMANAGER, n ); }
 static HRESULT WINAPI rms_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI rms_Current( void *iface, void **out )
 {
     TRACE( "ResourceManager::Current\n" );
     *out = &res_manager_inst.vt_rm;
-    incr( &res_manager_inst.ref );
+    winrt_obj_addref( &res_manager_inst.core );
     return S_OK;
 }
 static HRESULT WINAPI rms_IsResourceReference( void *iface, HSTRING resource, INT32 *result )
@@ -787,24 +791,24 @@ struct simple_factory
 {
     const void *vt_primary;
     const WCHAR *class_name;
+    struct winrt_obj core;
 };
 static struct simple_factory *sf_from( void *iface ) { return (struct simple_factory *)iface; }
 static HRESULT WINAPI sf_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    struct simple_factory *impl = sf_from( iface );
     TRACE( "sf_QueryInterface enter\n" );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory_g_ ) || IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI sf_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI sf_Release( void *iface ) { return 1; }
-static HRESULT WINAPI sf_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI sf_AddRef( void *iface ) { return winrt_obj_addref( &sf_from( iface )->core ); }
+static ULONG WINAPI sf_Release( void *iface ) { return winrt_obj_release( &sf_from( iface )->core ); }
+static HRESULT WINAPI sf_GetIids( void *iface, ULONG *c, IID **i )
+{
+    static const IID *const served[] = { &IID_IActivationFactory_g_ };
+    return fill_iids( served, ARRAY_SIZE( served ), c, i );
+}
 static HRESULT WINAPI sf_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( sf_from( iface )->class_name, n ); }
 static HRESULT WINAPI sf_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI sf_ActivateInstance( void *iface, void **instance )
@@ -829,25 +833,17 @@ static struct simple_factory qual_factory_inst  = { simple_factory_vtbl, RTCLASS
 struct memory_manager
 {
     const void *vt_obj;
-    LONG ref;
+    struct winrt_obj core;
 };
 static inline struct memory_manager *mm_from( void *iface ) { return (struct memory_manager *)iface; }
 static HRESULT WINAPI mm_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct memory_manager *impl = mm_from( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = &impl->vt_obj;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    FIXME( "MemoryManager interface %s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI mm_AddRef( void *iface ) { return incr( &mm_from( iface )->ref ); }
-static ULONG WINAPI mm_Release( void *iface ) { return decr( &mm_from( iface )->ref ); }
+static ULONG WINAPI mm_AddRef( void *iface ) { return winrt_obj_addref( &mm_from( iface )->core ); }
+static ULONG WINAPI mm_Release( void *iface ) { return winrt_obj_release( &mm_from( iface )->core ); }
 static HRESULT WINAPI mm_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI mm_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_MEMORYMANAGER, n ); }
 static HRESULT WINAPI mm_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
@@ -855,31 +851,27 @@ static const void *memory_manager_vtbl[] =
 {
     mm_QueryInterface, mm_AddRef, mm_Release, mm_GetIids, mm_GetRuntimeClassName, mm_GetTrustLevel,
 };
-static struct memory_manager memory_manager_inst = { memory_manager_vtbl, 1 };
+static struct memory_manager memory_manager_inst = { memory_manager_vtbl };
 
 struct mm_app_report
 {
     const void *vt_rep;
-    LONG ref;
+    struct winrt_obj core;
 };
 static inline struct mm_app_report *rep_from( void *iface ) { return (struct mm_app_report *)iface; }
 static HRESULT WINAPI rep_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct mm_app_report *impl = rep_from( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMemoryAppReport_g ))
-    {
-        *out = &impl->vt_rep;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    FIXME( "MemoryAppReport interface %s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI rep_AddRef( void *iface ) { return incr( &rep_from( iface )->ref ); }
-static ULONG WINAPI rep_Release( void *iface ) { return decr( &rep_from( iface )->ref ); }
-static HRESULT WINAPI rep_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI rep_AddRef( void *iface ) { return winrt_obj_addref( &rep_from( iface )->core ); }
+static ULONG WINAPI rep_Release( void *iface ) { return winrt_obj_release( &rep_from( iface )->core ); }
+static HRESULT WINAPI rep_GetIids( void *iface, ULONG *c, IID **i )
+{
+    static const IID *const served[] = { &IID_IMemoryAppReport_g };
+    return fill_iids( served, ARRAY_SIZE( served ), c, i );
+}
 static HRESULT WINAPI rep_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( L"Windows.System.MemoryManager.MemoryAppReport", n ); }
 static HRESULT WINAPI rep_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI rep_Current( void *iface, UINT64 *v ) { TRACE( "enter\n" ); if (!v) return E_POINTER; *v = 0x02000000; return S_OK; }
@@ -905,7 +897,7 @@ static const void *mm_app_report_vtbl[] =
     rep_QueryInterface, rep_AddRef, rep_Release, rep_GetIids, rep_GetRuntimeClassName, rep_GetTrustLevel,
     rep_Current, rep_Peak, rep_Default, rep_GetAppEntries,
 };
-static struct mm_app_report mm_app_report_inst = { mm_app_report_vtbl, 1 };
+static struct mm_app_report mm_app_report_inst = { mm_app_report_vtbl };
 
 struct mm_factory
 {
@@ -914,7 +906,9 @@ struct mm_factory
     const void *vt_statics2;
     const void *vt_statics3;
     const void *vt_statics_report;
+    struct winrt_obj core;
 };
+static struct mm_factory mm_factory;
 static struct mm_factory *mmf_from_s( void *iface, size_t off ) { return (struct mm_factory *)((BYTE *)iface - off); }
 
 static HRESULT WINAPI msm_AppMemoryUsage( void *iface, UINT64 *v ) { TRACE( "enter\n" ); if (!v) return E_POINTER; *v = 0x02000000; return S_OK; }
@@ -940,17 +934,26 @@ static HRESULT WINAPI msm_GetCurrentAppMemoryReport( void *iface, void **out )
     TRACE( "enter\n" );
     if (!out) return E_POINTER;
     *out = &mm_app_report_inst.vt_rep;
-    incr( &mm_app_report_inst.ref );
+    winrt_obj_addref( &mm_app_report_inst.core );
     return S_OK;
 }
 static HRESULT WINAPI msmf_QueryInterface( struct mm_factory *impl, REFIID iid, void **out );
+static HRESULT WINAPI memory_manager_factory_get_iids( ULONG *c, IID **i )
+{
+    static const IID *const served[] =
+    {
+        &IID_IActivationFactory_g_, &IID_IMemoryManagerStatics_g, &IID_IMemoryManagerStatics_Real,
+        &IID_IMemoryManagerStatics2_g, &IID_IMemoryManagerStatics3_g,
+    };
+    return fill_iids( served, ARRAY_SIZE( served ), c, i );
+}
 static HRESULT WINAPI msm_QueryInterface( void *iface, REFIID iid, void **out )
 {
     return msmf_QueryInterface( mmf_from_s( iface, offsetof( struct mm_factory, vt_statics )), iid, out );
 }
-static ULONG WINAPI msm_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI msm_Release( void *iface ) { return 1; }
-static HRESULT WINAPI msm_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI msm_AddRef( void *iface ) { return winrt_obj_addref( &mm_factory.core ); }
+static ULONG WINAPI msm_Release( void *iface ) { return winrt_obj_release( &mm_factory.core ); }
+static HRESULT WINAPI msm_GetIids( void *iface, ULONG *c, IID **i ) { return memory_manager_factory_get_iids( c, i ); }
 static HRESULT WINAPI msm_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_MEMORYMANAGER, n ); }
 static HRESULT WINAPI msm_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static const void *mm_statics_vtbl[] =
@@ -979,7 +982,7 @@ static HRESULT WINAPI msm2_GetForPackageFamily( void *iface, HSTRING family, voi
     TRACE( "enter\n" );
     if (!out) return E_POINTER;
     *out = &mm_app_report_inst.vt_rep;
-    incr( &mm_app_report_inst.ref );
+    winrt_obj_addref( &mm_app_report_inst.core );
     return S_OK;
 }
 static const void *mm_statics2_vtbl[] =
@@ -1014,52 +1017,27 @@ static HRESULT WINAPI mmf_QueryInterface( void *iface, REFIID iid, void **out )
 {
     return msmf_QueryInterface( (struct mm_factory *)iface, iid, out );
 }
+static HRESULT WINAPI mm_factory_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct mm_factory *impl = CONTAINING_RECORD( obj, struct mm_factory, core );
+    return winrt_tracker_face_qi( impl, iid, out );
+}
 static HRESULT WINAPI msmf_QueryInterface( struct mm_factory *impl, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory_g_ ) || IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = &impl->vt_primary;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMemoryManagerStatics_g ))
-    {
-        *out = &impl->vt_statics_report;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMemoryManagerStatics_Real ))
-    {
-        *out = &impl->vt_statics;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMemoryManagerStatics2_g ))
-    {
-        *out = &impl->vt_statics2;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMemoryManagerStatics3_g ))
-    {
-        *out = &impl->vt_statics3;
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( impl, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "MemoryManager factory interface %s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl, iid, out );
 }
-static ULONG WINAPI mmf_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI mmf_Release( void *iface ) { return 1; }
-static HRESULT WINAPI mmf_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI mmf_AddRef( void *iface ) { return winrt_obj_addref( &mm_factory.core ); }
+static ULONG WINAPI mmf_Release( void *iface ) { return winrt_obj_release( &mm_factory.core ); }
+static HRESULT WINAPI mmf_GetIids( void *iface, ULONG *c, IID **i ) { return memory_manager_factory_get_iids( c, i ); }
 static HRESULT WINAPI mmf_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_MEMORYMANAGER, n ); }
 static HRESULT WINAPI mmf_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI mmf_ActivateInstance( void *iface, void **instance )
 {
     TRACE( "MemoryManager::ActivateInstance stub\n" );
+    if (!instance) return E_POINTER;
     *instance = &memory_manager_inst.vt_obj;
-    incr( &memory_manager_inst.ref );
+    winrt_obj_addref( &memory_manager_inst.core );
     return S_OK;
 }
 static const void *mm_factory_vtbl[] =
@@ -1068,6 +1046,133 @@ static const void *mm_factory_vtbl[] =
     mmf_ActivateInstance,
 };
 static struct mm_factory mm_factory = { mm_factory_vtbl, mm_statics_vtbl, mm_statics2_vtbl, mm_statics3_vtbl, mm_statics_report_vtbl };
+
+static const struct winrt_flat_face_entry res_manager_faces[] =
+{
+    { &IID_IResourceManager_g, offsetof( struct res_manager, vt_rm ) },
+    { &IID_IResourceManager2_g, offsetof( struct res_manager, vt_rm2 ) },
+    { &IID_IResourceManager_WinAppSDK, offsetof( struct res_manager, vt_wasdk_rm ) },
+};
+static const struct winrt_type res_manager_type =
+{
+    "Windows.ApplicationModel.Resources.Core.ResourceManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    res_manager_faces, ARRAY_SIZE( res_manager_faces ),
+};
+
+static const struct winrt_flat_face_entry res_loader_faces[] =
+{
+    { &IID_IResourceLoader_g, offsetof( struct res_loader, vt_loader ) },
+    { &IID_IResourceLoader2_g, offsetof( struct res_loader, vt_loader2 ) },
+    { &IID_IResourceLoader_WinAppSDK, offsetof( struct res_loader, vt_loader ) },
+    { &IID_IResourceLoader_WinAppSDK2, offsetof( struct res_loader, vt_loader ) },
+};
+static const struct winrt_type res_loader_type =
+{
+    "Microsoft.Windows.ApplicationModel.Resources.ResourceLoader",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, loader_destroy, NULL, 0,
+    res_loader_faces, ARRAY_SIZE( res_loader_faces ),
+};
+
+static const struct winrt_flat_face_entry rm_factory_faces[] =
+{
+    { &IID_IActivationFactory_g_, offsetof( struct rm_factory, vt_primary ) },
+    { &IID_IResourceManagerStatics_g, offsetof( struct rm_factory, vt_statics ) },
+    { &IID_IResourceManagerFactory_g, offsetof( struct rm_factory, vt_factory ) },
+};
+static const struct winrt_type rm_factory_type =
+{
+    "Windows.ApplicationModel.Resources.Core.ResourceManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    rm_factory_faces, ARRAY_SIZE( rm_factory_faces ),
+};
+
+static const struct winrt_flat_face_entry rl_factory_faces[] =
+{
+    { &IID_IActivationFactory_g_, offsetof( struct rl_factory, vt_act ) },
+    { &IID_IResourceLoaderFactory_WinAppSDK, offsetof( struct rl_factory, vt_rlf ) },
+    { &IID_IResourceLoaderStatics_WinAppSDK, offsetof( struct rl_factory, vt_stat ) },
+};
+static const struct winrt_type rl_factory_type =
+{
+    "Microsoft.Windows.ApplicationModel.Resources.ResourceLoader",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    rl_factory_faces, ARRAY_SIZE( rl_factory_faces ),
+};
+
+static const struct winrt_flat_face_entry simple_factory_faces[] =
+{
+    { &IID_IActivationFactory_g_, offsetof( struct simple_factory, vt_primary ) },
+};
+static const struct winrt_type simple_factory_type =
+{
+    "Windows.ApplicationModel.Resources.Core.PassiveFactory",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    simple_factory_faces, ARRAY_SIZE( simple_factory_faces ),
+};
+
+static const struct winrt_type memory_manager_type =
+{
+    "Windows.System.MemoryManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    NULL, 0,
+};
+
+static const struct winrt_flat_face_entry mm_app_report_faces[] =
+{
+    { &IID_IMemoryAppReport_g, offsetof( struct mm_app_report, vt_rep ) },
+};
+static const struct winrt_type mm_app_report_type =
+{
+    "Windows.System.MemoryManager.MemoryAppReport",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    mm_app_report_faces, ARRAY_SIZE( mm_app_report_faces ),
+};
+
+static const struct winrt_flat_face_entry mm_factory_faces[] =
+{
+    { &IID_IActivationFactory_g_, offsetof( struct mm_factory, vt_primary ) },
+    { &IID_IMemoryManagerStatics_g, offsetof( struct mm_factory, vt_statics_report ) },
+    { &IID_IMemoryManagerStatics_Real, offsetof( struct mm_factory, vt_statics ) },
+    { &IID_IMemoryManagerStatics2_g, offsetof( struct mm_factory, vt_statics2 ) },
+    { &IID_IMemoryManagerStatics3_g, offsetof( struct mm_factory, vt_statics3 ) },
+};
+static const struct winrt_type mm_factory_type =
+{
+    "Windows.System.MemoryManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    mm_factory_faces, ARRAY_SIZE( mm_factory_faces ),
+};
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    if (reason == DLL_PROCESS_ATTACH)
+    {
+        winrt_obj_init_flat( &res_manager_inst.core, &res_manager_type, &res_manager_inst.vt_rm );
+        res_manager_inst.core.tracker_face = res_manager_tracker_face;
+        winrt_obj_init_flat( &res_loader_inst.core, &res_loader_type, &res_loader_inst.vt_loader );
+        winrt_obj_init_flat( &rm_factory_inst.core, &rm_factory_type, &rm_factory_inst.vt_primary );
+        rm_factory_inst.core.tracker_face = rm_factory_tracker_face;
+        winrt_obj_init_flat( &rl_factory_inst.core, &rl_factory_type, &rl_factory_inst.vt_act );
+        winrt_obj_init_flat( &map_factory_inst.core, &simple_factory_type, &map_factory_inst.vt_primary );
+        winrt_obj_init_flat( &cand_factory_inst.core, &simple_factory_type, &cand_factory_inst.vt_primary );
+        winrt_obj_init_flat( &named_factory_inst.core, &simple_factory_type, &named_factory_inst.vt_primary );
+        winrt_obj_init_flat( &qual_factory_inst.core, &simple_factory_type, &qual_factory_inst.vt_primary );
+        winrt_obj_init_flat( &memory_manager_inst.core, &memory_manager_type, &memory_manager_inst.vt_obj );
+        winrt_obj_init_flat( &mm_app_report_inst.core, &mm_app_report_type, &mm_app_report_inst.vt_rep );
+        winrt_obj_init_flat( &mm_factory.core, &mm_factory_type, &mm_factory.vt_primary );
+        mm_factory.core.tracker_face = mm_factory_tracker_face;
+    }
+    return TRUE;
+}
 
 /* ------------------------------------------------------------------ */
 /* exports                                                             */

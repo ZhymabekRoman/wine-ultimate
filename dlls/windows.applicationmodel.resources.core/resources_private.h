@@ -34,6 +34,7 @@
 #include "wine/exception.h"
 #include "wine/debug.h"
 #include "wine/winrt_tracker_face.h"
+#include "wine/winrt_object.h"
 
 #define WINRT_PRI_DECLS_ONLY
 #include "wine/winrt_pri.h"

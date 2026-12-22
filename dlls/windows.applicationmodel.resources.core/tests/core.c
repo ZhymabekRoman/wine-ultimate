@@ -2878,6 +2878,373 @@ done:
     if (factory) CALL( factory, 2, (ULONG *)&hr );
 }
 
+static const IID IID_IUnknown_loc = {0x00000000, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+static const IID IID_IResourceManager2_loc = {0x9d66fe6c, 0xa4d7, 0x4c23, {0x9e, 0x85, 0x67, 0x5f, 0x30, 0x4c, 0x25, 0x2d}};
+static const IID IID_IResourceManager_WinAppSDK_loc = {0xac2291ef, 0x81be, 0x5c99, {0xa0, 0xae, 0xbc, 0xee, 0x01, 0x80, 0xb8, 0xa8}};
+static const IID IID_IResourceLoader_loc = {0x59ed1f35, 0x0942, 0x4b61, {0x9a, 0xef, 0x20, 0xd8, 0x94, 0x8f, 0x46, 0x28}};
+static const IID IID_IResourceLoader2_loc = {0xe29bbb9e, 0xbb14, 0x47d2, {0x9a, 0x2e, 0xf1, 0xa7, 0x4a, 0x58, 0x38, 0x7f}};
+static const IID IID_IResourceLoader_WinAppSDK_loc = {0xbc3f76bf, 0xda46, 0x54cd, {0x87, 0x15, 0x8b, 0x8a, 0xaf, 0x16, 0xea, 0x13}};
+static const IID IID_IResourceLoader_WinAppSDK2_loc = {0xbc3f76bf, 0xda46, 0x54cd, {0x87, 0x15, 0x8b, 0x8a, 0xaf, 0x16, 0xea, 0xac}};
+static const IID IID_IResourceLoaderFactory_WinAppSDK_loc = {0x871f83aa, 0xfb34, 0x50d6, {0xb9, 0xb9, 0x2c, 0x35, 0xf3, 0xff, 0xc0, 0x04}};
+static const IID IID_IResourceLoaderStatics_WinAppSDK_loc = {0xec9c894a, 0x1466, 0x5f2f, {0x8e, 0xee, 0xa7, 0x0c, 0xbd, 0x2b, 0x51, 0xbb}};
+static const IID IID_IMemoryManagerStatics_loc = {0x6eee351f, 0x6d62, 0x423f, {0x94, 0x79, 0xb0, 0x1f, 0x9c, 0x9f, 0x76, 0x69}};
+static const IID IID_IMemoryManagerStatics_Real_loc = {0x5c6c279c, 0xd7ca, 0x4779, {0x91, 0x88, 0x40, 0x57, 0x21, 0x9c, 0xe6, 0x4c}};
+static const IID IID_IMemoryManagerStatics2_loc = {0x13dc79ba, 0x55e3, 0x5951, {0xa1, 0xb8, 0xdd, 0x0a, 0xbd, 0xd3, 0x01, 0x60}};
+static const IID IID_IMemoryManagerStatics3_loc = {0xecb7a292, 0xfd03, 0x5492, {0xb4, 0xd8, 0xd9, 0xd5, 0x17, 0xd7, 0x9e, 0x5c}};
+static const IID IID_IMemoryAppReport_loc = {0x267f7f6a, 0x5743, 0x4acf, {0xb2, 0x04, 0xe5, 0xc4, 0xd0, 0x86, 0x4a, 0x0a}};
+
+static void check_migrated_iids( void *obj, ULONG expect, const GUID *first, const char *who )
+{
+    ULONG count = 0xdeadbeef;
+    GUID *iids = NULL;
+    HRESULT hr;
+
+    hr = CALL( obj, 3, &count, &iids );
+    ok( hr == S_OK, "%s GetIids hr=%08x\n", who, hr );
+    if (SUCCEEDED( hr ))
+    {
+        ok( count == expect && iids, "%s GetIids count=%u iids=%p (expect %u)\n", who, count, iids, expect );
+        if (count && iids) ok( IsEqualGUID( &iids[0], first ), "%s GetIids[0] mismatch\n", who );
+        if (iids) CoTaskMemFree( iids );
+    }
+}
+
+static void test_migrated_resourcemanager_faces( void )
+{
+    void *factory = NULL, *statics = NULL, *rm = NULL, *rm2 = NULL, *wasdk = NULL;
+    void *rmface = NULL, *canon = NULL, *lface = NULL, *lface2 = NULL, *tracker = NULL;
+    void *bogus = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    hr = get_factory( L"Windows.ApplicationModel.Resources.Core.ResourceManager", &factory );
+    ok( hr == S_OK && factory, "migrated-rm: factory hr=%08x\n", hr );
+    if (hr != S_OK) return;
+
+    check_migrated_iids( factory, 3, &IID_IActivationFactory_loc, "rmfactory" );
+
+    canon = (void *)0xdeadbeef;
+    hr = QI_SLOT( factory, &IID_IUnknown_loc, &canon );
+    ok( hr == S_OK && canon == factory, "rmfactory QI(IUnknown) hr=%08x canon=%p factory=%p\n", hr, canon, factory );
+    if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+    canon = (void *)0xdeadbeef;
+    hr = QI_SLOT( factory, &IID_IAgileObject_loc, &canon );
+    ok( hr == S_OK && canon == factory, "rmfactory QI(IAgileObject) hr=%08x canon=%p\n", hr, canon );
+    if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+    hr = QI_SLOT( factory, &IID_IResourceManagerStatics_loc, &statics );
+    ok( hr == S_OK && statics == (BYTE *)factory + sizeof(void *),
+        "rmfactory QI(statics) hr=%08x ptr=%p factory=%p\n", hr, statics, factory );
+
+    hr = QI_SLOT( factory, &IID_IResourceManagerFactory_loc, &rmface );
+    ok( hr == S_OK && rmface == (BYTE *)factory + 2 * sizeof(void *),
+        "rmfactory QI(rmfactory face) hr=%08x ptr=%p factory=%p\n", hr, rmface, factory );
+
+    if (statics)
+    {
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( statics, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == factory, "statics QI(IUnknown) hr=%08x canon=%p factory=%p\n", hr, canon, factory );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        hr = CALL( statics, 6, &rm );
+        ok( hr == S_OK && rm, "ResourceManager Current hr=%08x rm=%p\n", hr, rm );
+        CALL( statics, 2, (ULONG *)&hr );
+    }
+
+    if (rmface)
+    {
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( rmface, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == factory, "rmface QI(IUnknown) hr=%08x canon=%p factory=%p\n", hr, canon, factory );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+        CALL( rmface, 2, (ULONG *)&hr );
+    }
+
+    hr = QI_SLOT( factory, &IID_IResourceLoaderFactory_WinAppSDK_loc, &bogus );
+    ok( hr == E_NOINTERFACE && !bogus, "rmfactory QI(bogus) hr=%08x out=%p\n", hr, bogus );
+
+    if (rm)
+    {
+        check_migrated_iids( rm, 3, &IID_IResourceManager_loc, "rm" );
+
+        hr = QI_SLOT( rm, &IID_IResourceManager2_loc, &rm2 );
+        ok( hr == S_OK && rm2 == (BYTE *)rm + sizeof(void *),
+            "rm QI(IResourceManager2) hr=%08x ptr=%p rm=%p\n", hr, rm2, rm );
+        if (SUCCEEDED( hr ))
+        {
+            canon = (void *)0xdeadbeef;
+            hr = QI_SLOT( rm2, &IID_IUnknown_loc, &canon );
+            ok( hr == S_OK && canon == rm, "rm2 QI(IUnknown) hr=%08x canon=%p rm=%p\n", hr, canon, rm );
+            if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+            CALL( rm2, 2, (ULONG *)&hr );
+        }
+
+        hr = QI_SLOT( rm, &IID_IResourceManager_WinAppSDK_loc, &wasdk );
+        ok( hr == S_OK && wasdk == (BYTE *)rm + 2 * sizeof(void *),
+            "rm QI(IResourceManager_WinAppSDK) hr=%08x ptr=%p rm=%p\n", hr, wasdk, rm );
+        if (SUCCEEDED( hr ))
+        {
+            canon = (void *)0xdeadbeef;
+            hr = QI_SLOT( wasdk, &IID_IUnknown_loc, &canon );
+            ok( hr == S_OK && canon == rm, "wasdk QI(IUnknown) hr=%08x canon=%p rm=%p\n", hr, canon, rm );
+            if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+            CALL( wasdk, 2, (ULONG *)&hr );
+        }
+
+        hr = QI_SLOT( rm, &IID_IResourceLoader_loc, &lface );
+        ok( hr == S_OK && lface, "rm QI(IResourceLoader) hr=%08x loader=%p\n", hr, lface );
+        hr = QI_SLOT( rm, &IID_IResourceLoader2_loc, &lface2 );
+        ok( hr == S_OK && lface && lface2 == (BYTE *)lface + sizeof(void *),
+            "rm QI(IResourceLoader2) hr=%08x loader2=%p loader=%p\n", hr, lface2, lface );
+        if (lface2) CALL( lface2, 2, (ULONG *)&hr );
+        if (lface) CALL( lface, 2, (ULONG *)&hr );
+
+        hr = QI_SLOT( rm, &IID_IReferenceTracker_wine, &tracker );
+        ok( hr == S_OK && tracker, "rm QI(IReferenceTracker) hr=%08x tracker=%p\n", hr, tracker );
+        if (SUCCEEDED( hr ) && tracker)
+        {
+            void *mgr = (void *)0x1;
+            hr = CALL( tracker, 6, &mgr );
+            ok( hr == S_OK && mgr != (void *)0x1, "rm tracker manager hr=%08x mgr=%p\n", hr, mgr );
+            CALL( tracker, 2, (ULONG *)&hr );
+        }
+
+        bogus = (void *)0xdeadbeef;
+        hr = QI_SLOT( rm, &IID_IResourceLoaderFactory_WinAppSDK_loc, &bogus );
+        ok( hr == E_NOINTERFACE && !bogus, "rm QI(bogus) hr=%08x out=%p\n", hr, bogus );
+
+        CALL( rm, 2, (ULONG *)&hr );
+    }
+    CALL( factory, 2, (ULONG *)&hr );
+}
+
+static void test_migrated_resourceloader_faces( void )
+{
+    void *factory = NULL, *inst = NULL, *l2 = NULL, *wf = NULL, *ws = NULL, *canon = NULL;
+    void *bogus = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    hr = get_factory( L"Microsoft.Windows.ApplicationModel.Resources.ResourceLoader", &factory );
+    ok( hr == S_OK && factory, "migrated-loader: factory hr=%08x\n", hr );
+    if (hr != S_OK) return;
+
+    check_migrated_iids( factory, 3, &IID_IActivationFactory_loc, "loader factory" );
+
+    canon = (void *)0xdeadbeef;
+    hr = QI_SLOT( factory, &IID_IUnknown_loc, &canon );
+    ok( hr == S_OK && canon == factory, "loader factory QI(IUnknown) hr=%08x canon=%p factory=%p\n",
+        hr, canon, factory );
+    if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+    hr = QI_SLOT( factory, &IID_IResourceLoaderFactory_WinAppSDK_loc, &wf );
+    ok( hr == S_OK && wf == (BYTE *)factory + sizeof(void *),
+        "loader factory QI(WinAppSDK factory) hr=%08x ptr=%p factory=%p\n", hr, wf, factory );
+    hr = QI_SLOT( factory, &IID_IResourceLoaderStatics_WinAppSDK_loc, &ws );
+    ok( hr == S_OK && ws == (BYTE *)factory + 2 * sizeof(void *),
+        "loader factory QI(WinAppSDK statics) hr=%08x ptr=%p factory=%p\n", hr, ws, factory );
+    if (wf)
+    {
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( wf, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == factory, "loader factory face QI(IUnknown) hr=%08x canon=%p\n", hr, canon );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+        CALL( wf, 2, (ULONG *)&hr );
+    }
+    if (ws) CALL( ws, 2, (ULONG *)&hr );
+
+    bogus = (void *)0xdeadbeef;
+    hr = QI_SLOT( factory, &IID_IResourceManager_loc, &bogus );
+    ok( hr == E_NOINTERFACE && !bogus, "loader factory QI(bogus) hr=%08x out=%p\n", hr, bogus );
+
+    hr = CALL( factory, 6, &inst );
+    ok( hr == S_OK && inst, "ResourceLoader ActivateInstance hr=%08x inst=%p\n", hr, inst );
+    if (inst)
+    {
+        check_migrated_iids( inst, 4, &IID_IResourceLoader_loc, "loader" );
+
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( inst, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == inst, "loader QI(IUnknown) hr=%08x canon=%p inst=%p\n", hr, canon, inst );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        hr = QI_SLOT( inst, &IID_IResourceLoader_loc, &canon );
+        ok( hr == S_OK && canon == inst, "loader QI(IResourceLoader) hr=%08x out=%p inst=%p\n", hr, canon, inst );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        hr = QI_SLOT( inst, &IID_IResourceLoader2_loc, &l2 );
+        ok( hr == S_OK && l2 == (BYTE *)inst + sizeof(void *),
+            "loader QI(IResourceLoader2) hr=%08x ptr=%p inst=%p\n", hr, l2, inst );
+        if (SUCCEEDED( hr ))
+        {
+            canon = (void *)0xdeadbeef;
+            hr = QI_SLOT( l2, &IID_IUnknown_loc, &canon );
+            ok( hr == S_OK && canon == inst, "loader2 QI(IUnknown) hr=%08x canon=%p inst=%p\n", hr, canon, inst );
+            if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+            CALL( l2, 2, (ULONG *)&hr );
+        }
+
+        hr = QI_SLOT( inst, &IID_IResourceLoader_WinAppSDK_loc, &canon );
+        ok( hr == S_OK && canon == inst, "loader QI(WinAppSDK) hr=%08x out=%p inst=%p\n", hr, canon, inst );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        hr = QI_SLOT( inst, &IID_IResourceLoader_WinAppSDK2_loc, &canon );
+        ok( hr == S_OK && canon == inst, "loader QI(WinAppSDK2) hr=%08x out=%p inst=%p\n", hr, canon, inst );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        check_class_name( inst, L"Microsoft.Windows.ApplicationModel.Resources.ResourceLoader" );
+
+        bogus = (void *)0xdeadbeef;
+        hr = QI_SLOT( inst, &IID_IResourceManager_loc, &bogus );
+        ok( hr == E_NOINTERFACE && !bogus, "loader QI(bogus) hr=%08x out=%p\n", hr, bogus );
+
+        CALL( inst, 2, (ULONG *)&hr );
+    }
+    CALL( factory, 2, (ULONG *)&hr );
+}
+
+static void test_migrated_memorymanager_faces( void )
+{
+    void *factory = NULL, *statics = NULL, *statics_g = NULL, *statics2 = NULL, *statics3 = NULL;
+    void *inst = NULL, *report = NULL, *report2 = NULL, *tracker = NULL, *canon = NULL;
+    void *bogus = (void *)0xdeadbeef;
+    UINT64 value = 0;
+    HRESULT hr;
+
+    hr = get_factory( L"Windows.System.MemoryManager", &factory );
+    ok( hr == S_OK && factory, "migrated-mm: factory hr=%08x\n", hr );
+    if (hr != S_OK) return;
+
+    check_migrated_iids( factory, 5, &IID_IActivationFactory_loc, "mm factory" );
+
+    canon = (void *)0xdeadbeef;
+    hr = QI_SLOT( factory, &IID_IUnknown_loc, &canon );
+    ok( hr == S_OK && canon == factory, "mm factory QI(IUnknown) hr=%08x canon=%p factory=%p\n",
+        hr, canon, factory );
+    if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+    hr = QI_SLOT( factory, &IID_IMemoryManagerStatics_Real_loc, &statics );
+    ok( hr == S_OK && statics == (BYTE *)factory + sizeof(void *),
+        "mm factory QI(Statics_Real) hr=%08x ptr=%p factory=%p\n", hr, statics, factory );
+    hr = QI_SLOT( factory, &IID_IMemoryManagerStatics2_loc, &statics2 );
+    ok( hr == S_OK && statics2 == (BYTE *)factory + 2 * sizeof(void *),
+        "mm factory QI(Statics2) hr=%08x ptr=%p factory=%p\n", hr, statics2, factory );
+    hr = QI_SLOT( factory, &IID_IMemoryManagerStatics3_loc, &statics3 );
+    ok( hr == S_OK && statics3 == (BYTE *)factory + 3 * sizeof(void *),
+        "mm factory QI(Statics3) hr=%08x ptr=%p factory=%p\n", hr, statics3, factory );
+    hr = QI_SLOT( factory, &IID_IMemoryManagerStatics_loc, &statics_g );
+    ok( hr == S_OK && statics_g == (BYTE *)factory + 4 * sizeof(void *),
+        "mm factory QI(Statics) hr=%08x ptr=%p factory=%p\n", hr, statics_g, factory );
+
+    if (statics)
+    {
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( statics, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == factory, "mm statics QI(IUnknown) hr=%08x canon=%p factory=%p\n",
+            hr, canon, factory );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+    }
+
+    bogus = (void *)0xdeadbeef;
+    hr = QI_SLOT( factory, &IID_IResourceManager_loc, &bogus );
+    ok( hr == E_NOINTERFACE && !bogus, "mm factory QI(bogus) hr=%08x out=%p\n", hr, bogus );
+
+    hr = QI_SLOT( factory, &IID_IReferenceTracker_wine, &tracker );
+    ok( hr == S_OK && tracker, "mm factory QI(IReferenceTracker) hr=%08x tracker=%p\n", hr, tracker );
+    if (SUCCEEDED( hr ) && tracker) CALL( tracker, 2, (ULONG *)&hr );
+
+    hr = CALL( factory, 6, &inst );
+    ok( hr == S_OK && inst, "MemoryManager ActivateInstance hr=%08x inst=%p\n", hr, inst );
+    if (inst)
+    {
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( inst, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == inst, "mm inst QI(IUnknown) hr=%08x canon=%p inst=%p\n", hr, canon, inst );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( inst, &IID_IInspectable_loc, &canon );
+        ok( hr == S_OK && canon == inst, "mm inst QI(IInspectable) hr=%08x canon=%p inst=%p\n", hr, canon, inst );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        bogus = (void *)0xdeadbeef;
+        hr = QI_SLOT( inst, &IID_IMemoryAppReport_loc, &bogus );
+        ok( hr == E_NOINTERFACE && !bogus, "mm inst QI(IMemoryAppReport) hr=%08x out=%p\n", hr, bogus );
+
+        CALL( inst, 2, (ULONG *)&hr );
+    }
+
+    if (statics)
+    {
+        hr = CALL( statics, 16, &report );
+        ok( hr == S_OK && report, "GetCurrentAppMemoryReport hr=%08x report=%p\n", hr, report );
+    }
+    if (statics_g)
+    {
+        hr = CALL( statics_g, 6, &report2 );
+        ok( hr == S_OK && report2, "MemoryManagerStatics report hr=%08x report=%p\n", hr, report2 );
+    }
+    if (report)
+    {
+        ok( report2 == NULL || report2 == report, "report pointer mismatch %p vs %p\n", report, report2 );
+        check_migrated_iids( report, 1, &IID_IMemoryAppReport_loc, "report" );
+
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( report, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == report, "report QI(IUnknown) hr=%08x canon=%p report=%p\n",
+            hr, canon, report );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        hr = CALL( report, 6, &value );
+        ok( hr == S_OK && value == 0x02000000, "report Current hr=%08x value=%llu\n", hr,
+            (unsigned long long)value );
+
+        check_class_name( report, L"Windows.System.MemoryManager.MemoryAppReport" );
+        CALL( report, 2, (ULONG *)&hr );
+    }
+    if (report2) CALL( report2, 2, (ULONG *)&hr );
+    if (statics) CALL( statics, 2, (ULONG *)&hr );
+    if (statics2) CALL( statics2, 2, (ULONG *)&hr );
+    if (statics3) CALL( statics3, 2, (ULONG *)&hr );
+    if (statics_g) CALL( statics_g, 2, (ULONG *)&hr );
+    CALL( factory, 2, (ULONG *)&hr );
+}
+
+static void test_migrated_passive_factories( void )
+{
+    void *factory = NULL, *canon = NULL, *bogus = (void *)0xdeadbeef, *inst = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    hr = get_factory( L"Windows.ApplicationModel.Resources.Core.ResourceMap", &factory );
+    ok( hr == S_OK && factory, "passive factory ResourceMap hr=%08x\n", hr );
+    if (hr != S_OK) return;
+
+    check_migrated_iids( factory, 1, &IID_IActivationFactory_loc, "passive factory" );
+
+    canon = (void *)0xdeadbeef;
+    hr = QI_SLOT( factory, &IID_IUnknown_loc, &canon );
+    ok( hr == S_OK && canon == factory, "passive QI(IUnknown) hr=%08x canon=%p factory=%p\n",
+        hr, canon, factory );
+    if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+    canon = (void *)0xdeadbeef;
+    hr = QI_SLOT( factory, &IID_IAgileObject_loc, &canon );
+    ok( hr == S_OK && canon == factory, "passive QI(IAgileObject) hr=%08x canon=%p factory=%p\n",
+        hr, canon, factory );
+    if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+    bogus = (void *)0xdeadbeef;
+    hr = QI_SLOT( factory, &IID_IResourceManager_loc, &bogus );
+    ok( hr == E_NOINTERFACE && !bogus, "passive QI(bogus) hr=%08x out=%p\n", hr, bogus );
+
+    inst = (void *)0xdeadbeef;
+    hr = CALL( factory, 6, &inst );
+    ok( hr == E_FAIL && !inst, "passive ActivateInstance hr=%08lx inst=%p\n", (unsigned long)hr, inst );
+
+    check_class_name( factory, L"Windows.ApplicationModel.Resources.Core.ResourceMap" );
+    CALL( factory, 2, (ULONG *)&hr );
+}
+
 START_TEST(core)
 {
     HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
@@ -2902,6 +3269,10 @@ START_TEST(core)
     test_delegate_event_registration();
     test_collections_abi_slots();
     test_languages_shape();
+    test_migrated_resourcemanager_faces();
+    test_migrated_resourceloader_faces();
+    test_migrated_memorymanager_faces();
+    test_migrated_passive_factories();
 
     RoUninitialize();
 }
