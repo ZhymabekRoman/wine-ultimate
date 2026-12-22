@@ -662,6 +662,123 @@ static void test_kernel_activate_null_out(void)
         "non-constructible type lost its flag.\n" );
 }
 
+/* L1/IReferenceTracker arm kernel unit (250bedd7778): combase's shared
+ * tracker face is a tear-off resolved through RoapiGetTrackerFace; a query
+ * through the arm does not bump the object's native refcount, never leaves a
+ * stale *out on decline, a per-instance hook owns the arm entirely, and the
+ * reject table declines the tracker IID before either the hook or resolver. */
+static int tracker_resolver_calls;
+static int tracker_hook_calls;
+static int tracker_primary_marker;
+static int tracker_face_marker;
+static int tracker_hook_face_marker;
+
+static HRESULT WINAPI test_tracker_resolver( void *owner, REFIID iid, void **out )
+{
+    tracker_resolver_calls++;
+    if (!IsEqualGUID( iid, &IID_IReferenceTracker_wine )) return E_NOINTERFACE;
+    *out = &tracker_face_marker;
+    return S_OK;
+}
+
+static HRESULT WINAPI test_tracker_hook( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    tracker_hook_calls++;
+    if (!IsEqualGUID( iid, &IID_IReferenceTracker_wine )) return E_NOINTERFACE;
+    *out = &tracker_hook_face_marker;
+    return S_OK;
+}
+
+static void test_kernel_tracker_face_arm(void)
+{
+    static const GUID face_iid =
+        { 0xb68f9a8c, 0x39e0, 0x4649, { 0xb2, 0xe4, 0x07, 0x0a, 0xb8, 0xa5, 0x79, 0xb3 } };
+    const struct winrt_face_entry faces[] =
+    {
+        { &face_iid, &tracker_primary_marker },
+    };
+    const struct winrt_type type =
+    {
+        "synthetic tracker",
+        faces,
+        ARRAY_SIZE( faces ),
+        0,
+        NULL,
+        NULL,
+    };
+    const GUID *rejects[] = { &IID_IReferenceTracker_wine };
+    const struct winrt_type reject_type =
+    {
+        "synthetic tracker reject",
+        faces,
+        ARRAY_SIZE( faces ),
+        0,
+        NULL,
+        NULL,
+        rejects,
+        ARRAY_SIZE( rejects ),
+    };
+    struct winrt_obj obj, rejected_obj;
+    void *out = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    tracker_resolver_calls = 0;
+    tracker_hook_calls = 0;
+    winrt_set_tracker_face_resolver( test_tracker_resolver );
+
+    winrt_obj_init( &obj, &type );
+
+    /* tracker query resolves through the override, refcount unchanged */
+    hr = winrt_obj_qi( &obj, &tracker_primary_marker, &IID_IReferenceTracker_wine, &out );
+    ok( hr == S_OK, "tracker QI got hr %#lx.\n", hr );
+    ok( out == &tracker_face_marker, "tracker QI face %p, expected %p.\n",
+        out, &tracker_face_marker );
+    ok( tracker_resolver_calls == 1, "tracker QI resolver calls %d, expected 1.\n",
+        tracker_resolver_calls );
+    ok( obj.refs == 1, "tracker QI changed native refs to %ld, expected 1.\n", obj.refs );
+
+    /* resolver decline ends the query: E_NOINTERFACE with *out cleared */
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &obj, &tracker_primary_marker, &IID_IAgileObject, &out );
+    ok( hr == E_NOINTERFACE, "declined tracker QI got hr %#lx.\n", hr );
+    ok( out == NULL, "declined tracker QI left out %p, expected NULL.\n", out );
+    ok( tracker_resolver_calls == 2, "declined tracker QI resolver calls %d.\n",
+        tracker_resolver_calls );
+
+    /* reject table declines the tracker IID before the resolver is consulted */
+    winrt_obj_init( &rejected_obj, &reject_type );
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &rejected_obj, &tracker_primary_marker,
+                       &IID_IReferenceTracker_wine, &out );
+    ok( hr == E_NOINTERFACE, "rejected tracker QI got hr %#lx.\n", hr );
+    ok( out == NULL, "rejected tracker QI left out %p, expected NULL.\n", out );
+    ok( tracker_resolver_calls == 2,
+        "rejected tracker QI consulted the resolver: calls %d.\n", tracker_resolver_calls );
+    hr = winrt_obj_qi( &rejected_obj, &tracker_primary_marker, &face_iid, &out );
+    ok( hr == S_OK && out == &tracker_primary_marker,
+        "rejected type face QI got hr %#lx out %p.\n", hr, out );
+
+    /* per-instance hook owns the arm; the default resolver is not consulted */
+    obj.tracker_face = test_tracker_hook;
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &obj, &tracker_primary_marker, &IID_IReferenceTracker_wine, &out );
+    ok( hr == S_OK, "hook tracker QI got hr %#lx.\n", hr );
+    ok( out == &tracker_hook_face_marker, "hook tracker QI face %p, expected %p.\n",
+        out, &tracker_hook_face_marker );
+    ok( tracker_hook_calls == 1, "hook tracker QI hook calls %d.\n", tracker_hook_calls );
+    ok( tracker_resolver_calls == 2, "hook tracker QI consulted the resolver.\n" );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &obj, &tracker_primary_marker, &IID_IAgileObject, &out );
+    ok( hr == E_NOINTERFACE, "hook declined QI got hr %#lx.\n", hr );
+    ok( out == NULL, "hook declined QI left out %p, expected NULL.\n", out );
+    ok( tracker_hook_calls == 2, "hook declined QI hook calls %d.\n", tracker_hook_calls );
+    ok( tracker_resolver_calls == 2, "hook decline fell through to the resolver.\n" );
+
+    winrt_set_tracker_face_resolver( NULL );
+    ok( obj.refs == 1, "tracker tests changed native refs to %ld.\n", obj.refs );
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -680,6 +797,7 @@ START_TEST(enterprisedata)
     test_kernel_deferred_fire_async();
     test_kernel_event_null_sentinel();
     test_kernel_activate_null_out();
+    test_kernel_tracker_face_arm();
 
     RoUninitialize();
 }
