@@ -29,6 +29,8 @@ WINE_DEFAULT_DEBUG_CHANNEL(threading);
 #define TICKS_PER_MS              10000LL
 
 static const WCHAR class_name[] = L"Windows.System.Threading.ThreadPoolTimer";
+static const IID IID_IThreadPoolTimer_g =
+    { 0x594ebe78, 0x55ea, 0x4a88, { 0xa5, 0x0d, 0x34, 0x02, 0xae, 0x1f, 0x9c, 0xf2 } };
 
 /* Windows.Foundation.IAsyncAction, passed to the WorkItemHandler when the timer fires. */
 typedef enum
@@ -65,7 +67,7 @@ struct IAsyncAction
 struct async_action
 {
     IAsyncAction IAsyncAction_iface;
-    LONG ref;
+    struct winrt_obj core;
     AsyncStatus status;
 };
 
@@ -76,51 +78,50 @@ static inline struct async_action *impl_from_IAsyncAction( IAsyncAction *iface )
 
 static const IID IID_IAsyncAction = {0x00000036, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 
+static void WINAPI async_action_destroy( struct winrt_obj *obj )
+{
+    struct async_action *impl = CONTAINING_RECORD( obj, struct async_action, core );
+
+    TRACE( "Destroying async action %p.\n", impl );
+    HeapFree( GetProcessHeap(), 0, impl );
+}
+
+static const struct winrt_face_entry async_action_faces[] =
+{
+    { &IID_IAsyncAction, NULL },   /* single face: serves the arriving iface itself */
+};
+
+static const struct winrt_type async_action_type =
+{
+    "Windows.Foundation.IAsyncAction",
+    async_action_faces,
+    ARRAY_SIZE( async_action_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    async_action_destroy,
+};
+
 static HRESULT WINAPI async_action_QueryInterface( IAsyncAction *iface, REFIID iid, void **out )
 {
+    struct async_action *impl = impl_from_IAsyncAction( iface );
+
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
-            || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncAction ))
-    {
-        IUnknown_AddRef( (IUnknown *)iface );
-        *out = iface;
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not supported, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI async_action_AddRef( IAsyncAction *iface )
 {
-    return InterlockedIncrement( &impl_from_IAsyncAction( iface )->ref );
+    return winrt_obj_addref( &impl_from_IAsyncAction( iface )->core );
 }
 
 static ULONG WINAPI async_action_Release( IAsyncAction *iface )
 {
-    struct async_action *impl = impl_from_IAsyncAction( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        TRACE( "Destroying async action %p.\n", impl );
-        HeapFree( GetProcessHeap(), 0, impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_IAsyncAction( iface )->core );
 }
 
 static HRESULT WINAPI async_action_GetIids( IAsyncAction *iface, ULONG *count, GUID **iids )
 {
-    FIXME( "iface %p, count %p, iids %p, stub.\n", iface, count, iids );
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &async_action_type, count, iids );
 }
 
 static HRESULT WINAPI async_action_GetRuntimeClassName( IAsyncAction *iface, HSTRING *name )
@@ -186,7 +187,7 @@ static struct async_action *create_async_action( AsyncStatus status )
 
     if (!(action = HeapAlloc( GetProcessHeap(), 0, sizeof(*action) ))) return NULL;
     action->IAsyncAction_iface.lpVtbl = &async_action_vtbl;
-    action->ref = 1;
+    winrt_obj_init( &action->core, &async_action_type );
     action->status = status;
     return action;
 }
@@ -331,71 +332,65 @@ static DWORD WINAPI timer_thread_proc( void *arg )
     return 0;
 }
 
+static void WINAPI timer_destroy( struct winrt_obj *obj );
+
+static const struct winrt_face_entry timer_faces[] =
+{
+    { &IID_IThreadPoolTimer_g, NULL },   /* single face: serves the arriving iface itself */
+};
+
+static const struct winrt_type timer_type =
+{
+    "Windows.System.Threading.ThreadPoolTimer",
+    timer_faces,
+    ARRAY_SIZE( timer_faces ),
+    WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    timer_destroy,
+};
+
 static HRESULT WINAPI timer_QueryInterface( IThreadPoolTimer *iface, REFIID iid, void **out )
 {
-    static const IID IID_IThreadPoolTimer = {0x594ebe78, 0x55ea, 0x4a88, {0xa5, 0x0d, 0x34, 0x02, 0xae, 0x1f, 0x9c, 0xf2}};
+    struct threadpool_timer *timer = impl_from_IThreadPoolTimer( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
-            || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IThreadPoolTimer ))
-    {
-        IUnknown_AddRef( (IUnknown *)iface );
-        *out = iface;
-        return S_OK;
-    }
-
-    /*
-     * The interface identifier of the Windows.System.Threading.IThreadPoolTimer
-     * interface is not in Wine's metadata; report the requested identifier so that
-     * it can be added, and answer E_NOINTERFACE for it.
-     */
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not supported, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &timer->core, iface, iid, out );
 }
 
 static ULONG WINAPI timer_AddRef( IThreadPoolTimer *iface )
 {
-    return InterlockedIncrement( &impl_from_IThreadPoolTimer( iface )->ref );
+    return winrt_obj_addref( &impl_from_IThreadPoolTimer( iface )->core );
 }
 
 static ULONG WINAPI timer_Release( IThreadPoolTimer *iface )
 {
-    struct threadpool_timer *timer = impl_from_IThreadPoolTimer( iface );
-    ULONG ref = InterlockedDecrement( &timer->ref );
+    return winrt_obj_release( &impl_from_IThreadPoolTimer( iface )->core );
+}
 
-    if (!ref)
+static void WINAPI timer_destroy( struct winrt_obj *obj )
+{
+    struct threadpool_timer *timer = CONTAINING_RECORD( obj, struct threadpool_timer, core );
+
+    TRACE( "Destroying timer %p.\n", timer );
+    SetEvent( timer->stop_event );
+    if (timer->thread)
     {
-        TRACE( "Destroying timer %p.\n", timer );
-        SetEvent( timer->stop_event );
-        if (timer->thread)
-        {
-            if (GetCurrentThreadId() != timer->thread_id)
-                WaitForSingleObject( timer->thread, 5000 );
-            CloseHandle( timer->thread );
-        }
-        CloseHandle( timer->stop_event );
-        if (timer->handler) IInspectable_Release( timer->handler );
-        if (timer->completed_handler) IInspectable_Release( timer->completed_handler );
-        if (timer->cancelled_handler) IInspectable_Release( timer->cancelled_handler );
-        if (timer->destroyed_handler) IInspectable_Release( timer->destroyed_handler );
-        DeleteCriticalSection( &timer->cs );
-        HeapFree( GetProcessHeap(), 0, timer );
+        if (GetCurrentThreadId() != timer->thread_id)
+            WaitForSingleObject( timer->thread, 5000 );
+        CloseHandle( timer->thread );
     }
-    return ref;
+    CloseHandle( timer->stop_event );
+    if (timer->handler) IInspectable_Release( timer->handler );
+    if (timer->completed_handler) IInspectable_Release( timer->completed_handler );
+    if (timer->cancelled_handler) IInspectable_Release( timer->cancelled_handler );
+    if (timer->destroyed_handler) IInspectable_Release( timer->destroyed_handler );
+    DeleteCriticalSection( &timer->cs );
+    HeapFree( GetProcessHeap(), 0, timer );
 }
 
 static HRESULT WINAPI timer_GetIids( IThreadPoolTimer *iface, ULONG *count, GUID **iids )
 {
-    FIXME( "iface %p, count %p, iids %p, stub.\n", iface, count, iids );
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &timer_type, count, iids );
 }
 
 static HRESULT WINAPI timer_GetRuntimeClassName( IThreadPoolTimer *iface, HSTRING *name )
@@ -541,7 +536,7 @@ static HRESULT create_timer( IInspectable *handler, WindowsFoundation_DateTime d
 
     if (!(timer = HeapAlloc( GetProcessHeap(), 0, sizeof(*timer) ))) return E_OUTOFMEMORY;
     timer->IThreadPoolTimer_iface.lpVtbl = &threadpool_timer_vtbl;
-    timer->ref = 2;
+    winrt_obj_init_refs( &timer->core, &timer_type, 2 );
     InitializeCriticalSection( &timer->cs );
     timer->handler = handler;
     IInspectable_AddRef( handler );
@@ -569,43 +564,50 @@ static HRESULT create_timer( IInspectable *handler, WindowsFoundation_DateTime d
     return S_OK;
 }
 
+/* Flat leading-slot type for the ThreadPoolTimer factory: the two interface
+ * fields at the head of struct threadpool_statics are raw vtbl-pointer slots
+ * (IActivationFactory at offset 0, IThreadPoolTimerStatics at the next). */
+static const struct winrt_flat_face_entry timer_statics_faces[] =
+{
+    { &IID_IActivationFactory, 0 },
+    { &IID_IThreadPoolTimerStatics, offsetof( struct threadpool_statics, IThreadPoolTimerStatics_iface ) },
+};
+
+static const struct winrt_type timer_statics_type =
+{
+    "Windows.System.Threading.ThreadPoolTimer",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static factory object, never freed */
+    NULL,   /* reject_iids */
+    0,
+    timer_statics_faces,
+    ARRAY_SIZE( timer_statics_faces ),
+};
+
 static HRESULT WINAPI statics_QueryInterface( IThreadPoolTimerStatics *iface, REFIID iid, void **out )
 {
+    struct threadpool_statics *impl = impl_from_IThreadPoolTimerStatics( iface );
+
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
-            || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IThreadPoolTimerStatics ))
-    {
-        IUnknown_AddRef( (IUnknown *)iface );
-        *out = iface;
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not supported, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI statics_AddRef( IThreadPoolTimerStatics *iface )
 {
-    return InterlockedIncrement( &impl_from_IThreadPoolTimerStatics( iface )->ref );
+    return winrt_obj_addref( &impl_from_IThreadPoolTimerStatics( iface )->core );
 }
 
 static ULONG WINAPI statics_Release( IThreadPoolTimerStatics *iface )
 {
-    return InterlockedDecrement( &impl_from_IThreadPoolTimerStatics( iface )->ref );
+    return winrt_obj_release( &impl_from_IThreadPoolTimerStatics( iface )->core );
 }
 
 static HRESULT WINAPI statics_GetIids( IThreadPoolTimerStatics *iface, ULONG *count, GUID **iids )
 {
-    FIXME( "iface %p, count %p, iids %p, stub.\n", iface, count, iids );
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &timer_statics_type, count, iids );
 }
 
 static HRESULT WINAPI statics_GetRuntimeClassName( IThreadPoolTimerStatics *iface, HSTRING *name )
@@ -682,47 +684,22 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     struct threadpool_statics *impl = impl_from_IActivationFactory( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
-            || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        IUnknown_AddRef( (IUnknown *)iface );
-        *out = iface;
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IThreadPoolTimerStatics ))
-    {
-        IUnknown_AddRef( (IUnknown *)iface );
-        *out = &impl->IThreadPoolTimerStatics_iface;
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not supported, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
-    return InterlockedIncrement( &impl_from_IActivationFactory( iface )->ref );
+    return winrt_obj_addref( &impl_from_IActivationFactory( iface )->core );
 }
 
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
-    return InterlockedDecrement( &impl_from_IActivationFactory( iface )->ref );
+    return winrt_obj_release( &impl_from_IActivationFactory( iface )->core );
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *count, GUID **iids )
 {
-    FIXME( "iface %p, count %p, iids %p, stub.\n", iface, count, iids );
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &timer_statics_type, count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name )
@@ -758,7 +735,6 @@ static struct threadpool_statics statics =
 {
     {&factory_vtbl},
     {&threadpool_timer_statics_vtbl},
-    1,
 };
 
 static struct threadpool_statics *impl_from_statics_iface( void )
@@ -781,7 +757,7 @@ struct tp_async_action
 {
     const void *lpVtbl_action;
     const void *lpVtbl_info;
-    LONG ref;
+    struct winrt_obj core;
     SRWLOCK lock;
     AsyncStatus status;
     HRESULT error_code;
@@ -789,51 +765,56 @@ struct tp_async_action
     void *completed_handler;
 };
 
+static void WINAPI tp_async_destroy( struct winrt_obj *obj );
+
+/* Flat leading-slot type: the action slot sits at offset 0 and the info slot
+ * next; each face pointer is the address of its raw vtbl-pointer slot. */
+static const struct winrt_flat_face_entry tp_async_faces[] =
+{
+    { &IID_IAsyncAction_real, 0 },
+    { &IID_IAsyncInfo_real, offsetof( struct tp_async_action, lpVtbl_info ) },
+};
+
+static const struct winrt_type tp_async_type =
+{
+    "Windows.Foundation.IAsyncAction",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    tp_async_destroy,
+    NULL,   /* reject_iids */
+    0,
+    tp_async_faces,
+    ARRAY_SIZE( tp_async_faces ),
+};
+
+static void WINAPI tp_async_destroy( struct winrt_obj *obj )
+{
+    struct tp_async_action *impl = CONTAINING_RECORD( obj, struct tp_async_action, core );
+
+    if (impl->work_handler) IUnknown_Release( (IUnknown *)impl->work_handler );
+    if (impl->completed_handler) IUnknown_Release( (IUnknown *)impl->completed_handler );
+    free( impl );
+}
+
 static HRESULT WINAPI tpa_QI( void *iface, REFIID iid, void **out )
 {
     struct tp_async_action *impl = CONTAINING_RECORD( iface, struct tp_async_action, lpVtbl_action );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncAction_real ))
-    {
-        *out = &impl->lpVtbl_action;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo_real ))
-    {
-        *out = &impl->lpVtbl_info;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI tpa_AddRef( void *iface )
 {
-    return InterlockedIncrement( &CONTAINING_RECORD( iface, struct tp_async_action, lpVtbl_action )->ref );
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct tp_async_action, lpVtbl_action )->core );
 }
 static ULONG WINAPI tpa_Release( void *iface )
 {
-    struct tp_async_action *impl = CONTAINING_RECORD( iface, struct tp_async_action, lpVtbl_action );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->work_handler) IUnknown_Release( (IUnknown *)impl->work_handler );
-        if (impl->completed_handler) IUnknown_Release( (IUnknown *)impl->completed_handler );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct tp_async_action, lpVtbl_action )->core );
 }
 static HRESULT WINAPI tpa_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (!c || !i) return E_POINTER;
-    *i = CoTaskMemAlloc( 2 * sizeof(IID) );
-    if (!*i) { *c = 0; return E_OUTOFMEMORY; }
-    (*i)[0] = IID_IAsyncAction_real;
-    (*i)[1] = IID_IAsyncInfo_real;
-    *c = 2;
-    return S_OK;
+    return winrt_obj_get_iids( &tp_async_type, c, i );
 }
 static HRESULT WINAPI tpa_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -876,15 +857,17 @@ static HRESULT WINAPI tpa_GetResults( void *iface )
 
 static HRESULT WINAPI tpa_info_QI( void *iface, REFIID iid, void **out )
 {
-    return tpa_QI( &CONTAINING_RECORD( iface, struct tp_async_action, lpVtbl_info )->lpVtbl_action, iid, out );
+    struct tp_async_action *impl = CONTAINING_RECORD( iface, struct tp_async_action, lpVtbl_info );
+
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI tpa_info_AddRef( void *iface )
 {
-    return tpa_AddRef( &CONTAINING_RECORD( iface, struct tp_async_action, lpVtbl_info )->lpVtbl_action );
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct tp_async_action, lpVtbl_info )->core );
 }
 static ULONG WINAPI tpa_info_Release( void *iface )
 {
-    return tpa_Release( &CONTAINING_RECORD( iface, struct tp_async_action, lpVtbl_info )->lpVtbl_action );
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct tp_async_action, lpVtbl_info )->core );
 }
 static HRESULT WINAPI tpa_info_get_Id( void *iface, UINT32 *id ) { if (id) *id = 1; return S_OK; }
 static HRESULT WINAPI tpa_info_get_Status( void *iface, AsyncStatus *st )
@@ -947,29 +930,65 @@ struct tp_factory
 {
     const void *lpVtbl_factory;
     const void *lpVtbl_statics;
+    struct winrt_obj core;
 };
 static struct tp_factory tp_factory_obj;
 
+/* Flat leading-slot type for the ThreadPool class factory: the class factory
+ * and statics vtbl slots sit at the head of struct tp_factory and are served
+ * at their addresses (base + offset). */
+static const struct winrt_flat_face_entry tp_factory_faces[] =
+{
+    { &IID_IActivationFactory, 0 },
+    { &IID_IThreadPoolStatics_local, offsetof( struct tp_factory, lpVtbl_statics ) },
+};
+
+static const struct winrt_type tp_factory_type =
+{
+    "Windows.System.Threading.ThreadPool",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton */
+    NULL,   /* reject_iids */
+    0,
+    tp_factory_faces,
+    ARRAY_SIZE( tp_factory_faces ),
+};
+
 static HRESULT WINAPI tp_fac_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &tp_factory_obj.lpVtbl_factory;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IThreadPoolStatics_local ))
-    {
-        *out = &tp_factory_obj.lpVtbl_statics;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct tp_factory *impl = CONTAINING_RECORD( iface, struct tp_factory, lpVtbl_factory );
+
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI tp_fac_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI tp_fac_Release( void *iface ) { return 1; }
-static HRESULT WINAPI tp_fac_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI tp_fac_AddRef( void *iface )
+{
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct tp_factory, lpVtbl_factory )->core );
+}
+static ULONG WINAPI tp_fac_Release( void *iface )
+{
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct tp_factory, lpVtbl_factory )->core );
+}
+static HRESULT WINAPI tp_st_QI( void *iface, REFIID iid, void **out )
+{
+    struct tp_factory *impl = CONTAINING_RECORD( iface, struct tp_factory, lpVtbl_statics );
+
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
+static ULONG WINAPI tp_st_AddRef( void *iface )
+{
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct tp_factory, lpVtbl_statics )->core );
+}
+static ULONG WINAPI tp_st_Release( void *iface )
+{
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct tp_factory, lpVtbl_statics )->core );
+}
+static HRESULT WINAPI tp_fac_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &tp_factory_type, c, i );
+}
 static HRESULT WINAPI tp_fac_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.System.Threading.ThreadPool";
@@ -985,7 +1004,8 @@ static HRESULT WINAPI tp_st_RunWithPriorityAndOptionsAsync( void *iface, void *h
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->lpVtbl_action = tpa_action_vtbl;
     impl->lpVtbl_info = tpa_info_vtbl;
-    impl->ref = 2; /* 1 for caller, 1 for worker */
+    /* 1 for caller, 1 for worker */
+    winrt_obj_init_flat_refs( &impl->core, &tp_async_type, &impl->lpVtbl_action, 2 );
     InitializeSRWLock( &impl->lock );
     impl->status = ASYNC_STATUS_STARTED;
     impl->work_handler = handler;
@@ -1010,7 +1030,7 @@ static HRESULT WINAPI tp_st_RunAsync( void *iface, void *handler, void **op )
 }
 
 static const void * const tp_fac_vtbl[] = { tp_fac_QI, tp_fac_AddRef, tp_fac_Release, tp_fac_GetIids, tp_fac_GetRuntimeClassName, tp_fac_GetTrustLevel, tp_fac_ActivateInstance };
-static const void * const tp_st_vtbl[] = { tp_fac_QI, tp_fac_AddRef, tp_fac_Release, tp_fac_GetIids, tp_fac_GetRuntimeClassName, tp_fac_GetTrustLevel, tp_st_RunAsync, tp_st_RunWithPriorityAsync, tp_st_RunWithPriorityAndOptionsAsync };
+static const void * const tp_st_vtbl[] = { tp_st_QI, tp_st_AddRef, tp_st_Release, tp_fac_GetIids, tp_fac_GetRuntimeClassName, tp_fac_GetTrustLevel, tp_st_RunAsync, tp_st_RunWithPriorityAsync, tp_st_RunWithPriorityAndOptionsAsync };
 static struct tp_factory tp_factory_obj = { tp_fac_vtbl, tp_st_vtbl };
 
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
@@ -1025,12 +1045,17 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     {
         struct threadpool_statics *impl = impl_from_statics_iface();
 
-        InterlockedIncrement( &impl->ref );
+        if (!impl->core.type)
+            winrt_obj_init_flat( &impl->core, &timer_statics_type, &impl->IActivationFactory_iface );
+        winrt_obj_addref( &impl->core );
         *factory = &impl->IActivationFactory_iface;
         return S_OK;
     }
     if (name && !wcscmp( name, L"Windows.System.Threading.ThreadPool" ))
     {
+        if (!tp_factory_obj.core.type)
+            winrt_obj_init_flat_refs( &tp_factory_obj.core, &tp_factory_type,
+                                      &tp_factory_obj.lpVtbl_factory, 1 );
         *factory = (IActivationFactory *)&tp_factory_obj.lpVtbl_factory;
         return S_OK;
     }

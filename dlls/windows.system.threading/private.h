@@ -10,6 +10,8 @@
 #include "activation.h"
 #include "inspectable.h"
 
+#include "wine/winrt_object.h"
+
 /*
  * The Windows.Foundation value types used by the Windows.System.Threading
  * interfaces are declared here, the corresponding Wine metadata does not exist.
@@ -100,7 +102,7 @@ extern const struct IThreadPoolTimerStaticsVtbl threadpool_timer_statics_vtbl;
 struct threadpool_timer
 {
     IThreadPoolTimer IThreadPoolTimer_iface;
-    LONG ref;
+    struct winrt_obj core;
     CRITICAL_SECTION cs;
     IInspectable *handler;
     IInspectable *completed_handler;
@@ -125,7 +127,7 @@ struct threadpool_statics
 {
     IActivationFactory IActivationFactory_iface;
     IThreadPoolTimerStatics IThreadPoolTimerStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 static inline struct threadpool_statics *impl_from_IActivationFactory( IActivationFactory *iface )
