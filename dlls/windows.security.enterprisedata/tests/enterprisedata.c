@@ -466,6 +466,35 @@ static void test_weak_refs_independent_of_agility(void)
     winrt_weakref_release( &test_weakref_state );
 }
 
+/* L2 kernel unit (63326ea3e42): out-of-range GetAt clears *out before the
+ * E_BOUNDS return — never a stale pointer; an in-range index serves its item,
+ * and a NULL out pointer is rejected with E_POINTER before any write. */
+static void test_kernel_vector_e_bounds_clears_out(void)
+{
+    static int item_a, item_b;
+    void *storage[2] = { &item_a, &item_b };
+    struct winrt_vector vector = { storage, ARRAY_SIZE( storage ) };
+    void *out = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    hr = winrt_vector_get_at( &vector, 1, &out );
+    ok( hr == S_OK, "in-range GetAt got hr %#lx.\n", hr );
+    ok( out == &item_b, "in-range GetAt returned %p, expected %p.\n", out, &item_b );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_vector_get_at( &vector, ARRAY_SIZE( storage ), &out );
+    ok( hr == E_BOUNDS, "out-of-range GetAt got hr %#lx.\n", hr );
+    ok( out == NULL, "out-of-range GetAt left out %p, expected NULL.\n", out );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_vector_get_at( &vector, 0xffffffffu, &out );
+    ok( hr == E_BOUNDS, "far-out-of-range GetAt got hr %#lx.\n", hr );
+    ok( out == NULL, "far-out-of-range GetAt left out %p, expected NULL.\n", out );
+
+    hr = winrt_vector_get_at( &vector, 0, NULL );
+    ok( hr == E_POINTER, "NULL out GetAt got hr %#lx.\n", hr );
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -480,6 +509,7 @@ START_TEST(enterprisedata)
     test_qi_canonical_identity();
     test_get_trust_level_base_trust();
     test_weak_refs_independent_of_agility();
+    test_kernel_vector_e_bounds_clears_out();
 
     RoUninitialize();
 }
