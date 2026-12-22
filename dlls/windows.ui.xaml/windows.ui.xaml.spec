@@ -37,3 +37,5 @@
 @ stdcall uwp_test_arrange_root(ptr ptr)
 # test hook: QI the cached IXamlType for a type name with a caller-supplied IID
 @ stdcall uwp_test_cached_xaml_type_qis(ptr ptr)
+# test hook: read the canonical IIDs of the former fabricated-GUID collisions
+@ stdcall uwp_test_iid_canonical(long ptr)

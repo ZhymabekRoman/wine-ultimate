@@ -963,7 +963,7 @@ const void *uwp_xcbb_prot_vtbl[16] =
 static HRESULT WINAPI uwp_lis_args_QI( void *iface, REFIID iid, void **out )
 {
     static const GUID IID_ILoadedImageSourceLoadCompletedEventArgs_UWP =
-        { 0xe9b0047a, 0x0528, 0x4230, { 0x8d, 0x3b, 0x9b, 0x73, 0x5d, 0x48, 0x6f, 0x70 } };
+        { 0x1ac60b1e, 0x7837, 0x4489, { 0xb3, 0xe5, 0xd0, 0xd5, 0xad, 0x0a, 0x56, 0xc4 } };
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ILoadedImageSourceLoadCompletedEventArgs_UWP ))

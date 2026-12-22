@@ -269,7 +269,7 @@ namespace Windows.UI.Xaml {
     [
         contract(Windows.Foundation.UniversalApiContract, 1.0),
         exclusiveto(Windows.UI.Xaml.ApplicationInitializationCallbackParams),
-        uuid(3c471375-9c34-4b17-9102-12632e27b94b)
+        uuid(751b792e-5772-4488-8b87-f547faa64474)
     ]
     interface IApplicationInitializationCallbackParams : IInspectable
     {
@@ -278,7 +278,7 @@ namespace Windows.UI.Xaml {
     [
         contract(Windows.Foundation.UniversalApiContract, 1.0),
         exclusiveto(Windows.UI.Xaml.Application),
-        uuid(78f13b8e-9091-4178-9e5c-c7ea3215264b)
+        uuid(74b861a1-7487-46a9-9a6e-c78b512726c5)
     ]
     interface IApplication : IInspectable
     {
@@ -287,7 +287,7 @@ namespace Windows.UI.Xaml {
     [
         contract(Windows.Foundation.UniversalApiContract, 1.0),
         exclusiveto(Windows.UI.Xaml.Application),
-        uuid(25f99625-93d3-4a16-9092-7470f3f6c8d7)
+        uuid(06499997-f7b4-45fe-b763-7577d1d3cb4a)
     ]
     interface IApplicationStatics : IInspectable
     {
@@ -298,7 +298,7 @@ namespace Windows.UI.Xaml {
     [
         contract(Windows.Foundation.UniversalApiContract, 1.0),
         exclusiveto(Windows.UI.Xaml.Application),
-        uuid(92dc89b9-d224-4347-9755-e889419b4e33)
+        uuid(93bbe361-be5a-4ee3-b4a3-95118dc97a89)
     ]
     interface IApplicationFactory : IInspectable
     {
@@ -335,7 +335,7 @@ namespace Windows.UI.Xaml.Controls {
     [
         contract(Windows.Foundation.UniversalApiContract, 1.0),
         exclusiveto(Windows.UI.Xaml.Controls.SwapChainPanel),
-        uuid(67f23a9d-59d4-4bbd-9442-f83190a618d7)
+        uuid(c589644f-eba8-427a-b75a-9f1f93a11ae9)
     ]
     interface ISwapChainPanel : IInspectable
     {

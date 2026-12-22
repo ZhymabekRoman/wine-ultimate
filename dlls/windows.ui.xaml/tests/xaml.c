@@ -1772,8 +1772,8 @@ static void test_WinUINotepadRegressions(void)
 {
     static const GUID IID_IFrameworkElement2_t = { 0xf19104be, 0x422a, 0x4904, { 0xa5, 0x2f, 0xee, 0x72, 0x01, 0x04, 0x29, 0xe5 } };
     static const GUID IID_IFrameworkElement6_t = { 0x792a5d91, 0x62a1, 0x40bf, { 0xa0, 0xce, 0xf9, 0xc1, 0x31, 0xfc, 0xb7, 0xa7 } };
-    static const GUID IID_IFrameworkElement7_t = { 0xeb06716a, 0x4214, 0x499c, { 0xa4, 0x8a, 0x2d, 0x5e, 0x5b, 0x13, 0x5b, 0x30 } };
-    static const GUID IID_IItemsControl_t = { 0x3d0813ba, 0x6890, 0x4537, { 0xbf, 0xe5, 0x79, 0x6d, 0x94, 0x58, 0xed, 0xd6 } };
+    static const GUID IID_IFrameworkElement7_t = { 0x2263886c, 0xc069, 0x570f, { 0xb9, 0xcc, 0x9e, 0x21, 0xdd, 0x02, 0x8d, 0x8e } };
+    static const GUID IID_IItemsControl_t = { 0xf4a91dd8, 0xd979, 0x4381, { 0x86, 0x52, 0xbd, 0xa0, 0x34, 0x2a, 0x76, 0x5e } };
     static const GUID IID_IItemContainerMapping_t = { 0x53c9f23a, 0xf25d, 0x446a, { 0x99, 0xb8, 0xc7, 0xae, 0xb8, 0x39, 0x05, 0x0f } };
     static const GUID IID_ITabView_t = { 0x6aa787ab, 0x5a30, 0x5ea2, { 0xbe, 0x5b, 0xae, 0xd8, 0x68, 0x38, 0x17, 0x56 } };
     static const GUID IID_IFocusManagerStatics_t = { 0x1eccd326, 0x8182, 0x4482, { 0x82, 0x6a, 0x09, 0x18, 0xe9, 0xed, 0x9a, 0xf7 } };
@@ -1986,7 +1986,7 @@ static void test_WinUINotepadRegressions(void)
     /* 5. ToggleSwitch (IToggleSwitch IsOn + Toggled) & HyperlinkButton */
     {
         static const GUID IID_IToggleSwitch_t = { 0x331d8f00, 0xc5f9, 0x46a5, { 0xb6, 0xc8, 0xed, 0xe5, 0x39, 0x30, 0x45, 0x67 } };
-        static const GUID IID_IHyperlinkButton_t = { 0x325c44e0, 0x9a03, 0x4bf3, { 0xab, 0xd6, 0x6f, 0xbb, 0x46, 0xc9, 0xa4, 0x86 } };
+        static const GUID IID_IHyperlinkButton_t = { 0xccebaca3, 0x3b5c, 0x4f4c, { 0x9b, 0xfd, 0x86, 0x88, 0x7b, 0xc7, 0x97, 0x72 } };
         IInspectable *ts = NULL, *hb = NULL;
         void *its = NULL, *ihb = NULL;
         struct test_dummy_handler ts_h = { test_dh_vtbl, 1, 0 };
@@ -2049,7 +2049,7 @@ struct test_conv_obj
 
 static HRESULT WINAPI test_conv_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IValueConverter_t = { 0x7f5ee992, 0x7694, 0x4e6c, { 0xa5, 0x18, 0x4e, 0x6f, 0x31, 0xb1, 0x79, 0x76 } };
+    static const GUID IID_IValueConverter_t = { 0xe6f2fef0, 0x0712, 0x487f, { 0xb3, 0x13, 0xf3, 0x00, 0xb8, 0xd7, 0x9a, 0xa1 } };
     struct test_conv_obj *c = iface;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
@@ -2186,8 +2186,8 @@ static void test_CalculatorQaRegressions(void)
     static const GUID IID_IThicknessHelperStatics_t = { 0xc0991a7c, 0x070c, 0x4da6, { 0x87, 0x84, 0x01, 0xca, 0x80, 0x0e, 0xb7, 0x3a } };
     static const GUID IID_IXamlMarkupHelperStatics_t = { 0xc9bc3725, 0xf34f, 0x445c, { 0x81, 0xa2, 0x6b, 0x72, 0xa5, 0xe8, 0xf0, 0x72 } };
     static const GUID IID_IBinding_t = { 0x3f7a0c6b, 0xd00f, 0x4730, { 0x8c, 0x1d, 0x48, 0xe1, 0x6c, 0x46, 0xf9, 0xca } };
-    static const GUID IID_IProgressRing_t = { 0x7132f7bf, 0x88c5, 0x42a2, { 0x96, 0xd9, 0x24, 0xe4, 0xc7, 0x03, 0x6d, 0x0a } };
-    static const GUID IID_IFlyout_t = { 0xd075852d, 0xb09a, 0x4fd1, { 0xb0, 0x05, 0xdb, 0x2b, 0xa0, 0x12, 0x06, 0xfb } };
+    static const GUID IID_IProgressRing_t = { 0x6da5e49e, 0x6e9d, 0x425c, { 0xbd, 0x7c, 0x02, 0x17, 0x3e, 0x39, 0x76, 0x3f } };
+    static const GUID IID_IFlyout_t = { 0x6584ebdf, 0xcbc7, 0x4e19, { 0x84, 0x3a, 0xa1, 0x4f, 0x24, 0xa7, 0x93, 0xea } };
     static const GUID IID_IFlyoutBase_t = { 0x723eea0b, 0xd12e, 0x430d, { 0xa9, 0xf0, 0x9b, 0xb3, 0x2b, 0xbf, 0x99, 0x13 } };
     static const GUID IID_IFeapStatics_t = { 0x6c218499, 0x6708, 0x454f, { 0xb1, 0xc6, 0x4f, 0x9b, 0x9d, 0x45, 0xef, 0x9e } };
     static const GUID IID_IButtonBase_t = { 0xfa002c1a, 0x494e, 0x46cf, { 0x91, 0xd4, 0xe1, 0x4a, 0x8d, 0x79, 0x86, 0x74 } };
@@ -2491,7 +2491,7 @@ static ULONG WINAPI tap_test_AddRef( void *iface ) { return InterlockedIncrement
 static ULONG WINAPI tap_test_Release( void *iface ) { return InterlockedDecrement( &((struct tap_test_handler *)iface)->ref ); }
 static HRESULT WINAPI tap_test_Invoke( void *iface, IInspectable *sender, void *args )
 {
-    static const GUID IID_ITappedRoutedEventArgs_t = { 0xafa4bd0f, 0xa05b, 0x4665, { 0x8d, 0x2c, 0xa6, 0xf6, 0x73, 0x67, 0x23, 0x8a } };
+    static const GUID IID_ITappedRoutedEventArgs_t = { 0xa099e6be, 0xe624, 0x459a, { 0xbb, 0x1d, 0xe0, 0x5c, 0x73, 0xe2, 0xcc, 0x66 } };
     static const GUID IID_IRoutedEventArgs_t       = { 0x5c985ac6, 0xd802, 0x4b38, { 0xa2, 0x23, 0xbf, 0x07, 0x0c, 0x43, 0xfe, 0xdf } };
     struct tap_test_handler *h = iface;
     void *targs = NULL, *rargs = NULL;
@@ -3641,7 +3641,7 @@ static void test_TwoPaneViewPaneSlots(void)
  * must no-op instead of dereferencing 1 and failing fast) ---- */
 static void test_EventRegistryNullSentinel( void )
 {
-    static const GUID IID_IApplication_t = { 0x78f13b8e, 0x9091, 0x4178, { 0x9e, 0x5c, 0xc7, 0xea, 0x32, 0x15, 0x26, 0x4b } };
+    static const GUID IID_IApplication_t = { 0x74b861a1, 0x7487, 0x46a9, { 0x9a, 0x6e, 0xc7, 0x8b, 0x51, 0x27, 0x26, 0xc5 } };
     typedef HRESULT (WINAPI *add_Suspending_t)( void *, void *, EventRegistrationToken * );
     /* Windows.UI.Xaml.IApplication vtbl order: get/put Resources,
      * add/remove UnhandledException, add/remove Suspending, add/remove
@@ -3958,7 +3958,7 @@ static void test_ControlComposableFactories(void)
         { L"Windows.UI.Xaml.Controls.Slider",       { 0x03a67b37, 0xc7bf, 0x437c, { 0x84, 0x8f, 0x8c, 0xb5, 0xb7, 0x53, 0xea, 0xb4 } } },
         { L"Windows.UI.Xaml.Controls.ToggleSwitch", { 0x1d37147f, 0x97df, 0x4226, { 0x92, 0xca, 0xdd, 0xf4, 0x53, 0xd7, 0xfd, 0x5a } } },
         { L"Windows.UI.Xaml.Controls.ItemsControl", { 0xf7bbc359, 0xf8fd, 0x471c, { 0xbc, 0xb2, 0x2c, 0x74, 0xbe, 0x8e, 0xbf, 0x8c } } },
-        { L"Windows.UI.Xaml.Controls.ContentPresenter", { 0x18c2893b, 0xda2e, 0x4426, { 0xb8, 0x5a, 0x2c, 0x7e, 0x21, 0x71, 0xbe, 0xdf } } },
+        { L"Windows.UI.Xaml.Controls.ContentPresenter", { 0x3339d4f7, 0x4815, 0x44c4, { 0x9f, 0x76, 0x68, 0xc8, 0x38, 0x80, 0xef, 0x10 } } },
         /* ZuneMusic: the app-generated XamlTypeInfo helper for
          * MS.Entertainment.UI.Shell.SwipeToOpenSplitView (a SplitView
          * subclass) asks the base SplitView factory for this IID and calls
@@ -3993,7 +3993,7 @@ static void test_ControlComposableFactories(void)
          * {18c2893b} derive from IActivationFactory: slot 6 = inherited
          * ActivateInstance, slot 7 = CreateInstance (camera evidence). */
         BOOL act_derived = (factories[i].iid.Data1 == 0x1d37147f ||
-                            factories[i].iid.Data1 == 0x18c2893b);
+                            factories[i].iid.Data1 == 0x3339d4f7);
 
         hr = WindowsCreateString( factories[i].cls, wcslen( factories[i].cls ), &str );
         ok( hr == S_OK, "%u: got hr %#lx.\n", i, hr );
@@ -4763,6 +4763,33 @@ static void test_IXamlTypeCanonicalIid(void)
         "cached WinUI3 IXamlType serves canonical Microsoft.UI.Xaml.Markup.IXamlType IID\n" );
 }
 
+static void test_FabricatedGuidCollisionsFixed(void)
+{
+    static const GUID canonical[] =
+    {
+        { 0x9e942ae7, 0x3761, 0x447f, { 0x8f, 0x97, 0x29, 0xe3, 0x9d, 0x5e, 0xb3, 0x10 } },
+        { 0x55ee2e81, 0x1c18, 0x59ed, { 0xbd, 0x3d, 0xc4, 0xca, 0x8f, 0xa7, 0xd1, 0x90 } },
+        { 0x83e6dbad, 0xfc67, 0x41d5, { 0x87, 0x97, 0x60, 0xac, 0xd1, 0xce, 0xb1, 0xd9 } },
+    };
+    HMODULE hmod;
+    BOOL (*lookup)( unsigned int, GUID * );
+    unsigned int i;
+    GUID g;
+
+    hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    ok( !!hmod, "windows.ui.xaml.dll module\n" );
+    if (!hmod) return;
+    lookup = (void *)GetProcAddress( hmod, "uwp_test_iid_canonical" );
+    ok( !!lookup, "uwp_test_iid_canonical exported\n" );
+    if (!lookup) return;
+
+    for (i = 0; i < sizeof(canonical) / sizeof(canonical[0]); i++)
+        ok( lookup( i, &g ) && IsEqualGUID( &g, &canonical[i] ),
+            "IID %u matches canonical SDK IDL\n", i );
+    ok( !lookup( sizeof(canonical) / sizeof(canonical[0]), &g ),
+        "out-of-range index rejected\n" );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -4807,6 +4834,7 @@ START_TEST(xaml)
     test_WinUI3WindowsXamlManagerStatics();
     test_CoreviewRootImplicitContent();
     test_IXamlTypeCanonicalIid();
+    test_FabricatedGuidCollisionsFixed();
 
     RoUninitialize();
 }
