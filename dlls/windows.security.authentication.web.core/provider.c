@@ -494,6 +494,9 @@ struct web_token_request
 {
     const void *request_vtbl;
     LONG ref;
+    __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider *provider;
+    HSTRING scope;
+    HSTRING client_id;
 };
 
 static inline struct web_token_request *impl_from_request( const void *iface )
@@ -539,7 +542,13 @@ static ULONG WINAPI request_Release( const void *iface )
     struct web_token_request *impl = impl_from_request( iface );
     ULONG ref = InterlockedDecrement( &impl->ref );
 
-    if (!ref) free( impl );
+    if (!ref)
+    {
+        if (impl->provider) __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider_Release( impl->provider );
+        if (impl->scope) WindowsDeleteString( impl->scope );
+        if (impl->client_id) WindowsDeleteString( impl->client_id );
+        free( impl );
+    }
     return ref;
 }
 
@@ -563,22 +572,33 @@ static HRESULT WINAPI request_GetTrustLevel( const void *iface, TrustLevel *trus
 static HRESULT WINAPI request_get_WebAccountProvider( const void *iface,
                                                       __x_ABI_CWindows_CSecurity_CCredentials_CWebAccountProvider **value )
 {
+    struct web_token_request *impl = impl_from_request( iface );
+
     TRACE( "iface %p, value %p.\n", iface, value );
     if (!value) return E_POINTER;
-    *value = NULL;
+    *value = (void *)impl->provider;
+    if (*value) __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider_AddRef( impl->provider );
     return S_OK;
 }
 
 static HRESULT WINAPI request_get_Scope( const void *iface, HSTRING *value )
 {
+    struct web_token_request *impl = impl_from_request( iface );
+
     TRACE( "iface %p, value %p.\n", iface, value );
-    return dup_empty_string( value );
+    if (!value) return E_POINTER;
+    if (!impl->scope) return dup_empty_string( value );
+    return WindowsDuplicateString( impl->scope, value );
 }
 
 static HRESULT WINAPI request_get_ClientId( const void *iface, HSTRING *value )
 {
+    struct web_token_request *impl = impl_from_request( iface );
+
     TRACE( "iface %p, value %p.\n", iface, value );
-    return dup_empty_string( value );
+    if (!value) return E_POINTER;
+    if (!impl->client_id) return dup_empty_string( value );
+    return WindowsDuplicateString( impl->client_id, value );
 }
 
 static HRESULT WINAPI request_get_PromptType( const void *iface, WebTokenRequestPromptType *value )
@@ -623,3 +643,268 @@ IInspectable *create_web_token_request( void )
     TRACE( "created WebTokenRequest %p.\n", impl );
     return (IInspectable *)impl;
 }
+
+/* Join the requested scopes into the single space-separated Scope string the
+ * IWebTokenRequest surface carries.  The typed IVectorView<HSTRING> is what
+ * the projection hands the factory; there is no separate scopes property. */
+static HRESULT web_token_request_scopes_join( IVectorView_HSTRING *scopes, HSTRING *joined )
+{
+    UINT32 count = 0, size_len = 0, i;
+    HRESULT hr;
+    WCHAR *buf;
+    SIZE_T len = 0;
+
+    if (!joined) return E_POINTER;
+    *joined = NULL;
+    if (!scopes) return dup_empty_string( joined );
+
+    if (FAILED( hr = IVectorView_HSTRING_get_Size( scopes, &count ) )) return hr;
+    if (!count) return dup_empty_string( joined );
+
+    for (i = 0; i < count; i++)
+    {
+        HSTRING s;
+        if (SUCCEEDED( IVectorView_HSTRING_GetAt( scopes, i, &s ) ))
+        {
+            size_len += WindowsGetStringLen( s );
+            if (i) size_len += 1;
+        }
+    }
+    if (!(buf = malloc( (size_len + 1) * sizeof(WCHAR) ))) return E_OUTOFMEMORY;
+
+    for (i = 0; i < count; i++)
+    {
+        HSTRING s = NULL;
+        UINT32 slen;
+        const WCHAR *sbuf;
+        if (i) buf[len++] = ' ';
+        if (FAILED( IVectorView_HSTRING_GetAt( scopes, i, &s ) )) continue;
+        slen = WindowsGetStringLen( s );
+        sbuf = WindowsGetStringRawBuffer( s, NULL );
+        memcpy( buf + len, sbuf, slen * sizeof(WCHAR) );
+        len += slen;
+    }
+    buf[len] = 0;
+    hr = WindowsCreateString( buf, (UINT32)len, joined );
+    free( buf );
+    return hr;
+}
+
+IInspectable *create_web_token_request_full( __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider *provider,
+                                             IVectorView_HSTRING *scopes, HSTRING client_id )
+{
+    struct web_token_request *impl;
+
+    if (!(impl = calloc( 1, sizeof(*impl) ))) return NULL;
+    impl->request_vtbl = web_token_request_vtbl;
+    impl->ref = 1;
+    if (provider)
+    {
+        impl->provider = provider;
+        __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider_AddRef( provider );
+    }
+    if (FAILED( web_token_request_scopes_join( scopes, &impl->scope ) )) impl->scope = NULL;
+    if (client_id && FAILED( WindowsDuplicateString( client_id, &impl->client_id ) )) impl->client_id = NULL;
+
+    TRACE( "created WebTokenRequest %p provider %p.\n", impl, provider );
+    return (IInspectable *)impl;
+}
+
+/*
+ * IWebTokenRequestFactory: the factory interface CoreRT projections request
+ * from RoGetActivationFactory for the parameterized WebTokenRequest
+ * constructors (provider / provider+scopes / provider+scopes+clientId).
+ * Windows.Security.Authentication.Web.Core has no activatable default
+ * constructor, so the projection only ever reaches this module through this
+ * interface.
+ */
+
+static const GUID IID_IWebTokenRequestFactory_local =
+    { 0x6cf2141c, 0x0ff0, 0x4c67, { 0xb8, 0x4f, 0x99, 0xdd, 0xbe, 0x4a, 0x72, 0xc9 } };
+
+typedef struct IWebTokenRequestFactory IWebTokenRequestFactory;
+typedef struct IWebTokenRequestFactoryVtbl IWebTokenRequestFactoryVtbl;
+struct IWebTokenRequestFactory { const IWebTokenRequestFactoryVtbl *lpVtbl; };
+struct IWebTokenRequestFactoryVtbl
+{
+    HRESULT (WINAPI *QueryInterface)( IWebTokenRequestFactory *This, REFIID iid, void **out );
+    ULONG (WINAPI *AddRef)( IWebTokenRequestFactory *This );
+    ULONG (WINAPI *Release)( IWebTokenRequestFactory *This );
+    HRESULT (WINAPI *GetIids)( IWebTokenRequestFactory *This, ULONG *iid_count, IID **iids );
+    HRESULT (WINAPI *GetRuntimeClassName)( IWebTokenRequestFactory *This, HSTRING *class_name );
+    HRESULT (WINAPI *GetTrustLevel)( IWebTokenRequestFactory *This, TrustLevel *trust_level );
+    HRESULT (WINAPI *CreateInstance)( IWebTokenRequestFactory *This,
+            __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider *provider, IInspectable **request );
+    HRESULT (WINAPI *CreateInstanceWithScopes)( IWebTokenRequestFactory *This,
+            __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider *provider, IVectorView_HSTRING *scopes,
+            IInspectable **request );
+    HRESULT (WINAPI *CreateInstanceWithScopesAndClientId)( IWebTokenRequestFactory *This,
+            __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider *provider, IVectorView_HSTRING *scopes,
+            HSTRING client_id, IInspectable **request );
+};
+
+struct web_token_request_factory
+{
+    IActivationFactory IActivationFactory_iface;
+    IWebTokenRequestFactory IWebTokenRequestFactory_iface;
+    LONG ref;
+};
+
+static inline struct web_token_request_factory *token_request_factory_from_activation( IActivationFactory *iface )
+{
+    return CONTAINING_RECORD( iface, struct web_token_request_factory, IActivationFactory_iface );
+}
+static inline struct web_token_request_factory *token_request_factory_from_iface( IWebTokenRequestFactory *iface )
+{
+    return CONTAINING_RECORD( iface, struct web_token_request_factory, IWebTokenRequestFactory_iface );
+}
+
+static HRESULT WINAPI token_request_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+{
+    struct web_token_request_factory *impl = token_request_factory_from_activation( iface );
+
+    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
+    if (!out) return E_POINTER;
+    *out = NULL;
+
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IActivationFactory ))
+    {
+        *out = &impl->IActivationFactory_iface;
+        IInspectable_AddRef( *out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IWebTokenRequestFactory_local ))
+    {
+        *out = &impl->IWebTokenRequestFactory_iface;
+        IInspectable_AddRef( *out );
+        return S_OK;
+    }
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+    return E_NOINTERFACE;
+}
+
+static HRESULT WINAPI token_request_factory_iface_QueryInterface( IWebTokenRequestFactory *iface, REFIID iid, void **out )
+{
+    return token_request_factory_QueryInterface( &token_request_factory_from_iface( iface )->IActivationFactory_iface, iid, out );
+}
+static ULONG WINAPI token_request_factory_iface_AddRef( IWebTokenRequestFactory *iface )
+{
+    struct web_token_request_factory *impl = token_request_factory_from_iface( iface );
+    return InterlockedIncrement( &impl->ref );
+}
+static ULONG WINAPI token_request_factory_iface_Release( IWebTokenRequestFactory *iface )
+{
+    struct web_token_request_factory *impl = token_request_factory_from_iface( iface );
+    return InterlockedDecrement( &impl->ref );
+}
+static ULONG WINAPI token_request_factory_AddRef( IActivationFactory *iface )
+{
+    struct web_token_request_factory *impl = token_request_factory_from_activation( iface );
+    return InterlockedIncrement( &impl->ref );
+}
+static ULONG WINAPI token_request_factory_Release( IActivationFactory *iface )
+{
+    struct web_token_request_factory *impl = token_request_factory_from_activation( iface );
+    return InterlockedDecrement( &impl->ref );
+}
+static HRESULT WINAPI token_request_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
+{
+    if (iid_count) *iid_count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI token_request_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
+{
+    return create_class_name( L"Windows.Security.Authentication.Web.Core.WebTokenRequest", class_name );
+}
+static HRESULT WINAPI token_request_factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
+{
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI token_request_factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
+{
+    TRACE( "iface %p, instance %p.\n", iface, instance );
+    if (!instance) return E_POINTER;
+    if (!(*instance = create_web_token_request())) return E_OUTOFMEMORY;
+    return S_OK;
+}
+
+static HRESULT WINAPI token_request_factory_CreateInstance( IWebTokenRequestFactory *iface,
+        __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider *provider, IInspectable **request )
+{
+    TRACE( "iface %p, provider %p, request %p.\n", iface, provider, request );
+    if (!request) return E_POINTER;
+    if (!(*request = create_web_token_request_full( provider, NULL, NULL ))) return E_OUTOFMEMORY;
+    return S_OK;
+}
+
+static HRESULT WINAPI token_request_factory_CreateInstanceWithScopes( IWebTokenRequestFactory *iface,
+        __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider *provider, IVectorView_HSTRING *scopes,
+        IInspectable **request )
+{
+    TRACE( "iface %p, provider %p, scopes %p, request %p.\n", iface, provider, scopes, request );
+    if (!request) return E_POINTER;
+    if (!(*request = create_web_token_request_full( provider, scopes, NULL ))) return E_OUTOFMEMORY;
+    return S_OK;
+}
+
+static HRESULT WINAPI token_request_factory_CreateInstanceWithScopesAndClientId( IWebTokenRequestFactory *iface,
+        __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider *provider, IVectorView_HSTRING *scopes,
+        HSTRING client_id, IInspectable **request )
+{
+    TRACE( "iface %p, provider %p, scopes %p, client_id %s, request %p.\n", iface, provider, scopes,
+           debugstr_hstring( client_id ), request );
+    if (!request) return E_POINTER;
+    if (!(*request = create_web_token_request_full( provider, scopes, client_id ))) return E_OUTOFMEMORY;
+    return S_OK;
+}
+
+static const struct IActivationFactoryVtbl token_request_activation_vtbl =
+{
+    token_request_factory_QueryInterface,
+    token_request_factory_AddRef,
+    token_request_factory_Release,
+    token_request_factory_GetIids,
+    token_request_factory_GetRuntimeClassName,
+    token_request_factory_GetTrustLevel,
+    token_request_factory_ActivateInstance,
+};
+
+static HRESULT WINAPI token_request_factory_iface_GetIids( IWebTokenRequestFactory *iface, ULONG *iid_count, IID **iids )
+{
+    return token_request_factory_GetIids( &token_request_factory_from_iface( iface )->IActivationFactory_iface, iid_count, iids );
+}
+static HRESULT WINAPI token_request_factory_iface_GetRuntimeClassName( IWebTokenRequestFactory *iface, HSTRING *class_name )
+{
+    return token_request_factory_GetRuntimeClassName( &token_request_factory_from_iface( iface )->IActivationFactory_iface, class_name );
+}
+static HRESULT WINAPI token_request_factory_iface_GetTrustLevel( IWebTokenRequestFactory *iface, TrustLevel *trust_level )
+{
+    return token_request_factory_GetTrustLevel( &token_request_factory_from_iface( iface )->IActivationFactory_iface, trust_level );
+}
+
+static const IWebTokenRequestFactoryVtbl token_request_factory_vtbl =
+{
+    token_request_factory_iface_QueryInterface,
+    token_request_factory_iface_AddRef,
+    token_request_factory_iface_Release,
+    token_request_factory_iface_GetIids,
+    token_request_factory_iface_GetRuntimeClassName,
+    token_request_factory_iface_GetTrustLevel,
+    token_request_factory_CreateInstance,
+    token_request_factory_CreateInstanceWithScopes,
+    token_request_factory_CreateInstanceWithScopesAndClientId,
+};
+
+static struct web_token_request_factory web_token_request_factory_obj =
+{
+    { &token_request_activation_vtbl },
+    { &token_request_factory_vtbl },
+    1,
+};
+
+IActivationFactory *webauthcore_token_request_factory = &web_token_request_factory_obj.IActivationFactory_iface;

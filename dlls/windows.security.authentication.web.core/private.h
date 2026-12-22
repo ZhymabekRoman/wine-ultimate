@@ -28,6 +28,7 @@
 #include "windows.security.authentication.web.core.h"
 
 extern IActivationFactory *webauthcore_manager_factory;
+extern IActivationFactory *webauthcore_token_request_factory;
 
 /*
  * Born-completed IAsyncOperation`1<T> / IAsyncAction implementation (async.c).
@@ -94,6 +95,8 @@ IInspectable *create_web_account( void );
 IInspectable *create_web_account_ex( IInspectable *provider, const WCHAR *user_name,
                                      const WCHAR *id, WebAccountState state );
 IInspectable *create_web_token_request( void );
+IInspectable *create_web_token_request_full( __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider *provider,
+                                             IVectorView_HSTRING *scopes, HSTRING client_id );
 IInspectable *create_web_token_response( void );
 IInspectable *create_web_token_response_ex( const WCHAR *token, IInspectable *account );
 IVectorView_WebTokenResponse *create_web_token_response_vector_view( IInspectable *response );

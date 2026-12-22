@@ -291,6 +291,86 @@ static void test_result_object( void )
     IActivationFactory_Release( factory );
 }
 
+static void test_token_request_factory( void )
+{
+    static const WCHAR *class_name = RuntimeClass_Windows_Security_Authentication_Web_Core_WebTokenRequest;
+    static const GUID IID_IWebTokenRequestFactory_test =
+        { 0x6cf2141c, 0x0ff0, 0x4c67, { 0xb8, 0x4f, 0x99, 0xdd, 0xbe, 0x4a, 0x72, 0xc9 } };
+    /* Hand-rolled factory view: the projection's parameterized-constructor
+     * factory interface is not in the public idl.  Slots 0..5 are IInspectable,
+     * slot 6 CreateInstance, 7 CreateInstanceWithScopes, 8 WithScopesAndClientId. */
+    struct factory_view { const void **vtbl; };
+    IActivationFactory *factory = (void *)0xdeadbeef;
+    IWebTokenRequest *request = (void *)0xdeadbeef;
+    struct factory_view *fac_view;
+    HSTRING str = NULL, client_id = NULL, got_client = NULL;
+    IInspectable *inspectable = (void *)0xdeadbeef;
+    __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider *provider = NULL;
+    HRESULT hr;
+
+    hr = WindowsCreateString( class_name, lstrlenW( class_name ), &str );
+    check_hr( hr, S_OK );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    if (hr != S_OK)
+    {
+        win_skip( "%s runtimeclass not registered, skipping tests.\n", wine_dbgstr_w( class_name ) );
+        return;
+    }
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_IWebTokenRequestFactory_test, (void **)&fac_view );
+    check_hr( hr, S_OK );
+    ok( fac_view->vtbl[6] != NULL, "CreateInstance slot empty.\n" );
+    ok( fac_view->vtbl[7] != NULL, "CreateInstanceWithScopes slot empty.\n" );
+    ok( fac_view->vtbl[8] != NULL, "CreateInstanceWithScopesAndClientId slot empty.\n" );
+
+    /* slot 6: CreateInstance with no provider. */
+    {
+        HRESULT (WINAPI *create)( void *fac, __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider *provider,
+                                  IInspectable **request ) = (void *)fac_view->vtbl[6];
+        hr = create( fac_view, NULL, &inspectable );
+    }
+    check_hr( hr, S_OK );
+    hr = IInspectable_QueryInterface( inspectable, &IID_IWebTokenRequest, (void **)&request );
+    check_hr( hr, S_OK );
+    hr = IWebTokenRequest_get_ClientId( request, &got_client );
+    check_hr( hr, S_OK );
+    hr = IWebTokenRequest_get_WebAccountProvider( request, &provider );
+    check_hr( hr, S_OK );
+    ok( provider == NULL, "got provider %p.\n", provider );
+    IWebTokenRequest_Release( request );
+    IInspectable_Release( inspectable );
+    if (got_client) WindowsDeleteString( got_client );
+
+    /* slot 8: CreateInstanceWithScopesAndClientId keeps the client id. */
+    {
+        HRESULT (WINAPI *create3)( void *fac, __x_ABI_CWindows_CSecurity_CCredentials_CIWebAccountProvider *provider,
+                                   IVectorView_HSTRING *scopes, HSTRING client_id, IInspectable **request ) =
+            (void *)fac_view->vtbl[8];
+        hr = WindowsCreateString( L"test-client-id", 14, &client_id );
+        check_hr( hr, S_OK );
+        hr = create3( fac_view, NULL, NULL, client_id, &inspectable );
+    }
+    check_hr( hr, S_OK );
+    hr = IInspectable_QueryInterface( inspectable, &IID_IWebTokenRequest, (void **)&request );
+    check_hr( hr, S_OK );
+    hr = IWebTokenRequest_get_ClientId( request, &got_client );
+    check_hr( hr, S_OK );
+    ok( !!got_client, "client id missing.\n" );
+    if (got_client)
+    {
+        ok( !wcscmp( WindowsGetStringRawBuffer( got_client, NULL ), L"test-client-id" ),
+            "got client id %s.\n", wine_dbgstr_w( WindowsGetStringRawBuffer( got_client, NULL ) ) );
+        WindowsDeleteString( got_client );
+    }
+    IWebTokenRequest_Release( request );
+    IInspectable_Release( inspectable );
+    WindowsDeleteString( client_id );
+
+    IActivationFactory_Release( factory );
+}
+
 START_TEST( webcore )
 {
     HRESULT hr;
@@ -301,6 +381,7 @@ START_TEST( webcore )
     test_activation_factory();
     test_request_token_async();
     test_result_object();
+    test_token_request_factory();
 
     RoUninitialize();
 }

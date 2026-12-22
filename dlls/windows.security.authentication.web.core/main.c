@@ -127,7 +127,6 @@ static const struct IActivationFactoryVtbl class_factory_vtbl =
 #define DEFINE_CLASS_FACTORY( name, create_func )                                                  \
     static struct class_factory name = { { &class_factory_vtbl }, 1, create_func }
 
-DEFINE_CLASS_FACTORY( web_token_request_factory, create_web_token_request );
 DEFINE_CLASS_FACTORY( web_token_request_result_factory, create_web_token_request_result );
 DEFINE_CLASS_FACTORY( web_token_response_factory, create_web_token_response );
 DEFINE_CLASS_FACTORY( web_provider_error_factory, create_web_provider_error );
@@ -146,7 +145,7 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     if (!wcscmp( name, RuntimeClass_Windows_Security_Authentication_Web_Core_WebAuthenticationCoreManager ))
         IActivationFactory_QueryInterface( webauthcore_manager_factory, &IID_IActivationFactory, (void **)factory );
     else if (!wcscmp( name, RuntimeClass_Windows_Security_Authentication_Web_Core_WebTokenRequest ))
-        IActivationFactory_QueryInterface( &web_token_request_factory.IActivationFactory_iface,
+        IActivationFactory_QueryInterface( webauthcore_token_request_factory,
                                            &IID_IActivationFactory, (void **)factory );
     else if (!wcscmp( name, RuntimeClass_Windows_Security_Authentication_Web_Core_WebTokenRequestResult ))
         IActivationFactory_QueryInterface( &web_token_request_result_factory.IActivationFactory_iface,
