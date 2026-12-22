@@ -2592,11 +2592,30 @@ static void appmodel_add_pkg_dependencies( struct pkg_entry *entries, UINT32 *n,
             if (!RegQueryValueExW( hpkg, L"Dependencies", NULL, &type, (BYTE *)multi, &cb )
                     && type == REG_MULTI_SZ)
             {
+                /* Some registrations carry the whole graph as one ';'-joined
+                 * component (the `wine reg add` import path stores the raw
+                 * /d string). Package full names never contain ';', so treat
+                 * ';' as a component separator as well as the multi-sz NULs.
+                 * The walk is bounded by the value's byte size: registry
+                 * storage may carry stale bytes past the final NUL. */
+                const WCHAR *const end_all = multi + cb / sizeof(WCHAR);
                 const WCHAR *p = multi;
-                while (*p)
+                while (p < end_all)
                 {
-                    pkg_entry_add( entries, n, p, TRUE );
-                    p += wcslen( p ) + 1;
+                    WCHAR part[512];
+                    const WCHAR *lim = p;
+                    SIZE_T len;
+                    while (lim < end_all && *lim && *lim != ';') lim++;
+                    len = lim - p;
+                    if (!len && (lim >= end_all || *lim != ';')) break; /* the terminating empty component */
+                    if (len)
+                    {
+                        if (len >= ARRAY_SIZE( part )) len = ARRAY_SIZE( part ) - 1;
+                        memcpy( part, p, len * sizeof(WCHAR) );
+                        part[len] = 0;
+                        pkg_entry_add( entries, n, part, TRUE );
+                    }
+                    p = lim + 1;
                 }
             }
         }
@@ -2618,6 +2637,7 @@ static void appmodel_add_pkg_dependencies( struct pkg_entry *entries, UINT32 *n,
                             && (type == REG_SZ || type == REG_EXPAND_SZ) && dep_full[0])
                     {
                         dep_full[ARRAY_SIZE(dep_full) - 1] = 0;
+                        TRACE( "dep subkey %s -> %s\n", debugstr_w( sub ), debugstr_w( dep_full ) );
                         pkg_entry_add( entries, n, dep_full, TRUE );
                     }
                     RegCloseKey( hsub );
@@ -2665,7 +2685,18 @@ LONG WINAPI GetCurrentPackageInfo( const UINT32 flags, UINT32 *buffer_size, BYTE
     {
         PACKAGE_ID *id = (PACKAGE_ID *)id_buf;
         id_len = sizeof(id_buf);
-        if ((ret = PackageIdFromFullName( entries[i].full, 0, &id_len, id_buf ))) return ret;
+        if ((ret = PackageIdFromFullName( entries[i].full, 0, &id_len, id_buf )))
+        {
+            /* drop the entry: one corrupt registration (a malformed full
+             * name in the dependency graph) must not fail the whole graph —
+             * the fill loop below skips the same failures, and the native
+             * package-graph walkers treat any other error as fatal */
+            FIXME( "skipping unparseable package %s\n", debugstr_w( entries[i].full ) );
+            memmove( &entries[i], &entries[i + 1], (n - i - 1) * sizeof(*entries) );
+            n--;
+            i--;
+            continue;
+        }
         need += (wcslen( entries[i].full ) + 1) * sizeof(WCHAR);
         need += (wcslen( entries[i].path ) + 1) * sizeof(WCHAR);
         if (entries[i].fam[0]) need += (wcslen( entries[i].fam ) + 1) * sizeof(WCHAR);

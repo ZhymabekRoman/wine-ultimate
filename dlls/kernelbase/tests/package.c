@@ -696,6 +696,65 @@ static void test_package_registry( void )
     clear_test_registry();
 }
 
+/* The package-graph reader must split a ';'-joined Dependencies component
+ * (the `wine reg add` import path stores the raw /d string as ONE multi-sz
+ * component) into individual package full names — the native dxaml package
+ * graph walk treats any other error than SUCCESS / NO_PACKAGE /
+ * INSUFFICIENT_BUFFER as fatal. */
+static void test_package_info_deps_semisplit( void )
+{
+    static const WCHAR *deps[] =
+    {
+        L"WineWpTestFw1_2.0.0.0_x64__8wekyb3d8bbwe",
+        L"WineWpTestFw2_3.0.0.0_x64__8wekyb3d8bbwe",
+    };
+    WCHAR joined[256], subkey[512], pkg_key[512];
+    HKEY hkey;
+    BYTE buffer[8192];
+    UINT32 size, count = 0xdead, i;
+    LONG ret;
+    int found = 0;
+
+    /* one REG_MULTI_SZ component carrying both full names ';'-joined */
+    lstrcpyW( joined, deps[0] );
+    lstrcatW( joined, L";" );
+    lstrcatW( joined, deps[1] );
+    joined[lstrlenW( joined ) + 1] = 0; /* the multi-sz list terminator */
+
+    lstrcpyW( pkg_key, REG_APPMODEL L"\\Packages\\" FULL_NAME );
+    if (RegCreateKeyExW( HKEY_CURRENT_USER, pkg_key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL ))
+    {
+        win_skip( "cannot create the test package key\n" );
+        return;
+    }
+    RegSetValueExW( hkey, L"Dependencies", 0, REG_MULTI_SZ, (const BYTE *)joined,
+                    (lstrlenW( joined ) + 2) * sizeof(WCHAR) );
+    RegCloseKey( hkey );
+
+    size = sizeof( buffer );
+    ret = GetCurrentPackageInfo( 0, &size, buffer, &count );
+    ok( ret == ERROR_SUCCESS, "semisplit graph ret %ld\n", ret );
+    ok( count == 1 + ARRAY_SIZE( deps ), "semisplit graph count %u\n", count );
+
+    if (ret == ERROR_SUCCESS)
+    {
+        PACKAGE_INFO *info = (PACKAGE_INFO *)buffer;
+        for (i = 0; i < count; i++)
+        {
+            UINT32 j;
+            for (j = 0; j < ARRAY_SIZE( deps ); j++)
+                if (info[i].packageFullName && !wcscmp( info[i].packageFullName, deps[j] ))
+                {
+                    found++;
+                    break;
+                }
+        }
+    }
+    ok( found == ARRAY_SIZE( deps ), "semisplit graph deps found %d\n", found );
+
+    RegDeleteTreeW( HKEY_CURRENT_USER, pkg_key );
+}
+
 static void test_get_package_application_ids( void )
 {
     app_ids_fn f = (void *)kb_export( "GetPackageApplicationIds" );
@@ -744,6 +803,7 @@ START_TEST( package )
         test_open_package_info_by_full_name();
         test_open_package_info_for_user();
         test_get_package_application_ids();
+        test_package_info_deps_semisplit();
         clear_test_exe_reg();
     }
     test_package_registry();
