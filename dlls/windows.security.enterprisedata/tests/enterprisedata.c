@@ -495,6 +495,56 @@ static void test_kernel_vector_e_bounds_clears_out(void)
     ok( hr == E_POINTER, "NULL out GetAt got hr %#lx.\n", hr );
 }
 
+/* L3 kernel unit (1718ee72888): put_Completed on an incomplete async stores
+ * the handler; completion queues it for the caller-owned drain — never an
+ * inline invocation.  A handler installed after completion is queued directly. */
+static int deferred_fire_calls;
+static void *deferred_fire_ctx;
+
+static void WINAPI test_deferred_fire( void *ctx )
+{
+    deferred_fire_calls++;
+    deferred_fire_ctx = ctx;
+}
+
+static void test_kernel_deferred_fire_async(void)
+{
+    static int marker;
+    struct winrt_queue queue = { 0 };
+    struct winrt_async async = { 0 };
+    size_t drained;
+    HRESULT hr;
+
+    deferred_fire_calls = 0;
+    deferred_fire_ctx = NULL;
+
+    /* incomplete op: handler parked, nothing queued and nothing invoked */
+    hr = winrt_async_put_completed( &async, test_deferred_fire, &marker, &queue );
+    ok( hr == S_OK, "put_Completed (pending) got hr %#lx.\n", hr );
+    ok( deferred_fire_calls == 0, "pending put_Completed invoked handler inline.\n" );
+    drained = winrt_queue_drain( &queue );
+    ok( drained == 0, "pending put_Completed drained %Iu handlers.\n", drained );
+
+    /* completion posts the parked handler; drain invokes it once */
+    hr = winrt_async_complete( &async, &queue );
+    ok( hr == S_OK, "complete got hr %#lx.\n", hr );
+    ok( async.completed == 1, "complete left completed %d.\n", async.completed );
+    ok( deferred_fire_calls == 0, "complete invoked handler inline.\n" );
+    drained = winrt_queue_drain( &queue );
+    ok( drained == 1, "complete drain ran %Iu handlers.\n", drained );
+    ok( deferred_fire_calls == 1, "drain ran handler %d times.\n", deferred_fire_calls );
+    ok( deferred_fire_ctx == &marker, "drain handler ctx %p, expected %p.\n",
+        deferred_fire_ctx, &marker );
+
+    /* already-completed op: put_Completed queues directly */
+    hr = winrt_async_put_completed( &async, test_deferred_fire, &marker, &queue );
+    ok( hr == S_OK, "put_Completed (completed) got hr %#lx.\n", hr );
+    ok( deferred_fire_calls == 1, "completed put_Completed invoked handler inline.\n" );
+    drained = winrt_queue_drain( &queue );
+    ok( drained == 1, "completed put_Completed drain ran %Iu handlers.\n", drained );
+    ok( deferred_fire_calls == 2, "completed drain ran handler %d times.\n", deferred_fire_calls );
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -510,6 +560,7 @@ START_TEST(enterprisedata)
     test_get_trust_level_base_trust();
     test_weak_refs_independent_of_agility();
     test_kernel_vector_e_bounds_clears_out();
+    test_kernel_deferred_fire_async();
 
     RoUninitialize();
 }
