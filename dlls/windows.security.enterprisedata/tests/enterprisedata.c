@@ -692,7 +692,7 @@ static HRESULT WINAPI test_tracker_hook( struct winrt_obj *obj, REFIID iid, void
 static void test_kernel_tracker_face_arm(void)
 {
     static const GUID face_iid =
-        { 0xb68f9a8c, 0x39e0, 0x4649, { 0xb2, 0xe4, 0x07, 0x0a, 0xb8, 0xa5, 0x79, 0xb3 } };
+        { 0x8d1f4c20, 0x7b3a, 0x4e55, { 0x9a, 0x2c, 0x1f, 0x6e, 0x0b, 0x7d, 0x3c, 0x84 } };
     const struct winrt_face_entry faces[] =
     {
         { &face_iid, &tracker_primary_marker },
