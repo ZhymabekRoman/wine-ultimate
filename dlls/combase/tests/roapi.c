@@ -2667,6 +2667,20 @@ static void test_provider_failure_not_masked_by_fallback(void)
 START_TEST(roapi)
 {
     BOOL ret;
+    {
+        /* Remove the exe-stem copy left by a previous run: once the file
+         * exists, the sibling-module route may load and lock it before the
+         * binder-name-map test copies it again, turning CopyFileW into
+         * ERROR_SHARING_VIOLATION (error 32) on the second suite run. */
+        WCHAR stem_path[MAX_PATH];
+        DWORD stem_len = GetModuleFileNameW(NULL, stem_path, ARRAY_SIZE(stem_path));
+        WCHAR *stem_slash = stem_len ? wcsrchr(stem_path, '\\') : NULL;
+        if (stem_slash)
+        {
+            lstrcpyW(stem_slash + 1, L"combase_test.dll");
+            DeleteFileW(stem_path);
+        }
+    }
 
     load_resource(L"wine.combase.test.dll");
 
