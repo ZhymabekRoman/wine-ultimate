@@ -4741,6 +4741,28 @@ static void test_CoreviewRootImplicitContent( void )
     IInspectable_Release( root );
 }
 
+static void test_IXamlTypeCanonicalIid(void)
+{
+    static const GUID iid_xaml_type_uwp =
+        { 0x7920eab1, 0xa2e5, 0x479a, { 0xbd, 0x50, 0x6c, 0xef, 0x3c, 0x0b, 0x49, 0x70 } };
+    static const GUID iid_xaml_type_winui3 =
+        { 0xd24219df, 0x7ec9, 0x57f1, { 0xa2, 0x7b, 0x6a, 0xf2, 0x51, 0xd9, 0xc5, 0xbc } };
+    HMODULE hmod;
+    BOOL (*qis)( const WCHAR *, const GUID * );
+
+    hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    ok( !!hmod, "windows.ui.xaml.dll module\n" );
+    if (!hmod) return;
+    qis = (void *)GetProcAddress( hmod, "uwp_test_cached_xaml_type_qis" );
+    ok( !!qis, "uwp_test_cached_xaml_type_qis exported\n" );
+    if (!qis) return;
+
+    ok( qis( L"Windows.UI.Xaml.Controls.SplitView", &iid_xaml_type_uwp ),
+        "cached UWP IXamlType serves canonical Windows.UI.Xaml.Markup.IXamlType IID\n" );
+    ok( qis( L"Microsoft.UI.Xaml.Controls.SplitView", &iid_xaml_type_winui3 ),
+        "cached WinUI3 IXamlType serves canonical Microsoft.UI.Xaml.Markup.IXamlType IID\n" );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -4784,6 +4806,7 @@ START_TEST(xaml)
     test_CxrlLoaderLifetime();
     test_WinUI3WindowsXamlManagerStatics();
     test_CoreviewRootImplicitContent();
+    test_IXamlTypeCanonicalIid();
 
     RoUninitialize();
 }

@@ -1618,3 +1618,19 @@ struct xaml_type *uwp_provider_get_xaml_type_cached( struct xaml_metadata_provid
     }
     return xt;
 }
+
+/* Test hook: instantiate the cached IXamlType for a type name and QI it with
+ * a given IID (pins the served IXamlType identity against the WinRT header). */
+BOOL uwp_test_cached_xaml_type_qis( const WCHAR *full_name, REFIID iid )
+{
+    void *type = NULL, *qi = NULL;
+    HRESULT hr;
+
+    if (!full_name || !iid) return FALSE;
+    hr = xaml_metadata_cache_get_type( full_name, &type );
+    if (FAILED(hr) || !type) return FALSE;
+    hr = IInspectable_QueryInterface( (IInspectable *)type, iid, &qi );
+    if (qi) IInspectable_Release( (IInspectable *)qi );
+    IInspectable_Release( (IInspectable *)type );
+    return SUCCEEDED(hr) && qi != NULL;
+}

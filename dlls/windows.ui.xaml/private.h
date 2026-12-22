@@ -165,6 +165,7 @@ IInspectable *xaml_pm_get_default_value( IPropertyMetadata *pm );
 
 const struct xaml_app_caps *xaml_get_app_caps( void );
 HRESULT xaml_metadata_cache_get_type_hstring( HSTRING full_name, void **out );
+BOOL uwp_test_cached_xaml_type_qis( const WCHAR *full_name, REFIID iid );
 BOOL xaml_winmd_get_base_type( const WCHAR *full_name, WCHAR *out, DWORD cch, BOOL *abstract );
 struct uwp_element;
 HRESULT uwp_vec_create( struct uwp_element *owner, IInspectable **out );

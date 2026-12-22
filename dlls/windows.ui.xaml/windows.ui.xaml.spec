@@ -35,3 +35,5 @@
 @ stdcall xbf_coreview_root_store_inst(ptr)
 # test hook: drive a root arrange pass on a wine-side element (SizeChanged/first-size tests)
 @ stdcall uwp_test_arrange_root(ptr ptr)
+# test hook: QI the cached IXamlType for a type name with a caller-supplied IID
+@ stdcall uwp_test_cached_xaml_type_qis(ptr ptr)
