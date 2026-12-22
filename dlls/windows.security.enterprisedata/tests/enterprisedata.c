@@ -590,6 +590,78 @@ static void test_kernel_event_null_sentinel(void)
     ok( event.count == WINRT_EVENT_MAX, "overflow add changed count to %Iu.\n", event.count );
 }
 
+/* L7/L8 kernel unit (2e53056635f, a673933105a): activation clears *instance
+ * on entry and on every failure path; a non-constructible type (NULL activate)
+ * answers CLASS_E_CLASSNOTAVAILABLE with *instance NULL and no callback call. */
+static int test_activate_calls;
+static int test_activate_marker;
+static HRESULT test_activate_result;
+
+static HRESULT WINAPI test_activate_body( void *owner, void **instance )
+{
+    test_activate_calls++;
+    *instance = &test_activate_marker;
+    return test_activate_result;
+}
+
+static void test_kernel_activate_null_out(void)
+{
+    const struct winrt_type nonconstructible_type =
+    {
+        "non-constructible synthetic",
+        NULL,
+        0,
+        WINRT_FLAG_NONCONSTRUCTIBLE,
+        NULL,
+        NULL,
+    };
+    void *instance = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    test_activate_calls = 0;
+    test_activate_result = S_OK;
+
+    /* NULL out pointer is rejected before any callback call */
+    hr = winrt_activate_instance( test_activate_body, &test_activate_marker, NULL );
+    ok( hr == E_POINTER, "NULL instance got hr %#lx.\n", hr );
+    ok( test_activate_calls == 0, "NULL instance called activate %d times.\n",
+        test_activate_calls );
+
+    /* successful activation serves the callback's instance */
+    hr = winrt_activate_instance( test_activate_body, &test_activate_marker, &instance );
+    ok( hr == S_OK, "successful activation got hr %#lx.\n", hr );
+    ok( instance == &test_activate_marker, "successful activation instance %p, expected %p.\n",
+        instance, &test_activate_marker );
+    ok( test_activate_calls == 1, "successful activation called activate %d times.\n",
+        test_activate_calls );
+
+    /* a failing callback that wrote an instance is cleared on the failure path */
+    test_activate_result = E_FAIL;
+    instance = (void *)0xdeadbeef;
+    hr = winrt_activate_instance( test_activate_body, &test_activate_marker, &instance );
+    ok( hr == E_FAIL, "failed activation got hr %#lx.\n", hr );
+    ok( instance == NULL, "failed activation left instance %p, expected NULL.\n", instance );
+
+    test_activate_result = E_OUTOFMEMORY;
+    instance = (void *)0xdeadbeef;
+    hr = winrt_activate_instance( test_activate_body, &test_activate_marker, &instance );
+    ok( hr == E_OUTOFMEMORY, "OOM activation got hr %#lx.\n", hr );
+    ok( instance == NULL, "OOM activation left instance %p, expected NULL.\n", instance );
+
+    /* non-constructible: CLASS_E_CLASSNOTAVAILABLE, *instance NULL, no call */
+    test_activate_calls = 0;
+    instance = (void *)0xdeadbeef;
+    hr = winrt_activate_instance( nonconstructible_type.activate,
+                                  &test_activate_marker, &instance );
+    ok( hr == CLASS_E_CLASSNOTAVAILABLE,
+        "non-constructible activation got hr %#lx.\n", hr );
+    ok( instance == NULL, "non-constructible activation left instance %p.\n", instance );
+    ok( test_activate_calls == 0,
+        "non-constructible activation called the callback %d times.\n", test_activate_calls );
+    ok( nonconstructible_type.flags & WINRT_FLAG_NONCONSTRUCTIBLE,
+        "non-constructible type lost its flag.\n" );
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -607,6 +679,7 @@ START_TEST(enterprisedata)
     test_kernel_vector_e_bounds_clears_out();
     test_kernel_deferred_fire_async();
     test_kernel_event_null_sentinel();
+    test_kernel_activate_null_out();
 
     RoUninitialize();
 }
