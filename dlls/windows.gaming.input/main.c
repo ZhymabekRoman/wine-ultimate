@@ -210,6 +210,14 @@ BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
     case DLL_PROCESS_ATTACH:
         DisableThreadLibraryCalls( instance );
         windows_gaming_input = instance;
+        condition_object_init();
+        constant_object_init();
+        controller_object_init();
+        gamepad_object_init();
+        manager_object_init();
+        periodic_object_init();
+        racing_wheel_object_init();
+        ramp_object_init();
         break;
     }
     return TRUE;

@@ -46,7 +46,7 @@ struct provider
 {
     IWineGameControllerProvider IWineGameControllerProvider_iface;
     IGameControllerProvider IGameControllerProvider_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     IDirectInputDevice8W *dinput_device;
     WCHAR device_path[MAX_PATH];
@@ -65,6 +65,30 @@ struct provider
     HANDLE device;
 };
 
+static void WINAPI provider_destroy( struct winrt_obj *obj )
+{
+    struct provider *impl = CONTAINING_RECORD( obj, struct provider, core );
+
+    IDirectInputDevice8_Release( impl->dinput_device );
+    HidD_FreePreparsedData( impl->preparsed );
+    CloseHandle( impl->device );
+    free( impl->report_buf );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry provider_faces[] =
+{
+    { &IID_IWineGameControllerProvider, offsetof( struct provider, IWineGameControllerProvider_iface ) },
+    { &IID_IGameControllerProvider, offsetof( struct provider, IGameControllerProvider_iface ) },
+};
+static const struct winrt_type provider_type =
+{
+    "Windows.Gaming.Input.GameControllerProvider",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, provider_destroy, NULL, 0,
+    provider_faces, ARRAY_SIZE( provider_faces ),
+};
+
 static inline struct provider *impl_from_IWineGameControllerProvider( IWineGameControllerProvider *iface )
 {
     return CONTAINING_RECORD( iface, struct provider, IWineGameControllerProvider_iface );
@@ -76,30 +100,14 @@ static HRESULT WINAPI wine_provider_QueryInterface( IWineGameControllerProvider 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IWineGameControllerProvider ))
-    {
-        IInspectable_AddRef( (*out = &impl->IWineGameControllerProvider_iface) );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IGameControllerProvider ))
-    {
-        IInspectable_AddRef( (*out = &impl->IGameControllerProvider_iface) );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI wine_provider_AddRef( IWineGameControllerProvider *iface )
 {
     struct provider *impl = impl_from_IWineGameControllerProvider( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -107,38 +115,26 @@ static ULONG WINAPI wine_provider_AddRef( IWineGameControllerProvider *iface )
 static ULONG WINAPI wine_provider_Release( IWineGameControllerProvider *iface )
 {
     struct provider *impl = impl_from_IWineGameControllerProvider( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        IDirectInputDevice8_Release( impl->dinput_device );
-        HidD_FreePreparsedData( impl->preparsed );
-        CloseHandle( impl->device );
-        free( impl->report_buf );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI wine_provider_GetIids( IWineGameControllerProvider *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &provider_type, iid_count, iids );
 }
 
 static HRESULT WINAPI wine_provider_GetRuntimeClassName( IWineGameControllerProvider *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
+    if (class_name) *class_name = NULL;
     return E_NOTIMPL;
 }
 
 static HRESULT WINAPI wine_provider_GetTrustLevel( IWineGameControllerProvider *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI wine_provider_get_NonRoamableId( IWineGameControllerProvider *iface, HSTRING *value )
@@ -791,7 +787,7 @@ void provider_create( const WCHAR *device_path )
     impl->IGameControllerProvider_iface.lpVtbl = &game_provider_vtbl;
     IDirectInputDevice_AddRef( dinput_device );
     impl->dinput_device = dinput_device;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &provider_type, &impl->IWineGameControllerProvider_iface );
 
     wcscpy( impl->device_path, device_path );
     list_init( &impl->entry );

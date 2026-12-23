@@ -41,9 +41,19 @@
 
 #include "wine/debug.h"
 #include "wine/list.h"
+#include "wine/winrt_object.h"
 
 #include "provider.h"
 #include "async_private.h"
+
+extern void condition_object_init( void );
+extern void constant_object_init( void );
+extern void controller_object_init( void );
+extern void gamepad_object_init( void );
+extern void manager_object_init( void );
+extern void periodic_object_init( void );
+extern void racing_wheel_object_init( void );
+extern void ramp_object_init( void );
 
 extern HINSTANCE windows_gaming_input;
 extern ICustomGameControllerFactory *controller_factory;

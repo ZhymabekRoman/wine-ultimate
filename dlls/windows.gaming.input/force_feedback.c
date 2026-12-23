@@ -35,7 +35,7 @@ struct effect
     IWineForceFeedbackEffectImpl IWineForceFeedbackEffectImpl_iface;
     IForceFeedbackEffect IForceFeedbackEffect_iface;
     IInspectable *IInspectable_outer;
-    LONG ref;
+    struct winrt_obj core;
 
     CRITICAL_SECTION cs;
     IDirectInputEffect *effect;
@@ -52,6 +52,29 @@ struct effect
     DIEFFECT params;
 };
 
+static void WINAPI force_feedback_effect_destroy( struct winrt_obj *obj )
+{
+    struct effect *impl = CONTAINING_RECORD( obj, struct effect, core );
+
+    if (impl->effect) IDirectInputEffect_Release( impl->effect );
+    impl->cs.DebugInfo->Spare[0] = 0;
+    DeleteCriticalSection( &impl->cs );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry force_feedback_effect_faces[] =
+{
+    { &IID_IWineForceFeedbackEffectImpl, offsetof( struct effect, IWineForceFeedbackEffectImpl_iface ) },
+    { &IID_IForceFeedbackEffect, offsetof( struct effect, IForceFeedbackEffect_iface ) },
+};
+static const struct winrt_type force_feedback_effect_type =
+{
+    "Windows.Gaming.Input.ForceFeedback.ForceFeedbackEffect",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, force_feedback_effect_destroy, NULL, 0,
+    force_feedback_effect_faces, ARRAY_SIZE( force_feedback_effect_faces ),
+};
+
 static inline struct effect *impl_from_IWineForceFeedbackEffectImpl( IWineForceFeedbackEffectImpl *iface )
 {
     return CONTAINING_RECORD( iface, struct effect, IWineForceFeedbackEffectImpl_iface );
@@ -63,30 +86,24 @@ static HRESULT WINAPI effect_impl_QueryInterface( IWineForceFeedbackEffectImpl *
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IWineForceFeedbackEffectImpl ))
-    {
-        IWineForceFeedbackEffectImpl_AddRef( (*out = &impl->IWineForceFeedbackEffectImpl_iface) );
-        return S_OK;
-    }
+    if (!out) return E_POINTER;
 
+    /* IForceFeedbackEffect keeps the legacy outer delegation: its AddRef/
+     * Release go through IInspectable_outer, not this inner control block. */
     if (IsEqualGUID( iid, &IID_IForceFeedbackEffect ))
     {
-        IInspectable_AddRef( (*out = &impl->IForceFeedbackEffect_iface) );
+        *out = &impl->IForceFeedbackEffect_iface;
+        IInspectable_AddRef( *out );
         return S_OK;
     }
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI effect_impl_AddRef( IWineForceFeedbackEffectImpl *iface )
 {
     struct effect *impl = impl_from_IWineForceFeedbackEffectImpl( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -94,18 +111,8 @@ static ULONG WINAPI effect_impl_AddRef( IWineForceFeedbackEffectImpl *iface )
 static ULONG WINAPI effect_impl_Release( IWineForceFeedbackEffectImpl *iface )
 {
     struct effect *impl = impl_from_IWineForceFeedbackEffectImpl( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->effect) IDirectInputEffect_Release( impl->effect );
-        impl->cs.DebugInfo->Spare[0] = 0;
-        DeleteCriticalSection( &impl->cs );
-        free( impl );
-    }
-
     return ref;
 }
 
@@ -354,7 +361,7 @@ HRESULT force_feedback_effect_create( enum WineForceFeedbackEffectType type, IIn
     impl->IWineForceFeedbackEffectImpl_iface.lpVtbl = &effect_impl_vtbl;
     impl->IForceFeedbackEffect_iface.lpVtbl = &effect_vtbl;
     impl->IInspectable_outer = outer;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &force_feedback_effect_type, &impl->IWineForceFeedbackEffectImpl_iface );
 
     switch (type)
     {
@@ -431,9 +438,29 @@ HRESULT force_feedback_effect_create( enum WineForceFeedbackEffectType type, IIn
 struct motor
 {
     IForceFeedbackMotor IForceFeedbackMotor_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     IDirectInputDevice8W *device;
+};
+
+static void WINAPI force_feedback_motor_destroy( struct winrt_obj *obj )
+{
+    struct motor *impl = CONTAINING_RECORD( obj, struct motor, core );
+
+    IDirectInputDevice8_Release( impl->device );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry force_feedback_motor_faces[] =
+{
+    { &IID_IForceFeedbackMotor, offsetof( struct motor, IForceFeedbackMotor_iface ) },
+};
+static const struct winrt_type force_feedback_motor_type =
+{
+    "Windows.Gaming.Input.ForceFeedback.ForceFeedbackMotor",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, force_feedback_motor_destroy, NULL, 0,
+    force_feedback_motor_faces, ARRAY_SIZE( force_feedback_motor_faces ),
 };
 
 static inline struct motor *impl_from_IForceFeedbackMotor( IForceFeedbackMotor *iface )
@@ -447,24 +474,14 @@ static HRESULT WINAPI motor_QueryInterface( IForceFeedbackMotor *iface, REFIID i
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IForceFeedbackMotor ))
-    {
-        IInspectable_AddRef( (*out = &impl->IForceFeedbackMotor_iface) );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI motor_AddRef( IForceFeedbackMotor *iface )
 {
     struct motor *impl = impl_from_IForceFeedbackMotor( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -472,23 +489,14 @@ static ULONG WINAPI motor_AddRef( IForceFeedbackMotor *iface )
 static ULONG WINAPI motor_Release( IForceFeedbackMotor *iface )
 {
     struct motor *impl = impl_from_IForceFeedbackMotor( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        IDirectInputDevice8_Release( impl->device );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI motor_GetIids( IForceFeedbackMotor *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &force_feedback_motor_type, iid_count, iids );
 }
 
 static HRESULT WINAPI motor_GetRuntimeClassName( IForceFeedbackMotor *iface, HSTRING *class_name )
@@ -500,8 +508,8 @@ static HRESULT WINAPI motor_GetRuntimeClassName( IForceFeedbackMotor *iface, HST
 
 static HRESULT WINAPI motor_GetTrustLevel( IForceFeedbackMotor *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI motor_get_AreEffectsPaused( IForceFeedbackMotor *iface, BOOLEAN *value )
@@ -833,7 +841,7 @@ HRESULT force_feedback_motor_create( IDirectInputDevice8W *device, IForceFeedbac
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IForceFeedbackMotor_iface.lpVtbl = &motor_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &force_feedback_motor_type, &impl->IForceFeedbackMotor_iface );
 
     IDirectInputDevice_AddRef( device );
     impl->device = device;

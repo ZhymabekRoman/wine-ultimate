@@ -62,10 +62,33 @@ struct racing_wheel
     IGameControllerInputSink IGameControllerInputSink_iface;
     IRacingWheel IRacingWheel_iface;
     IGameController *IGameController_outer;
-    LONG ref;
+    struct winrt_obj core;
 
     IGameControllerProvider *provider;
     IWineGameControllerProvider *wine_provider;
+};
+
+static void WINAPI racing_wheel_destroy( struct winrt_obj *obj )
+{
+    struct racing_wheel *impl = CONTAINING_RECORD( obj, struct racing_wheel, core );
+
+    if (impl->wine_provider) IWineGameControllerProvider_Release( impl->wine_provider );
+    IGameControllerProvider_Release( impl->provider );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry racing_wheel_faces[] =
+{
+    { &IID_IGameControllerImpl, offsetof( struct racing_wheel, IGameControllerImpl_iface ) },
+    { &IID_IGameControllerInputSink, offsetof( struct racing_wheel, IGameControllerInputSink_iface ) },
+    { &IID_IRacingWheel, offsetof( struct racing_wheel, IRacingWheel_iface ) },
+};
+static const struct winrt_type racing_wheel_type =
+{
+    "Windows.Gaming.Input.RacingWheel",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, racing_wheel_destroy, NULL, 0,
+    racing_wheel_faces, ARRAY_SIZE( racing_wheel_faces ),
 };
 
 static inline struct racing_wheel *impl_from_IGameControllerImpl( IGameControllerImpl *iface )
@@ -79,14 +102,10 @@ static HRESULT WINAPI controller_QueryInterface( IGameControllerImpl *iface, REF
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IGameControllerImpl ))
-    {
-        IInspectable_AddRef( (*out = &impl->IGameControllerImpl_iface) );
-        return S_OK;
-    }
+    if (!out) return E_POINTER;
 
+    /* The wrapper faces carry DEFINE_IINSPECTABLE_OUTER forwarding through
+     * IGameController_outer; keep the legacy AddRef on the arriving face. */
     if (IsEqualGUID( iid, &IID_IGameControllerInputSink ))
     {
         IInspectable_AddRef( (*out = &impl->IGameControllerInputSink_iface) );
@@ -99,15 +118,13 @@ static HRESULT WINAPI controller_QueryInterface( IGameControllerImpl *iface, REF
         return S_OK;
     }
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI controller_AddRef( IGameControllerImpl *iface )
 {
     struct racing_wheel *impl = impl_from_IGameControllerImpl( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -115,24 +132,15 @@ static ULONG WINAPI controller_AddRef( IGameControllerImpl *iface )
 static ULONG WINAPI controller_Release( IGameControllerImpl *iface )
 {
     struct racing_wheel *impl = impl_from_IGameControllerImpl( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->wine_provider) IWineGameControllerProvider_Release( impl->wine_provider );
-        IGameControllerProvider_Release( impl->provider );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI controller_GetIids( IGameControllerImpl *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &racing_wheel_type, iid_count, iids );
 }
 
 static HRESULT WINAPI controller_GetRuntimeClassName( IGameControllerImpl *iface, HSTRING *class_name )
@@ -143,8 +151,8 @@ static HRESULT WINAPI controller_GetRuntimeClassName( IGameControllerImpl *iface
 
 static HRESULT WINAPI controller_GetTrustLevel( IGameControllerImpl *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI controller_Initialize( IGameControllerImpl *iface, IGameController *outer,
@@ -291,7 +299,22 @@ struct racing_wheel_statics
     IRacingWheelStatics IRacingWheelStatics_iface;
     IRacingWheelStatics2 IRacingWheelStatics2_iface;
     ICustomGameControllerFactory ICustomGameControllerFactory_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry racing_wheel_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct racing_wheel_statics, IActivationFactory_iface ) },
+    { &IID_IRacingWheelStatics, offsetof( struct racing_wheel_statics, IRacingWheelStatics_iface ) },
+    { &IID_IRacingWheelStatics2, offsetof( struct racing_wheel_statics, IRacingWheelStatics2_iface ) },
+    { &IID_ICustomGameControllerFactory, offsetof( struct racing_wheel_statics, ICustomGameControllerFactory_iface ) },
+};
+static const struct winrt_type racing_wheel_statics_type =
+{
+    "Windows.Gaming.Input.RacingWheel",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    racing_wheel_statics_faces, ARRAY_SIZE( racing_wheel_statics_faces ),
 };
 
 static inline struct racing_wheel_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -305,42 +328,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        IInspectable_AddRef( (*out = &impl->IActivationFactory_iface) );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IRacingWheelStatics ))
-    {
-        IInspectable_AddRef( (*out = &impl->IRacingWheelStatics_iface) );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IRacingWheelStatics2 ))
-    {
-        IInspectable_AddRef( (*out = &impl->IRacingWheelStatics2_iface) );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_ICustomGameControllerFactory ))
-    {
-        IInspectable_AddRef( (*out = &impl->ICustomGameControllerFactory_iface) );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct racing_wheel_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -348,27 +343,27 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct racing_wheel_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &racing_wheel_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Gaming.Input.RacingWheel";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -496,7 +491,7 @@ static HRESULT WINAPI controller_factory_CreateGameController( ICustomGameContro
     impl->IGameControllerImpl_iface.lpVtbl = &controller_vtbl;
     impl->IGameControllerInputSink_iface.lpVtbl = &input_sink_vtbl;
     impl->IRacingWheel_iface.lpVtbl = &racing_wheel_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &racing_wheel_type, &impl->IGameControllerImpl_iface );
 
     TRACE( "created RacingWheel %p\n", impl );
 
@@ -570,11 +565,16 @@ static const struct ICustomGameControllerFactoryVtbl controller_factory_vtbl =
 
 static struct racing_wheel_statics racing_wheel_statics =
 {
-    {&factory_vtbl},
-    {&statics_vtbl},
-    {&statics2_vtbl},
-    {&controller_factory_vtbl},
-    1,
+    .IActivationFactory_iface = {&factory_vtbl},
+    .IRacingWheelStatics_iface = {&statics_vtbl},
+    .IRacingWheelStatics2_iface = {&statics2_vtbl},
+    .ICustomGameControllerFactory_iface = {&controller_factory_vtbl},
 };
+
+void racing_wheel_object_init( void )
+{
+    winrt_obj_init_flat( &racing_wheel_statics.core, &racing_wheel_statics_type,
+                         &racing_wheel_statics.IActivationFactory_iface );
+}
 
 ICustomGameControllerFactory *racing_wheel_factory = &racing_wheel_statics.ICustomGameControllerFactory_iface;

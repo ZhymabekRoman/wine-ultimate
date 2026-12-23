@@ -63,10 +63,35 @@ struct controller
     IRawGameController IRawGameController_iface;
     IRawGameController2 IRawGameController2_iface;
     IGameController *IGameController_outer;
-    LONG ref;
+    struct winrt_obj core;
 
     IGameControllerProvider *provider;
     IWineGameControllerProvider *wine_provider;
+};
+
+static void WINAPI controller_destroy( struct winrt_obj *obj )
+{
+    struct controller *impl = CONTAINING_RECORD( obj, struct controller, core );
+
+    if (impl->wine_provider)
+        IWineGameControllerProvider_Release( impl->wine_provider );
+    IGameControllerProvider_Release( impl->provider );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry controller_faces[] =
+{
+    { &IID_IGameControllerImpl, offsetof( struct controller, IGameControllerImpl_iface ) },
+    { &IID_IGameControllerInputSink, offsetof( struct controller, IGameControllerInputSink_iface ) },
+    { &IID_IRawGameController, offsetof( struct controller, IRawGameController_iface ) },
+    { &IID_IRawGameController2, offsetof( struct controller, IRawGameController2_iface ) },
+};
+static const struct winrt_type controller_type =
+{
+    "Windows.Gaming.Input.RawGameController",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, controller_destroy, NULL, 0,
+    controller_faces, ARRAY_SIZE( controller_faces ),
 };
 
 static inline struct controller *impl_from_IGameControllerImpl( IGameControllerImpl *iface )
@@ -80,14 +105,10 @@ static HRESULT WINAPI controller_QueryInterface( IGameControllerImpl *iface, REF
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IGameControllerImpl ))
-    {
-        IInspectable_AddRef( (*out = &impl->IGameControllerImpl_iface) );
-        return S_OK;
-    }
+    if (!out) return E_POINTER;
 
+    /* The wrapper faces carry DEFINE_IINSPECTABLE_OUTER forwarding through
+     * IGameController_outer; keep the legacy AddRef on the arriving face. */
     if (IsEqualGUID( iid, &IID_IGameControllerInputSink ))
     {
         IInspectable_AddRef( (*out = &impl->IGameControllerInputSink_iface) );
@@ -106,15 +127,13 @@ static HRESULT WINAPI controller_QueryInterface( IGameControllerImpl *iface, REF
         return S_OK;
     }
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI controller_AddRef( IGameControllerImpl *iface )
 {
     struct controller *impl = impl_from_IGameControllerImpl( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -122,25 +141,15 @@ static ULONG WINAPI controller_AddRef( IGameControllerImpl *iface )
 static ULONG WINAPI controller_Release( IGameControllerImpl *iface )
 {
     struct controller *impl = impl_from_IGameControllerImpl( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->wine_provider)
-            IWineGameControllerProvider_Release( impl->wine_provider );
-        IGameControllerProvider_Release( impl->provider );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI controller_GetIids( IGameControllerImpl *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &controller_type, iid_count, iids );
 }
 
 static HRESULT WINAPI controller_GetRuntimeClassName( IGameControllerImpl *iface, HSTRING *class_name )
@@ -152,8 +161,8 @@ static HRESULT WINAPI controller_GetRuntimeClassName( IGameControllerImpl *iface
 
 static HRESULT WINAPI controller_GetTrustLevel( IGameControllerImpl *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI controller_Initialize( IGameControllerImpl *iface, IGameController *outer,
@@ -394,7 +403,21 @@ struct controller_statics
     IActivationFactory IActivationFactory_iface;
     IRawGameControllerStatics IRawGameControllerStatics_iface;
     ICustomGameControllerFactory ICustomGameControllerFactory_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry controller_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct controller_statics, IActivationFactory_iface ) },
+    { &IID_IRawGameControllerStatics, offsetof( struct controller_statics, IRawGameControllerStatics_iface ) },
+    { &IID_ICustomGameControllerFactory, offsetof( struct controller_statics, ICustomGameControllerFactory_iface ) },
+};
+static const struct winrt_type controller_statics_type =
+{
+    "Windows.Gaming.Input.RawGameController",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    controller_statics_faces, ARRAY_SIZE( controller_statics_faces ),
 };
 
 static inline struct controller_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -408,36 +431,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        IInspectable_AddRef( (*out = &impl->IActivationFactory_iface) );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IRawGameControllerStatics ))
-    {
-        IInspectable_AddRef( (*out = &impl->IRawGameControllerStatics_iface) );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_ICustomGameControllerFactory ))
-    {
-        IInspectable_AddRef( (*out = &impl->ICustomGameControllerFactory_iface) );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct controller_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -445,27 +446,27 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct controller_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &controller_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Gaming.Input.RawGameController";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -585,7 +586,7 @@ static HRESULT WINAPI controller_factory_CreateGameController( ICustomGameContro
     impl->IGameControllerInputSink_iface.lpVtbl = &input_sink_vtbl;
     impl->IRawGameController_iface.lpVtbl = &raw_controller_vtbl;
     impl->IRawGameController2_iface.lpVtbl = &raw_controller_2_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &controller_type, &impl->IGameControllerImpl_iface );
 
     TRACE( "created RawGameController %p\n", impl );
 
@@ -659,10 +660,15 @@ static const struct ICustomGameControllerFactoryVtbl controller_factory_vtbl =
 
 static struct controller_statics controller_statics =
 {
-    {&factory_vtbl},
-    {&statics_vtbl},
-    {&controller_factory_vtbl},
-    1,
+    .IActivationFactory_iface = {&factory_vtbl},
+    .IRawGameControllerStatics_iface = {&statics_vtbl},
+    .ICustomGameControllerFactory_iface = {&controller_factory_vtbl},
 };
+
+void controller_object_init( void )
+{
+    winrt_obj_init_flat( &controller_statics.core, &controller_statics_type,
+                         &controller_statics.IActivationFactory_iface );
+}
 
 ICustomGameControllerFactory *controller_factory = &controller_statics.ICustomGameControllerFactory_iface;

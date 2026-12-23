@@ -40,16 +40,48 @@ struct controller
     IGameController IGameController_iface;
     IGameControllerBatteryInfo IGameControllerBatteryInfo_iface;
     IInspectable *IInspectable_inner;
-    LONG ref;
+    struct winrt_obj core;
 
     struct list entry;
     IGameControllerProvider *provider;
     ICustomGameControllerFactory *factory;
 };
 
+static void WINAPI manager_controller_destroy( struct winrt_obj *obj )
+{
+    struct controller *impl = CONTAINING_RECORD( obj, struct controller, core );
+
+    /* guard against re-entry if inner releases an outer iface */
+    winrt_obj_addref( &impl->core );
+    IInspectable_Release( impl->IInspectable_inner );
+    ICustomGameControllerFactory_Release( impl->factory );
+    IGameControllerProvider_Release( impl->provider );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry manager_controller_faces[] =
+{
+    { &IID_IGameController, offsetof( struct controller, IGameController_iface ) },
+    { &IID_IGameControllerBatteryInfo, offsetof( struct controller, IGameControllerBatteryInfo_iface ) },
+};
+static const struct winrt_type manager_controller_type =
+{
+    "Windows.Gaming.Input.IGameController",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, manager_controller_destroy, NULL, 0,
+    manager_controller_faces, ARRAY_SIZE( manager_controller_faces ),
+};
+
 static inline struct controller *impl_from_IGameController( IGameController *iface )
 {
     return CONTAINING_RECORD( iface, struct controller, IGameController_iface );
+}
+
+static HRESULT WINAPI manager_controller_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct controller *impl = CONTAINING_RECORD( obj, struct controller, core );
+
+    return IInspectable_QueryInterface( impl->IInspectable_inner, iid, out );
 }
 
 static HRESULT WINAPI controller_QueryInterface( IGameController *iface, REFIID iid, void **out )
@@ -58,28 +90,14 @@ static HRESULT WINAPI controller_QueryInterface( IGameController *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IGameController ))
-    {
-        IInspectable_AddRef( (*out = &impl->IGameController_iface) );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IGameControllerBatteryInfo ))
-    {
-        IInspectable_AddRef( (*out = &impl->IGameControllerBatteryInfo_iface) );
-        return S_OK;
-    }
-
-    return IInspectable_QueryInterface( impl->IInspectable_inner, iid, out );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI controller_AddRef( IGameController *iface )
 {
     struct controller *impl = impl_from_IGameController( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -87,27 +105,15 @@ static ULONG WINAPI controller_AddRef( IGameController *iface )
 static ULONG WINAPI controller_Release( IGameController *iface )
 {
     struct controller *impl = impl_from_IGameController( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        /* guard against re-entry if inner releases an outer iface */
-        InterlockedIncrement( &impl->ref );
-        IInspectable_Release( impl->IInspectable_inner );
-        ICustomGameControllerFactory_Release( impl->factory );
-        IGameControllerProvider_Release( impl->provider );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI controller_GetIids( IGameController *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &manager_controller_type, iid_count, iids );
 }
 
 static HRESULT WINAPI controller_GetRuntimeClassName( IGameController *iface, HSTRING *class_name )
@@ -227,7 +233,21 @@ struct manager_statics
     IActivationFactory IActivationFactory_iface;
     IGameControllerFactoryManagerStatics IGameControllerFactoryManagerStatics_iface;
     IGameControllerFactoryManagerStatics2 IGameControllerFactoryManagerStatics2_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry manager_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct manager_statics, IActivationFactory_iface ) },
+    { &IID_IGameControllerFactoryManagerStatics, offsetof( struct manager_statics, IGameControllerFactoryManagerStatics_iface ) },
+    { &IID_IGameControllerFactoryManagerStatics2, offsetof( struct manager_statics, IGameControllerFactoryManagerStatics2_iface ) },
+};
+static const struct winrt_type manager_statics_type =
+{
+    "Windows.Gaming.Input.Custom.GameControllerFactoryManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    manager_statics_faces, ARRAY_SIZE( manager_statics_faces ),
 };
 
 static inline struct manager_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -241,36 +261,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        IInspectable_AddRef( (*out = &impl->IActivationFactory_iface) );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IGameControllerFactoryManagerStatics ))
-    {
-        IInspectable_AddRef( (*out = &impl->IGameControllerFactoryManagerStatics_iface) );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IGameControllerFactoryManagerStatics2 ))
-    {
-        IInspectable_AddRef( (*out = &impl->IGameControllerFactoryManagerStatics2_iface) );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct manager_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -278,27 +276,27 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct manager_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &manager_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Gaming.Input.Custom.GameControllerFactoryManager";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -418,11 +416,16 @@ static const struct IGameControllerFactoryManagerStatics2Vtbl statics2_vtbl =
 
 static struct manager_statics manager_statics =
 {
-    {&factory_vtbl},
-    {&statics_vtbl},
-    {&statics2_vtbl},
-    1,
+    .IActivationFactory_iface = {&factory_vtbl},
+    .IGameControllerFactoryManagerStatics_iface = {&statics_vtbl},
+    .IGameControllerFactoryManagerStatics2_iface = {&statics2_vtbl},
 };
+
+void manager_object_init( void )
+{
+    winrt_obj_init_flat( &manager_statics.core, &manager_statics_type,
+                         &manager_statics.IActivationFactory_iface );
+}
 
 IGameControllerFactoryManagerStatics2 *manager_factory = &manager_statics.IGameControllerFactoryManagerStatics2_iface;
 
@@ -436,7 +439,8 @@ static HRESULT controller_create( ICustomGameControllerFactory *factory, IGameCo
     if (!(impl = malloc(sizeof(*impl)))) return E_OUTOFMEMORY;
     impl->IGameController_iface.lpVtbl = &controller_vtbl;
     impl->IGameControllerBatteryInfo_iface.lpVtbl = &battery_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &manager_controller_type, &impl->IGameController_iface );
+    impl->core.tracker_face = manager_controller_tracker_face;
 
     if (FAILED(hr = ICustomGameControllerFactory_CreateGameController( factory, provider, &impl->IInspectable_inner )))
         WARN( "Failed to create game controller, hr %#lx\n", hr );
