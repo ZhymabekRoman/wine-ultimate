@@ -797,6 +797,8 @@ BOOL xbf_exec_push_object( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off 
 {
     struct xbf_exec_ctx *ec = st->ec;
     struct xbf_ctx *ctx = st->ctx;
+    xaml_dispatch_stats.xbf_push_object++;
+    xaml_dispatch_stats.xbf_op_counts[op]++;
     WORD tid;
     const WCHAR *cls_name = L"Windows.UI.Xaml.Controls.ContentControl";
     const WCHAR *short_n = L"";
@@ -1041,6 +1043,8 @@ BOOL xbf_exec_set_prop( struct xbf_sub_state *st, BYTE op )
     struct xbf_exec_ctx *ec = st->ec;
     struct xbf_ctx *ctx = st->ctx;
     WORD pid;
+    xaml_dispatch_stats.xbf_set_prop++;
+    xaml_dispatch_stats.xbf_op_counts[op]++;
     int vt = 0;
     double num = 0, vec4[4] = {0};
     WCHAR sbuf[256] = {0};
@@ -1217,6 +1221,7 @@ void xbf_exec_pop_object( struct xbf_sub_state *st )
     struct xbf_ctx *ctx = st->ctx;
     BYTE next_op;
 
+    xaml_dispatch_stats.xbf_pop_object++;
     if (st->obj_sp <= st->base_sp)
     {
         xbf_sub_clear_last_popped( st );
@@ -2242,6 +2247,8 @@ int xbf_exec_meta_ops( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off )
 {
     struct xbf_ctx *ctx = st->ctx;
 
+    xaml_dispatch_stats.xbf_meta_ops++;
+    xaml_dispatch_stats.xbf_op_counts[op]++;
     switch (op)
     {
     case 0x12:

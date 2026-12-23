@@ -1089,6 +1089,7 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
     static const GUID IID_IViewbox_local =
         { 0x510683e8, 0xd0fe, 0x5ef4, { 0x85, 0xbd, 0xe1, 0x13, 0x10, 0x76, 0xac, 0x22 } };
     if (!out) return E_POINTER;
+    xaml_dispatch_stats.xaml_qi_calls++;
     *out = NULL;
 
     /* Inline fast-paths for hottest IIDs */
@@ -1102,6 +1103,7 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
     {
         *out = &impl->IViewbox_iface;
         InterlockedIncrement( &impl->ref );
+        xaml_dispatch_stats.xaml_qi_inline_hits++;
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_UWP_ELEM_SELF ) ||
@@ -1110,12 +1112,14 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
     {
         *out = &impl->nondelegating_iface;
         InterlockedIncrement( &impl->ref );
+        xaml_dispatch_stats.xaml_qi_inline_hits++;
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_IDispatch ))
     {
         *out = &impl->IDispatch_iface;
         InterlockedIncrement( &impl->ref );
+        xaml_dispatch_stats.xaml_qi_inline_hits++;
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_IMarshal ))
@@ -1146,22 +1150,26 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
         {
             *out = &impl->IInspectable_iface;
             IInspectable_AddRef( impl->outer );
+            xaml_dispatch_stats.xaml_qi_inline_hits++;
             return S_OK;
         }
         *out = &impl->nondelegating_iface;
         InterlockedIncrement( &impl->ref );
+        xaml_dispatch_stats.xaml_qi_inline_hits++;
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         *out = &impl->IReferenceTracker_iface;
         InterlockedIncrement( &impl->ref );
+        xaml_dispatch_stats.xaml_qi_inline_hits++;
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_IWeakReferenceSource_local ))
     {
         *out = &impl->IWeakReferenceSource_iface;
         InterlockedIncrement( &impl->ref );
+        xaml_dispatch_stats.xaml_qi_inline_hits++;
         return S_OK;
     }
 
@@ -1223,6 +1231,7 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
         {
             *out = impl->visual;
             IDCompositionVisual_AddRef( impl->visual );
+            xaml_dispatch_stats.xaml_qi_generic_hits++;
             return S_OK;
         }
     }
@@ -1232,6 +1241,7 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
         /* WinUI3 DXAML elements forward the XamlRoot private face to the root;
          * the WebView2 control consumes it for the browser host window. */
         *out = &xamlroot_native_iface;
+        xaml_dispatch_stats.xaml_qi_generic_hits++;
         TRACE( "uwp_nondelegating_QI: %s -> IXamlRootNative on %s\n", debugstr_guid(iid), debugstr_w(impl->class_name) );
         return S_OK;
     }
@@ -1243,9 +1253,11 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
             IInspectable_AddRef( impl->outer );
         else
             InterlockedIncrement( &impl->ref );
+        xaml_dispatch_stats.xaml_qi_generic_hits++;
         return S_OK;
     }
 
+    xaml_dispatch_stats.xaml_qi_misses++;
     TRACE( "uwp_nondelegating_QI: %s not matched on %s\n", debugstr_guid(iid), debugstr_w(impl->class_name) );
     return E_NOINTERFACE;
 }

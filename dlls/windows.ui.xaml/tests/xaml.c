@@ -4790,6 +4790,52 @@ static void test_FabricatedGuidCollisionsFixed(void)
         "out-of-range index rejected\n" );
 }
 
+/* mrt100.dll's stale-transition-frame sweeper validates thread-list pointers
+ * without syscalls (SEH-guarded probe instead of VirtualQuery per field).
+ * The probe helpers are exported as WINE_ test hooks: valid memory reads and
+ * writes succeed, unmapped/guard/read-only addresses fail safely. */
+static void test_Mrt100SafeProbe(void)
+{
+    typedef BOOL (WINAPI *probe_read)( void *, void * );
+    typedef BOOL (WINAPI *probe_write)( void *, void * );
+    HMODULE mrt;
+    probe_read read_qword;
+    probe_write write_qword;
+    ULONG64 src = 0x1122334455667788ULL, dst = 0;
+    BYTE *mem;
+    DWORD old_prot;
+
+    mrt = LoadLibraryW( L"mrt100.dll" );
+    ok( !!mrt || broken( !mrt ), "LoadLibraryW(mrt100.dll)\n" );
+    if (!mrt) return;
+    read_qword = (void *)GetProcAddress( mrt, "WINE_Mrt100TestReadQword" );
+    write_qword = (void *)GetProcAddress( mrt, "WINE_Mrt100TestWriteQword" );
+    ok( !!read_qword, "WINE_Mrt100TestReadQword exported\n" );
+    ok( !!write_qword, "WINE_Mrt100TestWriteQword exported\n" );
+    if (!read_qword || !write_qword) return;
+
+    ok( !read_qword( NULL, &dst ), "NULL rejected\n" );
+    ok( !read_qword( (void *)0x1000, &dst ), "low address rejected\n" );
+    ok( !read_qword( (void *)0xdeadbeefdeadbeefULL, &dst ), "unmapped address rejected\n" );
+    ok( read_qword( &src, &dst ) && dst == src, "mapped qword read (%#I64x)\n", dst );
+    dst = 0;
+    ok( write_qword( &dst, &src ) && dst == src, "mapped qword write (%#I64x)\n", dst );
+    ok( !write_qword( (void *)0xdeadbeefdeadbeefULL, &src ), "unmapped write rejected\n" );
+
+    mem = VirtualAlloc( NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE );
+    ok( !!mem, "VirtualAlloc failed, err %lu\n", GetLastError() );
+    if (mem)
+    {
+        old_prot = 0;
+        ok( VirtualProtect( mem, 0x1000, PAGE_READONLY, &old_prot ), "VirtualProtect failed\n" );
+        ok( read_qword( mem, &dst ), "read-only page readable\n" );
+        ok( !write_qword( mem, &src ), "read-only page write rejected safely\n" );
+        VirtualFree( mem, 0, MEM_RELEASE );
+    }
+
+    FreeLibrary( mrt );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -4835,6 +4881,7 @@ START_TEST(xaml)
     test_CoreviewRootImplicitContent();
     test_IXamlTypeCanonicalIid();
     test_FabricatedGuidCollisionsFixed();
+    test_Mrt100SafeProbe();
 
     RoUninitialize();
 }

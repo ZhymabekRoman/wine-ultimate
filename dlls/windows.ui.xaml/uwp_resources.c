@@ -1763,6 +1763,7 @@ HRESULT uwp_rd_lookup( void *rd_key, void *key_obj, void **out_val )
     if (!out_val) return E_POINTER;
     *out_val = NULL;
     if (!key_obj) return 0x8000000b; /* E_BOUNDS */
+    xaml_dispatch_stats.rd_lookup_calls++;
 
     if (!uwp_unbox_string( key_obj, raw_str, ARRAY_SIZE(raw_str) ))
     {
@@ -1772,7 +1773,11 @@ HRESULT uwp_rd_lookup( void *rd_key, void *key_obj, void **out_val )
     uwp_extract_resource_key( raw_str, key_str, ARRAY_SIZE(key_str) );
 
     TRACE( "uwp_rd_lookup rd=%p key=%s\n", rd_key, debugstr_w(key_str) );
-    if (!key_str[0]) return 0x8000000b;
+    if (!key_str[0])
+    {
+        xaml_dispatch_stats.rd_lookup_misses++;
+        return 0x8000000b;
+    }
 
     uwp_ensure_app_resources_loaded();
     b = get_rd_bucket( rd_key, FALSE );
@@ -1785,10 +1790,12 @@ HRESULT uwp_rd_lookup( void *rd_key, void *key_obj, void **out_val )
         {
             *out_val = val;
             IInspectable_AddRef( val );
+            xaml_dispatch_stats.rd_lookup_hits++;
             return S_OK;
         }
     }
 
+    xaml_dispatch_stats.rd_lookup_misses++;
     return 0x8000000b; /* E_BOUNDS */
 }
 

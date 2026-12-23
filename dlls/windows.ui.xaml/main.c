@@ -1983,6 +1983,44 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     return E_NOINTERFACE;
 }
 
+struct xaml_dispatch_stats xaml_dispatch_stats;
+
+static void xaml_dispatch_stats_dump_impl( void )
+{
+    unsigned int i;
+
+    TRACE( "xaml dispatch stats: set_member=%llu set_member_obj=%llu getmember=%llu ok=%llu "
+           "key_lookups=%llu key_unique=%llu qi=%llu qi_inline=%llu qi_generic=%llu qi_miss=%llu "
+           "xbf_push=%llu xbf_set=%llu xbf_pop=%llu xbf_meta=%llu rd_lookup=%llu rd_hit=%llu rd_miss=%llu\n",
+           (unsigned long long)xaml_dispatch_stats.set_member_calls,
+           (unsigned long long)xaml_dispatch_stats.set_member_obj_calls,
+           (unsigned long long)xaml_dispatch_stats.set_member_getmember_calls,
+           (unsigned long long)xaml_dispatch_stats.set_member_getmember_ok,
+           (unsigned long long)xaml_dispatch_stats.set_member_key_lookups,
+           (unsigned long long)xaml_dispatch_stats.set_member_key_unique,
+           (unsigned long long)xaml_dispatch_stats.xaml_qi_calls,
+           (unsigned long long)xaml_dispatch_stats.xaml_qi_inline_hits,
+           (unsigned long long)xaml_dispatch_stats.xaml_qi_generic_hits,
+           (unsigned long long)xaml_dispatch_stats.xaml_qi_misses,
+           (unsigned long long)xaml_dispatch_stats.xbf_push_object,
+           (unsigned long long)xaml_dispatch_stats.xbf_set_prop,
+           (unsigned long long)xaml_dispatch_stats.xbf_pop_object,
+           (unsigned long long)xaml_dispatch_stats.xbf_meta_ops,
+           (unsigned long long)xaml_dispatch_stats.rd_lookup_calls,
+           (unsigned long long)xaml_dispatch_stats.rd_lookup_hits,
+           (unsigned long long)xaml_dispatch_stats.rd_lookup_misses );
+
+    for (i = 0; i < ARRAY_SIZE(xaml_dispatch_stats.xbf_op_counts); i++)
+        if (xaml_dispatch_stats.xbf_op_counts[i])
+            TRACE( "xaml dispatch op 0x%02x: %llu\n", i,
+                   (unsigned long long)xaml_dispatch_stats.xbf_op_counts[i] );
+}
+
+void xaml_dispatch_stats_dump( void )
+{
+    if (TRACE_ON(xaml)) xaml_dispatch_stats_dump_impl();
+}
+
 BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
 {
     if (reason == DLL_PROCESS_ATTACH)
@@ -1992,5 +2030,7 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
          * names the window class (and WM_CLASS) with the package short name. */
         xaml_package_warm();
     }
+    else if (reason == DLL_PROCESS_DETACH)
+        xaml_dispatch_stats_dump();
     return TRUE;
 }

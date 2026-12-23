@@ -14,6 +14,7 @@
 #include <intrin.h>
 #endif
 #include "wine/debug.h"
+#include "wine/exception.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(mrt100);
 
@@ -1114,20 +1115,96 @@ static void mark_gc_activity(void)
     }
 }
 
+/* The sweeper runs every 1 ms over the thread list; validating each field
+ * with VirtualQuery cost ~13k syscalls/s per .NET Native app (79% of the
+ * clock's user-mode instructions sat in the ntdll syscall dispatcher).
+ * Probe by SEH-guarded dereference instead: a freed/unmapped Thread object
+ * faults and is caught locally, at zero syscall cost in the common case. */
 static BOOL read_thread_qword(void *addr, ULONG64 *out)
 {
-    MEMORY_BASIC_INFORMATION mbi;
+    BOOL ok = FALSE;
 
     if (!addr || (ULONG_PTR)addr < 0x10000)
         return FALSE;
-    if (!VirtualQuery(addr, &mbi, sizeof(mbi)))
+    __TRY
+    {
+        *out = *(volatile ULONG64 *)addr;
+        ok = TRUE;
+    }
+    __EXCEPT_ALL
+    {
+        ok = FALSE;
+    }
+    __ENDTRY;
+    return ok;
+}
+
+static BOOL write_thread_qword(void *addr, ULONG64 val)
+{
+    BOOL ok = FALSE;
+
+    if (!addr || (ULONG_PTR)addr < 0x10000)
         return FALSE;
-    if (mbi.State != MEM_COMMIT ||
-        !(mbi.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE |
-                         PAGE_WRITECOPY | PAGE_EXECUTE_WRITECOPY)))
+    __TRY
+    {
+        *(volatile ULONG64 *)addr = val;
+        ok = TRUE;
+    }
+    __EXCEPT_ALL
+    {
+        ok = FALSE;
+    }
+    __ENDTRY;
+    return ok;
+}
+
+/* One SEH frame covers the whole Thread-node probe (three fields plus the
+ * optional stale-cache clear), instead of three frames per node. */
+static BOOL sweep_thread_node(char *th, ULONG64 *live, ULONG64 *cached, void **next,
+                              BOOL *invalidated)
+{
+    BOOL ok = FALSE;
+
+    *invalidated = FALSE;
+    if (!th || (ULONG_PTR)th < 0x10000)
         return FALSE;
-    *out = *(volatile ULONG64 *)addr;
+    __TRY
+    {
+        *live = *(volatile ULONG64 *)(th + 0x40);
+        *cached = *(volatile ULONG64 *)(th + 0x50);
+        *next = *(void *volatile *)(th + 0x58);
+        if (!*live && *cached)
+        {
+            *(void *volatile *)(th + 0x50) = NULL;
+            *invalidated = TRUE;
+        }
+        ok = TRUE;
+    }
+    __EXCEPT_ALL
+    {
+        ok = FALSE;
+    }
+    __ENDTRY;
+    return ok;
+}
+
+/* Test hooks for the SEH-guarded probe mechanism (dlls/windows.ui.xaml/tests). */
+BOOL WINAPI WINE_Mrt100TestReadQword( void *addr, void **out )
+{
+    ULONG64 v;
+
+    if (!read_thread_qword( addr, &v )) return FALSE;
+    if (out) *(ULONG64 *)out = v;
     return TRUE;
+}
+
+BOOL WINAPI WINE_Mrt100TestWriteQword( void *addr, void *val )
+{
+    ULONG64 v;
+
+    if (!val) return FALSE;
+    v = *(ULONG64 *)val;
+    return write_thread_qword( addr, v );
 }
 
 static HMODULE get_mrt100_app(void)
@@ -1192,16 +1269,17 @@ static void sweep_during_gc(void)
         read_thread_qword(th + 0x70, &poll);
 
         if (live && cached != live)
-            *(void *volatile *)(th + 0x50) = (void *)live;
+            write_thread_qword(th + 0x50, live);
         else if (!live && cached)
-            *(void *volatile *)(th + 0x50) = NULL;   /* dangling cache */
+            write_thread_qword(th + 0x50, 0);   /* dangling cache */
 
         mask = (live ? 1 : 0) | (cached ? 2 : 0) | (ack ? 4 : 0) |
                (poll ? 8 : 0) | ((ULONG64)n << 4);
         if (mask != last_mask[n])
         {
             last_mask[n] = mask;
-            tid32 = *(volatile ULONG32 *)(th + 0xa8);
+            tid32 = 0;
+            read_thread_qword(th + 0xa8, &tid32);
             poll_event(RK_THR_STATE, (tid32 << 32) | (mask & 0xf));
         }
         t = next;
@@ -1256,24 +1334,25 @@ static DWORD WINAPI sweeper_proc(LPVOID arg)
         for (t = get_thread_list_head(), n = 0; t && n < 256; n++)
         {
             char *th = (char *)t;
-            ULONG64 live, cached;
-            void *next;
+            ULONG64 live = 0, cached = 0;
+            void *next = NULL;
+            BOOL invalidated;
 
             /* The walk runs without the runtime's thread-store lock, so a
-             * detaching thread could free its Thread object under us;
-             * validate the object is mapped before dereferencing. */
-            if (!read_thread_qword(th + 0x40, &live) ||
-                !read_thread_qword(th + 0x50, &cached) ||
-                !read_thread_qword(th + 0x58, (ULONG64 *)&next))
+             * detaching thread could free its Thread object under us; the
+             * SEH-guarded node probe rejects an unmapped object without a
+             * VirtualQuery syscall per field. */
+            if (!sweep_thread_node(th, &live, &cached, &next, &invalidated))
                 break;
 
-            if (!live && cached)
+            if (invalidated)
             {
                 /* left native mode behind a stale cache: force the next GC
                  * suspension to re-examine this thread from its live state */
-                *(void *volatile *)(th + 0x50) = NULL;
+                ULONG64 tid64 = 0;
+                read_thread_qword(th + 0xa8, &tid64);
                 TRACE("invalidated stale cache for thread %lu\n",
-                      (ULONG)*(volatile ULONG32 *)(th + 0xa8));
+                      (ULONG)(ULONG32)tid64);
             }
             t = next;
         }

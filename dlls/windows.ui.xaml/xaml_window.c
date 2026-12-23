@@ -650,6 +650,7 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
     if (msg == WM_CLOSE)
     {
         /* Close button / Alt+F4: tear the window down and quit the message loop. */
+        xaml_dispatch_stats_dump();
         DestroyWindow( hwnd );
         PostQuitMessage( 0 );
         return 0;

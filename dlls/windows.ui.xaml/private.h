@@ -82,6 +82,34 @@ extern IActivationFactory *content_control_factory;
 extern IActivationFactory *element_factory;
 extern IActivationFactory *resource_dictionary_factory;
 extern IActivationFactory *canvas_factory;
+
+/* Dispatch-layer counters, dumped once at DLL detach through the xaml TRACE
+ * channel.  Counts are plain increments: they only serve profiling runs and
+ * are approximate under contention. */
+struct xaml_dispatch_stats
+{
+    UINT64 set_member_calls;
+    UINT64 set_member_obj_calls;
+    UINT64 set_member_getmember_calls;
+    UINT64 set_member_getmember_ok;
+    UINT64 set_member_key_lookups;
+    UINT64 set_member_key_unique;
+    UINT64 xaml_qi_calls;
+    UINT64 xaml_qi_inline_hits;
+    UINT64 xaml_qi_generic_hits;
+    UINT64 xaml_qi_misses;
+    UINT64 xbf_push_object;
+    UINT64 xbf_set_prop;
+    UINT64 xbf_pop_object;
+    UINT64 xbf_meta_ops;
+    UINT64 xbf_op_counts[256];
+    UINT64 rd_lookup_calls;
+    UINT64 rd_lookup_hits;
+    UINT64 rd_lookup_misses;
+};
+extern struct xaml_dispatch_stats xaml_dispatch_stats;
+void xaml_dispatch_stats_note_set_key( const WCHAR *owner, const WCHAR *prop );
+void xaml_dispatch_stats_dump( void );
 HRESULT dependency_property_create( IPropertyMetadata *metadata, IDependencyProperty **out );
 HRESULT xaml_create_page( void *type_name_ptr, IInspectable **out );
 HRESULT xaml_create_dcomp_visual( IDCompositionVisual **out_visual );

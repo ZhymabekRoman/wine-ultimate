@@ -44,6 +44,36 @@ struct xaml_member_cache_entry
 static SRWLOCK g_member_cache_lock = SRWLOCK_INIT;
 static struct xaml_member_cache_entry g_member_cache[2048];
 
+/* Dispatch instrumentation: distinct owner.prop keys observed by the custom
+ * member setter.  FNV-64 hash table, no locking (profiling counters only). */
+static ULONG64 g_set_key_hashes[4096];
+static UINT64 g_set_key_unique;
+
+void xaml_dispatch_stats_note_set_key( const WCHAR *owner, const WCHAR *prop )
+{
+    const WCHAR *p;
+    ULONG64 h = 1469598103934665603ull;
+    unsigned int idx, probe;
+
+    xaml_dispatch_stats.set_member_key_lookups++;
+    for (p = owner; p && *p; p++) h = (h ^ (UINT16)*p) * 1099511628211ull;
+    h = (h ^ 0x2e) * 1099511628211ull; /* '.' separator */
+    for (p = prop; p && *p; p++) h = (h ^ (UINT16)*p) * 1099511628211ull;
+    idx = (unsigned int)(h & 4095);
+    for (probe = 0; probe < 64; probe++)
+    {
+        unsigned int slot = (idx + probe) & 4095;
+        if (!g_set_key_hashes[slot])
+        {
+            g_set_key_hashes[slot] = h ? h : 1;
+            g_set_key_unique++;
+            xaml_dispatch_stats.set_member_key_unique = g_set_key_unique;
+            return;
+        }
+        if (g_set_key_hashes[slot] == h) return;
+    }
+}
+
 BOOL uwp_get_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
                                  const WCHAR *prop_name, void *target_obj, IInspectable **out_val )
 {
@@ -290,6 +320,8 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
     HRESULT hr = E_FAIL;
 
     if (!app_outer || !owner_type_name || !prop_name || !target_obj || !str_val) return;
+    xaml_dispatch_stats.set_member_calls++;
+    xaml_dispatch_stats_note_set_key( owner_type_name, prop_name );
     if (FAILED(uwp_qi_metadata_provider( app_outer, &provider )) || !provider)
         return;
 
@@ -302,6 +334,7 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
         if (xt->lpVtbl->GetMember && SUCCEEDED(WindowsCreateString( prop_name, wcslen(prop_name), &h_prop )))
         {
             HRESULT gm_hr = E_FAIL;
+            xaml_dispatch_stats.set_member_getmember_calls++;
             __TRY
             {
                 gm_hr = xt->lpVtbl->GetMember( xt, h_prop, (struct xaml_member **)&member );
@@ -312,6 +345,7 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
             {
                 struct xaml_member *xm = (struct xaml_member *)member;
                 HRESULT gt_hr = E_FAIL;
+                xaml_dispatch_stats.set_member_getmember_ok++;
                 /* stub member types raise from get_Type; catch so the raise
                  * cannot escape unhandled */
                 __TRY { gt_hr = xm->lpVtbl->get_Type( xm, (struct xaml_type **)&member_type ); }
@@ -489,6 +523,8 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
     BOOL ok = FALSE;
 
     if (!app_outer || !owner_type_name || !prop_name || !target_obj || !val_obj) return FALSE;
+    xaml_dispatch_stats.set_member_obj_calls++;
+    xaml_dispatch_stats_note_set_key( owner_type_name, prop_name );
     if (FAILED(uwp_qi_metadata_provider( app_outer, &provider )) || !provider)
         return FALSE;
 
@@ -503,6 +539,7 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
         if (xt->lpVtbl->GetMember && SUCCEEDED(WindowsCreateString( prop_name, wcslen(prop_name), &h_prop )))
         {
             HRESULT gm_hr = E_FAIL;
+            xaml_dispatch_stats.set_member_getmember_calls++;
             __TRY
             {
                 gm_hr = xt->lpVtbl->GetMember( xt, h_prop, (struct xaml_member **)&member );
@@ -515,6 +552,7 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
             {
                 struct xaml_member *xm = (struct xaml_member *)member;
                 BOOL type_mismatch = FALSE, is_collection = FALSE;
+                xaml_dispatch_stats.set_member_getmember_ok++;
                 struct xaml_type *mt = NULL;
                 HRESULT gt_hr = E_FAIL;
                 /* XamlSystemBaseType stubs raise from get_Type; the raise
