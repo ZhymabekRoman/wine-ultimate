@@ -1990,7 +1990,7 @@ static void xaml_dispatch_stats_dump_impl( void )
     unsigned int i;
 
     TRACE( "xaml dispatch stats: set_member=%llu set_member_obj=%llu getmember=%llu ok=%llu "
-           "key_lookups=%llu key_unique=%llu qi=%llu qi_inline=%llu qi_generic=%llu qi_miss=%llu "
+           "key_lookups=%llu key_unique=%llu plan_hit=%llu plan_miss=%llu qi=%llu qi_inline=%llu qi_generic=%llu qi_miss=%llu "
            "xbf_push=%llu xbf_set=%llu xbf_pop=%llu xbf_meta=%llu rd_lookup=%llu rd_hit=%llu rd_miss=%llu\n",
            (unsigned long long)xaml_dispatch_stats.set_member_calls,
            (unsigned long long)xaml_dispatch_stats.set_member_obj_calls,
@@ -1998,6 +1998,8 @@ static void xaml_dispatch_stats_dump_impl( void )
            (unsigned long long)xaml_dispatch_stats.set_member_getmember_ok,
            (unsigned long long)xaml_dispatch_stats.set_member_key_lookups,
            (unsigned long long)xaml_dispatch_stats.set_member_key_unique,
+           (unsigned long long)xaml_dispatch_stats.set_member_plan_hits,
+           (unsigned long long)xaml_dispatch_stats.set_member_plan_misses,
            (unsigned long long)xaml_dispatch_stats.xaml_qi_calls,
            (unsigned long long)xaml_dispatch_stats.xaml_qi_inline_hits,
            (unsigned long long)xaml_dispatch_stats.xaml_qi_generic_hits,

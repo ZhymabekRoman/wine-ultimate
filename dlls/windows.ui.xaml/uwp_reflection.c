@@ -199,7 +199,7 @@ BOOL uwp_get_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
  * IXamlMember::SetValue, whose generated implementation routes into the
  * stringly-typed helper and throws NotImplementedException for typed
  * collections (Clock/Calculator wall #2). */
-static BOOL uwp_xaml_member_type_is_collection( struct xaml_type *mt )
+static BOOL uwp_type_name_is_collection( const WCHAR *name )
 {
     static const WCHAR *const coll_marks[] =
     {
@@ -207,10 +207,20 @@ static BOOL uwp_xaml_member_type_is_collection( struct xaml_type *mt )
         L"IBindableVector", L"IBindableIterable", L"ICollection`1", L"IList`1",
         L"IObservableVector`1", L"List`1", L"Dictionary`2",
     };
+    unsigned int i;
+
+    if (!name) return FALSE;
+    for (i = 0; i < ARRAY_SIZE(coll_marks); i++)
+        if (wcsstr( name, coll_marks[i] )) return TRUE;
+    return FALSE;
+}
+
+static BOOL uwp_xaml_member_type_is_collection( struct xaml_type *mt )
+{
     HRESULT hr;
     HSTRING h_name = NULL;
     const WCHAR *name;
-    unsigned int i;
+    BOOL ret = FALSE;
 
     if (!mt || !mt->lpVtbl->get_FullName) return FALSE;
     __TRY { hr = mt->lpVtbl->get_FullName( mt, &h_name ); }
@@ -218,19 +228,270 @@ static BOOL uwp_xaml_member_type_is_collection( struct xaml_type *mt )
     __ENDTRY;
     if (FAILED(hr) || !h_name) return FALSE;
     name = WindowsGetStringRawBuffer( h_name, NULL );
-    if (name)
+    if (name) ret = uwp_type_name_is_collection( name );
+    WindowsDeleteString( h_name );
+    return ret;
+}
+
+static BOOL uwp_member_type_name_is_primitive_element( const WCHAR *mtn )
+{
+    return mtn && (!wcscmp( mtn, L"Double" ) || !wcscmp( mtn, L"Single" ) ||
+                   !wcscmp( mtn, L"Int32" ) || !wcscmp( mtn, L"UInt32" ) ||
+                   !wcscmp( mtn, L"Int64" ) || !wcscmp( mtn, L"UInt64" ) ||
+                   !wcscmp( mtn, L"Boolean" ) || !wcscmp( mtn, L"String" ) ||
+                   !wcscmp( mtn, L"Windows.UI.Xaml.GridLength" ) ||
+                   !wcscmp( mtn, L"Windows.UI.Xaml.Thickness" ) ||
+                   !wcscmp( mtn, L"Windows.UI.Xaml.CornerRadius" ));
+}
+
+enum uwp_member_plan_kind
+{
+    UWP_MEMBER_PLAN_NONE = 0,
+    UWP_MEMBER_PLAN_FROM_STRING,
+    UWP_MEMBER_PLAN_BOOL,
+    UWP_MEMBER_PLAN_INT32,
+    UWP_MEMBER_PLAN_DOUBLE,
+    UWP_MEMBER_PLAN_STRING,
+    UWP_MEMBER_PLAN_TIMESPAN,
+};
+
+/* Tier-1 plan cache: (interned IXamlType pointer, member-name hash) ->
+ * resolved member/member type plus dispatch strategy.  Member names are
+ * copied and compared to make hash collisions harmless.  Cache entries live
+ * for the process lifetime (like xaml_meta_cache) and hold their own
+ * references, so callers reuse the resolved faces without AddRef/Release. */
+struct uwp_member_plan
+{
+    struct uwp_member_plan *next;
+    void *xaml_type;
+    ULONGLONG name_hash;
+    WCHAR *name;
+    struct xaml_member *member;
+    struct xaml_type *member_type;
+    unsigned int kind;
+    BOOL is_collection;
+    BOOL obj_type_mismatch;
+    BOOL string_can_convert;
+    unsigned char pane_slot;  /* 0 none, 1 Pane1/content slot, 2 Pane2/pane slot */
+};
+
+#define UWP_MEMBER_PLAN_BUCKETS 1024
+static SRWLOCK g_member_plan_lock = SRWLOCK_INIT;
+static struct uwp_member_plan *g_member_plans[UWP_MEMBER_PLAN_BUCKETS];
+
+static ULONGLONG uwp_member_plan_name_hash( const WCHAR *prop )
+{
+    const WCHAR *p;
+    ULONGLONG h = 1469598103934665603ull;
+
+    for (p = prop; p && *p; p++) h = (h ^ (UINT16)*p) * 1099511628211ull;
+    return h;
+}
+
+static unsigned int uwp_member_type_classify( const WCHAR *mtn )
+{
+    static const WCHAR nullable_bracket[] = L"System.Nullable`1[[";
+    static const WCHAR nullable_short[] = L"System.Nullable`1<";
+    WCHAR tn_unwrap[160];
+    const WCHAR *inner = NULL;
+    const WCHAR *end = NULL;
+    const WCHAR *tn = mtn;
+
+    if (mtn)
     {
-        for (i = 0; i < ARRAY_SIZE(coll_marks); i++)
+        /* Nullable<T> members dispatch by their INNER
+         * type.  Both live forms: the DP registration
+         * carries the bracketed form System.Nullable`1[[T,
+         * ...]] while the member's IXamlType.FullName
+         * carries the short form System.Nullable`1<T>
+         * (observed live on the clock: the Toolkit
+         * Animation.Duration's FullName = System.Nullable`1<TimeSpan>).
+         * The generated binder setter converts the boxed
+         * primitive and rejects a raw string with
+         * ArgumentException(value, "TimeSpan") — the
+         * clock's Toolkit Animation Duration="0:0:0.2"
+         * threw exactly that (16 E_INVALIDARGs per
+         * gate). */
+        const WCHAR *nb = wcsstr( mtn, nullable_bracket );
+        if (nb)
         {
-            if (wcsstr( name, coll_marks[i] ))
+            inner = nb + lstrlenW( nullable_bracket );
+            end = wcschr( inner, L',' );
+        }
+        else
+        {
+            nb = wcsstr( mtn, nullable_short );
+            if (nb)
             {
-                WindowsDeleteString( h_name );
-                return TRUE;
+                inner = nb + lstrlenW( nullable_short );
+                end = wcschr( inner, L'>' );
             }
         }
     }
-    WindowsDeleteString( h_name );
-    return FALSE;
+    if (inner)
+    {
+        size_t len = end ? (size_t)(end - inner) : wcslen( inner );
+        if (len < ARRAY_SIZE( tn_unwrap ))
+        {
+            lstrcpynW( tn_unwrap, inner, (INT32)len + 1 );
+            tn = tn_unwrap;
+        }
+    }
+    TRACE( "uwp_set_custom_xaml_member member type tn=%s\n", debugstr_w( tn ) );
+
+    if (tn && (!wcscmp( tn, L"Boolean" ) || !wcscmp( tn, L"System.Boolean" )))
+        return UWP_MEMBER_PLAN_BOOL;
+    if (tn && (!wcscmp( tn, L"Int32" ) || !wcscmp( tn, L"System.Int32" )))
+        return UWP_MEMBER_PLAN_INT32;
+    if (tn && (!wcscmp( tn, L"Double" ) || !wcscmp( tn, L"System.Double" )))
+        return UWP_MEMBER_PLAN_DOUBLE;
+    if (tn && (!wcscmp( tn, L"String" ) || !wcscmp( tn, L"System.String" )))
+        return UWP_MEMBER_PLAN_STRING;
+    if (tn && (!wcscmp( tn, L"TimeSpan" ) || !wcscmp( tn, L"System.TimeSpan" ) ||
+               !wcscmp( tn, L"Windows.Foundation.TimeSpan" )))
+        return UWP_MEMBER_PLAN_TIMESPAN;
+    return UWP_MEMBER_PLAN_FROM_STRING;
+}
+
+static struct uwp_member_plan *uwp_member_plan_resolve( struct xaml_type *xt, const WCHAR *prop_name,
+                                                        ULONGLONG hash )
+{
+    struct uwp_member_plan tmp;
+    struct uwp_member_plan *entry = NULL, *existing = NULL;
+    struct xaml_member *member = NULL;
+    struct xaml_type *member_type = NULL;
+    HSTRING h_prop = NULL;
+    HRESULT gm_hr = E_FAIL, gt_hr = E_FAIL;
+    unsigned int bucket = (unsigned int)(hash & (UWP_MEMBER_PLAN_BUCKETS - 1));
+    size_t name_len = wcslen( prop_name );
+    WCHAR *name_copy;
+
+    memset( &tmp, 0, sizeof(tmp) );
+    tmp.xaml_type = xt;
+    tmp.name_hash = hash;
+
+    if (xt->lpVtbl->GetMember &&
+        SUCCEEDED(WindowsCreateString( prop_name, name_len, &h_prop )))
+    {
+        xaml_dispatch_stats.set_member_getmember_calls++;
+        __TRY
+        {
+            gm_hr = xt->lpVtbl->GetMember( xt, h_prop, (struct xaml_member **)&member );
+        }
+        __EXCEPT_ALL { gm_hr = E_FAIL; member = NULL; }
+        __ENDTRY;
+        WindowsDeleteString( h_prop );
+        if (SUCCEEDED(gm_hr) && member)
+        {
+            xaml_dispatch_stats.set_member_getmember_ok++;
+            tmp.member = member;
+        }
+    }
+
+    if (tmp.member)
+    {
+        struct xaml_member *xm = tmp.member;
+        __TRY { gt_hr = xm->lpVtbl->get_Type( xm, (struct xaml_type **)&member_type ); }
+        __EXCEPT_ALL { gt_hr = E_FAIL; member_type = NULL; }
+        __ENDTRY;
+        if (SUCCEEDED(gt_hr) && member_type)
+        {
+            struct xaml_type *mt = member_type;
+            HSTRING h_mt = NULL;
+            const WCHAR *mtn = NULL;
+
+            tmp.member_type = member_type;
+            tmp.string_can_convert = (mt->lpVtbl->CreateFromString != NULL);
+            if (mt->lpVtbl->get_FullName)
+            {
+                HRESULT fn_hr = E_FAIL;
+                __TRY { fn_hr = mt->lpVtbl->get_FullName( mt, &h_mt ); }
+                __EXCEPT_ALL { fn_hr = E_FAIL; h_mt = NULL; }
+                __ENDTRY;
+                if (SUCCEEDED(fn_hr) && h_mt)
+                    mtn = WindowsGetStringRawBuffer( h_mt, NULL );
+            }
+            if (mtn)
+            {
+                tmp.is_collection = uwp_type_name_is_collection( mtn );
+                tmp.obj_type_mismatch = uwp_member_type_name_is_primitive_element( mtn );
+            }
+            tmp.kind = uwp_member_type_classify( mtn );
+            if (h_mt) WindowsDeleteString( h_mt );
+        }
+    }
+
+    if (!wcscmp( prop_name, L"Pane1" )) tmp.pane_slot = 1;
+    else if (!wcscmp( prop_name, L"Pane2" )) tmp.pane_slot = 2;
+
+    if (!(name_copy = calloc( name_len + 1, sizeof(WCHAR) )))
+    {
+        if (member) IInspectable_Release( (IInspectable *)member );
+        if (member_type) IInspectable_Release( (IInspectable *)member_type );
+        return NULL;
+    }
+    memcpy( name_copy, prop_name, (name_len + 1) * sizeof(WCHAR) );
+
+    AcquireSRWLockExclusive( &g_member_plan_lock );
+    for (entry = g_member_plans[bucket]; entry; entry = entry->next)
+    {
+        if (entry->xaml_type == xt && entry->name_hash == hash &&
+            !wcscmp( entry->name, prop_name ))
+        {
+            existing = entry;
+            break;
+        }
+    }
+    if (!existing)
+    {
+        if ((entry = calloc( 1, sizeof(*entry) )))
+        {
+            *entry = tmp;
+            entry->name = name_copy;
+            entry->next = g_member_plans[bucket];
+            if (entry->member) IInspectable_AddRef( (IInspectable *)entry->member );
+            if (entry->member_type) IInspectable_AddRef( (IInspectable *)entry->member_type );
+            IInspectable_AddRef( (IInspectable *)xt );
+            g_member_plans[bucket] = entry;
+        }
+        else
+        {
+            free( name_copy );
+        }
+    }
+    else
+    {
+        free( name_copy );
+        entry = existing;
+    }
+    ReleaseSRWLockExclusive( &g_member_plan_lock );
+
+    if (member) IInspectable_Release( (IInspectable *)member );
+    if (member_type) IInspectable_Release( (IInspectable *)member_type );
+    return entry;
+}
+
+static struct uwp_member_plan *uwp_member_plan_get( struct xaml_type *xt, const WCHAR *prop_name )
+{
+    ULONGLONG hash = uwp_member_plan_name_hash( prop_name );
+    unsigned int bucket = (unsigned int)(hash & (UWP_MEMBER_PLAN_BUCKETS - 1));
+    struct uwp_member_plan *entry;
+
+    AcquireSRWLockShared( &g_member_plan_lock );
+    for (entry = g_member_plans[bucket]; entry; entry = entry->next)
+    {
+        if (entry->xaml_type == xt && entry->name_hash == hash &&
+            !wcscmp( entry->name, prop_name ))
+        {
+            xaml_dispatch_stats.set_member_plan_hits++;
+            ReleaseSRWLockShared( &g_member_plan_lock );
+            return entry;
+        }
+    }
+    ReleaseSRWLockShared( &g_member_plan_lock );
+
+    xaml_dispatch_stats.set_member_plan_misses++;
+    return uwp_member_plan_resolve( xt, prop_name, hash );
 }
 
 /* Insert (key,item) into an IMap`2<Object,Object>-shaped collection. */
@@ -315,8 +576,9 @@ static HRESULT uwp_custom_member_collection_append( struct xaml_member *xm, void
 void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
                                  const WCHAR *prop_name, void *target_obj, const WCHAR *str_val )
 {
-    void *provider = NULL, *xaml_type = NULL, *member = NULL, *member_type = NULL, *boxed_val = NULL;
-    HSTRING h_prop = NULL, h_val = NULL;
+    void *provider = NULL, *xaml_type = NULL, *boxed_val = NULL;
+    struct uwp_member_plan *plan = NULL;
+    HSTRING h_val = NULL;
     HRESULT hr = E_FAIL;
 
     if (!app_outer || !owner_type_name || !prop_name || !target_obj || !str_val) return;
@@ -330,184 +592,98 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
     xaml_type = uwp_provider_get_xaml_type_cached( (struct xaml_metadata_provider *)provider, owner_type_name );
     if (xaml_type)
     {
-        struct xaml_type *xt = (struct xaml_type *)xaml_type;
-        if (xt->lpVtbl->GetMember && SUCCEEDED(WindowsCreateString( prop_name, wcslen(prop_name), &h_prop )))
+        plan = uwp_member_plan_get( (struct xaml_type *)xaml_type, prop_name );
+        if (plan && plan->member && plan->member_type && plan->string_can_convert &&
+            SUCCEEDED(WindowsCreateString( str_val, wcslen(str_val), &h_val )))
         {
-            HRESULT gm_hr = E_FAIL;
-            xaml_dispatch_stats.set_member_getmember_calls++;
-            __TRY
-            {
-                gm_hr = xt->lpVtbl->GetMember( xt, h_prop, (struct xaml_member **)&member );
-            }
-            __EXCEPT_ALL { gm_hr = E_FAIL; member = NULL; }
-            __ENDTRY;
-            if (SUCCEEDED(gm_hr) && member)
-            {
-                struct xaml_member *xm = (struct xaml_member *)member;
-                HRESULT gt_hr = E_FAIL;
-                xaml_dispatch_stats.set_member_getmember_ok++;
-                /* stub member types raise from get_Type; catch so the raise
-                 * cannot escape unhandled */
-                __TRY { gt_hr = xm->lpVtbl->get_Type( xm, (struct xaml_type **)&member_type ); }
-                __EXCEPT_ALL { gt_hr = E_FAIL; member_type = NULL; }
-                __ENDTRY;
-                TRACE( "uwp_set_custom_xaml_member GetMember(%s.%s) hr %#lx, get_Type hr %#lx type %p\n",
-                       debugstr_w( owner_type_name ), debugstr_w( prop_name ), gm_hr, gt_hr, member_type );
-                if (xm->lpVtbl->get_Type && SUCCEEDED(gt_hr) && member_type)
-                {
-                    struct xaml_type *mt = (struct xaml_type *)member_type;
-                    if (mt->lpVtbl->CreateFromString && SUCCEEDED(WindowsCreateString( str_val, wcslen(str_val), &h_val )))
-                    {
-                        boolean is_attachable = FALSE;
-                        BOOL is_bool_type = FALSE;
-                        HSTRING h_tname = NULL;
-                        if (xm->lpVtbl->get_IsAttachable)
-                            xm->lpVtbl->get_IsAttachable( xm, &is_attachable );
-                        if (mt->lpVtbl->get_FullName && SUCCEEDED(mt->lpVtbl->get_FullName( mt, &h_tname )) && h_tname)
-                        {
-                            const WCHAR *tn = WindowsGetStringRawBuffer( h_tname, NULL );
-                            {
-                                /* Nullable<T> members dispatch by their INNER
-                                 * type.  Both live forms: the DP registration
-                                 * carries the bracketed form System.Nullable`1[[T,
-                                 * ...]] while the member's IXamlType.FullName
-                                 * carries the short form System.Nullable`1<T>
-                                 * (observed live on the clock: the Toolkit
-                                 * Animation.Duration's FullName = System.Nullable`1<TimeSpan>).
-                                 * The generated binder setter converts the boxed
-                                 * primitive and rejects a raw string with
-                                 * ArgumentException(value, "TimeSpan") — the
-                                 * clock's Toolkit Animation Duration="0:0:0.2"
-                                 * threw exactly that (16 E_INVALIDARGs per
-                                 * gate). */
-                                static const WCHAR nullable_bracket[] = L"System.Nullable`1[[";
-                                static const WCHAR nullable_short[] = L"System.Nullable`1<";
-                                WCHAR tn_unwrap[160];
-                                const WCHAR *inner = NULL;
-                                const WCHAR *end = NULL;
+            struct xaml_member *xm = plan->member;
+            struct xaml_type *mt = plan->member_type;
+            boolean is_attachable = FALSE;
 
-                                if (tn)
-                                {
-                                    const WCHAR *nb = wcsstr( tn, nullable_bracket );
-                                    if (nb)
-                                    {
-                                        inner = nb + lstrlenW( nullable_bracket );
-                                        end = wcschr( inner, L',' );
-                                    }
-                                    else
-                                    {
-                                        nb = wcsstr( tn, nullable_short );
-                                        if (nb)
-                                        {
-                                            inner = nb + lstrlenW( nullable_short );
-                                            end = wcschr( inner, L'>' );
-                                        }
-                                    }
-                                }
-                                if (inner)
-                                {
-                                    size_t len = end ? (size_t)(end - inner) : wcslen( inner );
-                                    if (len < ARRAY_SIZE( tn_unwrap ))
-                                    {
-                                        lstrcpynW( tn_unwrap, inner, (INT32)len + 1 );
-                                        tn = tn_unwrap;
-                                    }
-                                }
-                                TRACE( "uwp_set_custom_xaml_member member type tn=%s\n", debugstr_w( tn ) );
-                            }
-                            if (tn && (!wcscmp( tn, L"Boolean" ) || !wcscmp( tn, L"System.Boolean" )))
-                                is_bool_type = TRUE;
-                            else if (tn && (!wcscmp( tn, L"Int32" ) || !wcscmp( tn, L"System.Int32" )))
-                            {
-                                boxed_val = box_int32_value( _wtoi( str_val ) );
-                                hr = boxed_val ? S_OK : E_FAIL;
-                            }
-                            else if (tn && (!wcscmp( tn, L"Double" ) || !wcscmp( tn, L"System.Double" )))
-                            {
-                                boxed_val = box_double_value( wcstod( str_val, NULL ) );
-                                hr = boxed_val ? S_OK : E_FAIL;
-                            }
-                            else if (tn && (!wcscmp( tn, L"String" ) || !wcscmp( tn, L"System.String" )))
-                            {
-                                boxed_val = box_string_value( str_val );
-                                hr = boxed_val ? S_OK : E_FAIL;
-                            }
-                            else if (tn && (!wcscmp( tn, L"TimeSpan" ) || !wcscmp( tn, L"System.TimeSpan" ) ||
-                                            !wcscmp( tn, L"Windows.Foundation.TimeSpan" )))
-                            {
-                                TimeSpan ts = { 0 };
-                                const WCHAR *c1 = wcschr( str_val, L':' );
-                                if (c1)
-                                {
-                                    const WCHAR *c2 = wcschr( c1 + 1, L':' );
-                                    double h = wcstod( str_val, NULL );
-                                    double m = c2 ? wcstod( c1 + 1, NULL ) : 0.0;
-                                    double s = c2 ? wcstod( c2 + 1, NULL ) : wcstod( c1 + 1, NULL );
-                                    ts.Duration = (INT64)((h * 3600.0 + m * 60.0 + s) * 10000000.0);
-                                }
-                                else
-                                {
-                                    ts.Duration = (INT64)(wcstod( str_val, NULL ) * 10000000.0);
-                                }
-                                {
-                                    IPropertyValueStatics *pvs = uwp_get_property_value_statics();
-                                    if (pvs)
-                                        IPropertyValueStatics_CreateTimeSpan( pvs, ts, (IInspectable **)&boxed_val );
-                                }
-                                hr = boxed_val ? S_OK : E_FAIL;
-                                is_bool_type = TRUE; /* prevent CreateFromString fallback */
-                            }
-                            WindowsDeleteString( h_tname );
-                        }
-                        if (boxed_val)
-                        {
-                            /* already boxed directly as primitive */
-                        }
-                        else if (is_bool_type && (!wcsicmp( str_val, L"True" ) || !wcsicmp( str_val, L"False" )))
-                        {
-                            boxed_val = box_bool_value( !wcsicmp( str_val, L"True" ) ? TRUE : FALSE );
-                            hr = boxed_val ? S_OK : E_FAIL;
-                        }
-                        else if (!is_bool_type)
-                        {
-                            __TRY { hr = mt->lpVtbl->CreateFromString( mt, h_val, &boxed_val ); }
-                            __EXCEPT_ALL { hr = E_FAIL; boxed_val = NULL; }
-                            __ENDTRY;
-                            if (FAILED(hr)) boxed_val = NULL;
-                        }
-                        if (uwp_xaml_member_type_is_collection( mt ))
-                        {
-                            /* Collection-typed member: append the converted
-                             * value via the member type's typed AddToVector
-                             * (DXAML parser semantics); never SetValue, whose
-                             * generated implementation throws for collections. */
-                            hr = uwp_custom_member_collection_append( xm, target_obj, mt,
-                                                                      (IInspectable *)boxed_val );
-                            TRACE( "IXamlMember collection append (%s.%s) -> hr %#lx\n",
-                                   debugstr_w(owner_type_name), debugstr_w(prop_name), hr );
-                        }
-                        else if (SUCCEEDED(hr) && boxed_val && xm->lpVtbl->SetValue)
-                        {
-                            __TRY { hr = xm->lpVtbl->SetValue( xm, target_obj, boxed_val ); }
-                            __EXCEPT_ALL { hr = E_FAIL; }
-                            __ENDTRY;
-                            if (FAILED(hr))
-                                WARN( "IXamlMember::SetValue(%s.%s = %s) -> hr %#lx\n",
-                                      debugstr_w(owner_type_name), debugstr_w(prop_name),
-                                      debugstr_w(str_val), hr );
-                            else
-                                TRACE( "IXamlMember::SetValue(%s.%s = %s) -> hr %#lx\n",
-                                       debugstr_w(owner_type_name), debugstr_w(prop_name),
-                                       debugstr_w(str_val), hr );
-                        }
-                        if (boxed_val) IInspectable_Release( (IInspectable *)boxed_val );
-                        WindowsDeleteString( h_val );
-                    }
-                    IInspectable_Release( (IInspectable *)member_type );
+            if (xm->lpVtbl->get_IsAttachable)
+                xm->lpVtbl->get_IsAttachable( xm, &is_attachable );
+
+            switch (plan->kind)
+            {
+            case UWP_MEMBER_PLAN_BOOL:
+                if (!wcsicmp( str_val, L"True" ) || !wcsicmp( str_val, L"False" ))
+                {
+                    boxed_val = box_bool_value( !wcsicmp( str_val, L"True" ) ? TRUE : FALSE );
+                    hr = boxed_val ? S_OK : E_FAIL;
                 }
-                IInspectable_Release( (IInspectable *)member );
+                break;
+            case UWP_MEMBER_PLAN_INT32:
+                boxed_val = box_int32_value( _wtoi( str_val ) );
+                hr = boxed_val ? S_OK : E_FAIL;
+                break;
+            case UWP_MEMBER_PLAN_DOUBLE:
+                boxed_val = box_double_value( wcstod( str_val, NULL ) );
+                hr = boxed_val ? S_OK : E_FAIL;
+                break;
+            case UWP_MEMBER_PLAN_STRING:
+                boxed_val = box_string_value( str_val );
+                hr = boxed_val ? S_OK : E_FAIL;
+                break;
+            case UWP_MEMBER_PLAN_TIMESPAN:
+            {
+                TimeSpan ts = { 0 };
+                const WCHAR *c1 = wcschr( str_val, L':' );
+                if (c1)
+                {
+                    const WCHAR *c2 = wcschr( c1 + 1, L':' );
+                    double h = wcstod( str_val, NULL );
+                    double m = c2 ? wcstod( c1 + 1, NULL ) : 0.0;
+                    double s = c2 ? wcstod( c2 + 1, NULL ) : wcstod( c1 + 1, NULL );
+                    ts.Duration = (INT64)((h * 3600.0 + m * 60.0 + s) * 10000000.0);
+                }
+                else
+                {
+                    ts.Duration = (INT64)(wcstod( str_val, NULL ) * 10000000.0);
+                }
+                {
+                    IPropertyValueStatics *pvs = uwp_get_property_value_statics();
+                    if (pvs)
+                        IPropertyValueStatics_CreateTimeSpan( pvs, ts, (IInspectable **)&boxed_val );
+                }
+                hr = boxed_val ? S_OK : E_FAIL;
+                break;
             }
-            WindowsDeleteString( h_prop );
+            case UWP_MEMBER_PLAN_FROM_STRING:
+            default:
+                __TRY { hr = mt->lpVtbl->CreateFromString( mt, h_val, &boxed_val ); }
+                __EXCEPT_ALL { hr = E_FAIL; boxed_val = NULL; }
+                __ENDTRY;
+                if (FAILED(hr)) boxed_val = NULL;
+                break;
+            }
+
+            if (plan->is_collection)
+            {
+                /* Collection-typed member: append the converted
+                 * value via the member type's typed AddToVector
+                 * (DXAML parser semantics); never SetValue, whose
+                 * generated implementation throws for collections. */
+                hr = uwp_custom_member_collection_append( xm, target_obj, mt,
+                                                          (IInspectable *)boxed_val );
+                TRACE( "IXamlMember collection append (%s.%s) -> hr %#lx\n",
+                       debugstr_w(owner_type_name), debugstr_w(prop_name), hr );
+            }
+            else if (SUCCEEDED(hr) && boxed_val && xm->lpVtbl->SetValue)
+            {
+                __TRY { hr = xm->lpVtbl->SetValue( xm, target_obj, boxed_val ); }
+                __EXCEPT_ALL { hr = E_FAIL; }
+                __ENDTRY;
+                if (FAILED(hr))
+                    WARN( "IXamlMember::SetValue(%s.%s = %s) -> hr %#lx\n",
+                          debugstr_w(owner_type_name), debugstr_w(prop_name),
+                          debugstr_w(str_val), hr );
+                else
+                    TRACE( "IXamlMember::SetValue(%s.%s = %s) -> hr %#lx\n",
+                           debugstr_w(owner_type_name), debugstr_w(prop_name),
+                           debugstr_w(str_val), hr );
+            }
+            if (boxed_val) IInspectable_Release( (IInspectable *)boxed_val );
+            WindowsDeleteString( h_val );
         }
         IInspectable_Release( (IInspectable *)xaml_type );
     }
@@ -517,8 +693,8 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
 BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_name,
                                      const WCHAR *prop_name, void *target_obj, void *val_obj )
 {
-    void *provider = NULL, *xaml_type = NULL, *member = NULL;
-    HSTRING h_prop = NULL;
+    void *provider = NULL, *xaml_type = NULL;
+    struct uwp_member_plan *plan = NULL;
     HRESULT hr = E_FAIL;
     BOOL ok = FALSE;
 
@@ -535,123 +711,79 @@ BOOL uwp_set_custom_xaml_member_obj( void *app_outer, const WCHAR *owner_type_na
     TRACE( "uwp_set_custom_xaml_member_obj type lookup (%s) -> %p\n", debugstr_w( owner_type_name ), xaml_type );
     if (xaml_type)
     {
-        struct xaml_type *xt = (struct xaml_type *)xaml_type;
-        if (xt->lpVtbl->GetMember && SUCCEEDED(WindowsCreateString( prop_name, wcslen(prop_name), &h_prop )))
+        plan = uwp_member_plan_get( (struct xaml_type *)xaml_type, prop_name );
+        if (plan && plan->member)
         {
-            HRESULT gm_hr = E_FAIL;
-            xaml_dispatch_stats.set_member_getmember_calls++;
-            __TRY
+            struct xaml_member *xm = plan->member;
+            struct xaml_type *mt = plan->member_type;
+            BOOL type_mismatch = FALSE, is_collection = plan->is_collection;
+
+            if (!is_collection && mt && uwp_elem_from_any( val_obj ))
+                type_mismatch = plan->obj_type_mismatch;
+
+            if (is_collection)
             {
-                gm_hr = xt->lpVtbl->GetMember( xt, h_prop, (struct xaml_member **)&member );
+                /* Collection-typed member: append via the collection's
+                 * own storage (typed AddToVector / IVector Append),
+                 * never SetValue, whose generated implementation routes
+                 * into the stringly-typed helper and throws for typed
+                 * collections (Clock/Calculator wall #2).  mt must stay
+                 * referenced through this call: the face is released
+                 * only after the append below, never before — a release
+                 * here let the CCW die and its memory be reused, so the
+                 * stale slot-8 read hit a foreign face's QueryInterface
+                 * thunk and faulted writing [0x30] (Camera e92fdada
+                 * SharedLibrary __vtable_IUnknown.QueryInterface). */
+                hr = uwp_custom_member_collection_append( xm, target_obj, mt,
+                                                          (IInspectable *)val_obj );
+                ok = SUCCEEDED(hr);
+                TRACE( "IXamlMember collection append obj (%s.%s) -> hr %#lx\n",
+                       debugstr_w(owner_type_name), debugstr_w(prop_name), hr );
             }
-            __EXCEPT_ALL { gm_hr = E_FAIL; member = NULL; }
-            __ENDTRY;
-            TRACE( "uwp_set_custom_xaml_member_obj GetMember(%s.%s) hr %#lx member %p\n",
-                   debugstr_w( owner_type_name ), debugstr_w( prop_name ), gm_hr, member );
-            if (SUCCEEDED(gm_hr) && member)
+            else if (!type_mismatch && xm->lpVtbl->SetValue)
             {
-                struct xaml_member *xm = (struct xaml_member *)member;
-                BOOL type_mismatch = FALSE, is_collection = FALSE;
-                xaml_dispatch_stats.set_member_getmember_ok++;
-                struct xaml_type *mt = NULL;
-                HRESULT gt_hr = E_FAIL;
-                /* XamlSystemBaseType stubs raise from get_Type; the raise
-                 * crosses no managed handler and fail-fasts the app when
-                 * unhandled (Clock wall #2). */
-                __TRY { gt_hr = xm->lpVtbl->get_Type( xm, &mt ); }
-                __EXCEPT_ALL { gt_hr = E_FAIL; mt = NULL; }
+                TRACE( "uwp_set_custom_xaml_member_obj dispatch(%s.%s) mismatch %d\n",
+                       debugstr_w( owner_type_name ), debugstr_w( prop_name ), type_mismatch );
+                __TRY
+                {
+                    hr = xm->lpVtbl->SetValue( xm, target_obj, val_obj );
+                }
+                __EXCEPT_ALL { hr = E_FAIL; }
                 __ENDTRY;
-                if (SUCCEEDED(gt_hr) && mt)
+                ok = SUCCEEDED(hr);
+                TRACE( "IXamlMember::SetValueObj(%s.%s) -> hr %#lx\n",
+                       debugstr_w(owner_type_name), debugstr_w(prop_name), hr );
+                if (ok)
                 {
-                    is_collection = uwp_xaml_member_type_is_collection( mt );
-                    TRACE( "uwp_set_custom_xaml_member_obj get_Type(%s.%s) hr %#lx mt %p coll %d\n",
-                           debugstr_w( owner_type_name ), debugstr_w( prop_name ), gt_hr, mt, is_collection );
-                    if (!is_collection && uwp_elem_from_any( val_obj ))
+                    /* Framework pane-slot storage (clock w130): the app
+                     * binder's SetValue for framework control DPs like
+                     * TwoPaneView.Pane1/Pane2 lands on the generated
+                     * member, which real Windows backs with the DXAML
+                     * property engine.  The wine element stores nothing,
+                     * so the layout engine finds no pane subtrees and the
+                     * view renders empty.  Mirror the framework storage:
+                     * Pane1 fills the content slot, Pane2 the pane slot
+                     * (arrange_two_pane_view reads both back); builtin
+                     * storage stays authoritative for rendering. */
+                    struct uwp_element *pel = uwp_elem_from_any( target_obj );
+                    struct uwp_element *cel = uwp_elem_from_any( val_obj );
+                    if (pel && uwp_is_two_pane_view( pel ) && plan->pane_slot)
                     {
-                        HSTRING h_mt = NULL;
-                        if (mt->lpVtbl->get_FullName && SUCCEEDED(mt->lpVtbl->get_FullName( mt, &h_mt )) && h_mt)
+                        IInspectable **slot = plan->pane_slot == 1 ? &pel->content : &pel->pane;
+                        if (*slot != (IInspectable *)val_obj)
                         {
-                            const WCHAR *mtn = WindowsGetStringRawBuffer( h_mt, NULL );
-                            if (mtn && (!wcscmp( mtn, L"Double" ) || !wcscmp( mtn, L"Single" ) ||
-                                        !wcscmp( mtn, L"Int32" ) || !wcscmp( mtn, L"UInt32" ) ||
-                                        !wcscmp( mtn, L"Int64" ) || !wcscmp( mtn, L"UInt64" ) ||
-                                        !wcscmp( mtn, L"Boolean" ) || !wcscmp( mtn, L"String" ) ||
-                                        !wcscmp( mtn, L"Windows.UI.Xaml.GridLength" ) ||
-                                        !wcscmp( mtn, L"Windows.UI.Xaml.Thickness" ) ||
-                                        !wcscmp( mtn, L"Windows.UI.Xaml.CornerRadius" )))
-                                type_mismatch = TRUE;
-                            WindowsDeleteString( h_mt );
+                            if (*slot) IInspectable_Release( *slot );
+                            *slot = (IInspectable *)val_obj;
+                            IInspectable_AddRef( (IInspectable *)val_obj );
+                        }
+                        if (cel)
+                        {
+                            cel->parent = pel;
+                            cel->in_visual_tree = TRUE;
                         }
                     }
                 }
-                if (is_collection)
-                {
-                    /* Collection-typed member: append via the collection's
-                     * own storage (typed AddToVector / IVector Append),
-                     * never SetValue, whose generated implementation routes
-                     * into the stringly-typed helper and throws for typed
-                     * collections (Clock/Calculator wall #2).  mt must stay
-                     * referenced through this call: the face is released
-                     * only after the append below, never before — a release
-                     * here let the CCW die and its memory be reused, so the
-                     * stale slot-8 read hit a foreign face's QueryInterface
-                     * thunk and faulted writing [0x30] (Camera e92fdada
-                     * SharedLibrary __vtable_IUnknown.QueryInterface). */
-                    hr = uwp_custom_member_collection_append( xm, target_obj, mt,
-                                                              (IInspectable *)val_obj );
-                    ok = SUCCEEDED(hr);
-                    TRACE( "IXamlMember collection append obj (%s.%s) -> hr %#lx\n",
-                           debugstr_w(owner_type_name), debugstr_w(prop_name), hr );
-                }
-                else if (!type_mismatch && xm->lpVtbl->SetValue)
-                {
-                    TRACE( "uwp_set_custom_xaml_member_obj dispatch(%s.%s) mismatch %d\n",
-                           debugstr_w( owner_type_name ), debugstr_w( prop_name ), type_mismatch );
-                    __TRY
-                    {
-                        hr = xm->lpVtbl->SetValue( xm, target_obj, val_obj );
-                    }
-                    __EXCEPT_ALL { hr = E_FAIL; }
-                    __ENDTRY;
-                    ok = SUCCEEDED(hr);
-                    TRACE( "IXamlMember::SetValueObj(%s.%s) -> hr %#lx\n",
-                           debugstr_w(owner_type_name), debugstr_w(prop_name), hr );
-                    if (ok)
-                    {
-                        /* Framework pane-slot storage (clock w130): the app
-                         * binder's SetValue for framework control DPs like
-                         * TwoPaneView.Pane1/Pane2 lands on the generated
-                         * member, which real Windows backs with the DXAML
-                         * property engine.  The wine element stores nothing,
-                         * so the layout engine finds no pane subtrees and the
-                         * view renders empty.  Mirror the framework storage:
-                         * Pane1 fills the content slot, Pane2 the pane slot
-                         * (arrange_two_pane_view reads both back); builtin
-                         * storage stays authoritative for rendering. */
-                        struct uwp_element *pel = uwp_elem_from_any( target_obj );
-                        struct uwp_element *cel = uwp_elem_from_any( val_obj );
-                        if (pel && uwp_is_two_pane_view( pel ) &&
-                            (!wcscmp( prop_name, L"Pane1" ) || !wcscmp( prop_name, L"Pane2" )))
-                        {
-                            IInspectable **slot = !wcscmp( prop_name, L"Pane1" ) ? &pel->content : &pel->pane;
-                            if (*slot != (IInspectable *)val_obj)
-                            {
-                                if (*slot) IInspectable_Release( *slot );
-                                *slot = (IInspectable *)val_obj;
-                                IInspectable_AddRef( (IInspectable *)val_obj );
-                            }
-                            if (cel)
-                            {
-                                cel->parent = pel;
-                                cel->in_visual_tree = TRUE;
-                            }
-                        }
-                    }
-                }
-                if (mt) IInspectable_Release( (IInspectable *)mt );
-                IInspectable_Release( (IInspectable *)member );
             }
-            WindowsDeleteString( h_prop );
         }
         IInspectable_Release( (IInspectable *)xaml_type );
     }

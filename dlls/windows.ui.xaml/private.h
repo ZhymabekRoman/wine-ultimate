@@ -94,6 +94,8 @@ struct xaml_dispatch_stats
     UINT64 set_member_getmember_ok;
     UINT64 set_member_key_lookups;
     UINT64 set_member_key_unique;
+    UINT64 set_member_plan_hits;
+    UINT64 set_member_plan_misses;
     UINT64 xaml_qi_calls;
     UINT64 xaml_qi_inline_hits;
     UINT64 xaml_qi_generic_hits;

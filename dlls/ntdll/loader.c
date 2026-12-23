@@ -1243,6 +1243,80 @@ void * WINAPI RtlFindExportedRoutineByName( HMODULE module, const char *name )
 }
 
 
+/* Page-granular protection batching used by the loader.  Sections of a mapped
+ * PE image carry one uniform protection per section, so contiguous pages with
+ * the same protection can be protected and restored with a single
+ * NtProtectVirtualMemory pair instead of per-section/import-descriptor pairs. */
+struct loader_protect_run
+{
+    void *base;
+    SIZE_T size;
+    ULONG old_prot;
+    unsigned int category;   /* PE section protection category */
+    int section;             /* PE section index for import ranges, -1 = no merge */
+    BOOL active;
+};
+
+static char *protect_page_start( void *addr )
+{
+    return (char *)((UINT_PTR)addr & ~(UINT_PTR)(page_size - 1));
+}
+
+static char *protect_page_end( void *addr, SIZE_T size )
+{
+    UINT_PTR end = (UINT_PTR)addr + size;
+    return (char *)((end + page_size - 1) & ~(UINT_PTR)(page_size - 1));
+}
+
+/* Find the PE section wholly containing [rva, rva + size), or -1. */
+static int find_image_section( const IMAGE_NT_HEADERS *nt, DWORD rva, SIZE_T size )
+{
+    const IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION( nt );
+    SIZE_T end = (SIZE_T)rva + size;
+    unsigned int i;
+
+    for (i = 0; i < nt->FileHeader.NumberOfSections; i++)
+    {
+        SIZE_T extent = sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData;
+        SIZE_T sec_end = (SIZE_T)sec[i].VirtualAddress + extent;
+
+        if (rva >= sec[i].VirtualAddress && end <= sec_end) return i;
+    }
+    return -1;
+}
+
+/* Sections mapped with the same read/write/execute characteristics receive the
+ * same Win32 protection from the image mapper. */
+static unsigned int image_section_prot_category( DWORD characteristics )
+{
+    unsigned int category = 0;
+
+    if (characteristics & IMAGE_SCN_MEM_READ)    category |= 1;
+    if (characteristics & IMAGE_SCN_MEM_WRITE)   category |= 2;
+    if (characteristics & IMAGE_SCN_MEM_EXECUTE) category |= 4;
+    return category;
+}
+
+static void protect_runs_restore( struct loader_protect_run *runs, unsigned int nruns )
+{
+    unsigned int i;
+
+    for (i = 0; i < nruns; i++)
+    {
+        if (!runs[i].active) continue;
+        NtProtectVirtualMemory( NtCurrentProcess(), &runs[i].base, &runs[i].size,
+                                runs[i].old_prot, &runs[i].old_prot );
+        runs[i].active = FALSE;
+    }
+}
+
+struct import_prot_range
+{
+    char *start;
+    char *end;
+    int section;
+};
+
 /*************************************************************************
  *		import_dll
  *
@@ -1260,9 +1334,6 @@ static BOOL import_dll( WINE_MODREF *wm, const IMAGE_IMPORT_DESCRIPTOR *descr, L
     WCHAR buffer[256];
     const char *name = get_rva( module, descr->Name );
     DWORD len = strlen(name);
-    PVOID protect_base;
-    SIZE_T protect_size = 0;
-    DWORD protect_old;
     struct import_context context = { .load_path = load_path, .importer = wm };
 
     thunk_list = get_rva( module, (DWORD)descr->FirstThunk );
@@ -1292,14 +1363,8 @@ static BOOL import_dll( WINE_MODREF *wm, const IMAGE_IMPORT_DESCRIPTOR *descr, L
         return FALSE;
     }
 
-    /* unprotect the import address table since it can be located in
-     * readonly section */
-    while (import_list[protect_size].u1.Ordinal) protect_size++;
-    protect_base = thunk_list;
-    protect_size *= sizeof(*thunk_list);
-    NtProtectVirtualMemory( NtCurrentProcess(), &protect_base,
-                            &protect_size, PAGE_READWRITE, &protect_old );
-
+    /* The import address table was unprotected for this module's whole import
+     * range by fixup_imports before the import descriptors were processed. */
     context.module = wmImp->ldr.DllBase;
     if (!(context.exports = RtlImageDirectoryEntryToData( context.module, TRUE,
                                                           IMAGE_DIRECTORY_ENTRY_EXPORT, &context.exp_size )))
@@ -1363,8 +1428,6 @@ static BOOL import_dll( WINE_MODREF *wm, const IMAGE_IMPORT_DESCRIPTOR *descr, L
     }
 
 done:
-    /* restore old protection of the import address table */
-    NtProtectVirtualMemory( NtCurrentProcess(), &protect_base, &protect_size, protect_old, &protect_old );
     *pwm = wmImp;
     return TRUE;
 }
@@ -1587,7 +1650,11 @@ static NTSTATUS fixup_imports( WINE_MODREF *wm, LPCWSTR load_path )
     const IMAGE_IMPORT_DESCRIPTOR *imports;
     SINGLE_LIST_ENTRY *dep_after;
     WINE_MODREF *imp;
-    int i, nb_imports;
+    int i, j, nb_imports;
+    unsigned int nranges = 0, nruns = 0;
+    IMAGE_NT_HEADERS *nt;
+    struct import_prot_range *ranges = NULL;
+    struct loader_protect_run *runs = NULL;
     DWORD size;
     NTSTATUS status;
     ULONG_PTR cookie;
@@ -1606,6 +1673,83 @@ static NTSTATUS fixup_imports( WINE_MODREF *wm, LPCWSTR load_path )
 
     if (!nb_imports) return STATUS_SUCCESS;  /* no imports */
 
+    /* Collect the import address table (IAT) pages of every descriptor and
+     * coalesce overlapping/contiguous page ranges inside the same section into
+     * one protect/restore pair for the whole module, instead of one pair per
+     * import descriptor. */
+    nt = RtlImageNtHeader( wm->ldr.DllBase );
+    if (!(runs = RtlAllocateHeap( GetProcessHeap(), 0, nb_imports * sizeof(*runs) )) ||
+        !(ranges = RtlAllocateHeap( GetProcessHeap(), 0, nb_imports * sizeof(*ranges) )))
+    {
+        RtlFreeHeap( GetProcessHeap(), 0, runs );
+        return STATUS_NO_MEMORY;
+    }
+    for (i = 0; i < nb_imports; i++)
+    {
+        IMAGE_THUNK_DATA *thunk_list = get_rva( wm->ldr.DllBase, (DWORD)imports[i].FirstThunk );
+        const IMAGE_THUNK_DATA *import_list = imports[i].OriginalFirstThunk ?
+            get_rva( wm->ldr.DllBase, (DWORD)imports[i].OriginalFirstThunk ) : thunk_list;
+        SIZE_T count = 0;
+        SIZE_T bytes;
+        DWORD rva;
+
+        while (import_list[count].u1.Ordinal) count++;
+        if (!count) continue;
+        bytes = count * sizeof(*thunk_list);
+        rva = (const char *)thunk_list - (const char *)wm->ldr.DllBase;
+        ranges[nranges].start = protect_page_start( thunk_list );
+        ranges[nranges].end = protect_page_end( thunk_list, bytes );
+        ranges[nranges].section = nt ? find_image_section( nt, rva, bytes ) : -1;
+        nranges++;
+    }
+    for (i = 1; i < (int)nranges; i++)
+    {
+        struct import_prot_range tmp = ranges[i];
+        j = i - 1;
+        while (j >= 0 && (ranges[j].start > tmp.start ||
+                          (ranges[j].start == tmp.start && ranges[j].section > tmp.section)))
+        {
+            ranges[j + 1] = ranges[j];
+            j--;
+        }
+        ranges[j + 1] = tmp;
+    }
+    for (i = 0; i < (int)nranges; i++)
+    {
+        if (nruns && ranges[i].section >= 0 &&
+            runs[nruns - 1].section == ranges[i].section &&
+            ranges[i].start <= (char *)runs[nruns - 1].base + runs[nruns - 1].size)
+        {
+            char *cur_end = (char *)runs[nruns - 1].base + runs[nruns - 1].size;
+            if (ranges[i].end > cur_end)
+                runs[nruns - 1].size = ranges[i].end - (char *)runs[nruns - 1].base;
+        }
+        else
+        {
+            runs[nruns].base = ranges[i].start;
+            runs[nruns].size = ranges[i].end - ranges[i].start;
+            runs[nruns].section = ranges[i].section;
+            runs[nruns].active = FALSE;
+            nruns++;
+        }
+    }
+    RtlFreeHeap( GetProcessHeap(), 0, ranges );
+    for (i = 0; i < (int)nruns; i++)
+    {
+        void *addr = runs[i].base;
+        SIZE_T len = runs[i].size;
+        ULONG old_prot;
+
+        if (!NtProtectVirtualMemory( NtCurrentProcess(), &addr, &len,
+                                     PAGE_READWRITE, &old_prot ))
+        {
+            runs[i].base = addr;
+            runs[i].size = len;
+            runs[i].old_prot = old_prot;
+            runs[i].active = TRUE;
+        }
+    }
+
     if (!create_module_activation_context( &wm->ldr ))
         RtlActivateActivationContext( 0, wm->ldr.ActivationContext, &cookie );
 
@@ -1621,6 +1765,8 @@ static NTSTATUS fixup_imports( WINE_MODREF *wm, LPCWSTR load_path )
         else if (imp && imp->ldr.DdagNode != node_ntdll && imp->ldr.DdagNode != node_kernel32)
             add_module_dependency_after( wm->ldr.DdagNode, imp->ldr.DdagNode, dep_after );
     }
+    protect_runs_restore( runs, nruns );
+    RtlFreeHeap( GetProcessHeap(), 0, runs );
     if (wm->ldr.ActivationContext) RtlDeactivateActivationContext( 0, cookie );
     return status;
 }
@@ -2329,7 +2475,8 @@ static NTSTATUS perform_relocations( void *module, IMAGE_NT_HEADERS *nt, SIZE_T 
     const IMAGE_DATA_DIRECTORY *relocs;
     const IMAGE_SECTION_HEADER *sec;
     INT_PTR delta;
-    ULONG *protect_old, i;
+    struct loader_protect_run *runs;
+    unsigned int nruns = 0, i;
     NTSTATUS status = STATUS_SUCCESS;
 
     base = (char *)nt->OptionalHeader.ImageBase;
@@ -2358,17 +2505,54 @@ static NTSTATUS perform_relocations( void *module, IMAGE_NT_HEADERS *nt, SIZE_T 
     if (!WINE_UNIX_CALL( unix_relocate_cached_image, module ))
         return STATUS_SUCCESS;
 
-    if (!(protect_old = RtlAllocateHeap( GetProcessHeap(), 0,
-                                         nt->FileHeader.NumberOfSections * sizeof(*protect_old ))))
+    if (!(runs = RtlAllocateHeap( GetProcessHeap(), 0,
+                                  nt->FileHeader.NumberOfSections * sizeof(*runs) )))
         return STATUS_NO_MEMORY;
 
+    /* Coalesce contiguous sections that share the same mapping protection into
+     * one protect/restore pair instead of protecting every section separately. */
     sec = IMAGE_FIRST_SECTION( nt );
     for (i = 0; i < nt->FileHeader.NumberOfSections; i++)
     {
-        void *addr = get_rva( module, sec[i].VirtualAddress );
-        SIZE_T size = sec[i].SizeOfRawData;
-        NtProtectVirtualMemory( NtCurrentProcess(), &addr,
-                                &size, PAGE_READWRITE, &protect_old[i] );
+        void *addr;
+        char *start, *end;
+        unsigned int category;
+
+        if (!sec[i].SizeOfRawData) continue;
+        addr  = get_rva( module, sec[i].VirtualAddress );
+        start = protect_page_start( addr );
+        end   = protect_page_end( addr, sec[i].SizeOfRawData );
+        category = image_section_prot_category( sec[i].Characteristics );
+
+        if (nruns && runs[nruns - 1].category == category &&
+            start <= (char *)runs[nruns - 1].base + runs[nruns - 1].size)
+        {
+            char *cur_end = (char *)runs[nruns - 1].base + runs[nruns - 1].size;
+            if (end > cur_end) runs[nruns - 1].size = end - (char *)runs[nruns - 1].base;
+        }
+        else
+        {
+            runs[nruns].base = start;
+            runs[nruns].size = end - start;
+            runs[nruns].category = category;
+            runs[nruns].active = FALSE;
+            nruns++;
+        }
+    }
+    for (i = 0; i < nruns; i++)
+    {
+        void *addr = runs[i].base;
+        SIZE_T size = runs[i].size;
+        ULONG old_prot;
+
+        if (!NtProtectVirtualMemory( NtCurrentProcess(), &addr,
+                                     &size, PAGE_READWRITE, &old_prot ))
+        {
+            runs[i].base = addr;
+            runs[i].size = size;
+            runs[i].old_prot = old_prot;
+            runs[i].active = TRUE;
+        }
     }
 
     TRACE( "relocating from %p-%p to %p-%p\n",
@@ -2396,16 +2580,10 @@ static NTSTATUS perform_relocations( void *module, IMAGE_NT_HEADERS *nt, SIZE_T 
         }
     }
 
-    for (i = 0; i < nt->FileHeader.NumberOfSections; i++)
-    {
-        void *addr = get_rva( module, sec[i].VirtualAddress );
-        SIZE_T size = sec[i].SizeOfRawData;
-        NtProtectVirtualMemory( NtCurrentProcess(), &addr,
-                                &size, protect_old[i], &protect_old[i] );
-    }
+    protect_runs_restore( runs, nruns );
 
 done:
-    RtlFreeHeap( GetProcessHeap(), 0, protect_old );
+    RtlFreeHeap( GetProcessHeap(), 0, runs );
     return status;
 }
 

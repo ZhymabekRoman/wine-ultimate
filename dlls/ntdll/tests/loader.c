@@ -415,6 +415,107 @@ static void test_sxs_path_builtin_redirect( void )
     RemoveDirectoryA( dir );
 }
 
+static DWORD expected_section_protection( DWORD characteristics )
+{
+    if (characteristics & IMAGE_SCN_MEM_WRITE)
+        return (characteristics & IMAGE_SCN_MEM_EXECUTE) ? PAGE_EXECUTE_WRITECOPY : PAGE_WRITECOPY;
+    if (characteristics & IMAGE_SCN_MEM_EXECUTE)
+        return (characteristics & IMAGE_SCN_MEM_READ) ? PAGE_EXECUTE_READ : PAGE_EXECUTE;
+    return (characteristics & IMAGE_SCN_MEM_READ) ? PAGE_READONLY : PAGE_NOACCESS;
+}
+
+static const IMAGE_SECTION_HEADER *section_for_range( const IMAGE_NT_HEADERS *nt, DWORD rva, SIZE_T size )
+{
+    const IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION( nt );
+    unsigned int i;
+
+    for (i = 0; i < nt->FileHeader.NumberOfSections; i++)
+    {
+        SIZE_T extent = sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData;
+        SIZE_T sec_end = (SIZE_T)sec[i].VirtualAddress + extent;
+
+        if (rva >= sec[i].VirtualAddress && (SIZE_T)rva + size <= sec_end) return &sec[i];
+    }
+    return NULL;
+}
+
+/* Loader relocation/import fixup must restore every image section to the
+ * protection its PE characteristics mandate: import batching and section
+ * coalescing must never leave IAT or relocated pages writable. */
+static void test_image_protection_restored(void)
+{
+    HMODULE mod = LoadLibraryW( L"winmm.dll" );
+    const IMAGE_DOS_HEADER *dos;
+    const IMAGE_NT_HEADERS *nt;
+    const IMAGE_SECTION_HEADER *sec;
+    const IMAGE_DATA_DIRECTORY *imports_dir;
+    const IMAGE_IMPORT_DESCRIPTOR *descs;
+    SYSTEM_INFO si;
+    unsigned int i, d;
+
+    ok( mod != NULL, "LoadLibraryW(winmm.dll) failed, error %lu\n", GetLastError() );
+    if (!mod) return;
+
+    dos = (const IMAGE_DOS_HEADER *)mod;
+    nt = (const IMAGE_NT_HEADERS *)((const char *)mod + dos->e_lfanew);
+    sec = IMAGE_FIRST_SECTION( nt );
+    GetSystemInfo( &si );
+
+    for (i = 0; i < nt->FileHeader.NumberOfSections; i++)
+    {
+        SIZE_T extent = sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData;
+        MEMORY_BASIC_INFORMATION mbi;
+        DWORD expected;
+
+        if (!extent) continue;
+        ok( VirtualQuery( (const char *)mod + sec[i].VirtualAddress, &mbi, sizeof(mbi) ) == sizeof(mbi),
+            "VirtualQuery section %u failed\n", i );
+        expected = expected_section_protection( sec[i].Characteristics );
+        ok( (mbi.Protect & 0xff) == expected,
+            "section %u protection %#lx, expected %#lx\n", i, mbi.Protect, expected );
+    }
+
+    imports_dir = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    ok( imports_dir->VirtualAddress != 0, "winmm.dll has no imports\n" );
+    if (!imports_dir->VirtualAddress) return;
+
+    descs = (const IMAGE_IMPORT_DESCRIPTOR *)((const char *)mod + imports_dir->VirtualAddress);
+    for (d = 0; descs[d].Name && descs[d].FirstThunk; d++)
+    {
+        const IMAGE_THUNK_DATA *orig = descs[d].OriginalFirstThunk ?
+            (const IMAGE_THUNK_DATA *)((const char *)mod + descs[d].OriginalFirstThunk) :
+            (const IMAGE_THUNK_DATA *)((const char *)mod + descs[d].FirstThunk);
+        IMAGE_THUNK_DATA *thunk = (IMAGE_THUNK_DATA *)((char *)mod + descs[d].FirstThunk);
+        const IMAGE_SECTION_HEADER *iat_sec;
+        SIZE_T count = 0, bytes;
+        DWORD expected;
+        UINT_PTR page, end;
+
+        while (orig[count].u1.Ordinal) count++;
+        if (!count) continue;
+        bytes = count * sizeof(*thunk);
+        iat_sec = section_for_range( nt, descs[d].FirstThunk, bytes );
+        ok( iat_sec != NULL, "import descriptor %u IAT outside sections\n", d );
+        if (!iat_sec) continue;
+        expected = expected_section_protection( iat_sec->Characteristics );
+
+        for (i = 0; i < count; i++)
+            ok( thunk[i].u1.Function != 0, "descriptor %u thunk %u unresolved\n", d, i );
+
+        page = (UINT_PTR)thunk & ~(UINT_PTR)(si.dwPageSize - 1);
+        end = (UINT_PTR)thunk + bytes;
+        for (; page < end; page += si.dwPageSize)
+        {
+            MEMORY_BASIC_INFORMATION mbi;
+            ok( VirtualQuery( (void *)page, &mbi, sizeof(mbi) ) == sizeof(mbi),
+                "VirtualQuery IAT page %p failed\n", (void *)page );
+            ok( (mbi.Protect & 0xff) == expected,
+                "descriptor %u IAT page %p protection %#lx, expected %#lx\n",
+                d, (void *)page, mbi.Protect, expected );
+        }
+    }
+}
+
 START_TEST( loader )
 {
     char **argv;
@@ -431,6 +532,7 @@ START_TEST( loader )
     }
 
     test_sxs_path_builtin_redirect();
+    test_image_protection_restored();
 
     pLdrResolveDelayLoadedAPI = (void *)GetProcAddress( hntdll, "LdrResolveDelayLoadedAPI" );
     if (!pLdrResolveDelayLoadedAPI)

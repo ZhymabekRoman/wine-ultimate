@@ -3020,12 +3020,23 @@ static ULONG WINAPI test_meta_Release( void *iface )
     return InterlockedDecrement( &m->ref );
 }
 
+#define TEST_OWNER_POOL_SIZE 256
+static struct test_owner g_test_owner_pool[TEST_OWNER_POOL_SIZE];
+
 static HRESULT WINAPI test_provider_GetXamlTypeByFullName( void *iface, HSTRING name, void **type )
 {
-    static struct test_owner owner = { &test_owner_vtbl, 1 };
+    const WCHAR *raw = WindowsGetStringRawBuffer( name, NULL );
+    const WCHAR *p;
+    unsigned int idx = 0;
+    struct test_owner *owner;
 
-    *type = &owner;
-    InterlockedIncrement( &owner.ref );
+    for (p = raw; p && *p; p++) idx = idx * 33u + (unsigned int)*p;
+    owner = &g_test_owner_pool[idx % TEST_OWNER_POOL_SIZE];
+    if (!owner->lpVtbl) owner->lpVtbl = &test_owner_vtbl;
+    if (!owner->ref) owner->ref = 1;
+    InterlockedIncrement( &owner->ref );
+
+    *type = owner;
     return S_OK;
 }
 
@@ -3064,6 +3075,9 @@ static HRESULT WINAPI test_owner_FullName( void *iface, HSTRING *name )
 /* ---- Nullable<T> member dispatch fixtures (declared before the owner so
  * test_owner_GetMember can route to them) ---- */
 static BOOL g_nullable_member_mode;
+static LONG g_owner_getmember_calls;
+static LONG g_member_gettype_calls;
+static LONG g_nullable_gettype_calls;
 
 /* mirrors struct xaml_type_vtbl (uwp_types.h): FullName at slot 8,
  * ActivateInstance 18, CreateFromString 19, GetMember 20 */
@@ -3104,6 +3118,7 @@ static HRESULT WINAPI test_owner_GetMember( void *iface, HSTRING name, void **me
 {
     static struct test_member mem = { &test_member_vtbl, 1 };
 
+    InterlockedIncrement( &g_owner_getmember_calls );
     if (g_nullable_member_mode)
     {
         *member = &g_nullable_member;
@@ -3134,6 +3149,7 @@ static HRESULT WINAPI test_member_get_Type( void *iface, void **type )
 {
     static struct test_mtype mtype = { &test_mtype_vtbl, 1 };
 
+    InterlockedIncrement( &g_member_gettype_calls );
     *type = &mtype;
     InterlockedIncrement( &mtype.ref );
     return S_OK;
@@ -3281,6 +3297,7 @@ static const struct test_nullable_member_vtbl test_nullable_member_vtbl =
 
 static HRESULT WINAPI test_nullable_member_get_Type( void *iface, void **type )
 {
+    InterlockedIncrement( &g_nullable_gettype_calls );
     *type = &g_nullable_mtype;
     InterlockedIncrement( &g_nullable_mtype.ref );
     return S_OK;
@@ -3343,6 +3360,116 @@ static void test_CustomMemberNullableTimeSpan(void)
         IInspectable_Release( (IInspectable *)g_nullable_last_value );
         g_nullable_last_value = NULL;
     }
+}
+
+/* Tier-1 member plan cache: (interned IXamlType pointer, member-name hash)
+ * caches the resolved member/member type and dispatch strategy.  A repeat
+ * owner.prop must not call GetMember/get_Type again; a new owner type or
+ * member name must miss; both Nullable TimeSpan and object SetValue
+ * strategies must keep working on cached plans. */
+static void test_CustomMemberPlanCache(void)
+{
+    BOOL (CDECL *p_set_member)( void *, const WCHAR *, const WCHAR *, void *, const WCHAR * ) = NULL;
+    BOOL (CDECL *p_set_member_obj)( void *, const WCHAR *, const WCHAR *, void *, void * ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    static struct test_meta meta = { &test_meta_vtbl, 1 };
+    static struct test_provider provider = { &test_provider_vtbl, 1 };
+    struct test_meta item = { &test_meta_vtbl, 1 };
+    LONG before_member, before_type;
+    BOOL routed;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_set_member = (void *)GetProcAddress( hmod, "uwp_set_custom_xaml_member" );
+    p_set_member_obj = (void *)GetProcAddress( hmod, "uwp_set_custom_xaml_member_obj" );
+    ok( !!p_set_member, "uwp_set_custom_xaml_member not exported\n" );
+    ok( !!p_set_member_obj, "uwp_set_custom_xaml_member_obj not exported\n" );
+    if (!p_set_member || !p_set_member_obj) return;
+
+    /* Nullable<TimeSpan> strategy: first call resolves, second hits cache */
+    g_nullable_mtype.lpVtbl = &test_nullable_mtype_vtbl;
+    g_nullable_member.lpVtbl = &test_nullable_member_vtbl;
+    g_nullable_short_form = 1;
+    g_nullable_member_mode = TRUE;
+    g_nullable_last_value = NULL;
+
+    before_member = g_owner_getmember_calls;
+    before_type = g_nullable_gettype_calls;
+    g_nullable_set_calls = 0;
+    p_set_member( &provider, L"App.PlanCacheOwner", L"Duration", &meta, L"0:0:0.2" );
+    ok( g_nullable_set_calls == 1, "nullable first call SetValue count %ld\n", g_nullable_set_calls );
+    ok( g_owner_getmember_calls == before_member + 1, "nullable resolution GetMember calls %ld, expected %ld\n",
+        g_owner_getmember_calls, before_member + 1 );
+    ok( g_nullable_gettype_calls == before_type + 1, "nullable resolution get_Type calls %ld, expected %ld\n",
+        g_nullable_gettype_calls, before_type + 1 );
+    if (g_nullable_last_value) IInspectable_Release( (IInspectable *)g_nullable_last_value );
+    g_nullable_last_value = NULL;
+
+    before_member = g_owner_getmember_calls;
+    before_type = g_nullable_gettype_calls;
+    g_nullable_set_calls = 0;
+    p_set_member( &provider, L"App.PlanCacheOwner", L"Duration", &meta, L"0:0:0.25" );
+    ok( g_nullable_set_calls == 1, "nullable cached call SetValue count %ld\n", g_nullable_set_calls );
+    ok( g_owner_getmember_calls == before_member, "plan hit must skip GetMember (%ld -> %ld)\n",
+        before_member, g_owner_getmember_calls );
+    ok( g_nullable_gettype_calls == before_type, "plan hit must skip get_Type (%ld -> %ld)\n",
+        before_type, g_nullable_gettype_calls );
+    if (g_nullable_last_value) IInspectable_Release( (IInspectable *)g_nullable_last_value );
+    g_nullable_last_value = NULL;
+    g_nullable_member_mode = FALSE;
+
+    /* object strategy: first call resolves, repeat hits cache */
+    g_member_direct_mode = TRUE;
+    before_member = g_owner_getmember_calls;
+    before_type = g_member_gettype_calls;
+    g_member_set_calls = 0;
+    g_member_last_value = NULL;
+    routed = p_set_member_obj( &provider, L"App.PlanCacheObjA", L"Content", &meta, &item );
+    ok( routed == TRUE, "object first call did not route to SetValue\n" );
+    ok( g_member_set_calls == 1, "object first call SetValue count %ld\n", g_member_set_calls );
+    ok( g_owner_getmember_calls == before_member + 1 && g_member_gettype_calls == before_type + 1,
+        "object resolution calls GetMember %ld get_Type %ld\n",
+        g_owner_getmember_calls - before_member, g_member_gettype_calls - before_type );
+    if (g_member_last_value) IInspectable_Release( (IInspectable *)g_member_last_value );
+    g_member_last_value = NULL;
+
+    before_member = g_owner_getmember_calls;
+    before_type = g_member_gettype_calls;
+    g_member_set_calls = 0;
+    routed = p_set_member_obj( &provider, L"App.PlanCacheObjA", L"Content", &meta, &item );
+    ok( routed == TRUE, "object cached call did not route to SetValue\n" );
+    ok( g_member_set_calls == 1, "object cached call SetValue count %ld\n", g_member_set_calls );
+    ok( g_owner_getmember_calls == before_member && g_member_gettype_calls == before_type,
+        "object plan hit must resolve nothing (GetMember %ld get_Type %ld)\n",
+        g_owner_getmember_calls - before_member, g_member_gettype_calls - before_type );
+    if (g_member_last_value) IInspectable_Release( (IInspectable *)g_member_last_value );
+    g_member_last_value = NULL;
+
+    /* a different owner type with the same member name must miss */
+    before_member = g_owner_getmember_calls;
+    before_type = g_member_gettype_calls;
+    g_member_set_calls = 0;
+    routed = p_set_member_obj( &provider, L"App.PlanCacheObjB", L"Content", &meta, &item );
+    ok( routed == TRUE, "different owner type did not route\n" );
+    ok( g_owner_getmember_calls == before_member + 1 && g_member_gettype_calls == before_type + 1,
+        "different owner type must miss (GetMember %ld get_Type %ld)\n",
+        g_owner_getmember_calls - before_member, g_member_gettype_calls - before_type );
+    if (g_member_last_value) IInspectable_Release( (IInspectable *)g_member_last_value );
+    g_member_last_value = NULL;
+
+    /* a different member name on the same owner type must miss */
+    before_member = g_owner_getmember_calls;
+    before_type = g_member_gettype_calls;
+    g_member_set_calls = 0;
+    routed = p_set_member_obj( &provider, L"App.PlanCacheObjA", L"Pane", &meta, &item );
+    ok( routed == TRUE, "different member name did not route\n" );
+    ok( g_owner_getmember_calls == before_member + 1 && g_member_gettype_calls == before_type + 1,
+        "different member name must miss (GetMember %ld get_Type %ld)\n",
+        g_owner_getmember_calls - before_member, g_member_gettype_calls - before_type );
+    if (g_member_last_value) IInspectable_Release( (IInspectable *)g_member_last_value );
+    g_member_last_value = NULL;
+
+    g_member_direct_mode = FALSE;
 }
 
 /* Known-bprop object values on app-provided types must reach the app
@@ -4994,6 +5121,7 @@ START_TEST(xaml)
     test_CalculatorQaRegressions();
     test_CustomMemberCollectionRouting();
     test_CustomMemberNullableTimeSpan();
+    test_CustomMemberPlanCache();
     test_KnownPropObjRoutesToSetValue();
     test_AppClassRootRoutesKnownProp();
     test_SizeChangedFiresOnArrangedRoot();
