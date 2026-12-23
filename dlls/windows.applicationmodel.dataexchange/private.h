@@ -37,6 +37,12 @@
 #include "windows.ui.h"
 #include "windows.applicationmodel.datatransfer.h"
 
+#include "wine/winrt_object.h"
+
+extern void clipboard_object_init( void );
+extern void share_object_init( void );
+extern void standard_formats_object_init( void );
+
 /*
  * The DataPackage/Clipboard object family (data_package.c, data_package_view.c,
  * property_set.c, clipboard.c, standard_formats.c, share.c).  Every object is
@@ -46,7 +52,7 @@ struct data_package;
 struct data_package_view;
 struct property_set;
 struct winrt_map;
-struct winrt_vector;
+struct dataexchange_vector;
 
 IInspectable *create_data_package( void );
 IInspectable *create_data_package_view( struct data_package *package );
@@ -70,7 +76,7 @@ void package_unlock( struct data_package *pkg );
 void *package_get_raw( struct data_package *pkg, const WCHAR *format, enum fmt_kind *kind );
 HSTRING package_get_string( struct data_package *pkg, const WCHAR *format );
 void *package_get_com( struct data_package *pkg, const WCHAR *format );
-struct winrt_vector *package_get_items( struct data_package *pkg );
+struct dataexchange_vector *package_get_items( struct data_package *pkg );
 ULONG package_format_count( struct data_package *pkg );
 const WCHAR *package_format_key( struct data_package *pkg, ULONG index );
 DataPackageOperation package_get_operation( struct data_package *pkg );
@@ -97,16 +103,16 @@ HRESULT dib_to_stream_ref( const BITMAPINFO *bmi, SIZE_T dib_size, __x_ABI_CWind
  */
 enum elem_kind { ELEM_STRING, ELEM_COM };
 
-struct winrt_vector *create_vector( const IID *iid_vector, const IID *iid_view, const IID *iid_iterable,
+struct dataexchange_vector *create_vector( const IID *iid_vector, const IID *iid_view, const IID *iid_iterable,
                                     const IID *iid_iterator, enum elem_kind kind, const WCHAR *class_name );
-void vector_add_ref( struct winrt_vector *impl );
-void vector_release( struct winrt_vector *impl );
-ULONG vector_size( struct winrt_vector *impl );
-HRESULT vector_append( struct winrt_vector *impl, void *item );
-void *vector_get_at( struct winrt_vector *impl, ULONG index );
-void *vector_iface( struct winrt_vector *impl );
-void *vector_view_iface( struct winrt_vector *impl );
-void *vector_iterable_iface( struct winrt_vector *impl );
+void vector_add_ref( struct dataexchange_vector *impl );
+void vector_release( struct dataexchange_vector *impl );
+ULONG vector_size( struct dataexchange_vector *impl );
+HRESULT vector_append( struct dataexchange_vector *impl, void *item );
+void *vector_get_at( struct dataexchange_vector *impl, ULONG index );
+void *vector_iface( struct dataexchange_vector *impl );
+void *vector_view_iface( struct dataexchange_vector *impl );
+void *vector_iterable_iface( struct dataexchange_vector *impl );
 
 struct winrt_map *create_map( const IID *iid_map, const IID *iid_view, const IID *iid_iterable,
                               const IID *iid_iterator, const IID *iid_kvp, enum elem_kind kind,

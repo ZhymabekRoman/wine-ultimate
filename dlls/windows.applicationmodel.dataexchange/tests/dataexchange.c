@@ -90,6 +90,7 @@ struct IDataTransferManagerInterop { const IDataTransferManagerInteropVtbl *lpVt
 EXTERN_C const IID IID_IDataTransferManagerInterop;
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 static const WCHAR test_text[] = L"hello dataexchange";
 static const WCHAR test_html[] = L"<b>hello</b>";
@@ -2181,6 +2182,290 @@ static void test_clipboard_files( void )
     IClipboardStatics_Release( statics );
 }
 
+static BOOL flat_iid_in_list( const IID *iids, ULONG count, REFIID iid )
+{
+    ULONG i;
+
+    for (i = 0; i < count; i++)
+        if (IsEqualGUID( iids + i, iid )) return TRUE;
+    return FALSE;
+}
+
+static void flat_check_tracker( void *iface, const char *what )
+{
+    void *tracker = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, &IID_IReferenceTracker_wine, &tracker );
+    ok( hr == S_OK && tracker && tracker != (void *)0xdeadbeef,
+        "%s: QI IReferenceTracker hr %#lx tracker %p.\n", what, hr, tracker );
+    if (SUCCEEDED( hr ) && tracker) IUnknown_Release( (IUnknown *)tracker );
+}
+
+static void flat_check_bogus( void *iface, const char *what )
+{
+    static const GUID bogus_iid =
+        { 0x9a41c3d2, 0x5e17, 0x4b88, { 0x8a, 0x0c, 0x3d, 0x4e, 0x5f, 0x60, 0x71, 0x82 } };
+    void *out = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, &bogus_iid, &out );
+    ok( hr == E_NOINTERFACE && !out, "%s: QI(bogus) hr %#lx out %p.\n", what, hr, out );
+}
+
+static void test_migrated_objects( void )
+{
+    static const WCHAR package_cls[] = L"Windows.ApplicationModel.DataTransfer.DataPackage";
+    static const WCHAR standard_cls[] = L"Windows.ApplicationModel.DataTransfer.StandardDataFormats";
+    static const WCHAR clipboard_cls[] = L"Windows.ApplicationModel.DataTransfer.Clipboard";
+    IActivationFactory *factory = NULL;
+    IInspectable *instance = NULL, *insp = NULL;
+    IDataPackage *package = NULL;
+    IDataPackage2 *package2 = NULL;
+    IDataPackage3 *package3 = NULL;
+    IDataPackage4 *package4 = NULL;
+    IDataPackagePropertySet *props = NULL;
+    IDataPackagePropertySet2 *props2 = NULL;
+    IDataPackagePropertySet3 *props3 = NULL;
+    IDataPackagePropertySet4 *props4 = NULL;
+    IDataPackageView *view = NULL;
+    IDataPackageView2 *view2 = NULL;
+    __FIMap_2_HSTRING_IInspectable *map = NULL;
+    __FIIterable_1___FIKeyValuePair_2_HSTRING_IInspectable *map_iterable = NULL;
+    IStandardDataFormatsStatics *fmt_statics = NULL;
+    IStandardDataFormatsStatics2 *fmt_statics2 = NULL;
+    IStandardDataFormatsStatics3 *fmt_statics3 = NULL;
+    IClipboardStatics *clipboard_statics = NULL;
+    IClipboardStatics2 *clipboard_statics2 = NULL;
+    HSTRING str = NULL, name = NULL;
+    IID *iids = NULL;
+    ULONG count = 0;
+    TrustLevel trust;
+    HRESULT hr;
+
+    WindowsCreateString( package_cls, ARRAY_SIZE( package_cls ) - 1, &str );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory, "RoGetActivationFactory(DataPackage) hr %#lx.\n", hr );
+    if (!factory) return;
+
+    flat_check_bogus( factory, "DataPackage factory" );
+    flat_check_tracker( factory, "DataPackage factory" );
+    hr = IActivationFactory_GetTrustLevel( factory, &trust );
+    ok( hr == S_OK && trust == BaseTrust, "factory GetTrustLevel hr %#lx trust %u.\n", hr, trust );
+    iids = NULL; count = 0;
+    hr = IActivationFactory_GetIids( factory, &count, &iids );
+    ok( hr == S_OK && count == 1 && iids && IsEqualGUID( iids, &IID_IActivationFactory ),
+        "factory GetIids hr %#lx count %lu.\n", hr, count );
+    if (iids) CoTaskMemFree( iids );
+
+    hr = IActivationFactory_ActivateInstance( factory, &instance );
+    ok( hr == S_OK && instance, "ActivateInstance(DataPackage) hr %#lx.\n", hr );
+    if (!instance) { IActivationFactory_Release( factory ); return; }
+
+    insp = NULL;
+    hr = IInspectable_QueryInterface( instance, &IID_IInspectable, (void **)&insp );
+    ok( hr == S_OK && (void *)insp == (void *)instance,
+        "DataPackage QI(IInspectable) identity hr %#lx got %p want %p.\n", hr, insp, instance );
+    if (insp) IInspectable_Release( insp );
+
+    hr = IInspectable_QueryInterface( instance, &IID_IDataPackage, (void **)&package );
+    ok( hr == S_OK && package && (void *)package == (void *)instance,
+        "DataPackage QI IDefault hr %#lx.\n", hr );
+    hr = IInspectable_QueryInterface( instance, &IID_IDataPackage2, (void **)&package2 );
+    ok( hr == S_OK && package2, "DataPackage QI(I2) hr %#lx.\n", hr );
+    hr = IInspectable_QueryInterface( instance, &IID_IDataPackage3, (void **)&package3 );
+    ok( hr == S_OK && package3, "DataPackage QI(I3) hr %#lx.\n", hr );
+    hr = IInspectable_QueryInterface( instance, &IID_IDataPackage4, (void **)&package4 );
+    ok( hr == S_OK && package4, "DataPackage QI(I4) hr %#lx.\n", hr );
+    flat_check_tracker( instance, "DataPackage" );
+
+    iids = NULL; count = 0;
+    hr = IInspectable_GetIids( instance, &count, &iids );
+    ok( hr == S_OK && count == 4 && iids, "DataPackage GetIids hr %#lx count %lu.\n", hr, count );
+    if (hr == S_OK && iids)
+    {
+        ok( flat_iid_in_list( iids, count, &IID_IDataPackage ), "DataPackage GetIids lacks IDataPackage.\n" );
+        ok( flat_iid_in_list( iids, count, &IID_IDataPackage2 ), "DataPackage GetIids lacks IDataPackage2.\n" );
+        ok( flat_iid_in_list( iids, count, &IID_IDataPackage3 ), "DataPackage GetIids lacks IDataPackage3.\n" );
+        ok( flat_iid_in_list( iids, count, &IID_IDataPackage4 ), "DataPackage GetIids lacks IDataPackage4.\n" );
+        CoTaskMemFree( iids );
+    }
+    hr = IInspectable_GetRuntimeClassName( instance, &name );
+    ok( hr == S_OK && name && !wcscmp( WindowsGetStringRawBuffer( name, NULL ), package_cls ),
+        "DataPackage RuntimeClassName hr %#lx.\n", hr );
+    WindowsDeleteString( name ); name = NULL;
+    hr = IInspectable_GetTrustLevel( instance, &trust );
+    ok( hr == S_OK && trust == BaseTrust, "DataPackage GetTrustLevel hr %#lx trust %u.\n", hr, trust );
+
+    hr = IDataPackage_get_Properties( package, &props );
+    ok( hr == S_OK && props, "DataPackage get_Properties hr %#lx.\n", hr );
+    if (props)
+    {
+        insp = NULL;
+        hr = IDataPackagePropertySet_QueryInterface( props, &IID_IInspectable, (void **)&insp );
+        ok( hr == S_OK && (void *)insp == (void *)props,
+            "PropertySet QI(IInspectable) identity hr %#lx.\n", hr );
+        if (insp) IInspectable_Release( insp );
+        hr = IDataPackagePropertySet_QueryInterface( props, &IID_IDataPackagePropertySet2, (void **)&props2 );
+        ok( hr == S_OK && props2, "PropertySet QI(I2) hr %#lx.\n", hr );
+        hr = IDataPackagePropertySet_QueryInterface( props, &IID_IDataPackagePropertySet3, (void **)&props3 );
+        ok( hr == S_OK && props3, "PropertySet QI(I3) hr %#lx.\n", hr );
+        hr = IDataPackagePropertySet_QueryInterface( props, &IID_IDataPackagePropertySet4, (void **)&props4 );
+        ok( hr == S_OK && props4, "PropertySet QI(I4) hr %#lx.\n", hr );
+        flat_check_tracker( props, "PropertySet" );
+
+        iids = NULL; count = 0;
+        hr = IInspectable_GetIids( (IInspectable *)props, &count, &iids );
+        ok( hr == S_OK && count == 6 && iids, "PropertySet GetIids hr %#lx count %lu.\n", hr, count );
+        if (hr == S_OK && iids)
+        {
+            ok( flat_iid_in_list( iids, count, &IID_IDataPackagePropertySet ), "PropertySet GetIids lacks default.\n" );
+            ok( flat_iid_in_list( iids, count, &IID_IDataPackagePropertySet4 ), "PropertySet GetIids lacks I4.\n" );
+            ok( flat_iid_in_list( iids, count, &IID___FIMap_2_HSTRING_IInspectable ),
+                "PropertySet GetIids lacks IMap.\n" );
+            ok( flat_iid_in_list( iids, count, &IID___FIIterable_1___FIKeyValuePair_2_HSTRING_IInspectable ),
+                "PropertySet GetIids lacks IIterable.\n" );
+            CoTaskMemFree( iids );
+        }
+        hr = IDataPackagePropertySet_GetRuntimeClassName( props, &name );
+        ok( hr == S_OK && name &&
+            !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Windows.ApplicationModel.DataTransfer.DataPackagePropertySet" ),
+            "PropertySet RuntimeClassName hr %#lx.\n", hr );
+        WindowsDeleteString( name ); name = NULL;
+
+        hr = IDataPackagePropertySet_QueryInterface( props, &IID___FIMap_2_HSTRING_IInspectable, (void **)&map );
+        ok( hr == S_OK && map, "PropertySet QI(IMap) hr %#lx.\n", hr );
+        if (map)
+        {
+            insp = NULL;
+            hr = IInspectable_QueryInterface( (IInspectable *)map, &IID_IUnknown, (void **)&insp );
+            ok( hr == S_OK && (void *)insp == (void *)props,
+                "embedded map QI(IUnknown) delegates to owner hr %#lx got %p want %p.\n", hr, insp, props );
+            if (insp) IInspectable_Release( insp );
+
+            iids = NULL; count = 0;
+            hr = IInspectable_GetIids( (IInspectable *)map, &count, &iids );
+            ok( hr == S_OK && count == 2 && iids, "map GetIids hr %#lx count %lu.\n", hr, count );
+            if (hr == S_OK && iids)
+            {
+                ok( flat_iid_in_list( iids, count, &IID___FIMap_2_HSTRING_IInspectable ), "map GetIids lacks IMap.\n" );
+                ok( flat_iid_in_list( iids, count, &IID___FIIterable_1___FIKeyValuePair_2_HSTRING_IInspectable ),
+                    "map GetIids lacks IIterable.\n" );
+                CoTaskMemFree( iids );
+            }
+            hr = IDataPackagePropertySet_QueryInterface( props, &IID___FIIterable_1___FIKeyValuePair_2_HSTRING_IInspectable,
+                                                        (void **)&map_iterable );
+            ok( hr == S_OK && map_iterable, "PropertySet QI(map iterable) hr %#lx.\n", hr );
+        }
+        if (map_iterable)
+        {
+            __FIIterable_1___FIKeyValuePair_2_HSTRING_IInspectable_Release( map_iterable );
+            map_iterable = NULL;
+        }
+        if (map)
+        {
+            __FIMap_2_HSTRING_IInspectable_Release( map );
+            map = NULL;
+        }
+        if (props4) { IDataPackagePropertySet4_Release( props4 ); props4 = NULL; }
+        if (props3) { IDataPackagePropertySet3_Release( props3 ); props3 = NULL; }
+        if (props2) { IDataPackagePropertySet2_Release( props2 ); props2 = NULL; }
+        IDataPackagePropertySet_Release( props );
+        props = NULL;
+    }
+
+    hr = IDataPackage_GetView( package, &view );
+    ok( hr == S_OK && view, "DataPackage GetView hr %#lx.\n", hr );
+    if (view)
+    {
+        hr = IDataPackageView_QueryInterface( view, &IID_IDataPackageView2, (void **)&view2 );
+        ok( hr == S_OK && view2, "View QI(I2) hr %#lx.\n", hr );
+        if (view2) { IDataPackageView2_Release( view2 ); view2 = NULL; }
+        flat_check_tracker( view, "DataPackageView" );
+        iids = NULL; count = 0;
+        hr = IInspectable_GetIids( (IInspectable *)view, &count, &iids );
+        ok( hr == S_OK && count == 5 && iids, "View GetIids hr %#lx count %lu.\n", hr, count );
+        if (hr == S_OK && iids)
+        {
+            ok( flat_iid_in_list( iids, count, &IID_IDataPackageView ), "View GetIids lacks default.\n" );
+            ok( flat_iid_in_list( iids, count, &IID_IDataObject ), "View GetIids lacks IDataObject.\n" );
+            CoTaskMemFree( iids );
+        }
+        IDataPackageView_Release( view );
+        view = NULL;
+    }
+
+    if (package4) { IDataPackage4_Release( package4 ); package4 = NULL; }
+    if (package3) { IDataPackage3_Release( package3 ); package3 = NULL; }
+    if (package2) { IDataPackage2_Release( package2 ); package2 = NULL; }
+    if (package) { IDataPackage_Release( package ); package = NULL; }
+    IInspectable_Release( instance ); instance = NULL;
+    IActivationFactory_Release( factory ); factory = NULL;
+
+    /* StandardDataFormats statics: four flat slots, identity, tracker, GetIids. */
+    WindowsCreateString( standard_cls, ARRAY_SIZE( standard_cls ) - 1, &str );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory, "RoGetActivationFactory(StandardDataFormats) hr %#lx.\n", hr );
+    if (factory)
+    {
+        insp = NULL;
+        hr = IActivationFactory_QueryInterface( factory, &IID_IInspectable, (void **)&insp );
+        ok( hr == S_OK && (void *)insp == (void *)factory, "StandardDataFormats factory identity hr %#lx.\n", hr );
+        if (insp) IInspectable_Release( insp );
+        flat_check_tracker( factory, "StandardDataFormats factory" );
+        hr = IActivationFactory_QueryInterface( factory, &IID_IStandardDataFormatsStatics, (void **)&fmt_statics );
+        ok( hr == S_OK && fmt_statics, "StandardDataFormats QI(I1) hr %#lx.\n", hr );
+        hr = IActivationFactory_QueryInterface( factory, &IID_IStandardDataFormatsStatics2, (void **)&fmt_statics2 );
+        ok( hr == S_OK && fmt_statics2, "StandardDataFormats QI(I2) hr %#lx.\n", hr );
+        hr = IActivationFactory_QueryInterface( factory, &IID_IStandardDataFormatsStatics3, (void **)&fmt_statics3 );
+        ok( hr == S_OK && fmt_statics3, "StandardDataFormats QI(I3) hr %#lx.\n", hr );
+        iids = NULL; count = 0;
+        hr = IActivationFactory_GetIids( factory, &count, &iids );
+        ok( hr == S_OK && count == 4 && iids, "StandardDataFormats GetIids hr %#lx count %lu.\n", hr, count );
+        if (hr == S_OK && iids)
+        {
+            ok( flat_iid_in_list( iids, count, &IID_IActivationFactory ), "Formats GetIids lacks IActivationFactory.\n" );
+            ok( flat_iid_in_list( iids, count, &IID_IStandardDataFormatsStatics ),
+                "Formats GetIids lacks IStandardDataFormatsStatics.\n" );
+            CoTaskMemFree( iids );
+        }
+        if (fmt_statics3) IStandardDataFormatsStatics3_Release( fmt_statics3 );
+        if (fmt_statics2) IStandardDataFormatsStatics2_Release( fmt_statics2 );
+        if (fmt_statics) IStandardDataFormatsStatics_Release( fmt_statics );
+        IActivationFactory_Release( factory );
+        factory = NULL;
+    }
+
+    /* Clipboard statics: three flat slots and dynamic face table. */
+    WindowsCreateString( clipboard_cls, ARRAY_SIZE( clipboard_cls ) - 1, &str );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory, "RoGetActivationFactory(Clipboard) hr %#lx.\n", hr );
+    if (factory)
+    {
+        flat_check_tracker( factory, "Clipboard factory" );
+        hr = IActivationFactory_QueryInterface( factory, &IID_IClipboardStatics, (void **)&clipboard_statics );
+        ok( hr == S_OK && clipboard_statics, "Clipboard QI(I1) hr %#lx.\n", hr );
+        hr = IActivationFactory_QueryInterface( factory, &IID_IClipboardStatics2, (void **)&clipboard_statics2 );
+        ok( hr == S_OK && clipboard_statics2, "Clipboard QI(I2) hr %#lx.\n", hr );
+        iids = NULL; count = 0;
+        hr = IActivationFactory_GetIids( factory, &count, &iids );
+        ok( hr == S_OK && count == 3 && iids, "Clipboard GetIids hr %#lx count %lu.\n", hr, count );
+        if (hr == S_OK && iids)
+        {
+            ok( flat_iid_in_list( iids, count, &IID_IClipboardStatics ), "Clipboard GetIids lacks IClipboardStatics.\n" );
+            ok( flat_iid_in_list( iids, count, &IID_IClipboardStatics2 ), "Clipboard GetIids lacks IClipboardStatics2.\n" );
+            CoTaskMemFree( iids );
+        }
+        if (clipboard_statics2) IClipboardStatics2_Release( clipboard_statics2 );
+        if (clipboard_statics) IClipboardStatics_Release( clipboard_statics );
+        IActivationFactory_Release( factory );
+        factory = NULL;
+    }
+}
+
 START_TEST( dataexchange )
 {
     HRESULT hr;
@@ -2197,6 +2482,7 @@ START_TEST( dataexchange )
     test_format_keys();
     test_share_surface();
     test_core_drag_drop();
+    test_migrated_objects();
 
     RoUninitialize();
 }

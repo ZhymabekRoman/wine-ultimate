@@ -51,7 +51,7 @@ struct async_op
 {
     const void *self_vtbl;
     const void *info_vtbl;
-    LONG ref;
+    struct winrt_obj core;
     const IID *iid;
     const WCHAR *class_name;
     void *handler;        /* IAsyncOperationCompletedHandler`1<T> * / IAsyncActionCompletedHandler *, owned */
@@ -101,6 +101,33 @@ static void release_result( struct async_op *impl )
     impl->result = NULL;
 }
 
+static void WINAPI async_op_destroy( struct winrt_obj *obj )
+{
+    struct async_op *impl = CONTAINING_RECORD( obj, struct async_op, core );
+
+    if (impl->handler) IUnknown_Release( (IUnknown *)impl->handler );
+    if (impl->progress) IUnknown_Release( (IUnknown *)impl->progress );
+    release_result( impl );
+    free( impl );
+}
+
+static const GUID * const async_op_rejects[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_flat_face_entry async_op_faces[] =
+{
+    { NULL, offsetof( struct async_op, self_vtbl ) },
+    { &IID_IAsyncInfo, offsetof( struct async_op, info_vtbl ) },
+};
+static const struct winrt_type async_op_type =
+{
+    "Windows.Foundation.IAsyncOperation`1",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, async_op_destroy, async_op_rejects, ARRAY_SIZE( async_op_rejects ),
+    async_op_faces, ARRAY_SIZE( async_op_faces ),
+};
+
 static HRESULT WINAPI op_QueryInterface( const void *iface, REFIID iid, void **out )
 {
     struct async_op *impl = impl_from_self( iface );
@@ -109,23 +136,6 @@ static HRESULT WINAPI op_QueryInterface( const void *iface, REFIID iid, void **o
 
     if (!out) return E_POINTER;
     *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        (impl->iid && IsEqualGUID( iid, impl->iid )))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = (void *)&impl->info_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
 
     /* The operation object carries its completion handler interface: the
      * projection queries it through the closed instantiation IID of
@@ -144,19 +154,27 @@ static HRESULT WINAPI op_QueryInterface( const void *iface, REFIID iid, void **o
         /* Wildcard mode: the concrete instantiation IID is not computable
          * from the tree metadata; the cast QIs of the C++/WinRT and C++/CX
          * projections all land on the same single-vtable operation. */
+        if (!IsEqualGUID( iid, &IID_IAsyncInfo ))
+        {
+            *out = (void *)impl;
+            winrt_obj_addref( &impl->core );
+            return S_OK;
+        }
+    }
+    else if (IsEqualGUID( iid, impl->iid ))
+    {
         *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI op_AddRef( const void *iface )
 {
     struct async_op *impl = impl_from_self( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
 
     TRACE( "iface %p, new ref %lu.\n", iface, ref );
     return ref;
@@ -165,24 +183,27 @@ static ULONG WINAPI op_AddRef( const void *iface )
 static ULONG WINAPI op_Release( const void *iface )
 {
     struct async_op *impl = impl_from_self( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p, new ref %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->handler) IUnknown_Release( (IUnknown *)impl->handler );
-        if (impl->progress) IUnknown_Release( (IUnknown *)impl->progress );
-        release_result( impl );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI op_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    struct async_op *impl = impl_from_self( iface );
+    ULONG n = impl->iid ? 2 : 1, i = 0;
+    IID *array;
+
+    if (!iid_count || !iids) return E_POINTER;
+    *iid_count = 0;
+    *iids = NULL;
+    if (!(array = CoTaskMemAlloc( n * sizeof(*array) ))) return E_OUTOFMEMORY;
+    if (impl->iid) array[i++] = *impl->iid;
+    array[i++] = IID_IAsyncInfo;
+    *iid_count = n;
+    *iids = array;
+    return S_OK;
 }
 
 static HRESULT WINAPI op_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -195,8 +216,8 @@ static HRESULT WINAPI op_GetRuntimeClassName( const void *iface, HSTRING *class_
 
 static HRESULT WINAPI op_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI op_put_Completed( const void *iface, void *handler )
@@ -351,8 +372,8 @@ static HRESULT WINAPI info_GetRuntimeClassName( const void *iface, HSTRING *clas
 
 static HRESULT WINAPI info_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI info_get_Id( const void *iface, UINT32 *id )
@@ -414,7 +435,7 @@ struct async_op *create_async_op( const IID *iid, const WCHAR *class_name, void 
 
     impl->self_vtbl = async_op_vtbl;
     impl->info_vtbl = async_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &async_op_type, &impl->self_vtbl );
     impl->iid = iid;
     impl->class_name = class_name;
     impl->kind = kind;
@@ -455,7 +476,7 @@ struct async_op *create_async_action( void )
 
     impl->self_vtbl = async_action_vtbl;
     impl->info_vtbl = async_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &async_op_type, &impl->self_vtbl );
     impl->iid = &IID_IAsyncAction;
     impl->class_name = L"Windows.Foundation.IAsyncAction";
     impl->kind = OP_RESULT_VALUE32;

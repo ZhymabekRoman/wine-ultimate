@@ -66,8 +66,25 @@ struct dt_manager_weak
 {
     const void *vtbl;
     SRWLOCK lock;
-    LONG weak_ref;
+    struct winrt_obj core;
     struct dt_manager *target;
+};
+
+static void WINAPI dt_manager_weak_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct dt_manager_weak, core ) );
+}
+
+static const struct winrt_flat_face_entry dt_manager_weak_faces[] =
+{
+    { &IID_IWeakReference_local, offsetof( struct dt_manager_weak, vtbl ) },
+};
+static const struct winrt_type dt_manager_weak_type =
+{
+    "Windows.Foundation.IWeakReference",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, dt_manager_weak_destroy, NULL, 0,
+    dt_manager_weak_faces, ARRAY_SIZE( dt_manager_weak_faces ),
 };
 
 struct dt_manager
@@ -75,8 +92,37 @@ struct dt_manager
     const void *manager_vtbl;     /* IDataTransferManager at offset 0 */
     const void *manager2_vtbl;    /* IDataTransferManager2 at offset 1 pointer */
     const void *weak_source_vtbl; /* IWeakReferenceSource at offset 2 pointers */
-    LONG ref;
+    struct winrt_obj core;
     struct dt_manager_weak *weak;
+};
+
+static void WINAPI dt_manager_destroy( struct winrt_obj *obj )
+{
+    struct dt_manager *impl = CONTAINING_RECORD( obj, struct dt_manager, core );
+    struct dt_manager_weak *weak = impl->weak;
+
+    if (weak)
+    {
+        AcquireSRWLockExclusive( &weak->lock );
+        weak->target = NULL;
+        ReleaseSRWLockExclusive( &weak->lock );
+        winrt_obj_release( &weak->core );
+    }
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry dt_manager_faces[] =
+{
+    { &IID_IDataTransferManager, offsetof( struct dt_manager, manager_vtbl ) },
+    { &IID_IDataTransferManager2, offsetof( struct dt_manager, manager2_vtbl ) },
+    { &IID_IWeakReferenceSource_local, offsetof( struct dt_manager, weak_source_vtbl ) },
+};
+static const struct winrt_type dt_manager_type =
+{
+    "Windows.ApplicationModel.DataTransfer.DataTransferManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, dt_manager_destroy, NULL, 0,
+    dt_manager_faces, ARRAY_SIZE( dt_manager_faces ),
 };
 
 static const void *dt_manager_vtbl[];
@@ -109,91 +155,39 @@ static HRESULT WINAPI manager_QueryInterface( const void *iface, REFIID iid, voi
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IDataTransferManager ))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDataTransferManager2 ))
-    {
-        *out = (void *)&impl->manager2_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IWeakReferenceSource_local ))
-    {
-        *out = (void *)&impl->weak_source_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI manager_AddRef( const void *iface )
 {
     struct dt_manager *impl = impl_from_manager_any( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI manager_Release( const void *iface )
 {
     struct dt_manager *impl = impl_from_manager_any( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        struct dt_manager_weak *weak = impl->weak;
-        if (weak)
-        {
-            AcquireSRWLockExclusive( &weak->lock );
-            weak->target = NULL;
-            ReleaseSRWLockExclusive( &weak->lock );
-            if (!InterlockedDecrement( &weak->weak_ref ))
-                free( weak );
-        }
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI dt_weak_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct dt_manager_weak *weak = iface;
+
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IWeakReference_local ))
-    {
-        *out = weak;
-        InterlockedIncrement( &weak->weak_ref );
-        return S_OK;
-    }
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &weak->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI dt_weak_AddRef( void *iface )
 {
     struct dt_manager_weak *weak = iface;
-    return InterlockedIncrement( &weak->weak_ref );
+    return winrt_obj_addref( &weak->core );
 }
 
 static ULONG WINAPI dt_weak_Release( void *iface )
 {
     struct dt_manager_weak *weak = iface;
-    ULONG ref = InterlockedDecrement( &weak->weak_ref );
-    if (!ref) free( weak );
-    return ref;
+    return winrt_obj_release( &weak->core );
 }
 
 static HRESULT WINAPI dt_weak_Resolve( void *iface, REFIID iid, void **out )
@@ -208,10 +202,10 @@ static HRESULT WINAPI dt_weak_Resolve( void *iface, REFIID iid, void **out )
     AcquireSRWLockShared( &weak->lock );
     if (weak->target)
     {
-        LONG cur = weak->target->ref;
+        LONG cur = weak->target->core.refs;
         while (cur > 0)
         {
-            LONG prev = InterlockedCompareExchange( &weak->target->ref, cur + 1, cur );
+            LONG prev = InterlockedCompareExchange( &weak->target->core.refs, cur + 1, cur );
             if (prev == cur)
             {
                 target = weak->target;
@@ -253,14 +247,14 @@ static HRESULT WINAPI manager_GetWeakReference( const void *iface, void **weak_r
         if (!created) return E_OUTOFMEMORY;
         created->vtbl = dt_manager_weak_vtbl;
         InitializeSRWLock( &created->lock );
-        created->weak_ref = 1; /* held by impl */
+        winrt_obj_init_flat( &created->core, &dt_manager_weak_type, &created->vtbl ); /* held by impl */
         created->target = impl;
         weak = InterlockedCompareExchangePointer( (void *volatile *)&impl->weak, created, NULL );
         if (weak) free( created );
         else weak = created;
     }
 
-    InterlockedIncrement( &weak->weak_ref );
+    winrt_obj_addref( &weak->core );
     *weak_ref = weak;
     return S_OK;
 }
@@ -275,8 +269,7 @@ static const void *dt_manager_weak_source_vtbl[] =
 
 static HRESULT WINAPI manager_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &dt_manager_type, iid_count, iids );
 }
 
 static HRESULT WINAPI manager_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -287,8 +280,8 @@ static HRESULT WINAPI manager_GetRuntimeClassName( const void *iface, HSTRING *c
 
 static HRESULT WINAPI manager_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 #define MANAGER_EVENT( pfx, name )                                                                   \
@@ -356,7 +349,7 @@ static struct dt_manager *create_dt_manager( void )
     impl->manager_vtbl = dt_manager_vtbl;
     impl->manager2_vtbl = dt_manager2_vtbl;
     impl->weak_source_vtbl = dt_manager_weak_source_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &dt_manager_type, &impl->manager_vtbl );
     return impl;
 }
 
@@ -367,7 +360,23 @@ struct dt_manager_statics
     const void *statics2_vtbl;  /* IDataTransferManagerStatics2 at offset 2 pointers */
     const void *statics3_vtbl;  /* IDataTransferManagerStatics3 at offset 3 pointers */
     const void *interop_vtbl;   /* IDataTransferManagerInterop at offset 4 pointers */
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry dt_manager_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct dt_manager_statics, factory_vtbl ) },
+    { &IID_IDataTransferManagerStatics, offsetof( struct dt_manager_statics, statics_vtbl ) },
+    { &IID_IDataTransferManagerStatics2, offsetof( struct dt_manager_statics, statics2_vtbl ) },
+    { &IID_IDataTransferManagerStatics3, offsetof( struct dt_manager_statics, statics3_vtbl ) },
+    { &IID_IDataTransferManagerInterop, offsetof( struct dt_manager_statics, interop_vtbl ) },
+};
+static const struct winrt_type dt_manager_statics_type =
+{
+    "Windows.ApplicationModel.DataTransfer.DataTransferManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    dt_manager_statics_faces, ARRAY_SIZE( dt_manager_statics_faces ),
 };
 
 static const void *dt_manager_factory_vtbl[];
@@ -399,66 +408,24 @@ static HRESULT WINAPI dtstatics_QueryInterface( const void *iface, REFIID iid, v
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDataTransferManagerStatics ))
-    {
-        *out = (void *)&impl->statics_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDataTransferManagerStatics2 ))
-    {
-        *out = (void *)&impl->statics2_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDataTransferManagerStatics3 ))
-    {
-        *out = (void *)&impl->statics3_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDataTransferManagerInterop ))
-    {
-        *out = (void *)&impl->interop_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI dtstatics_AddRef( const void *iface )
 {
     struct dt_manager_statics *impl = impl_from_dtstatics_any( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI dtstatics_Release( const void *iface )
 {
     struct dt_manager_statics *impl = impl_from_dtstatics_any( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI dtstatics_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &dt_manager_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI dtstatics_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -469,8 +436,8 @@ static HRESULT WINAPI dtstatics_GetRuntimeClassName( const void *iface, HSTRING 
 
 static HRESULT WINAPI dtstatics_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI dtstatics_ActivateInstance( const void *iface, void **instance )
@@ -650,12 +617,11 @@ static const void *dt_manager_interop_vtbl[] =
 
 static struct dt_manager_statics dt_manager_statics =
 {
-    dt_manager_factory_vtbl,
-    dt_manager_statics_vtbl,
-    dt_manager_statics2_vtbl,
-    dt_manager_statics3_vtbl,
-    dt_manager_interop_vtbl,
-    1,
+    .factory_vtbl = dt_manager_factory_vtbl,
+    .statics_vtbl = dt_manager_statics_vtbl,
+    .statics2_vtbl = dt_manager_statics2_vtbl,
+    .statics3_vtbl = dt_manager_statics3_vtbl,
+    .interop_vtbl = dt_manager_interop_vtbl,
 };
 
 IActivationFactory *data_transfer_manager_factory = (IActivationFactory *)&dt_manager_statics;
@@ -679,7 +645,20 @@ struct html_helper_statics
 {
     const void *factory_vtbl;
     const void *statics_vtbl;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry html_helper_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct html_helper_statics, factory_vtbl ) },
+    { &IID_IHtmlFormatHelperStatics, offsetof( struct html_helper_statics, statics_vtbl ) },
+};
+static const struct winrt_type html_helper_statics_type =
+{
+    "Windows.ApplicationModel.DataTransfer.HtmlFormatHelper",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    html_helper_statics_faces, ARRAY_SIZE( html_helper_statics_faces ),
 };
 
 static inline struct html_helper_statics *impl_from_html_factory( const void *iface )
@@ -696,45 +675,24 @@ static HRESULT WINAPI htmlstatics_QueryInterface( const void *iface, REFIID iid,
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IHtmlFormatHelperStatics ))
-    {
-        *out = (void *)&impl->statics_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI htmlstatics_AddRef( const void *iface )
 {
     struct html_helper_statics *impl = impl_from_html_factory( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI htmlstatics_Release( const void *iface )
 {
     struct html_helper_statics *impl = impl_from_html_factory( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI htmlstatics_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &html_helper_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI htmlstatics_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -745,8 +703,8 @@ static HRESULT WINAPI htmlstatics_GetRuntimeClassName( const void *iface, HSTRIN
 
 static HRESULT WINAPI htmlstatics_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI htmlstatics_ActivateInstance( const void *iface, void **instance )
@@ -866,9 +824,8 @@ static const void *html_helper_statics_vtbl[] =
 
 static struct html_helper_statics html_helper_statics =
 {
-    html_helper_factory_vtbl,
-    html_helper_statics_vtbl,
-    1,
+    .factory_vtbl = html_helper_factory_vtbl,
+    .statics_vtbl = html_helper_statics_vtbl,
 };
 
 IActivationFactory *html_format_helper_factory = (IActivationFactory *)&html_helper_statics;
@@ -878,11 +835,33 @@ IActivationFactory *html_format_helper_factory = (IActivationFactory *)&html_hel
 struct share_provider
 {
     const void *provider_vtbl;
-    LONG ref;
+    struct winrt_obj core;
     HSTRING title;
     void *display_icon;
     __x_ABI_CWindows_CUI_CColor background_color;
     IInspectable *tag;
+};
+
+static void WINAPI share_provider_destroy( struct winrt_obj *obj )
+{
+    struct share_provider *impl = CONTAINING_RECORD( obj, struct share_provider, core );
+
+    WindowsDeleteString( impl->title );
+    if (impl->display_icon) IUnknown_Release( (IUnknown *)impl->display_icon );
+    if (impl->tag) IInspectable_Release( impl->tag );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry share_provider_faces[] =
+{
+    { &IID_IShareProvider, offsetof( struct share_provider, provider_vtbl ) },
+};
+static const struct winrt_type share_provider_type =
+{
+    "Windows.ApplicationModel.DataTransfer.ShareProvider",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, share_provider_destroy, NULL, 0,
+    share_provider_faces, ARRAY_SIZE( share_provider_faces ),
 };
 
 static inline struct share_provider *impl_from_provider( const void *iface )
@@ -899,47 +878,24 @@ static HRESULT WINAPI provider_QueryInterface( const void *iface, REFIID iid, vo
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IShareProvider ))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI provider_AddRef( const void *iface )
 {
     struct share_provider *impl = impl_from_provider( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI provider_Release( const void *iface )
 {
     struct share_provider *impl = impl_from_provider( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        WindowsDeleteString( impl->title );
-        if (impl->display_icon) IUnknown_Release( (IUnknown *)impl->display_icon );
-        if (impl->tag) IInspectable_Release( impl->tag );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI provider_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &share_provider_type, iid_count, iids );
 }
 
 static HRESULT WINAPI provider_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -950,8 +906,8 @@ static HRESULT WINAPI provider_GetRuntimeClassName( const void *iface, HSTRING *
 
 static HRESULT WINAPI provider_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI provider_get_Title( const void *iface, HSTRING *value )
@@ -1025,7 +981,20 @@ struct share_provider_factory
 {
     const void *factory_vtbl;
     const void *provider_factory_vtbl;   /* IShareProviderFactory at offset 1 pointer */
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry share_provider_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct share_provider_factory, factory_vtbl ) },
+    { &IID_IShareProviderFactory, offsetof( struct share_provider_factory, provider_factory_vtbl ) },
+};
+static const struct winrt_type share_provider_factory_type =
+{
+    "Windows.ApplicationModel.DataTransfer.ShareProvider",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    share_provider_factory_faces, ARRAY_SIZE( share_provider_factory_faces ),
 };
 
 static inline struct share_provider_factory *impl_from_sp_factory( const void *iface )
@@ -1040,45 +1009,24 @@ static HRESULT WINAPI spfactory_QueryInterface( const void *iface, REFIID iid, v
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IShareProviderFactory ))
-    {
-        *out = (void *)&impl->provider_factory_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI spfactory_AddRef( const void *iface )
 {
     struct share_provider_factory *impl = impl_from_sp_factory( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI spfactory_Release( const void *iface )
 {
     struct share_provider_factory *impl = impl_from_sp_factory( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI spfactory_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &share_provider_factory_type, iid_count, iids );
 }
 
 static HRESULT WINAPI spfactory_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -1089,8 +1037,8 @@ static HRESULT WINAPI spfactory_GetRuntimeClassName( const void *iface, HSTRING 
 
 static HRESULT WINAPI spfactory_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI spfactory_ActivateInstance( const void *iface, void **instance )
@@ -1137,7 +1085,7 @@ static HRESULT WINAPI spfactory_Create( const void *iface, HSTRING title, void *
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
 
     impl->provider_vtbl = share_provider_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &share_provider_type, &impl->provider_vtbl );
     impl->background_color = background_color;
     if (title) WindowsDuplicateString( title, &impl->title );
     if (display_icon) IUnknown_AddRef( (IUnknown *)display_icon );
@@ -1157,9 +1105,8 @@ static const void *share_provider_factory_provider_vtbl[] =
 
 static struct share_provider_factory the_share_provider_factory =
 {
-    share_provider_factory_vtbl,
-    share_provider_factory_provider_vtbl,
-    1,
+    .factory_vtbl = share_provider_factory_vtbl,
+    .provider_factory_vtbl = share_provider_factory_provider_vtbl,
 };
 
 IActivationFactory *share_provider_factory = (IActivationFactory *)&the_share_provider_factory;
@@ -1170,7 +1117,7 @@ IActivationFactory *share_provider_factory = (IActivationFactory *)&the_share_pr
 struct simple_options
 {
     const void *vtable;
-    LONG ref;
+    struct winrt_obj core;
     const WCHAR *class_name;
     BOOL is_share_ui;
     union
@@ -1182,9 +1129,30 @@ struct simple_options
         struct
         {
             BOOLEAN roamable, history;
-            struct winrt_vector *roaming_formats, *history_formats;
+            struct dataexchange_vector *roaming_formats, *history_formats;
         } clipboard;
     } u;
+};
+
+static void WINAPI simple_options_destroy( struct winrt_obj *obj )
+{
+    struct simple_options *impl = CONTAINING_RECORD( obj, struct simple_options, core );
+
+    if (impl->u.clipboard.roaming_formats) vector_release( impl->u.clipboard.roaming_formats );
+    if (impl->u.clipboard.history_formats) vector_release( impl->u.clipboard.history_formats );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry simple_options_faces[] =
+{
+    { NULL, offsetof( struct simple_options, vtable ) },
+};
+static const struct winrt_type simple_options_type =
+{
+    "Windows.ApplicationModel.DataTransfer.Options",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, simple_options_destroy, NULL, 0,
+    simple_options_faces, ARRAY_SIZE( simple_options_faces ),
 };
 
 static inline struct simple_options *impl_from_options( const void *iface )
@@ -1202,47 +1170,44 @@ static HRESULT WINAPI options_QueryInterface( const void *iface, REFIID iid, voi
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        (impl->is_share_ui ? IsEqualGUID( iid, &IID_IShareUIOptions )
-                           : IsEqualGUID( iid, &IID_IClipboardContentOptions )))
+    if (impl->is_share_ui ? IsEqualGUID( iid, &IID_IShareUIOptions )
+                          : IsEqualGUID( iid, &IID_IClipboardContentOptions ))
     {
         *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI options_AddRef( const void *iface )
 {
     struct simple_options *impl = impl_from_options( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI options_Release( const void *iface )
 {
     struct simple_options *impl = impl_from_options( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        if (impl->u.clipboard.roaming_formats) vector_release( impl->u.clipboard.roaming_formats );
-        if (impl->u.clipboard.history_formats) vector_release( impl->u.clipboard.history_formats );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI options_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    struct simple_options *impl = impl_from_options( iface );
+    const IID *id = impl->is_share_ui ? &IID_IShareUIOptions : &IID_IClipboardContentOptions;
+    IID *array;
+
+    if (!iid_count || !iids) return E_POINTER;
+    *iid_count = 0;
+    *iids = NULL;
+    if (!(array = CoTaskMemAlloc( sizeof(*array) ))) return E_OUTOFMEMORY;
+    array[0] = *id;
+    *iid_count = 1;
+    *iids = array;
+    return S_OK;
 }
 
 static HRESULT WINAPI options_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -1255,8 +1220,8 @@ static HRESULT WINAPI options_GetRuntimeClassName( const void *iface, HSTRING *c
 
 static HRESULT WINAPI options_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI options_get_Theme( const void *iface, ShareUITheme *value )
@@ -1420,11 +1385,31 @@ struct core_ddm_registration
 struct core_ddm
 {
     const void *manager_vtbl;   /* ICoreDragDropManager at offset 0 */
-    LONG ref;
+    struct winrt_obj core;
     HWND hwnd;                  /* the window GetForWindow created this manager for */
     BOOLEAN concurrent;         /* AreConcurrentOperationsEnabled, TRUE as on Windows */
     struct core_ddm_registration handlers[CORE_DDM_MAX_HANDLERS];
     struct core_dd_target *target;      /* the CoreDragDropTarget get_Target hands out, owned */
+};
+
+static void WINAPI core_ddm_destroy( struct winrt_obj *obj )
+{
+    struct core_ddm *impl = CONTAINING_RECORD( obj, struct core_ddm, core );
+
+    if (impl->target) cddt_Release( (const void *)impl->target );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry core_ddm_faces[] =
+{
+    { &IID_ICoreDragDropManager, offsetof( struct core_ddm, manager_vtbl ) },
+};
+static const struct winrt_type core_ddm_type =
+{
+    "Windows.ApplicationModel.DataTransfer.DragDrop.Core.CoreDragDropManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, core_ddm_destroy, NULL, 0,
+    core_ddm_faces, ARRAY_SIZE( core_ddm_faces ),
 };
 
 /* IInspectable::GetIids answers a CoTaskMemAlloc-allocated array; every
@@ -1493,29 +1478,17 @@ static HRESULT WINAPI cddm_QueryInterface( const void *iface, REFIID iid, void *
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICoreDragDropManager ))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
-static ULONG WINAPI cddm_AddRef( const void *iface ) { return InterlockedIncrement( &impl_from_core_ddm( iface )->ref ); }
+static ULONG WINAPI cddm_AddRef( const void *iface )
+{
+    return winrt_obj_addref( &impl_from_core_ddm( iface )->core );
+}
 static ULONG WINAPI cddm_Release( const void *iface )
 {
     struct core_ddm *impl = impl_from_core_ddm( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->target) cddt_Release( (const void *)impl->target );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static const WCHAR core_ddm_class[] = L"Windows.ApplicationModel.DataTransfer.DragDrop.Core.CoreDragDropManager";
@@ -1540,7 +1513,7 @@ static HRESULT WINAPI cddm_GetRuntimeClassName( const void *iface, HSTRING *name
 static HRESULT WINAPI cddm_GetTrustLevel( const void *iface, TrustLevel *trust )
 {
     if (!trust) return E_POINTER;
-    *trust = 0; /* TrustLevel_Base */
+    *trust = BaseTrust;
     return S_OK;
 }
 
@@ -1589,7 +1562,26 @@ struct cdd_async
 {
     const void *op_vtbl;        /* IAsyncOperation<DataPackageOperation> at offset 0 */
     const void *action_vtbl;    /* IAsyncAction at offset 1 pointer */
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI cdd_async_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct cdd_async, core ) );
+}
+
+static const struct winrt_flat_face_entry cdd_async_faces[] =
+{
+    { &IID_IAsyncOperation_DataPackageOperation, offsetof( struct cdd_async, op_vtbl ) },
+    { &IID_IAsyncInfo, offsetof( struct cdd_async, op_vtbl ) },
+    { &IID_IAsyncAction, offsetof( struct cdd_async, action_vtbl ) },
+};
+static const struct winrt_type cdd_async_type =
+{
+    "Windows.Foundation.IAsyncOperation`1<DataPackageOperation>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, cdd_async_destroy, NULL, 0,
+    cdd_async_faces, ARRAY_SIZE( cdd_async_faces ),
 };
 
 static inline struct cdd_async *impl_from_cdd_async( const void *iface ) { return (struct cdd_async *)iface; }
@@ -1599,29 +1591,17 @@ static HRESULT WINAPI cdda_QueryInterface( const void *iface, REFIID iid, void *
     struct cdd_async *impl = impl_from_cdd_async( iface );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncInfo ) ||
-        IsEqualGUID( iid, &IID_IAsyncOperation_DataPackageOperation ))
-    {
-        *out = (void *)impl;
-    }
-    else if (IsEqualGUID( iid, &IID_IAsyncAction ))
-    {
-        *out = (void **)(void *)impl + 1;
-    }
-    else return E_NOINTERFACE;
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
-static ULONG WINAPI cdda_AddRef( const void *iface ) { return InterlockedIncrement( &impl_from_cdd_async( iface )->ref ); }
+static ULONG WINAPI cdda_AddRef( const void *iface )
+{
+    return winrt_obj_addref( &impl_from_cdd_async( iface )->core );
+}
 static ULONG WINAPI cdda_Release( const void *iface )
 {
     struct cdd_async *impl = impl_from_cdd_async( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI cdda_GetIids( const void *iface, ULONG *count, IID **iids )
@@ -1640,7 +1620,7 @@ static HRESULT WINAPI cdda_GetRuntimeClassName( const void *iface, HSTRING *name
 static HRESULT WINAPI cdda_GetTrustLevel( const void *iface, TrustLevel *trust )
 {
     if (!trust) return E_POINTER;
-    *trust = 0; /* TrustLevel_Base */
+    *trust = BaseTrust;
     return S_OK;
 }
 
@@ -1737,7 +1717,7 @@ static struct cdd_async *create_cdd_async( void )
     if (!impl) return NULL;
     impl->op_vtbl = cdd_async_op_vtbl;
     impl->action_vtbl = cdd_async_action_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &cdd_async_type, &impl->op_vtbl );
     return impl;
 }
 
@@ -1750,7 +1730,24 @@ static struct cdd_async *create_cdd_async( void )
 struct core_dd_target
 {
     const void *target_vtbl;    /* ICoreDropOperationTarget at offset 0 */
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI core_dd_target_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct core_dd_target, core ) );
+}
+
+static const struct winrt_flat_face_entry core_dd_target_faces[] =
+{
+    { &IID_ICoreDropOperationTarget, offsetof( struct core_dd_target, target_vtbl ) },
+};
+static const struct winrt_type core_dd_target_type =
+{
+    "Windows.ApplicationModel.DataTransfer.DragDrop.Core.CoreDragDropTarget",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, core_dd_target_destroy, NULL, 0,
+    core_dd_target_faces, ARRAY_SIZE( core_dd_target_faces ),
 };
 
 static inline struct core_dd_target *impl_from_core_dd_target( const void *iface ) { return (struct core_dd_target *)iface; }
@@ -1760,24 +1757,17 @@ static HRESULT WINAPI cddt_QueryInterface( const void *iface, REFIID iid, void *
     struct core_dd_target *impl = impl_from_core_dd_target( iface );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICoreDropOperationTarget ))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
-static ULONG WINAPI cddt_AddRef( const void *iface ) { return InterlockedIncrement( &impl_from_core_dd_target( iface )->ref ); }
+static ULONG WINAPI cddt_AddRef( const void *iface )
+{
+    return winrt_obj_addref( &impl_from_core_dd_target( iface )->core );
+}
 static ULONG WINAPI cddt_Release( const void *iface )
 {
     struct core_dd_target *impl = impl_from_core_dd_target( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI cddt_GetIids( const void *iface, ULONG *count, IID **iids )
@@ -1796,7 +1786,7 @@ static HRESULT WINAPI cddt_GetRuntimeClassName( const void *iface, HSTRING *name
 static HRESULT WINAPI cddt_GetTrustLevel( const void *iface, TrustLevel *trust )
 {
     if (!trust) return E_POINTER;
-    *trust = 0; /* TrustLevel_Base */
+    *trust = BaseTrust;
     return S_OK;
 }
 
@@ -1853,7 +1843,7 @@ static struct core_dd_target *create_core_dd_target( void )
     struct core_dd_target *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return NULL;
     impl->target_vtbl = core_dd_target_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &core_dd_target_type, &impl->target_vtbl );
     return impl;
 }
 
@@ -1866,7 +1856,7 @@ static HRESULT WINAPI cddm_get_Target( const void *iface, ICoreDropOperationTarg
     *value = NULL;
     if (!impl->target && !(impl->target = create_core_dd_target())) return E_OUTOFMEMORY;
     *value = (ICoreDropOperationTarget *)impl->target;
-    InterlockedIncrement( &impl->target->ref );
+    winrt_obj_addref( &impl->target->core );
     return S_OK;
 }
 
@@ -1891,7 +1881,7 @@ static struct core_ddm *create_core_ddm( HWND hwnd )
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return NULL;
     impl->manager_vtbl = core_ddm_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &core_ddm_type, &impl->manager_vtbl );
     impl->hwnd = hwnd;
     impl->concurrent = TRUE;
     return impl;
@@ -1906,7 +1896,21 @@ struct core_ddm_factory
     const void *factory_vtbl;   /* IActivationFactory at offset 0 */
     const void *statics_vtbl;   /* ICoreDragDropManagerStatics at offset 1 pointer */
     const void *interop_vtbl;   /* IDragDropManagerInterop at offset 2 pointers */
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry core_ddm_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct core_ddm_factory, factory_vtbl ) },
+    { &IID_ICoreDragDropManagerStatics, offsetof( struct core_ddm_factory, statics_vtbl ) },
+    { &IID_IDragDropManagerInterop, offsetof( struct core_ddm_factory, interop_vtbl ) },
+};
+static const struct winrt_type core_ddm_factory_type =
+{
+    "Windows.ApplicationModel.DataTransfer.DragDrop.Core.CoreDragDropManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    core_ddm_factory_faces, ARRAY_SIZE( core_ddm_factory_faces ),
 };
 
 static const void *core_ddm_factory_vtbl[];
@@ -1936,44 +1940,17 @@ static HRESULT WINAPI cddf_QueryInterface( const void *iface, REFIID iid, void *
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_ICoreDragDropManagerStatics ))
-    {
-        *out = (void *)&impl->statics_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDragDropManagerInterop ))
-    {
-        *out = (void *)&impl->interop_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI cddf_AddRef( const void *iface )
 {
-    return InterlockedIncrement( &impl_from_core_ddm_factory( iface )->ref );
+    return winrt_obj_addref( &impl_from_core_ddm_factory( iface )->core );
 }
 
 static ULONG WINAPI cddf_Release( const void *iface )
 {
-    return InterlockedDecrement( &impl_from_core_ddm_factory( iface )->ref );
+    return winrt_obj_release( &impl_from_core_ddm_factory( iface )->core );
 }
 
 static HRESULT WINAPI cddf_GetIids( const void *iface, ULONG *count, IID **iids )
@@ -2128,11 +2105,22 @@ static const void *core_ddm_interop_vtbl[] =
 
 static struct core_ddm_factory the_core_ddm_factory =
 {
-    core_ddm_factory_vtbl,
-    core_ddm_statics_vtbl,
-    core_ddm_interop_vtbl,
-    1,
+    .factory_vtbl = core_ddm_factory_vtbl,
+    .statics_vtbl = core_ddm_statics_vtbl,
+    .interop_vtbl = core_ddm_interop_vtbl,
 };
+
+void share_object_init( void )
+{
+    winrt_obj_init_flat( &dt_manager_statics.core, &dt_manager_statics_type,
+                         &dt_manager_statics.factory_vtbl );
+    winrt_obj_init_flat( &html_helper_statics.core, &html_helper_statics_type,
+                         &html_helper_statics.factory_vtbl );
+    winrt_obj_init_flat( &the_share_provider_factory.core, &share_provider_factory_type,
+                         &the_share_provider_factory.factory_vtbl );
+    winrt_obj_init_flat( &the_core_ddm_factory.core, &core_ddm_factory_type,
+                         &the_core_ddm_factory.factory_vtbl );
+}
 
 IActivationFactory *core_drag_drop_manager_factory = (IActivationFactory *)&the_core_ddm_factory;
 
@@ -2142,7 +2130,7 @@ IInspectable *create_share_ui_options( void )
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return NULL;
     impl->vtable = share_ui_options_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &simple_options_type, &impl->vtable );
     impl->class_name = share_ui_options_class;
     impl->is_share_ui = TRUE;
     impl->u.share_ui.theme = ShareUITheme_Default;
@@ -2155,7 +2143,7 @@ IInspectable *create_clipboard_content_options( void )
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return NULL;
     impl->vtable = clipboard_content_options_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &simple_options_type, &impl->vtable );
     impl->class_name = clipboard_options_class;
     impl->is_share_ui = FALSE;
     impl->u.clipboard.roamable = TRUE;

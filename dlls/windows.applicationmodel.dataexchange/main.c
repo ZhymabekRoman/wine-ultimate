@@ -60,8 +60,20 @@ WINE_DEFAULT_DEBUG_CHANNEL(dataexchange);
 struct class_factory
 {
     IActivationFactory IActivationFactory_iface;
-    LONG ref;
+    struct winrt_obj core;
     IInspectable *(*create)( void );
+};
+
+static const struct winrt_flat_face_entry class_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct class_factory, IActivationFactory_iface ) },
+};
+static const struct winrt_type class_factory_type =
+{
+    "Windows.ApplicationModel.DataTransfer.ClassFactory",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    class_factory_faces, ARRAY_SIZE( class_factory_faces ),
 };
 
 static inline struct class_factory *impl_from_class_factory( IActivationFactory *iface )
@@ -76,50 +88,36 @@ static HRESULT WINAPI class_factory_QueryInterface( IActivationFactory *iface, R
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI class_factory_AddRef( IActivationFactory *iface )
 {
     struct class_factory *impl = impl_from_class_factory( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI class_factory_Release( IActivationFactory *iface )
 {
     struct class_factory *impl = impl_from_class_factory( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI class_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &class_factory_type, iid_count, iids );
 }
 
 static HRESULT WINAPI class_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
+    if (class_name) *class_name = NULL;
     return E_NOTIMPL;
 }
 
 static HRESULT WINAPI class_factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI class_factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -148,7 +146,8 @@ static const struct IActivationFactoryVtbl class_factory_vtbl =
 };
 
 #define DEFINE_CLASS_FACTORY( name, create_func )                                                  \
-    static struct class_factory name = { { &class_factory_vtbl }, 1, create_func }
+    static struct class_factory name = { .IActivationFactory_iface = { &class_factory_vtbl },      \
+                                         .create = create_func }
 
 IInspectable *create_share_ui_options( void );
 IInspectable *create_clipboard_content_options( void );
@@ -224,4 +223,32 @@ HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
 {
     FIXME( "clsid %s, riid %s, out %p stub!\n", debugstr_guid( clsid ), debugstr_guid( riid ), out );
     return CLASS_E_CLASSNOTAVAILABLE;
+}
+
+static void class_factories_object_init( void )
+{
+    winrt_obj_init_flat( &data_package_factory.core, &class_factory_type,
+                         &data_package_factory.IActivationFactory_iface );
+    winrt_obj_init_flat( &data_package_view_factory.core, &class_factory_type,
+                         &data_package_view_factory.IActivationFactory_iface );
+    winrt_obj_init_flat( &property_set_factory.core, &class_factory_type,
+                         &property_set_factory.IActivationFactory_iface );
+    winrt_obj_init_flat( &property_set_view_factory.core, &class_factory_type,
+                         &property_set_view_factory.IActivationFactory_iface );
+    winrt_obj_init_flat( &share_ui_options_factory.core, &class_factory_type,
+                         &share_ui_options_factory.IActivationFactory_iface );
+    winrt_obj_init_flat( &clipboard_content_options_factory.core, &class_factory_type,
+                         &clipboard_content_options_factory.IActivationFactory_iface );
+}
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    if (reason == DLL_PROCESS_ATTACH)
+    {
+        class_factories_object_init();
+        clipboard_object_init();
+        share_object_init();
+        standard_formats_object_init();
+    }
+    return TRUE;
 }

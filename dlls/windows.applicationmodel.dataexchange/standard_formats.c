@@ -54,7 +54,22 @@ struct standard_formats_statics
     const void *statics_vtbl;   /* IStandardDataFormatsStatics at offset 1 pointer */
     const void *statics2_vtbl;  /* IStandardDataFormatsStatics2 at offset 2 pointers */
     const void *statics3_vtbl;  /* IStandardDataFormatsStatics3 at offset 3 pointers */
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry standard_formats_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct standard_formats_statics, factory_vtbl ) },
+    { &IID_IStandardDataFormatsStatics, offsetof( struct standard_formats_statics, statics_vtbl ) },
+    { &IID_IStandardDataFormatsStatics2, offsetof( struct standard_formats_statics, statics2_vtbl ) },
+    { &IID_IStandardDataFormatsStatics3, offsetof( struct standard_formats_statics, statics3_vtbl ) },
+};
+static const struct winrt_type standard_formats_statics_type =
+{
+    "Windows.ApplicationModel.DataTransfer.StandardDataFormats",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    standard_formats_statics_faces, ARRAY_SIZE( standard_formats_statics_faces ),
 };
 
 static const void *standard_formats_factory_vtbl[];
@@ -87,59 +102,24 @@ static HRESULT WINAPI formats_QueryInterface( const void *iface, REFIID iid, voi
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStandardDataFormatsStatics ))
-    {
-        *out = (void *)&impl->statics_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStandardDataFormatsStatics2 ))
-    {
-        *out = (void *)&impl->statics2_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStandardDataFormatsStatics3 ))
-    {
-        *out = (void *)&impl->statics3_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI formats_AddRef( const void *iface )
 {
     struct standard_formats_statics *impl = impl_from_any( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI formats_Release( const void *iface )
 {
     struct standard_formats_statics *impl = impl_from_any( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI formats_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &standard_formats_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI formats_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -150,8 +130,8 @@ static HRESULT WINAPI formats_GetRuntimeClassName( const void *iface, HSTRING *c
 
 static HRESULT WINAPI formats_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI formats_ActivateInstance( const void *iface, void **instance )
@@ -317,11 +297,16 @@ static const void *standard_formats_statics3_vtbl[] =
 
 static struct standard_formats_statics standard_formats_statics =
 {
-    standard_formats_factory_vtbl,
-    standard_formats_statics_vtbl,
-    standard_formats_statics2_vtbl,
-    standard_formats_statics3_vtbl,
-    1,
+    .factory_vtbl = standard_formats_factory_vtbl,
+    .statics_vtbl = standard_formats_statics_vtbl,
+    .statics2_vtbl = standard_formats_statics2_vtbl,
+    .statics3_vtbl = standard_formats_statics3_vtbl,
 };
+
+void standard_formats_object_init( void )
+{
+    winrt_obj_init_flat( &standard_formats_statics.core, &standard_formats_statics_type,
+                         &standard_formats_statics.factory_vtbl );
+}
 
 IActivationFactory *standard_data_formats_factory = (IActivationFactory *)&standard_formats_statics;

@@ -38,7 +38,21 @@ struct clipboard_statics
     const void *factory_vtbl;   /* IActivationFactory at offset 0 */
     const void *statics_vtbl;   /* IClipboardStatics at offset 1 pointer */
     const void *statics2_vtbl;  /* IClipboardStatics2 at offset 2 pointers */
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry clipboard_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct clipboard_statics, factory_vtbl ) },
+    { &IID_IClipboardStatics, offsetof( struct clipboard_statics, statics_vtbl ) },
+    { &IID_IClipboardStatics2, offsetof( struct clipboard_statics, statics2_vtbl ) },
+};
+static const struct winrt_type clipboard_statics_type =
+{
+    "Windows.ApplicationModel.DataTransfer.Clipboard",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    clipboard_statics_faces, ARRAY_SIZE( clipboard_statics_faces ),
 };
 
 static const void *clipboard_factory_vtbl[];
@@ -70,52 +84,24 @@ static HRESULT WINAPI clipboard_QueryInterface( const void *iface, REFIID iid, v
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IClipboardStatics ))
-    {
-        *out = (void *)&impl->statics_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IClipboardStatics2 ))
-    {
-        *out = (void *)&impl->statics2_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI clipboard_AddRef( const void *iface )
 {
     struct clipboard_statics *impl = impl_from_any( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI clipboard_Release( const void *iface )
 {
     struct clipboard_statics *impl = impl_from_any( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI clipboard_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &clipboard_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI clipboard_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -126,8 +112,8 @@ static HRESULT WINAPI clipboard_GetRuntimeClassName( const void *iface, HSTRING 
 
 static HRESULT WINAPI clipboard_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 /* The Clipboard class is statics-only; ActivateInstance fails, the
@@ -587,8 +573,28 @@ static const void *clipboard_statics_vtbl[] =
 struct clipboard_history_result
 {
     const void *result_vtbl;
-    LONG ref;
-    struct winrt_vector *items;
+    struct winrt_obj core;
+    struct dataexchange_vector *items;
+};
+
+static void WINAPI clipboard_history_result_destroy( struct winrt_obj *obj )
+{
+    struct clipboard_history_result *impl = CONTAINING_RECORD( obj, struct clipboard_history_result, core );
+
+    if (impl->items) vector_release( impl->items );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry clipboard_history_result_faces[] =
+{
+    { &IID_IClipboardHistoryItemsResult, offsetof( struct clipboard_history_result, result_vtbl ) },
+};
+static const struct winrt_type clipboard_history_result_type =
+{
+    "Windows.ApplicationModel.DataTransfer.ClipboardHistoryItemsResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, clipboard_history_result_destroy, NULL, 0,
+    clipboard_history_result_faces, ARRAY_SIZE( clipboard_history_result_faces ),
 };
 
 static inline struct clipboard_history_result *impl_from_result( const void *iface )
@@ -603,45 +609,24 @@ static HRESULT WINAPI result_QueryInterface( const void *iface, REFIID iid, void
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IClipboardHistoryItemsResult ))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI result_AddRef( const void *iface )
 {
     struct clipboard_history_result *impl = impl_from_result( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI result_Release( const void *iface )
 {
     struct clipboard_history_result *impl = impl_from_result( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        if (impl->items) vector_release( impl->items );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI result_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &clipboard_history_result_type, iid_count, iids );
 }
 
 static HRESULT WINAPI result_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -654,8 +639,8 @@ static HRESULT WINAPI result_GetRuntimeClassName( const void *iface, HSTRING *cl
 
 static HRESULT WINAPI result_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI result_get_Status( const void *iface,
@@ -702,7 +687,7 @@ static HRESULT WINAPI statics2_GetHistoryItemsAsync( const void *iface, void **o
 
     if (!(result = calloc( 1, sizeof(*result) ))) return E_OUTOFMEMORY;
     result->result_vtbl = clipboard_history_result_vtbl;
-    result->ref = 1;
+    winrt_obj_init_flat( &result->core, &clipboard_history_result_type, &result->result_vtbl );
     result->items = create_vector( NULL,
                                    &IID___FIVectorView_1_Windows__CApplicationModel__CDataTransfer__CClipboardHistoryItem,
                                    &IID___FIIterable_1_Windows__CApplicationModel__CDataTransfer__CClipboardHistoryItem,
@@ -855,10 +840,15 @@ static const void *clipboard_statics2_vtbl[] =
 
 static struct clipboard_statics clipboard_statics =
 {
-    clipboard_factory_vtbl,
-    clipboard_statics_vtbl,
-    clipboard_statics2_vtbl,
-    1,
+    .factory_vtbl = clipboard_factory_vtbl,
+    .statics_vtbl = clipboard_statics_vtbl,
+    .statics2_vtbl = clipboard_statics2_vtbl,
 };
+
+void clipboard_object_init( void )
+{
+    winrt_obj_init_flat( &clipboard_statics.core, &clipboard_statics_type,
+                         &clipboard_statics.factory_vtbl );
+}
 
 IActivationFactory *clipboard_statics_factory = (IActivationFactory *)&clipboard_statics;

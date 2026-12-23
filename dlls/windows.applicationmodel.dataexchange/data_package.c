@@ -46,12 +46,28 @@ struct data_package
     const void *iface2_vtbl;
     const void *iface3_vtbl;
     const void *iface4_vtbl;
-    LONG ref;
+    struct winrt_obj core;
     SRWLOCK lock;
     struct fmt_entry *fmts;
     ULONG count, alloc;
     struct property_set *props;
     DataPackageOperation op;
+};
+
+static void WINAPI data_package_destroy( struct winrt_obj *obj );
+static const struct winrt_flat_face_entry data_package_faces[] =
+{
+    { &IID_IDataPackage, offsetof( struct data_package, iface_vtbl ) },
+    { &IID_IDataPackage2, offsetof( struct data_package, iface2_vtbl ) },
+    { &IID_IDataPackage3, offsetof( struct data_package, iface3_vtbl ) },
+    { &IID_IDataPackage4, offsetof( struct data_package, iface4_vtbl ) },
+};
+static const struct winrt_type data_package_type =
+{
+    "Windows.ApplicationModel.DataTransfer.DataPackage",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, data_package_destroy, NULL, 0,
+    data_package_faces, ARRAY_SIZE( data_package_faces ),
 };
 
 static const void *data_package_vtbl[];
@@ -82,8 +98,19 @@ static void fmt_release( struct fmt_entry *entry )
     WindowsDeleteString( entry->format );
     if (entry->kind == FMT_STRING && entry->value) WindowsDeleteString( (HSTRING)entry->value );
     if (entry->kind == FMT_COM && entry->value) IUnknown_Release( (IUnknown *)entry->value );
-    if (entry->kind == FMT_ITEMS && entry->value) vector_release( (struct winrt_vector *)entry->value );
+    if (entry->kind == FMT_ITEMS && entry->value) vector_release( (struct dataexchange_vector *)entry->value );
     entry->value = NULL;
+}
+
+static void WINAPI data_package_destroy( struct winrt_obj *obj )
+{
+    struct data_package *impl = CONTAINING_RECORD( obj, struct data_package, core );
+    ULONG i;
+
+    for (i = 0; i < impl->count; i++) fmt_release( &impl->fmts[i] );
+    free( impl->fmts );
+    if (impl->props) IInspectable_Release( (IInspectable *)impl->props );
+    free( impl );
 }
 
 static LONG fmt_find( struct data_package *impl, const WCHAR *format )
@@ -246,7 +273,7 @@ void *package_get_com( struct data_package *pkg, const WCHAR *format )
     return value;
 }
 
-struct winrt_vector *package_get_items( struct data_package *pkg )
+struct dataexchange_vector *package_get_items( struct data_package *pkg )
 {
     enum fmt_kind kind;
     void *value = NULL;
@@ -254,10 +281,10 @@ struct winrt_vector *package_get_items( struct data_package *pkg )
     if (!pkg) return NULL;
     AcquireSRWLockShared( &pkg->lock );
     value = package_get_unlocked( pkg, format_storage_items, &kind );
-    if (kind == FMT_ITEMS && value) vector_add_ref( (struct winrt_vector *)value );
+    if (kind == FMT_ITEMS && value) vector_add_ref( (struct dataexchange_vector *)value );
     else value = NULL;
     ReleaseSRWLockShared( &pkg->lock );
-    return (struct winrt_vector *)value;
+    return (struct dataexchange_vector *)value;
 }
 
 ULONG package_format_count( struct data_package *pkg )
@@ -316,69 +343,24 @@ static HRESULT WINAPI package_QueryInterface( const void *iface, REFIID iid, voi
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IDataPackage ))
-    {
-        *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDataPackage2 ))
-    {
-        *out = (void *)&impl->iface2_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDataPackage3 ))
-    {
-        *out = (void *)&impl->iface3_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDataPackage4 ))
-    {
-        *out = (void *)&impl->iface4_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI package_AddRef( const void *iface )
 {
     struct data_package *impl = impl_from_any( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI package_Release( const void *iface )
 {
     struct data_package *impl = impl_from_any( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        ULONG i;
-        for (i = 0; i < impl->count; i++) fmt_release( &impl->fmts[i] );
-        free( impl->fmts );
-        if (impl->props) IInspectable_Release( (IInspectable *)impl->props );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI package_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &data_package_type, iid_count, iids );
 }
 
 static HRESULT WINAPI package_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -391,8 +373,8 @@ static HRESULT WINAPI package_GetRuntimeClassName( const void *iface, HSTRING *c
 
 static HRESULT WINAPI package_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI package_GetView( const void *iface, void **result )
@@ -595,7 +577,7 @@ static HRESULT package_set_storage_items( struct data_package *impl,
                                           __FIIterable_1_Windows__CStorage__CIStorageItem *value )
 {
     __FIIterator_1_Windows__CStorage__CIStorageItem *iter = NULL;
-    struct winrt_vector *items;
+    struct dataexchange_vector *items;
     HRESULT hr;
 
     items = create_vector( NULL, &IID___FIVectorView_1_Windows__CStorage__CIStorageItem,
@@ -807,7 +789,7 @@ IInspectable *create_data_package( void )
     impl->iface2_vtbl = data_package2_vtbl;
     impl->iface3_vtbl = data_package3_vtbl;
     impl->iface4_vtbl = data_package4_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &data_package_type, &impl->iface_vtbl );
     InitializeSRWLock( &impl->lock );
     impl->op = DataPackageOperation_Copy;
 

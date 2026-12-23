@@ -38,14 +38,27 @@ struct property_set
     const void *set3_vtbl;
     const void *set4_vtbl;
     const void *set5_vtbl;      /* view-only: IDataPackagePropertySetView5 */
-    LONG ref;
+    struct winrt_obj core;
     BOOL is_view;
     const WCHAR *class_name;
     struct winrt_map *map;
     HSTRING title, description, appname, package_family, enterprise_id, user_activity_json;
     void *thumbnail, *square30, *app_listing_uri, *web_link, *app_link;
     __x_ABI_CWindows_CUI_CColor bg;
-    struct winrt_vector *file_types;
+    struct dataexchange_vector *file_types;
+};
+
+static void WINAPI property_set_core_destroy( struct winrt_obj *obj );
+static const struct winrt_flat_face_entry property_set_faces[] =
+{
+    { NULL, offsetof( struct property_set, set_vtbl ) },
+};
+static const struct winrt_type property_set_type =
+{
+    "Windows.ApplicationModel.DataTransfer.DataPackagePropertySet",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, property_set_core_destroy, NULL, 0,
+    property_set_faces, ARRAY_SIZE( property_set_faces ),
 };
 
 static const void *property_set_vtbl[];
@@ -114,6 +127,13 @@ static void property_set_destroy( struct property_set *impl )
     free( impl );
 }
 
+static void WINAPI property_set_core_destroy( struct winrt_obj *obj )
+{
+    struct property_set *impl = CONTAINING_RECORD( obj, struct property_set, core );
+
+    property_set_destroy( impl );
+}
+
 static HRESULT WINAPI set_QueryInterface( const void *iface, REFIID iid, void **out )
 {
     struct property_set *impl = impl_from_any( iface );
@@ -121,16 +141,12 @@ static HRESULT WINAPI set_QueryInterface( const void *iface, REFIID iid, void **
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        (impl->is_view ? IsEqualGUID( iid, &IID_IDataPackagePropertySetView )
-                       : IsEqualGUID( iid, &IID_IDataPackagePropertySet )))
+    if (impl->is_view ? IsEqualGUID( iid, &IID_IDataPackagePropertySetView )
+                      : IsEqualGUID( iid, &IID_IDataPackagePropertySet ))
     {
         *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
 
@@ -139,25 +155,25 @@ static HRESULT WINAPI set_QueryInterface( const void *iface, REFIID iid, void **
         if (IsEqualGUID( iid, &IID_IDataPackagePropertySet2 ))
         {
             *out = (void *)&impl->set2_vtbl;
-            InterlockedIncrement( &impl->ref );
+            winrt_obj_addref( &impl->core );
             return S_OK;
         }
         if (IsEqualGUID( iid, &IID_IDataPackagePropertySet3 ))
         {
             *out = (void *)&impl->set3_vtbl;
-            InterlockedIncrement( &impl->ref );
+            winrt_obj_addref( &impl->core );
             return S_OK;
         }
         if (IsEqualGUID( iid, &IID_IDataPackagePropertySet4 ))
         {
             *out = (void *)&impl->set4_vtbl;
-            InterlockedIncrement( &impl->ref );
+            winrt_obj_addref( &impl->core );
             return S_OK;
         }
         if (IsEqualGUID( iid, &IID___FIMap_2_HSTRING_IInspectable ))
         {
             *out = map_iface( impl->map );
-            InterlockedIncrement( &impl->ref ); /* the map's IUnknown delegates here */
+            winrt_obj_addref( &impl->core ); /* the map's IUnknown delegates here */
             return S_OK;
         }
     }
@@ -166,31 +182,31 @@ static HRESULT WINAPI set_QueryInterface( const void *iface, REFIID iid, void **
         if (IsEqualGUID( iid, &IID_IDataPackagePropertySetView2 ))
         {
             *out = (void *)&impl->set2_vtbl;
-            InterlockedIncrement( &impl->ref );
+            winrt_obj_addref( &impl->core );
             return S_OK;
         }
         if (IsEqualGUID( iid, &IID_IDataPackagePropertySetView3 ))
         {
             *out = (void *)&impl->set3_vtbl;
-            InterlockedIncrement( &impl->ref );
+            winrt_obj_addref( &impl->core );
             return S_OK;
         }
         if (IsEqualGUID( iid, &IID_IDataPackagePropertySetView4 ))
         {
             *out = (void *)&impl->set4_vtbl;
-            InterlockedIncrement( &impl->ref );
+            winrt_obj_addref( &impl->core );
             return S_OK;
         }
         if (IsEqualGUID( iid, &IID_IDataPackagePropertySetView5 ))
         {
             *out = (void *)&impl->set5_vtbl;
-            InterlockedIncrement( &impl->ref );
+            winrt_obj_addref( &impl->core );
             return S_OK;
         }
         if (IsEqualGUID( iid, &IID___FIMapView_2_HSTRING_IInspectable ))
         {
             *out = map_view_iface( impl->map );
-            InterlockedIncrement( &impl->ref ); /* the map's IUnknown delegates here */
+            winrt_obj_addref( &impl->core ); /* the map's IUnknown delegates here */
             return S_OK;
         }
     }
@@ -198,33 +214,60 @@ static HRESULT WINAPI set_QueryInterface( const void *iface, REFIID iid, void **
     if (IsEqualGUID( iid, &IID___FIIterable_1___FIKeyValuePair_2_HSTRING_IInspectable ))
     {
         *out = map_iterable_iface( impl->map );
-        InterlockedIncrement( &impl->ref ); /* the map's IUnknown delegates here */
+        winrt_obj_addref( &impl->core ); /* the map's IUnknown delegates here */
         return S_OK;
     }
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI set_AddRef( const void *iface )
 {
     struct property_set *impl = impl_from_any( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI set_Release( const void *iface )
 {
     struct property_set *impl = impl_from_any( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref) property_set_destroy( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI set_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    struct property_set *impl = impl_from_any( iface );
+    const IID *ids[8];
+    ULONG n = 0, i;
+    IID *array;
+
+    if (!iid_count || !iids) return E_POINTER;
+    *iid_count = 0;
+    *iids = NULL;
+
+    if (!impl->is_view)
+    {
+        ids[n++] = &IID_IDataPackagePropertySet;
+        ids[n++] = &IID_IDataPackagePropertySet2;
+        ids[n++] = &IID_IDataPackagePropertySet3;
+        ids[n++] = &IID_IDataPackagePropertySet4;
+        ids[n++] = &IID___FIMap_2_HSTRING_IInspectable;
+    }
+    else
+    {
+        ids[n++] = &IID_IDataPackagePropertySetView;
+        ids[n++] = &IID_IDataPackagePropertySetView2;
+        ids[n++] = &IID_IDataPackagePropertySetView3;
+        ids[n++] = &IID_IDataPackagePropertySetView4;
+        ids[n++] = &IID_IDataPackagePropertySetView5;
+        ids[n++] = &IID___FIMapView_2_HSTRING_IInspectable;
+    }
+    ids[n++] = &IID___FIIterable_1___FIKeyValuePair_2_HSTRING_IInspectable;
+
+    if (!(array = CoTaskMemAlloc( n * sizeof(*array) ))) return E_OUTOFMEMORY;
+    for (i = 0; i < n; i++) array[i] = *ids[i];
+    *iid_count = n;
+    *iids = array;
+    return S_OK;
 }
 
 static HRESULT WINAPI set_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -237,8 +280,8 @@ static HRESULT WINAPI set_GetRuntimeClassName( const void *iface, HSTRING *class
 
 static HRESULT WINAPI set_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 /* Shared field accessors, wired into both the set and the view vtables. */
@@ -710,7 +753,7 @@ static struct property_set *create_property_set_object( BOOL is_view )
         impl->set4_vtbl = property_set4_vtbl;
         impl->set5_vtbl = property_set_view5_vtbl;
     }
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &property_set_type, &impl->set_vtbl );
     impl->is_view = is_view;
     impl->class_name = is_view ? RuntimeClass_Windows_ApplicationModel_DataTransfer_DataPackagePropertySetView
                                : RuntimeClass_Windows_ApplicationModel_DataTransfer_DataPackagePropertySet;
