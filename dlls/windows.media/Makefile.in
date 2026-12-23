@@ -5,6 +5,8 @@ SOURCES = \
 	audiograph.c \
 	captions.c \
 	classes.idl \
-	editing.c \
+	editing_clip.c \
+	editing_composition.c \
+	editing_image.c \
 	main.c \
 	transcoder.c
