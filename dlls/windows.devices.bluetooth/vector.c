@@ -23,16 +23,26 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(combase);
 
+static const struct winrt_type iterator_type;
+
 struct iterator
 {
     IIterator_IInspectable IIterator_IInspectable_iface;
     const GUID *iid;
-    LONG ref;
+    struct winrt_obj core;
 
     IVectorView_IInspectable *view;
     UINT32 index;
     UINT32 size;
 };
+
+static void WINAPI iterator_destroy( struct winrt_obj *obj )
+{
+    struct iterator *impl = CONTAINING_RECORD( obj, struct iterator, core );
+
+    IVectorView_IInspectable_Release( impl->view );
+    free( impl );
+}
 
 static inline struct iterator *impl_from_IIterator_IInspectable( IIterator_IInspectable *iface )
 {
@@ -45,24 +55,20 @@ static HRESULT WINAPI iterator_QueryInterface( IIterator_IInspectable *iface, RE
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, impl->iid ))
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, impl->iid ))
     {
-        IInspectable_AddRef( (*out = &impl->IIterator_IInspectable_iface) );
+        *out = &impl->IIterator_IInspectable_iface;
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI iterator_AddRef( IIterator_IInspectable *iface )
 {
     struct iterator *impl = impl_from_IIterator_IInspectable( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -70,35 +76,38 @@ static ULONG WINAPI iterator_AddRef( IIterator_IInspectable *iface )
 static ULONG WINAPI iterator_Release( IIterator_IInspectable *iface )
 {
     struct iterator *impl = impl_from_IIterator_IInspectable( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        IVectorView_IInspectable_Release( impl->view );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI iterator_GetIids( IIterator_IInspectable *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    struct iterator *impl = impl_from_IIterator_IInspectable( iface );
+    IID *array;
+
+    if (!iid_count || !iids) return E_POINTER;
+    *iid_count = 0;
+    *iids = NULL;
+    if (!(array = CoTaskMemAlloc( sizeof(*array) ))) return E_OUTOFMEMORY;
+    array[0] = *impl->iid;
+    *iid_count = 1;
+    *iids = array;
+    return S_OK;
 }
 
 static HRESULT WINAPI iterator_GetRuntimeClassName( IIterator_IInspectable *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Foundation.Collections.IIterator`1<IInspectable*>";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI iterator_GetTrustLevel( IIterator_IInspectable *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI iterator_get_Current( IIterator_IInspectable *iface, IInspectable **value )
@@ -152,16 +161,39 @@ static const IIterator_IInspectableVtbl iterator_vtbl =
     iterator_GetMany,
 };
 
+static const struct winrt_flat_face_entry iterator_faces[] =
+{
+    { NULL, offsetof( struct iterator, IIterator_IInspectable_iface ) },
+};
+static const struct winrt_type iterator_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<IInspectable*>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, iterator_destroy, NULL, 0,
+    iterator_faces, ARRAY_SIZE( iterator_faces ),
+};
+
+static const struct winrt_type vector_view_type;
+
 struct vector_view
 {
     IVectorView_IInspectable IVectorView_IInspectable_iface;
     IIterable_IInspectable IIterable_IInspectable_iface;
     struct vector_iids iids;
-    LONG ref;
+    struct winrt_obj core;
 
     UINT32 size;
     IInspectable *elements[1];
 };
+
+static void WINAPI vector_view_destroy( struct winrt_obj *obj )
+{
+    struct vector_view *impl = CONTAINING_RECORD( obj, struct vector_view, core );
+    ULONG i;
+
+    for (i = 0; i < impl->size; ++i) IInspectable_Release( impl->elements[i] );
+    free( impl );
+}
 
 static inline struct vector_view *impl_from_IVectorView_IInspectable( IVectorView_IInspectable *iface )
 {
@@ -174,30 +206,26 @@ static HRESULT WINAPI vector_view_QueryInterface( IVectorView_IInspectable *ifac
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, impl->iids.view ))
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, impl->iids.view ))
     {
-        IInspectable_AddRef( (*out = &impl->IVectorView_IInspectable_iface) );
+        *out = &impl->IVectorView_IInspectable_iface;
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-
     if (IsEqualGUID( iid, impl->iids.iterable ))
     {
-        IInspectable_AddRef( (*out = &impl->IIterable_IInspectable_iface) );
+        *out = &impl->IIterable_IInspectable_iface;
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI vector_view_AddRef( IVectorView_IInspectable *iface )
 {
     struct vector_view *impl = impl_from_IVectorView_IInspectable( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -205,35 +233,39 @@ static ULONG WINAPI vector_view_AddRef( IVectorView_IInspectable *iface )
 static ULONG WINAPI vector_view_Release( IVectorView_IInspectable *iface )
 {
     struct vector_view *impl = impl_from_IVectorView_IInspectable( iface );
-    ULONG i, ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        for (i = 0; i < impl->size; ++i) IInspectable_Release( impl->elements[i] );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI vector_view_GetIids( IVectorView_IInspectable *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    struct vector_view *impl = impl_from_IVectorView_IInspectable( iface );
+    IID *array;
+
+    if (!iid_count || !iids) return E_POINTER;
+    *iid_count = 0;
+    *iids = NULL;
+    if (!(array = CoTaskMemAlloc( 2 * sizeof(*array) ))) return E_OUTOFMEMORY;
+    array[0] = *impl->iids.view;
+    array[1] = *impl->iids.iterable;
+    *iid_count = 2;
+    *iids = array;
+    return S_OK;
 }
 
 static HRESULT WINAPI vector_view_GetRuntimeClassName( IVectorView_IInspectable *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Foundation.Collections.IVectorView`1<IInspectable*>";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI vector_view_GetTrustLevel( IVectorView_IInspectable *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI vector_view_GetAt( IVectorView_IInspectable *iface, UINT32 index, IInspectable **value )
@@ -311,8 +343,73 @@ static const struct IVectorView_IInspectableVtbl vector_view_vtbl =
     vector_view_GetMany,
 };
 
-DEFINE_IINSPECTABLE_( iterable_view, IIterable_IInspectable, struct vector_view, view_impl_from_IIterable_IInspectable,
-                      IIterable_IInspectable_iface, &impl->IVectorView_IInspectable_iface )
+static const struct winrt_flat_face_entry vector_view_faces[] =
+{
+    { NULL, offsetof( struct vector_view, IVectorView_IInspectable_iface ) },
+};
+static const struct winrt_type vector_view_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1<IInspectable*>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, vector_view_destroy, NULL, 0,
+    vector_view_faces, ARRAY_SIZE( vector_view_faces ),
+};
+
+static inline struct vector_view *view_impl_from_IIterable_IInspectable( IIterable_IInspectable *iface )
+{
+    return CONTAINING_RECORD( iface, struct vector_view, IIterable_IInspectable_iface );
+}
+
+static HRESULT WINAPI iterable_view_QueryInterface( IIterable_IInspectable *iface, REFIID iid, void **out )
+{
+    struct vector_view *impl = view_impl_from_IIterable_IInspectable( iface );
+
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, impl->iids.iterable ))
+    {
+        *out = &impl->IIterable_IInspectable_iface;
+        winrt_obj_addref( &impl->core );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, impl->iids.view ))
+    {
+        *out = &impl->IVectorView_IInspectable_iface;
+        winrt_obj_addref( &impl->core );
+        return S_OK;
+    }
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
+
+static ULONG WINAPI iterable_view_AddRef( IIterable_IInspectable *iface )
+{
+    struct vector_view *impl = view_impl_from_IIterable_IInspectable( iface );
+    return winrt_obj_addref( &impl->core );
+}
+
+static ULONG WINAPI iterable_view_Release( IIterable_IInspectable *iface )
+{
+    struct vector_view *impl = view_impl_from_IIterable_IInspectable( iface );
+    return winrt_obj_release( &impl->core );
+}
+
+static HRESULT WINAPI iterable_view_GetIids( IIterable_IInspectable *iface, ULONG *iid_count, IID **iids )
+{
+    return vector_view_GetIids( &view_impl_from_IIterable_IInspectable( iface )->IVectorView_IInspectable_iface,
+                                iid_count, iids );
+}
+
+static HRESULT WINAPI iterable_view_GetRuntimeClassName( IIterable_IInspectable *iface, HSTRING *class_name )
+{
+    static const WCHAR name[] = L"Windows.Foundation.Collections.IIterable`1<IInspectable*>";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
+}
+
+static HRESULT WINAPI iterable_view_GetTrustLevel( IIterable_IInspectable *iface, TrustLevel *trust_level )
+{
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
+}
 
 static HRESULT WINAPI iterable_view_First( IIterable_IInspectable *iface, IIterator_IInspectable **value )
 {
@@ -324,7 +421,7 @@ static HRESULT WINAPI iterable_view_First( IIterable_IInspectable *iface, IItera
     if (!(iter = calloc( 1, sizeof(struct iterator) ))) return E_OUTOFMEMORY;
     iter->IIterator_IInspectable_iface.lpVtbl = &iterator_vtbl;
     iter->iid = impl->iids.iterator;
-    iter->ref = 1;
+    winrt_obj_init_flat( &iter->core, &iterator_type, &iter->IIterator_IInspectable_iface );
 
     IVectorView_IInspectable_AddRef( (iter->view = &impl->IVectorView_IInspectable_iface) );
     iter->size = impl->size;
@@ -346,17 +443,29 @@ static const struct IIterable_IInspectableVtbl iterable_view_vtbl =
     iterable_view_First,
 };
 
+static const struct winrt_type vector_type;
+
 struct vector
 {
     IVector_IInspectable IVector_IInspectable_iface;
     IIterable_IInspectable IIterable_IInspectable_iface;
     struct vector_iids iids;
-    LONG ref;
+    struct winrt_obj core;
 
     UINT32 size;
     UINT32 capacity;
     IInspectable **elements;
 };
+
+static void WINAPI vector_destroy( struct winrt_obj *obj )
+{
+    struct vector *impl = CONTAINING_RECORD( obj, struct vector, core );
+    ULONG i;
+
+    for (i = 0; i < impl->size; ++i) IInspectable_Release( impl->elements[i] );
+    free( impl->elements );
+    free( impl );
+}
 
 static inline struct vector *impl_from_IVector_IInspectable( IVector_IInspectable *iface )
 {
@@ -369,30 +478,26 @@ static HRESULT WINAPI vector_QueryInterface( IVector_IInspectable *iface, REFIID
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, impl->iids.vector ))
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, impl->iids.vector ))
     {
-        IInspectable_AddRef( (*out = &impl->IVector_IInspectable_iface) );
+        *out = &impl->IVector_IInspectable_iface;
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-
     if (IsEqualGUID( iid, impl->iids.iterable ))
     {
-        IInspectable_AddRef( (*out = &impl->IIterable_IInspectable_iface) );
+        *out = &impl->IIterable_IInspectable_iface;
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI vector_AddRef( IVector_IInspectable *iface )
 {
     struct vector *impl = impl_from_IVector_IInspectable( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -400,35 +505,39 @@ static ULONG WINAPI vector_AddRef( IVector_IInspectable *iface )
 static ULONG WINAPI vector_Release( IVector_IInspectable *iface )
 {
     struct vector *impl = impl_from_IVector_IInspectable( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        IVector_IInspectable_Clear( iface );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI vector_GetIids( IVector_IInspectable *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    struct vector *impl = impl_from_IVector_IInspectable( iface );
+    IID *array;
+
+    if (!iid_count || !iids) return E_POINTER;
+    *iid_count = 0;
+    *iids = NULL;
+    if (!(array = CoTaskMemAlloc( 2 * sizeof(*array) ))) return E_OUTOFMEMORY;
+    array[0] = *impl->iids.vector;
+    array[1] = *impl->iids.iterable;
+    *iid_count = 2;
+    *iids = array;
+    return S_OK;
 }
 
 static HRESULT WINAPI vector_GetRuntimeClassName( IVector_IInspectable *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Foundation.Collections.IVector`1<IInspectable*>";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI vector_GetTrustLevel( IVector_IInspectable *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI vector_GetAt( IVector_IInspectable *iface, UINT32 index, IInspectable **value )
@@ -464,7 +573,7 @@ static HRESULT WINAPI vector_GetView( IVector_IInspectable *iface, IVectorView_I
     view->IVectorView_IInspectable_iface.lpVtbl = &vector_view_vtbl;
     view->IIterable_IInspectable_iface.lpVtbl = &iterable_view_vtbl;
     view->iids = impl->iids;
-    view->ref = 1;
+    winrt_obj_init_flat( &view->core, &vector_view_type, &view->IVectorView_IInspectable_iface );
 
     for (i = 0; i < impl->size; ++i) IInspectable_AddRef( (view->elements[view->size++] = impl->elements[i]) );
 
@@ -622,7 +731,73 @@ static const struct IVector_IInspectableVtbl vector_vtbl =
     vector_ReplaceAll,
 };
 
-DEFINE_IINSPECTABLE( iterable, IIterable_IInspectable, struct vector, IVector_IInspectable_iface )
+static const struct winrt_flat_face_entry vector_faces[] =
+{
+    { NULL, offsetof( struct vector, IVector_IInspectable_iface ) },
+};
+static const struct winrt_type vector_type =
+{
+    "Windows.Foundation.Collections.IVector`1<IInspectable*>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, vector_destroy, NULL, 0,
+    vector_faces, ARRAY_SIZE( vector_faces ),
+};
+
+static inline struct vector *impl_from_IIterable_IInspectable( IIterable_IInspectable *iface )
+{
+    return CONTAINING_RECORD( iface, struct vector, IIterable_IInspectable_iface );
+}
+
+static HRESULT WINAPI iterable_QueryInterface( IIterable_IInspectable *iface, REFIID iid, void **out )
+{
+    struct vector *impl = impl_from_IIterable_IInspectable( iface );
+
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, impl->iids.iterable ))
+    {
+        *out = &impl->IIterable_IInspectable_iface;
+        winrt_obj_addref( &impl->core );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, impl->iids.vector ))
+    {
+        *out = &impl->IVector_IInspectable_iface;
+        winrt_obj_addref( &impl->core );
+        return S_OK;
+    }
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
+
+static ULONG WINAPI iterable_AddRef( IIterable_IInspectable *iface )
+{
+    struct vector *impl = impl_from_IIterable_IInspectable( iface );
+    return winrt_obj_addref( &impl->core );
+}
+
+static ULONG WINAPI iterable_Release( IIterable_IInspectable *iface )
+{
+    struct vector *impl = impl_from_IIterable_IInspectable( iface );
+    return winrt_obj_release( &impl->core );
+}
+
+static HRESULT WINAPI iterable_GetIids( IIterable_IInspectable *iface, ULONG *iid_count, IID **iids )
+{
+    return vector_GetIids( &impl_from_IIterable_IInspectable( iface )->IVector_IInspectable_iface,
+                           iid_count, iids );
+}
+
+static HRESULT WINAPI iterable_GetRuntimeClassName( IIterable_IInspectable *iface, HSTRING *class_name )
+{
+    static const WCHAR name[] = L"Windows.Foundation.Collections.IIterable`1<IInspectable*>";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
+}
+
+static HRESULT WINAPI iterable_GetTrustLevel( IIterable_IInspectable *iface, TrustLevel *trust_level )
+{
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
+}
 
 static HRESULT WINAPI iterable_First( IIterable_IInspectable *iface, IIterator_IInspectable **value )
 {
@@ -667,7 +842,7 @@ HRESULT vector_create( const struct vector_iids *iids, void **out )
     impl->IVector_IInspectable_iface.lpVtbl = &vector_vtbl;
     impl->IIterable_IInspectable_iface.lpVtbl = &iterable_vtbl;
     impl->iids = *iids;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &vector_type, &impl->IVector_IInspectable_iface );
 
     *out = &impl->IVector_IInspectable_iface;
     TRACE( "created %p\n", *out );

@@ -54,12 +54,18 @@
 #define WIDL_using_Windows_Devices_Bluetooth_Advertisement
 #include "windows.devices.bluetooth.advertisement.h"
 
+#include "wine/winrt_object.h"
+
 #include "async_private.h"
 
 extern IActivationFactory *bluetoothadapter_factory;
 extern IActivationFactory *bluetoothdevice_statics_factory;
 extern IActivationFactory *bluetoothledevice_statics_factory;
 extern IActivationFactory *advertisement_watcher_factory;
+
+extern void advertisement_object_init( void );
+extern void bluetoothadapter_object_init( void );
+extern void bluetoothdevice_object_init( void );
 
 HRESULT async_operation_inspectable_create( const GUID *iid, IUnknown *invoker, IUnknown *param,
                                             async_operation_callback callback, IAsyncOperation_IInspectable **out );

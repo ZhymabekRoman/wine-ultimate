@@ -23,11 +23,18 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL( bluetooth );
 
+static const struct winrt_type adv_watcher_type;
+
 struct adv_watcher
 {
     IBluetoothLEAdvertisementWatcher IBluetoothLEAdvertisementWatcher_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI adv_watcher_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct adv_watcher, core ) );
+}
 
 static inline struct adv_watcher *impl_from_IBluetoothLEAdvertisementWatcher( IBluetoothLEAdvertisementWatcher *iface )
 {
@@ -40,51 +47,40 @@ static HRESULT WINAPI adv_watcher_QueryInterface( IBluetoothLEAdvertisementWatch
 
     TRACE( "(%p, %s, %p)\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IBluetoothLEAdvertisementWatcher ))
-    {
-        IBluetoothLEAdvertisementWatcher_AddRef(( *out = &impl->IBluetoothLEAdvertisementWatcher_iface ));
-        return S_OK;
-    }
-
-    *out = NULL;
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI adv_watcher_AddRef( IBluetoothLEAdvertisementWatcher *iface )
 {
     struct adv_watcher *impl = impl_from_IBluetoothLEAdvertisementWatcher( iface );
     TRACE( "(%p)\n", iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI adv_watcher_Release( IBluetoothLEAdvertisementWatcher *iface )
 {
     struct adv_watcher *impl = impl_from_IBluetoothLEAdvertisementWatcher( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
     TRACE( "(%p)\n", iface );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI adv_watcher_GetIids( IBluetoothLEAdvertisementWatcher *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "(%p, %p, %p): stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &adv_watcher_type, iid_count, iids );
 }
 
 static HRESULT WINAPI adv_watcher_GetRuntimeClassName( IBluetoothLEAdvertisementWatcher *iface, HSTRING *class_name )
 {
-    FIXME( "(%p, %p): stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI adv_watcher_GetTrustLevel( IBluetoothLEAdvertisementWatcher *iface, TrustLevel *level )
 {
-    FIXME( "(%p, %p): stub!\n", iface, level );
-    return E_NOTIMPL;
+    if (level) *level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI adv_watcher_get_MinSamplingInternal( IBluetoothLEAdvertisementWatcher *iface, TimeSpan *value )
@@ -228,21 +224,35 @@ static const IBluetoothLEAdvertisementWatcherVtbl adv_watcher_vtbl =
     adv_watcher_remove_Stopped
 };
 
+static const struct winrt_flat_face_entry adv_watcher_faces[] =
+{
+    { &IID_IBluetoothLEAdvertisementWatcher, offsetof( struct adv_watcher, IBluetoothLEAdvertisementWatcher_iface ) },
+};
+static const struct winrt_type adv_watcher_type =
+{
+    "Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, adv_watcher_destroy, NULL, 0,
+    adv_watcher_faces, ARRAY_SIZE( adv_watcher_faces ),
+};
+
 static HRESULT adv_watcher_create( IBluetoothLEAdvertisementWatcher **watcher )
 {
     struct adv_watcher *impl;
 
     if (!(impl = calloc( 1, sizeof( *impl ) ))) return E_OUTOFMEMORY;
     impl->IBluetoothLEAdvertisementWatcher_iface.lpVtbl = &adv_watcher_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &adv_watcher_type, &impl->IBluetoothLEAdvertisementWatcher_iface );
     *watcher = &impl->IBluetoothLEAdvertisementWatcher_iface;
     return S_OK;
 }
 
+static const struct winrt_type adv_watcher_factory_type;
+
 struct adv_watcher_factory
 {
     IActivationFactory IActivationFactory_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 static inline struct adv_watcher_factory *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -256,51 +266,40 @@ static HRESULT WINAPI adv_watcher_factory_QueryInterface( IActivationFactory *if
 
     TRACE( "(%p, %s, %p)\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        IActivationFactory_AddRef(( *out = &impl->IActivationFactory_iface ));
-        return S_OK;
-    }
-
-    *out = NULL;
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI adv_watcher_factory_AddRef( IActivationFactory *iface )
 {
     struct adv_watcher_factory *impl = impl_from_IActivationFactory( iface );
     TRACE( "(%p)\n", iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI adv_watcher_factory_Release( IActivationFactory *iface )
 {
     struct adv_watcher_factory *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
     TRACE( "(%p)\n", iface );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI adv_watcher_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "(%p, %p, %p): stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &adv_watcher_factory_type, iid_count, iids );
 }
 
 static HRESULT WINAPI adv_watcher_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME( "(%p, %p): stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI adv_watcher_factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *level )
 {
-    FIXME( "(%p, %p): stub!\n", iface, level );
-    return E_NOTIMPL;
+    if (level) *level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI adv_watcher_factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -322,10 +321,27 @@ static const struct IActivationFactoryVtbl adv_watcher_factory_vtbl =
     adv_watcher_factory_ActivateInstance
 };
 
+static const struct winrt_flat_face_entry adv_watcher_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct adv_watcher_factory, IActivationFactory_iface ) },
+};
+static const struct winrt_type adv_watcher_factory_type =
+{
+    "Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    adv_watcher_factory_faces, ARRAY_SIZE( adv_watcher_factory_faces ),
+};
+
 static struct adv_watcher_factory adv_watcher_factory =
 {
     {&adv_watcher_factory_vtbl},
-    1
 };
+
+void advertisement_object_init( void )
+{
+    winrt_obj_init_flat( &adv_watcher_factory.core, &adv_watcher_factory_type,
+                         &adv_watcher_factory.IActivationFactory_iface );
+}
 
 IActivationFactory *advertisement_watcher_factory = &adv_watcher_factory.IActivationFactory_iface;

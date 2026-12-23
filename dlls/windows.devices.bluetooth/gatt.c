@@ -56,15 +56,31 @@ struct gatt_char_handler
     ITypedEventHandler_GattCharacteristic_GattValueChangedEventArgs *handler;
 };
 
+static const struct winrt_type gatt_characteristic_type;
+
 struct gatt_characteristic
 {
     IGattCharacteristic IGattCharacteristic_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     HANDLE device;
     BTH_LE_GATT_CHARACTERISTIC characteristic;
     struct list handlers;
 };
+
+static void WINAPI gatt_characteristic_destroy( struct winrt_obj *obj )
+{
+    struct gatt_characteristic *impl = CONTAINING_RECORD( obj, struct gatt_characteristic, core );
+    struct gatt_char_handler *handler, *next;
+
+    LIST_FOR_EACH_ENTRY_SAFE( handler, next, &impl->handlers, struct gatt_char_handler, entry )
+    {
+        list_remove( &handler->entry );
+        ITypedEventHandler_GattCharacteristic_GattValueChangedEventArgs_Release( handler->handler );
+        free( handler );
+    }
+    free( impl );
+}
 
 static inline struct gatt_characteristic *impl_from_IGattCharacteristic( IGattCharacteristic *iface )
 {
@@ -77,62 +93,40 @@ static HRESULT WINAPI gatt_characteristic_QueryInterface( IGattCharacteristic *i
 
     TRACE( "(%p, %s, %p)\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IGattCharacteristic ))
-    {
-        IGattCharacteristic_AddRef(( *out = &impl->IGattCharacteristic_iface ));
-        return S_OK;
-    }
-    *out = NULL;
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI gatt_characteristic_AddRef( IGattCharacteristic *iface )
 {
     struct gatt_characteristic *impl = impl_from_IGattCharacteristic( iface );
     TRACE( "(%p)\n", iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI gatt_characteristic_Release( IGattCharacteristic *iface )
 {
     struct gatt_characteristic *impl = impl_from_IGattCharacteristic( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
     TRACE( "(%p)\n", iface );
-    if (!ref)
-    {
-        struct gatt_char_handler *handler, *next;
-
-        LIST_FOR_EACH_ENTRY_SAFE( handler, next, &impl->handlers, struct gatt_char_handler, entry )
-        {
-            list_remove( &handler->entry );
-            ITypedEventHandler_GattCharacteristic_GattValueChangedEventArgs_Release( handler->handler );
-            free( handler );
-        }
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI gatt_characteristic_GetIids( IGattCharacteristic *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "(%p, %p, %p): stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &gatt_characteristic_type, iid_count, iids );
 }
 
 static HRESULT WINAPI gatt_characteristic_GetRuntimeClassName( IGattCharacteristic *iface, HSTRING *class_name )
 {
-    FIXME( "(%p, %p): stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Devices.Bluetooth.GenericAttributeProfile.GattCharacteristic";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI gatt_characteristic_GetTrustLevel( IGattCharacteristic *iface, TrustLevel *level )
 {
-    FIXME( "(%p, %p): stub!\n", iface, level );
-    return E_NOTIMPL;
+    if (level) *level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI gatt_characteristic_GetDescriptors( IGattCharacteristic *iface, GUID uuid,
@@ -311,6 +305,18 @@ static const IGattCharacteristicVtbl gatt_characteristic_vtbl =
     gatt_characteristic_remove_ValueChanged,
 };
 
+static const struct winrt_flat_face_entry gatt_characteristic_faces[] =
+{
+    { &IID_IGattCharacteristic, offsetof( struct gatt_characteristic, IGattCharacteristic_iface ) },
+};
+static const struct winrt_type gatt_characteristic_type =
+{
+    "Windows.Devices.Bluetooth.GenericAttributeProfile.GattCharacteristic",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, gatt_characteristic_destroy, NULL, 0,
+    gatt_characteristic_faces, ARRAY_SIZE( gatt_characteristic_faces ),
+};
+
 static HRESULT gatt_characteristic_create( const BTH_LE_GATT_CHARACTERISTIC *characteristic, HANDLE device,
                                            IGattCharacteristic **out )
 {
@@ -318,7 +324,7 @@ static HRESULT gatt_characteristic_create( const BTH_LE_GATT_CHARACTERISTIC *cha
 
     if (!(impl = calloc( 1, sizeof( *impl ) ))) return E_OUTOFMEMORY;
     impl->IGattCharacteristic_iface.lpVtbl = &gatt_characteristic_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &gatt_characteristic_type, &impl->IGattCharacteristic_iface );
     impl->device = device;
     impl->characteristic = *characteristic;
     list_init( &impl->handlers );
@@ -326,14 +332,24 @@ static HRESULT gatt_characteristic_create( const BTH_LE_GATT_CHARACTERISTIC *cha
     return S_OK;
 }
 
+static const struct winrt_type gatt_read_result_type;
+
 struct gatt_read_result
 {
     IGattReadResult IGattReadResult_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     UINT32 size;
     BYTE *data;
 };
+
+static void WINAPI gatt_read_result_destroy( struct winrt_obj *obj )
+{
+    struct gatt_read_result *impl = CONTAINING_RECORD( obj, struct gatt_read_result, core );
+
+    free( impl->data );
+    free( impl );
+}
 
 static inline struct gatt_read_result *impl_from_IGattReadResult( IGattReadResult *iface )
 {
@@ -346,55 +362,40 @@ static HRESULT WINAPI gatt_read_result_QueryInterface( IGattReadResult *iface, R
 
     TRACE( "(%p, %s, %p)\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IGattReadResult ))
-    {
-        IGattReadResult_AddRef(( *out = &impl->IGattReadResult_iface ));
-        return S_OK;
-    }
-    *out = NULL;
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI gatt_read_result_AddRef( IGattReadResult *iface )
 {
     struct gatt_read_result *impl = impl_from_IGattReadResult( iface );
     TRACE( "(%p)\n", iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI gatt_read_result_Release( IGattReadResult *iface )
 {
     struct gatt_read_result *impl = impl_from_IGattReadResult( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
     TRACE( "(%p)\n", iface );
-    if (!ref)
-    {
-        free( impl->data );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI gatt_read_result_GetIids( IGattReadResult *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "(%p, %p, %p): stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &gatt_read_result_type, iid_count, iids );
 }
 
 static HRESULT WINAPI gatt_read_result_GetRuntimeClassName( IGattReadResult *iface, HSTRING *class_name )
 {
-    FIXME( "(%p, %p): stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Devices.Bluetooth.GenericAttributeProfile.GattReadResult";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI gatt_read_result_GetTrustLevel( IGattReadResult *iface, TrustLevel *level )
 {
-    FIXME( "(%p, %p): stub!\n", iface, level );
-    return E_NOTIMPL;
+    if (level) *level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI gatt_read_result_get_Status( IGattReadResult *iface, GattCommunicationStatus *value )
@@ -459,13 +460,25 @@ static const IGattReadResultVtbl gatt_read_result_vtbl =
     gatt_read_result_get_Value,
 };
 
+static const struct winrt_flat_face_entry gatt_read_result_faces[] =
+{
+    { &IID_IGattReadResult, offsetof( struct gatt_read_result, IGattReadResult_iface ) },
+};
+static const struct winrt_type gatt_read_result_type =
+{
+    "Windows.Devices.Bluetooth.GenericAttributeProfile.GattReadResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, gatt_read_result_destroy, NULL, 0,
+    gatt_read_result_faces, ARRAY_SIZE( gatt_read_result_faces ),
+};
+
 static HRESULT gatt_read_result_create( UINT32 size, const BYTE *data, IGattReadResult **out )
 {
     struct gatt_read_result *impl;
 
     if (!(impl = calloc( 1, sizeof( *impl ) ))) return E_OUTOFMEMORY;
     impl->IGattReadResult_iface.lpVtbl = &gatt_read_result_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &gatt_read_result_type, &impl->IGattReadResult_iface );
     if (size && !(impl->data = malloc( size )))
     {
         free( impl );
@@ -555,13 +568,24 @@ done:
     return S_OK;
 }
 
+static const struct winrt_type gatt_characteristics_result_type;
+
 struct gatt_characteristics_result
 {
     IGattCharacteristicsResult IGattCharacteristicsResult_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     IVectorView_GattCharacteristic *characteristics;
 };
+
+static void WINAPI gatt_characteristics_result_destroy( struct winrt_obj *obj )
+{
+    struct gatt_characteristics_result *impl =
+        CONTAINING_RECORD( obj, struct gatt_characteristics_result, core );
+
+    IVectorView_GattCharacteristic_Release( impl->characteristics );
+    free( impl );
+}
 
 static inline struct gatt_characteristics_result *impl_from_IGattCharacteristicsResult( IGattCharacteristicsResult *iface )
 {
@@ -574,55 +598,40 @@ static HRESULT WINAPI gatt_characteristics_result_QueryInterface( IGattCharacter
 
     TRACE( "(%p, %s, %p)\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IGattCharacteristicsResult ))
-    {
-        IGattCharacteristicsResult_AddRef(( *out = &impl->IGattCharacteristicsResult_iface ));
-        return S_OK;
-    }
-    *out = NULL;
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI gatt_characteristics_result_AddRef( IGattCharacteristicsResult *iface )
 {
     struct gatt_characteristics_result *impl = impl_from_IGattCharacteristicsResult( iface );
     TRACE( "(%p)\n", iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI gatt_characteristics_result_Release( IGattCharacteristicsResult *iface )
 {
     struct gatt_characteristics_result *impl = impl_from_IGattCharacteristicsResult( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
     TRACE( "(%p)\n", iface );
-    if (!ref)
-    {
-        IVectorView_GattCharacteristic_Release( impl->characteristics );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI gatt_characteristics_result_GetIids( IGattCharacteristicsResult *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "(%p, %p, %p): stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &gatt_characteristics_result_type, iid_count, iids );
 }
 
 static HRESULT WINAPI gatt_characteristics_result_GetRuntimeClassName( IGattCharacteristicsResult *iface, HSTRING *class_name )
 {
-    FIXME( "(%p, %p): stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Devices.Bluetooth.GenericAttributeProfile.GattCharacteristicsResult";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI gatt_characteristics_result_GetTrustLevel( IGattCharacteristicsResult *iface, TrustLevel *level )
 {
-    FIXME( "(%p, %p): stub!\n", iface, level );
-    return E_NOTIMPL;
+    if (level) *level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI gatt_characteristics_result_get_Status( IGattCharacteristicsResult *iface, GattCommunicationStatus *value )
@@ -665,6 +674,18 @@ static const IGattCharacteristicsResultVtbl gatt_characteristics_result_vtbl =
     gatt_characteristics_result_get_Characteristics,
 };
 
+static const struct winrt_flat_face_entry gatt_characteristics_result_faces[] =
+{
+    { &IID_IGattCharacteristicsResult, offsetof( struct gatt_characteristics_result, IGattCharacteristicsResult_iface ) },
+};
+static const struct winrt_type gatt_characteristics_result_type =
+{
+    "Windows.Devices.Bluetooth.GenericAttributeProfile.GattCharacteristicsResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, gatt_characteristics_result_destroy, NULL, 0,
+    gatt_characteristics_result_faces, ARRAY_SIZE( gatt_characteristics_result_faces ),
+};
+
 HRESULT gatt_characteristics_result_create( USHORT count, const BTH_LE_GATT_CHARACTERISTIC *chars, HANDLE device,
                                             const GUID *filter, IGattCharacteristicsResult **out )
 {
@@ -704,7 +725,8 @@ HRESULT gatt_characteristics_result_create( USHORT count, const BTH_LE_GATT_CHAR
         goto done;
     }
     impl->IGattCharacteristicsResult_iface.lpVtbl = &gatt_characteristics_result_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &gatt_characteristics_result_type,
+                         &impl->IGattCharacteristicsResult_iface );
     hr = IVector_IInspectable_GetView( vector, (IVectorView_IInspectable **)&impl->characteristics );
     if (SUCCEEDED(hr)) *out = &impl->IGattCharacteristicsResult_iface;
     else free( impl );
@@ -714,15 +736,22 @@ done:
     return hr;
 }
 
+static const struct winrt_type gatt_service_type;
+
 struct gatt_service
 {
     IGattDeviceService IGattDeviceService_iface;
     IGattDeviceService3 IGattDeviceService3_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     HANDLE device;
     BTH_LE_GATT_SERVICE service;
 };
+
+static void WINAPI gatt_service_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct gatt_service, core ) );
+}
 
 static inline struct gatt_service *impl_from_IGattDeviceService( IGattDeviceService *iface )
 {
@@ -735,57 +764,40 @@ static HRESULT WINAPI gatt_service_QueryInterface( IGattDeviceService *iface, RE
 
     TRACE( "(%p, %s, %p)\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IGattDeviceService ))
-    {
-        IGattDeviceService_AddRef(( *out = &impl->IGattDeviceService_iface ));
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IGattDeviceService3 ))
-    {
-        IGattDeviceService3_AddRef(( *out = &impl->IGattDeviceService3_iface ));
-        return S_OK;
-    }
-    *out = NULL;
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI gatt_service_AddRef( IGattDeviceService *iface )
 {
     struct gatt_service *impl = impl_from_IGattDeviceService( iface );
     TRACE( "(%p)\n", iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI gatt_service_Release( IGattDeviceService *iface )
 {
     struct gatt_service *impl = impl_from_IGattDeviceService( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
     TRACE( "(%p)\n", iface );
-    if (!ref)
-        free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI gatt_service_GetIids( IGattDeviceService *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "(%p, %p, %p): stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &gatt_service_type, iid_count, iids );
 }
 
 static HRESULT WINAPI gatt_service_GetRuntimeClassName( IGattDeviceService *iface, HSTRING *class_name )
 {
-    FIXME( "(%p, %p): stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Devices.Bluetooth.GenericAttributeProfile.GattDeviceService";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI gatt_service_GetTrustLevel( IGattDeviceService *iface, TrustLevel *level )
 {
-    FIXME( "(%p, %p): stub!\n", iface, level );
-    return E_NOTIMPL;
+    if (level) *level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI gatt_service_GetCharacteristics( IGattDeviceService *iface, GUID uuid, IVectorView_GattCharacteristic **chars )
@@ -842,7 +854,61 @@ static const IGattDeviceServiceVtbl gatt_service_vtbl =
     gatt_service_get_AttributeHandle
 };
 
-DEFINE_IINSPECTABLE( gatt_service3, IGattDeviceService3, struct gatt_service, IGattDeviceService_iface );
+static const struct winrt_flat_face_entry gatt_service_faces[] =
+{
+    { &IID_IGattDeviceService, offsetof( struct gatt_service, IGattDeviceService_iface ) },
+    { &IID_IGattDeviceService3, offsetof( struct gatt_service, IGattDeviceService3_iface ) },
+};
+static const struct winrt_type gatt_service_type =
+{
+    "Windows.Devices.Bluetooth.GenericAttributeProfile.GattDeviceService",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, gatt_service_destroy, NULL, 0,
+    gatt_service_faces, ARRAY_SIZE( gatt_service_faces ),
+};
+
+static inline struct gatt_service *impl_from_IGattDeviceService3( IGattDeviceService3 *iface )
+{
+    return CONTAINING_RECORD( iface, struct gatt_service, IGattDeviceService3_iface );
+}
+
+static HRESULT WINAPI gatt_service3_QueryInterface( IGattDeviceService3 *iface, REFIID iid, void **out )
+{
+    struct gatt_service *impl = impl_from_IGattDeviceService3( iface );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
+
+static ULONG WINAPI gatt_service3_AddRef( IGattDeviceService3 *iface )
+{
+    struct gatt_service *impl = impl_from_IGattDeviceService3( iface );
+    return winrt_obj_addref( &impl->core );
+}
+
+static ULONG WINAPI gatt_service3_Release( IGattDeviceService3 *iface )
+{
+    struct gatt_service *impl = impl_from_IGattDeviceService3( iface );
+    return winrt_obj_release( &impl->core );
+}
+
+static HRESULT WINAPI gatt_service3_GetIids( IGattDeviceService3 *iface, ULONG *iid_count, IID **iids )
+{
+    return winrt_obj_get_iids( &gatt_service_type, iid_count, iids );
+}
+
+static HRESULT WINAPI gatt_service3_GetRuntimeClassName( IGattDeviceService3 *iface, HSTRING *class_name )
+{
+    static const WCHAR name[] = L"Windows.Devices.Bluetooth.GenericAttributeProfile.GattDeviceService";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
+}
+
+static HRESULT WINAPI gatt_service3_GetTrustLevel( IGattDeviceService3 *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
 
 static HRESULT gatt_service_get_characteristics_async( IUnknown *invoker, IUnknown *param, PROPVARIANT *result, BOOL called_async )
 {
@@ -1038,20 +1104,31 @@ HRESULT gatt_service_create( const BTH_LE_GATT_SERVICE *svc, HANDLE device, IGat
         return E_OUTOFMEMORY;
     impl->IGattDeviceService_iface.lpVtbl = &gatt_service_vtbl;
     impl->IGattDeviceService3_iface.lpVtbl = &gatt_service3_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &gatt_service_type, &impl->IGattDeviceService_iface );
     impl->device = device;
     impl->service = *svc;
     *service = &impl->IGattDeviceService_iface;
     return S_OK;
 }
 
+static const struct winrt_type gatt_services_result_type;
+
 struct gatt_services_result
 {
     IGattDeviceServicesResult IGattDeviceServicesResult_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     IVectorView_GattDeviceService *services;
 };
+
+static void WINAPI gatt_services_result_destroy( struct winrt_obj *obj )
+{
+    struct gatt_services_result *impl =
+        CONTAINING_RECORD( obj, struct gatt_services_result, core );
+
+    IVectorView_GattDeviceService_Release( impl->services );
+    free( impl );
+}
 
 static inline struct gatt_services_result *impl_from_IGattDeviceServicesResult( IGattDeviceServicesResult *iface )
 {
@@ -1064,55 +1141,40 @@ static HRESULT WINAPI gatt_services_result_QueryInterface( IGattDeviceServicesRe
 
     TRACE( "(%p, %s, %p)\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IGattDeviceServicesResult ))
-    {
-        IGattDeviceServicesResult_AddRef(( *out = &impl->IGattDeviceServicesResult_iface ));
-        return S_OK;
-    }
-    *out = NULL;
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI gatt_services_result_AddRef( IGattDeviceServicesResult *iface )
 {
     struct gatt_services_result *impl = impl_from_IGattDeviceServicesResult( iface );
     TRACE( "(%p)\n", iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI gatt_services_result_Release( IGattDeviceServicesResult *iface )
 {
     struct gatt_services_result *impl = impl_from_IGattDeviceServicesResult( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
     TRACE( "(%p)\n", iface );
-    if (!ref)
-    {
-        IVectorView_GattDeviceService_Release( impl->services );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI gatt_services_result_GetIids( IGattDeviceServicesResult *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "(%p, %p, %p): stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &gatt_services_result_type, iid_count, iids );
 }
 
 static HRESULT WINAPI gatt_services_result_GetRuntimeClassName( IGattDeviceServicesResult *iface, HSTRING *class_name )
 {
-    FIXME( "(%p, %p): stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Devices.Bluetooth.GenericAttributeProfile.GattDeviceServicesResult";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI gatt_services_result_GetTrustLevel( IGattDeviceServicesResult *iface, TrustLevel *level )
 {
-    FIXME( "(%p, %p): stub!\n", iface, level );
-    return E_NOTIMPL;
+    if (level) *level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI gatt_services_result_get_Status( IGattDeviceServicesResult *iface, GattCommunicationStatus *value )
@@ -1154,6 +1216,18 @@ static const IGattDeviceServicesResultVtbl gatt_services_result_vtbl =
     gatt_services_result_get_Services,
 };
 
+static const struct winrt_flat_face_entry gatt_services_result_faces[] =
+{
+    { &IID_IGattDeviceServicesResult, offsetof( struct gatt_services_result, IGattDeviceServicesResult_iface ) },
+};
+static const struct winrt_type gatt_services_result_type =
+{
+    "Windows.Devices.Bluetooth.GenericAttributeProfile.GattDeviceServicesResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, gatt_services_result_destroy, NULL, 0,
+    gatt_services_result_faces, ARRAY_SIZE( gatt_services_result_faces ),
+};
+
 HRESULT gatt_services_result_create( USHORT count, const BTH_LE_GATT_SERVICE *svcs, HANDLE device,
                                      const GUID *filter, IGattDeviceServicesResult **out )
 {
@@ -1193,7 +1267,8 @@ HRESULT gatt_services_result_create( USHORT count, const BTH_LE_GATT_SERVICE *sv
         goto done;
     }
     impl->IGattDeviceServicesResult_iface.lpVtbl = &gatt_services_result_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &gatt_services_result_type,
+                         &impl->IGattDeviceServicesResult_iface );
     hr = IVector_IInspectable_GetView( vector, (IVectorView_IInspectable **)&impl->services );
     if (SUCCEEDED(hr)) *out = &impl->IGattDeviceServicesResult_iface;
     else free( impl );

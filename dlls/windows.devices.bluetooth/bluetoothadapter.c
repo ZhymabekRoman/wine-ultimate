@@ -25,11 +25,13 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(bluetooth);
 
+static const struct winrt_type bluetoothadapter_statics_type;
+
 struct bluetoothadapter_statics
 {
     IActivationFactory IActivationFactory_iface;
     IBluetoothAdapterStatics IBluetoothAdapterStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 static inline struct bluetoothadapter_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -43,32 +45,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IBluetoothAdapterStatics ))
-    {
-        *out = &impl->IBluetoothAdapterStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct bluetoothadapter_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -76,27 +60,27 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct bluetoothadapter_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &bluetoothadapter_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Devices.Bluetooth.BluetoothAdapter";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -118,7 +102,48 @@ static const struct IActivationFactoryVtbl factory_vtbl =
     factory_ActivateInstance,
 };
 
-DEFINE_IINSPECTABLE( bluetoothadapter_statics, IBluetoothAdapterStatics, struct bluetoothadapter_statics, IActivationFactory_iface )
+static inline struct bluetoothadapter_statics *impl_from_IBluetoothAdapterStatics( IBluetoothAdapterStatics *iface )
+{
+    return CONTAINING_RECORD( iface, struct bluetoothadapter_statics, IBluetoothAdapterStatics_iface );
+}
+
+static HRESULT WINAPI bluetoothadapter_statics_QueryInterface( IBluetoothAdapterStatics *iface, REFIID iid, void **out )
+{
+    struct bluetoothadapter_statics *impl = impl_from_IBluetoothAdapterStatics( iface );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
+
+static ULONG WINAPI bluetoothadapter_statics_AddRef( IBluetoothAdapterStatics *iface )
+{
+    struct bluetoothadapter_statics *impl = impl_from_IBluetoothAdapterStatics( iface );
+    return winrt_obj_addref( &impl->core );
+}
+
+static ULONG WINAPI bluetoothadapter_statics_Release( IBluetoothAdapterStatics *iface )
+{
+    struct bluetoothadapter_statics *impl = impl_from_IBluetoothAdapterStatics( iface );
+    return winrt_obj_release( &impl->core );
+}
+
+static HRESULT WINAPI bluetoothadapter_statics_GetIids( IBluetoothAdapterStatics *iface, ULONG *iid_count, IID **iids )
+{
+    return winrt_obj_get_iids( &bluetoothadapter_statics_type, iid_count, iids );
+}
+
+static HRESULT WINAPI bluetoothadapter_statics_GetRuntimeClassName( IBluetoothAdapterStatics *iface, HSTRING *class_name )
+{
+    static const WCHAR name[] = L"Windows.Devices.Bluetooth.BluetoothAdapter";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
+}
+
+static HRESULT WINAPI bluetoothadapter_statics_GetTrustLevel( IBluetoothAdapterStatics *iface, TrustLevel *trust_level )
+{
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
+}
 
 static HRESULT WINAPI bluetoothadapter_statics_GetDeviceSelector( IBluetoothAdapterStatics *iface, HSTRING *result )
 {
@@ -186,22 +211,51 @@ static const struct IBluetoothAdapterStaticsVtbl bluetoothadapter_statics_vtbl =
     bluetoothadapter_statics_GetDefaultAsync,
 };
 
+static const struct winrt_flat_face_entry bluetoothadapter_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct bluetoothadapter_statics, IActivationFactory_iface ) },
+    { &IID_IBluetoothAdapterStatics, offsetof( struct bluetoothadapter_statics, IBluetoothAdapterStatics_iface ) },
+};
+static const struct winrt_type bluetoothadapter_statics_type =
+{
+    "Windows.Devices.Bluetooth.BluetoothAdapter",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    bluetoothadapter_statics_faces, ARRAY_SIZE( bluetoothadapter_statics_faces ),
+};
+
 static struct bluetoothadapter_statics bluetoothadapter_statics =
 {
     {&factory_vtbl},
     {&bluetoothadapter_statics_vtbl},
-    1,
 };
 
+void bluetoothadapter_object_init( void )
+{
+    winrt_obj_init_flat( &bluetoothadapter_statics.core, &bluetoothadapter_statics_type,
+                         &bluetoothadapter_statics.IActivationFactory_iface );
+}
+
 IActivationFactory *bluetoothadapter_factory = &bluetoothadapter_statics.IActivationFactory_iface;
+
+static const struct winrt_type bluetoothadapter_type;
 
 struct bluetoothadapter
 {
     IBluetoothAdapter IBluetoothAdapter_iface;
     HSTRING id;
     HANDLE radio;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI bluetoothadapter_destroy( struct winrt_obj *obj )
+{
+    struct bluetoothadapter *impl = CONTAINING_RECORD( obj, struct bluetoothadapter, core );
+
+    WindowsDeleteString( impl->id );
+    CloseHandle( impl->radio );
+    free( impl );
+}
 
 static inline struct bluetoothadapter *impl_from_IBluetoothAdapter( IBluetoothAdapter *iface )
 {
@@ -210,26 +264,18 @@ static inline struct bluetoothadapter *impl_from_IBluetoothAdapter( IBluetoothAd
 
 static WINAPI HRESULT bluetoothadapter_QueryInterface( IBluetoothAdapter *iface, REFIID iid, void **out )
 {
+    struct bluetoothadapter *impl = impl_from_IBluetoothAdapter( iface );
+
     TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IBluetoothAdapter ))
-    {
-        IBluetoothAdapter_AddRef(( *out = iface ));
-        return S_OK;
-    }
-
-    *out = NULL;
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static WINAPI ULONG bluetoothadapter_AddRef( IBluetoothAdapter *iface )
 {
     struct bluetoothadapter *impl = impl_from_IBluetoothAdapter( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -237,35 +283,28 @@ static WINAPI ULONG bluetoothadapter_AddRef( IBluetoothAdapter *iface )
 static WINAPI ULONG bluetoothadapter_Release( IBluetoothAdapter *iface )
 {
     struct bluetoothadapter *impl = impl_from_IBluetoothAdapter( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE("iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        WindowsDeleteString( impl->id );
-        CloseHandle( impl->radio );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI bluetoothadapter_GetIids( IBluetoothAdapter *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &bluetoothadapter_type, iid_count, iids );
 }
 
 static HRESULT WINAPI bluetoothadapter_GetRuntimeClassName( IBluetoothAdapter *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Devices.Bluetooth.BluetoothAdapter";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI bluetoothadapter_GetTrustLevel( IBluetoothAdapter *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI bluetoothadapter_get_DeviceId( IBluetoothAdapter *iface, HSTRING *id )
@@ -347,6 +386,18 @@ static const IBluetoothAdapterVtbl bluetoothadapter_vtbl =
     bluetoothadapter_GetRadioAsync,
 };
 
+static const struct winrt_flat_face_entry bluetoothadapter_faces[] =
+{
+    { &IID_IBluetoothAdapter, offsetof( struct bluetoothadapter, IBluetoothAdapter_iface ) },
+};
+static const struct winrt_type bluetoothadapter_type =
+{
+    "Windows.Devices.Bluetooth.BluetoothAdapter",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, bluetoothadapter_destroy, NULL, 0,
+    bluetoothadapter_faces, ARRAY_SIZE( bluetoothadapter_faces ),
+};
+
 static HRESULT create_bluetoothadapter( const WCHAR *path, IBluetoothAdapter **out )
 {
     struct bluetoothadapter *impl;
@@ -366,7 +417,7 @@ static HRESULT create_bluetoothadapter( const WCHAR *path, IBluetoothAdapter **o
         free( impl );
         return hr;
     }
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &bluetoothadapter_type, &impl->IBluetoothAdapter_iface );
     *out = &impl->IBluetoothAdapter_iface;
     return S_OK;
 }

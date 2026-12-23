@@ -24,6 +24,7 @@
 #include "windef.h"
 #include "winbase.h"
 #include "winstring.h"
+#include "objbase.h"
 #include "setupapi.h"
 #include "bthsdpdef.h"
 #include "bluetoothapis.h"
@@ -1524,6 +1525,262 @@ static void test_BluetoothLEAdvertisementWatcher( void )
     IBluetoothLEAdvertisementWatcher_Release( watcher );
 }
 
+/* The bluetooth objects moved onto the flat-leading-slot kernel
+ * (wine/winrt_object.h LAW 9): canonical slot-0 identity, factory statics
+ * face tables, GetIids order, runtime class names and the async wrapper's
+ * inner IAsyncInfo delegation. */
+static HRESULT flat_check_statistics_factory( const WCHAR *cls, const GUID *statics_iid,
+                                              const GUID *bogus, const WCHAR *want_rcn,
+                                              IActivationFactory **out_factory,
+                                              void **out_statics )
+{
+    IActivationFactory *factory = NULL;
+    void *statics = NULL, *obj;
+    HSTRING hs = NULL, name = NULL;
+    const WCHAR *raw;
+    IID *iids = NULL;
+    ULONG count = 0;
+    HRESULT hr;
+
+    hr = WindowsCreateString( cls, (UINT32)lstrlenW( cls ), &hs );
+    ok( hr == S_OK, "flat: WindowsCreateString(%s) hr %#lx\n", wine_dbgstr_w( cls ), hr );
+    hr = RoGetActivationFactory( hs, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( hs );
+    ok( hr == S_OK || broken( hr == REGDB_E_CLASSNOTREG ),
+        "flat: RoGetActivationFactory(%s) hr %#lx\n", wine_dbgstr_w( cls ), hr );
+    if (FAILED( hr ) || !factory) return hr;
+
+    obj = (void *)0x1;
+    hr = IActivationFactory_QueryInterface( factory, &IID_IUnknown, &obj );
+    ok( hr == S_OK && obj == factory, "flat: factory %s QI(IUnknown) hr %#lx out %p\n",
+        wine_dbgstr_w( cls ), hr, obj );
+    if (SUCCEEDED( hr ) && obj == factory) IUnknown_Release( (IUnknown *)obj );
+    obj = (void *)0x1;
+    hr = IActivationFactory_QueryInterface( factory, &IID_IAgileObject, &obj );
+    ok( hr == S_OK && obj == factory, "flat: factory %s QI(IAgileObject) hr %#lx out %p\n",
+        wine_dbgstr_w( cls ), hr, obj );
+    if (SUCCEEDED( hr ) && obj == factory) IUnknown_Release( (IUnknown *)obj );
+    obj = (void *)0x1;
+    hr = IActivationFactory_QueryInterface( factory, bogus, &obj );
+    ok( hr == E_NOINTERFACE && !obj, "flat: factory %s QI(bogus) hr %#lx out %p\n",
+        wine_dbgstr_w( cls ), hr, obj );
+
+    hr = IActivationFactory_QueryInterface( factory, statics_iid, &statics );
+    ok( hr == S_OK && statics && statics != (void *)factory,
+        "flat: factory %s QI(statics) hr %#lx statics %p\n", wine_dbgstr_w( cls ), hr, statics );
+
+    hr = IActivationFactory_GetIids( factory, &count, &iids );
+    ok( hr == S_OK && count == 2 && iids,
+        "flat: factory %s GetIids hr %#lx count %lu\n", wine_dbgstr_w( cls ), hr, count );
+    if (hr == S_OK && iids)
+    {
+        ok( IsEqualGUID( &iids[0], &IID_IActivationFactory ) &&
+            IsEqualGUID( &iids[1], statics_iid ),
+            "flat: factory %s GetIids mismatch\n", wine_dbgstr_w( cls ) );
+        CoTaskMemFree( iids );
+        iids = NULL;
+    }
+
+    hr = IActivationFactory_GetRuntimeClassName( factory, &name );
+    ok( hr == S_OK && name, "flat: factory %s GetRuntimeClassName hr %#lx\n",
+        wine_dbgstr_w( cls ), hr );
+    if (name)
+    {
+        raw = WindowsGetStringRawBuffer( name, NULL );
+        ok( raw && !lstrcmpW( raw, want_rcn ), "flat: factory %s RCN %s want %s\n",
+            wine_dbgstr_w( cls ), wine_dbgstr_w( raw ), wine_dbgstr_w( want_rcn ) );
+        WindowsDeleteString( name );
+    }
+
+    if (statics)
+    {
+        obj = (void *)0x1;
+        hr = IUnknown_QueryInterface( (IUnknown *)statics, &IID_IUnknown, &obj );
+        ok( hr == S_OK && obj == factory, "flat: statics %s QI(IUnknown) hr %#lx out %p\n",
+            wine_dbgstr_w( cls ), hr, obj );
+        if (SUCCEEDED( hr ) && obj == factory) IUnknown_Release( (IUnknown *)obj );
+    }
+
+    *out_factory = factory;
+    *out_statics = statics;
+    return S_OK;
+}
+
+static void test_flat_faces( void )
+{
+    static const GUID IID_IBogus =
+        {0x7a91b3c2, 0x5d1e, 0x4f88, {0x9a, 0x0b, 0x3c, 0x4d, 0x5e, 0x6f, 0x70, 0x81}};
+    static const WCHAR adapter_cls[] = L"Windows.Devices.Bluetooth.BluetoothAdapter";
+    static const WCHAR device_cls[] = L"Windows.Devices.Bluetooth.BluetoothDevice";
+    static const WCHAR le_cls[] = L"Windows.Devices.Bluetooth.BluetoothLEDevice";
+    static const WCHAR watcher_cls[] = L"Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher";
+    IActivationFactory *factory = NULL;
+    IBluetoothAdapterStatics *adapter_statics = NULL;
+    IBluetoothLEAdvertisementWatcher *watcher = NULL;
+    IBluetoothAdapter *adapter = NULL;
+    IAsyncInfo *async_info = NULL;
+    HSTRING hs = NULL, name = NULL;
+    const WCHAR *raw;
+    IID *iids = NULL;
+    ULONG count = 0;
+    void *obj, *statics = NULL;
+    HRESULT hr;
+
+    flat_check_statistics_factory( adapter_cls, &IID_IBluetoothAdapterStatics, &IID_IBogus,
+                                   adapter_cls, &factory, &statics );
+    if (factory)
+    {
+        adapter_statics = statics;
+        if (adapter_statics)
+        {
+            IAsyncOperation_BluetoothAdapter *op = NULL;
+
+            hr = IBluetoothAdapterStatics_GetDefaultAsync( adapter_statics, &op );
+            ok( hr == S_OK && op, "flat: GetDefaultAsync hr %#lx op %p\n", hr, op );
+            if (hr == S_OK && op)
+            {
+                await_bluetoothadapter( __LINE__, op );
+                check_bluetoothadapter_async( __LINE__, op, Completed, S_OK, &adapter );
+
+                obj = (void *)0x1;
+                hr = IAsyncOperation_BluetoothAdapter_QueryInterface( op, &IID_IAsyncOperation_BluetoothAdapter, &obj );
+                ok( hr == S_OK && obj == op, "flat: async QI(dynamic iid) hr %#lx out %p op %p\n",
+                    hr, obj, op );
+                if (SUCCEEDED( hr ) && obj == op) IUnknown_Release( (IUnknown *)obj );
+
+                hr = IAsyncOperation_BluetoothAdapter_QueryInterface( op, &IID_IAsyncInfo, (void **)&async_info );
+                ok( hr == S_OK && async_info && (void *)async_info != (void *)op,
+                    "flat: async QI(IAsyncInfo) hr %#lx info %p op %p\n", hr, async_info, op );
+                if (hr == S_OK && async_info)
+                {
+                    obj = (void *)0x1;
+                    hr = IAsyncInfo_QueryInterface( async_info, &IID_IUnknown, &obj );
+                    ok( hr == S_OK && obj == op, "flat: async_info QI(IUnknown) hr %#lx out %p op %p\n",
+                        hr, obj, op );
+                    if (SUCCEEDED( hr ) && obj == op) IUnknown_Release( (IUnknown *)obj );
+
+                    obj = (void *)0x1;
+                    hr = IAsyncInfo_QueryInterface( async_info, &IID_IAsyncInfo, &obj );
+                    ok( hr == S_OK && obj == async_info, "flat: async_info QI(IAsyncInfo) hr %#lx out %p\n",
+                        hr, obj );
+                    if (SUCCEEDED( hr ) && obj == async_info) IAsyncInfo_Release( (IAsyncInfo *)obj );
+
+                    obj = (void *)0x1;
+                    hr = IAsyncInfo_QueryInterface( async_info, &IID_IBogus, &obj );
+                    ok( hr == E_NOINTERFACE && !obj, "flat: async_info QI(bogus) hr %#lx out %p\n", hr, obj );
+
+                    IAsyncInfo_Release( async_info );
+                    async_info = NULL;
+                }
+                IAsyncOperation_BluetoothAdapter_Release( op );
+            }
+            if (adapter)
+            {
+                obj = (void *)0x1;
+                hr = IBluetoothAdapter_QueryInterface( adapter, &IID_IUnknown, &obj );
+                ok( hr == S_OK && obj == adapter, "flat: adapter QI(IUnknown) hr %#lx out %p\n", hr, obj );
+                if (SUCCEEDED( hr ) && obj == adapter) IUnknown_Release( (IUnknown *)obj );
+
+                hr = IBluetoothAdapter_GetIids( adapter, &count, &iids );
+                ok( hr == S_OK && count == 1 && iids && IsEqualGUID( &iids[0], &IID_IBluetoothAdapter ),
+                    "flat: adapter GetIids hr %#lx count %lu\n", hr, count );
+                if (iids) { CoTaskMemFree( iids ); iids = NULL; }
+
+                hr = IBluetoothAdapter_GetRuntimeClassName( adapter, &name );
+                ok( hr == S_OK && name, "flat: adapter GetRuntimeClassName hr %#lx\n", hr );
+                if (name)
+                {
+                    raw = WindowsGetStringRawBuffer( name, NULL );
+                    ok( raw && !lstrcmpW( raw, adapter_cls ), "flat: adapter RCN %s\n", wine_dbgstr_w( raw ) );
+                    WindowsDeleteString( name );
+                    name = NULL;
+                }
+                IBluetoothAdapter_Release( adapter );
+                adapter = NULL;
+            }
+            IBluetoothAdapterStatics_Release( adapter_statics );
+            adapter_statics = NULL;
+        }
+        IActivationFactory_Release( factory );
+        factory = NULL;
+    }
+
+    flat_check_statistics_factory( device_cls, &IID_IBluetoothDeviceStatics, &IID_IBogus,
+                                   device_cls, &factory, &statics );
+    if (factory)
+    {
+        if (statics) IUnknown_Release( (IUnknown *)statics );
+        IActivationFactory_Release( factory );
+        factory = NULL;
+    }
+
+    flat_check_statistics_factory( le_cls, &IID_IBluetoothLEDeviceStatics, &IID_IBogus,
+                                   le_cls, &factory, &statics );
+    if (factory)
+    {
+        if (statics) IUnknown_Release( (IUnknown *)statics );
+        IActivationFactory_Release( factory );
+        factory = NULL;
+    }
+
+    /* Advertisement watcher factory + activated watcher face */
+    hr = WindowsCreateString( watcher_cls, ARRAY_SIZE( watcher_cls ) - 1, &hs );
+    ok( hr == S_OK, "flat: WindowsCreateString(watcher) hr %#lx\n", hr );
+    hr = RoGetActivationFactory( hs, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( hs );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(watcher) hr %#lx factory %p\n", hr, factory );
+    if (factory)
+    {
+        obj = (void *)0x1;
+        hr = IActivationFactory_QueryInterface( factory, &IID_IUnknown, &obj );
+        ok( hr == S_OK && obj == factory, "flat: watcher factory QI(IUnknown) hr %#lx out %p\n", hr, obj );
+        if (SUCCEEDED( hr ) && obj == factory) IUnknown_Release( (IUnknown *)obj );
+
+        hr = IActivationFactory_GetIids( factory, &count, &iids );
+        ok( hr == S_OK && count == 1 && iids && IsEqualGUID( &iids[0], &IID_IActivationFactory ),
+            "flat: watcher factory GetIids hr %#lx count %lu\n", hr, count );
+        if (iids) { CoTaskMemFree( iids ); iids = NULL; }
+
+        obj = (void *)0x1;
+        hr = IActivationFactory_QueryInterface( factory, &IID_IBluetoothLEAdvertisementWatcher, &obj );
+        ok( hr == E_NOINTERFACE && !obj, "flat: watcher factory QI(instance face) hr %#lx out %p\n", hr, obj );
+
+        hr = IActivationFactory_ActivateInstance( factory, (IInspectable **)&watcher );
+        ok( hr == S_OK && watcher, "flat: ActivateInstance hr %#lx watcher %p\n", hr, watcher );
+        if (hr == S_OK && watcher)
+        {
+            obj = (void *)0x1;
+            hr = IBluetoothLEAdvertisementWatcher_QueryInterface( watcher, &IID_IUnknown, &obj );
+            ok( hr == S_OK && obj == watcher, "flat: watcher QI(IUnknown) hr %#lx out %p\n", hr, obj );
+            if (SUCCEEDED( hr ) && obj == watcher) IUnknown_Release( (IUnknown *)obj );
+
+            obj = (void *)0x1;
+            hr = IBluetoothLEAdvertisementWatcher_QueryInterface( watcher, &IID_IBogus, &obj );
+            ok( hr == E_NOINTERFACE && !obj, "flat: watcher QI(bogus) hr %#lx out %p\n", hr, obj );
+
+            hr = IBluetoothLEAdvertisementWatcher_GetIids( watcher, &count, &iids );
+            ok( hr == S_OK && count == 1 && iids &&
+                IsEqualGUID( &iids[0], &IID_IBluetoothLEAdvertisementWatcher ),
+                "flat: watcher GetIids hr %#lx count %lu\n", hr, count );
+            if (iids) { CoTaskMemFree( iids ); iids = NULL; }
+
+            hr = IBluetoothLEAdvertisementWatcher_GetRuntimeClassName( watcher, &name );
+            ok( hr == S_OK && name, "flat: watcher GetRuntimeClassName hr %#lx\n", hr );
+            if (name)
+            {
+                raw = WindowsGetStringRawBuffer( name, NULL );
+                ok( raw && !lstrcmpW( raw, watcher_cls ), "flat: watcher RCN %s\n", wine_dbgstr_w( raw ) );
+                WindowsDeleteString( name );
+                name = NULL;
+            }
+            IBluetoothLEAdvertisementWatcher_Release( watcher );
+            watcher = NULL;
+        }
+        IActivationFactory_Release( factory );
+        factory = NULL;
+    }
+}
+
 START_TEST(bluetooth)
 {
     HRESULT hr;
@@ -1535,6 +1792,7 @@ START_TEST(bluetooth)
     test_BluetoothDeviceStatics();
     test_BluetoothLEDeviceStatics();
     test_BluetoothLEAdvertisementWatcher();
+    test_flat_faces();
 
     RoUninitialize();
 }
