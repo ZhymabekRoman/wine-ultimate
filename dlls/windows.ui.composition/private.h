@@ -23,6 +23,7 @@
 #define COBJMACROS
 #include "windef.h"
 #include "winstring.h"
+#include "objbase.h"
 
 #include "activation.h"
 #include "dcomp.h"
@@ -96,27 +97,16 @@
     }
 
 
-/* The MCG flat tracker face: composition objects answer {11d3b13a} through
- * combase's shared face (RoapiGetTrackerFace) so the RCW attach path reads a
+/*
+ * The MCG flat tracker face: composition objects answer {11d3b13a} through
+ * combase's shared face (RoapiGetTrackerFace), wired by winrt_object.h's
+ * default resolver (winrt_tracker_face_qi) so the RCW attach path reads a
  * real flat-slot IReferenceTracker -- RCWWalker reads the slots FLAT
  * ([obj + 8k]) and ComReleases the face through the COM vtbl -- instead of
- * E_NOINTERFACE. */
-extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
-
+ * E_NOINTERFACE.
+ */
 #include "wine/winrt_tracker_face.h"
-
-static inline HRESULT comp_tracker_face_qi( REFIID iid, void *owner, void **out )
-{
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( owner, 20, 0, out );
-    return E_NOINTERFACE;
-}
-
-static inline BOOL is_reference_tracker_target( REFIID iid )
-{
-    return IsEqualGUID( iid, &IID_IReferenceTracker_wine );
-}
+#include "wine/winrt_object.h"
 
 struct compositor;
 struct prop_set;
@@ -138,7 +128,7 @@ struct compositor
     struct ICompositorDesktopInterop ICompositorDesktopInterop_iface;
     struct IInspectable ICompositorPartner_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     /* Lazily created DirectComposition bridge. */
     struct IDCompositionDevice *device;
     struct IDCompositionDevice2 *device2;
@@ -175,7 +165,7 @@ struct keyframe_animation
     struct IInspectable IKeyFrameAnimation6_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     enum animation_kind kind;
@@ -200,7 +190,7 @@ struct expression_animation
         const void *lpVtbl;
     } ICompositionAnimation5_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     HSTRING expression;
@@ -213,7 +203,7 @@ struct easing_function
     struct ILinearEasingFunction ILinearEasingFunction_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     BOOL is_cubic;
@@ -226,7 +216,7 @@ struct inset_clip
     struct IInsetClip IInsetClip_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     struct visual *owner;
@@ -246,7 +236,7 @@ struct geometric_clip
     struct IInspectable ICompositionGeometricClip_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     void *geometry;
@@ -259,7 +249,7 @@ struct color_brush
     struct ICompositionColorBrush ICompositionColorBrush_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     Color color;
@@ -277,7 +267,7 @@ struct mask_brush
     struct IInspectable ICompositionMaskBrush_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     struct ICompositionBrush *mask;
@@ -290,7 +280,7 @@ struct surface_brush
     struct ICompositionSurfaceBrush ICompositionSurfaceBrush_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     struct ICompositionSurface *surface;
@@ -305,7 +295,7 @@ struct effect_brush
     struct ICompositionEffectBrush ICompositionEffectBrush_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     struct effect_source
@@ -321,7 +311,7 @@ struct effect_factory
     struct ICompositionEffectFactory ICompositionEffectFactory_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     IInspectable *effect;
@@ -334,7 +324,7 @@ struct composition_target
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
     struct IDesktopWindowTargetInterop IDesktopWindowTargetInterop_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     struct visual *root;
@@ -347,7 +337,7 @@ struct graphics_device
     struct ICompositionGraphicsDevice ICompositionGraphicsDevice_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     struct IDCompositionDevice2 *dcomp_device;
@@ -361,7 +351,7 @@ struct composition_surface
     struct ICompositionDrawingSurfaceInterop ICompositionDrawingSurfaceInterop_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     struct IUnknown *dcomp_surface;
@@ -378,7 +368,7 @@ struct scoped_batch
     struct ICompositionScopedBatch ICompositionScopedBatch_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     BOOL active, ended;
@@ -390,7 +380,7 @@ struct commit_batch
     struct ICompositionCommitBatch ICompositionCommitBatch_iface;
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     BOOL active, ended;
@@ -412,7 +402,7 @@ struct visual
     struct IInspectable ICompositionObject4_iface;
     struct IInspectable ICompositionObject4Alt_iface;
     struct IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set *properties;
     struct visual_collection *children;
@@ -450,12 +440,17 @@ struct visual_collection
     struct ICompositionObject ICompositionObject_iface;
     struct IClosable IClosable_iface;
     struct IInspectable IIterable_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct visual *owner;
     struct visual **items;
     unsigned int count, capacity;
 };
+
+/* Static object initialization hooks called from DllMain (static factory objects
+ * need their winrt_obj control block initialized after process attach). */
+extern void composition_objects_static_init( void );
+extern void compositor_factory_static_init( void );
 
 /* Object constructors, defined in propset.c / visual.c / objects.c / compositor.c. */
 struct compositor *compositor_create( void );

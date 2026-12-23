@@ -132,42 +132,145 @@ static const GUID IID_ICompositionAnimationBase_WinUI =
     { 0xa77c0e5a, 0xf059, 0x4e85, { 0xbc, 0xef, 0xc0, 0x68, 0x69, 0x4c, 0xec, 0x78 } };
 static const GUID IID_ICompositionEasingFunction_WinUI =
     { 0x8e1ecd0d, 0x57d8, 0x5bc9, { 0x9b, 0xcd, 0xe4, 0x3d, 0x0d, 0xd7, 0x33, 0xc4 } };
-static const GUID IID_ICompositionObject_WinUI_anim =
+static const GUID IID_ICompositionObject_WinUI =
     { 0x0e583d49, 0xfb5e, 0x5481, { 0xa4, 0x26, 0xd3, 0xc4, 0x1e, 0x05, 0x9a, 0x5a } };
+static const GUID IID_ICompositionObject2_local =
+    { 0x3052b611, 0x56c3, 0x4c3e, { 0x8b, 0xf3, 0xf6, 0xe1, 0xad, 0x47, 0x3f, 0x06 } };
 
 static inline struct keyframe_animation *impl_from_ICompositionAnimation( struct ICompositionAnimation *iface )
 {
     return CONTAINING_RECORD( iface, struct keyframe_animation, ICompositionAnimation_iface );
 }
 
-static const GUID *keyframe_kind_iid( enum animation_kind kind )
-{
-    switch (kind)
-    {
-        case ANIM_COLOR_KEY: return &IID_IColorKeyFrameAnimation;
-        case ANIM_SCALAR_KEY: return &IID_IScalarKeyFrameAnimation;
-        case ANIM_VECTOR2_KEY: return &IID_IVector2KeyFrameAnimation;
-        case ANIM_VECTOR3_KEY: return &IID_IVector3KeyFrameAnimation;
-        case ANIM_VECTOR4_KEY: return &IID_IVector4KeyFrameAnimation;
-        case ANIM_QUATERNION_KEY: return &IID_IQuaternionKeyFrameAnimation;
-        case ANIM_PATH_KEY: return &IID_IPathKeyFrameAnimation_local;
-        case ANIM_BOOLEAN_KEY: return &IID_IBooleanKeyFrameAnimation_local;
-    }
-    return NULL;
-}
+#define KEYFRAME_COMMON_FACES                                                                     \
+    { &IID_ICompositionAnimation, offsetof( struct keyframe_animation, ICompositionAnimation_iface ) }, \
+    { &IID_ICompositionAnimation_WinUI, offsetof( struct keyframe_animation, ICompositionAnimation_iface ) }, \
+    { &IID_ICompositionAnimationBase, offsetof( struct keyframe_animation, ICompositionAnimationBase_iface ) }, \
+    { &IID_ICompositionAnimationBase_WinUI, offsetof( struct keyframe_animation, ICompositionAnimationBase_iface ) }, \
+    { &IID_IKeyFrameAnimation_local, offsetof( struct keyframe_animation, IKeyFrameAnimation_iface ) }, \
+    { &IID_IKeyFrameAnimation4_local, offsetof( struct keyframe_animation, IKeyFrameAnimation_iface ) }, \
+    { &IID_IKeyFrameAnimation_WinUI, offsetof( struct keyframe_animation, IKeyFrameAnimation_iface ) }, \
+    { &IID_IKeyFrameAnimation2_local, offsetof( struct keyframe_animation, IKeyFrameAnimation2_iface ) }, \
+    { &IID_ICompositionAnimation2_WinUI, offsetof( struct keyframe_animation, IKeyFrameAnimation2_iface ) }, \
+    { &IID_ICompositionAnimation_WinUI_anim, offsetof( struct keyframe_animation, IKeyFrameAnimation2_iface ) }, \
+    { &IID_IKeyFrameAnimation3_local, offsetof( struct keyframe_animation, IKeyFrameAnimation3_iface ) }, \
+    { &IID_IKeyFrameAnimation5_local, offsetof( struct keyframe_animation, IKeyFrameAnimation6_iface ) }, \
+    { &IID_IKeyFrameAnimation6_local, offsetof( struct keyframe_animation, IKeyFrameAnimation6_iface ) }, \
+    { &IID_IKeyFrameAnimation7_local, offsetof( struct keyframe_animation, IKeyFrameAnimation6_iface ) }, \
+    { &IID_ICompositionObject, offsetof( struct keyframe_animation, ICompositionObject_iface ) }, \
+    { &IID_ICompositionObject_WinUI, offsetof( struct keyframe_animation, ICompositionObject_iface ) }, \
+    { &IID_IClosable, offsetof( struct keyframe_animation, IClosable_iface ) }
 
-static void *keyframe_kind_iface( struct keyframe_animation *impl, enum animation_kind kind )
+static void WINAPI keyframe_destroy( struct winrt_obj *obj );
+static const struct winrt_flat_face_entry keyframe_color_faces[] =
+{
+    KEYFRAME_COMMON_FACES,
+    { &IID_IColorKeyFrameAnimation, offsetof( struct keyframe_animation, IColorKeyFrameAnimation_iface ) },
+};
+static const struct winrt_flat_face_entry keyframe_scalar_faces[] =
+{
+    KEYFRAME_COMMON_FACES,
+    { &IID_IScalarKeyFrameAnimation, offsetof( struct keyframe_animation, IScalarKeyFrameAnimation_iface ) },
+};
+static const struct winrt_flat_face_entry keyframe_vector2_faces[] =
+{
+    KEYFRAME_COMMON_FACES,
+    { &IID_IVector2KeyFrameAnimation, offsetof( struct keyframe_animation, IVector2KeyFrameAnimation_iface ) },
+};
+static const struct winrt_flat_face_entry keyframe_vector3_faces[] =
+{
+    KEYFRAME_COMMON_FACES,
+    { &IID_IVector3KeyFrameAnimation, offsetof( struct keyframe_animation, IVector3KeyFrameAnimation_iface ) },
+};
+static const struct winrt_flat_face_entry keyframe_vector4_faces[] =
+{
+    KEYFRAME_COMMON_FACES,
+    { &IID_IVector4KeyFrameAnimation, offsetof( struct keyframe_animation, IVector4KeyFrameAnimation_iface ) },
+};
+static const struct winrt_flat_face_entry keyframe_quaternion_faces[] =
+{
+    KEYFRAME_COMMON_FACES,
+    { &IID_IQuaternionKeyFrameAnimation, offsetof( struct keyframe_animation, IQuaternionKeyFrameAnimation_iface ) },
+};
+static const struct winrt_flat_face_entry keyframe_path_faces[] =
+{
+    KEYFRAME_COMMON_FACES,
+    { &IID_IPathKeyFrameAnimation_local, offsetof( struct keyframe_animation, IPathKeyFrameAnimation_iface ) },
+};
+static const struct winrt_flat_face_entry keyframe_boolean_faces[] =
+{
+    KEYFRAME_COMMON_FACES,
+    { &IID_IBooleanKeyFrameAnimation_local, offsetof( struct keyframe_animation, IBooleanKeyFrameAnimation_iface ) },
+};
+static const struct winrt_type keyframe_color_type =
+{
+    "Windows.UI.Composition.ColorKeyFrameAnimation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, keyframe_destroy, NULL, 0,
+    keyframe_color_faces, ARRAY_SIZE( keyframe_color_faces ),
+};
+static const struct winrt_type keyframe_scalar_type =
+{
+    "Windows.UI.Composition.ScalarKeyFrameAnimation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, keyframe_destroy, NULL, 0,
+    keyframe_scalar_faces, ARRAY_SIZE( keyframe_scalar_faces ),
+};
+static const struct winrt_type keyframe_vector2_type =
+{
+    "Windows.UI.Composition.Vector2KeyFrameAnimation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, keyframe_destroy, NULL, 0,
+    keyframe_vector2_faces, ARRAY_SIZE( keyframe_vector2_faces ),
+};
+static const struct winrt_type keyframe_vector3_type =
+{
+    "Windows.UI.Composition.Vector3KeyFrameAnimation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, keyframe_destroy, NULL, 0,
+    keyframe_vector3_faces, ARRAY_SIZE( keyframe_vector3_faces ),
+};
+static const struct winrt_type keyframe_vector4_type =
+{
+    "Windows.UI.Composition.Vector4KeyFrameAnimation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, keyframe_destroy, NULL, 0,
+    keyframe_vector4_faces, ARRAY_SIZE( keyframe_vector4_faces ),
+};
+static const struct winrt_type keyframe_quaternion_type =
+{
+    "Windows.UI.Composition.QuaternionKeyFrameAnimation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, keyframe_destroy, NULL, 0,
+    keyframe_quaternion_faces, ARRAY_SIZE( keyframe_quaternion_faces ),
+};
+static const struct winrt_type keyframe_path_type =
+{
+    "Windows.UI.Composition.PathKeyFrameAnimation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, keyframe_destroy, NULL, 0,
+    keyframe_path_faces, ARRAY_SIZE( keyframe_path_faces ),
+};
+static const struct winrt_type keyframe_boolean_type =
+{
+    "Windows.UI.Composition.BooleanKeyFrameAnimation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, keyframe_destroy, NULL, 0,
+    keyframe_boolean_faces, ARRAY_SIZE( keyframe_boolean_faces ),
+};
+
+static const struct winrt_type *keyframe_type_for_kind( enum animation_kind kind )
 {
     switch (kind)
     {
-        case ANIM_COLOR_KEY: return &impl->IColorKeyFrameAnimation_iface;
-        case ANIM_SCALAR_KEY: return &impl->IScalarKeyFrameAnimation_iface;
-        case ANIM_VECTOR2_KEY: return &impl->IVector2KeyFrameAnimation_iface;
-        case ANIM_VECTOR3_KEY: return &impl->IVector3KeyFrameAnimation_iface;
-        case ANIM_VECTOR4_KEY: return &impl->IVector4KeyFrameAnimation_iface;
-        case ANIM_QUATERNION_KEY: return &impl->IQuaternionKeyFrameAnimation_iface;
-        case ANIM_PATH_KEY: return &impl->IPathKeyFrameAnimation_iface;
-        case ANIM_BOOLEAN_KEY: return &impl->IBooleanKeyFrameAnimation_iface;
+        case ANIM_COLOR_KEY: return &keyframe_color_type;
+        case ANIM_SCALAR_KEY: return &keyframe_scalar_type;
+        case ANIM_VECTOR2_KEY: return &keyframe_vector2_type;
+        case ANIM_VECTOR3_KEY: return &keyframe_vector3_type;
+        case ANIM_VECTOR4_KEY: return &keyframe_vector4_type;
+        case ANIM_QUATERNION_KEY: return &keyframe_quaternion_type;
+        case ANIM_PATH_KEY: return &keyframe_path_type;
+        case ANIM_BOOLEAN_KEY: return &keyframe_boolean_type;
     }
     return NULL;
 }
@@ -191,110 +294,37 @@ static const WCHAR *keyframe_kind_class_name( enum animation_kind kind )
 static HRESULT WINAPI keyframe_QueryInterface( struct ICompositionAnimation *iface, REFIID iid, void **out )
 {
     struct keyframe_animation *impl = impl_from_ICompositionAnimation( iface );
-    const GUID *kind_iid;
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown )
-        || IsEqualGUID( iid, &IID_IInspectable )
-        || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionAnimation )
-        || IsEqualGUID( iid, &IID_ICompositionAnimation_WinUI ))
-    {
-        *out = &impl->ICompositionAnimation_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionAnimationBase )
-        || IsEqualGUID( iid, &IID_ICompositionAnimationBase_WinUI ))
-    {
-        *out = &impl->ICompositionAnimationBase_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IKeyFrameAnimation_local )
-        || IsEqualGUID( iid, &IID_IKeyFrameAnimation4_local )
-        || IsEqualGUID( iid, &IID_IKeyFrameAnimation_WinUI ))
-    {
-        *out = &impl->IKeyFrameAnimation_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IKeyFrameAnimation2_local )
-        || IsEqualGUID( iid, &IID_ICompositionAnimation2_WinUI )
-        || IsEqualGUID( iid, &IID_ICompositionAnimation_WinUI_anim ))
-    {
-        *out = &impl->IKeyFrameAnimation2_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IKeyFrameAnimation3_local ))
-    {
-        *out = &impl->IKeyFrameAnimation3_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IKeyFrameAnimation5_local )
-        || IsEqualGUID( iid, &IID_IKeyFrameAnimation6_local )
-        || IsEqualGUID( iid, &IID_IKeyFrameAnimation7_local ))
-    {
-        *out = &impl->IKeyFrameAnimation6_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    kind_iid = keyframe_kind_iid( impl->kind );
-    if (kind_iid && IsEqualGUID( iid, kind_iid ))
-    {
-        *out = keyframe_kind_iface( impl, impl->kind );
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObject )
-        || IsEqualGUID( iid, &IID_ICompositionObject_WinUI_anim ))
-    {
-        *out = &impl->ICompositionObject_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    if (is_reference_tracker_target( iid ))
-        return comp_tracker_face_qi( iid, iface, out );
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI keyframe_AddRef( struct ICompositionAnimation *iface )
 {
     struct keyframe_animation *impl = impl_from_ICompositionAnimation( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI keyframe_Release( struct ICompositionAnimation *iface )
 {
     struct keyframe_animation *impl = impl_from_ICompositionAnimation( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
+}
 
-    if (!ref)
-    {
-        comp_release_refs( impl->compositor, impl->properties );
-        free( impl );
-    }
-    return ref;
+static void WINAPI keyframe_destroy( struct winrt_obj *obj )
+{
+    struct keyframe_animation *impl = CONTAINING_RECORD( obj, struct keyframe_animation, core );
+
+    comp_release_refs( impl->compositor, impl->properties );
+    free( impl );
 }
 
 static HRESULT WINAPI keyframe_GetIids( struct ICompositionAnimation *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    struct keyframe_animation *impl = impl_from_ICompositionAnimation( iface );
+    return winrt_obj_get_iids( impl->core.type, iid_count, iids );
 }
 
 static HRESULT WINAPI keyframe_GetRuntimeClassName( struct ICompositionAnimation *iface, HSTRING *class_name )
@@ -307,8 +337,8 @@ static HRESULT WINAPI keyframe_GetRuntimeClassName( struct ICompositionAnimation
 
 static HRESULT WINAPI keyframe_GetTrustLevel( struct ICompositionAnimation *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 COMP_ANIM_METHODS( keyframe )
@@ -828,7 +858,7 @@ struct keyframe_animation *keyframe_animation_create( struct compositor *composi
     impl->IKeyFrameAnimation6_iface.lpVtbl = (const struct IInspectableVtbl *)kfa6_vtbl;
     impl->ICompositionObject_iface.lpVtbl = &keyframe_object_vtbl;
     impl->IClosable_iface.lpVtbl = &keyframe_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, keyframe_type_for_kind( kind ), &impl->ICompositionAnimation_iface );
     impl->compositor = compositor;
     impl->kind = kind;
     impl->iteration_count = 1;
@@ -839,6 +869,31 @@ struct keyframe_animation *keyframe_animation_create( struct compositor *composi
 /*
  * Expression animation.
  */
+
+static void WINAPI expression_destroy( struct winrt_obj *obj );
+static const struct winrt_flat_face_entry expression_faces[] =
+{
+    { &IID_ICompositionAnimation, offsetof( struct expression_animation, ICompositionAnimation_iface ) },
+    { &IID_ICompositionAnimation_WinUI, offsetof( struct expression_animation, ICompositionAnimation_iface ) },
+    { &IID_ICompositionAnimationBase, offsetof( struct expression_animation, ICompositionAnimationBase_iface ) },
+    { &IID_ICompositionAnimationBase_WinUI, offsetof( struct expression_animation, ICompositionAnimationBase_iface ) },
+    { &IID_IExpressionAnimation, offsetof( struct expression_animation, IExpressionAnimation_iface ) },
+    { &IID_ICompositionObject, offsetof( struct expression_animation, ICompositionObject_iface ) },
+    { &IID_ICompositionObject_WinUI, offsetof( struct expression_animation, ICompositionObject_iface ) },
+    { &IID_IKeyFrameAnimation2_local, offsetof( struct expression_animation, ICompositionAnimation5_iface ) },
+    { &IID_IKeyFrameAnimation5_local, offsetof( struct expression_animation, ICompositionAnimation5_iface ) },
+    { &IID_ICompositionAnimation2_WinUI, offsetof( struct expression_animation, ICompositionAnimation5_iface ) },
+    { &IID_ICompositionAnimation_WinUI_anim, offsetof( struct expression_animation, ICompositionAnimation5_iface ) },
+    { &IID_ICompositionObject2_local, offsetof( struct expression_animation, ICompositionObject2_iface ) },
+    { &IID_IClosable, offsetof( struct expression_animation, IClosable_iface ) },
+};
+static const struct winrt_type expression_type =
+{
+    "Windows.UI.Composition.ExpressionAnimation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, expression_destroy, NULL, 0,
+    expression_faces, ARRAY_SIZE( expression_faces ),
+};
 
 static inline struct expression_animation *impl_from_expression_animation( struct ICompositionAnimation *iface )
 {
@@ -851,93 +906,34 @@ static HRESULT WINAPI expression_QueryInterface( struct ICompositionAnimation *i
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown )
-        || IsEqualGUID( iid, &IID_IInspectable )
-        || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionAnimation )
-        || IsEqualGUID( iid, &IID_ICompositionAnimation_WinUI ))
-    {
-        *out = &impl->ICompositionAnimation_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionAnimationBase )
-        || IsEqualGUID( iid, &IID_ICompositionAnimationBase_WinUI ))
-    {
-        *out = &impl->ICompositionAnimationBase_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IExpressionAnimation ))
-    {
-        *out = &impl->IExpressionAnimation_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObject )
-        || IsEqualGUID( iid, &IID_ICompositionObject_WinUI_anim ))
-    {
-        *out = &impl->ICompositionObject_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IKeyFrameAnimation2_local )
-        || IsEqualGUID( iid, &IID_IKeyFrameAnimation5_local )
-        || IsEqualGUID( iid, &IID_ICompositionAnimation2_WinUI )
-        || IsEqualGUID( iid, &IID_ICompositionAnimation_WinUI_anim ))
-    {
-        *out = &impl->ICompositionAnimation5_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    {
-        static const GUID IID_ICompositionObject2_local =
-            { 0x3052b611, 0x56c3, 0x4c3e, { 0x8b, 0xf3, 0xf6, 0xe1, 0xad, 0x47, 0x3f, 0x06 } };
-        if (IsEqualGUID( iid, &IID_ICompositionObject2_local ))
-        {
-            *out = &impl->ICompositionObject2_iface;
-            IInspectable_AddRef( (IInspectable *)*out );
-            return S_OK;
-        }
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    if (is_reference_tracker_target( iid ))
-        return comp_tracker_face_qi( iid, iface, out );
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI expression_AddRef( struct ICompositionAnimation *iface )
 {
     struct expression_animation *impl = impl_from_expression_animation( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI expression_Release( struct ICompositionAnimation *iface )
 {
     struct expression_animation *impl = impl_from_expression_animation( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
+}
 
-    if (!ref)
-    {
-        WindowsDeleteString( impl->expression );
-        comp_release_refs( impl->compositor, impl->properties );
-        free( impl );
-    }
-    return ref;
+static void WINAPI expression_destroy( struct winrt_obj *obj )
+{
+    struct expression_animation *impl = CONTAINING_RECORD( obj, struct expression_animation, core );
+
+    WindowsDeleteString( impl->expression );
+    comp_release_refs( impl->compositor, impl->properties );
+    free( impl );
 }
 
 static HRESULT WINAPI expression_GetIids( struct ICompositionAnimation *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &expression_type, iid_count, iids );
 }
 
 static HRESULT WINAPI expression_GetRuntimeClassName( struct ICompositionAnimation *iface, HSTRING *class_name )
@@ -948,8 +944,8 @@ static HRESULT WINAPI expression_GetRuntimeClassName( struct ICompositionAnimati
 
 static HRESULT WINAPI expression_GetTrustLevel( struct ICompositionAnimation *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 COMP_ANIM_METHODS( expression )
@@ -1124,7 +1120,7 @@ struct expression_animation *expression_animation_create( struct compositor *com
     impl->ICompositionObject2_iface.lpVtbl = expression_anim5_vtbl;
     impl->ICompositionAnimation5_iface.lpVtbl = expression_anim5_vtbl;
     impl->IClosable_iface.lpVtbl = &expression_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &expression_type, &impl->ICompositionAnimation_iface );
     impl->compositor = compositor;
     WindowsDuplicateString( expression, &impl->expression );
     if (compositor) IInspectable_AddRef( (IInspectable *)&compositor->ICompositor_iface );
@@ -1135,6 +1131,39 @@ struct expression_animation *expression_animation_create( struct compositor *com
  * Easing functions: CubicBezierEasingFunction and LinearEasingFunction share
  * one object; the QI chain answers the derived interface matching the kind.
  */
+
+static void WINAPI easing_destroy( struct winrt_obj *obj );
+#define EASING_COMMON_FACES                                                                       \
+    { &IID_ICompositionEasingFunction, offsetof( struct easing_function, ICompositionEasingFunction_iface ) }, \
+    { &IID_ICompositionEasingFunction_WinUI, offsetof( struct easing_function, ICompositionEasingFunction_iface ) }, \
+    { &IID_ICompositionObject, offsetof( struct easing_function, ICompositionObject_iface ) }, \
+    { &IID_ICompositionObject_WinUI, offsetof( struct easing_function, ICompositionObject_iface ) }, \
+    { &IID_IClosable, offsetof( struct easing_function, IClosable_iface ) }
+
+static const struct winrt_flat_face_entry easing_cubic_faces[] =
+{
+    EASING_COMMON_FACES,
+    { &IID_ICubicBezierEasingFunction, offsetof( struct easing_function, ICubicBezierEasingFunction_iface ) },
+};
+static const struct winrt_flat_face_entry easing_linear_faces[] =
+{
+    EASING_COMMON_FACES,
+    { &IID_ILinearEasingFunction, offsetof( struct easing_function, ILinearEasingFunction_iface ) },
+};
+static const struct winrt_type easing_cubic_type =
+{
+    "Windows.UI.Composition.CubicBezierEasingFunction",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, easing_destroy, NULL, 0,
+    easing_cubic_faces, ARRAY_SIZE( easing_cubic_faces ),
+};
+static const struct winrt_type easing_linear_type =
+{
+    "Windows.UI.Composition.LinearEasingFunction",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, easing_destroy, NULL, 0,
+    easing_linear_faces, ARRAY_SIZE( easing_linear_faces ),
+};
 
 static inline struct easing_function *impl_from_ICompositionEasingFunction(
         struct ICompositionEasingFunction *iface )
@@ -1148,82 +1177,34 @@ static HRESULT WINAPI easing_QueryInterface( struct ICompositionEasingFunction *
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown )
-        || IsEqualGUID( iid, &IID_IInspectable )
-        || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionEasingFunction )
-        || IsEqualGUID( iid, &IID_ICompositionEasingFunction_WinUI ))
-    {
-        *out = &impl->ICompositionEasingFunction_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICubicBezierEasingFunction ))
-    {
-        if (!impl->is_cubic)
-        {
-            *out = NULL;
-            return E_NOINTERFACE;
-        }
-        *out = &impl->ICubicBezierEasingFunction_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ILinearEasingFunction ))
-    {
-        if (impl->is_cubic)
-        {
-            *out = NULL;
-            return E_NOINTERFACE;
-        }
-        *out = &impl->ILinearEasingFunction_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObject )
-        || IsEqualGUID( iid, &IID_ICompositionObject_WinUI_anim ))
-    {
-        *out = &impl->ICompositionObject_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    if (is_reference_tracker_target( iid ))
-        return comp_tracker_face_qi( iid, iface, out );
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI easing_AddRef( struct ICompositionEasingFunction *iface )
 {
     struct easing_function *impl = impl_from_ICompositionEasingFunction( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI easing_Release( struct ICompositionEasingFunction *iface )
 {
     struct easing_function *impl = impl_from_ICompositionEasingFunction( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
+}
 
-    if (!ref)
-    {
-        comp_release_refs( impl->compositor, impl->properties );
-        free( impl );
-    }
-    return ref;
+static void WINAPI easing_destroy( struct winrt_obj *obj )
+{
+    struct easing_function *impl = CONTAINING_RECORD( obj, struct easing_function, core );
+
+    comp_release_refs( impl->compositor, impl->properties );
+    free( impl );
 }
 
 static HRESULT WINAPI easing_GetIids( struct ICompositionEasingFunction *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    struct easing_function *impl = impl_from_ICompositionEasingFunction( iface );
+    return winrt_obj_get_iids( impl->core.type, iid_count, iids );
 }
 
 static HRESULT WINAPI easing_GetRuntimeClassName( struct ICompositionEasingFunction *iface, HSTRING *class_name )
@@ -1237,8 +1218,8 @@ static HRESULT WINAPI easing_GetRuntimeClassName( struct ICompositionEasingFunct
 
 static HRESULT WINAPI easing_GetTrustLevel( struct ICompositionEasingFunction *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static const struct ICompositionEasingFunctionVtbl easing_vtbl =
@@ -1340,7 +1321,8 @@ static struct easing_function *easing_function_create( struct compositor *compos
     impl->ILinearEasingFunction_iface.lpVtbl = &linear_vtbl;
     impl->ICompositionObject_iface.lpVtbl = &easing_object_vtbl;
     impl->IClosable_iface.lpVtbl = &easing_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, is_cubic ? &easing_cubic_type : &easing_linear_type,
+                         &impl->ICompositionEasingFunction_iface );
     impl->compositor = compositor;
     impl->is_cubic = is_cubic;
     impl->control_point1 = point1;

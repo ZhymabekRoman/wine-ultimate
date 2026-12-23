@@ -40,38 +40,50 @@ static const GUID IID_IGeometrySource2D_local =
 struct cesp_obj
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     HSTRING name;
 };
 
+static void WINAPI cesp_destroy( struct winrt_obj *obj );
+
+static const struct winrt_flat_face_entry cesp_faces[] =
+{
+    { &IID_ICompositionEffectSourceParameter_local, offsetof( struct cesp_obj, vtbl ) },
+    { &IID_IGraphicsEffectSource_local, offsetof( struct cesp_obj, vtbl ) },
+};
+static const struct winrt_type cesp_type =
+{
+    "Windows.UI.Composition.CompositionEffectSourceParameter",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, cesp_destroy, NULL, 0,
+    cesp_faces, ARRAY_SIZE( cesp_faces ),
+};
+
+static inline struct cesp_obj *impl_from_cesp( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct cesp_obj, vtbl );
+}
+
+static void WINAPI cesp_destroy( struct winrt_obj *obj )
+{
+    struct cesp_obj *impl = CONTAINING_RECORD( obj, struct cesp_obj, core );
+
+    if (impl->name) WindowsDeleteString( impl->name );
+    free( impl );
+}
+
 static HRESULT WINAPI cesp_QI( void *iface, REFIID iid, void **out )
 {
+    struct cesp_obj *obj = impl_from_cesp( iface );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICompositionEffectSourceParameter_local ) ||
-        IsEqualGUID( iid, &IID_IGraphicsEffectSource_local ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct cesp_obj *)iface)->ref );
-        return S_OK;
-    }
-    return comp_tracker_face_qi( iid, iface, out );
+    return winrt_obj_qi( &obj->core, iface, iid, out );
 }
-static ULONG WINAPI cesp_AddRef( void *iface ) { return InterlockedIncrement( &((struct cesp_obj *)iface)->ref ); }
-static ULONG WINAPI cesp_Release( void *iface )
-{
-    struct cesp_obj *obj = iface;
-    ULONG r = InterlockedDecrement( &obj->ref );
-    if (!r) { if (obj->name) WindowsDeleteString( obj->name ); free( obj ); }
-    return r;
-}
+static ULONG WINAPI cesp_AddRef( void *iface ) { return winrt_obj_addref( &impl_from_cesp( iface )->core ); }
+static ULONG WINAPI cesp_Release( void *iface ) { return winrt_obj_release( &impl_from_cesp( iface )->core ); }
 static HRESULT WINAPI cesp_GetIids( void *iface, ULONG *cnt, IID **iids )
 {
-    if (cnt) *cnt = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &cesp_type, cnt, iids );
 }
 static HRESULT WINAPI cesp_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -84,7 +96,7 @@ static HRESULT WINAPI cesp_GetTrustLevel( void *iface, TrustLevel *lvl )
 }
 static HRESULT WINAPI cesp_get_Name( void *iface, HSTRING *name )
 {
-    struct cesp_obj *obj = iface;
+    struct cesp_obj *obj = impl_from_cesp( iface );
     if (!name) return E_POINTER;
     return WindowsDuplicateString( obj->name, name );
 }
@@ -95,27 +107,42 @@ static const void *cesp_vtbl[] =
     cesp_get_Name,
 };
 
+struct comp_static_factory
+{
+    const void **vtbl;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry cesp_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct comp_static_factory, vtbl ) },
+    { &IID_ICompositionEffectSourceParameterFactory_local, offsetof( struct comp_static_factory, vtbl ) },
+};
+static const struct winrt_type cesp_factory_type =
+{
+    "Windows.UI.Composition.CompositionEffectSourceParameter",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    cesp_factory_faces, ARRAY_SIZE( cesp_factory_faces ),
+};
+
+static inline struct comp_static_factory *impl_from_static_factory( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct comp_static_factory, vtbl );
+}
+
 static HRESULT WINAPI cesp_factory_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
+    struct comp_static_factory *obj = impl_from_static_factory( iface );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_ICompositionEffectSourceParameterFactory_local ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    return comp_tracker_face_qi( iid, iface, out );
+    return winrt_obj_qi( &obj->core, iface, iid, out );
 }
-static ULONG WINAPI cesp_factory_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI cesp_factory_Release( IActivationFactory *iface ) { return 1; }
+static ULONG WINAPI cesp_factory_AddRef( IActivationFactory *iface ) { return winrt_obj_addref( &impl_from_static_factory( iface )->core ); }
+static ULONG WINAPI cesp_factory_Release( IActivationFactory *iface ) { return winrt_obj_release( &impl_from_static_factory( iface )->core ); }
 static HRESULT WINAPI cesp_factory_GetIids( IActivationFactory *iface, ULONG *cnt, IID **iids )
 {
-    if (cnt) *cnt = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &cesp_factory_type, cnt, iids );
 }
 static HRESULT WINAPI cesp_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name )
 {
@@ -133,7 +160,7 @@ static HRESULT WINAPI cesp_factory_Create( IActivationFactory *iface, HSTRING na
     obj = calloc( 1, sizeof(*obj) );
     if (!obj) return E_OUTOFMEMORY;
     obj->vtbl = cesp_vtbl;
-    obj->ref = 1;
+    winrt_obj_init_flat( &obj->core, &cesp_type, &obj->vtbl );
     if (name) WindowsDuplicateString( name, &obj->name );
     *out = obj;
     return S_OK;
@@ -144,49 +171,55 @@ static const void *cesp_factory_vtbl[] =
     cesp_factory_GetIids, cesp_factory_GetRuntimeClassName, cesp_factory_GetTrustLevel,
     cesp_factory_Create,
 };
-static struct { const void **vtbl; } cesp_factory_obj = { cesp_factory_vtbl };
+static struct comp_static_factory cesp_factory_obj = { cesp_factory_vtbl };
 
 struct cpath_obj
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     IUnknown *source;
 };
 
+static void WINAPI cpath_destroy( struct winrt_obj *obj );
+static const GUID *const cpath_reject_iids[] = { &IID_IMarshal };
+static const struct winrt_flat_face_entry cpath_faces[] =
+{
+    { &IID_ICompositionPath_local, offsetof( struct cpath_obj, vtbl ) },
+    { &IID_IGeometrySource2D_local, offsetof( struct cpath_obj, vtbl ) },
+};
+static const struct winrt_type cpath_type =
+{
+    "Windows.UI.Composition.CompositionPath",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, cpath_destroy, cpath_reject_iids, ARRAY_SIZE( cpath_reject_iids ),
+    cpath_faces, ARRAY_SIZE( cpath_faces ),
+};
+
+static inline struct cpath_obj *impl_from_cpath( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct cpath_obj, vtbl );
+}
+
+static void WINAPI cpath_destroy( struct winrt_obj *obj )
+{
+    struct cpath_obj *impl = CONTAINING_RECORD( obj, struct cpath_obj, core );
+
+    if (impl->source) IUnknown_Release( impl->source );
+    free( impl );
+}
+
 static HRESULT WINAPI cpath_QI( void *iface, REFIID iid, void **out )
 {
+    struct cpath_obj *obj = impl_from_cpath( iface );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICompositionPath_local ) ||
-        IsEqualGUID( iid, &IID_IGeometrySource2D_local ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct cpath_obj *)iface)->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMarshal ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    FIXME( "cpath_QI %s not implemented\n", debugstr_guid( iid ) );
-    return comp_tracker_face_qi( iid, iface, out );
+    return winrt_obj_qi( &obj->core, iface, iid, out );
 }
-static ULONG WINAPI cpath_AddRef( void *iface ) { return InterlockedIncrement( &((struct cpath_obj *)iface)->ref ); }
-static ULONG WINAPI cpath_Release( void *iface )
-{
-    struct cpath_obj *obj = iface;
-    ULONG r = InterlockedDecrement( &obj->ref );
-    if (!r) { if (obj->source) IUnknown_Release( obj->source ); free( obj ); }
-    return r;
-}
+static ULONG WINAPI cpath_AddRef( void *iface ) { return winrt_obj_addref( &impl_from_cpath( iface )->core ); }
+static ULONG WINAPI cpath_Release( void *iface ) { return winrt_obj_release( &impl_from_cpath( iface )->core ); }
 static HRESULT WINAPI cpath_GetIids( void *iface, ULONG *cnt, IID **iids )
 {
-    if (cnt) *cnt = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &cpath_type, cnt, iids );
 }
 static HRESULT WINAPI cpath_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -203,28 +236,31 @@ static const void *cpath_vtbl[] =
     cpath_GetIids, cpath_GetRuntimeClassName, cpath_GetTrustLevel,
 };
 
+static const struct winrt_flat_face_entry cpath_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct comp_static_factory, vtbl ) },
+    { &IID_ICompositionPathFactory_local, offsetof( struct comp_static_factory, vtbl ) },
+};
+static const struct winrt_type cpath_factory_type =
+{
+    "Windows.UI.Composition.CompositionPath",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    cpath_factory_faces, ARRAY_SIZE( cpath_factory_faces ),
+};
+
 static HRESULT WINAPI cpath_factory_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
+    struct comp_static_factory *obj = impl_from_static_factory( iface );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_ICompositionPathFactory_local ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    FIXME( "cpath_factory_QI %s not implemented\n", debugstr_guid( iid ) );
-    return comp_tracker_face_qi( iid, iface, out );
+    return winrt_obj_qi( &obj->core, iface, iid, out );
 }
-static ULONG WINAPI cpath_factory_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI cpath_factory_Release( IActivationFactory *iface ) { return 1; }
+static ULONG WINAPI cpath_factory_AddRef( IActivationFactory *iface ) { return winrt_obj_addref( &impl_from_static_factory( iface )->core ); }
+static ULONG WINAPI cpath_factory_Release( IActivationFactory *iface ) { return winrt_obj_release( &impl_from_static_factory( iface )->core ); }
 static HRESULT WINAPI cpath_factory_GetIids( IActivationFactory *iface, ULONG *cnt, IID **iids )
 {
-    if (cnt) *cnt = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &cpath_factory_type, cnt, iids );
 }
 static HRESULT WINAPI cpath_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name )
 {
@@ -241,7 +277,7 @@ static HRESULT WINAPI cpath_factory_Create( IActivationFactory *iface, IUnknown 
     if (!out) return E_POINTER;
     if (!(obj = calloc( 1, sizeof(*obj) ))) return E_OUTOFMEMORY;
     obj->vtbl = cpath_vtbl;
-    obj->ref = 1;
+    winrt_obj_init_flat( &obj->core, &cpath_type, &obj->vtbl );
     if (source)
     {
         obj->source = source;
@@ -256,28 +292,37 @@ static const void *cpath_factory_vtbl[] =
     cpath_factory_GetIids, cpath_factory_GetRuntimeClassName, cpath_factory_GetTrustLevel,
     cpath_factory_Create,
 };
-static struct { const void **vtbl; } cpath_factory_obj = { cpath_factory_vtbl };
+static struct comp_static_factory cpath_factory_obj = { cpath_factory_vtbl };
 
 static const GUID IID_ICompositionCapabilitiesStatics =
     {0xf7b7a86e, 0x6416, 0x49e5, {0x8d,0xdf,0xaf,0xe9,0x49,0xe2,0x05,0x62}};
 static const GUID IID_ICompositionCapabilities =
     {0x57070939, 0x67a0, 0x4169, {0x9f,0x7e,0x48,0x20,0x47,0x71,0x79,0xf0}};
 
+static const struct winrt_flat_face_entry ccaps_faces[] =
+{
+    { &IID_ICompositionCapabilities, offsetof( struct comp_static_factory, vtbl ) },
+};
+static const struct winrt_type ccaps_type =
+{
+    "Windows.UI.Composition.CompositionCapabilities",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    ccaps_faces, ARRAY_SIZE( ccaps_faces ),
+};
+
 static HRESULT WINAPI ccaps_QI( void *iface, REFIID riid, void **out )
 {
-    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
-        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_ICompositionCapabilities ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    return comp_tracker_face_qi( riid, iface, out );
+    struct comp_static_factory *obj = impl_from_static_factory( iface );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &obj->core, iface, riid, out );
 }
-static ULONG WINAPI ccaps_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI ccaps_Release( void *iface ) { return 1; }
+static ULONG WINAPI ccaps_AddRef( void *iface ) { return winrt_obj_addref( &impl_from_static_factory( iface )->core ); }
+static ULONG WINAPI ccaps_Release( void *iface ) { return winrt_obj_release( &impl_from_static_factory( iface )->core ); }
 static HRESULT WINAPI ccaps_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    *count = 0; *iids = NULL; return S_OK;
+    return winrt_obj_get_iids( &ccaps_type, count, iids );
 }
 static HRESULT WINAPI ccaps_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -313,18 +358,27 @@ static const void *ccaps_vtbl[] =
     ccaps_AreEffectsSupported, ccaps_AreEffectsFast,
     ccaps_add_Changed, ccaps_remove_Changed,
 };
-static struct { const void **vtbl; } ccaps_obj = { ccaps_vtbl };
+static struct comp_static_factory ccaps_obj = { ccaps_vtbl };
+
+static const struct winrt_flat_face_entry ccaps_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct comp_static_factory, vtbl ) },
+    { &IID_ICompositionCapabilitiesStatics, offsetof( struct comp_static_factory, vtbl ) },
+};
+static const struct winrt_type ccaps_factory_type =
+{
+    "Windows.UI.Composition.CompositionCapabilities",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    ccaps_factory_faces, ARRAY_SIZE( ccaps_factory_faces ),
+};
 
 static HRESULT WINAPI ccaps_factory_QI( void *iface, REFIID riid, void **out )
 {
-    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
-        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_IActivationFactory ) ||
-        IsEqualGUID( riid, &IID_ICompositionCapabilitiesStatics ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    return comp_tracker_face_qi( riid, iface, out );
+    struct comp_static_factory *obj = impl_from_static_factory( iface );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &obj->core, iface, riid, out );
 }
 static HRESULT WINAPI ccaps_factory_GetForCurrentView( void *iface, void **out )
 {
@@ -332,13 +386,38 @@ static HRESULT WINAPI ccaps_factory_GetForCurrentView( void *iface, void **out )
     *out = &ccaps_obj;
     return S_OK;
 }
+static HRESULT WINAPI ccaps_factory_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    return winrt_obj_get_iids( &ccaps_factory_type, count, iids );
+}
 static const void *ccaps_factory_vtbl[] =
 {
     ccaps_factory_QI, ccaps_AddRef, ccaps_Release,
-    ccaps_GetIids, ccaps_GetRuntimeClassName, ccaps_GetTrustLevel,
+    ccaps_factory_GetIids, ccaps_GetRuntimeClassName, ccaps_GetTrustLevel,
     ccaps_factory_GetForCurrentView,
 };
-static struct { const void **vtbl; } ccaps_factory_obj = { ccaps_factory_vtbl };
+static struct comp_static_factory ccaps_factory_obj = { ccaps_factory_vtbl };
+
+static void main_static_init( void )
+{
+    winrt_obj_init_flat( &cesp_factory_obj.core, &cesp_factory_type, &cesp_factory_obj.vtbl );
+    winrt_obj_init_flat( &cpath_factory_obj.core, &cpath_factory_type, &cpath_factory_obj.vtbl );
+    winrt_obj_init_flat( &ccaps_factory_obj.core, &ccaps_factory_type, &ccaps_factory_obj.vtbl );
+    winrt_obj_init_flat( &ccaps_obj.core, &ccaps_type, &ccaps_obj.vtbl );
+}
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    TRACE( "instance %p, reason %lu, reserved %p.\n", instance, reason, reserved );
+
+    if (reason == DLL_PROCESS_ATTACH)
+    {
+        main_static_init();
+        composition_objects_static_init();
+        compositor_factory_static_init();
+    }
+    return TRUE;
+}
 
 HRESULT WINAPI DllCanUnloadNow( void )
 {

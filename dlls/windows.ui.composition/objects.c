@@ -28,6 +28,22 @@ WINE_DEFAULT_DEBUG_CHANNEL(composition);
  * exposes the COM interop IDesktopWindowTargetInterop for WinAppSDK.
  */
 
+static void WINAPI composition_target_destroy( struct winrt_obj *obj );
+static const struct winrt_flat_face_entry target_faces[] =
+{
+    { &IID_ICompositionTarget, offsetof( struct composition_target, ICompositionTarget_iface ) },
+    { &IID_ICompositionObject, offsetof( struct composition_target, ICompositionObject_iface ) },
+    { &IID_IClosable, offsetof( struct composition_target, IClosable_iface ) },
+    { &IID_IDesktopWindowTargetInterop, offsetof( struct composition_target, IDesktopWindowTargetInterop_iface ) },
+};
+static const struct winrt_type target_type =
+{
+    "Windows.UI.Composition.CompositionTarget",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, composition_target_destroy, NULL, 0,
+    target_faces, ARRAY_SIZE( target_faces ),
+};
+
 static inline struct composition_target *impl_from_ICompositionTarget( struct ICompositionTarget *iface )
 {
     return CONTAINING_RECORD( iface, struct composition_target, ICompositionTarget_iface );
@@ -39,33 +55,7 @@ static HRESULT WINAPI target_QueryInterface( struct ICompositionTarget *iface, R
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown )
-        || IsEqualGUID( iid, &IID_IInspectable )
-        || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionTarget ))
-    {
-        *out = &impl->ICompositionTarget_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObject ))
-    {
-        *out = &impl->ICompositionObject_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IDesktopWindowTargetInterop ))
-    {
-        *out = &impl->IDesktopWindowTargetInterop_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IDCompositionTarget ))
     {
         if (!impl->dcomp_target)
@@ -77,44 +67,39 @@ static HRESULT WINAPI target_QueryInterface( struct ICompositionTarget *iface, R
         IDCompositionTarget_AddRef( impl->dcomp_target );
         return S_OK;
     }
-
-    if (is_reference_tracker_target( iid ))
-        return comp_tracker_face_qi( iid, iface, out );
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI target_AddRef( struct ICompositionTarget *iface )
 {
     struct composition_target *impl = impl_from_ICompositionTarget( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI target_Release( struct ICompositionTarget *iface )
 {
     struct composition_target *impl = impl_from_ICompositionTarget( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
+}
 
-    if (!ref)
+static void WINAPI composition_target_destroy( struct winrt_obj *obj )
+{
+    struct composition_target *impl = CONTAINING_RECORD( obj, struct composition_target, core );
+
+    if (impl->dcomp_target)
     {
-        if (impl->dcomp_target)
-        {
-            IDCompositionTarget_SetRoot( impl->dcomp_target, NULL );
-            IDCompositionTarget_Release( impl->dcomp_target );
-        }
-        if (impl->root)
-            IInspectable_Release( (IInspectable *)&impl->root->IVisual_iface );
-        comp_release_refs( impl->compositor, impl->properties );
-        free( impl );
+        IDCompositionTarget_SetRoot( impl->dcomp_target, NULL );
+        IDCompositionTarget_Release( impl->dcomp_target );
     }
-    return ref;
+    if (impl->root)
+        IInspectable_Release( (IInspectable *)&impl->root->IVisual_iface );
+    comp_release_refs( impl->compositor, impl->properties );
+    free( impl );
 }
 
 static HRESULT WINAPI target_GetIids( struct ICompositionTarget *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &target_type, iid_count, iids );
 }
 
 static HRESULT WINAPI target_GetRuntimeClassName( struct ICompositionTarget *iface, HSTRING *class_name )
@@ -125,8 +110,8 @@ static HRESULT WINAPI target_GetRuntimeClassName( struct ICompositionTarget *ifa
 
 static HRESULT WINAPI target_GetTrustLevel( struct ICompositionTarget *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI target_get_Root( struct ICompositionTarget *iface, struct IVisual **value );
@@ -304,7 +289,7 @@ struct composition_target *composition_target_create( struct compositor *composi
     impl->ICompositionObject_iface.lpVtbl = &target_object_vtbl;
     impl->IClosable_iface.lpVtbl = &target_closable_vtbl;
     impl->IDesktopWindowTargetInterop_iface.lpVtbl = &target_dwt_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &target_type, &impl->ICompositionTarget_iface );
     impl->compositor = compositor;
     impl->dcomp_target = dcomp_target;
     impl->hwnd = hwnd;
@@ -316,6 +301,21 @@ struct composition_target *composition_target_create( struct compositor *composi
 /*
  * CompositionGraphicsDevice.
  */
+
+static void WINAPI graphics_device_destroy( struct winrt_obj *obj );
+static const struct winrt_flat_face_entry graphics_device_faces[] =
+{
+    { &IID_ICompositionGraphicsDevice, offsetof( struct graphics_device, ICompositionGraphicsDevice_iface ) },
+    { &IID_ICompositionObject, offsetof( struct graphics_device, ICompositionObject_iface ) },
+    { &IID_IClosable, offsetof( struct graphics_device, IClosable_iface ) },
+};
+static const struct winrt_type graphics_device_type =
+{
+    "Windows.UI.Composition.CompositionGraphicsDevice",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, graphics_device_destroy, NULL, 0,
+    graphics_device_faces, ARRAY_SIZE( graphics_device_faces ),
+};
 
 static inline struct graphics_device *impl_from_ICompositionGraphicsDevice(
         struct ICompositionGraphicsDevice *iface )
@@ -330,60 +330,35 @@ static HRESULT WINAPI graphics_device_QueryInterface( struct ICompositionGraphic
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown )
-        || IsEqualGUID( iid, &IID_IInspectable )
-        || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionGraphicsDevice ))
-    {
-        *out = &impl->ICompositionGraphicsDevice_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObject ))
-    {
-        *out = &impl->ICompositionObject_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    if (is_reference_tracker_target( iid ))
-        return comp_tracker_face_qi( iid, iface, out );
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI graphics_device_AddRef( struct ICompositionGraphicsDevice *iface )
 {
     struct graphics_device *impl = impl_from_ICompositionGraphicsDevice( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI graphics_device_Release( struct ICompositionGraphicsDevice *iface )
 {
     struct graphics_device *impl = impl_from_ICompositionGraphicsDevice( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
+}
 
-    if (!ref)
-    {
-        if (impl->dcomp_device) IDCompositionDevice2_Release( impl->dcomp_device );
-        comp_release_refs( impl->compositor, impl->properties );
-        free( impl );
-    }
-    return ref;
+static void WINAPI graphics_device_destroy( struct winrt_obj *obj )
+{
+    struct graphics_device *impl = CONTAINING_RECORD( obj, struct graphics_device, core );
+
+    if (impl->dcomp_device) IDCompositionDevice2_Release( impl->dcomp_device );
+    comp_release_refs( impl->compositor, impl->properties );
+    free( impl );
 }
 
 static HRESULT WINAPI graphics_device_GetIids( struct ICompositionGraphicsDevice *iface,
         ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &graphics_device_type, iid_count, iids );
 }
 
 static HRESULT WINAPI graphics_device_GetRuntimeClassName( struct ICompositionGraphicsDevice *iface,
@@ -396,8 +371,8 @@ static HRESULT WINAPI graphics_device_GetRuntimeClassName( struct ICompositionGr
 static HRESULT WINAPI graphics_device_GetTrustLevel( struct ICompositionGraphicsDevice *iface,
         TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI graphics_device_CreateDrawingSurface( struct ICompositionGraphicsDevice *iface,
@@ -510,7 +485,7 @@ struct graphics_device *graphics_device_create( struct compositor *compositor,
     impl->ICompositionGraphicsDevice_iface.lpVtbl = &graphics_device_vtbl;
     impl->ICompositionObject_iface.lpVtbl = &graphics_device_object_vtbl;
     impl->IClosable_iface.lpVtbl = &graphics_device_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &graphics_device_type, &impl->ICompositionGraphicsDevice_iface );
     impl->compositor = compositor;
     impl->dcomp_device = dcomp_device;
     if (impl->dcomp_device) IDCompositionDevice2_AddRef( impl->dcomp_device );
@@ -523,6 +498,33 @@ struct graphics_device *graphics_device_create( struct compositor *compositor,
  * from an HWND, a shared handle or the compositor device) or over a DXGI swap chain.
  */
 
+static const GUID IID_ICompositionSurface_WinUI_local =
+    { 0x9ec612c3, 0xa5d2, 0x4f97, { 0x9d, 0xf3, 0x6b, 0x49, 0xce, 0x73, 0x62, 0x15 } };
+static const GUID IID_ICompositionDrawingSurface_WinUI_local =
+    { 0x6be6f652, 0xbec8, 0x5adf, { 0xa6, 0xaf, 0x5a, 0xcf, 0xc0, 0x0a, 0x96, 0x8e } };
+static const GUID IID_ICompositionDrawingSurfaceInterop_WinUI_local =
+    { 0x2d6355c2, 0xad57, 0x4eae, { 0x92, 0xe4, 0x4c, 0x3e, 0xff, 0x65, 0xd5, 0x78 } };
+
+static void WINAPI composition_surface_destroy( struct winrt_obj *obj );
+static const struct winrt_flat_face_entry surface_faces[] =
+{
+    { &IID_ICompositionSurface, offsetof( struct composition_surface, ICompositionSurface_iface ) },
+    { &IID_ICompositionSurface_WinUI_local, offsetof( struct composition_surface, ICompositionSurface_iface ) },
+    { &IID_ICompositionDrawingSurface, offsetof( struct composition_surface, ICompositionDrawingSurface_iface ) },
+    { &IID_ICompositionDrawingSurface_WinUI_local, offsetof( struct composition_surface, ICompositionDrawingSurface_WinUI_iface ) },
+    { &IID_ICompositionDrawingSurfaceInterop, offsetof( struct composition_surface, ICompositionDrawingSurfaceInterop_iface ) },
+    { &IID_ICompositionDrawingSurfaceInterop_WinUI_local, offsetof( struct composition_surface, ICompositionDrawingSurfaceInterop_iface ) },
+    { &IID_ICompositionObject, offsetof( struct composition_surface, ICompositionObject_iface ) },
+    { &IID_IClosable, offsetof( struct composition_surface, IClosable_iface ) },
+};
+static const struct winrt_type surface_type =
+{
+    "Windows.UI.Composition.CompositionSurface",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, composition_surface_destroy, NULL, 0,
+    surface_faces, ARRAY_SIZE( surface_faces ),
+};
+
 static inline struct composition_surface *impl_from_ICompositionSurface( struct ICompositionSurface *iface )
 {
     return CONTAINING_RECORD( iface, struct composition_surface, ICompositionSurface_iface );
@@ -531,78 +533,26 @@ static inline struct composition_surface *impl_from_ICompositionSurface( struct 
 static HRESULT WINAPI surface_QueryInterface( struct ICompositionSurface *iface, REFIID iid, void **out )
 {
     struct composition_surface *impl = impl_from_ICompositionSurface( iface );
+    HRESULT hr;
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown )
-        || IsEqualGUID( iid, &IID_IInspectable )
-        || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionSurface ))
-    {
-        *out = &impl->ICompositionSurface_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    {
-        static const GUID IID_ICompositionSurface_WinUI =
-            { 0x9ec612c3, 0xa5d2, 0x4f97, { 0x9d, 0xf3, 0x6b, 0x49, 0xce, 0x73, 0x62, 0x15 } };
-        static const GUID IID_ICompositionDrawingSurface_WinUI =
-            { 0x6be6f652, 0xbec8, 0x5adf, { 0xa6, 0xaf, 0x5a, 0xcf, 0xc0, 0x0a, 0x96, 0x8e } };
-        static const GUID IID_ICompositionDrawingSurfaceInterop_WinUI =
-            { 0x2d6355c2, 0xad57, 0x4eae, { 0x92, 0xe4, 0x4c, 0x3e, 0xff, 0x65, 0xd5, 0x78 } };
-        if (IsEqualGUID( iid, &IID_ICompositionSurface_WinUI ))
-        {
-            *out = &impl->ICompositionSurface_iface;
-            IInspectable_AddRef( (IInspectable *)*out );
-            return S_OK;
-        }
-        if (IsEqualGUID( iid, &IID_ICompositionDrawingSurface ))
-        {
-            *out = &impl->ICompositionDrawingSurface_iface;
-            IInspectable_AddRef( (IInspectable *)*out );
-            return S_OK;
-        }
-        if (IsEqualGUID( iid, &IID_ICompositionDrawingSurface_WinUI ))
-        {
-            *out = &impl->ICompositionDrawingSurface_WinUI_iface;
-            IInspectable_AddRef( (IInspectable *)*out );
-            return S_OK;
-        }
-        if (IsEqualGUID( iid, &IID_ICompositionDrawingSurfaceInterop )
-            || IsEqualGUID( iid, &IID_ICompositionDrawingSurfaceInterop_WinUI ))
-        {
-            *out = &impl->ICompositionDrawingSurfaceInterop_iface;
-            IUnknown_AddRef( (IUnknown *)*out );
-            return S_OK;
-        }
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObject ))
-    {
-        *out = &impl->ICompositionObject_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
+    if (!out) return E_POINTER;
+    hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
+
     /* Interop: expose the wrapped DirectComposition object through this interface. */
     if (impl->dcomp_surface)
     {
-        HRESULT hr = IUnknown_QueryInterface( impl->dcomp_surface, iid, out );
-        if (SUCCEEDED( hr )) return S_OK;
+        hr = IUnknown_QueryInterface( impl->dcomp_surface, iid, out );
+        if (SUCCEEDED( hr )) return hr;
     }
     if (impl->swap_chain)
     {
-        HRESULT hr = IDXGISwapChain_QueryInterface( impl->swap_chain, iid, out );
-        if (SUCCEEDED( hr )) return S_OK;
+        hr = IDXGISwapChain_QueryInterface( impl->swap_chain, iid, out );
+        if (SUCCEEDED( hr )) return hr;
     }
 
-    if (is_reference_tracker_target( iid ))
-        return comp_tracker_face_qi( iid, iface, out );
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
@@ -610,29 +560,29 @@ static HRESULT WINAPI surface_QueryInterface( struct ICompositionSurface *iface,
 static ULONG WINAPI surface_AddRef( struct ICompositionSurface *iface )
 {
     struct composition_surface *impl = impl_from_ICompositionSurface( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI surface_Release( struct ICompositionSurface *iface )
 {
     struct composition_surface *impl = impl_from_ICompositionSurface( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
+}
 
-    if (!ref)
-    {
-        if (impl->dcomp_device) IDCompositionDevice2_Release( impl->dcomp_device );
-        if (impl->dcomp_surface) IUnknown_Release( impl->dcomp_surface );
-        if (impl->swap_chain) IDXGISwapChain_Release( impl->swap_chain );
-        comp_release_refs( impl->compositor, impl->properties );
-        free( impl );
-    }
-    return ref;
+static void WINAPI composition_surface_destroy( struct winrt_obj *obj )
+{
+    struct composition_surface *impl = CONTAINING_RECORD( obj, struct composition_surface, core );
+
+    if (impl->dcomp_device) IDCompositionDevice2_Release( impl->dcomp_device );
+    if (impl->dcomp_surface) IUnknown_Release( impl->dcomp_surface );
+    if (impl->swap_chain) IDXGISwapChain_Release( impl->swap_chain );
+    comp_release_refs( impl->compositor, impl->properties );
+    free( impl );
 }
 
 static HRESULT WINAPI surface_GetIids( struct ICompositionSurface *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &surface_type, iid_count, iids );
 }
 
 static const WCHAR composition_surface_class_name[] = L"Windows.UI.Composition.CompositionSurface";
@@ -645,8 +595,8 @@ static HRESULT WINAPI surface_GetRuntimeClassName( struct ICompositionSurface *i
 
 static HRESULT WINAPI surface_GetTrustLevel( struct ICompositionSurface *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 DEFINE_INHERITED_PROLOGUE( ds_iface, ICompositionDrawingSurface, struct composition_surface,
@@ -963,7 +913,7 @@ struct composition_surface *composition_surface_create( struct compositor *compo
     impl->ICompositionDrawingSurfaceInterop_iface.lpVtbl = &ds_interop_vtbl;
     impl->ICompositionObject_iface.lpVtbl = &surface_object_vtbl;
     impl->IClosable_iface.lpVtbl = &surface_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &surface_type, &impl->ICompositionSurface_iface );
     impl->compositor = compositor;
     impl->dcomp_surface = dcomp_surface;
     impl->swap_chain = swap_chain;
@@ -977,6 +927,21 @@ struct composition_surface *composition_surface_create( struct compositor *compo
  * Batches.
  */
 
+static void WINAPI scoped_batch_destroy( struct winrt_obj *obj );
+static const struct winrt_flat_face_entry scoped_batch_faces[] =
+{
+    { &IID_ICompositionScopedBatch, offsetof( struct scoped_batch, ICompositionScopedBatch_iface ) },
+    { &IID_ICompositionObject, offsetof( struct scoped_batch, ICompositionObject_iface ) },
+    { &IID_IClosable, offsetof( struct scoped_batch, IClosable_iface ) },
+};
+static const struct winrt_type scoped_batch_type =
+{
+    "Windows.UI.Composition.CompositionScopedBatch",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, scoped_batch_destroy, NULL, 0,
+    scoped_batch_faces, ARRAY_SIZE( scoped_batch_faces ),
+};
+
 static inline struct scoped_batch *impl_from_ICompositionScopedBatch( struct ICompositionScopedBatch *iface )
 {
     return CONTAINING_RECORD( iface, struct scoped_batch, ICompositionScopedBatch_iface );
@@ -988,58 +953,33 @@ static HRESULT WINAPI scoped_batch_QueryInterface( struct ICompositionScopedBatc
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown )
-        || IsEqualGUID( iid, &IID_IInspectable )
-        || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionScopedBatch ))
-    {
-        *out = &impl->ICompositionScopedBatch_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObject ))
-    {
-        *out = &impl->ICompositionObject_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    if (is_reference_tracker_target( iid ))
-        return comp_tracker_face_qi( iid, iface, out );
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI scoped_batch_AddRef( struct ICompositionScopedBatch *iface )
 {
     struct scoped_batch *impl = impl_from_ICompositionScopedBatch( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI scoped_batch_Release( struct ICompositionScopedBatch *iface )
 {
     struct scoped_batch *impl = impl_from_ICompositionScopedBatch( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
+}
 
-    if (!ref)
-    {
-        comp_release_refs( impl->compositor, impl->properties );
-        free( impl );
-    }
-    return ref;
+static void WINAPI scoped_batch_destroy( struct winrt_obj *obj )
+{
+    struct scoped_batch *impl = CONTAINING_RECORD( obj, struct scoped_batch, core );
+
+    comp_release_refs( impl->compositor, impl->properties );
+    free( impl );
 }
 
 static HRESULT WINAPI scoped_batch_GetIids( struct ICompositionScopedBatch *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &scoped_batch_type, iid_count, iids );
 }
 
 static HRESULT WINAPI scoped_batch_GetRuntimeClassName( struct ICompositionScopedBatch *iface, HSTRING *class_name )
@@ -1050,8 +990,8 @@ static HRESULT WINAPI scoped_batch_GetRuntimeClassName( struct ICompositionScope
 
 static HRESULT WINAPI scoped_batch_GetTrustLevel( struct ICompositionScopedBatch *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI scoped_batch_get_IsActive( struct ICompositionScopedBatch *iface, boolean *value )
@@ -1073,21 +1013,46 @@ static HRESULT WINAPI scoped_batch_get_IsEnded( struct ICompositionScopedBatch *
 static const GUID IID_ICompositionBatchCompletedEventArgs_local =
     { 0x0d00dad0, 0x9464, 0x450a, { 0xa5, 0x62, 0x2e, 0x26, 0x98, 0xb0, 0xa8, 0x12 } };
 
+struct comp_static_args
+{
+    const void *const *vtbl;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry batch_completed_args_faces[] =
+{
+    { &IID_ICompositionObject, offsetof( struct comp_static_args, vtbl ) },
+    { &IID_ICompositionBatchCompletedEventArgs_local, offsetof( struct comp_static_args, vtbl ) },
+};
+static const struct winrt_type batch_completed_args_type =
+{
+    "Windows.UI.Composition.CompositionBatchCompletedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    batch_completed_args_faces, ARRAY_SIZE( batch_completed_args_faces ),
+};
+
 static HRESULT WINAPI batch_completed_args_QI( void *iface, REFIID iid, void **out )
 {
+    struct comp_static_args *obj = CONTAINING_RECORD( iface, struct comp_static_args, vtbl );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICompositionObject ) ||
-        IsEqualGUID( iid, &IID_ICompositionBatchCompletedEventArgs_local ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    return comp_tracker_face_qi( iid, iface, out );
+    return winrt_obj_qi( &obj->core, iface, iid, out );
 }
-static ULONG WINAPI batch_completed_args_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI batch_completed_args_Release( void *iface ) { return 1; }
-static HRESULT WINAPI batch_completed_args_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI batch_completed_args_AddRef( void *iface )
+{
+    struct comp_static_args *obj = CONTAINING_RECORD( iface, struct comp_static_args, vtbl );
+    return winrt_obj_addref( &obj->core );
+}
+static ULONG WINAPI batch_completed_args_Release( void *iface )
+{
+    struct comp_static_args *obj = CONTAINING_RECORD( iface, struct comp_static_args, vtbl );
+    return winrt_obj_release( &obj->core );
+}
+static HRESULT WINAPI batch_completed_args_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &batch_completed_args_type, c, i );
+}
 static HRESULT WINAPI batch_completed_args_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.UI.Composition.CompositionBatchCompletedEventArgs";
@@ -1099,7 +1064,7 @@ static const void *const batch_completed_args_vtbl[] =
     batch_completed_args_QI, batch_completed_args_AddRef, batch_completed_args_Release,
     batch_completed_args_GetIids, batch_completed_args_GetRuntimeClassName, batch_completed_args_GetTrustLevel,
 };
-static struct { const void *const *vtbl; } batch_completed_args_obj = { batch_completed_args_vtbl };
+static struct comp_static_args batch_completed_args_obj = { batch_completed_args_vtbl };
 
 static void scoped_batch_fire_completed( struct scoped_batch *impl )
 {
@@ -1230,12 +1195,27 @@ struct scoped_batch *scoped_batch_create( struct compositor *compositor )
     impl->ICompositionScopedBatch_iface.lpVtbl = &scoped_batch_vtbl;
     impl->ICompositionObject_iface.lpVtbl = &scoped_batch_object_vtbl;
     impl->IClosable_iface.lpVtbl = &scoped_batch_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &scoped_batch_type, &impl->ICompositionScopedBatch_iface );
     impl->compositor = compositor;
     impl->active = TRUE;
     if (compositor) IInspectable_AddRef( (IInspectable *)&compositor->ICompositor_iface );
     return impl;
 }
+
+static void WINAPI commit_batch_destroy( struct winrt_obj *obj );
+static const struct winrt_flat_face_entry commit_batch_faces[] =
+{
+    { &IID_ICompositionCommitBatch, offsetof( struct commit_batch, ICompositionCommitBatch_iface ) },
+    { &IID_ICompositionObject, offsetof( struct commit_batch, ICompositionObject_iface ) },
+    { &IID_IClosable, offsetof( struct commit_batch, IClosable_iface ) },
+};
+static const struct winrt_type commit_batch_type =
+{
+    "Windows.UI.Composition.CompositionCommitBatch",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, commit_batch_destroy, NULL, 0,
+    commit_batch_faces, ARRAY_SIZE( commit_batch_faces ),
+};
 
 static inline struct commit_batch *impl_from_ICompositionCommitBatch( struct ICompositionCommitBatch *iface )
 {
@@ -1248,58 +1228,33 @@ static HRESULT WINAPI commit_batch_QueryInterface( struct ICompositionCommitBatc
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown )
-        || IsEqualGUID( iid, &IID_IInspectable )
-        || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionCommitBatch ))
-    {
-        *out = &impl->ICompositionCommitBatch_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObject ))
-    {
-        *out = &impl->ICompositionObject_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    if (is_reference_tracker_target( iid ))
-        return comp_tracker_face_qi( iid, iface, out );
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI commit_batch_AddRef( struct ICompositionCommitBatch *iface )
 {
     struct commit_batch *impl = impl_from_ICompositionCommitBatch( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI commit_batch_Release( struct ICompositionCommitBatch *iface )
 {
     struct commit_batch *impl = impl_from_ICompositionCommitBatch( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
+}
 
-    if (!ref)
-    {
-        comp_release_refs( impl->compositor, impl->properties );
-        free( impl );
-    }
-    return ref;
+static void WINAPI commit_batch_destroy( struct winrt_obj *obj )
+{
+    struct commit_batch *impl = CONTAINING_RECORD( obj, struct commit_batch, core );
+
+    comp_release_refs( impl->compositor, impl->properties );
+    free( impl );
 }
 
 static HRESULT WINAPI commit_batch_GetIids( struct ICompositionCommitBatch *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &commit_batch_type, iid_count, iids );
 }
 
 static HRESULT WINAPI commit_batch_GetRuntimeClassName( struct ICompositionCommitBatch *iface, HSTRING *class_name )
@@ -1310,8 +1265,8 @@ static HRESULT WINAPI commit_batch_GetRuntimeClassName( struct ICompositionCommi
 
 static HRESULT WINAPI commit_batch_GetTrustLevel( struct ICompositionCommitBatch *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI commit_batch_get_IsActive( struct ICompositionCommitBatch *iface, boolean *value )
@@ -1402,9 +1357,15 @@ struct commit_batch *commit_batch_create( struct compositor *compositor )
     impl->ICompositionCommitBatch_iface.lpVtbl = &commit_batch_vtbl;
     impl->ICompositionObject_iface.lpVtbl = &commit_batch_object_vtbl;
     impl->IClosable_iface.lpVtbl = &commit_batch_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &commit_batch_type, &impl->ICompositionCommitBatch_iface );
     impl->compositor = compositor;
     impl->active = TRUE;
     if (compositor) IInspectable_AddRef( (IInspectable *)&compositor->ICompositor_iface );
     return impl;
+}
+
+void composition_objects_static_init( void )
+{
+    winrt_obj_init_flat( &batch_completed_args_obj.core, &batch_completed_args_type,
+                         &batch_completed_args_obj.vtbl );
 }

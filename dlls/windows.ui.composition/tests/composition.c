@@ -213,7 +213,7 @@ static void test_dcomp_propagation( void )
 
     /* 10. Verify CompositionPropertySet implements IAnimationObject */
     {
-        static const GUID IID_IAnimationObject_test =
+        static const GUID IID_IAnimationObject_local =
             { 0xe7141e0a, 0x04b8, 0x4fc5, { 0xa4, 0xdc, 0x19, 0x53, 0x92, 0xe5, 0x78, 0x07 } };
         struct ICompositionPropertySet *propset = NULL;
         IInspectable *anim_obj = NULL;
@@ -224,7 +224,7 @@ static void test_dcomp_propagation( void )
         ok( hr == S_OK && propset, "CreatePropertySet failed, hr %#lx.\n", hr );
         if (propset)
         {
-            hr = ICompositionPropertySet_QueryInterface( propset, &IID_IAnimationObject_test, (void **)&anim_obj );
+            hr = ICompositionPropertySet_QueryInterface( propset, &IID_IAnimationObject_local, (void **)&anim_obj );
             ok( hr == S_OK && anim_obj, "propset QI IAnimationObject failed, hr %#lx.\n", hr );
             if (anim_obj)
             {

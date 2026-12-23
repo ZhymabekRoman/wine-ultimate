@@ -60,7 +60,7 @@ struct prop_set
     struct IClosable IClosable_iface;
     struct IInspectable IAnimationObject_iface;
     struct IInspectable ICompositionObject4_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct compositor *compositor;
     struct prop_set_entry entries[PROP_SET_MAX_ENTRIES];
     unsigned int count;
@@ -135,8 +135,32 @@ static HRESULT prop_set_try_get( struct prop_set *impl, HSTRING name, enum prop_
 
 static const GUID IID_IAnimationObject_local =
     { 0xe7141e0a, 0x04b8, 0x4fc5, { 0xa4, 0xdc, 0x19, 0x53, 0x92, 0xe5, 0x78, 0x07 } };
-static const GUID IID_ICompositionObject4_winrt_ps =
+static const GUID IID_ICompositionObject4_winrt =
     { 0x0bb3784c, 0x346b, 0x4a7c, { 0x96, 0x6b, 0x73, 0x10, 0x96, 0x65, 0x53, 0xd5 } };
+static const GUID IID_ICompositionObject_WinUI =
+    { 0x0e583d49, 0xfb5e, 0x5481, { 0xa4, 0x26, 0xd3, 0xc4, 0x1e, 0x05, 0x9a, 0x5a } };
+static const GUID IID_ICompositionObject_WinUI_ref =
+    { 0x8f56119d, 0xb96d, 0x58d0, { 0x99, 0x16, 0xd1, 0xc5, 0xe3, 0x90, 0xf8, 0x90 } };
+
+static void WINAPI propset_destroy( struct winrt_obj *obj );
+static const struct winrt_flat_face_entry propset_faces[] =
+{
+    { &IID_ICompositionPropertySet, offsetof( struct prop_set, ICompositionPropertySet_iface ) },
+    { &IID_ICompositionObjectFactory, offsetof( struct prop_set, ICompositionPropertySet_iface ) },
+    { &IID_ICompositionObject, offsetof( struct prop_set, ICompositionObject_iface ) },
+    { &IID_ICompositionObject_WinUI, offsetof( struct prop_set, ICompositionObject_iface ) },
+    { &IID_ICompositionObject_WinUI_ref, offsetof( struct prop_set, ICompositionObject_iface ) },
+    { &IID_IClosable, offsetof( struct prop_set, IClosable_iface ) },
+    { &IID_IAnimationObject_local, offsetof( struct prop_set, IAnimationObject_iface ) },
+    { &IID_ICompositionObject4_winrt, offsetof( struct prop_set, ICompositionObject4_iface ) },
+};
+static const struct winrt_type propset_type =
+{
+    "Windows.UI.Composition.CompositionPropertySet",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, propset_destroy, NULL, 0,
+    propset_faces, ARRAY_SIZE( propset_faces ),
+};
 
 static HRESULT WINAPI propset_QueryInterface( struct ICompositionPropertySet *iface, REFIID iid, void **out )
 {
@@ -145,89 +169,35 @@ static HRESULT WINAPI propset_QueryInterface( struct ICompositionPropertySet *if
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown )
-        || IsEqualGUID( iid, &IID_IInspectable )
-        || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_ICompositionPropertySet ))
-    {
-        *out = &impl->ICompositionPropertySet_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    {
-        static const GUID IID_ICompositionObject_WinUI_ps =
-            { 0x0e583d49, 0xfb5e, 0x5481, { 0xa4, 0x26, 0xd3, 0xc4, 0x1e, 0x05, 0x9a, 0x5a } };
-        static const GUID IID_ICompositionObject_WinUI_ref =
-            { 0x8f56119d, 0xb96d, 0x58d0, { 0x99, 0x16, 0xd1, 0xc5, 0xe3, 0x90, 0xf8, 0x90 } };
-        if (IsEqualGUID( iid, &IID_ICompositionObject )
-            || IsEqualGUID( iid, &IID_ICompositionObject_WinUI_ps )
-            || IsEqualGUID( iid, &IID_ICompositionObject_WinUI_ref ))
-        {
-            *out = &impl->ICompositionObject_iface;
-            IInspectable_AddRef( (IInspectable *)*out );
-            return S_OK;
-        }
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAnimationObject_local ))
-    {
-        *out = &impl->IAnimationObject_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObject4_winrt_ps ))
-    {
-        *out = &impl->ICompositionObject4_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObjectFactory ))
-    {
-        *out = &impl->ICompositionPropertySet_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    if (is_reference_tracker_target( iid ))
-        return comp_tracker_face_qi( iid, iface, out );
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI propset_AddRef( struct ICompositionPropertySet *iface )
 {
     struct prop_set *impl = impl_from_ICompositionPropertySet( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI propset_Release( struct ICompositionPropertySet *iface )
 {
     struct prop_set *impl = impl_from_ICompositionPropertySet( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
+}
 
-    if (!ref)
-    {
-        unsigned int i;
+static void WINAPI propset_destroy( struct winrt_obj *obj )
+{
+    struct prop_set *impl = CONTAINING_RECORD( obj, struct prop_set, core );
+    unsigned int i;
 
-        for (i = 0; i < impl->count; i++) free( impl->entries[i].name );
-        if (impl->compositor)
-            IInspectable_Release( (IInspectable *)&impl->compositor->ICompositor_iface );
-        free( impl );
-    }
-    return ref;
+    for (i = 0; i < impl->count; i++) free( impl->entries[i].name );
+    if (impl->compositor)
+        IInspectable_Release( (IInspectable *)&impl->compositor->ICompositor_iface );
+    free( impl );
 }
 
 static HRESULT WINAPI propset_GetIids( struct ICompositionPropertySet *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &propset_type, iid_count, iids );
 }
 
 static HRESULT WINAPI propset_GetRuntimeClassName( struct ICompositionPropertySet *iface, HSTRING *class_name )
@@ -238,8 +208,8 @@ static HRESULT WINAPI propset_GetRuntimeClassName( struct ICompositionPropertySe
 
 static HRESULT WINAPI propset_GetTrustLevel( struct ICompositionPropertySet *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI propset_InsertColor( struct ICompositionPropertySet *iface, HSTRING name, Color value )
@@ -631,7 +601,7 @@ struct prop_set *prop_set_create( struct compositor *compositor )
     impl->IClosable_iface.lpVtbl = &propset_closable_vtbl;
     impl->IAnimationObject_iface.lpVtbl = (const struct IInspectableVtbl *)propset_anim_obj_vtbl;
     impl->ICompositionObject4_iface.lpVtbl = (const struct IInspectableVtbl *)propset_obj4_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &propset_type, &impl->ICompositionPropertySet_iface );
     impl->compositor = compositor;
     if (compositor) IInspectable_AddRef( (IInspectable *)&compositor->ICompositor_iface );
     return impl;

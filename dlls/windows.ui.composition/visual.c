@@ -27,6 +27,72 @@ static const GUID IID_IShapeVisual_local =
     { 0xb47ce2f7, 0x9a88, 0x42c4, { 0x9e, 0x87, 0x2e, 0x50, 0x0c, 0xa8, 0x68, 0x8c } };
 static const GUID IID_IRedirectVisual_local =
     { 0x8cc6e340, 0x8b75, 0x5422, { 0xb0, 0x6f, 0x09, 0xff, 0xe9, 0xf8, 0x61, 0x7e } };
+static const GUID IID_IVisual2_local =
+    { 0x401b61bb, 0x0007, 0x4363, { 0xb1, 0xf3, 0x6b, 0xcc, 0x00, 0x3f, 0xb8, 0x3e } };
+static const GUID IID_ISpriteVisual2_local =
+    { 0x588c9664, 0x997a, 0x4850, { 0x91, 0xfe, 0x53, 0xcb, 0x58, 0xf8, 0x1c, 0xe9 } };
+static const GUID IID_ICompositionObject2_local =
+    { 0x3052b611, 0x56c3, 0x4c3e, { 0x8b, 0xf3, 0xf6, 0xe1, 0xad, 0x47, 0x3f, 0x06 } };
+static const GUID IID_ICompositionObject2_winrt =
+    { 0xef874ea1, 0x5cff, 0x4b68, { 0x9e, 0x30, 0xa1, 0x51, 0x9d, 0x08, 0xba, 0x03 } };
+static const GUID IID_ICompositionObject4_local =
+    { 0xf2bd13c3, 0xba7e, 0x4b0f, { 0x91, 0x26, 0xff, 0xb7, 0x53, 0x6b, 0x81, 0x76 } };
+static const GUID IID_ICompositionObject4_winrt =
+    { 0x0bb3784c, 0x346b, 0x4a7c, { 0x96, 0x6b, 0x73, 0x10, 0x96, 0x65, 0x53, 0xd5 } };
+static const GUID IID_IAnimationObject_local =
+    { 0xe7141e0a, 0x04b8, 0x4fc5, { 0xa4, 0xdc, 0x19, 0x53, 0x92, 0xe5, 0x78, 0x07 } };
+static const GUID IID_IVisual_Calc4_local =
+    { 0x9476bf11, 0xe24b, 0x5bf9, { 0x9e, 0xbe, 0x62, 0x74, 0x10, 0x9b, 0x27, 0x11 } };
+static const GUID IID_ICompositionObject_WinUI =
+    { 0x0e583d49, 0xfb5e, 0x5481, { 0xa4, 0x26, 0xd3, 0xc4, 0x1e, 0x05, 0x9a, 0x5a } };
+static const GUID IID_IVisual_WinUI2 =
+    { 0xc0eeab6c, 0xc897, 0x5ac6, { 0xa1, 0xc9, 0x63, 0xab, 0xd5, 0x05, 0x5b, 0x9b } };
+
+#define VISUAL_COMMON_FACES                                                                       \
+    { &IID_IVisual, offsetof( struct visual, IVisual_iface ) },                                   \
+    { &IID_IVisual_WinUI2, offsetof( struct visual, IVisual_iface ) },                            \
+    { &IID_IVisualFactory, offsetof( struct visual, IVisual_iface ) },                            \
+    { &IID_IContainerVisualFactory, offsetof( struct visual, IVisual_iface ) },                   \
+    { &IID_IContainerVisual, offsetof( struct visual, IContainerVisual_iface ) },                 \
+    { &IID_IShapeVisual_local, offsetof( struct visual, IShapeVisual_iface ) },                   \
+    { &IID_IRedirectVisual_local, offsetof( struct visual, IRedirectVisual_iface ) },             \
+    { &IID_IVisual2_local, offsetof( struct visual, IVisual2_iface ) },                           \
+    { &IID_ISpriteVisual2_local, offsetof( struct visual, ISpriteVisual2_iface ) },               \
+    { &IID_IAnimationObject_local, offsetof( struct visual, IVisual3_iface ) },                           \
+    { &IID_IVisual_Calc4_local, offsetof( struct visual, IVisual3_iface ) },                      \
+    { &IID_ICompositionObject4_winrt, offsetof( struct visual, ICompositionObject4_iface ) },     \
+    { &IID_ICompositionObject4_local, offsetof( struct visual, ICompositionObject4Alt_iface ) },  \
+    { &IID_ICompositionObject2_local, offsetof( struct visual, ICompositionObject2_iface ) },     \
+    { &IID_ICompositionObject2_winrt, offsetof( struct visual, ICompositionObject2_iface ) },     \
+    { &IID_ICompositionObject, offsetof( struct visual, ICompositionObject_iface ) },            \
+    { &IID_ICompositionObject_WinUI, offsetof( struct visual, ICompositionObject_WinUI_iface ) }, \
+    { &IID_IClosable, offsetof( struct visual, IClosable_iface ) }
+
+static const struct winrt_flat_face_entry visual_container_faces[] =
+{
+    VISUAL_COMMON_FACES,
+};
+static const struct winrt_flat_face_entry visual_sprite_faces[] =
+{
+    VISUAL_COMMON_FACES,
+    { &IID_ISpriteVisual, offsetof( struct visual, ISpriteVisual_iface ) },
+};
+
+static void WINAPI visual_destroy( struct winrt_obj *obj );
+static const struct winrt_type visual_container_type =
+{
+    "Windows.UI.Composition.ContainerVisual",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, visual_destroy, NULL, 0,
+    visual_container_faces, ARRAY_SIZE( visual_container_faces ),
+};
+static const struct winrt_type visual_sprite_type =
+{
+    "Windows.UI.Composition.SpriteVisual",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, visual_destroy, NULL, 0,
+    visual_sprite_faces, ARRAY_SIZE( visual_sprite_faces ),
+};
 
 static inline struct visual *impl_from_IVisual( struct IVisual *iface )
 {
@@ -54,11 +120,6 @@ static inline struct visual *impl_from_ISpriteVisual( struct ISpriteVisual *ifac
     return CONTAINING_RECORD( iface, struct visual, ISpriteVisual_iface );
 }
 
-static const GUID IID_ICompositionObject_WinUI =
-    {0x0e583d49, 0xfb5e, 0x5481, {0xa4, 0x26, 0xd3, 0xc4, 0x1e, 0x05, 0x9a, 0x5a}};
-static const GUID IID_IVisual_WinUI2 =
-    {0xc0eeab6c, 0xc897, 0x5ac6, {0xa1, 0xc9, 0x63, 0xab, 0xd5, 0x05, 0x5b, 0x9b}};
-
 static HRESULT WINAPI visual_QueryInterface( struct IVisual *iface, REFIID iid, void **out )
 {
     struct visual *impl = impl_from_IVisual( iface );
@@ -66,120 +127,6 @@ static HRESULT WINAPI visual_QueryInterface( struct IVisual *iface, REFIID iid, 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown )
-        || IsEqualGUID( iid, &IID_IInspectable )
-        || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_IVisual )
-        || IsEqualGUID( iid, &IID_IVisual_WinUI2 ))
-    {
-        *out = &impl->IVisual_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IContainerVisual ))
-    {
-        *out = &impl->IContainerVisual_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ISpriteVisual ))
-    {
-        if (!impl->is_sprite)
-        {
-            TRACE( "IID_ISpriteVisual requested on a ContainerVisual, returning E_NOINTERFACE.\n" );
-            *out = NULL;
-            return E_NOINTERFACE;
-        }
-        *out = &impl->ISpriteVisual_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IShapeVisual_local ))
-    {
-        *out = &impl->IShapeVisual_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IRedirectVisual_local ))
-    {
-        *out = &impl->IRedirectVisual_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    {
-        static const GUID IID_IVisual2_local =
-            { 0x401b61bb, 0x0007, 0x4363, { 0xb1, 0xf3, 0x6b, 0xcc, 0x00, 0x3f, 0xb8, 0x3e } };
-        static const GUID IID_ISpriteVisual2_local =
-            { 0x588c9664, 0x997a, 0x4850, { 0x91, 0xfe, 0x53, 0xcb, 0x58, 0xf8, 0x1c, 0xe9 } };
-        static const GUID IID_ICompositionObject2_local =
-            { 0x3052b611, 0x56c3, 0x4c3e, { 0x8b, 0xf3, 0xf6, 0xe1, 0xad, 0x47, 0x3f, 0x06 } };
-        static const GUID IID_ICompositionObject2_winrt =
-            { 0xef874ea1, 0x5cff, 0x4b68, { 0x9e, 0x30, 0xa1, 0x51, 0x9d, 0x08, 0xba, 0x03 } };
-        static const GUID IID_ICompositionObject4_local =
-            { 0xf2bd13c3, 0xba7e, 0x4b0f, { 0x91, 0x26, 0xff, 0xb7, 0x53, 0x6b, 0x81, 0x76 } };
-        static const GUID IID_ICompositionObject4_winrt =
-            { 0x0bb3784c, 0x346b, 0x4a7c, { 0x96, 0x6b, 0x73, 0x10, 0x96, 0x65, 0x53, 0xd5 } };
-        static const GUID IID_IVisual3_local =
-            { 0xe7141e0a, 0x04b8, 0x4fc5, { 0xa4, 0xdc, 0x19, 0x53, 0x92, 0xe5, 0x78, 0x07 } };
-        static const GUID IID_IVisual_Calc4_local =
-            { 0x9476bf11, 0xe24b, 0x5bf9, { 0x9e, 0xbe, 0x62, 0x74, 0x10, 0x9b, 0x27, 0x11 } };
-        if (IsEqualGUID( iid, &IID_ICompositionObject4_winrt ))
-        {
-            *out = &impl->ICompositionObject4_iface;
-            IInspectable_AddRef( (IInspectable *)*out );
-            return S_OK;
-        }
-        if (IsEqualGUID( iid, &IID_ICompositionObject4_local ))
-        {
-            *out = &impl->ICompositionObject4Alt_iface;
-            IInspectable_AddRef( (IInspectable *)*out );
-            return S_OK;
-        }
-        if (IsEqualGUID( iid, &IID_IVisual2_local ))
-        {
-            *out = &impl->IVisual2_iface;
-            IInspectable_AddRef( (IInspectable *)*out );
-            return S_OK;
-        }
-        if (IsEqualGUID( iid, &IID_IVisual3_local ) || IsEqualGUID( iid, &IID_IVisual_Calc4_local ))
-        {
-            *out = &impl->IVisual3_iface;
-            IInspectable_AddRef( (IInspectable *)*out );
-            return S_OK;
-        }
-        if (IsEqualGUID( iid, &IID_ISpriteVisual2_local ))
-        {
-            *out = &impl->ISpriteVisual2_iface;
-            IInspectable_AddRef( (IInspectable *)*out );
-            return S_OK;
-        }
-        if (IsEqualGUID( iid, &IID_ICompositionObject2_local ) ||
-            IsEqualGUID( iid, &IID_ICompositionObject2_winrt ))
-        {
-            *out = &impl->ICompositionObject2_iface;
-            IInspectable_AddRef( (IInspectable *)*out );
-            return S_OK;
-        }
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObject ))
-    {
-        *out = &impl->ICompositionObject_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObject_WinUI ))
-    {
-        *out = &impl->ICompositionObject_WinUI_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
     if (IsEqualGUID( iid, &IID_IDCompositionVisual ) || IsEqualGUID( iid, &IID_IDCompositionVisual2 ))
     {
         if (!impl->dcomp_visual)
@@ -191,26 +138,13 @@ static HRESULT WINAPI visual_QueryInterface( struct IVisual *iface, REFIID iid, 
         IDCompositionVisual_AddRef( impl->dcomp_visual );
         return S_OK;
     }
-    /* Public composable factory interfaces; the composition tree is a stub, so
-     * these return the object itself (the IInspectable prologue is shared). */
-    if (IsEqualGUID( iid, &IID_IVisualFactory ) || IsEqualGUID( iid, &IID_IContainerVisualFactory ))
-    {
-        *out = &impl->IVisual_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    if (is_reference_tracker_target( iid ))
-        return comp_tracker_face_qi( iid, iface, out );
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI visual_AddRef( struct IVisual *iface )
 {
     struct visual *impl = impl_from_IVisual( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -218,32 +152,34 @@ static ULONG WINAPI visual_AddRef( struct IVisual *iface )
 static ULONG WINAPI visual_Release( struct IVisual *iface )
 {
     struct visual *impl = impl_from_IVisual( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->children) IInspectable_Release( (IInspectable *)&impl->children->IVisualCollection_iface );
-        if (impl->shapes) IInspectable_Release( (IInspectable *)impl->shapes );
-        if (impl->view_box) IInspectable_Release( (IInspectable *)impl->view_box );
-        if (impl->redirect_source) IInspectable_Release( (IInspectable *)impl->redirect_source );
-        if (impl->brush) IInspectable_Release( (IInspectable *)impl->brush );
-        if (impl->clip) IInspectable_Release( (IInspectable *)impl->clip );
-        if (impl->properties)
-            IInspectable_Release( (IInspectable *)prop_set_get_iface( impl->properties ) );
-        if (impl->dcomp_visual)
-            IDCompositionVisual_Release( impl->dcomp_visual );
-        if (impl->compositor)
-            IInspectable_Release( (IInspectable *)&impl->compositor->ICompositor_iface );
-        free( impl );
-    }
     return ref;
+}
+
+static void WINAPI visual_destroy( struct winrt_obj *obj )
+{
+    struct visual *impl = CONTAINING_RECORD( obj, struct visual, core );
+
+    if (impl->children) IInspectable_Release( (IInspectable *)&impl->children->IVisualCollection_iface );
+    if (impl->shapes) IInspectable_Release( (IInspectable *)impl->shapes );
+    if (impl->view_box) IInspectable_Release( (IInspectable *)impl->view_box );
+    if (impl->redirect_source) IInspectable_Release( (IInspectable *)impl->redirect_source );
+    if (impl->brush) IInspectable_Release( (IInspectable *)impl->brush );
+    if (impl->clip) IInspectable_Release( (IInspectable *)impl->clip );
+    if (impl->properties)
+        IInspectable_Release( (IInspectable *)prop_set_get_iface( impl->properties ) );
+    if (impl->dcomp_visual)
+        IDCompositionVisual_Release( impl->dcomp_visual );
+    if (impl->compositor)
+        IInspectable_Release( (IInspectable *)&impl->compositor->ICompositor_iface );
+    free( impl );
 }
 
 static HRESULT WINAPI visual_GetIids( struct IVisual *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    struct visual *impl = impl_from_IVisual( iface );
+    return winrt_obj_get_iids( impl->core.type, iid_count, iids );
 }
 
 static HRESULT WINAPI visual_GetRuntimeClassName( struct IVisual *iface, HSTRING *class_name )
@@ -258,8 +194,8 @@ static HRESULT WINAPI visual_GetRuntimeClassName( struct IVisual *iface, HSTRING
 
 static HRESULT WINAPI visual_GetTrustLevel( struct IVisual *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 #define VISUAL_GETTER_VECTOR2( name, field ) \
@@ -1293,7 +1229,8 @@ static struct visual *visual_create( struct compositor *compositor, BOOL is_spri
     impl->ICompositionObject4_iface.lpVtbl = (const struct IInspectableVtbl *)visual_obj4_vtbl;
     impl->ICompositionObject4Alt_iface.lpVtbl = (const struct IInspectableVtbl *)visual_obj4_alt_vtbl;
     impl->IClosable_iface.lpVtbl = &visual_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, is_sprite ? &visual_sprite_type : &visual_container_type,
+                         &impl->IVisual_iface );
     impl->compositor = compositor;
     impl->is_sprite = is_sprite;
     impl->is_shape = is_shape;
@@ -1344,6 +1281,21 @@ static inline struct visual_collection *impl_from_IVisualCollection( struct IVis
     return CONTAINING_RECORD( iface, struct visual_collection, IVisualCollection_iface );
 }
 
+static void WINAPI visual_collection_destroy( struct winrt_obj *obj );
+static const struct winrt_flat_face_entry collection_faces[] =
+{
+    { &IID_IVisualCollection, offsetof( struct visual_collection, IVisualCollection_iface ) },
+    { &IID_ICompositionObject, offsetof( struct visual_collection, ICompositionObject_iface ) },
+    { &IID_IClosable, offsetof( struct visual_collection, IClosable_iface ) },
+    { &IID_IIterable_Visual, offsetof( struct visual_collection, IIterable_iface ) },
+};
+static const struct winrt_type collection_type =
+{
+    "Windows.UI.Composition.VisualCollection",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, visual_collection_destroy, NULL, 0,
+    collection_faces, ARRAY_SIZE( collection_faces ),
+};
 
 static HRESULT WINAPI collection_QueryInterface( struct IVisualCollection *iface, REFIID iid, void **out )
 {
@@ -1352,77 +1304,43 @@ static HRESULT WINAPI collection_QueryInterface( struct IVisualCollection *iface
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown )
-        || IsEqualGUID( iid, &IID_IInspectable )
-        || IsEqualGUID( iid, &IID_IAgileObject )
-        || IsEqualGUID( iid, &IID_IVisualCollection ))
-    {
-        *out = &impl->IVisualCollection_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IIterable_Visual ))
-    {
-        *out = &impl->IIterable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICompositionObject ))
-    {
-        *out = &impl->ICompositionObject_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    if (is_reference_tracker_target( iid ))
-        return comp_tracker_face_qi( iid, iface, out );
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI collection_AddRef( struct IVisualCollection *iface )
 {
     struct visual_collection *impl = impl_from_IVisualCollection( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI collection_Release( struct IVisualCollection *iface )
 {
     struct visual_collection *impl = impl_from_IVisualCollection( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
+}
 
-    if (!ref)
+static void WINAPI visual_collection_destroy( struct winrt_obj *obj )
+{
+    struct visual_collection *impl = CONTAINING_RECORD( obj, struct visual_collection, core );
+    unsigned int i;
+
+    for (i = 0; i < impl->count; i++)
     {
-        unsigned int i;
-
-        for (i = 0; i < impl->count; i++)
-        {
-            struct visual *child = impl->items[i];
-            if (impl->owner && impl->owner->dcomp_visual && child->dcomp_visual)
-                IDCompositionVisual_RemoveVisual( impl->owner->dcomp_visual, child->dcomp_visual );
-            if (child->parent == impl->owner) visual_reparent( child, NULL );
-            IInspectable_Release( (IInspectable *)&child->IVisual_iface );
-        }
-        free( impl->items );
-        if (impl->compositor)
-            IInspectable_Release( (IInspectable *)&impl->compositor->ICompositor_iface );
-        free( impl );
+        struct visual *child = impl->items[i];
+        if (impl->owner && impl->owner->dcomp_visual && child->dcomp_visual)
+            IDCompositionVisual_RemoveVisual( impl->owner->dcomp_visual, child->dcomp_visual );
+        if (child->parent == impl->owner) visual_reparent( child, NULL );
+        IInspectable_Release( (IInspectable *)&child->IVisual_iface );
     }
-    return ref;
+    free( impl->items );
+    if (impl->compositor)
+        IInspectable_Release( (IInspectable *)&impl->compositor->ICompositor_iface );
+    free( impl );
 }
 
 static HRESULT WINAPI collection_GetIids( struct IVisualCollection *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &collection_type, iid_count, iids );
 }
 
 static HRESULT WINAPI collection_GetRuntimeClassName( struct IVisualCollection *iface, HSTRING *class_name )
@@ -1433,8 +1351,8 @@ static HRESULT WINAPI collection_GetRuntimeClassName( struct IVisualCollection *
 
 static HRESULT WINAPI collection_GetTrustLevel( struct IVisualCollection *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static int collection_find( struct visual_collection *impl, struct visual *child )
@@ -1687,37 +1605,45 @@ static const struct IClosableVtbl collection_closable_vtbl =
 struct visual_iterator
 {
     const void *const *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     struct visual_collection *col;
     unsigned int idx;
 };
 
+static void WINAPI visual_iterator_destroy( struct winrt_obj *obj );
+static const struct winrt_flat_face_entry visual_iterator_faces[] =
+{
+    { &IID_IIterator_Visual, offsetof( struct visual_iterator, vtbl ) },
+};
+static const struct winrt_type visual_iterator_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<Windows.UI.Composition.Visual>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, visual_iterator_destroy, NULL, 0,
+    visual_iterator_faces, ARRAY_SIZE( visual_iterator_faces ),
+};
+
+static void WINAPI visual_iterator_destroy( struct winrt_obj *obj )
+{
+    struct visual_iterator *it = CONTAINING_RECORD( obj, struct visual_iterator, core );
+
+    if (it->col) IInspectable_Release( (IInspectable *)&it->col->IVisualCollection_iface );
+    free( it );
+}
+
 static HRESULT WINAPI visual_iter_QI( void *iface, REFIID iid, void **out )
 {
-    struct visual_iterator *it = iface;
+    struct visual_iterator *it = CONTAINING_RECORD( iface, struct visual_iterator, vtbl );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IIterator_Visual ))
-    {
-        *out = iface;
-        InterlockedIncrement( &it->ref );
-        return S_OK;
-    }
-    return comp_tracker_face_qi( iid, iface, out );
+    return winrt_obj_qi( &it->core, iface, iid, out );
 }
-static ULONG WINAPI visual_iter_AddRef( void *iface ) { return InterlockedIncrement( &((struct visual_iterator *)iface)->ref ); }
-static ULONG WINAPI visual_iter_Release( void *iface )
+static ULONG WINAPI visual_iter_AddRef( void *iface ) { return winrt_obj_addref( &((struct visual_iterator *)iface)->core ); }
+static ULONG WINAPI visual_iter_Release( void *iface ) { return winrt_obj_release( &((struct visual_iterator *)iface)->core ); }
+static HRESULT WINAPI visual_iter_GetIids( void *iface, ULONG *c, IID **i )
 {
-    struct visual_iterator *it = iface;
-    ULONG r = InterlockedDecrement( &it->ref );
-    if (!r)
-    {
-        if (it->col) IInspectable_Release( (IInspectable *)&it->col->IVisualCollection_iface );
-        free( it );
-    }
-    return r;
+    return winrt_obj_get_iids( &visual_iterator_type, c, i );
 }
-static HRESULT WINAPI visual_iter_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI visual_iter_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.Foundation.Collections.IIterator`1<Windows.UI.Composition.Visual>";
@@ -1787,7 +1713,7 @@ static HRESULT WINAPI col_iter_First( void *iface, void **out )
     if (!out) return E_POINTER;
     if (!(it = calloc( 1, sizeof(*it) ))) return E_OUTOFMEMORY;
     it->vtbl = visual_iter_vtbl;
-    it->ref = 1;
+    winrt_obj_init_flat( &it->core, &visual_iterator_type, &it->vtbl );
     it->col = col;
     IInspectable_AddRef( (IInspectable *)&col->IVisualCollection_iface );
     *out = it;
@@ -1809,7 +1735,7 @@ static struct visual_collection *visual_collection_create( struct compositor *co
     impl->ICompositionObject_iface.lpVtbl = &collection_object_vtbl;
     impl->IClosable_iface.lpVtbl = &collection_closable_vtbl;
     impl->IIterable_iface.lpVtbl = (const struct IInspectableVtbl *)collection_iterable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &collection_type, &impl->IVisualCollection_iface );
     impl->compositor = compositor;
     impl->owner = owner;
     if (compositor) IInspectable_AddRef( (IInspectable *)&compositor->ICompositor_iface );
