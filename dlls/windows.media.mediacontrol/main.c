@@ -38,13 +38,40 @@ extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count
 
 static EventRegistrationToken dummy_token = {.value = 0xdeadbeef};
 
+static HRESULT WINAPI media_control_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+        return RoapiGetTrackerFace( obj->base, 20, 0, out );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
 struct media_control_statics
 {
     IActivationFactory IActivationFactory_iface;
     ISystemMediaTransportControlsInterop ISystemMediaTransportControlsInterop_iface;
     ISystemMediaTransportControlsStatics ISystemMediaTransportControlsStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static const struct winrt_flat_face_entry media_control_statics_faces[] =
+{
+    { &IID_IActivationFactory,
+      offsetof( struct media_control_statics, IActivationFactory_iface ) },
+    { &IID_ISystemMediaTransportControlsInterop,
+      offsetof( struct media_control_statics, ISystemMediaTransportControlsInterop_iface ) },
+    { &IID_ISystemMediaTransportControlsStatics,
+      offsetof( struct media_control_statics, ISystemMediaTransportControlsStatics_iface ) },
+};
+static const struct winrt_type media_control_statics_type =
+{
+    "Windows.Media.SystemMediaTransportControls",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    media_control_statics_faces, ARRAY_SIZE( media_control_statics_faces ),
+};
+
+static struct media_control_statics media_control_statics;
 
 static inline struct media_control_statics *impl_from_IActivationFactory( IActivationFactory *iface )
 {
@@ -53,74 +80,42 @@ static inline struct media_control_statics *impl_from_IActivationFactory( IActiv
 
 static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
-    struct media_control_statics *impl = impl_from_IActivationFactory( iface );
-
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_ISystemMediaTransportControlsInterop ))
-    {
-        *out = &impl->ISystemMediaTransportControlsInterop_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_ISystemMediaTransportControlsStatics ))
-    {
-        *out = &impl->ISystemMediaTransportControlsStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( impl, 20, 0, out );
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &media_control_statics.core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
-    struct media_control_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &media_control_statics.core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
 
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
-    struct media_control_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &media_control_statics.core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &media_control_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR cls[] = L"Windows.Media.SystemMediaTransportControls";
+
+    return WindowsCreateString( cls, ARRAY_SIZE( cls ) - 1, class_name );
 }
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT media_control_activate( IInspectable **instance );
@@ -149,12 +144,38 @@ struct music_properties
 {
     IMusicDisplayProperties IMusicDisplayProperties_iface;
     IMusicDisplayProperties2 IMusicDisplayProperties2_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     HSTRING album_title;
     HSTRING album_artist;
     HSTRING artist;
     HSTRING title;
+};
+
+static void WINAPI music_properties_destroy( struct winrt_obj *obj )
+{
+    struct music_properties *impl = CONTAINING_RECORD( obj, struct music_properties, core );
+
+    WindowsDeleteString( impl->album_title );
+    WindowsDeleteString( impl->album_artist );
+    WindowsDeleteString( impl->artist );
+    WindowsDeleteString( impl->title );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry music_properties_faces[] =
+{
+    { &IID_IMusicDisplayProperties,
+      offsetof( struct music_properties, IMusicDisplayProperties_iface ) },
+    { &IID_IMusicDisplayProperties2,
+      offsetof( struct music_properties, IMusicDisplayProperties2_iface ) },
+};
+static const struct winrt_type music_properties_type =
+{
+    "Windows.Media.MusicDisplayProperties",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, music_properties_destroy, NULL, 0,
+    music_properties_faces, ARRAY_SIZE( music_properties_faces ),
 };
 
 static inline struct music_properties *impl_from_IMusicDisplayProperties( IMusicDisplayProperties *iface )
@@ -168,35 +189,14 @@ static HRESULT WINAPI music_properties_QueryInterface( IMusicDisplayProperties *
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IMusicDisplayProperties ))
-    {
-        *out = &impl->IMusicDisplayProperties_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IMusicDisplayProperties2 ))
-    {
-        *out = &impl->IMusicDisplayProperties2_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( impl, 20, 0, out );
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI music_properties_AddRef( IMusicDisplayProperties *iface )
 {
     struct music_properties *impl = impl_from_IMusicDisplayProperties( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -204,37 +204,28 @@ static ULONG WINAPI music_properties_AddRef( IMusicDisplayProperties *iface )
 static ULONG WINAPI music_properties_Release( IMusicDisplayProperties *iface )
 {
     struct music_properties *impl = impl_from_IMusicDisplayProperties( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        WindowsDeleteString( impl->album_title );
-        WindowsDeleteString( impl->album_artist );
-        WindowsDeleteString( impl->artist );
-        WindowsDeleteString( impl->title );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI music_properties_GetIids( IMusicDisplayProperties *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &music_properties_type, iid_count, iids );
 }
 
 static HRESULT WINAPI music_properties_GetRuntimeClassName( IMusicDisplayProperties *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR cls[] = L"Windows.Media.MusicDisplayProperties";
+
+    return WindowsCreateString( cls, ARRAY_SIZE( cls ) - 1, class_name );
 }
 
 static HRESULT WINAPI music_properties_GetTrustLevel( IMusicDisplayProperties *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI music_properties_get_Title( IMusicDisplayProperties *iface, HSTRING *value )
@@ -355,10 +346,32 @@ static const struct IMusicDisplayProperties2Vtbl music_properties2_vtbl =
 struct video_properties
 {
     IVideoDisplayProperties IVideoDisplayProperties_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     HSTRING subtitle;
     HSTRING title;
+};
+
+static void WINAPI video_properties_destroy( struct winrt_obj *obj )
+{
+    struct video_properties *impl = CONTAINING_RECORD( obj, struct video_properties, core );
+
+    WindowsDeleteString( impl->subtitle );
+    WindowsDeleteString( impl->title );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry video_properties_faces[] =
+{
+    { &IID_IVideoDisplayProperties,
+      offsetof( struct video_properties, IVideoDisplayProperties_iface ) },
+};
+static const struct winrt_type video_properties_type =
+{
+    "Windows.Media.VideoDisplayProperties",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, video_properties_destroy, NULL, 0,
+    video_properties_faces, ARRAY_SIZE( video_properties_faces ),
 };
 
 static inline struct video_properties *impl_from_IVideoDisplayProperties( IVideoDisplayProperties *iface )
@@ -372,28 +385,14 @@ static HRESULT WINAPI video_properties_QueryInterface( IVideoDisplayProperties *
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IVideoDisplayProperties ))
-    {
-        *out = &impl->IVideoDisplayProperties_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( impl, 20, 0, out );
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI video_properties_AddRef( IVideoDisplayProperties *iface )
 {
     struct video_properties *impl = impl_from_IVideoDisplayProperties( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -401,35 +400,28 @@ static ULONG WINAPI video_properties_AddRef( IVideoDisplayProperties *iface )
 static ULONG WINAPI video_properties_Release( IVideoDisplayProperties *iface )
 {
     struct video_properties *impl = impl_from_IVideoDisplayProperties( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        WindowsDeleteString( impl->subtitle );
-        WindowsDeleteString( impl->title );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI video_properties_GetIids( IVideoDisplayProperties *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &video_properties_type, iid_count, iids );
 }
 
 static HRESULT WINAPI video_properties_GetRuntimeClassName( IVideoDisplayProperties *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR cls[] = L"Windows.Media.VideoDisplayProperties";
+
+    return WindowsCreateString( cls, ARRAY_SIZE( cls ) - 1, class_name );
 }
 
 static HRESULT WINAPI video_properties_GetTrustLevel( IVideoDisplayProperties *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI video_properties_get_Title( IVideoDisplayProperties *iface, HSTRING *value )
@@ -481,11 +473,34 @@ static const struct IVideoDisplayPropertiesVtbl video_properties_vtbl =
 struct display_updater
 {
     ISystemMediaTransportControlsDisplayUpdater ISystemMediaTransportControlsDisplayUpdater_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     MediaPlaybackType playback_type;
     struct music_properties *music;
     struct video_properties *video;
+};
+
+static void WINAPI display_updater_destroy( struct winrt_obj *obj )
+{
+    struct display_updater *impl =
+        CONTAINING_RECORD( obj, struct display_updater, core );
+
+    if (impl->music) IMusicDisplayProperties_Release( &impl->music->IMusicDisplayProperties_iface );
+    if (impl->video) IVideoDisplayProperties_Release( &impl->video->IVideoDisplayProperties_iface );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry display_updater_faces[] =
+{
+    { &IID_ISystemMediaTransportControlsDisplayUpdater,
+      offsetof( struct display_updater, ISystemMediaTransportControlsDisplayUpdater_iface ) },
+};
+static const struct winrt_type display_updater_type =
+{
+    "Windows.Media.SystemMediaTransportControlsDisplayUpdater",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, display_updater_destroy, NULL, 0,
+    display_updater_faces, ARRAY_SIZE( display_updater_faces ),
 };
 
 static inline struct display_updater *impl_from_ISystemMediaTransportControlsDisplayUpdater( ISystemMediaTransportControlsDisplayUpdater *iface )
@@ -499,28 +514,14 @@ static HRESULT WINAPI display_updater_QueryInterface( ISystemMediaTransportContr
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ISystemMediaTransportControlsDisplayUpdater ))
-    {
-        *out = &impl->ISystemMediaTransportControlsDisplayUpdater_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( impl, 20, 0, out );
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI display_updater_AddRef( ISystemMediaTransportControlsDisplayUpdater *iface )
 {
     struct display_updater *impl = impl_from_ISystemMediaTransportControlsDisplayUpdater( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -528,35 +529,28 @@ static ULONG WINAPI display_updater_AddRef( ISystemMediaTransportControlsDisplay
 static ULONG WINAPI display_updater_Release( ISystemMediaTransportControlsDisplayUpdater *iface )
 {
     struct display_updater *impl = impl_from_ISystemMediaTransportControlsDisplayUpdater( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->music) IMusicDisplayProperties_Release( &impl->music->IMusicDisplayProperties_iface );
-        if (impl->video) IVideoDisplayProperties_Release( &impl->video->IVideoDisplayProperties_iface );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI display_updater_GetIids( ISystemMediaTransportControlsDisplayUpdater *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &display_updater_type, iid_count, iids );
 }
 
 static HRESULT WINAPI display_updater_GetRuntimeClassName( ISystemMediaTransportControlsDisplayUpdater *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR cls[] = L"Windows.Media.SystemMediaTransportControlsDisplayUpdater";
+
+    return WindowsCreateString( cls, ARRAY_SIZE( cls ) - 1, class_name );
 }
 
 static HRESULT WINAPI display_updater_GetTrustLevel( ISystemMediaTransportControlsDisplayUpdater *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI display_updater_get_Type( ISystemMediaTransportControlsDisplayUpdater *iface, MediaPlaybackType *value )
@@ -619,7 +613,9 @@ static HRESULT WINAPI display_updater_get_MusicProperties( ISystemMediaTransport
         if (!(props = calloc( 1, sizeof(*props) ))) return E_OUTOFMEMORY;
         props->IMusicDisplayProperties_iface.lpVtbl = &music_properties_vtbl;
         props->IMusicDisplayProperties2_iface.lpVtbl = &music_properties2_vtbl;
-        props->ref = 1;
+        winrt_obj_init_flat( &props->core, &music_properties_type,
+                             &props->IMusicDisplayProperties_iface );
+        props->core.tracker_face = media_control_tracker_face;
         impl->music = props;
     }
 
@@ -640,7 +636,9 @@ static HRESULT WINAPI display_updater_get_VideoProperties( ISystemMediaTransport
 
         if (!(props = calloc( 1, sizeof(*props) ))) return E_OUTOFMEMORY;
         props->IVideoDisplayProperties_iface.lpVtbl = &video_properties_vtbl;
-        props->ref = 1;
+        winrt_obj_init_flat( &props->core, &video_properties_type,
+                             &props->IVideoDisplayProperties_iface );
+        props->core.tracker_face = media_control_tracker_face;
         impl->video = props;
     }
 
@@ -747,9 +745,28 @@ static const struct ISystemMediaTransportControlsDisplayUpdaterVtbl display_upda
 struct button_pressed_args
 {
     ISystemMediaTransportControlsButtonPressedEventArgs ISystemMediaTransportControlsButtonPressedEventArgs_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     SystemMediaTransportControlsButton button;
+};
+
+static void WINAPI button_pressed_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct button_pressed_args, core ) );
+}
+
+static const struct winrt_flat_face_entry button_pressed_args_faces[] =
+{
+    { &IID_ISystemMediaTransportControlsButtonPressedEventArgs,
+      offsetof( struct button_pressed_args,
+                ISystemMediaTransportControlsButtonPressedEventArgs_iface ) },
+};
+static const struct winrt_type button_pressed_args_type =
+{
+    "Windows.Media.SystemMediaTransportControlsButtonPressedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, button_pressed_args_destroy, NULL, 0,
+    button_pressed_args_faces, ARRAY_SIZE( button_pressed_args_faces ),
 };
 
 static inline struct button_pressed_args *impl_from_ISystemMediaTransportControlsButtonPressedEventArgs(
@@ -765,28 +782,14 @@ static HRESULT WINAPI button_pressed_args_QueryInterface( ISystemMediaTransportC
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ISystemMediaTransportControlsButtonPressedEventArgs ))
-    {
-        *out = &impl->ISystemMediaTransportControlsButtonPressedEventArgs_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( impl, 20, 0, out );
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI button_pressed_args_AddRef( ISystemMediaTransportControlsButtonPressedEventArgs *iface )
 {
     struct button_pressed_args *impl = impl_from_ISystemMediaTransportControlsButtonPressedEventArgs( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -794,33 +797,31 @@ static ULONG WINAPI button_pressed_args_AddRef( ISystemMediaTransportControlsBut
 static ULONG WINAPI button_pressed_args_Release( ISystemMediaTransportControlsButtonPressedEventArgs *iface )
 {
     struct button_pressed_args *impl = impl_from_ISystemMediaTransportControlsButtonPressedEventArgs( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref) free( impl );
     return ref;
 }
 
 static HRESULT WINAPI button_pressed_args_GetIids( ISystemMediaTransportControlsButtonPressedEventArgs *iface,
         ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &button_pressed_args_type, iid_count, iids );
 }
 
 static HRESULT WINAPI button_pressed_args_GetRuntimeClassName( ISystemMediaTransportControlsButtonPressedEventArgs *iface,
         HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR cls[] = L"Windows.Media.SystemMediaTransportControlsButtonPressedEventArgs";
+
+    return WindowsCreateString( cls, ARRAY_SIZE( cls ) - 1, class_name );
 }
 
 static HRESULT WINAPI button_pressed_args_GetTrustLevel( ISystemMediaTransportControlsButtonPressedEventArgs *iface,
         TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI button_pressed_args_get_Button( ISystemMediaTransportControlsButtonPressedEventArgs *iface,
@@ -850,7 +851,7 @@ static const struct ISystemMediaTransportControlsButtonPressedEventArgsVtbl butt
 struct media_control
 {
     ISystemMediaTransportControls ISystemMediaTransportControls_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     HWND window;
     struct display_updater *updater;
@@ -861,6 +862,29 @@ struct media_control
     boolean is_previous_enabled;
     boolean is_next_enabled;
     boolean is_enabled;
+};
+
+static void WINAPI media_control_destroy( struct winrt_obj *obj )
+{
+    struct media_control *impl = CONTAINING_RECORD( obj, struct media_control, core );
+
+    if (impl->updater)
+        ISystemMediaTransportControlsDisplayUpdater_Release(
+            &impl->updater->ISystemMediaTransportControlsDisplayUpdater_iface );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry media_control_faces[] =
+{
+    { &IID_ISystemMediaTransportControls,
+      offsetof( struct media_control, ISystemMediaTransportControls_iface ) },
+};
+static const struct winrt_type media_control_type =
+{
+    "Windows.Media.SystemMediaTransportControls",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, media_control_destroy, NULL, 0,
+    media_control_faces, ARRAY_SIZE( media_control_faces ),
 };
 
 static inline struct media_control *impl_from_ISystemMediaTransportControls( ISystemMediaTransportControls *iface )
@@ -886,28 +910,14 @@ static HRESULT WINAPI media_control_QueryInterface( ISystemMediaTransportControl
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ISystemMediaTransportControls ))
-    {
-        *out = &impl->ISystemMediaTransportControls_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( impl, 20, 0, out );
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI media_control_AddRef( ISystemMediaTransportControls *iface )
 {
     struct media_control *impl = impl_from_ISystemMediaTransportControls( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -915,35 +925,28 @@ static ULONG WINAPI media_control_AddRef( ISystemMediaTransportControls *iface )
 static ULONG WINAPI media_control_Release( ISystemMediaTransportControls *iface )
 {
     struct media_control *impl = impl_from_ISystemMediaTransportControls( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->updater)
-            ISystemMediaTransportControlsDisplayUpdater_Release( &impl->updater->ISystemMediaTransportControlsDisplayUpdater_iface );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI media_control_GetIids( ISystemMediaTransportControls *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &media_control_type, iid_count, iids );
 }
 
 static HRESULT WINAPI media_control_GetRuntimeClassName( ISystemMediaTransportControls *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR cls[] = L"Windows.Media.SystemMediaTransportControls";
+
+    return WindowsCreateString( cls, ARRAY_SIZE( cls ) - 1, class_name );
 }
 
 static HRESULT WINAPI media_control_GetTrustLevel( ISystemMediaTransportControls *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI media_control_get_PlaybackStatus( ISystemMediaTransportControls *iface, MediaPlaybackStatus *value )
@@ -979,7 +982,9 @@ static HRESULT media_control_get_updater( struct media_control *impl, ISystemMed
 
         if (!(updater = calloc( 1, sizeof(*updater) ))) return E_OUTOFMEMORY;
         updater->ISystemMediaTransportControlsDisplayUpdater_iface.lpVtbl = &display_updater_vtbl;
-        updater->ref = 1;
+        winrt_obj_init_flat( &updater->core, &display_updater_type,
+                             &updater->ISystemMediaTransportControlsDisplayUpdater_iface );
+        updater->core.tracker_face = media_control_tracker_face;
         impl->updater = updater;
     }
 
@@ -1232,7 +1237,9 @@ static void dispatch_button( SystemMediaTransportControlsButton button )
         ISystemMediaTransportControlsButtonPressedEventArgs *event_args;
 
         args->ISystemMediaTransportControlsButtonPressedEventArgs_iface.lpVtbl = &button_pressed_args_vtbl;
-        args->ref = 1;
+        winrt_obj_init_flat( &args->core, &button_pressed_args_type,
+                             &args->ISystemMediaTransportControlsButtonPressedEventArgs_iface );
+        args->core.tracker_face = media_control_tracker_face;
         args->button = button;
         event_args = &args->ISystemMediaTransportControlsButtonPressedEventArgs_iface;
 
@@ -1397,7 +1404,9 @@ static struct media_control *create_media_control( HWND window )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return NULL;
 
     impl->ISystemMediaTransportControls_iface.lpVtbl = &media_control_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &media_control_type,
+                         &impl->ISystemMediaTransportControls_iface );
+    impl->core.tracker_face = media_control_tracker_face;
     impl->window = window;
     impl->media_playback_status = MediaPlaybackStatus_Closed;
 
@@ -1443,7 +1452,7 @@ static HRESULT WINAPI media_control_statics_GetForWindow( ISystemMediaTransportC
 
     TRACE( "created ISystemMediaTransportControls %p.\n", impl );
 
-    impl->ref = 2;
+    impl->core.refs = 2;
     hr = ISystemMediaTransportControls_QueryInterface( &impl->ISystemMediaTransportControls_iface, riid, control );
     ISystemMediaTransportControls_Release( &impl->ISystemMediaTransportControls_iface );
     return hr;
@@ -1494,7 +1503,6 @@ static struct media_control_statics media_control_statics =
     {&factory_vtbl},
     {&media_control_statics_vtbl},
     {&media_control_statics2_vtbl},
-    1,
 };
 
 static IActivationFactory *media_control_factory = &media_control_statics.IActivationFactory_iface;
@@ -1535,6 +1543,9 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
     switch (reason)
     {
     case DLL_PROCESS_ATTACH:
+        winrt_obj_init_flat( &media_control_statics.core, &media_control_statics_type,
+                             &media_control_statics.IActivationFactory_iface );
+        media_control_statics.core.tracker_face = media_control_tracker_face;
         __wine_init_unix_call();
         InitializeCriticalSection( &button_cs );
         break;

@@ -23,6 +23,7 @@
 #include "windef.h"
 #include "winbase.h"
 #include "winstring.h"
+#include "objbase.h"
 
 #include "roapi.h"
 
@@ -35,6 +36,7 @@
 #include "systemmediatransportcontrolsinterop.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 struct test_handler
 {
@@ -615,6 +617,200 @@ static void test_live( void )
     IActivationFactory_Release( factory );
 }
 
+static BOOL iid_list_has( const IID *iids, ULONG count, const IID *want )
+{
+    ULONG i;
+
+    for (i = 0; i < count; i++)
+        if (IsEqualGUID( &iids[i], want )) return TRUE;
+    return FALSE;
+}
+
+static BOOL check_rcn( unsigned int line, void *obj, const WCHAR *want )
+{
+    HSTRING cls = NULL;
+    const WCHAR *raw;
+    HRESULT hr;
+
+    hr = IInspectable_GetRuntimeClassName( (IInspectable *)obj, &cls );
+    ok_(__FILE__, line)( hr == S_OK && cls, "GetRuntimeClassName hr %#lx.\n", hr );
+    if (!cls) return FALSE;
+    raw = WindowsGetStringRawBuffer( cls, NULL );
+    if (raw && !lstrcmpW( raw, want ))
+    {
+        WindowsDeleteString( cls );
+        return TRUE;
+    }
+    ok_(__FILE__, line)( FALSE, "runtime class %s, expected %s.\n",
+                         wine_dbgstr_w( raw ), wine_dbgstr_w( want ) );
+    WindowsDeleteString( cls );
+    return FALSE;
+}
+
+/* The migrated flat-slot objects serve canonical QI identity, the face IID
+ * table through GetIids, runtime class names, trust level and the preserved
+ * per-instance tracker-face hook. */
+static void test_winrt_flat_faces( void )
+{
+    static const GUID bogus_iid =
+        { 0x0badf003, 0x5678, 0x1234, { 0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x07, 0x18 } };
+    IActivationFactory *factory;
+    ISystemMediaTransportControlsStatics *statics;
+    ISystemMediaTransportControlsDisplayUpdater *updater;
+    IMusicDisplayProperties2 *music2;
+    IMusicDisplayProperties *music;
+    IVideoDisplayProperties *video;
+    ISystemMediaTransportControls *control;
+    IUnknown *unk;
+    IID *iids;
+    TrustLevel level;
+    HSTRING str;
+    ULONG count;
+    HRESULT hr;
+
+    hr = WindowsCreateString( L"Windows.Media.SystemMediaTransportControls", 42, &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK || broken( hr == REGDB_E_CLASSNOTREG ), "got hr %#lx.\n", hr );
+    if (hr == REGDB_E_CLASSNOTREG) return;
+
+    count = 0; iids = NULL;
+    hr = IActivationFactory_GetIids( factory, &count, &iids );
+    ok( hr == S_OK && count == 3 && iids, "factory GetIids hr %#lx count %lu.\n", hr, count );
+    if (iids)
+    {
+        ok( iid_list_has( iids, count, &IID_IActivationFactory ), "missing IActivationFactory.\n" );
+        ok( iid_list_has( iids, count, &IID_ISystemMediaTransportControlsInterop ),
+            "missing ISystemMediaTransportControlsInterop.\n" );
+        ok( iid_list_has( iids, count, &IID_ISystemMediaTransportControlsStatics ),
+            "missing ISystemMediaTransportControlsStatics.\n" );
+        CoTaskMemFree( iids );
+    }
+    ok( check_rcn( __LINE__, factory, L"Windows.Media.SystemMediaTransportControls" ),
+        "factory runtime class.\n" );
+    level = (TrustLevel)0xdeadbeef;
+    hr = IActivationFactory_GetTrustLevel( factory, &level );
+    ok( hr == S_OK && level == BaseTrust, "factory trust hr %#lx level %u.\n", hr, level );
+    unk = (void *)0xdeadbeef;
+    hr = IUnknown_QueryInterface( (IUnknown *)factory, &bogus_iid, (void **)&unk );
+    ok( hr == E_NOINTERFACE && !unk, "factory bogus QI hr %#lx out %p.\n", hr, unk );
+    unk = (void *)0xdeadbeef;
+    hr = IUnknown_QueryInterface( (IUnknown *)factory, &IID_IReferenceTracker_wine, (void **)&unk );
+    ok( hr == S_OK && unk, "factory tracker QI hr %#lx out %p.\n", hr, unk );
+    if (unk) IUnknown_Release( unk );
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_ISystemMediaTransportControlsStatics,
+                                            (void **)&statics );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = ISystemMediaTransportControlsStatics_GetForCurrentView( statics, &control );
+    ok( hr == S_OK && control, "GetForCurrentView hr %#lx.\n", hr );
+    if (!control) goto done_statics;
+
+    count = 0; iids = NULL;
+    hr = IInspectable_GetIids( (IInspectable *)control, &count, &iids );
+    ok( hr == S_OK && count == 1 && iids, "control GetIids hr %#lx count %lu.\n", hr, count );
+    if (iids)
+    {
+        ok( IsEqualGUID( &iids[0], &IID_ISystemMediaTransportControls ), "control IID mismatch.\n" );
+        CoTaskMemFree( iids );
+    }
+    ok( check_rcn( __LINE__, control, L"Windows.Media.SystemMediaTransportControls" ),
+        "control runtime class.\n" );
+    unk = (void *)0xdeadbeef;
+    hr = IUnknown_QueryInterface( (IUnknown *)control, &bogus_iid, (void **)&unk );
+    ok( hr == E_NOINTERFACE && !unk, "control bogus QI hr %#lx out %p.\n", hr, unk );
+    unk = (void *)0xdeadbeef;
+    hr = IUnknown_QueryInterface( (IUnknown *)control, &IID_IReferenceTracker_wine, (void **)&unk );
+    ok( hr == S_OK && unk, "control tracker QI hr %#lx out %p.\n", hr, unk );
+    if (unk) IUnknown_Release( unk );
+
+    hr = ISystemMediaTransportControls_get_DisplayUpdater( control, &updater );
+    ok( hr == S_OK && updater, "get_DisplayUpdater hr %#lx.\n", hr );
+    if (updater)
+    {
+        count = 0; iids = NULL;
+        hr = IInspectable_GetIids( (IInspectable *)updater, &count, &iids );
+        ok( hr == S_OK && count == 1 && iids, "updater GetIids hr %#lx count %lu.\n", hr, count );
+        if (iids)
+        {
+            ok( IsEqualGUID( &iids[0], &IID_ISystemMediaTransportControlsDisplayUpdater ),
+                "updater IID mismatch.\n" );
+            CoTaskMemFree( iids );
+        }
+        ok( check_rcn( __LINE__, updater,
+                       L"Windows.Media.SystemMediaTransportControlsDisplayUpdater" ),
+            "updater runtime class.\n" );
+        unk = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)updater, &IID_IReferenceTracker_wine, (void **)&unk );
+        ok( hr == S_OK && unk, "updater tracker QI hr %#lx out %p.\n", hr, unk );
+        if (unk) IUnknown_Release( unk );
+
+        hr = ISystemMediaTransportControlsDisplayUpdater_get_MusicProperties( updater, &music );
+        ok( hr == S_OK && music, "get_MusicProperties hr %#lx.\n", hr );
+        if (music)
+        {
+            count = 0; iids = NULL;
+            hr = IInspectable_GetIids( (IInspectable *)music, &count, &iids );
+            ok( hr == S_OK && count == 2 && iids, "music GetIids hr %#lx count %lu.\n", hr, count );
+            if (iids)
+            {
+                ok( iid_list_has( iids, count, &IID_IMusicDisplayProperties ),
+                    "missing IMusicDisplayProperties.\n" );
+                ok( iid_list_has( iids, count, &IID_IMusicDisplayProperties2 ),
+                    "missing IMusicDisplayProperties2.\n" );
+                CoTaskMemFree( iids );
+            }
+            ok( check_rcn( __LINE__, music, L"Windows.Media.MusicDisplayProperties" ),
+                "music runtime class.\n" );
+            unk = (void *)0xdeadbeef;
+            hr = IUnknown_QueryInterface( (IUnknown *)music, &bogus_iid, (void **)&unk );
+            ok( hr == E_NOINTERFACE && !unk, "music bogus QI hr %#lx out %p.\n", hr, unk );
+
+            hr = IMusicDisplayProperties_QueryInterface( music, &IID_IMusicDisplayProperties2,
+                                                         (void **)&music2 );
+            ok( hr == S_OK && music2, "music2 QI hr %#lx.\n", hr );
+            if (music2)
+            {
+                unk = (void *)0xdeadbeef;
+                hr = IMusicDisplayProperties2_QueryInterface( music2, &IID_IReferenceTracker_wine,
+                                                              (void **)&unk );
+                ok( hr == S_OK && unk, "music2 tracker QI hr %#lx out %p.\n", hr, unk );
+                if (unk) IUnknown_Release( unk );
+            }
+        }
+
+        hr = ISystemMediaTransportControlsDisplayUpdater_get_VideoProperties( updater, &video );
+        ok( hr == S_OK && video, "get_VideoProperties hr %#lx.\n", hr );
+        if (video)
+        {
+            count = 0; iids = NULL;
+            hr = IInspectable_GetIids( (IInspectable *)video, &count, &iids );
+            ok( hr == S_OK && count == 1 && iids, "video GetIids hr %#lx count %lu.\n", hr, count );
+            if (iids)
+            {
+                ok( IsEqualGUID( &iids[0], &IID_IVideoDisplayProperties ), "video IID mismatch.\n" );
+                CoTaskMemFree( iids );
+            }
+            ok( check_rcn( __LINE__, video, L"Windows.Media.VideoDisplayProperties" ),
+                "video runtime class.\n" );
+            unk = (void *)0xdeadbeef;
+            hr = IUnknown_QueryInterface( (IUnknown *)video, &IID_IReferenceTracker_wine, (void **)&unk );
+            ok( hr == S_OK && unk, "video tracker QI hr %#lx out %p.\n", hr, unk );
+            if (unk) IUnknown_Release( unk );
+            IVideoDisplayProperties_Release( video );
+        }
+        if (music2) IMusicDisplayProperties2_Release( music2 );
+        if (music) IMusicDisplayProperties_Release( music );
+        ISystemMediaTransportControlsDisplayUpdater_Release( updater );
+    }
+    ISystemMediaTransportControls_Release( control );
+
+done_statics:
+    ISystemMediaTransportControlsStatics_Release( statics );
+    IActivationFactory_Release( factory );
+}
+
 START_TEST(mediacontrol)
 {
     HRESULT hr;
@@ -633,6 +829,7 @@ START_TEST(mediacontrol)
     test_ButtonPressed();
     test_DisplayUpdater_state();
     test_playback_status();
+    test_winrt_flat_faces();
 
     RoUninitialize();
 }
