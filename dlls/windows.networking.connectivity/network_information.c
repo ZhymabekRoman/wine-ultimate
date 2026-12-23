@@ -421,12 +421,19 @@ static HRESULT network_status_remove_event( EventRegistrationToken token )
     return hr;
 }
 
+static const struct winrt_type reference_byte_type;
+
 struct reference_byte
 {
     IReference_BYTE IReference_BYTE_iface;
-    LONG ref;
+    struct winrt_obj core;
     BYTE value;
 };
+
+static void WINAPI reference_byte_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct reference_byte, core ) );
+}
 
 static inline struct reference_byte *impl_from_IReference_BYTE( IReference_BYTE *iface )
 {
@@ -439,45 +446,25 @@ static HRESULT WINAPI reference_byte_QueryInterface( IReference_BYTE *iface, REF
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IReference_BYTE ))
-    {
-        *out = &impl->IReference_BYTE_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI reference_byte_AddRef( IReference_BYTE *iface )
 {
     struct reference_byte *impl = impl_from_IReference_BYTE( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI reference_byte_Release( IReference_BYTE *iface )
 {
     struct reference_byte *impl = impl_from_IReference_BYTE( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI reference_byte_GetIids( IReference_BYTE *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] = { IID_IReference_BYTE };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &reference_byte_type, iid_count, iids );
 }
 
 static HRESULT WINAPI reference_byte_GetRuntimeClassName( IReference_BYTE *iface, HSTRING *class_name )
@@ -511,24 +498,43 @@ static const struct IReference_BYTEVtbl reference_byte_vtbl =
     reference_byte_get_Value,
 };
 
+static const struct winrt_flat_face_entry reference_byte_faces[] =
+{
+    { &IID_IReference_BYTE, offsetof( struct reference_byte, IReference_BYTE_iface ) },
+};
+static const struct winrt_type reference_byte_type =
+{
+    "Windows.Foundation.IReference`1<UInt8>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, reference_byte_destroy, NULL, 0,
+    reference_byte_faces, ARRAY_SIZE( reference_byte_faces ),
+};
+
 static HRESULT reference_byte_create( BYTE value, IReference_BYTE **out )
 {
     struct reference_byte *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IReference_BYTE_iface.lpVtbl = &reference_byte_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &reference_byte_type, &impl->IReference_BYTE_iface );
     impl->value = value;
     *out = &impl->IReference_BYTE_iface;
     return S_OK;
 }
 
+static const struct winrt_type reference_uint32_type;
+
 struct reference_uint32
 {
     IReference_UINT32 IReference_UINT32_iface;
-    LONG ref;
+    struct winrt_obj core;
     UINT32 value;
 };
+
+static void WINAPI reference_uint32_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct reference_uint32, core ) );
+}
 
 static inline struct reference_uint32 *impl_from_IReference_UINT32( IReference_UINT32 *iface )
 {
@@ -541,45 +547,25 @@ static HRESULT WINAPI reference_uint32_QueryInterface( IReference_UINT32 *iface,
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IReference_UINT32 ))
-    {
-        *out = &impl->IReference_UINT32_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI reference_uint32_AddRef( IReference_UINT32 *iface )
 {
     struct reference_uint32 *impl = impl_from_IReference_UINT32( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI reference_uint32_Release( IReference_UINT32 *iface )
 {
     struct reference_uint32 *impl = impl_from_IReference_UINT32( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI reference_uint32_GetIids( IReference_UINT32 *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] = { IID_IReference_UINT32 };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &reference_uint32_type, iid_count, iids );
 }
 
 static HRESULT WINAPI reference_uint32_GetRuntimeClassName( IReference_UINT32 *iface, HSTRING *class_name )
@@ -613,24 +599,43 @@ static const struct IReference_UINT32Vtbl reference_uint32_vtbl =
     reference_uint32_get_Value,
 };
 
+static const struct winrt_flat_face_entry reference_uint32_faces[] =
+{
+    { &IID_IReference_UINT32, offsetof( struct reference_uint32, IReference_UINT32_iface ) },
+};
+static const struct winrt_type reference_uint32_type =
+{
+    "Windows.Foundation.IReference`1<UInt32>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, reference_uint32_destroy, NULL, 0,
+    reference_uint32_faces, ARRAY_SIZE( reference_uint32_faces ),
+};
+
 static HRESULT reference_uint32_create( UINT32 value, IReference_UINT32 **out )
 {
     struct reference_uint32 *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IReference_UINT32_iface.lpVtbl = &reference_uint32_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &reference_uint32_type, &impl->IReference_UINT32_iface );
     impl->value = value;
     *out = &impl->IReference_UINT32_iface;
     return S_OK;
 }
 
+static const struct winrt_type reference_uint64_type;
+
 struct reference_uint64
 {
     IReference_UINT64 IReference_UINT64_iface;
-    LONG ref;
+    struct winrt_obj core;
     UINT64 value;
 };
+
+static void WINAPI reference_uint64_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct reference_uint64, core ) );
+}
 
 static inline struct reference_uint64 *impl_from_IReference_UINT64( IReference_UINT64 *iface )
 {
@@ -643,45 +648,25 @@ static HRESULT WINAPI reference_uint64_QueryInterface( IReference_UINT64 *iface,
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IReference_UINT64 ))
-    {
-        *out = &impl->IReference_UINT64_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI reference_uint64_AddRef( IReference_UINT64 *iface )
 {
     struct reference_uint64 *impl = impl_from_IReference_UINT64( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI reference_uint64_Release( IReference_UINT64 *iface )
 {
     struct reference_uint64 *impl = impl_from_IReference_UINT64( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI reference_uint64_GetIids( IReference_UINT64 *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] = { IID_IReference_UINT64 };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &reference_uint64_type, iid_count, iids );
 }
 
 static HRESULT WINAPI reference_uint64_GetRuntimeClassName( IReference_UINT64 *iface, HSTRING *class_name )
@@ -715,24 +700,43 @@ static const struct IReference_UINT64Vtbl reference_uint64_vtbl =
     reference_uint64_get_Value,
 };
 
+static const struct winrt_flat_face_entry reference_uint64_faces[] =
+{
+    { &IID_IReference_UINT64, offsetof( struct reference_uint64, IReference_UINT64_iface ) },
+};
+static const struct winrt_type reference_uint64_type =
+{
+    "Windows.Foundation.IReference`1<UInt64>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, reference_uint64_destroy, NULL, 0,
+    reference_uint64_faces, ARRAY_SIZE( reference_uint64_faces ),
+};
+
 static HRESULT reference_uint64_create( UINT64 value, IReference_UINT64 **out )
 {
     struct reference_uint64 *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IReference_UINT64_iface.lpVtbl = &reference_uint64_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &reference_uint64_type, &impl->IReference_UINT64_iface );
     impl->value = value;
     *out = &impl->IReference_UINT64_iface;
     return S_OK;
 }
 
+static const struct winrt_type reference_datetime_type;
+
 struct reference_datetime
 {
     IReference_DateTime IReference_DateTime_iface;
-    LONG ref;
+    struct winrt_obj core;
     DateTime value;
 };
+
+static void WINAPI reference_datetime_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct reference_datetime, core ) );
+}
 
 static inline struct reference_datetime *impl_from_IReference_DateTime( IReference_DateTime *iface )
 {
@@ -745,45 +749,25 @@ static HRESULT WINAPI reference_datetime_QueryInterface( IReference_DateTime *if
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IReference_DateTime ))
-    {
-        *out = &impl->IReference_DateTime_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI reference_datetime_AddRef( IReference_DateTime *iface )
 {
     struct reference_datetime *impl = impl_from_IReference_DateTime( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI reference_datetime_Release( IReference_DateTime *iface )
 {
     struct reference_datetime *impl = impl_from_IReference_DateTime( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI reference_datetime_GetIids( IReference_DateTime *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] = { IID_IReference_DateTime };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &reference_datetime_type, iid_count, iids );
 }
 
 static HRESULT WINAPI reference_datetime_GetRuntimeClassName( IReference_DateTime *iface, HSTRING *class_name )
@@ -817,24 +801,43 @@ static const struct IReference_DateTimeVtbl reference_datetime_vtbl =
     reference_datetime_get_Value,
 };
 
+static const struct winrt_flat_face_entry reference_datetime_faces[] =
+{
+    { &IID_IReference_DateTime, offsetof( struct reference_datetime, IReference_DateTime_iface ) },
+};
+static const struct winrt_type reference_datetime_type =
+{
+    "Windows.Foundation.IReference`1<Windows.Foundation.DateTime>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, reference_datetime_destroy, NULL, 0,
+    reference_datetime_faces, ARRAY_SIZE( reference_datetime_faces ),
+};
+
 static HRESULT reference_datetime_create( DateTime value, IReference_DateTime **out )
 {
     struct reference_datetime *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IReference_DateTime_iface.lpVtbl = &reference_datetime_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &reference_datetime_type, &impl->IReference_DateTime_iface );
     impl->value = value;
     *out = &impl->IReference_DateTime_iface;
     return S_OK;
 }
 
+static const struct winrt_type network_item_type;
+
 struct network_item
 {
     INetworkItem INetworkItem_iface;
-    LONG ref;
+    struct winrt_obj core;
     GUID guid;
 };
+
+static void WINAPI network_item_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct network_item, core ) );
+}
 
 static inline struct network_item *impl_from_INetworkItem( INetworkItem *iface )
 {
@@ -847,45 +850,25 @@ static HRESULT WINAPI network_item_QueryInterface( INetworkItem *iface, REFIID i
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_INetworkItem ))
-    {
-        *out = &impl->INetworkItem_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI network_item_AddRef( INetworkItem *iface )
 {
     struct network_item *impl = impl_from_INetworkItem( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI network_item_Release( INetworkItem *iface )
 {
     struct network_item *impl = impl_from_INetworkItem( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI network_item_GetIids( INetworkItem *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] = { IID_INetworkItem };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &network_item_type, iid_count, iids );
 }
 
 static HRESULT WINAPI network_item_GetRuntimeClassName( INetworkItem *iface, HSTRING *class_name )
@@ -930,25 +913,47 @@ static const struct INetworkItemVtbl network_item_vtbl =
     network_item_GetNetworkTypes,
 };
 
+static const struct winrt_flat_face_entry network_item_faces[] =
+{
+    { &IID_INetworkItem, offsetof( struct network_item, INetworkItem_iface ) },
+};
+static const struct winrt_type network_item_type =
+{
+    "Windows.Networking.Connectivity.NetworkItem",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, network_item_destroy, NULL, 0,
+    network_item_faces, ARRAY_SIZE( network_item_faces ),
+};
+
 static HRESULT network_item_create( const struct adapter_snapshot *snapshot, INetworkItem **item )
 {
     struct network_item *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->INetworkItem_iface.lpVtbl = &network_item_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &network_item_type, &impl->INetworkItem_iface );
     impl->guid = snapshot && snapshot->index ? snapshot->guid : dummy_adapter_id;
     *item = &impl->INetworkItem_iface;
     return S_OK;
 }
 
+static const struct winrt_type network_adapter_type;
+
 struct network_adapter
 {
     INetworkAdapter INetworkAdapter_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     struct adapter_snapshot snapshot;
 };
+
+static void WINAPI network_adapter_destroy( struct winrt_obj *obj )
+{
+    struct network_adapter *impl = CONTAINING_RECORD( obj, struct network_adapter, core );
+
+    adapter_snapshot_reset( &impl->snapshot );
+    free( impl );
+}
 
 static inline struct network_adapter *impl_from_INetworkAdapter( INetworkAdapter *iface )
 {
@@ -961,25 +966,14 @@ static HRESULT WINAPI network_adapter_QueryInterface( INetworkAdapter *iface, RE
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_INetworkAdapter ))
-    {
-        *out = &impl->INetworkAdapter_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI network_adapter_AddRef( INetworkAdapter *iface )
 {
     struct network_adapter *impl = impl_from_INetworkAdapter( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -987,29 +981,14 @@ static ULONG WINAPI network_adapter_AddRef( INetworkAdapter *iface )
 static ULONG WINAPI network_adapter_Release( INetworkAdapter *iface )
 {
     struct network_adapter *impl = impl_from_INetworkAdapter( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!ref)
-    {
-        adapter_snapshot_reset( &impl->snapshot );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI network_adapter_GetIids( INetworkAdapter *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_INetworkAdapter,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &network_adapter_type, iid_count, iids );
 }
 
 static HRESULT WINAPI network_adapter_GetRuntimeClassName( INetworkAdapter *iface, HSTRING *class_name )
@@ -1099,13 +1078,25 @@ static const struct INetworkAdapterVtbl network_adapter_vtbl =
     network_adapter_GetConnectedProfileAsync,
 };
 
+static const struct winrt_flat_face_entry network_adapter_faces[] =
+{
+    { &IID_INetworkAdapter, offsetof( struct network_adapter, INetworkAdapter_iface ) },
+};
+static const struct winrt_type network_adapter_type =
+{
+    "Windows.Networking.Connectivity.NetworkAdapter",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, network_adapter_destroy, NULL, 0,
+    network_adapter_faces, ARRAY_SIZE( network_adapter_faces ),
+};
+
 static HRESULT network_adapter_create_snapshot( const struct adapter_snapshot *snapshot, INetworkAdapter **adapter )
 {
     struct network_adapter *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->INetworkAdapter_iface.lpVtbl = &network_adapter_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &network_adapter_type, &impl->INetworkAdapter_iface );
     adapter_snapshot_copy( snapshot, &impl->snapshot );
     *adapter = &impl->INetworkAdapter_iface;
     return S_OK;
@@ -1123,11 +1114,18 @@ static HRESULT network_adapter_create( INetworkAdapter **adapter )
     return hr;
 }
 
+static const struct winrt_type ip_information_type;
+
 struct ip_information
 {
     IIPInformation IIPInformation_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI ip_information_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct ip_information, core ) );
+}
 
 static inline struct ip_information *impl_from_IIPInformation( IIPInformation *iface )
 {
@@ -1140,25 +1138,14 @@ static HRESULT WINAPI ip_information_QueryInterface( IIPInformation *iface, REFI
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IIPInformation ))
-    {
-        *out = &impl->IIPInformation_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI ip_information_AddRef( IIPInformation *iface )
 {
     struct ip_information *impl = impl_from_IIPInformation( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -1166,25 +1153,14 @@ static ULONG WINAPI ip_information_AddRef( IIPInformation *iface )
 static ULONG WINAPI ip_information_Release( IIPInformation *iface )
 {
     struct ip_information *impl = impl_from_IIPInformation( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!ref) free( impl );
     return ref;
 }
 
 static HRESULT WINAPI ip_information_GetIids( IIPInformation *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IIPInformation,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &ip_information_type, iid_count, iids );
 }
 
 static HRESULT WINAPI ip_information_GetRuntimeClassName( IIPInformation *iface, HSTRING *class_name )
@@ -1226,25 +1202,44 @@ static const struct IIPInformationVtbl ip_information_vtbl =
     ip_information_get_PrefixLength,
 };
 
+static const struct winrt_flat_face_entry ip_information_faces[] =
+{
+    { &IID_IIPInformation, offsetof( struct ip_information, IIPInformation_iface ) },
+};
+static const struct winrt_type ip_information_type =
+{
+    "Windows.Networking.Connectivity.IPInformation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ip_information_destroy, NULL, 0,
+    ip_information_faces, ARRAY_SIZE( ip_information_faces ),
+};
+
 static HRESULT ip_information_create( IIPInformation **ip_info )
 {
     struct ip_information *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IIPInformation_iface.lpVtbl = &ip_information_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &ip_information_type, &impl->IIPInformation_iface );
     *ip_info = &impl->IIPInformation_iface;
     return S_OK;
 }
+
+static const struct winrt_type dummy_hostname_type;
 
 struct dummy_hostname
 {
     IHostName IHostName_iface;
     IStringable IStringable_iface;
-    LONG ref;
+    struct winrt_obj core;
     const WCHAR *name;
     HostNameType type;
 };
+
+static void WINAPI dummy_hostname_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct dummy_hostname, core ) );
+}
 
 static inline struct dummy_hostname *impl_from_IHostName( IHostName *iface )
 {
@@ -1262,32 +1257,14 @@ static HRESULT WINAPI dummy_hostname_QueryInterface( IHostName *iface, REFIID ii
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IHostName ))
-    {
-        *out = &impl->IHostName_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStringable ))
-    {
-        *out = &impl->IStringable_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI dummy_hostname_AddRef( IHostName *iface )
 {
     struct dummy_hostname *impl = impl_from_IHostName( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -1295,26 +1272,14 @@ static ULONG WINAPI dummy_hostname_AddRef( IHostName *iface )
 static ULONG WINAPI dummy_hostname_Release( IHostName *iface )
 {
     struct dummy_hostname *impl = impl_from_IHostName( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!ref) free( impl );
     return ref;
 }
 
 static HRESULT WINAPI dummy_hostname_GetIids( IHostName *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IHostName,
-        IID_IStringable,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &dummy_hostname_type, iid_count, iids );
 }
 
 static HRESULT WINAPI dummy_hostname_GetRuntimeClassName( IHostName *iface, HSTRING *class_name )
@@ -1393,38 +1358,41 @@ static const struct IHostNameVtbl dummy_hostname_vtbl =
     dummy_hostname_IsEqual,
 };
 
+static const struct winrt_flat_face_entry dummy_hostname_faces[] =
+{
+    { &IID_IHostName, offsetof( struct dummy_hostname, IHostName_iface ) },
+    { &IID_IStringable, offsetof( struct dummy_hostname, IStringable_iface ) },
+};
+static const struct winrt_type dummy_hostname_type =
+{
+    "Windows.Networking.HostName",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, dummy_hostname_destroy, NULL, 0,
+    dummy_hostname_faces, ARRAY_SIZE( dummy_hostname_faces ),
+};
+
 static HRESULT WINAPI dummy_hostname_stringable_QueryInterface( IStringable *iface, REFIID iid, void **out )
 {
     struct dummy_hostname *impl = impl_from_IStringable( iface );
-    return IHostName_QueryInterface( &impl->IHostName_iface, iid, out );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI dummy_hostname_stringable_AddRef( IStringable *iface )
 {
     struct dummy_hostname *impl = impl_from_IStringable( iface );
-    return IHostName_AddRef( &impl->IHostName_iface );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI dummy_hostname_stringable_Release( IStringable *iface )
 {
     struct dummy_hostname *impl = impl_from_IStringable( iface );
-    return IHostName_Release( &impl->IHostName_iface );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI dummy_hostname_stringable_GetIids( IStringable *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IHostName,
-        IID_IStringable,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &dummy_hostname_type, iid_count, iids );
 }
 
 static HRESULT WINAPI dummy_hostname_stringable_GetRuntimeClassName( IStringable *iface, HSTRING *class_name )
@@ -1465,18 +1433,25 @@ static HRESULT dummy_hostname_create( const WCHAR *name, HostNameType type, IHos
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IHostName_iface.lpVtbl = &dummy_hostname_vtbl;
     impl->IStringable_iface.lpVtbl = &dummy_hostname_stringable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &dummy_hostname_type, &impl->IHostName_iface );
     impl->name = name;
     impl->type = type;
     *hostname = &impl->IHostName_iface;
     return S_OK;
 }
 
+static const struct winrt_type hostnames_view_type;
+
 struct hostnames_view
 {
     IVectorView_HostName IVectorView_HostName_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI hostnames_view_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct hostnames_view, core ) );
+}
 
 static inline struct hostnames_view *impl_from_IVectorView_HostName( IVectorView_HostName *iface )
 {
@@ -1489,25 +1464,14 @@ static HRESULT WINAPI hostnames_view_QueryInterface( IVectorView_HostName *iface
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IVectorView_HostName ))
-    {
-        *out = &impl->IVectorView_HostName_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI hostnames_view_AddRef( IVectorView_HostName *iface )
 {
     struct hostnames_view *impl = impl_from_IVectorView_HostName( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -1515,25 +1479,14 @@ static ULONG WINAPI hostnames_view_AddRef( IVectorView_HostName *iface )
 static ULONG WINAPI hostnames_view_Release( IVectorView_HostName *iface )
 {
     struct hostnames_view *impl = impl_from_IVectorView_HostName( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!ref) free( impl );
     return ref;
 }
 
 static HRESULT WINAPI hostnames_view_GetIids( IVectorView_HostName *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IVectorView_HostName,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &hostnames_view_type, iid_count, iids );
 }
 
 static HRESULT WINAPI hostnames_view_GetRuntimeClassName( IVectorView_HostName *iface, HSTRING *class_name )
@@ -1606,23 +1559,42 @@ static const struct IVectorView_HostNameVtbl hostnames_view_vtbl =
     hostnames_view_GetMany,
 };
 
+static const struct winrt_flat_face_entry hostnames_view_faces[] =
+{
+    { &IID_IVectorView_HostName, offsetof( struct hostnames_view, IVectorView_HostName_iface ) },
+};
+static const struct winrt_type hostnames_view_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1<Windows.Networking.HostName>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, hostnames_view_destroy, NULL, 0,
+    hostnames_view_faces, ARRAY_SIZE( hostnames_view_faces ),
+};
+
 static HRESULT hostnames_view_create( IVectorView_HostName **view )
 {
     struct hostnames_view *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IVectorView_HostName_iface.lpVtbl = &hostnames_view_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &hostnames_view_type, &impl->IVectorView_HostName_iface );
     *view = &impl->IVectorView_HostName_iface;
     return S_OK;
 }
+
+static const struct winrt_type connection_cost_type;
 
 struct connection_cost
 {
     IConnectionCost IConnectionCost_iface;
     IConnectionCost2 IConnectionCost2_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI connection_cost_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct connection_cost, core ) );
+}
 
 static inline struct connection_cost *impl_from_IConnectionCost( IConnectionCost *iface )
 {
@@ -1640,32 +1612,14 @@ static HRESULT WINAPI connection_cost_QueryInterface( IConnectionCost *iface, RE
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IConnectionCost ))
-    {
-        *out = &impl->IConnectionCost_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IConnectionCost2 ))
-    {
-        *out = &impl->IConnectionCost2_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI connection_cost_AddRef( IConnectionCost *iface )
 {
     struct connection_cost *impl = impl_from_IConnectionCost( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -1673,26 +1627,14 @@ static ULONG WINAPI connection_cost_AddRef( IConnectionCost *iface )
 static ULONG WINAPI connection_cost_Release( IConnectionCost *iface )
 {
     struct connection_cost *impl = impl_from_IConnectionCost( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!ref) free( impl );
     return ref;
 }
 
 static HRESULT WINAPI connection_cost_GetIids( IConnectionCost *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IConnectionCost,
-        IID_IConnectionCost2,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &connection_cost_type, iid_count, iids );
 }
 
 static HRESULT WINAPI connection_cost_GetRuntimeClassName( IConnectionCost *iface, HSTRING *class_name )
@@ -1754,28 +1696,41 @@ static const struct IConnectionCostVtbl connection_cost_vtbl =
     connection_cost_get_ApproachingDataLimit,
 };
 
+static const struct winrt_flat_face_entry connection_cost_faces[] =
+{
+    { &IID_IConnectionCost, offsetof( struct connection_cost, IConnectionCost_iface ) },
+    { &IID_IConnectionCost2, offsetof( struct connection_cost, IConnectionCost2_iface ) },
+};
+static const struct winrt_type connection_cost_type =
+{
+    "Windows.Networking.Connectivity.ConnectionCost",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, connection_cost_destroy, NULL, 0,
+    connection_cost_faces, ARRAY_SIZE( connection_cost_faces ),
+};
+
 static HRESULT WINAPI connection_cost2_QueryInterface( IConnectionCost2 *iface, REFIID iid, void **out )
 {
     struct connection_cost *impl = impl_from_IConnectionCost2( iface );
-    return IConnectionCost_QueryInterface( &impl->IConnectionCost_iface, iid, out );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI connection_cost2_AddRef( IConnectionCost2 *iface )
 {
     struct connection_cost *impl = impl_from_IConnectionCost2( iface );
-    return IConnectionCost_AddRef( &impl->IConnectionCost_iface );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI connection_cost2_Release( IConnectionCost2 *iface )
 {
     struct connection_cost *impl = impl_from_IConnectionCost2( iface );
-    return IConnectionCost_Release( &impl->IConnectionCost_iface );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI connection_cost2_GetIids( IConnectionCost2 *iface, ULONG *iid_count, IID **iids )
 {
-    struct connection_cost *impl = impl_from_IConnectionCost2( iface );
-    return IConnectionCost_GetIids( &impl->IConnectionCost_iface, iid_count, iids );
+    return winrt_obj_get_iids( &connection_cost_type, iid_count, iids );
 }
 
 static HRESULT WINAPI connection_cost2_GetRuntimeClassName( IConnectionCost2 *iface, HSTRING *class_name )
@@ -1816,16 +1771,23 @@ static HRESULT connection_cost_create( IConnectionCost **cost )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IConnectionCost_iface.lpVtbl = &connection_cost_vtbl;
     impl->IConnectionCost2_iface.lpVtbl = &connection_cost2_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &connection_cost_type, &impl->IConnectionCost_iface );
     *cost = &impl->IConnectionCost_iface;
     return S_OK;
 }
 
+static const struct winrt_type data_plan_usage_type;
+
 struct data_plan_usage
 {
     IDataPlanUsage IDataPlanUsage_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI data_plan_usage_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct data_plan_usage, core ) );
+}
 
 static inline struct data_plan_usage *impl_from_IDataPlanUsage( IDataPlanUsage *iface )
 {
@@ -1838,45 +1800,25 @@ static HRESULT WINAPI data_plan_usage_QueryInterface( IDataPlanUsage *iface, REF
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IDataPlanUsage ))
-    {
-        *out = &impl->IDataPlanUsage_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI data_plan_usage_AddRef( IDataPlanUsage *iface )
 {
     struct data_plan_usage *impl = impl_from_IDataPlanUsage( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI data_plan_usage_Release( IDataPlanUsage *iface )
 {
     struct data_plan_usage *impl = impl_from_IDataPlanUsage( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI data_plan_usage_GetIids( IDataPlanUsage *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] = { IID_IDataPlanUsage };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &data_plan_usage_type, iid_count, iids );
 }
 
 static HRESULT WINAPI data_plan_usage_GetRuntimeClassName( IDataPlanUsage *iface, HSTRING *class_name )
@@ -1920,23 +1862,42 @@ static const struct IDataPlanUsageVtbl data_plan_usage_vtbl =
     data_plan_usage_get_LastSyncTime,
 };
 
+static const struct winrt_flat_face_entry data_plan_usage_faces[] =
+{
+    { &IID_IDataPlanUsage, offsetof( struct data_plan_usage, IDataPlanUsage_iface ) },
+};
+static const struct winrt_type data_plan_usage_type =
+{
+    "Windows.Networking.Connectivity.DataPlanUsage",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, data_plan_usage_destroy, NULL, 0,
+    data_plan_usage_faces, ARRAY_SIZE( data_plan_usage_faces ),
+};
+
 static HRESULT data_plan_usage_create( IDataPlanUsage **usage )
 {
     struct data_plan_usage *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IDataPlanUsage_iface.lpVtbl = &data_plan_usage_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &data_plan_usage_type, &impl->IDataPlanUsage_iface );
     *usage = &impl->IDataPlanUsage_iface;
     return S_OK;
 }
 
+static const struct winrt_type data_plan_status_type;
+
 struct data_plan_status
 {
     IDataPlanStatus IDataPlanStatus_iface;
-    LONG ref;
+    struct winrt_obj core;
     UINT64 speed;
 };
+
+static void WINAPI data_plan_status_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct data_plan_status, core ) );
+}
 
 static inline struct data_plan_status *impl_from_IDataPlanStatus( IDataPlanStatus *iface )
 {
@@ -1949,45 +1910,25 @@ static HRESULT WINAPI data_plan_status_QueryInterface( IDataPlanStatus *iface, R
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IDataPlanStatus ))
-    {
-        *out = &impl->IDataPlanStatus_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI data_plan_status_AddRef( IDataPlanStatus *iface )
 {
     struct data_plan_status *impl = impl_from_IDataPlanStatus( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI data_plan_status_Release( IDataPlanStatus *iface )
 {
     struct data_plan_status *impl = impl_from_IDataPlanStatus( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI data_plan_status_GetIids( IDataPlanStatus *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] = { IID_IDataPlanStatus };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &data_plan_status_type, iid_count, iids );
 }
 
 static HRESULT WINAPI data_plan_status_GetRuntimeClassName( IDataPlanStatus *iface, HSTRING *class_name )
@@ -2064,23 +2005,42 @@ static const struct IDataPlanStatusVtbl data_plan_status_vtbl =
     data_plan_status_get_MaxTransferSizeInMegabytes,
 };
 
+static const struct winrt_flat_face_entry data_plan_status_faces[] =
+{
+    { &IID_IDataPlanStatus, offsetof( struct data_plan_status, IDataPlanStatus_iface ) },
+};
+static const struct winrt_type data_plan_status_type =
+{
+    "Windows.Networking.Connectivity.DataPlanStatus",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, data_plan_status_destroy, NULL, 0,
+    data_plan_status_faces, ARRAY_SIZE( data_plan_status_faces ),
+};
+
 static HRESULT data_plan_status_create( const struct adapter_snapshot *snapshot, IDataPlanStatus **status )
 {
     struct data_plan_status *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IDataPlanStatus_iface.lpVtbl = &data_plan_status_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &data_plan_status_type, &impl->IDataPlanStatus_iface );
     impl->speed = snapshot && snapshot->speed ? snapshot->speed : 1000000000ULL;
     *status = &impl->IDataPlanStatus_iface;
     return S_OK;
 }
 
+static const struct winrt_type data_usage_type;
+
 struct data_usage
 {
     IDataUsage IDataUsage_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI data_usage_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct data_usage, core ) );
+}
 
 static inline struct data_usage *impl_from_IDataUsage( IDataUsage *iface )
 {
@@ -2093,45 +2053,25 @@ static HRESULT WINAPI data_usage_QueryInterface( IDataUsage *iface, REFIID iid, 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IDataUsage ))
-    {
-        *out = &impl->IDataUsage_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI data_usage_AddRef( IDataUsage *iface )
 {
     struct data_usage *impl = impl_from_IDataUsage( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI data_usage_Release( IDataUsage *iface )
 {
     struct data_usage *impl = impl_from_IDataUsage( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI data_usage_GetIids( IDataUsage *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] = { IID_IDataUsage };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &data_usage_type, iid_count, iids );
 }
 
 static HRESULT WINAPI data_usage_GetRuntimeClassName( IDataUsage *iface, HSTRING *class_name )
@@ -2175,24 +2115,46 @@ static const struct IDataUsageVtbl data_usage_vtbl =
     data_usage_get_BytesReceived,
 };
 
+static const struct winrt_flat_face_entry data_usage_faces[] =
+{
+    { &IID_IDataUsage, offsetof( struct data_usage, IDataUsage_iface ) },
+};
+static const struct winrt_type data_usage_type =
+{
+    "Windows.Networking.Connectivity.DataUsage",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, data_usage_destroy, NULL, 0,
+    data_usage_faces, ARRAY_SIZE( data_usage_faces ),
+};
+
 static HRESULT data_usage_create( IDataUsage **usage )
 {
     struct data_usage *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IDataUsage_iface.lpVtbl = &data_usage_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &data_usage_type, &impl->IDataUsage_iface );
     *usage = &impl->IDataUsage_iface;
     return S_OK;
 }
 
+static const struct winrt_type wlan_details_type;
+
 struct wlan_details
 {
     IWlanConnectionProfileDetails IWlanConnectionProfileDetails_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     WCHAR *ssid;
 };
+
+static void WINAPI wlan_details_destroy( struct winrt_obj *obj )
+{
+    struct wlan_details *impl = CONTAINING_RECORD( obj, struct wlan_details, core );
+
+    free( impl->ssid );
+    free( impl );
+}
 
 static inline struct wlan_details *impl_from_IWlanConnectionProfileDetails( IWlanConnectionProfileDetails *iface )
 {
@@ -2205,25 +2167,14 @@ static HRESULT WINAPI wlan_details_QueryInterface( IWlanConnectionProfileDetails
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IWlanConnectionProfileDetails ))
-    {
-        *out = &impl->IWlanConnectionProfileDetails_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI wlan_details_AddRef( IWlanConnectionProfileDetails *iface )
 {
     struct wlan_details *impl = impl_from_IWlanConnectionProfileDetails( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -2231,29 +2182,14 @@ static ULONG WINAPI wlan_details_AddRef( IWlanConnectionProfileDetails *iface )
 static ULONG WINAPI wlan_details_Release( IWlanConnectionProfileDetails *iface )
 {
     struct wlan_details *impl = impl_from_IWlanConnectionProfileDetails( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!ref)
-    {
-        free( impl->ssid );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI wlan_details_GetIids( IWlanConnectionProfileDetails *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IWlanConnectionProfileDetails,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &wlan_details_type, iid_count, iids );
 }
 
 static HRESULT WINAPI wlan_details_GetRuntimeClassName( IWlanConnectionProfileDetails *iface, HSTRING *class_name )
@@ -2290,6 +2226,18 @@ static const struct IWlanConnectionProfileDetailsVtbl wlan_details_vtbl =
     wlan_details_GetConnectedSsid,
 };
 
+static const struct winrt_flat_face_entry wlan_details_faces[] =
+{
+    { &IID_IWlanConnectionProfileDetails, offsetof( struct wlan_details, IWlanConnectionProfileDetails_iface ) },
+};
+static const struct winrt_type wlan_details_type =
+{
+    "Windows.Networking.Connectivity.WlanConnectionProfileDetails",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, wlan_details_destroy, NULL, 0,
+    wlan_details_faces, ARRAY_SIZE( wlan_details_faces ),
+};
+
 static HRESULT wlan_details_create_snapshot( const struct adapter_snapshot *snapshot,
                                              IWlanConnectionProfileDetails **details )
 {
@@ -2297,7 +2245,7 @@ static HRESULT wlan_details_create_snapshot( const struct adapter_snapshot *snap
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IWlanConnectionProfileDetails_iface.lpVtbl = &wlan_details_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &wlan_details_type, &impl->IWlanConnectionProfileDetails_iface );
     /* iphlpapi has no SSID field; the adapter description is the closest
        human readable name Windows-style consumers expect here. */
     if (snapshot->name && !(impl->ssid = wcsdup( snapshot->name )))
@@ -2310,11 +2258,18 @@ static HRESULT wlan_details_create_snapshot( const struct adapter_snapshot *snap
 }
 
 /* Backs the GsmConnectionProfileDetails runtime class returned for WWAN adapters. */
+static const struct winrt_type gsm_details_type;
+
 struct gsm_details
 {
     IWwanConnectionProfileDetails IWwanConnectionProfileDetails_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI gsm_details_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct gsm_details, core ) );
+}
 
 static inline struct gsm_details *impl_from_IWwanConnectionProfileDetails( IWwanConnectionProfileDetails *iface )
 {
@@ -2327,25 +2282,14 @@ static HRESULT WINAPI gsm_details_QueryInterface( IWwanConnectionProfileDetails 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IWwanConnectionProfileDetails ))
-    {
-        *out = &impl->IWwanConnectionProfileDetails_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI gsm_details_AddRef( IWwanConnectionProfileDetails *iface )
 {
     struct gsm_details *impl = impl_from_IWwanConnectionProfileDetails( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -2353,25 +2297,14 @@ static ULONG WINAPI gsm_details_AddRef( IWwanConnectionProfileDetails *iface )
 static ULONG WINAPI gsm_details_Release( IWwanConnectionProfileDetails *iface )
 {
     struct gsm_details *impl = impl_from_IWwanConnectionProfileDetails( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!ref) free( impl );
     return ref;
 }
 
 static HRESULT WINAPI gsm_details_GetIids( IWwanConnectionProfileDetails *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IWwanConnectionProfileDetails,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &gsm_details_type, iid_count, iids );
 }
 
 static HRESULT WINAPI gsm_details_GetRuntimeClassName( IWwanConnectionProfileDetails *iface, HSTRING *class_name )
@@ -2432,23 +2365,45 @@ static const struct IWwanConnectionProfileDetailsVtbl gsm_details_vtbl =
     gsm_details_GetCurrentDataClass,
 };
 
+static const struct winrt_flat_face_entry gsm_details_faces[] =
+{
+    { &IID_IWwanConnectionProfileDetails, offsetof( struct gsm_details, IWwanConnectionProfileDetails_iface ) },
+};
+static const struct winrt_type gsm_details_type =
+{
+    "Windows.Networking.Connectivity.WwanConnectionProfileDetails",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, gsm_details_destroy, NULL, 0,
+    gsm_details_faces, ARRAY_SIZE( gsm_details_faces ),
+};
+
 static HRESULT gsm_details_create( IWwanConnectionProfileDetails **details )
 {
     struct gsm_details *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IWwanConnectionProfileDetails_iface.lpVtbl = &gsm_details_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &gsm_details_type, &impl->IWwanConnectionProfileDetails_iface );
     *details = &impl->IWwanConnectionProfileDetails_iface;
     return S_OK;
 }
 
+static const struct winrt_type network_names_view_type;
+
 struct network_names_view
 {
     IVectorView_HSTRING IVectorView_HSTRING_iface;
-    LONG ref;
+    struct winrt_obj core;
     WCHAR *name;
 };
+
+static void WINAPI network_names_view_destroy( struct winrt_obj *obj )
+{
+    struct network_names_view *impl = CONTAINING_RECORD( obj, struct network_names_view, core );
+
+    free( impl->name );
+    free( impl );
+}
 
 static inline struct network_names_view *impl_from_IVectorView_HSTRING( IVectorView_HSTRING *iface )
 {
@@ -2459,50 +2414,25 @@ static HRESULT WINAPI network_names_view_QueryInterface( IVectorView_HSTRING *if
 {
     struct network_names_view *impl = impl_from_IVectorView_HSTRING( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IVectorView_HSTRING ))
-    {
-        *out = &impl->IVectorView_HSTRING_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI network_names_view_AddRef( IVectorView_HSTRING *iface )
 {
     struct network_names_view *impl = impl_from_IVectorView_HSTRING( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI network_names_view_Release( IVectorView_HSTRING *iface )
 {
     struct network_names_view *impl = impl_from_IVectorView_HSTRING( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        free( impl->name );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI network_names_view_GetIids( IVectorView_HSTRING *iface, ULONG *c, IID **i )
 {
-    IID iid_array[] =
-    {
-        IID_IVectorView_HSTRING,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *c = ARRAY_SIZE(iid_array);
-    *i = array;
-    return S_OK;
+    return winrt_obj_get_iids( &network_names_view_type, c, i );
 }
 
 static HRESULT WINAPI network_names_view_GetTrustLevel( IVectorView_HSTRING *iface, TrustLevel *l )
@@ -2573,13 +2503,25 @@ static const struct IVectorView_HSTRINGVtbl network_names_view_vtbl =
     network_names_view_GetMany,
 };
 
+static const struct winrt_flat_face_entry network_names_view_faces[] =
+{
+    { &IID_IVectorView_HSTRING, offsetof( struct network_names_view, IVectorView_HSTRING_iface ) },
+};
+static const struct winrt_type network_names_view_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1<String>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, network_names_view_destroy, NULL, 0,
+    network_names_view_faces, ARRAY_SIZE( network_names_view_faces ),
+};
+
 static HRESULT network_names_view_create( const struct adapter_snapshot *snapshot, IVectorView_HSTRING **view )
 {
     struct network_names_view *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IVectorView_HSTRING_iface.lpVtbl = &network_names_view_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &network_names_view_type, &impl->IVectorView_HSTRING_iface );
     if (snapshot && snapshot->name && !(impl->name = wcsdup( snapshot->name )))
     {
         free( impl );
@@ -2589,39 +2531,37 @@ static HRESULT network_names_view_create( const struct adapter_snapshot *snapsho
     return S_OK;
 }
 
+static const struct winrt_type empty_lan_identifiers_type;
+
 struct empty_lan_identifiers_view
 {
     IVectorView_LanIdentifier IVectorView_LanIdentifier_iface;
+    struct winrt_obj core;
 };
 
 static HRESULT WINAPI empty_lan_identifiers_QueryInterface( IVectorView_LanIdentifier *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IVectorView_LanIdentifier ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct empty_lan_identifiers_view *impl =
+        CONTAINING_RECORD( iface, struct empty_lan_identifiers_view, IVectorView_LanIdentifier_iface );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI empty_lan_identifiers_AddRef( IVectorView_LanIdentifier *iface ) { return 2; }
-static ULONG WINAPI empty_lan_identifiers_Release( IVectorView_LanIdentifier *iface ) { return 1; }
+static ULONG WINAPI empty_lan_identifiers_AddRef( IVectorView_LanIdentifier *iface )
+{
+    struct empty_lan_identifiers_view *impl =
+        CONTAINING_RECORD( iface, struct empty_lan_identifiers_view, IVectorView_LanIdentifier_iface );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI empty_lan_identifiers_Release( IVectorView_LanIdentifier *iface )
+{
+    struct empty_lan_identifiers_view *impl =
+        CONTAINING_RECORD( iface, struct empty_lan_identifiers_view, IVectorView_LanIdentifier_iface );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI empty_lan_identifiers_GetIids( IVectorView_LanIdentifier *iface, ULONG *c, IID **i )
 {
-    IID iid_array[] =
-    {
-        IID_IVectorView_LanIdentifier,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *c = ARRAY_SIZE(iid_array);
-    *i = array;
-    return S_OK;
+    return winrt_obj_get_iids( &empty_lan_identifiers_type, c, i );
 }
 
 static HRESULT WINAPI empty_lan_identifiers_GetTrustLevel( IVectorView_LanIdentifier *iface, TrustLevel *l )
@@ -2668,13 +2608,31 @@ static const struct IVectorView_LanIdentifierVtbl empty_lan_identifiers_vtbl =
     empty_lan_identifiers_IndexOf,
     empty_lan_identifiers_GetMany,
 };
+static const struct winrt_flat_face_entry empty_lan_identifiers_faces[] =
+{
+    { &IID_IVectorView_LanIdentifier, offsetof( struct empty_lan_identifiers_view, IVectorView_LanIdentifier_iface ) },
+};
+static const struct winrt_type empty_lan_identifiers_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1<Windows.Networking.Connectivity.LanIdentifier>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    empty_lan_identifiers_faces, ARRAY_SIZE( empty_lan_identifiers_faces ),
+};
 static struct empty_lan_identifiers_view empty_lan_identifiers_obj = { { &empty_lan_identifiers_vtbl } };
+
+static const struct winrt_type network_security_settings_type;
 
 struct network_security_settings
 {
     INetworkSecuritySettings INetworkSecuritySettings_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI network_security_settings_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct network_security_settings, core ) );
+}
 
 static inline struct network_security_settings *impl_from_INetworkSecuritySettings( INetworkSecuritySettings *iface )
 {
@@ -2687,25 +2645,14 @@ static HRESULT WINAPI network_security_settings_QueryInterface( INetworkSecurity
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_INetworkSecuritySettings ))
-    {
-        *out = &impl->INetworkSecuritySettings_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI network_security_settings_AddRef( INetworkSecuritySettings *iface )
 {
     struct network_security_settings *impl = impl_from_INetworkSecuritySettings( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -2713,25 +2660,14 @@ static ULONG WINAPI network_security_settings_AddRef( INetworkSecuritySettings *
 static ULONG WINAPI network_security_settings_Release( INetworkSecuritySettings *iface )
 {
     struct network_security_settings *impl = impl_from_INetworkSecuritySettings( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!ref) free( impl );
     return ref;
 }
 
 static HRESULT WINAPI network_security_settings_GetIids( INetworkSecuritySettings *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_INetworkSecuritySettings,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &network_security_settings_type, iid_count, iids );
 }
 
 static HRESULT WINAPI network_security_settings_GetRuntimeClassName( INetworkSecuritySettings *iface, HSTRING *class_name )
@@ -2775,16 +2711,30 @@ static const struct INetworkSecuritySettingsVtbl network_security_settings_vtbl 
     network_security_settings_get_NetworkEncryptionType,
 };
 
+static const struct winrt_flat_face_entry network_security_settings_faces[] =
+{
+    { &IID_INetworkSecuritySettings, offsetof( struct network_security_settings, INetworkSecuritySettings_iface ) },
+};
+static const struct winrt_type network_security_settings_type =
+{
+    "Windows.Networking.Connectivity.NetworkSecuritySettings",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, network_security_settings_destroy, NULL, 0,
+    network_security_settings_faces, ARRAY_SIZE( network_security_settings_faces ),
+};
+
 static HRESULT network_security_settings_create( INetworkSecuritySettings **settings )
 {
     struct network_security_settings *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->INetworkSecuritySettings_iface.lpVtbl = &network_security_settings_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &network_security_settings_type, &impl->INetworkSecuritySettings_iface );
     *settings = &impl->INetworkSecuritySettings_iface;
     return S_OK;
 }
+
+static const struct winrt_type connection_profile_type;
 
 struct connection_profile
 {
@@ -2792,11 +2742,21 @@ struct connection_profile
     IConnectionProfile2 IConnectionProfile2_iface;
     IConnectionProfile3 IConnectionProfile3_iface;
     IConnectionProfile4 IConnectionProfile4_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     INetworkListManager *network_list_manager;
     struct adapter_snapshot snapshot;
 };
+
+static void WINAPI connection_profile_destroy( struct winrt_obj *obj )
+{
+    struct connection_profile *impl = CONTAINING_RECORD( obj, struct connection_profile, core );
+
+    if (impl->network_list_manager)
+        INetworkListManager_Release( impl->network_list_manager );
+    adapter_snapshot_reset( &impl->snapshot );
+    free( impl );
+}
 
 static inline struct connection_profile *impl_from_IConnectionProfile( IConnectionProfile *iface )
 {
@@ -2809,46 +2769,14 @@ static HRESULT WINAPI connection_profile_QueryInterface( IConnectionProfile *ifa
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IConnectionProfile ))
-    {
-        *out = &impl->IConnectionProfile_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IConnectionProfile2 ))
-    {
-        *out = &impl->IConnectionProfile2_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IConnectionProfile3 ))
-    {
-        *out = &impl->IConnectionProfile3_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IConnectionProfile4 ))
-    {
-        *out = &impl->IConnectionProfile4_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI connection_profile_AddRef( IConnectionProfile *iface )
 {
     struct connection_profile *impl = impl_from_IConnectionProfile( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -2856,36 +2784,16 @@ static ULONG WINAPI connection_profile_AddRef( IConnectionProfile *iface )
 static ULONG WINAPI connection_profile_Release( IConnectionProfile *iface )
 {
     struct connection_profile *impl = impl_from_IConnectionProfile( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
 
-    if (!ref)
-    {
-        if (impl->network_list_manager)
-            INetworkListManager_Release( impl->network_list_manager );
-        adapter_snapshot_reset( &impl->snapshot );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI connection_profile_GetIids( IConnectionProfile *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IConnectionProfile,
-        IID_IConnectionProfile2,
-        IID_IConnectionProfile3,
-        IID_IConnectionProfile4,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &connection_profile_type, iid_count, iids );
 }
 
 static HRESULT WINAPI connection_profile_GetRuntimeClassName( IConnectionProfile *iface, HSTRING *class_name )
@@ -3012,6 +2920,21 @@ static const struct IConnectionProfileVtbl connection_profile_vtbl =
     connection_profile_get_NetworkSecuritySettings,
 };
 
+static const struct winrt_flat_face_entry connection_profile_faces[] =
+{
+    { &IID_IConnectionProfile, offsetof( struct connection_profile, IConnectionProfile_iface ) },
+    { &IID_IConnectionProfile2, offsetof( struct connection_profile, IConnectionProfile2_iface ) },
+    { &IID_IConnectionProfile3, offsetof( struct connection_profile, IConnectionProfile3_iface ) },
+    { &IID_IConnectionProfile4, offsetof( struct connection_profile, IConnectionProfile4_iface ) },
+};
+static const struct winrt_type connection_profile_type =
+{
+    "Windows.Networking.Connectivity.ConnectionProfile",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, connection_profile_destroy, NULL, 0,
+    connection_profile_faces, ARRAY_SIZE( connection_profile_faces ),
+};
+
 static inline struct connection_profile *impl_from_IConnectionProfile2( IConnectionProfile2 *iface )
 {
     return CONTAINING_RECORD( iface, struct connection_profile, IConnectionProfile2_iface );
@@ -3020,37 +2943,25 @@ static inline struct connection_profile *impl_from_IConnectionProfile2( IConnect
 static HRESULT WINAPI connection_profile2_QueryInterface( IConnectionProfile2 *iface, REFIID iid, void **out )
 {
     struct connection_profile *impl = impl_from_IConnectionProfile2( iface );
-    return IConnectionProfile_QueryInterface(&impl->IConnectionProfile_iface, iid, out);
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI connection_profile2_AddRef( IConnectionProfile2 *iface )
 {
     struct connection_profile *impl = impl_from_IConnectionProfile2( iface );
-    return IConnectionProfile_AddRef(&impl->IConnectionProfile_iface);
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI connection_profile2_Release( IConnectionProfile2 *iface )
 {
     struct connection_profile *impl = impl_from_IConnectionProfile2( iface );
-    return IConnectionProfile_Release(&impl->IConnectionProfile_iface);
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI connection_profile2_GetIids( IConnectionProfile2 *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IConnectionProfile,
-        IID_IConnectionProfile2,
-        IID_IConnectionProfile3,
-        IID_IConnectionProfile4,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &connection_profile_type, iid_count, iids );
 }
 
 static HRESULT WINAPI connection_profile2_GetRuntimeClassName( IConnectionProfile2 *iface, HSTRING *class_name )
@@ -3179,37 +3090,25 @@ static inline struct connection_profile *impl_from_IConnectionProfile3( IConnect
 static HRESULT WINAPI connection_profile3_QueryInterface( IConnectionProfile3 *iface, REFIID iid, void **out )
 {
     struct connection_profile *impl = impl_from_IConnectionProfile3( iface );
-    return IConnectionProfile_QueryInterface( &impl->IConnectionProfile_iface, iid, out );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI connection_profile3_AddRef( IConnectionProfile3 *iface )
 {
     struct connection_profile *impl = impl_from_IConnectionProfile3( iface );
-    return IConnectionProfile_AddRef( &impl->IConnectionProfile_iface );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI connection_profile3_Release( IConnectionProfile3 *iface )
 {
     struct connection_profile *impl = impl_from_IConnectionProfile3( iface );
-    return IConnectionProfile_Release( &impl->IConnectionProfile_iface );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI connection_profile3_GetIids( IConnectionProfile3 *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IConnectionProfile,
-        IID_IConnectionProfile2,
-        IID_IConnectionProfile3,
-        IID_IConnectionProfile4,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &connection_profile_type, iid_count, iids );
 }
 
 static HRESULT WINAPI connection_profile3_GetRuntimeClassName( IConnectionProfile3 *iface, HSTRING *class_name )
@@ -3254,37 +3153,25 @@ static inline struct connection_profile *impl_from_IConnectionProfile4( IConnect
 static HRESULT WINAPI connection_profile4_QueryInterface( IConnectionProfile4 *iface, REFIID iid, void **out )
 {
     struct connection_profile *impl = impl_from_IConnectionProfile4( iface );
-    return IConnectionProfile_QueryInterface( &impl->IConnectionProfile_iface, iid, out );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI connection_profile4_AddRef( IConnectionProfile4 *iface )
 {
     struct connection_profile *impl = impl_from_IConnectionProfile4( iface );
-    return IConnectionProfile_AddRef( &impl->IConnectionProfile_iface );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI connection_profile4_Release( IConnectionProfile4 *iface )
 {
     struct connection_profile *impl = impl_from_IConnectionProfile4( iface );
-    return IConnectionProfile_Release( &impl->IConnectionProfile_iface );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI connection_profile4_GetIids( IConnectionProfile4 *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IConnectionProfile,
-        IID_IConnectionProfile2,
-        IID_IConnectionProfile3,
-        IID_IConnectionProfile4,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &connection_profile_type, iid_count, iids );
 }
 
 static HRESULT WINAPI connection_profile4_GetRuntimeClassName( IConnectionProfile4 *iface, HSTRING *class_name )
@@ -3329,7 +3216,7 @@ static HRESULT connection_profile_create( INetworkListManager *network_list_mana
     impl->IConnectionProfile2_iface.lpVtbl = &connection_profile2_vtbl;
     impl->IConnectionProfile3_iface.lpVtbl = &connection_profile3_vtbl;
     impl->IConnectionProfile4_iface.lpVtbl = &connection_profile4_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &connection_profile_type, &impl->IConnectionProfile_iface );
     impl->network_list_manager = network_list_manager;
     if (impl->network_list_manager)
         INetworkListManager_AddRef( impl->network_list_manager );
@@ -3341,11 +3228,18 @@ static HRESULT connection_profile_create( INetworkListManager *network_list_mana
     return S_OK;
 }
 
+static const struct winrt_type connection_profiles_view_type;
+
 struct connection_profiles_view
 {
     IVectorView_ConnectionProfile IVectorView_ConnectionProfile_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI connection_profiles_view_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct connection_profiles_view, core ) );
+}
 
 static inline struct connection_profiles_view *impl_from_IVectorView_ConnectionProfile( IVectorView_ConnectionProfile *iface )
 {
@@ -3358,25 +3252,14 @@ static HRESULT WINAPI connection_profiles_view_QueryInterface( IVectorView_Conne
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IVectorView_ConnectionProfile ))
-    {
-        *out = &impl->IVectorView_ConnectionProfile_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI connection_profiles_view_AddRef( IVectorView_ConnectionProfile *iface )
 {
     struct connection_profiles_view *impl = impl_from_IVectorView_ConnectionProfile( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -3384,25 +3267,14 @@ static ULONG WINAPI connection_profiles_view_AddRef( IVectorView_ConnectionProfi
 static ULONG WINAPI connection_profiles_view_Release( IVectorView_ConnectionProfile *iface )
 {
     struct connection_profiles_view *impl = impl_from_IVectorView_ConnectionProfile( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!ref) free( impl );
     return ref;
 }
 
 static HRESULT WINAPI connection_profiles_view_GetIids( IVectorView_ConnectionProfile *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IVectorView_ConnectionProfile,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &connection_profiles_view_type, iid_count, iids );
 }
 
 static HRESULT WINAPI connection_profiles_view_GetRuntimeClassName( IVectorView_ConnectionProfile *iface, HSTRING *class_name )
@@ -3475,22 +3347,36 @@ static const struct IVectorView_ConnectionProfileVtbl connection_profiles_view_v
     connection_profiles_view_GetMany,
 };
 
+static const struct winrt_flat_face_entry connection_profiles_view_faces[] =
+{
+    { &IID_IVectorView_ConnectionProfile, offsetof( struct connection_profiles_view, IVectorView_ConnectionProfile_iface ) },
+};
+static const struct winrt_type connection_profiles_view_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1<Windows.Networking.Connectivity.ConnectionProfile>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, connection_profiles_view_destroy, NULL, 0,
+    connection_profiles_view_faces, ARRAY_SIZE( connection_profiles_view_faces ),
+};
+
 static HRESULT connection_profiles_view_create( IVectorView_ConnectionProfile **view )
 {
     struct connection_profiles_view *impl;
 
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IVectorView_ConnectionProfile_iface.lpVtbl = &connection_profiles_view_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &connection_profiles_view_type, &impl->IVectorView_ConnectionProfile_iface );
     *view = &impl->IVectorView_ConnectionProfile_iface;
     return S_OK;
 }
+
+static const struct winrt_type network_information_statics_type;
 
 struct network_information_statics
 {
     IActivationFactory IActivationFactory_iface;
     INetworkInformationStatics INetworkInformationStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 static inline struct network_information_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -3504,32 +3390,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_INetworkInformationStatics ))
-    {
-        *out = &impl->INetworkInformationStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct network_information_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -3537,25 +3405,14 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct network_information_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IActivationFactory,
-        IID_INetworkInformationStatics,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &network_information_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -3590,7 +3447,46 @@ static const struct IActivationFactoryVtbl factory_vtbl =
     factory_ActivateInstance,
 };
 
-DEFINE_IINSPECTABLE( network_information_statics, INetworkInformationStatics, struct network_information_statics, IActivationFactory_iface )
+static inline struct network_information_statics *impl_from_INetworkInformationStatics( INetworkInformationStatics *iface )
+{
+    return CONTAINING_RECORD( iface, struct network_information_statics, INetworkInformationStatics_iface );
+}
+
+static HRESULT WINAPI network_information_statics_QueryInterface( INetworkInformationStatics *iface, REFIID iid, void **out )
+{
+    struct network_information_statics *impl = impl_from_INetworkInformationStatics( iface );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
+
+static ULONG WINAPI network_information_statics_AddRef( INetworkInformationStatics *iface )
+{
+    struct network_information_statics *impl = impl_from_INetworkInformationStatics( iface );
+    return winrt_obj_addref( &impl->core );
+}
+
+static ULONG WINAPI network_information_statics_Release( INetworkInformationStatics *iface )
+{
+    struct network_information_statics *impl = impl_from_INetworkInformationStatics( iface );
+    return winrt_obj_release( &impl->core );
+}
+
+static HRESULT WINAPI network_information_statics_GetIids( INetworkInformationStatics *iface, ULONG *iid_count, IID **iids )
+{
+    return winrt_obj_get_iids( &network_information_statics_type, iid_count, iids );
+}
+
+static HRESULT WINAPI network_information_statics_GetRuntimeClassName( INetworkInformationStatics *iface, HSTRING *class_name )
+{
+    return factory_GetRuntimeClassName( &impl_from_INetworkInformationStatics( iface )->IActivationFactory_iface, class_name );
+}
+
+static HRESULT WINAPI network_information_statics_GetTrustLevel( INetworkInformationStatics *iface, TrustLevel *trust_level )
+{
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
+}
 
 static HRESULT WINAPI network_information_statics_GetConnectionProfiles( INetworkInformationStatics *iface, IVectorView_ConnectionProfile **value )
 {
@@ -3685,11 +3581,31 @@ static const struct INetworkInformationStaticsVtbl network_information_statics_v
     network_information_statics_remove_NetworkStatusChanged,
 };
 
+static const struct winrt_flat_face_entry network_information_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct network_information_statics, IActivationFactory_iface ) },
+    { &IID_INetworkInformationStatics, offsetof( struct network_information_statics, INetworkInformationStatics_iface ) },
+};
+static const struct winrt_type network_information_statics_type =
+{
+    "Windows.Networking.Connectivity.NetworkInformation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    network_information_statics_faces, ARRAY_SIZE( network_information_statics_faces ),
+};
+
 static struct network_information_statics network_information_statics =
 {
     {&factory_vtbl},
     {&network_information_statics_vtbl},
-    1,
 };
+
+void network_information_object_init( void )
+{
+    winrt_obj_init_flat( &network_information_statics.core, &network_information_statics_type,
+                         &network_information_statics.IActivationFactory_iface );
+    winrt_obj_init_flat( &empty_lan_identifiers_obj.core, &empty_lan_identifiers_type,
+                         &empty_lan_identifiers_obj.IVectorView_LanIdentifier_iface );
+}
 
 IActivationFactory *network_information_factory = &network_information_statics.IActivationFactory_iface;

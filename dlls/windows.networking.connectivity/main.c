@@ -48,6 +48,8 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
 
 BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
 {
+    if (reason == DLL_PROCESS_ATTACH)
+        network_information_object_init();
     if (reason == DLL_PROCESS_DETACH)
         network_status_shutdown( reserved != NULL );
     return TRUE;

@@ -39,7 +39,10 @@
 #include "windows.networking.connectivity.h"
 #include "windows.networking.h"
 
+#include "wine/winrt_object.h"
+
 extern IActivationFactory *network_information_factory;
+extern void network_information_object_init( void );
 extern void network_status_init( void );
 extern void network_status_shutdown( BOOL process_termination );
 
