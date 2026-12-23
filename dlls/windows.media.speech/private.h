@@ -42,6 +42,8 @@
 #define WIDL_using_Windows_Media_SpeechRecognition
 #include "windows.media.speechrecognition.h"
 
+#include "wine/winrt_object.h"
+
 #include "wine/list.h"
 
 #include "async_private.h"
@@ -55,6 +57,9 @@
 extern IActivationFactory *listconstraint_factory;
 extern IActivationFactory *recognizer_factory;
 
+extern void listconstraint_object_init( void );
+extern void recognizer_object_init( void );
+
 /*
  *
  * Windows.Media.SpeechSynthesis
@@ -62,6 +67,7 @@ extern IActivationFactory *recognizer_factory;
  */
 
 extern IActivationFactory *synthesizer_factory;
+extern void synthesizer_object_init( void );
 
 
 

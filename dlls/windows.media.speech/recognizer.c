@@ -33,13 +33,20 @@ WINE_DEFAULT_DEBUG_CHANNEL(speech);
  *
  */
 
+static const struct winrt_type compilation_result_type;
+
 struct compilation_result
 {
     ISpeechRecognitionCompilationResult ISpeechRecognitionCompilationResult_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     SpeechRecognitionResultStatus status;
 };
+
+static void WINAPI compilation_result_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct compilation_result, core ) );
+}
 
 static inline struct compilation_result *impl_from_ISpeechRecognitionCompilationResult( ISpeechRecognitionCompilationResult *iface )
 {
@@ -52,24 +59,14 @@ static HRESULT WINAPI compilation_result_QueryInterface( ISpeechRecognitionCompi
 
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_ISpeechRecognitionCompilationResult))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechRecognitionCompilationResult_iface));
-        return S_OK;
-    }
-
-    WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI compilation_result_AddRef( ISpeechRecognitionCompilationResult *iface )
 {
     struct compilation_result *impl = impl_from_ISpeechRecognitionCompilationResult(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -77,32 +74,27 @@ static ULONG WINAPI compilation_result_AddRef( ISpeechRecognitionCompilationResu
 static ULONG WINAPI compilation_result_Release( ISpeechRecognitionCompilationResult *iface )
 {
     struct compilation_result *impl = impl_from_ISpeechRecognitionCompilationResult(iface);
-
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
-
-    if (!ref)
-        free(impl);
-
     return ref;
 }
 
 static HRESULT WINAPI compilation_result_GetIids( ISpeechRecognitionCompilationResult *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &compilation_result_type, iid_count, iids );
 }
 
 static HRESULT WINAPI compilation_result_GetRuntimeClassName( ISpeechRecognitionCompilationResult *iface, HSTRING *class_name )
 {
-    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Media.SpeechRecognition.SpeechRecognitionCompilationResult";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI compilation_result_GetTrustLevel( ISpeechRecognitionCompilationResult *iface, TrustLevel *trust_level )
 {
-    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI compilation_result_get_Status( ISpeechRecognitionCompilationResult *iface, SpeechRecognitionResultStatus *value )
@@ -127,6 +119,18 @@ static const struct ISpeechRecognitionCompilationResultVtbl compilation_result_v
     compilation_result_get_Status
 };
 
+static const struct winrt_flat_face_entry compilation_result_faces[] =
+{
+    { &IID_ISpeechRecognitionCompilationResult, offsetof( struct compilation_result, ISpeechRecognitionCompilationResult_iface ) },
+};
+static const struct winrt_type compilation_result_type =
+{
+    "Windows.Media.SpeechRecognition.SpeechRecognitionCompilationResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, compilation_result_destroy, NULL, 0,
+    compilation_result_faces, ARRAY_SIZE( compilation_result_faces ),
+};
+
 
 static HRESULT compilation_result_create( SpeechRecognitionResultStatus status, ISpeechRecognitionCompilationResult **out )
 {
@@ -141,7 +145,7 @@ static HRESULT compilation_result_create( SpeechRecognitionResultStatus status, 
     }
 
     impl->ISpeechRecognitionCompilationResult_iface.lpVtbl = &compilation_result_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &compilation_result_type, &impl->ISpeechRecognitionCompilationResult_iface );
     impl->status = status;
 
     *out = &impl->ISpeechRecognitionCompilationResult_iface;
@@ -155,10 +159,12 @@ static HRESULT compilation_result_create( SpeechRecognitionResultStatus status, 
  *
  */
 
+static const struct winrt_type session_type;
+
 struct session
 {
     ISpeechContinuousRecognitionSession ISpeechContinuousRecognitionSession_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     IVector_ISpeechRecognitionConstraint *constraints;
 
@@ -185,6 +191,34 @@ struct session
 static inline struct session *impl_from_ISpeechContinuousRecognitionSession( ISpeechContinuousRecognitionSession *iface )
 {
     return CONTAINING_RECORD(iface, struct session, ISpeechContinuousRecognitionSession_iface);
+}
+
+static void WINAPI session_destroy( struct winrt_obj *obj )
+{
+    struct session *impl = CONTAINING_RECORD( obj, struct session, core );
+    HANDLE thread;
+
+    EnterCriticalSection(&impl->cs);
+    thread = impl->worker_thread;
+    impl->worker_running = FALSE;
+    impl->worker_thread = INVALID_HANDLE_VALUE;
+    LeaveCriticalSection(&impl->cs);
+
+    SetEvent(impl->worker_control_event);
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+
+    typed_event_handlers_clear(&impl->completed_handlers);
+    typed_event_handlers_clear(&impl->result_handlers);
+
+    IAudioCaptureClient_Release(impl->capture_client);
+    IAudioClient_Release(impl->audio_client);
+
+    impl->cs.DebugInfo->Spare[0] = 0;
+    DeleteCriticalSection(&impl->cs);
+
+    IVector_ISpeechRecognitionConstraint_Release(impl->constraints);
+    free(impl);
 }
 
 static DWORD CALLBACK session_worker_thread_cb( void *args )
@@ -295,23 +329,14 @@ static HRESULT WINAPI session_QueryInterface( ISpeechContinuousRecognitionSessio
 
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_ISpeechContinuousRecognitionSession))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechContinuousRecognitionSession_iface));
-        return S_OK;
-    }
-
-    WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI session_AddRef( ISpeechContinuousRecognitionSession *iface )
 {
     struct session *impl = impl_from_ISpeechContinuousRecognitionSession(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -319,55 +344,27 @@ static ULONG WINAPI session_AddRef( ISpeechContinuousRecognitionSession *iface )
 static ULONG WINAPI session_Release( ISpeechContinuousRecognitionSession *iface )
 {
     struct session *impl = impl_from_ISpeechContinuousRecognitionSession(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
-
-    if (!ref)
-    {
-        HANDLE thread;
-
-        EnterCriticalSection(&impl->cs);
-        thread = impl->worker_thread;
-        impl->worker_running = FALSE;
-        impl->worker_thread = INVALID_HANDLE_VALUE;
-        LeaveCriticalSection(&impl->cs);
-
-        SetEvent(impl->worker_control_event);
-        WaitForSingleObject(thread, INFINITE);
-        CloseHandle(thread);
-
-        typed_event_handlers_clear(&impl->completed_handlers);
-        typed_event_handlers_clear(&impl->result_handlers);
-
-        IAudioCaptureClient_Release(impl->capture_client);
-        IAudioClient_Release(impl->audio_client);
-
-        impl->cs.DebugInfo->Spare[0] = 0;
-        DeleteCriticalSection(&impl->cs);
-
-        IVector_ISpeechRecognitionConstraint_Release(impl->constraints);
-        free(impl);
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI session_GetIids( ISpeechContinuousRecognitionSession *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &session_type, iid_count, iids );
 }
 
 static HRESULT WINAPI session_GetRuntimeClassName( ISpeechContinuousRecognitionSession *iface, HSTRING *class_name )
 {
-    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Media.SpeechRecognition.SpeechContinuousRecognitionSession";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI session_GetTrustLevel( ISpeechContinuousRecognitionSession *iface, TrustLevel *trust_level )
 {
-    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI session_get_AutoStopSilenceTimeout( ISpeechContinuousRecognitionSession *iface, TimeSpan *value )
@@ -574,6 +571,18 @@ static HRESULT WINAPI session_remove_ResultGenerated( ISpeechContinuousRecogniti
     return typed_event_handlers_remove(&impl->result_handlers, &token);
 }
 
+static const struct winrt_flat_face_entry session_faces[] =
+{
+    { &IID_ISpeechContinuousRecognitionSession, offsetof( struct session, ISpeechContinuousRecognitionSession_iface ) },
+};
+static const struct winrt_type session_type =
+{
+    "Windows.Media.SpeechRecognition.SpeechContinuousRecognitionSession",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, session_destroy, NULL, 0,
+    session_faces, ARRAY_SIZE( session_faces ),
+};
+
 static const struct ISpeechContinuousRecognitionSessionVtbl session_vtbl =
 {
     /* IUnknown methods */
@@ -605,12 +614,14 @@ static const struct ISpeechContinuousRecognitionSessionVtbl session_vtbl =
  *
  */
 
+static const struct winrt_type recognizer_type;
+
 struct recognizer
 {
     ISpeechRecognizer ISpeechRecognizer_iface;
     IClosable IClosable_iface;
     ISpeechRecognizer2 ISpeechRecognizer2_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     ISpeechContinuousRecognitionSession *session;
 };
@@ -626,42 +637,28 @@ static inline struct recognizer *impl_from_ISpeechRecognizer( ISpeechRecognizer 
     return CONTAINING_RECORD(iface, struct recognizer, ISpeechRecognizer_iface);
 }
 
+static void WINAPI recognizer_destroy( struct winrt_obj *obj )
+{
+    struct recognizer *impl = CONTAINING_RECORD( obj, struct recognizer, core );
+
+    ISpeechContinuousRecognitionSession_Release(impl->session);
+    free(impl);
+}
+
 static HRESULT WINAPI recognizer_QueryInterface( ISpeechRecognizer *iface, REFIID iid, void **out )
 {
     struct recognizer *impl = impl_from_ISpeechRecognizer(iface);
 
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_ISpeechRecognizer))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechRecognizer_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_IClosable))
-    {
-        IInspectable_AddRef((*out = &impl->IClosable_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_ISpeechRecognizer2))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechRecognizer2_iface));
-        return S_OK;
-    }
-
-    WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI recognizer_AddRef( ISpeechRecognizer *iface )
 {
     struct recognizer *impl = impl_from_ISpeechRecognizer(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -669,35 +666,27 @@ static ULONG WINAPI recognizer_AddRef( ISpeechRecognizer *iface )
 static ULONG WINAPI recognizer_Release( ISpeechRecognizer *iface )
 {
     struct recognizer *impl = impl_from_ISpeechRecognizer(iface);
-
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
-
-    if (!ref)
-    {
-        ISpeechContinuousRecognitionSession_Release(impl->session);
-        free(impl);
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI recognizer_GetIids( ISpeechRecognizer *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &recognizer_type, iid_count, iids );
 }
 
 static HRESULT WINAPI recognizer_GetRuntimeClassName( ISpeechRecognizer *iface, HSTRING *class_name )
 {
-    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Media.SpeechRecognition.SpeechRecognizer";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI recognizer_GetTrustLevel( ISpeechRecognizer *iface, TrustLevel *trust_level )
 {
-    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI recognizer_get_Constraints( ISpeechRecognizer *iface, IVector_ISpeechRecognitionConstraint **vector )
@@ -793,6 +782,20 @@ static HRESULT WINAPI recognizer_remove_StateChanged( ISpeechRecognizer *iface, 
     FIXME("iface %p, token.value %#I64x, stub!\n", iface, token.value);
     return E_NOTIMPL;
 }
+
+static const struct winrt_flat_face_entry recognizer_faces[] =
+{
+    { &IID_ISpeechRecognizer, offsetof( struct recognizer, ISpeechRecognizer_iface ) },
+    { &IID_IClosable, offsetof( struct recognizer, IClosable_iface ) },
+    { &IID_ISpeechRecognizer2, offsetof( struct recognizer, ISpeechRecognizer2_iface ) },
+};
+static const struct winrt_type recognizer_type =
+{
+    "Windows.Media.SpeechRecognition.SpeechRecognizer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, recognizer_destroy, NULL, 0,
+    recognizer_faces, ARRAY_SIZE( recognizer_faces ),
+};
 
 static const struct ISpeechRecognizerVtbl speech_recognizer_vtbl =
 {
@@ -924,13 +927,15 @@ static const struct ISpeechRecognizer2Vtbl speech_recognizer2_vtbl =
  *
  */
 
+static const struct winrt_type recognizer_statics_type;
+
 struct recognizer_statics
 {
     IActivationFactory IActivationFactory_iface;
     ISpeechRecognizerFactory ISpeechRecognizerFactory_iface;
     ISpeechRecognizerStatics ISpeechRecognizerStatics_iface;
     ISpeechRecognizerStatics2 ISpeechRecognizerStatics2_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 /*
@@ -950,42 +955,14 @@ static HRESULT WINAPI activation_factory_QueryInterface( IActivationFactory *ifa
 
     TRACE("iface %p, iid %s, out %p stub!\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_IActivationFactory))
-    {
-        IInspectable_AddRef((*out = &impl->IActivationFactory_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_ISpeechRecognizerFactory))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechRecognizerFactory_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_ISpeechRecognizerStatics))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechRecognizerStatics_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_ISpeechRecognizerStatics2))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechRecognizerStatics2_iface));
-        return S_OK;
-    }
-
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI activation_factory_AddRef( IActivationFactory *iface )
 {
     struct recognizer_statics *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -993,27 +970,27 @@ static ULONG WINAPI activation_factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI activation_factory_Release( IActivationFactory *iface )
 {
     struct recognizer_statics *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
 
 static HRESULT WINAPI activation_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &recognizer_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI activation_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Media.SpeechRecognition.SpeechRecognizer";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI activation_factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI activation_factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -1035,6 +1012,21 @@ static const struct IActivationFactoryVtbl activation_factory_vtbl =
     activation_factory_GetTrustLevel,
     /* IActivationFactory methods */
     activation_factory_ActivateInstance,
+};
+
+static const struct winrt_flat_face_entry recognizer_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct recognizer_statics, IActivationFactory_iface ) },
+    { &IID_ISpeechRecognizerFactory, offsetof( struct recognizer_statics, ISpeechRecognizerFactory_iface ) },
+    { &IID_ISpeechRecognizerStatics, offsetof( struct recognizer_statics, ISpeechRecognizerStatics_iface ) },
+    { &IID_ISpeechRecognizerStatics2, offsetof( struct recognizer_statics, ISpeechRecognizerStatics2_iface ) },
+};
+static const struct winrt_type recognizer_statics_type =
+{
+    "Windows.Media.SpeechRecognition.SpeechRecognizer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    recognizer_statics_faces, ARRAY_SIZE( recognizer_statics_faces ),
 };
 
 /*
@@ -1124,7 +1116,7 @@ static HRESULT WINAPI recognizer_factory_Create( ISpeechRecognizerFactory *iface
 
     /* Init ISpeechContinuousRecognitionSession */
     session->ISpeechContinuousRecognitionSession_iface.lpVtbl = &session_vtbl;
-    session->ref = 1;
+    winrt_obj_init_flat( &session->core, &session_type, &session->ISpeechContinuousRecognitionSession_iface );
 
     list_init(&session->completed_handlers);
     list_init(&session->result_handlers);
@@ -1149,7 +1141,7 @@ static HRESULT WINAPI recognizer_factory_Create( ISpeechRecognizerFactory *iface
     impl->IClosable_iface.lpVtbl = &closable_vtbl;
     impl->ISpeechRecognizer2_iface.lpVtbl = &speech_recognizer2_vtbl;
     impl->session = &session->ISpeechContinuousRecognitionSession_iface;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &recognizer_type, &impl->ISpeechRecognizer_iface );
 
     *speechrecognizer = &impl->ISpeechRecognizer_iface;
     TRACE("created SpeechRecognizer %p.\n", *speechrecognizer);
@@ -1259,7 +1251,12 @@ static struct recognizer_statics recognizer_statics =
     .ISpeechRecognizerFactory_iface = {&speech_recognizer_factory_vtbl},
     .ISpeechRecognizerStatics_iface = {&speech_recognizer_statics_vtbl},
     .ISpeechRecognizerStatics2_iface = {&speech_recognizer_statics2_vtbl},
-    .ref = 1
 };
+
+void recognizer_object_init( void )
+{
+    winrt_obj_init_flat( &recognizer_statics.core, &recognizer_statics_type,
+                         &recognizer_statics.IActivationFactory_iface );
+}
 
 IActivationFactory *recognizer_factory = &recognizer_statics.IActivationFactory_iface;

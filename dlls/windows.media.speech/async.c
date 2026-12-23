@@ -30,12 +30,14 @@ WINE_DEFAULT_DEBUG_CHANNEL(combase);
 #define Closed 4
 #define HANDLER_NOT_SET ((void *)~(ULONG_PTR)0)
 
+static const struct winrt_type async_info_type;
+
 struct async_info
 {
     IAsyncInfoImpl IAsyncInfoImpl_iface;
     IAsyncInfo IAsyncInfo_iface;
     IInspectable *IInspectable_outer;
-    LONG ref;
+    struct winrt_obj core;
 
     async_operation_callback callback;
     TP_WORK *async_run_work;
@@ -49,6 +51,20 @@ struct async_info
     HRESULT hr;
 };
 
+static void WINAPI async_info_destroy( struct winrt_obj *obj )
+{
+    struct async_info *impl = CONTAINING_RECORD( obj, struct async_info, core );
+
+    if (impl->handler && impl->handler != HANDLER_NOT_SET) IAsyncOperationCompletedHandlerImpl_Release( impl->handler );
+    IAsyncInfo_Close( &impl->IAsyncInfo_iface );
+    if (impl->param) IUnknown_Release( impl->param );
+    if (impl->invoker) IUnknown_Release( impl->invoker );
+    PropVariantClear( &impl->result );
+    impl->cs.DebugInfo->Spare[0] = 0;
+    DeleteCriticalSection( &impl->cs );
+    free( impl );
+}
+
 static inline struct async_info *impl_from_IAsyncInfoImpl( IAsyncInfoImpl *iface )
 {
     return CONTAINING_RECORD( iface, struct async_info, IAsyncInfoImpl_iface );
@@ -60,30 +76,25 @@ static HRESULT WINAPI async_impl_QueryInterface( IAsyncInfoImpl *iface, REFIID i
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAsyncInfoImpl ))
-    {
-        IInspectable_AddRef( (*out = &impl->IAsyncInfoImpl_iface) );
-        return S_OK;
-    }
+    if (!out) return E_POINTER;
 
+    /* IAsyncInfo on this inner face must keep the legacy outer delegation:
+     * IInspectable_AddRef on the inner face bumps the outer wrapper, not the
+     * inner control block (see DEFINE_IINSPECTABLE_OUTER below). */
     if (IsEqualGUID( iid, &IID_IAsyncInfo ))
     {
-        IInspectable_AddRef( (*out = &impl->IAsyncInfo_iface) );
+        *out = &impl->IAsyncInfo_iface;
+        IInspectable_AddRef( *out );
         return S_OK;
     }
 
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI async_impl_AddRef( IAsyncInfoImpl *iface )
 {
     struct async_info *impl = impl_from_IAsyncInfoImpl( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -91,21 +102,8 @@ static ULONG WINAPI async_impl_AddRef( IAsyncInfoImpl *iface )
 static ULONG WINAPI async_impl_Release( IAsyncInfoImpl *iface )
 {
     struct async_info *impl = impl_from_IAsyncInfoImpl( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->handler && impl->handler != HANDLER_NOT_SET) IAsyncOperationCompletedHandlerImpl_Release( impl->handler );
-        IAsyncInfo_Close( &impl->IAsyncInfo_iface );
-        if (impl->param) IUnknown_Release( impl->param );
-        if (impl->invoker) IUnknown_Release( impl->invoker );
-        PropVariantClear( &impl->result );
-        impl->cs.DebugInfo->Spare[0] = 0;
-        DeleteCriticalSection( &impl->cs );
-        free( impl );
-    }
-
     return ref;
 }
 
@@ -234,6 +232,23 @@ static const struct IAsyncInfoImplVtbl async_impl_vtbl =
     async_impl_Start,
 };
 
+static const GUID * const async_info_rejects[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_flat_face_entry async_info_faces[] =
+{
+    { &IID_IAsyncInfoImpl, offsetof( struct async_info, IAsyncInfoImpl_iface ) },
+    { &IID_IAsyncInfo, offsetof( struct async_info, IAsyncInfo_iface ) },
+};
+static const struct winrt_type async_info_type =
+{
+    "Windows.Foundation.IAsyncInfo",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, async_info_destroy, async_info_rejects, ARRAY_SIZE( async_info_rejects ),
+    async_info_faces, ARRAY_SIZE( async_info_faces ),
+};
+
 DEFINE_IINSPECTABLE_OUTER( async_info, IAsyncInfo, struct async_info, IInspectable_outer )
 
 static HRESULT WINAPI async_info_get_Id( IAsyncInfo *iface, UINT32 *id )
@@ -352,7 +367,7 @@ static HRESULT async_info_create( IUnknown *invoker, IUnknown *param, async_oper
     impl->IAsyncInfoImpl_iface.lpVtbl = &async_impl_vtbl;
     impl->IAsyncInfo_iface.lpVtbl = &async_info_vtbl;
     impl->IInspectable_outer = outer;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &async_info_type, &impl->IAsyncInfoImpl_iface );
 
     impl->callback = callback;
     impl->handler = HANDLER_NOT_SET;
@@ -374,16 +389,35 @@ static HRESULT async_info_create( IUnknown *invoker, IUnknown *param, async_oper
     return S_OK;
 }
 
+static const struct winrt_type async_bool_type;
+
 struct async_bool
 {
     IAsyncOperation_boolean IAsyncOperation_boolean_iface;
     IAsyncInfoImpl *IAsyncInfoImpl_inner;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI async_bool_destroy( struct winrt_obj *obj )
+{
+    struct async_bool *impl = CONTAINING_RECORD( obj, struct async_bool, core );
+
+    /* guard against re-entry if inner releases an outer iface */
+    winrt_obj_addref( &impl->core );
+    IAsyncInfoImpl_Release( impl->IAsyncInfoImpl_inner );
+    free( impl );
+}
 
 static inline struct async_bool *impl_from_IAsyncOperation_boolean( IAsyncOperation_boolean *iface )
 {
     return CONTAINING_RECORD( iface, struct async_bool, IAsyncOperation_boolean_iface );
+}
+
+static HRESULT WINAPI async_bool_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct async_bool *impl = CONTAINING_RECORD( obj, struct async_bool, core );
+
+    return IAsyncInfoImpl_QueryInterface( impl->IAsyncInfoImpl_inner, iid, out );
 }
 
 static HRESULT WINAPI async_bool_QueryInterface( IAsyncOperation_boolean *iface, REFIID iid, void **out )
@@ -392,22 +426,14 @@ static HRESULT WINAPI async_bool_QueryInterface( IAsyncOperation_boolean *iface,
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAsyncOperation_boolean ))
-    {
-        IInspectable_AddRef( (*out = &impl->IAsyncOperation_boolean_iface) );
-        return S_OK;
-    }
-
-    return IAsyncInfoImpl_QueryInterface( impl->IAsyncInfoImpl_inner, iid, out );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI async_bool_AddRef( IAsyncOperation_boolean *iface )
 {
     struct async_bool *impl = impl_from_IAsyncOperation_boolean( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -415,24 +441,14 @@ static ULONG WINAPI async_bool_AddRef( IAsyncOperation_boolean *iface )
 static ULONG WINAPI async_bool_Release( IAsyncOperation_boolean *iface )
 {
     struct async_bool *impl = impl_from_IAsyncOperation_boolean( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        /* guard against re-entry if inner releases an outer iface */
-        InterlockedIncrement( &impl->ref );
-        IAsyncInfoImpl_Release( impl->IAsyncInfoImpl_inner );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI async_bool_GetIids( IAsyncOperation_boolean *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &async_bool_type, iid_count, iids );
 }
 
 static HRESULT WINAPI async_bool_GetRuntimeClassName( IAsyncOperation_boolean *iface, HSTRING *class_name )
@@ -444,8 +460,8 @@ static HRESULT WINAPI async_bool_GetRuntimeClassName( IAsyncOperation_boolean *i
 
 static HRESULT WINAPI async_bool_GetTrustLevel( IAsyncOperation_boolean *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI async_bool_put_Completed( IAsyncOperation_boolean *iface, IAsyncOperationCompletedHandler_boolean *bool_handler )
@@ -495,6 +511,18 @@ static const struct IAsyncOperation_booleanVtbl async_bool_vtbl =
     async_bool_GetResults,
 };
 
+static const struct winrt_flat_face_entry async_bool_faces[] =
+{
+    { &IID_IAsyncOperation_boolean, offsetof( struct async_bool, IAsyncOperation_boolean_iface ) },
+};
+static const struct winrt_type async_bool_type =
+{
+    "Windows.Foundation.IAsyncOperation`1<Boolean>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, async_bool_destroy, NULL, 0,
+    async_bool_faces, ARRAY_SIZE( async_bool_faces ),
+};
+
 HRESULT async_operation_boolean_create( IUnknown *invoker, IUnknown *param, async_operation_callback callback,
                                         IAsyncOperation_boolean **out )
 {
@@ -504,7 +532,8 @@ HRESULT async_operation_boolean_create( IUnknown *invoker, IUnknown *param, asyn
     *out = NULL;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IAsyncOperation_boolean_iface.lpVtbl = &async_bool_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &async_bool_type, &impl->IAsyncOperation_boolean_iface );
+    impl->core.tracker_face = async_bool_tracker_face;
 
     if (FAILED(hr = async_info_create( invoker, param, callback, (IInspectable *)&impl->IAsyncOperation_boolean_iface, &impl->IAsyncInfoImpl_inner )) ||
         FAILED(hr = IAsyncInfoImpl_Start( impl->IAsyncInfoImpl_inner )))
@@ -519,16 +548,35 @@ HRESULT async_operation_boolean_create( IUnknown *invoker, IUnknown *param, asyn
     return S_OK;
 }
 
+static const struct winrt_type async_action_type;
+
 struct async_action
 {
     IAsyncAction IAsyncAction_iface;
     IAsyncInfoImpl *IAsyncInfoImpl_inner;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI async_action_destroy( struct winrt_obj *obj )
+{
+    struct async_action *impl = CONTAINING_RECORD( obj, struct async_action, core );
+
+    /* guard against re-entry if inner releases an outer iface */
+    winrt_obj_addref( &impl->core );
+    IAsyncInfoImpl_Release( impl->IAsyncInfoImpl_inner );
+    free( impl );
+}
 
 static inline struct async_action *impl_from_IAsyncAction( IAsyncAction *iface )
 {
     return CONTAINING_RECORD( iface, struct async_action, IAsyncAction_iface );
+}
+
+static HRESULT WINAPI async_action_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct async_action *impl = CONTAINING_RECORD( obj, struct async_action, core );
+
+    return IAsyncInfoImpl_QueryInterface( impl->IAsyncInfoImpl_inner, iid, out );
 }
 
 static HRESULT WINAPI async_action_QueryInterface( IAsyncAction *iface, REFIID iid, void **out )
@@ -537,22 +585,14 @@ static HRESULT WINAPI async_action_QueryInterface( IAsyncAction *iface, REFIID i
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAsyncAction ))
-    {
-        IInspectable_AddRef( (*out = &impl->IAsyncAction_iface) );
-        return S_OK;
-    }
-
-    return IAsyncInfoImpl_QueryInterface( impl->IAsyncInfoImpl_inner, iid, out );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI async_action_AddRef( IAsyncAction *iface )
 {
     struct async_action *impl = impl_from_IAsyncAction( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -560,24 +600,14 @@ static ULONG WINAPI async_action_AddRef( IAsyncAction *iface )
 static ULONG WINAPI async_action_Release( IAsyncAction *iface )
 {
     struct async_action *impl = impl_from_IAsyncAction( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        /* guard against re-entry if inner releases an outer iface */
-        InterlockedIncrement( &impl->ref );
-        IAsyncInfoImpl_Release( impl->IAsyncInfoImpl_inner );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI async_action_GetIids( IAsyncAction *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &async_action_type, iid_count, iids );
 }
 
 static HRESULT WINAPI async_action_GetRuntimeClassName( IAsyncAction *iface, HSTRING *class_name )
@@ -588,8 +618,8 @@ static HRESULT WINAPI async_action_GetRuntimeClassName( IAsyncAction *iface, HST
 
 static HRESULT WINAPI async_action_GetTrustLevel( IAsyncAction *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI async_action_put_Completed( IAsyncAction *iface, IAsyncActionCompletedHandler *bool_handler )
@@ -638,6 +668,18 @@ static const struct IAsyncActionVtbl async_action_vtbl =
     async_action_GetResults,
 };
 
+static const struct winrt_flat_face_entry async_action_faces[] =
+{
+    { &IID_IAsyncAction, offsetof( struct async_action, IAsyncAction_iface ) },
+};
+static const struct winrt_type async_action_type =
+{
+    "Windows.Foundation.IAsyncAction",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, async_action_destroy, NULL, 0,
+    async_action_faces, ARRAY_SIZE( async_action_faces ),
+};
+
 HRESULT async_action_create( IUnknown *invoker, async_operation_callback callback, IAsyncAction **out )
 {
     struct async_action *impl;
@@ -646,7 +688,8 @@ HRESULT async_action_create( IUnknown *invoker, async_operation_callback callbac
     *out = NULL;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IAsyncAction_iface.lpVtbl = &async_action_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &async_action_type, &impl->IAsyncAction_iface );
+    impl->core.tracker_face = async_action_tracker_face;
 
     if (FAILED(hr = async_info_create( invoker, NULL, callback, (IInspectable *)&impl->IAsyncAction_iface, &impl->IAsyncInfoImpl_inner )) ||
         FAILED(hr = IAsyncInfoImpl_Start( impl->IAsyncInfoImpl_inner )))
@@ -661,17 +704,42 @@ HRESULT async_action_create( IUnknown *invoker, async_operation_callback callbac
     return S_OK;
 }
 
+static const struct winrt_type async_inspectable_type;
+
 struct async_inspectable
 {
     IAsyncOperation_IInspectable IAsyncOperation_IInspectable_iface;
     IAsyncInfoImpl *IAsyncInfoImpl_inner;
-    LONG ref;
+    struct winrt_obj core;
     const GUID *iid;
 };
+
+static void WINAPI async_inspectable_destroy( struct winrt_obj *obj )
+{
+    struct async_inspectable *impl = CONTAINING_RECORD( obj, struct async_inspectable, core );
+
+    /* guard against re-entry if inner releases an outer iface */
+    winrt_obj_addref( &impl->core );
+    IAsyncInfoImpl_Release( impl->IAsyncInfoImpl_inner );
+    free( impl );
+}
 
 static inline struct async_inspectable *impl_from_IAsyncOperation_IInspectable( IAsyncOperation_IInspectable *iface )
 {
     return CONTAINING_RECORD( iface, struct async_inspectable, IAsyncOperation_IInspectable_iface );
+}
+
+static HRESULT WINAPI async_inspectable_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct async_inspectable *impl = CONTAINING_RECORD( obj, struct async_inspectable, core );
+
+    if (IsEqualGUID( iid, impl->iid ))
+    {
+        *out = &impl->IAsyncOperation_IInspectable_iface;
+        winrt_obj_addref( &impl->core );
+        return S_OK;
+    }
+    return IAsyncInfoImpl_QueryInterface( impl->IAsyncInfoImpl_inner, iid, out );
 }
 
 static HRESULT WINAPI async_inspectable_QueryInterface( IAsyncOperation_IInspectable *iface, REFIID iid, void **out )
@@ -680,22 +748,14 @@ static HRESULT WINAPI async_inspectable_QueryInterface( IAsyncOperation_IInspect
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, impl->iid ))
-    {
-        IInspectable_AddRef( (*out = &impl->IAsyncOperation_IInspectable_iface) );
-        return S_OK;
-    }
-
-    return IAsyncInfoImpl_QueryInterface( impl->IAsyncInfoImpl_inner, iid, out );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI async_inspectable_AddRef( IAsyncOperation_IInspectable *iface )
 {
     struct async_inspectable *impl = impl_from_IAsyncOperation_IInspectable( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -703,24 +763,24 @@ static ULONG WINAPI async_inspectable_AddRef( IAsyncOperation_IInspectable *ifac
 static ULONG WINAPI async_inspectable_Release( IAsyncOperation_IInspectable *iface )
 {
     struct async_inspectable *impl = impl_from_IAsyncOperation_IInspectable( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        /* guard against re-entry if inner releases an outer iface */
-        InterlockedIncrement( &impl->ref );
-        IAsyncInfoImpl_Release( impl->IAsyncInfoImpl_inner );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI async_inspectable_GetIids( IAsyncOperation_IInspectable *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    struct async_inspectable *impl = impl_from_IAsyncOperation_IInspectable( iface );
+    IID *array;
+
+    if (!iid_count || !iids) return E_POINTER;
+    *iid_count = 0;
+    *iids = NULL;
+    if (!(array = CoTaskMemAlloc( sizeof(*array) ))) return E_OUTOFMEMORY;
+    array[0] = *impl->iid;
+    *iid_count = 1;
+    *iids = array;
+    return S_OK;
 }
 
 static HRESULT WINAPI async_inspectable_GetRuntimeClassName( IAsyncOperation_IInspectable *iface, HSTRING *class_name )
@@ -732,8 +792,8 @@ static HRESULT WINAPI async_inspectable_GetRuntimeClassName( IAsyncOperation_IIn
 
 static HRESULT WINAPI async_inspectable_GetTrustLevel( IAsyncOperation_IInspectable *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI async_inspectable_put_Completed( IAsyncOperation_IInspectable *iface, IAsyncOperationCompletedHandler_IInspectable *bool_handler )
@@ -785,6 +845,18 @@ static const struct IAsyncOperation_IInspectableVtbl async_inspectable_vtbl =
     async_inspectable_GetResults,
 };
 
+static const struct winrt_flat_face_entry async_inspectable_faces[] =
+{
+    { NULL, offsetof( struct async_inspectable, IAsyncOperation_IInspectable_iface ) },
+};
+static const struct winrt_type async_inspectable_type =
+{
+    "Windows.Foundation.IAsyncOperation`1<IInspectable>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, async_inspectable_destroy, NULL, 0,
+    async_inspectable_faces, ARRAY_SIZE( async_inspectable_faces ),
+};
+
 HRESULT async_operation_inspectable_create( const GUID *iid, IUnknown *invoker, IUnknown *param, async_operation_callback callback,
                                             IAsyncOperation_IInspectable **out )
 {
@@ -794,7 +866,8 @@ HRESULT async_operation_inspectable_create( const GUID *iid, IUnknown *invoker, 
     *out = NULL;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IAsyncOperation_IInspectable_iface.lpVtbl = &async_inspectable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &async_inspectable_type, &impl->IAsyncOperation_IInspectable_iface );
+    impl->core.tracker_face = async_inspectable_tracker_face;
     impl->iid = iid;
 
     if (FAILED(hr = async_info_create( invoker, param, callback, (IInspectable *)&impl->IAsyncOperation_IInspectable_iface, &impl->IAsyncInfoImpl_inner )) ||

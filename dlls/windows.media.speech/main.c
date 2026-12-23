@@ -48,3 +48,14 @@ HRESULT WINAPI DllGetActivationFactory(HSTRING classid, IActivationFactory **fac
     if (*factory) return S_OK;
     return E_NOINTERFACE;
 }
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    if (reason == DLL_PROCESS_ATTACH)
+    {
+        listconstraint_object_init();
+        recognizer_object_init();
+        synthesizer_object_init();
+    }
+    return TRUE;
+}

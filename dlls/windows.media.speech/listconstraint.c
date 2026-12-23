@@ -29,15 +29,25 @@ WINE_DEFAULT_DEBUG_CHANNEL(speech);
  *
  */
 
+static const struct winrt_type list_constraint_type;
+
 struct list_constraint
 {
     ISpeechRecognitionListConstraint ISpeechRecognitionListConstraint_iface;
     ISpeechRecognitionConstraint ISpeechRecognitionConstraint_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     BOOLEAN enabled;
     IVector_HSTRING *commands;
 };
+
+static void WINAPI list_constraint_destroy( struct winrt_obj *obj )
+{
+    struct list_constraint *impl = CONTAINING_RECORD( obj, struct list_constraint, core );
+
+    IVector_HSTRING_Release(impl->commands);
+    free(impl);
+}
 
 /*
  *
@@ -56,30 +66,14 @@ static HRESULT WINAPI list_constraint_QueryInterface( ISpeechRecognitionListCons
 
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_ISpeechRecognitionListConstraint))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechRecognitionListConstraint_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_ISpeechRecognitionConstraint))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechRecognitionConstraint_iface));
-        return S_OK;
-    }
-
-    WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI list_constraint_AddRef( ISpeechRecognitionListConstraint *iface )
 {
     struct list_constraint *impl = impl_from_ISpeechRecognitionListConstraint(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -87,35 +81,27 @@ static ULONG WINAPI list_constraint_AddRef( ISpeechRecognitionListConstraint *if
 static ULONG WINAPI list_constraint_Release( ISpeechRecognitionListConstraint *iface )
 {
     struct list_constraint *impl = impl_from_ISpeechRecognitionListConstraint(iface);
-
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
-
-    if (!ref)
-    {
-        IVector_HSTRING_Release(impl->commands);
-        free(impl);
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI list_constraint_GetIids( ISpeechRecognitionListConstraint *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &list_constraint_type, iid_count, iids );
 }
 
 static HRESULT WINAPI list_constraint_GetRuntimeClassName( ISpeechRecognitionListConstraint *iface, HSTRING *class_name )
 {
-    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Media.SpeechRecognition.SpeechRecognitionListConstraint";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI list_constraint_GetTrustLevel( ISpeechRecognitionListConstraint *iface, TrustLevel *trust_level )
 {
-    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI list_constraint_get_Commands(  ISpeechRecognitionListConstraint *iface, IVector_HSTRING **value )
@@ -147,6 +133,19 @@ static const struct ISpeechRecognitionListConstraintVtbl speech_recognition_list
     list_constraint_GetTrustLevel,
     /* ISpeechRecognitionListConstraint methods */
     list_constraint_get_Commands,
+};
+
+static const struct winrt_flat_face_entry list_constraint_faces[] =
+{
+    { &IID_ISpeechRecognitionListConstraint, offsetof( struct list_constraint, ISpeechRecognitionListConstraint_iface ) },
+    { &IID_ISpeechRecognitionConstraint, offsetof( struct list_constraint, ISpeechRecognitionConstraint_iface ) },
+};
+static const struct winrt_type list_constraint_type =
+{
+    "Windows.Media.SpeechRecognition.SpeechRecognitionListConstraint",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, list_constraint_destroy, NULL, 0,
+    list_constraint_faces, ARRAY_SIZE( list_constraint_faces ),
 };
 
 /*
@@ -229,11 +228,13 @@ static const struct ISpeechRecognitionConstraintVtbl speech_recognition_constrai
  *
  */
 
+static const struct winrt_type listconstraint_statics_type;
+
 struct listconstraint_statics
 {
     IActivationFactory IActivationFactory_iface;
     ISpeechRecognitionListConstraintFactory ISpeechRecognitionListConstraintFactory_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 /*
@@ -253,30 +254,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE("iface %p, iid %s, out %p stub!\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_IActivationFactory))
-    {
-        IInspectable_AddRef((*out = &impl->IActivationFactory_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_ISpeechRecognitionListConstraintFactory))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechRecognitionListConstraintFactory_iface));
-        return S_OK;
-    }
-
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct listconstraint_statics *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -284,27 +269,27 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct listconstraint_statics *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &listconstraint_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Media.SpeechRecognition.SpeechRecognitionListConstraint";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -325,6 +310,19 @@ static const struct IActivationFactoryVtbl activation_factory_vtbl =
     factory_GetTrustLevel,
     /* IActivationFactory methods */
     factory_ActivateInstance,
+};
+
+static const struct winrt_flat_face_entry listconstraint_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct listconstraint_statics, IActivationFactory_iface ) },
+    { &IID_ISpeechRecognitionListConstraintFactory, offsetof( struct listconstraint_statics, ISpeechRecognitionListConstraintFactory_iface ) },
+};
+static const struct winrt_type listconstraint_statics_type =
+{
+    "Windows.Media.SpeechRecognition.SpeechRecognitionListConstraint",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    listconstraint_statics_faces, ARRAY_SIZE( listconstraint_statics_faces ),
 };
 
 /*
@@ -363,7 +361,7 @@ static HRESULT WINAPI constraint_factory_CreateWithTag( ISpeechRecognitionListCo
 
     impl->ISpeechRecognitionListConstraint_iface.lpVtbl = &speech_recognition_list_constraint_vtbl;
     impl->ISpeechRecognitionConstraint_iface.lpVtbl = &speech_recognition_constraint_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &list_constraint_type, &impl->ISpeechRecognitionListConstraint_iface );
 
     TRACE("created SpeechRecognitionListConstraint %p.\n", impl);
 
@@ -401,7 +399,12 @@ static struct listconstraint_statics listconstraint_statics =
 {
     .IActivationFactory_iface = {&activation_factory_vtbl},
     .ISpeechRecognitionListConstraintFactory_iface = {&speech_recognition_list_constraint_factory_vtbl},
-    .ref = 1
 };
+
+void listconstraint_object_init( void )
+{
+    winrt_obj_init_flat( &listconstraint_statics.core, &listconstraint_statics_type,
+                         &listconstraint_statics.IActivationFactory_iface );
+}
 
 IActivationFactory *listconstraint_factory  = &listconstraint_statics.IActivationFactory_iface;

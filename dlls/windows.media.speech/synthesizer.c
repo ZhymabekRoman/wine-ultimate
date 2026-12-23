@@ -28,10 +28,12 @@ WINE_DEFAULT_DEBUG_CHANNEL(speech);
  * IVoiceInformation
  *
  */
+static const struct winrt_type voice_information_type;
+
 struct voice_information
 {
     IVoiceInformation IVoiceInformation_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     HSTRING id;
     HSTRING display_name;
@@ -54,29 +56,25 @@ static void voice_information_delete( struct voice_information *voice_info )
     free(voice_info);
 }
 
+static void WINAPI voice_information_destroy( struct winrt_obj *obj )
+{
+    voice_information_delete( CONTAINING_RECORD( obj, struct voice_information, core ) );
+}
+
 static HRESULT WINAPI voice_information_QueryInterface( IVoiceInformation *iface, REFIID iid, void **out )
 {
     struct voice_information *impl = impl_from_IVoiceInformation( iface );
 
     TRACE("iface %p, riid %s, out %p\n", iface, wine_dbgstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IVoiceInformation))
-    {
-        IInspectable_AddRef((*out = &impl->IVoiceInformation_iface));
-        return S_OK;
-    }
-
-    WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI voice_information_AddRef( IVoiceInformation *iface )
 {
     struct voice_information *impl = impl_from_IVoiceInformation(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -84,31 +82,27 @@ static ULONG WINAPI voice_information_AddRef( IVoiceInformation *iface )
 static ULONG WINAPI voice_information_Release( IVoiceInformation *iface )
 {
     struct voice_information *impl = impl_from_IVoiceInformation(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
-
-    if (!ref)
-        voice_information_delete(impl);
-
     return ref;
 }
 
 static HRESULT WINAPI voice_information_GetIids( IVoiceInformation *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &voice_information_type, iid_count, iids );
 }
 
 static HRESULT WINAPI voice_information_GetRuntimeClassName( IVoiceInformation *iface, HSTRING *class_name )
 {
-    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Media.SpeechSynthesis.VoiceInformation";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI voice_information_GetTrustLevel( IVoiceInformation *iface, TrustLevel *trust_level )
 {
-    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI voice_information_get_DisplayName( IVoiceInformation *iface, HSTRING *value )
@@ -170,6 +164,18 @@ static const struct IVoiceInformationVtbl voice_information_vtbl =
     voice_information_get_Gender,
 };
 
+static const struct winrt_flat_face_entry voice_information_faces[] =
+{
+    { &IID_IVoiceInformation, offsetof( struct voice_information, IVoiceInformation_iface ) },
+};
+static const struct winrt_type voice_information_type =
+{
+    "Windows.Media.SpeechSynthesis.VoiceInformation",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, voice_information_destroy, NULL, 0,
+    voice_information_faces, ARRAY_SIZE( voice_information_faces ),
+};
+
 static HRESULT voice_information_create( const WCHAR *display_name, const WCHAR *id, const WCHAR *locale,
                                          VoiceGender gender, IVoiceInformation **out )
 {
@@ -205,8 +211,9 @@ static HRESULT voice_information_create( const WCHAR *display_name, const WCHAR 
     if (SUCCEEDED(hr))
     {
         voice_info->gender = gender;
-        voice_info->ref = 1;
         voice_info->IVoiceInformation_iface.lpVtbl = &voice_information_vtbl;
+        winrt_obj_init_flat( &voice_info->core, &voice_information_type,
+                             &voice_info->IVoiceInformation_iface );
 
         *out = &voice_info->IVoiceInformation_iface;
 
@@ -240,7 +247,8 @@ HRESULT voice_information_clone( IVoiceInformation *voice, IVoiceInformation **o
     if (SUCCEEDED(hr))
     {
         voice_info->IVoiceInformation_iface.lpVtbl = &voice_information_vtbl;
-        voice_info->ref = 1;
+        winrt_obj_init_flat( &voice_info->core, &voice_information_type,
+                             &voice_info->IVoiceInformation_iface );
         *out = &voice_info->IVoiceInformation_iface;
     }
     else
@@ -255,10 +263,12 @@ HRESULT voice_information_clone( IVoiceInformation *voice, IVoiceInformation **o
  *
  */
 
+static const struct winrt_type voice_information_vector_type;
+
 struct voice_information_vector
 {
     IVectorView_VoiceInformation IVectorView_VoiceInformation_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     struct voices_provider
     {
@@ -266,6 +276,19 @@ struct voice_information_vector
         unsigned num_voices;
     } provider;
 };
+
+static void WINAPI voice_information_vector_destroy( struct winrt_obj *obj )
+{
+    struct voice_information_vector *impl = CONTAINING_RECORD( obj, struct voice_information_vector, core );
+    UINT32 i;
+
+    for (i = 0; i < impl->provider.num_voices; ++i)
+    {
+        IVoiceInformation_Release(impl->provider.voices[i]);
+        impl->provider.voices[i] = NULL;
+    }
+    impl->provider.num_voices = 0;
+}
 
 static inline struct voice_information_vector *impl_from_IVectorView_VoiceInformation( IVectorView_VoiceInformation *iface )
 {
@@ -278,23 +301,14 @@ static HRESULT WINAPI vector_view_voice_information_QueryInterface( IVectorView_
 
     TRACE("iface %p, iid %s, out %p\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IVectorView_VoiceInformation))
-    {
-        IInspectable_AddRef((*out = &impl->IVectorView_VoiceInformation_iface));
-        return S_OK;
-    }
-
-    WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI vector_view_voice_information_AddRef( IVectorView_VoiceInformation *iface )
 {
     struct voice_information_vector *impl = impl_from_IVectorView_VoiceInformation(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -302,40 +316,28 @@ static ULONG WINAPI vector_view_voice_information_AddRef( IVectorView_VoiceInfor
 static ULONG WINAPI vector_view_voice_information_Release( IVectorView_VoiceInformation *iface )
 {
     struct voice_information_vector *impl = impl_from_IVectorView_VoiceInformation(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
-    UINT32 i;
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE("iface %p, ref %lu.\n", iface, ref);
-
-    if (!ref)
-    {
-        for (i = 0; i < impl->provider.num_voices; ++i)
-        {
-            IVoiceInformation_Release(impl->provider.voices[i]);
-            impl->provider.voices[i] = NULL;
-        }
-        impl->provider.num_voices = 0;
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI vector_view_voice_information_GetIids( IVectorView_VoiceInformation *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &voice_information_vector_type, iid_count, iids );
 }
 
 static HRESULT WINAPI vector_view_voice_information_GetRuntimeClassName( IVectorView_VoiceInformation *iface, HSTRING *class_name )
 {
-    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Foundation.Collections.IVectorView`1<Windows.Media.SpeechSynthesis.VoiceInformation>";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI vector_view_voice_information_GetTrustLevel( IVectorView_VoiceInformation *iface, TrustLevel *trust_level )
 {
-    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI vector_view_voice_information_GetAt( IVectorView_VoiceInformation *iface, UINT32 index, IVoiceInformation **value )
@@ -419,11 +421,21 @@ static const struct IVectorView_VoiceInformationVtbl vector_view_voice_informati
     vector_view_voice_information_GetMany,
 };
 
+static const struct winrt_flat_face_entry voice_information_vector_faces[] =
+{
+    { &IID_IVectorView_VoiceInformation, offsetof( struct voice_information_vector, IVectorView_VoiceInformation_iface ) },
+};
+static const struct winrt_type voice_information_vector_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1<Windows.Media.SpeechSynthesis.VoiceInformation>",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, voice_information_vector_destroy, NULL, 0,
+    voice_information_vector_faces, ARRAY_SIZE( voice_information_vector_faces ),
+};
+
 static struct voice_information_vector all_voices =
 {
-    {&vector_view_voice_information_vtbl},
-    0,
-    {0},
+    .IVectorView_VoiceInformation_iface = {&vector_view_voice_information_vtbl},
 };
 
 /*
@@ -431,15 +443,22 @@ static struct voice_information_vector all_voices =
  * ISpeechSynthesisStream
  *
  */
+static const struct winrt_type synthesis_stream_type;
+
 struct synthesis_stream
 {
     ISpeechSynthesisStream ISpeechSynthesisStream_iface;
     IRandomAccessStream IRandomAccessStream_iface;
     IInputStream IInputStream_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     IVector_IMediaMarker *markers;
 };
+
+static void WINAPI synthesis_stream_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct synthesis_stream, core ) );
+}
 
 static inline struct synthesis_stream *impl_from_ISpeechSynthesisStream( ISpeechSynthesisStream *iface )
 {
@@ -452,38 +471,14 @@ HRESULT WINAPI synthesis_stream_QueryInterface( ISpeechSynthesisStream *iface, R
 
     TRACE("iface %p, iid %s, out %p stub!\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown)  ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_ISpeechSynthesisStream))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechSynthesisStream_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_IRandomAccessStream))
-    {
-        IRandomAccessStream_AddRef(&impl->IRandomAccessStream_iface);
-        *out = &impl->IRandomAccessStream_iface;
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_IInputStream))
-    {
-        IInputStream_AddRef(&impl->IInputStream_iface);
-        *out = &impl->IInputStream_iface;
-        return S_OK;
-    }
-
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 ULONG WINAPI synthesis_stream_AddRef( ISpeechSynthesisStream *iface )
 {
     struct synthesis_stream *impl = impl_from_ISpeechSynthesisStream(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -491,32 +486,28 @@ ULONG WINAPI synthesis_stream_AddRef( ISpeechSynthesisStream *iface )
 ULONG WINAPI synthesis_stream_Release( ISpeechSynthesisStream *iface )
 {
     struct synthesis_stream *impl = impl_from_ISpeechSynthesisStream(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE("iface %p, ref %lu.\n", iface, ref);
-
-    if (!ref)
-        free(impl);
-
     return ref;
 }
 
 HRESULT WINAPI synthesis_stream_GetIids( ISpeechSynthesisStream *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME("iface %p, iid_count %p, iids %p stub.\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &synthesis_stream_type, iid_count, iids );
 }
 
 HRESULT WINAPI synthesis_stream_GetRuntimeClassName( ISpeechSynthesisStream *iface, HSTRING *class_name )
 {
-    FIXME("iface %p, class_name %p stub.\n", iface, class_name);
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Media.SpeechSynthesis.SpeechSynthesisStream";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 HRESULT WINAPI synthesis_stream_GetTrustLevel( ISpeechSynthesisStream *iface, TrustLevel *trust_level )
 {
-    FIXME("iface %p, trust_level %p stub.\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 HRESULT WINAPI synthesis_stream_get_Markers( ISpeechSynthesisStream *iface, IVectorView_IMediaMarker **value )
@@ -538,6 +529,20 @@ static const struct ISpeechSynthesisStreamVtbl synthesis_stream_vtbl =
     synthesis_stream_GetTrustLevel,
     /* ISpeechSynthesisStream methods */
     synthesis_stream_get_Markers
+};
+
+static const struct winrt_flat_face_entry synthesis_stream_faces[] =
+{
+    { &IID_ISpeechSynthesisStream, offsetof( struct synthesis_stream, ISpeechSynthesisStream_iface ) },
+    { &IID_IRandomAccessStream, offsetof( struct synthesis_stream, IRandomAccessStream_iface ) },
+    { &IID_IInputStream, offsetof( struct synthesis_stream, IInputStream_iface ) },
+};
+static const struct winrt_type synthesis_stream_type =
+{
+    "Windows.Media.SpeechSynthesis.SpeechSynthesisStream",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, synthesis_stream_destroy, NULL, 0,
+    synthesis_stream_faces, ARRAY_SIZE( synthesis_stream_faces ),
 };
 
 
@@ -684,15 +689,26 @@ static const struct IRandomAccessStreamVtbl synthesis_stream_random_access_vtbl 
 };
 
 
+static const struct winrt_type synthesis_stream_async_operation_type;
+
 struct synthesis_stream_async_operation
 {
     IAsyncOperationWithProgress_IBuffer_UINT32 ISynthesisSteamBufferAsync_iface;
     IAsyncInfo IAsyncInfo_iface;
     IBuffer *buffer;
     IInputStream *inp_stream;
-
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI synthesis_stream_async_operation_destroy( struct winrt_obj *obj )
+{
+    struct synthesis_stream_async_operation *impl =
+        CONTAINING_RECORD( obj, struct synthesis_stream_async_operation, core );
+
+    IBuffer_Release( impl->buffer );
+    IInputStream_Release( impl->inp_stream );
+    free( impl );
+}
 
 static inline struct synthesis_stream_async_operation *impl_from_ISynthesisSteamBufferAsync( IAsyncOperationWithProgress_IBuffer_UINT32 *iface )
 {
@@ -705,31 +721,14 @@ static HRESULT WINAPI async_with_progress_uint32_QueryInterface( IAsyncOperation
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAsyncOperationWithProgress_IBuffer_UINT32 ))
-    {
-        *out = &impl->ISynthesisSteamBufferAsync_iface;
-        IAsyncOperationWithProgress_IBuffer_UINT32_AddRef( &impl->ISynthesisSteamBufferAsync_iface );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = &impl->IAsyncInfo_iface;
-        IAsyncInfo_AddRef( &impl->IAsyncInfo_iface );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI async_with_progress_uint32_AddRef( IAsyncOperationWithProgress_IBuffer_UINT32 *iface )
 {
     struct synthesis_stream_async_operation *impl = impl_from_ISynthesisSteamBufferAsync( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -737,39 +736,28 @@ static ULONG WINAPI async_with_progress_uint32_AddRef( IAsyncOperationWithProgre
 static ULONG WINAPI async_with_progress_uint32_Release( IAsyncOperationWithProgress_IBuffer_UINT32 *iface )
 {
     struct synthesis_stream_async_operation *impl = impl_from_ISynthesisSteamBufferAsync( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        /* guard against re-entry if inner releases an outer iface */
-        IBuffer_Release( impl->buffer );
-        IInputStream_Release( impl->inp_stream );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI async_with_progress_uint32_GetIids( IAsyncOperationWithProgress_IBuffer_UINT32 *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &synthesis_stream_async_operation_type, iid_count, iids );
 }
 
 static HRESULT WINAPI async_with_progress_uint32_GetRuntimeClassName( IAsyncOperationWithProgress_IBuffer_UINT32 *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub.\n", iface, class_name );
+    static const WCHAR name[] =
+        L"Windows.Foundation.IAsyncOperationWithProgress`2<Windows.Storage.Streams.IBuffer*,UInt32>";
 
-    return E_NOTIMPL;
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI async_with_progress_uint32_GetTrustLevel( IAsyncOperationWithProgress_IBuffer_UINT32 *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI async_with_progress_uint32_put_Progress( IAsyncOperationWithProgress_IBuffer_UINT32 *iface,
@@ -832,6 +820,19 @@ IAsyncOperationWithProgress_IBuffer_UINT32Vtbl async_with_progress_uint32_vtbl =
     async_with_progress_uint32_put_Completed,
     async_with_progress_uint32_get_Completed,
     async_with_progress_uint32_GetResults,
+};
+
+static const struct winrt_flat_face_entry synthesis_stream_async_operation_faces[] =
+{
+    { &IID_IAsyncOperationWithProgress_IBuffer_UINT32, offsetof( struct synthesis_stream_async_operation, ISynthesisSteamBufferAsync_iface ) },
+    { &IID_IAsyncInfo, offsetof( struct synthesis_stream_async_operation, IAsyncInfo_iface ) },
+};
+static const struct winrt_type synthesis_stream_async_operation_type =
+{
+    "Windows.Foundation.IAsyncOperationWithProgress`2<Windows.Storage.Streams.IBuffer*,UInt32>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, synthesis_stream_async_operation_destroy, NULL, 0,
+    synthesis_stream_async_operation_faces, ARRAY_SIZE( synthesis_stream_async_operation_faces ),
 };
 
 DEFINE_IINSPECTABLE(async_info, IAsyncInfo, struct synthesis_stream_async_operation, ISynthesisSteamBufferAsync_iface)
@@ -905,13 +906,14 @@ static HRESULT async_operation_with_progress_buffer_uint32_create( IInputStream 
     if (!(impl = calloc(1, sizeof(*impl))))
         return E_OUTOFMEMORY;
 
-    impl->ref = 1;
     IBuffer_AddRef( buffer );
     impl->buffer = buffer;
     IInputStream_AddRef( inp_stream );
     impl->inp_stream = inp_stream;
     impl->ISynthesisSteamBufferAsync_iface.lpVtbl = &async_with_progress_uint32_vtbl;
     impl->IAsyncInfo_iface.lpVtbl = &async_info_vtbl;
+    winrt_obj_init_flat( &impl->core, &synthesis_stream_async_operation_type,
+                         &impl->ISynthesisSteamBufferAsync_iface );
     *out = &impl->ISynthesisSteamBufferAsync_iface;
     return S_OK;
 }
@@ -1010,7 +1012,8 @@ static HRESULT synthesis_stream_create( ISpeechSynthesisStream **out )
     impl->ISpeechSynthesisStream_iface.lpVtbl = &synthesis_stream_vtbl;
     impl->IRandomAccessStream_iface.lpVtbl = &synthesis_stream_random_access_vtbl;
     impl->IInputStream_iface.lpVtbl = &synthesis_stream_input_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &synthesis_stream_type,
+                         &impl->ISpeechSynthesisStream_iface );
     if (FAILED(hr = vector_inspectable_create(&markers_iids, (IVector_IInspectable**)&impl->markers)))
         goto error;
 
@@ -1028,12 +1031,14 @@ error:
  * SpeechSynthesizerOptions runtimeclass
  *
  */
+static const struct winrt_type synthesizer_options_type;
+
 struct synthesizer_options
 {
     ISpeechSynthesizerOptions ISpeechSynthesizerOptions_iface;
     ISpeechSynthesizerOptions2 ISpeechSynthesizerOptions2_iface;
     ISpeechSynthesizerOptions3 ISpeechSynthesizerOptions3_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     /* options */
     boolean include_word_boundary;
@@ -1054,42 +1059,25 @@ static inline struct synthesizer_options *impl_from_ISpeechSynthesizerOptions( I
     return CONTAINING_RECORD(iface, struct synthesizer_options, ISpeechSynthesizerOptions_iface);
 }
 
+static void WINAPI synthesizer_options_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct synthesizer_options, core ) );
+}
+
 static HRESULT WINAPI synthesizer_options_QueryInterface( ISpeechSynthesizerOptions *iface, REFIID iid, void **out)
 {
     struct synthesizer_options *impl = impl_from_ISpeechSynthesizerOptions(iface);
 
     TRACE("iface %p, iid %s, out %p stub!\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_ISpeechSynthesizerOptions))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechSynthesizerOptions_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_ISpeechSynthesizerOptions2))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechSynthesizerOptions2_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_ISpeechSynthesizerOptions3))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechSynthesizerOptions3_iface));
-        return S_OK;
-    }
-
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI synthesizer_options_AddRef( ISpeechSynthesizerOptions *iface )
 {
     struct synthesizer_options *impl = impl_from_ISpeechSynthesizerOptions(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
 
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
@@ -1098,30 +1086,28 @@ static ULONG WINAPI synthesizer_options_AddRef( ISpeechSynthesizerOptions *iface
 static ULONG WINAPI synthesizer_options_Release( ISpeechSynthesizerOptions *iface )
 {
     struct synthesizer_options *impl = impl_from_ISpeechSynthesizerOptions(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE("iface %p, ref %lu.\n", iface, ref);
-    if (!ref)
-        free(impl);
     return ref;
 }
 
 static HRESULT WINAPI synthesizer_options_GetIids( ISpeechSynthesizerOptions *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME("iface %p, iid_count %p, iids %p stub.\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &synthesizer_options_type, iid_count, iids );
 }
 
 static HRESULT WINAPI synthesizer_options_GetRuntimeClassName( ISpeechSynthesizerOptions *iface, HSTRING *class_name )
 {
-    FIXME("iface %p, class_name %p stub.\n", iface, class_name);
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Media.SpeechSynthesis.SpeechSynthesizerOptions";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI synthesizer_options_GetTrustLevel( ISpeechSynthesizerOptions *iface, TrustLevel *trust_level )
 {
-    FIXME("iface %p, trust_level %p stub.\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI synthesizer_options_get_IncludeWordBoundaryMetadata( ISpeechSynthesizerOptions *iface, boolean *value )
@@ -1175,6 +1161,20 @@ static const struct ISpeechSynthesizerOptionsVtbl synthesizer_options_vtbl =
     synthesizer_options_put_IncludeWordBoundaryMetadata,
     synthesizer_options_get_IncludeSentenceBoundaryMetadata,
     synthesizer_options_put_IncludeSentenceBoundaryMetadata,
+};
+
+static const struct winrt_flat_face_entry synthesizer_options_faces[] =
+{
+    { &IID_ISpeechSynthesizerOptions, offsetof( struct synthesizer_options, ISpeechSynthesizerOptions_iface ) },
+    { &IID_ISpeechSynthesizerOptions2, offsetof( struct synthesizer_options, ISpeechSynthesizerOptions2_iface ) },
+    { &IID_ISpeechSynthesizerOptions3, offsetof( struct synthesizer_options, ISpeechSynthesizerOptions3_iface ) },
+};
+static const struct winrt_type synthesizer_options_type =
+{
+    "Windows.Media.SpeechSynthesis.SpeechSynthesizerOptions",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, synthesizer_options_destroy, NULL, 0,
+    synthesizer_options_faces, ARRAY_SIZE( synthesizer_options_faces ),
 };
 
 DEFINE_IINSPECTABLE(synthesizer_options2, ISpeechSynthesizerOptions2, struct synthesizer_options, ISpeechSynthesizerOptions_iface)
@@ -1320,7 +1320,8 @@ static HRESULT synthesizer_options_create( struct synthesizer_options **out )
     options->audio_pitch = 1.0;
     options->audio_volume = 1.0;
     options->speaking_rate = 1.0;
-    options->ref = 1;
+    winrt_obj_init_flat( &options->core, &synthesizer_options_type,
+                         &options->ISpeechSynthesizerOptions_iface );
 
     *out = options;
 
@@ -1335,12 +1336,14 @@ static HRESULT synthesizer_options_create( struct synthesizer_options **out )
  *
  */
 
+static const struct winrt_type synthesizer_type;
+
 struct synthesizer
 {
     ISpeechSynthesizer ISpeechSynthesizer_iface;
     ISpeechSynthesizer2 ISpeechSynthesizer2_iface;
     IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     struct synthesizer_options *options;
     IVoiceInformation *current_voice;
@@ -1357,41 +1360,29 @@ static inline struct synthesizer *impl_from_ISpeechSynthesizer( ISpeechSynthesiz
     return CONTAINING_RECORD(iface, struct synthesizer, ISpeechSynthesizer_iface);
 }
 
+static void WINAPI synthesizer_destroy( struct winrt_obj *obj )
+{
+    struct synthesizer *impl = CONTAINING_RECORD( obj, struct synthesizer, core );
+
+    ISpeechSynthesizerOptions_Release(&impl->options->ISpeechSynthesizerOptions_iface);
+    IVoiceInformation_Release(impl->current_voice);
+    free(impl);
+}
+
 static HRESULT WINAPI synthesizer_QueryInterface( ISpeechSynthesizer *iface, REFIID iid, void **out )
 {
     struct synthesizer *impl = impl_from_ISpeechSynthesizer(iface);
 
     TRACE("iface %p, iid %s, out %p stub!\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_ISpeechSynthesizer))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechSynthesizer_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_ISpeechSynthesizer2))
-    {
-        IInspectable_AddRef((*out = &impl->ISpeechSynthesizer2_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_IClosable))
-    {
-        IInspectable_AddRef((*out = &impl->IClosable_iface));
-        return S_OK;
-    }
-
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI synthesizer_AddRef( ISpeechSynthesizer *iface )
 {
     struct synthesizer *impl = impl_from_ISpeechSynthesizer(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -1399,36 +1390,28 @@ static ULONG WINAPI synthesizer_AddRef( ISpeechSynthesizer *iface )
 static ULONG WINAPI synthesizer_Release( ISpeechSynthesizer *iface )
 {
     struct synthesizer *impl = impl_from_ISpeechSynthesizer(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE("iface %p, ref %lu.\n", iface, ref);
-
-    if (!ref)
-    {
-        ISpeechSynthesizerOptions_Release(&impl->options->ISpeechSynthesizerOptions_iface);
-        IVoiceInformation_Release(impl->current_voice);
-        free(impl);
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI synthesizer_GetIids( ISpeechSynthesizer *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME("iface %p, iid_count %p, iids %p stub.\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &synthesizer_type, iid_count, iids );
 }
 
 static HRESULT WINAPI synthesizer_GetRuntimeClassName( ISpeechSynthesizer *iface, HSTRING *class_name )
 {
-    FIXME("iface %p, class_name %p stub.\n", iface, class_name);
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Media.SpeechSynthesis.SpeechSynthesizer";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI synthesizer_GetTrustLevel( ISpeechSynthesizer *iface, TrustLevel *trust_level )
 {
-    FIXME("iface %p, trust_level %p stub.\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT synthesizer_synthesize_text_to_stream_async( IUnknown *invoker, IUnknown *param, PROPVARIANT *result, BOOL called_async )
@@ -1548,6 +1531,20 @@ static const struct ISpeechSynthesizerVtbl synthesizer_vtbl =
     synthesizer_get_Voice,
 };
 
+static const struct winrt_flat_face_entry synthesizer_faces[] =
+{
+    { &IID_ISpeechSynthesizer, offsetof( struct synthesizer, ISpeechSynthesizer_iface ) },
+    { &IID_ISpeechSynthesizer2, offsetof( struct synthesizer, ISpeechSynthesizer2_iface ) },
+    { &IID_IClosable, offsetof( struct synthesizer, IClosable_iface ) },
+};
+static const struct winrt_type synthesizer_type =
+{
+    "Windows.Media.SpeechSynthesis.SpeechSynthesizer",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, synthesizer_destroy, NULL, 0,
+    synthesizer_faces, ARRAY_SIZE( synthesizer_faces ),
+};
+
 /*
  *
  * ISpeechSynthesizer2 for SpeechSynthesizer runtimeclass
@@ -1613,11 +1610,13 @@ static const struct IClosableVtbl closable_vtbl =
  *
  */
 
+static const struct winrt_type synthesizer_statics_type;
+
 struct synthesizer_statics
 {
     IActivationFactory IActivationFactory_iface;
     IInstalledVoicesStatic IInstalledVoicesStatic_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 /*
@@ -1637,30 +1636,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE("iface %p, iid %s, out %p stub!\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_IActivationFactory))
-    {
-        IInspectable_AddRef((*out = &impl->IActivationFactory_iface));
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_IInstalledVoicesStatic))
-    {
-        IInspectable_AddRef((*out = &impl->IInstalledVoicesStatic_iface));
-        return S_OK;
-    }
-
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct synthesizer_statics *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -1668,27 +1651,27 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct synthesizer_statics *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &synthesizer_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
-    return E_NOTIMPL;
+    static const WCHAR name[] = L"Windows.Media.SpeechSynthesis.SpeechSynthesizer";
+
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, class_name );
 }
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -1727,7 +1710,7 @@ static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInsp
     impl->ISpeechSynthesizer_iface.lpVtbl = &synthesizer_vtbl;
     impl->ISpeechSynthesizer2_iface.lpVtbl = &synthesizer2_vtbl;
     impl->IClosable_iface.lpVtbl = &closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &synthesizer_type, &impl->ISpeechSynthesizer_iface );
 
     *instance = (IInspectable *)&impl->ISpeechSynthesizer_iface;
     return S_OK;
@@ -1752,6 +1735,19 @@ static const struct IActivationFactoryVtbl factory_vtbl =
     factory_GetTrustLevel,
     /* IActivationFactory methods */
     factory_ActivateInstance,
+};
+
+static const struct winrt_flat_face_entry synthesizer_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct synthesizer_statics, IActivationFactory_iface ) },
+    { &IID_IInstalledVoicesStatic, offsetof( struct synthesizer_statics, IInstalledVoicesStatic_iface ) },
+};
+static const struct winrt_type synthesizer_statics_type =
+{
+    "Windows.Media.SpeechSynthesis.SpeechSynthesizer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    synthesizer_statics_faces, ARRAY_SIZE( synthesizer_statics_faces ),
 };
 
 static HRESULT static_installed_voices_init(void)
@@ -1851,7 +1847,14 @@ static struct synthesizer_statics synthesizer_statics =
 {
     .IActivationFactory_iface = {&factory_vtbl},
     .IInstalledVoicesStatic_iface = {&installed_voices_static_vtbl},
-    .ref = 1
 };
+
+void synthesizer_object_init( void )
+{
+    winrt_obj_init_flat( &synthesizer_statics.core, &synthesizer_statics_type,
+                         &synthesizer_statics.IActivationFactory_iface );
+    winrt_obj_init_flat_refs( &all_voices.core, &voice_information_vector_type,
+                              &all_voices.IVectorView_VoiceInformation_iface, 0 );
+}
 
 IActivationFactory *synthesizer_factory = &synthesizer_statics.IActivationFactory_iface;

@@ -23,6 +23,7 @@
 #include "winbase.h"
 #include "winerror.h"
 #include "winstring.h"
+#include "objbase.h"
 
 #include "initguid.h"
 #include "roapi.h"
@@ -2124,6 +2125,333 @@ done:
     RoUninitialize();
 }
 
+/* The speech objects moved onto the flat-leading-slot kernel
+ * (wine/winrt_object.h LAW 9): canonical slot-0 identity, multi-face tables,
+ * GetIids, runtime class names and agile/non-agile parity. */
+static void test_flat_faces(void)
+{
+    static const GUID IID_bogus =
+        {0x9a41c3d2, 0x5e17, 0x4b88, {0x8a, 0x0c, 0x3d, 0x4e, 0x5f, 0x60, 0x71, 0x82}};
+    static const WCHAR synth_cls[] = L"Windows.Media.SpeechSynthesis.SpeechSynthesizer";
+    static const WCHAR recog_cls[] = L"Windows.Media.SpeechRecognition.SpeechRecognizer";
+    static const WCHAR list_cls[] = L"Windows.Media.SpeechRecognition.SpeechRecognitionListConstraint";
+    IActivationFactory *factory = NULL;
+    IInstalledVoicesStatic *voices_static = NULL;
+    ISpeechRecognizerFactory *r_factory = NULL;
+    ISpeechRecognizerStatics *r_statics = NULL;
+    ISpeechRecognizerStatics2 *r_statics2 = NULL;
+    ISpeechSynthesizer *synth = NULL;
+    ISpeechSynthesizer2 *synth2 = NULL;
+    ISpeechSynthesizerOptions *options = NULL;
+    ISpeechSynthesizerOptions2 *options2 = NULL;
+    ISpeechSynthesizerOptions3 *options3 = NULL;
+    IVectorView_VoiceInformation *voices = NULL;
+    IVoiceInformation *voice = NULL;
+    ISpeechRecognitionListConstraintFactory *lc_factory = NULL;
+    IInspectable *instance = NULL;
+    HSTRING hs = NULL, name = NULL;
+    const WCHAR *raw;
+    IID *iids = NULL;
+    ULONG count = 0;
+    void *obj;
+    HRESULT hr;
+
+    hr = RoInitialize(RO_INIT_MULTITHREADED);
+    ok(hr == S_OK, "RoInitialize failed, hr %#lx.\n", hr);
+
+    WindowsCreateString(synth_cls, ARRAY_SIZE(synth_cls) - 1, &hs);
+    hr = RoGetActivationFactory(hs, &IID_IActivationFactory, (void **)&factory);
+    ok(hr == S_OK && factory, "flat: RoGetActivationFactory(Synthesizer) hr %#lx\n", hr);
+    WindowsDeleteString(hs);
+    if (factory)
+    {
+        obj = (void *)0x1;
+        hr = IActivationFactory_QueryInterface(factory, &IID_IUnknown, &obj);
+        ok(hr == S_OK && obj == factory, "flat: synth factory QI(IUnknown) hr %#lx out %p\n", hr, obj);
+        if (SUCCEEDED(hr) && obj == factory) IUnknown_Release((IUnknown *)obj);
+
+        obj = (void *)0x1;
+        hr = IActivationFactory_QueryInterface(factory, &IID_IAgileObject, &obj);
+        ok(hr == S_OK && obj == factory, "flat: synth factory QI(IAgileObject) hr %#lx out %p\n", hr, obj);
+        if (SUCCEEDED(hr) && obj == factory) IUnknown_Release((IUnknown *)obj);
+
+        obj = (void *)0x1;
+        hr = IActivationFactory_QueryInterface(factory, &IID_bogus, &obj);
+        ok(hr == E_NOINTERFACE && !obj, "flat: synth factory QI(bogus) hr %#lx out %p\n", hr, obj);
+
+        hr = IActivationFactory_QueryInterface(factory, &IID_IInstalledVoicesStatic, (void **)&voices_static);
+        ok(hr == S_OK && voices_static && (void *)voices_static != (void *)factory,
+            "flat: synth factory QI(IInstalledVoicesStatic) hr %#lx\n", hr);
+        if (voices_static)
+        {
+            obj = (void *)0x1;
+            hr = IInstalledVoicesStatic_QueryInterface(voices_static, &IID_IUnknown, &obj);
+            ok(hr == S_OK && obj == factory, "flat: statics QI(IUnknown) hr %#lx out %p factory %p\n",
+                hr, obj, factory);
+            if (SUCCEEDED(hr) && obj == factory) IUnknown_Release((IUnknown *)obj);
+            IInstalledVoicesStatic_Release(voices_static);
+            voices_static = NULL;
+        }
+
+        hr = IActivationFactory_GetIids(factory, &count, &iids);
+        ok(hr == S_OK && count == 2 && iids && IsEqualGUID(&iids[0], &IID_IActivationFactory) &&
+            IsEqualGUID(&iids[1], &IID_IInstalledVoicesStatic),
+            "flat: synth factory GetIids hr %#lx count %lu\n", hr, count);
+        if (iids) { CoTaskMemFree(iids); iids = NULL; }
+
+        hr = IActivationFactory_GetRuntimeClassName(factory, &name);
+        ok(hr == S_OK && name, "flat: synth factory GetRuntimeClassName hr %#lx\n", hr);
+        if (name)
+        {
+            raw = WindowsGetStringRawBuffer(name, NULL);
+            ok(raw && !lstrcmpW(raw, synth_cls), "flat: synth factory RCN %s\n", wine_dbgstr_w(raw));
+            WindowsDeleteString(name);
+            name = NULL;
+        }
+    }
+
+    hr = WindowsCreateString(synth_cls, ARRAY_SIZE(synth_cls) - 1, &hs);
+    hr = RoActivateInstance(hs, &instance);
+    WindowsDeleteString(hs);
+    ok(hr == S_OK && instance, "flat: RoActivateInstance(Synthesizer) hr %#lx\n", hr);
+    if (instance)
+    {
+        hr = IInspectable_QueryInterface(instance, &IID_ISpeechSynthesizer, (void **)&synth);
+        ok(hr == S_OK && synth, "flat: synth QI(ISpeechSynthesizer) hr %#lx\n", hr);
+        if (synth)
+        {
+            obj = (void *)0x1;
+            hr = ISpeechSynthesizer_QueryInterface(synth, &IID_IUnknown, &obj);
+            ok(hr == S_OK && obj == synth, "flat: synth QI(IUnknown) hr %#lx out %p\n", hr, obj);
+            if (SUCCEEDED(hr) && obj == synth) IUnknown_Release((IUnknown *)obj);
+
+            obj = (void *)0x1;
+            hr = ISpeechSynthesizer_QueryInterface(synth, &IID_IAgileObject, &obj);
+            ok(hr == E_NOINTERFACE && !obj, "flat: synth QI(IAgileObject) hr %#lx out %p\n", hr, obj);
+
+            hr = ISpeechSynthesizer_GetIids(synth, &count, &iids);
+            ok(hr == S_OK && count == 3 && iids && IsEqualGUID(&iids[0], &IID_ISpeechSynthesizer) &&
+                IsEqualGUID(&iids[1], &IID_ISpeechSynthesizer2) && IsEqualGUID(&iids[2], &IID_IClosable),
+                "flat: synth GetIids hr %#lx count %lu\n", hr, count);
+            if (iids) { CoTaskMemFree(iids); iids = NULL; }
+
+            hr = ISpeechSynthesizer_GetRuntimeClassName(synth, &name);
+            ok(hr == S_OK && name, "flat: synth GetRuntimeClassName hr %#lx\n", hr);
+            if (name)
+            {
+                raw = WindowsGetStringRawBuffer(name, NULL);
+                ok(raw && !lstrcmpW(raw, synth_cls), "flat: synth RCN %s\n", wine_dbgstr_w(raw));
+                WindowsDeleteString(name);
+                name = NULL;
+            }
+
+            hr = ISpeechSynthesizer_QueryInterface(synth, &IID_ISpeechSynthesizer2, (void **)&synth2);
+            ok(hr == S_OK && synth2 && (void *)synth2 != (void *)synth,
+                "flat: synth QI(ISpeechSynthesizer2) hr %#lx\n", hr);
+            if (synth2)
+            {
+                obj = (void *)0x1;
+                hr = ISpeechSynthesizer2_QueryInterface(synth2, &IID_IUnknown, &obj);
+                ok(hr == S_OK && obj == synth, "flat: synth2 QI(IUnknown) hr %#lx out %p synth %p\n",
+                    hr, obj, synth);
+                if (SUCCEEDED(hr) && obj == synth) IUnknown_Release((IUnknown *)obj);
+
+                hr = ISpeechSynthesizer2_get_Options(synth2, &options);
+                ok(hr == S_OK && options, "flat: synth2 get_Options hr %#lx\n", hr);
+                if (options)
+                {
+                    obj = (void *)0x1;
+                    hr = ISpeechSynthesizerOptions_QueryInterface(options, &IID_IUnknown, &obj);
+                    ok(hr == S_OK && obj == options, "flat: options QI(IUnknown) hr %#lx out %p\n", hr, obj);
+                    if (SUCCEEDED(hr) && obj == options) IUnknown_Release((IUnknown *)obj);
+
+                    obj = (void *)0x1;
+                    hr = ISpeechSynthesizerOptions_QueryInterface(options, &IID_IAgileObject, &obj);
+                    ok(hr == S_OK && obj == options, "flat: options QI(IAgileObject) hr %#lx out %p\n", hr, obj);
+                    if (SUCCEEDED(hr) && obj == options) IUnknown_Release((IUnknown *)obj);
+
+                    hr = ISpeechSynthesizerOptions_GetIids(options, &count, &iids);
+                    ok(hr == S_OK && count == 3 && iids &&
+                        IsEqualGUID(&iids[0], &IID_ISpeechSynthesizerOptions) &&
+                        IsEqualGUID(&iids[1], &IID_ISpeechSynthesizerOptions2) &&
+                        IsEqualGUID(&iids[2], &IID_ISpeechSynthesizerOptions3),
+                        "flat: options GetIids hr %#lx count %lu\n", hr, count);
+                    if (iids) { CoTaskMemFree(iids); iids = NULL; }
+
+                    hr = ISpeechSynthesizerOptions_GetRuntimeClassName(options, &name);
+                    ok(hr == S_OK && name, "flat: options GetRuntimeClassName hr %#lx\n", hr);
+                    if (name) { WindowsDeleteString(name); name = NULL; }
+
+                    hr = ISpeechSynthesizerOptions_QueryInterface(options, &IID_ISpeechSynthesizerOptions2, (void **)&options2);
+                    ok(hr == S_OK && options2 && (void *)options2 != (void *)options,
+                        "flat: options QI(Options2) hr %#lx\n", hr);
+                    if (options2)
+                    {
+                        obj = (void *)0x1;
+                        hr = ISpeechSynthesizerOptions2_QueryInterface(options2, &IID_IUnknown, &obj);
+                        ok(hr == S_OK && obj == options, "flat: options2 QI(IUnknown) hr %#lx out %p\n", hr, obj);
+                        if (SUCCEEDED(hr) && obj == options) IUnknown_Release((IUnknown *)obj);
+                        ISpeechSynthesizerOptions2_Release(options2);
+                        options2 = NULL;
+                    }
+
+                    hr = ISpeechSynthesizerOptions_QueryInterface(options, &IID_ISpeechSynthesizerOptions3, (void **)&options3);
+                    ok(hr == S_OK && options3 && (void *)options3 != (void *)options,
+                        "flat: options QI(Options3) hr %#lx\n", hr);
+                    if (options3)
+                    {
+                        obj = (void *)0x1;
+                        hr = ISpeechSynthesizerOptions3_QueryInterface(options3, &IID_IUnknown, &obj);
+                        ok(hr == S_OK && obj == options, "flat: options3 QI(IUnknown) hr %#lx out %p\n", hr, obj);
+                        if (SUCCEEDED(hr) && obj == options) IUnknown_Release((IUnknown *)obj);
+                        ISpeechSynthesizerOptions3_Release(options3);
+                        options3 = NULL;
+                    }
+
+                    ISpeechSynthesizerOptions_Release(options);
+                    options = NULL;
+                }
+                ISpeechSynthesizer2_Release(synth2);
+                synth2 = NULL;
+            }
+            ISpeechSynthesizer_Release(synth);
+            synth = NULL;
+        }
+        if (factory)
+        {
+            hr = IActivationFactory_QueryInterface(factory, &IID_IInstalledVoicesStatic, (void **)&voices_static);
+            ok(hr == S_OK && voices_static, "flat: voices static QI hr %#lx\n", hr);
+            if (voices_static)
+            {
+                hr = IInstalledVoicesStatic_get_AllVoices(voices_static, &voices);
+                ok(hr == S_OK && voices, "flat: get_AllVoices hr %#lx\n", hr);
+                IInstalledVoicesStatic_Release(voices_static);
+                voices_static = NULL;
+            }
+            if (voices)
+            {
+                obj = (void *)0x1;
+                hr = IVectorView_VoiceInformation_QueryInterface(voices, &IID_IUnknown, &obj);
+                ok(hr == S_OK && obj == voices, "flat: voices QI(IUnknown) hr %#lx out %p\n", hr, obj);
+                if (SUCCEEDED(hr) && obj == voices) IUnknown_Release((IUnknown *)obj);
+
+                obj = (void *)0x1;
+                hr = IVectorView_VoiceInformation_QueryInterface(voices, &IID_IAgileObject, &obj);
+                ok(hr == E_NOINTERFACE && !obj, "flat: voices QI(IAgileObject) hr %#lx out %p\n", hr, obj);
+
+                hr = IVectorView_VoiceInformation_GetIids(voices, &count, &iids);
+                ok(hr == S_OK && count == 1 && iids && IsEqualGUID(&iids[0], &IID_IVectorView_VoiceInformation),
+                    "flat: voices GetIids hr %#lx count %lu\n", hr, count);
+                if (iids) { CoTaskMemFree(iids); iids = NULL; }
+
+                hr = IVectorView_VoiceInformation_GetAt(voices, 0, &voice);
+                ok(hr == S_OK && voice, "flat: voices GetAt hr %#lx\n", hr);
+                if (voice)
+                {
+                    obj = (void *)0x1;
+                    hr = IVoiceInformation_QueryInterface(voice, &IID_IUnknown, &obj);
+                    ok(hr == S_OK && obj == voice, "flat: voice QI(IUnknown) hr %#lx out %p\n", hr, obj);
+                    if (SUCCEEDED(hr) && obj == voice) IUnknown_Release((IUnknown *)obj);
+
+                    obj = (void *)0x1;
+                    hr = IVoiceInformation_QueryInterface(voice, &IID_IAgileObject, &obj);
+                    ok(hr == E_NOINTERFACE && !obj, "flat: voice QI(IAgileObject) hr %#lx out %p\n", hr, obj);
+
+                    hr = IVoiceInformation_GetIids(voice, &count, &iids);
+                    ok(hr == S_OK && count == 1 && iids && IsEqualGUID(&iids[0], &IID_IVoiceInformation),
+                        "flat: voice GetIids hr %#lx count %lu\n", hr, count);
+                    if (iids) { CoTaskMemFree(iids); iids = NULL; }
+
+                    hr = IVoiceInformation_GetRuntimeClassName(voice, &name);
+                    ok(hr == S_OK && name, "flat: voice GetRuntimeClassName hr %#lx\n", hr);
+                    if (name) { WindowsDeleteString(name); name = NULL; }
+
+                    IVoiceInformation_Release(voice);
+                    voice = NULL;
+                }
+                IVectorView_VoiceInformation_Release(voices);
+                voices = NULL;
+            }
+        }
+        IInspectable_Release(instance);
+        instance = NULL;
+    }
+
+    WindowsCreateString(recog_cls, ARRAY_SIZE(recog_cls) - 1, &hs);
+    hr = RoGetActivationFactory(hs, &IID_IActivationFactory, (void **)&factory);
+    WindowsDeleteString(hs);
+    ok(hr == S_OK && factory, "flat: RoGetActivationFactory(Recognizer) hr %#lx\n", hr);
+    if (factory)
+    {
+        hr = IActivationFactory_QueryInterface(factory, &IID_ISpeechRecognizerFactory, (void **)&r_factory);
+        ok(hr == S_OK && r_factory, "flat: recognizer factory QI hr %#lx\n", hr);
+        if (r_factory) { ISpeechRecognizerFactory_Release(r_factory); r_factory = NULL; }
+
+        hr = IActivationFactory_QueryInterface(factory, &IID_ISpeechRecognizerStatics, (void **)&r_statics);
+        ok(hr == S_OK && r_statics, "flat: recognizer statics QI hr %#lx\n", hr);
+        if (r_statics)
+        {
+            obj = (void *)0x1;
+            hr = ISpeechRecognizerStatics_QueryInterface(r_statics, &IID_IUnknown, &obj);
+            ok(hr == S_OK && obj == factory, "flat: recognizer statics QI(IUnknown) hr %#lx out %p\n", hr, obj);
+            if (SUCCEEDED(hr) && obj == factory) IUnknown_Release((IUnknown *)obj);
+            ISpeechRecognizerStatics_Release(r_statics);
+            r_statics = NULL;
+        }
+
+        hr = IActivationFactory_QueryInterface(factory, &IID_ISpeechRecognizerStatics2, (void **)&r_statics2);
+        ok(hr == S_OK && r_statics2, "flat: recognizer statics2 QI hr %#lx\n", hr);
+        if (r_statics2) { ISpeechRecognizerStatics2_Release(r_statics2); r_statics2 = NULL; }
+
+        hr = IActivationFactory_GetIids(factory, &count, &iids);
+        ok(hr == S_OK && count == 4 && iids &&
+            IsEqualGUID(&iids[0], &IID_IActivationFactory) &&
+            IsEqualGUID(&iids[1], &IID_ISpeechRecognizerFactory) &&
+            IsEqualGUID(&iids[2], &IID_ISpeechRecognizerStatics) &&
+            IsEqualGUID(&iids[3], &IID_ISpeechRecognizerStatics2),
+            "flat: recognizer factory GetIids hr %#lx count %lu\n", hr, count);
+        if (iids) { CoTaskMemFree(iids); iids = NULL; }
+
+        hr = IActivationFactory_GetRuntimeClassName(factory, &name);
+        ok(hr == S_OK && name, "flat: recognizer factory GetRuntimeClassName hr %#lx\n", hr);
+        if (name) { WindowsDeleteString(name); name = NULL; }
+
+        IActivationFactory_Release(factory);
+        factory = NULL;
+    }
+
+    WindowsCreateString(list_cls, ARRAY_SIZE(list_cls) - 1, &hs);
+    hr = RoGetActivationFactory(hs, &IID_IActivationFactory, (void **)&factory);
+    WindowsDeleteString(hs);
+    ok(hr == S_OK && factory, "flat: RoGetActivationFactory(ListConstraint) hr %#lx\n", hr);
+    if (factory)
+    {
+        hr = IActivationFactory_QueryInterface(factory, &IID_ISpeechRecognitionListConstraintFactory, (void **)&lc_factory);
+        ok(hr == S_OK && lc_factory, "flat: listconstraint factory QI hr %#lx\n", hr);
+        if (lc_factory)
+        {
+            obj = (void *)0x1;
+            hr = ISpeechRecognitionListConstraintFactory_QueryInterface(lc_factory, &IID_IUnknown, &obj);
+            ok(hr == S_OK && obj == factory, "flat: lc factory QI(IUnknown) hr %#lx out %p\n", hr, obj);
+            if (SUCCEEDED(hr) && obj == factory) IUnknown_Release((IUnknown *)obj);
+            ISpeechRecognitionListConstraintFactory_Release(lc_factory);
+            lc_factory = NULL;
+        }
+
+        hr = IActivationFactory_GetIids(factory, &count, &iids);
+        ok(hr == S_OK && count == 2 && iids &&
+            IsEqualGUID(&iids[0], &IID_IActivationFactory) &&
+            IsEqualGUID(&iids[1], &IID_ISpeechRecognitionListConstraintFactory),
+            "flat: lc factory GetIids hr %#lx count %lu\n", hr, count);
+        if (iids) { CoTaskMemFree(iids); iids = NULL; }
+
+        IActivationFactory_Release(factory);
+        factory = NULL;
+    }
+
+    RoUninitialize();
+}
+
 START_TEST(speech)
 {
     test_ActivationFactory();
@@ -2132,4 +2460,5 @@ START_TEST(speech)
     test_SpeechRecognizer();
     test_SpeechRecognitionListConstraint();
     test_Recognition();
+    test_flat_faces();
 }
