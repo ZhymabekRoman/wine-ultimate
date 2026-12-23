@@ -23,6 +23,9 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(resources);
 
+static const struct winrt_type res_context_type;
+static const struct winrt_type rc_factory_type;
+
 /* Interface set of the ResourceContext class object (the class's own
  * interfaces; IUnknown/IInspectable are implied and are not listed). */
 static const IID *const rc_class_iids[] =
@@ -59,48 +62,12 @@ static inline struct res_context *ctx2_from( void *iface ) { return (struct res_
 
 static const void *res_context2_vtbl[];
 
-static HRESULT WINAPI ctx_QueryInterface( void *iface, REFIID iid, void **out )
+static void WINAPI res_context_destroy( struct winrt_obj *obj )
 {
-    struct res_context *impl = ctx_from( iface );
-    TRACE( "iid %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IResourceContext_g ) ||
-        param_iid_eq( iid, 4, ELEM_ITERABLE L"`1", ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_STRING ))
-    {
-        *out = &impl->vt_ctx;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceContextNamed_g ))
-    {
-        *out = &impl->vt_named;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceContext2_g ))
-    {
-        *out = &impl->vt_ctx2;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-    {
-        rc_tracker_init_flat( &impl->rt );
-        *out = &impl->rt;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
-}
-static ULONG WINAPI ctx_AddRef( void *iface ) { return incr( &ctx_from( iface )->ref ); }
-static ULONG WINAPI ctx_Release( void *iface )
-{
-    struct res_context *impl = ctx_from( iface );
-    LONG ref = decr( &impl->ref );
-    if (!ref && impl->qualifiers.regs) map_event_reg_free_list( &impl->qualifiers );
-    if (!ref && impl->qpairs)
+    struct res_context *impl = CONTAINING_RECORD( obj, struct res_context, core );
+
+    if (impl->qualifiers.regs) map_event_reg_free_list( &impl->qualifiers );
+    if (impl->qpairs)
     {
         UINT32 i;
         for (i = 0; i < impl->qcount; i++)
@@ -111,8 +78,39 @@ static ULONG WINAPI ctx_Release( void *iface )
         HeapFree( GetProcessHeap(), 0, impl->qpairs );
         impl->qpairs = NULL;
     }
-    return ref;
 }
+
+static HRESULT WINAPI res_context_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct res_context *impl = CONTAINING_RECORD( obj, struct res_context, core );
+
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+    {
+        rc_tracker_init_flat( &impl->rt );
+        *out = &impl->rt;
+        winrt_obj_addref( &impl->core );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static HRESULT WINAPI ctx_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct res_context *impl = ctx_from( iface );
+
+    TRACE( "iid %s\n", debugstr_guid( iid ) );
+    if (!out) return E_POINTER;
+    if (param_iid_eq( iid, 4, ELEM_ITERABLE L"`1", ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_STRING ))
+    {
+        *out = &impl->vt_ctx;
+        winrt_obj_addref( &impl->core );
+        return S_OK;
+    }
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
+static ULONG WINAPI ctx_AddRef( void *iface ) { return winrt_obj_addref( &ctx_from( iface )->core ); }
+static ULONG WINAPI ctx_Release( void *iface ) { return winrt_obj_release( &ctx_from( iface )->core ); }
 static HRESULT WINAPI ctx_GetIids( void *iface, ULONG *c, IID **i )
 {
     HRESULT hr = fill_iids_plus_param( ctx_class_iids, ARRAYSIZE( ctx_class_iids ), c, i,
@@ -127,7 +125,7 @@ static HRESULT WINAPI ctx_QualifierValues( void *iface, void **out )
     struct res_context *impl = ctx_from( iface );
     TRACE( "get_QualifierValues\n" );
     *out = &impl->qualifiers.vt_mv;
-    incr( &impl->qualifiers.ref );
+    winrt_obj_addref( &impl->qualifiers.core );
     return S_OK;
 }
 static HRESULT WINAPI ctx_Reset( void *iface ) { TRACE( "stub\n" ); return S_OK; }
@@ -139,7 +137,7 @@ static HRESULT WINAPI ctx_Languages( void *iface, void **out )
     struct res_context *impl = ctx_from( iface );
     TRACE( "get_Languages\n" );
     *out = &impl->languages.vt_vv;
-    incr( &impl->languages.ref );
+    winrt_obj_addref( &impl->languages.core );
     return S_OK;
 }
 static HRESULT WINAPI ctx_SetLanguages( void *iface, void *languages )
@@ -153,10 +151,24 @@ static const void *res_context_vtbl[] =
     ctx_QualifierValues, ctx_Reset, ctx_ResetQualifierValues, ctx_OverrideToMatch,
     ctx_Clone, ctx_Languages, ctx_SetLanguages,
 };
+
+static const struct winrt_flat_face_entry res_context_faces[] =
+{
+    { &IID_IResourceContext_g, offsetof( struct res_context, vt_ctx ) },
+    { &IID_IResourceContextNamed_g, offsetof( struct res_context, vt_named ) },
+    { &IID_IResourceContext2_g, offsetof( struct res_context, vt_ctx2 ) },
+};
+static const struct winrt_type res_context_type =
+{
+    "Windows.ApplicationModel.Resources.Core.ResourceContext",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, res_context_destroy, NULL, 0,
+    res_context_faces, ARRAY_SIZE( res_context_faces ),
+};
 /* IResourceContextNamed (unverified): [II 5][get_PackageResourceContext 6][put_PackageResourceContext 7] */
 static HRESULT WINAPI ctxn_QueryInterface( void *iface, REFIID iid, void **out ) { return ctx_QueryInterface( ctx_named_from( iface ), iid, out ); }
-static ULONG WINAPI ctxn_AddRef( void *iface ) { return incr( &ctx_named_from( iface )->ref ); }
-static ULONG WINAPI ctxn_Release( void *iface ) { return decr( &ctx_named_from( iface )->ref ); }
+static ULONG WINAPI ctxn_AddRef( void *iface ) { return winrt_obj_addref( &ctx_named_from( iface )->core ); }
+static ULONG WINAPI ctxn_Release( void *iface ) { return winrt_obj_release( &ctx_named_from( iface )->core ); }
 static HRESULT WINAPI ctxn_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI ctxn_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCECONTEXT, n ); }
 static HRESULT WINAPI ctxn_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
@@ -179,7 +191,8 @@ static HRESULT create_context( struct res_context **out )
     ctx->rt.vt_tracker = rc_tracker_vtbl;
     rc_tracker_init_flat( &ctx->rt );
     ctx->rt.primary_off = offsetof( struct res_context, rt );
-    ctx->ref = 1;
+    winrt_obj_init_flat( &ctx->core, &res_context_type, &ctx->vt_ctx );
+    ctx->core.tracker_face = res_context_tracker_face;
     ctx->qcount = ARRAYSIZE( default_qualifiers );
     ctx->qpairs = HeapAlloc( GetProcessHeap(), 0, ctx->qcount * sizeof(*ctx->qpairs) );
     if (!ctx->qpairs) { HeapFree( GetProcessHeap(), 0, ctx ); return E_OUTOFMEMORY; }
@@ -223,17 +236,11 @@ static HRESULT create_context( struct res_context **out )
                 break;
             }
     }
-    ctx->qualifiers.vt_mv = map_view_vtbl;
-    ctx->qualifiers.vt_om = map_view_observable_vtbl;
-    ctx->qualifiers.vt_map = map_iface_vtbl;
-    ctx->qualifiers.vt_iter = map_iterable_vtbl;
-    ctx->qualifiers.ref = 1;
+    map_view_init( &ctx->qualifiers );
     ctx->qualifiers.pairs = ctx->qpairs;
     ctx->qualifiers.count = ctx->qcount;
-    ctx->languages.vt_ov = str_vector_observable_vtbl;
-    ctx->languages.vt_vv = str_vector_vtbl;
+    str_vector_init( &ctx->languages );
     ctx->languages.regs = NULL;
-    ctx->languages.ref = 1;
     ctx->languages.items = ctx->lang_items;
     ctx->languages.count = 2;
     {
@@ -304,7 +311,7 @@ static HRESULT WINAPI ctx2_QueryInterface( void *iface, REFIID iid, void **out )
     TRACE( "ctx2_QueryInterface enter\n" );
     return ctx_QueryInterface( ctx2_from( iface ), iid, out );
 }
-static ULONG WINAPI ctx2_AddRef( void *iface ) { return incr( &ctx2_from( iface )->ref ); }
+static ULONG WINAPI ctx2_AddRef( void *iface ) { return winrt_obj_addref( &ctx2_from( iface )->core ); }
 static ULONG WINAPI ctx2_Release( void *iface ) { return ctx_Release( &ctx2_from( iface )->vt_ctx ); }
 static HRESULT WINAPI ctx2_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI ctx2_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCECONTEXT, n ); }
@@ -372,69 +379,63 @@ HRESULT get_current_context( void **out )
         if (FAILED( hr )) return hr;
     }
     *out = &the_current_context->vt_ctx;
-    incr( &the_current_context->ref );
+    winrt_obj_addref( &the_current_context->core );
     return S_OK;
 }
 
-static HRESULT WINAPI rcf_QueryInterface( void *iface, REFIID iid, void **out )
+static const struct winrt_flat_face_entry rc_factory_faces[] =
 {
-    struct rc_factory *impl = rcf_from( iface );
-    TRACE( "iid %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory_g_ ))
-    {
-        *out = &impl->vt_primary;
-        return S_OK;
-    }
-    if (param_iid_eq( iid, 4, ELEM_ITERABLE L"`1", ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_STRING ))
-    {
-        void *ctx = NULL;
-        HRESULT hr = get_current_context( &ctx );
-        struct res_context *impl_ctx = ctx_from( ctx );
-        if (FAILED( hr )) return hr;
-        *out = &impl_ctx->qualifiers.vt_mv;
-        TRACE( "statics2 QI IIterable<KVP<string,string>> -> stable QualifierValues view %p\n", *out );
-        incr( &impl_ctx->qualifiers.ref );
-        decr( &impl_ctx->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = &impl->vt_primary;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceContextStatics_g ))
-    {
-        *out = &impl->vt_statics;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceContextStatics2_g ))
-    {
-        *out = &impl->vt_statics2;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceContextStatics3_g ))
-    {
-        *out = &impl->vt_statics3;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceContextStatics4_g ))
-    {
-        *out = &impl->vt_statics4;
-        return S_OK;
-    }
+    { &IID_IActivationFactory_g_, offsetof( struct rc_factory, vt_primary ) },
+    { &IID_IResourceContextStatics_g, offsetof( struct rc_factory, vt_statics ) },
+    { &IID_IResourceContextStatics2_g, offsetof( struct rc_factory, vt_statics2 ) },
+    { &IID_IResourceContextStatics3_g, offsetof( struct rc_factory, vt_statics3 ) },
+    { &IID_IResourceContextStatics4_g, offsetof( struct rc_factory, vt_statics4 ) },
+};
+static const struct winrt_type rc_factory_type =
+{
+    "Windows.ApplicationModel.Resources.Core.ResourceContext",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    rc_factory_faces, ARRAY_SIZE( rc_factory_faces ),
+};
+
+static HRESULT WINAPI rc_factory_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct rc_factory *impl = CONTAINING_RECORD( obj, struct rc_factory, core );
+
     if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
         rc_tracker_init_flat( &impl->rt );
         *out = &impl->rt;
         return S_OK;
     }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
-static ULONG WINAPI rcf_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI rcf_Release( void *iface ) { return 1; }
+
+static HRESULT WINAPI rcf_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct rc_factory *impl = rcf_from( iface );
+
+    TRACE( "iid %s\n", debugstr_guid( iid ) );
+    if (!out) return E_POINTER;
+    if (param_iid_eq( iid, 4, ELEM_ITERABLE L"`1", ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_STRING ))
+    {
+        void *ctx = NULL;
+        HRESULT hr = get_current_context( &ctx );
+        struct res_context *impl_ctx;
+        if (FAILED( hr )) return hr;
+        impl_ctx = ctx_from( ctx );
+        *out = &impl_ctx->qualifiers.vt_mv;
+        TRACE( "statics2 QI IIterable<KVP<string,string>> -> stable QualifierValues view %p\n", *out );
+        winrt_obj_addref( &impl_ctx->qualifiers.core );
+        winrt_obj_release( &impl_ctx->core );
+        return S_OK;
+    }
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
+static ULONG WINAPI rcf_AddRef( void *iface ) { return winrt_obj_addref( &rcf_from( iface )->core ); }
+static ULONG WINAPI rcf_Release( void *iface ) { return winrt_obj_release( &rcf_from( iface )->core ); }
 static HRESULT WINAPI rcf_GetIids( void *iface, ULONG *c, IID **i )
 {
     HRESULT hr = fill_iids( rc_class_iids, ARRAYSIZE( rc_class_iids ), c, i );
@@ -461,8 +462,8 @@ static const void *rc_factory_vtbl[] =
 };
 /* IResourceContextStatics: [II 5][CreateMatchingContext 6] */
 static HRESULT WINAPI rcs_QueryInterface( void *iface, REFIID iid, void **out ) { return rcf_QueryInterface( rcf_from_s( iface, offsetof(struct rc_factory, vt_statics) ), iid, out ); }
-static ULONG WINAPI rcs_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI rcs_Release( void *iface ) { return 1; }
+static ULONG WINAPI rcs_AddRef( void *iface ) { return winrt_obj_addref( &rcf_from_s( iface, offsetof(struct rc_factory, vt_statics) )->core ); }
+static ULONG WINAPI rcs_Release( void *iface ) { return winrt_obj_release( &rcf_from_s( iface, offsetof(struct rc_factory, vt_statics) )->core ); }
 static HRESULT WINAPI rcs_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI rcs_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCECONTEXT, n ); }
 static HRESULT WINAPI rcs_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
@@ -479,8 +480,8 @@ static const void *rc_statics_vtbl[] =
 /* IResourceContextStatics2: [II 5][GetForCurrentView 6][SetGlobalQualifierValue 7]
  *   [ResetGlobalQualifierValues 8][ResetGlobalQualifierValuesForSpecifiedQualifiers 9][GetForViewIndependentUse 10] */
 static HRESULT WINAPI rc2_QueryInterface( void *iface, REFIID iid, void **out ) { return rcf_QueryInterface( rcf_from_s( iface, offsetof(struct rc_factory, vt_statics2) ), iid, out ); }
-static ULONG WINAPI rc2_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI rc2_Release( void *iface ) { return 1; }
+static ULONG WINAPI rc2_AddRef( void *iface ) { return winrt_obj_addref( &rcf_from_s( iface, offsetof(struct rc_factory, vt_statics2) )->core ); }
+static ULONG WINAPI rc2_Release( void *iface ) { return winrt_obj_release( &rcf_from_s( iface, offsetof(struct rc_factory, vt_statics2) )->core ); }
 static HRESULT WINAPI rc2_GetIids( void *iface, ULONG *c, IID **i )
 {
     HRESULT hr = fill_iids_plus_param( rc_class_iids, ARRAYSIZE( rc_class_iids ), c, i,
@@ -514,8 +515,8 @@ static const void *rc_statics2_vtbl[] =
     rc2_ResetGlobalQualifierValuesForSpecifiedQualifiers, rc2_GetForViewIndependentUse,
 };
 static HRESULT WINAPI rc3_QueryInterface( void *iface, REFIID iid, void **out ) { return rcf_QueryInterface( rcf_from_s( iface, offsetof(struct rc_factory, vt_statics3) ), iid, out ); }
-static ULONG WINAPI rc3_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI rc3_Release( void *iface ) { return 1; }
+static ULONG WINAPI rc3_AddRef( void *iface ) { return winrt_obj_addref( &rcf_from_s( iface, offsetof(struct rc_factory, vt_statics3) )->core ); }
+static ULONG WINAPI rc3_Release( void *iface ) { return winrt_obj_release( &rcf_from_s( iface, offsetof(struct rc_factory, vt_statics3) )->core ); }
 static HRESULT WINAPI rc3_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI rc3_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCECONTEXT, n ); }
 static HRESULT WINAPI rc3_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
@@ -530,8 +531,8 @@ static const void *rc_statics3_vtbl[] =
     rc3_SetGlobalQualifierValueWithPersistence,
 };
 static HRESULT WINAPI rc4_QueryInterface( void *iface, REFIID iid, void **out ) { return rcf_QueryInterface( rcf_from_s( iface, offsetof(struct rc_factory, vt_statics4) ), iid, out ); }
-static ULONG WINAPI rc4_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI rc4_Release( void *iface ) { return 1; }
+static ULONG WINAPI rc4_AddRef( void *iface ) { return winrt_obj_addref( &rcf_from_s( iface, offsetof(struct rc_factory, vt_statics4) )->core ); }
+static ULONG WINAPI rc4_Release( void *iface ) { return winrt_obj_release( &rcf_from_s( iface, offsetof(struct rc_factory, vt_statics4) )->core ); }
 static HRESULT WINAPI rc4_GetIids( void *iface, ULONG *c, IID **i ) { return fill_iids( rc_class_iids, ARRAYSIZE( rc_class_iids ), c, i ); }
 static HRESULT WINAPI rc4_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCECONTEXT, n ); }
 static HRESULT WINAPI rc4_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
@@ -545,6 +546,13 @@ static const void *rc_statics4_vtbl[] =
     rc4_QueryInterface, rc4_AddRef, rc4_Release, rc4_GetIids, rc4_GetRuntimeClassName, rc4_GetTrustLevel,
     rc4_GetForUIContext,
 };
+void resource_context_factory_init( void )
+{
+    rc_tracker_init_flat( &rc_factory_inst.rt );
+    winrt_obj_init_flat( &rc_factory_inst.core, &rc_factory_type, &rc_factory_inst.vt_primary );
+    rc_factory_inst.core.tracker_face = rc_factory_tracker_face;
+}
+
 struct rc_factory rc_factory_inst =
 {
     rc_factory_vtbl, rc_statics_vtbl, rc_statics2_vtbl, rc_statics3_vtbl, rc_statics4_vtbl,

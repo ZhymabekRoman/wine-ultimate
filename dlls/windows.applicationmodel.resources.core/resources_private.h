@@ -162,7 +162,7 @@ struct str_vector
 {
     const void *vt_ov;   /* IObservableVector<HSTRING> */
     const void *vt_vv;   /* IVectorView<HSTRING> */
-    LONG ref;
+    struct winrt_obj core;
     HSTRING *items;
     UINT32 count;
     struct vec_event_reg *regs;
@@ -171,7 +171,7 @@ struct str_vector
 struct iface_vector
 {
     const void *vt_vv;
-    LONG ref;
+    struct winrt_obj core;
     void **items;
     UINT32 count;
     const WCHAR *elem;
@@ -191,7 +191,7 @@ struct map_view
     const void *vt_om;   /* IObservableMap<HSTRING,HSTRING> */
     const void *vt_map;  /* IMap<HSTRING,HSTRING> */
     const void *vt_iter; /* IIterable<IKeyValuePair<HSTRING,HSTRING>> */
-    LONG ref;
+    struct winrt_obj core;
     const struct kv_pair *pairs;
     UINT32 count;
     struct map_event_reg *regs;
@@ -201,7 +201,7 @@ struct rm_map_entry { WCHAR *key; void *map; };
 struct rm_map_view
 {
     const void *vt_mv;
-    LONG ref;
+    struct winrt_obj core;
     struct rm_map_entry *entries;
     UINT32 count;
 };
@@ -211,7 +211,7 @@ struct res_candidate
     const void *vt_cand;
     const void *vt_cand2;
     const void *vt_cand3;
-    LONG ref;
+    struct winrt_obj core;
     WCHAR *full_name;
     WCHAR *value;
     struct kv_pair *qpairs;
@@ -226,7 +226,7 @@ struct res_map
     const void *vt_map2;
     const void *vt_mapview;
     const void *vt_mapiter;
-    LONG ref;
+    struct winrt_obj core;
     WCHAR *prefix;
     pri_index *pri;
 };
@@ -237,7 +237,7 @@ struct res_context
     const void *vt_named;
     const void *vt_ctx2;
     struct ref_tracker rt;
-    LONG ref;
+    struct winrt_obj core;
     struct kv_pair *qpairs;
     UINT32 qcount;
     struct map_view qualifiers;
@@ -267,6 +267,7 @@ struct rc_factory
     const void *vt_statics3;
     const void *vt_statics4;
     struct ref_tracker rt;
+    struct winrt_obj core;
 };
 
 /* pri_core.c exports */
@@ -321,5 +322,17 @@ HRESULT WINAPI map_QualifierValues( void *iface, void **out );
 extern struct rc_factory rc_factory_inst;
 
 HRESULT get_current_context( void **out );
+void resource_context_factory_init( void );
+
+/* resource_map.c flat init helpers */
+void resource_map_main_init( void );
+void res_map_flat_init( struct res_map *map, LONG refs );
+
+/* pri_core.c object init helpers (flat slot cores for shared structures) */
+void pri_core_object_init( void );
+void str_vector_init( struct str_vector *vector );
+void map_view_init( struct map_view *view );
+void iface_vector_init( struct iface_vector *vec );
+void rm_map_view_init( struct rm_map_view *view );
 
 #endif /* __WINE_RESOURCES_PRIVATE_H */

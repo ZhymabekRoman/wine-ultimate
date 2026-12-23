@@ -203,7 +203,7 @@ static void test_MediaTranscoderStatics(void)
 /* Windows.Media.Protection.IMediaProtectionManager {45694947-c741-434b-a79e-474c12d93d2f}:
  * the default interface of MediaProtectionManager, hand-declared here because
  * wine does not ship windows.media.protection.h. */
-static const GUID IID_IMediaProtectionManager_test =
+static const GUID IID_IMediaProtectionManager_local =
     { 0x45694947, 0xc741, 0x434b, {0xa7, 0x9e, 0x47, 0x4c, 0x12, 0x93, 0xd2, 0xf} };
 
 static void test_MediaProtectionManager(void)
@@ -260,9 +260,9 @@ static void test_MediaProtectionManager(void)
     check_interface( manager, &IID_IUnknown, TRUE );
     check_interface( manager, &IID_IInspectable, TRUE );
     check_interface( manager, &IID_IAgileObject, TRUE );
-    check_interface( manager, &IID_IMediaProtectionManager_test, TRUE );
+    check_interface( manager, &IID_IMediaProtectionManager_local, TRUE );
 
-    hr = IInspectable_QueryInterface( manager, &IID_IMediaProtectionManager_test, (void **)&mgr_iface );
+    hr = IInspectable_QueryInterface( manager, &IID_IMediaProtectionManager_local, (void **)&mgr_iface );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
 
     /* The QI hands back the object; the vtable lives behind the object pointer. */
@@ -341,6 +341,33 @@ static const GUID IID_IAsyncOperation_PrepareTranscodeResult_loc =
     {0xf5f07c13, 0x3047, 0x5bab, {0x8e, 0xb7, 0x6e, 0x5d, 0x7d, 0x14, 0xaf, 0xae}};
 static const GUID IID_IPrepareTranscodeResult_loc =
     {0x05f25dce, 0x994f, 0x4a34, {0x9d, 0x68, 0x97, 0xcc, 0xce, 0x17, 0x30, 0xd6}};
+
+static const GUID guid_IAudioGraphStatics =
+    {0x76ec3132, 0xe159, 0x4ab7, {0xa8, 0x2a, 0x17, 0xbe, 0xb4, 0xb3, 0x1e, 0x94}};
+static const GUID guid_IAudioGraph =
+    {0x1ad46eed, 0xe48c, 0x4e14, {0x96, 0x60, 0x2c, 0x4f, 0x83, 0xe9, 0xcd, 0xd8}};
+static const GUID guid_ICreateAudioGraphResult =
+    {0x5453ef7e, 0x7bde, 0x4b76, {0xbb, 0x5d, 0x48, 0xf7, 0x9c, 0xfc, 0x8c, 0x0b}};
+static const GUID guid_ICreateAudioGraphResult2 =
+    {0x6d738dfc, 0x88c6, 0x4fcb, {0xa5, 0x34, 0x85, 0xce, 0xdd, 0x40, 0x50, 0xa1}};
+static const GUID guid_IAudioGraphSettingsFactory =
+    {0xa5d91cc6, 0xc2eb, 0x4a61, {0xa2, 0x14, 0x1d, 0x66, 0xd7, 0x5f, 0x83, 0xda}};
+static const GUID guid_IAudioGraphSettings =
+    {0x1d59647f, 0xe6fe, 0x4628, {0x84, 0xf8, 0x9d, 0x8b, 0xdb, 0xa2, 0x57, 0x85}};
+static const GUID guid_IAudioGraphSettings2 =
+    {0x72919787, 0x4dab, 0x46e3, {0xb4, 0xc9, 0xd8, 0xe1, 0xa2, 0x63, 0x60, 0x62}};
+static const GUID guid_IAudioDeviceInputNode =
+    {0xb01b6be1, 0x6f4e, 0x49e2, {0xac, 0x01, 0x55, 0x9d, 0x62, 0xbe, 0xb3, 0xa9}};
+static const GUID guid_ICreateAudioDeviceInputNodeResult =
+    {0x16eec7a8, 0x1ca7, 0x40ef, {0x91, 0xa4, 0xd3, 0x46, 0xe0, 0xaa, 0x1b, 0xba}};
+static const GUID guid_ICreateAudioDeviceInputNodeResult2 =
+    {0x921c69ce, 0x3f35, 0x41c7, {0x96, 0x22, 0x79, 0xf6, 0x08, 0xba, 0xed, 0xc2}};
+static const GUID guid_IAudioNode =
+    {0x15389d7f, 0xdbd8, 0x4819, {0xbf, 0x03, 0x66, 0x8e, 0x93, 0x57, 0xcd, 0x6d}};
+static const GUID guid_IAudioInputNode =
+    {0xd148005c, 0x8428, 0x4784, {0xb7, 0xfd, 0xa9, 0x9d, 0x46, 0x8c, 0x5d, 0x20}};
+static const GUID guid_IClosable =
+    {0x30d5a761, 0x69de, 0x45f2, {0xac, 0x1c, 0x4e, 0x0f, 0x52, 0xe1, 0xec, 0x77}};
 
 #define MEDIA_VT(obj, idx) (((void ***)(char *)(obj))[0][(idx)])
 
@@ -683,6 +710,232 @@ static void test_migrated_flat_faces( void )
     }
 }
 
+static void test_migrated_captions_audiograph_faces( void )
+{
+    void *factory = NULL, *statics = NULL, *settings = NULL;
+    void *op = NULL, *res = NULL, *node = NULL, *face = NULL, *tracker = NULL;
+    void *op2 = NULL, *res2 = NULL, *node2 = NULL;
+    HRESULT hr;
+
+    /* ClosedCaptionProperties factory statics (captions.c) */
+    factory = NULL;
+    hr = media_get_factory( L"Windows.Media.ClosedCaptioning.ClosedCaptionProperties", &factory );
+    ok( hr == S_OK && factory, "caption factory hr=%#lx\n", hr );
+    if (hr == S_OK && factory)
+    {
+        check_identity( factory, &IID_IUnknown, factory, "caption factory IUnknown" );
+        statics = NULL;
+        hr = media_qi( factory, &IID_IClosedCaptionPropertiesStatics, &statics );
+        ok( hr == S_OK && statics == (BYTE *)factory + sizeof(void *),
+            "caption QI(statics) hr=%#lx ptr=%p factory=%p\n", hr, statics, factory );
+        if (SUCCEEDED( hr ) && statics)
+            check_identity( statics, &IID_IUnknown, factory, "caption statics IUnknown" );
+        check_migrated_iids( factory, 2, &IID_IActivationFactory, "caption factory" );
+        tracker = NULL;
+        hr = media_qi( factory, &IID_IReferenceTracker_wine, &tracker );
+        ok( hr == S_OK && tracker, "caption QI(tracker) hr=%#lx tracker=%p\n", hr, tracker );
+        if (statics) media_release( statics );
+        media_release( factory );
+    }
+
+    /* AudioGraphSettings factory + instance (audiograph.c) */
+    factory = NULL;
+    hr = media_get_factory( L"Windows.Media.Audio.AudioGraphSettings", &factory );
+    ok( hr == S_OK && factory, "ags factory hr=%#lx\n", hr );
+    if (hr == S_OK && factory)
+    {
+        check_identity( factory, &IID_IUnknown, factory, "ags factory IUnknown" );
+        statics = NULL;
+        hr = media_qi( factory, &guid_IAudioGraphSettingsFactory, &statics );
+        ok( hr == S_OK && statics == factory, "ags QI(factory) hr=%#lx ptr=%p factory=%p\n",
+            hr, statics, factory );
+        check_migrated_iids( factory, 2, &IID_IActivationFactory, "ags factory" );
+        tracker = NULL;
+        hr = media_qi( factory, &IID_IReferenceTracker_wine, &tracker );
+        ok( hr == S_OK && tracker, "ags QI(tracker) hr=%#lx tracker=%p\n", hr, tracker );
+
+        settings = NULL;
+        hr = media_activate( factory, &settings );
+        ok( hr == S_OK && settings, "ags ActivateInstance hr=%#lx obj=%p\n", hr, settings );
+        if (SUCCEEDED( hr ) && settings)
+        {
+            check_identity( settings, &IID_IUnknown, settings, "ags instance IUnknown" );
+            face = NULL;
+            hr = media_qi( settings, &guid_IAudioGraphSettings, &face );
+            ok( hr == S_OK && face == settings, "ags QI(settings) hr=%#lx ptr=%p\n", hr, face );
+            if (face) media_release( face );
+            face = NULL;
+            hr = media_qi( settings, &guid_IAudioGraphSettings2, &face );
+            ok( hr == S_OK && face == (BYTE *)settings + sizeof(void *),
+                "ags QI(settings2) hr=%#lx ptr=%p settings=%p\n", hr, face, settings );
+            if (face)
+            {
+                check_identity( face, &IID_IUnknown, settings, "ags settings2 IUnknown" );
+                media_release( face );
+            }
+            check_migrated_iids( settings, 2, &guid_IAudioGraphSettings, "ags instance" );
+        }
+        media_release( factory );
+    }
+
+    /* AudioGraph factory + CreateAsync chain (audiograph.c) */
+    factory = NULL;
+    hr = media_get_factory( L"Windows.Media.Audio.AudioGraph", &factory );
+    ok( hr == S_OK && factory, "audio graph factory hr=%#lx\n", hr );
+    if (hr == S_OK && factory)
+    {
+        check_identity( factory, &IID_IUnknown, factory, "graph factory IUnknown" );
+        statics = NULL;
+        hr = media_qi( factory, &guid_IAudioGraphStatics, &statics );
+        ok( hr == S_OK && statics == factory, "graph QI(statics) hr=%#lx ptr=%p factory=%p\n",
+            hr, statics, factory );
+        check_migrated_iids( factory, 2, &IID_IActivationFactory, "graph factory" );
+        tracker = NULL;
+        hr = media_qi( factory, &IID_IReferenceTracker_wine, &tracker );
+        ok( hr == S_OK && tracker, "graph QI(tracker) hr=%#lx tracker=%p\n", hr, tracker );
+
+        if (settings)
+        {
+            op = NULL;
+            /* audio_graph_factory_vtbl slot 7 = IAudioGraphStatics::CreateAsync */
+            hr = ((HRESULT (WINAPI *)(void *, void *, void **))MEDIA_VT(factory, 7))(
+                factory, settings, &op );
+            ok( hr == S_OK && op, "graph CreateAsync hr=%#lx op=%p\n", hr, op );
+            if (SUCCEEDED( hr ) && op)
+            {
+                check_identity( op, &IID_IUnknown, op, "graph op IUnknown" );
+                face = NULL;
+                hr = media_qi( op, &IID_IAsyncInfo, &face );
+                ok( hr == S_OK && face == (BYTE *)op + sizeof(void *),
+                    "graph op QI(IAsyncInfo) hr=%#lx ptr=%p op=%p\n", hr, face, op );
+                if (face)
+                {
+                    check_identity( face, &IID_IUnknown, op, "graph op asyncinfo IUnknown" );
+                    media_release( face );
+                }
+                check_migrated_iids( op, 1, &IID_IAsyncInfo, "graph op" );
+                tracker = NULL;
+                hr = media_qi( op, &IID_IReferenceTracker_wine, &tracker );
+                ok( hr == S_OK && tracker, "graph op QI(tracker) hr=%#lx tracker=%p\n",
+                    hr, tracker );
+
+                res = NULL;
+                hr = ((HRESULT (WINAPI *)(void *, void **))MEDIA_VT(op, 8))( op, &res );
+                ok( hr == S_OK && res, "graph op GetResults hr=%#lx res=%p\n", hr, res );
+                if (SUCCEEDED( hr ) && res)
+                {
+                    check_identity( res, &IID_IUnknown, res, "graph result IUnknown" );
+                    face = NULL;
+                    hr = media_qi( res, &guid_ICreateAudioGraphResult2, &face );
+                    ok( hr == S_OK && face == (BYTE *)res + sizeof(void *),
+                        "graph result QI(result2) hr=%#lx ptr=%p res=%p\n", hr, face, res );
+                    if (face)
+                    {
+                        check_identity( face, &IID_IUnknown, res, "graph result2 IUnknown" );
+                        media_release( face );
+                    }
+                    check_migrated_iids( res, 2, &guid_ICreateAudioGraphResult,
+                                         "graph result" );
+
+                    node = NULL;
+                    hr = ((HRESULT (WINAPI *)(void *, void **))MEDIA_VT(res, 7))( res, &node );
+                    ok( hr == S_OK && node, "graph result get_Node hr=%#lx node=%p\n", hr, node );
+                    if (SUCCEEDED( hr ) && node)
+                    {
+                        check_identity( node, &IID_IUnknown, node, "graph node IUnknown" );
+                        face = NULL;
+                        hr = media_qi( node, &guid_IClosable, &face );
+                        ok( hr == S_OK && face == (BYTE *)node + sizeof(void *),
+                            "graph QI(closable) hr=%#lx ptr=%p node=%p\n", hr, face, node );
+                        if (face)
+                        {
+                            check_identity( face, &IID_IUnknown, node, "graph closable IUnknown" );
+                            media_release( face );
+                        }
+                        check_migrated_iids( node, 2, &guid_IAudioGraph, "graph node" );
+
+                        op2 = NULL;
+                        hr = ((HRESULT (WINAPI *)(void *, UINT32, void **))MEDIA_VT(node, 8))(
+                            node, 0, &op2 );
+                        ok( hr == S_OK && op2, "graph CreateDeviceInputNodeAsync hr=%#lx op=%p\n",
+                            hr, op2 );
+                        if (SUCCEEDED( hr ) && op2)
+                        {
+                            res2 = NULL;
+                            hr = ((HRESULT (WINAPI *)(void *, void **))MEDIA_VT(op2, 8))(
+                                op2, &res2 );
+                            ok( hr == S_OK && res2, "device input op GetResults hr=%#lx res=%p\n",
+                                hr, res2 );
+                            if (SUCCEEDED( hr ) && res2)
+                            {
+                                check_identity( res2, &IID_IUnknown, res2,
+                                                "device input result IUnknown" );
+                                face = NULL;
+                                hr = media_qi( res2,
+                                    &guid_ICreateAudioDeviceInputNodeResult2, &face );
+                                ok( hr == S_OK && face == (BYTE *)res2 + sizeof(void *),
+                                    "device input result QI(result2) hr=%#lx ptr=%p\n", hr, face );
+                                if (face)
+                                {
+                                    check_identity( face, &IID_IUnknown, res2,
+                                                    "device input result2 IUnknown" );
+                                    media_release( face );
+                                }
+                                check_migrated_iids( res2, 2,
+                                    &guid_ICreateAudioDeviceInputNodeResult,
+                                    "device input result" );
+
+                                node2 = NULL;
+                                hr = ((HRESULT (WINAPI *)(void *, void **))MEDIA_VT(res2, 7))(
+                                    res2, &node2 );
+                                ok( hr == S_OK && node2, "device input get_Node hr=%#lx node=%p\n",
+                                    hr, node2 );
+                                if (SUCCEEDED( hr ) && node2)
+                                {
+                                    check_identity( node2, &IID_IUnknown, node2,
+                                                    "device input node IUnknown" );
+                                    face = NULL;
+                                    hr = media_qi( node2, &guid_IAudioInputNode, &face );
+                                    ok( hr == S_OK && face == (BYTE *)node2 + sizeof(void *),
+                                        "device input QI(input) hr=%#lx ptr=%p\n", hr, face );
+                                    if (face) media_release( face );
+                                    face = NULL;
+                                    hr = media_qi( node2, &guid_IAudioNode, &face );
+                                    ok( hr == S_OK && face == (BYTE *)node2 + 2 * sizeof(void *),
+                                        "device input QI(node) hr=%#lx ptr=%p\n", hr, face );
+                                    if (face) media_release( face );
+                                    face = NULL;
+                                    hr = media_qi( node2, &guid_IClosable, &face );
+                                    ok( hr == S_OK && face == (BYTE *)node2 + 3 * sizeof(void *),
+                                        "device input QI(closable) hr=%#lx ptr=%p\n", hr, face );
+                                    if (face)
+                                    {
+                                        check_identity( face, &IID_IUnknown, node2,
+                                                        "device input closable IUnknown" );
+                                        media_release( face );
+                                    }
+                                    check_migrated_iids( node2, 4,
+                                        &guid_IAudioDeviceInputNode,
+                                        "device input node" );
+                                    media_release( node2 );
+                                }
+                                media_release( res2 );
+                            }
+                            media_release( op2 );
+                        }
+                        media_release( node );
+                    }
+                    media_release( res );
+                }
+                media_release( op );
+            }
+        }
+        media_release( factory );
+    }
+
+    if (settings) media_release( settings );
+}
+
 START_TEST(media)
 {
     HRESULT hr;
@@ -694,6 +947,7 @@ START_TEST(media)
     test_MediaTranscoderStatics();
     test_MediaProtectionManager();
     test_migrated_flat_faces();
+    test_migrated_captions_audiograph_faces();
 
     RoUninitialize();
 }

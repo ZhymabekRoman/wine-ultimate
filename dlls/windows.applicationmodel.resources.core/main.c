@@ -179,11 +179,11 @@ static HRESULT WINAPI rm_MainResourceMap( void *iface, void **out )
 {
     TRACE( "rm get_MainResourceMap\n" );
     *out = &main_map.vt_map;
-    incr( &main_map.ref );
+    winrt_obj_addref( &main_map.core );
     return S_OK;
 }
 static struct rm_map_entry all_maps_entries[64];
-static struct rm_map_view all_maps_view = { NULL, 1, all_maps_entries, 1 };
+static struct rm_map_view all_maps_view = { .entries = all_maps_entries, .count = 1 };
 static INIT_ONCE all_maps_init_once = INIT_ONCE_STATIC_INIT;
 
 static BOOL CALLBACK init_all_maps( INIT_ONCE *once, void *param, void **ctx )
@@ -200,7 +200,7 @@ static HRESULT WINAPI rm_AllResourceMaps( void *iface, void **out )
 
     InitOnceExecuteOnce( &all_maps_init_once, init_all_maps, NULL, NULL );
     *out = &all_maps_view.vt_mv;
-    incr( &all_maps_view.ref );
+    winrt_obj_addref( &all_maps_view.core );
     return S_OK;
 }
 static HRESULT WINAPI rm_DefaultContext( void *iface, void **out )
@@ -231,11 +231,7 @@ static HRESULT pri_register_path( const WCHAR *path )
     }
     rm = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*rm) );
     if (!rm) return E_OUTOFMEMORY;
-    rm->vt_map = res_map_vtbl;
-    rm->vt_map2 = res_map2_vtbl;
-    rm->vt_mapview = res_mapview_vtbl;
-    rm->vt_mapiter = res_mapiter_vtbl;
-    rm->ref = 1;
+    res_map_flat_init( rm, 1 );
     rm->pri = idx;
     for (k = 0; k < all_maps_view.count; k++)
     {
@@ -336,8 +332,8 @@ static HRESULT WINAPI rm2_CandidateLanguages( void *iface, void **out )
     TRACE( "rm2 get_CandidateLanguages\n" );
     if ((hr = get_current_context( (void **)&ctx ))) return hr;
     *out = &ctx->languages.vt_ov;
-    incr( &ctx->languages.ref );
-    decr( &ctx->ref );
+    winrt_obj_addref( &ctx->languages.core );
+    winrt_obj_release( &ctx->core );
     return S_OK;
 }
 static HRESULT WINAPI rm2_InsertResourceFile( void *iface, HSTRING filename )
@@ -357,8 +353,7 @@ static HRESULT WINAPI rm2_GetAllNamedResourcesForPackage( void *iface, HSTRING p
     TRACE( "rm2_GetAllNamedResourcesForPackage enter\n" );
     vec = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*vec) );
     if (!vec) return E_OUTOFMEMORY;
-    vec->vt_vv = iface_vector_vtbl;
-    vec->ref = 1;
+    iface_vector_init( vec );
     vec->count = 0;
     vec->elem = ELEM_NAMEDRES;
     *out = &vec->vt_vv;
@@ -475,14 +470,14 @@ static HRESULT WINAPI loader_GetString( void *iface, HSTRING resource, HSTRING *
         tmp_map.pri = NULL;
         if (SUCCEEDED( map_lookup( &tmp_map, raw, &cand2 ) ))
         {
-            decr( &cand->ref );
+            winrt_obj_release( &cand->core );
             cand = cand2;
         }
     }
     if (SUCCEEDED( hr ))
     {
         hr = WindowsCreateString( cand->value, (UINT32)lstrlenW( cand->value ), value );
-        decr( &cand->ref );
+        winrt_obj_release( &cand->core );
     }
     else
         TRACE( "loader GetString %s miss -> %#lx\n", debugstr_w( raw ), hr );
@@ -501,7 +496,7 @@ static HRESULT WINAPI loader_MainResourceMap( void *iface, void **out )
     TRACE( "loader get_MainResourceMap\n" );
     if (!out) return E_POINTER;
     *out = &main_map.vt_map;
-    incr( &main_map.ref );
+    winrt_obj_addref( &main_map.core );
     return S_OK;
 }
 static const void *res_loader_vtbl[] =
@@ -532,8 +527,8 @@ static HRESULT WINAPI loader2_Languages( void *iface, void **out )
     if (!out) return E_POINTER;
     if ((hr = get_current_context( (void **)&ctx ))) return hr;
     *out = &ctx->languages.vt_ov;
-    incr( &ctx->languages.ref );
-    decr( &ctx->ref );
+    winrt_obj_addref( &ctx->languages.core );
+    winrt_obj_release( &ctx->core );
     return S_OK;
 }
 static HRESULT WINAPI loader2_put_Languages( void *iface, void *languages ) { TRACE( "stub\n" ); return S_OK; }
@@ -885,8 +880,7 @@ static HRESULT WINAPI rep_GetAppEntries( void *iface, void **out )
     if (!out) return E_POINTER;
     vec = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*vec) );
     if (!vec) return E_OUTOFMEMORY;
-    vec->vt_vv = iface_vector_vtbl;
-    vec->ref = 1;
+    iface_vector_init( vec );
     vec->count = 0;
     vec->elem = ELEM_MEMAPPENTRY;
     *out = &vec->vt_vv;
@@ -1170,6 +1164,10 @@ BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
         winrt_obj_init_flat( &mm_app_report_inst.core, &mm_app_report_type, &mm_app_report_inst.vt_rep );
         winrt_obj_init_flat( &mm_factory.core, &mm_factory_type, &mm_factory.vt_primary );
         mm_factory.core.tracker_face = mm_factory_tracker_face;
+        pri_core_object_init();
+        resource_context_factory_init();
+        resource_map_main_init();
+        rm_map_view_init( &all_maps_view );
     }
     return TRUE;
 }

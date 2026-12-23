@@ -2718,6 +2718,8 @@ HRESULT WINAPI DllGetActivationFactory(HSTRING classid, IActivationFactory **fac
 
 extern void editing_object_init( void );
 extern void transcoder_object_init( void );
+extern void captions_object_init( void );
+extern void audiograph_object_init( void );
 
 static const struct winrt_flat_face_entry reference_tracker_faces[] =
 {
@@ -3073,6 +3075,8 @@ BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
         windows_media_main_object_init();
         editing_object_init();
         transcoder_object_init();
+        captions_object_init();
+        audiograph_object_init();
     }
     return TRUE;
 }

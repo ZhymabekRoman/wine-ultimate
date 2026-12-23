@@ -531,6 +531,17 @@ void key_release( HSTRING tmp, BOOL owned )
 /* it at its own delegated position.                                   */
 /* ------------------------------------------------------------------ */
 
+static const struct winrt_type str_vector_type;
+static const struct winrt_type iface_vector_type;
+static const struct winrt_type map_view_type;
+static const struct winrt_type rm_map_view_type;
+static const struct winrt_type vector_changed_handler_type;
+static const struct winrt_type map_changed_handler_type;
+static const struct winrt_type kv_pair_obj_type;
+static const struct winrt_type rm_pair_obj_type;
+static const struct winrt_type iterator_type;
+static const struct winrt_type ref_tracker_manager_type;
+
 static inline HRESULT lang_ref_of( HSTRING item, HSTRING *out )
 {
     return WindowsDuplicateString( item, out );
@@ -542,29 +553,28 @@ static inline struct str_vector *svv_from( void *iface ) { return CONTAINING_REC
 static HRESULT WINAPI svv_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct str_vector *impl = svv_from( iface );
+
     TRACE( "iid %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        param_iid_eq( iid, 2, ELEM_VECTORVIEW L"`1", ELEM_STRING ) ||
+    if (!out) return E_POINTER;
+    if (param_iid_eq( iid, 2, ELEM_VECTORVIEW L"`1", ELEM_STRING ) ||
         param_iid_eq( iid, 2, ELEM_ITERABLE L"`1", ELEM_STRING ) ||
         param_iid_eq( iid, 4, ELEM_ITERABLE L"`1", ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_STRING ))
     {
         *out = &impl->vt_vv;
-        incr( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
     if (param_iid_eq( iid, 2, ELEM_VECTOR L"`1", ELEM_STRING ) ||
         param_iid_eq( iid, 2, ELEM_OBSERVABLEVECTOR L"`1", ELEM_STRING ))
     {
         *out = &impl->vt_ov;
-        incr( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI svv_AddRef( void *iface ) { return incr( &svv_from( iface )->ref ); }
-static ULONG WINAPI svv_Release( void *iface ) { return decr( &svv_from( iface )->ref ); }
+static ULONG WINAPI svv_AddRef( void *iface ) { return winrt_obj_addref( &svv_from( iface )->core ); }
+static ULONG WINAPI svv_Release( void *iface ) { return winrt_obj_release( &svv_from( iface )->core ); }
 static HRESULT WINAPI svv_GetIids( void *iface, ULONG *c, IID **i )
 {
     TRACE( "svv_GetIids enter\n" );
@@ -646,7 +656,7 @@ static HRESULT WINAPI svv_GetMany( void *iface, UINT32 start, UINT32 size, HSTRI
 struct vec_event_reg
 {
     const void *vt_handler;  /* the VectorChangedEventHandler<HSTRING> face */
-    LONG ref;
+    struct winrt_obj core;
     void *handler;           /* the client's delegate, AddRef'd, treated as opaque */
     struct str_vector *owner;
     struct vec_event_reg *next;
@@ -664,7 +674,7 @@ static struct vec_event_reg *vec_event_reg_new( struct str_vector *owner, void *
 
     if (!reg) return NULL;
     reg->vt_handler = vector_changed_handler_vtbl;
-    reg->ref = 1;
+    winrt_obj_init_flat( &reg->core, &vector_changed_handler_type, &reg->vt_handler );
     reg->handler = handler;
     reg->owner = owner;
     reg->linked = (owner != NULL);
@@ -698,46 +708,41 @@ static void vec_event_reg_unlink( struct str_vector *vec, struct vec_event_reg *
     }
 }
 
+static void WINAPI vec_event_reg_destroy( struct winrt_obj *obj )
+{
+    struct vec_event_reg *impl = CONTAINING_RECORD( obj, struct vec_event_reg, core );
+
+    if (impl->linked && impl->owner) vec_event_reg_unlink( impl->owner, impl );
+    if (impl->handler)
+    {
+        __TRY
+        {
+            CCW_SLOT2( impl->handler )( impl->handler );
+        }
+        __EXCEPT_ALL
+        {
+        }
+        __ENDTRY
+    }
+    HeapFree( GetProcessHeap(), 0, impl );
+}
+
 static HRESULT WINAPI vch_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct vec_event_reg *impl = vch_from( iface );
 
     TRACE( "iid %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        param_iid_eq( iid, 2, ELEM_VECTORCHANGEDHANDLER L"`1", ELEM_STRING ))
+    if (!out) return E_POINTER;
+    if (param_iid_eq( iid, 2, ELEM_VECTORCHANGEDHANDLER L"`1", ELEM_STRING ))
     {
         *out = &impl->vt_handler;
-        incr( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI vch_AddRef( void *iface ) { return incr( &vch_from( iface )->ref ); }
-static ULONG WINAPI vch_Release( void *iface )
-{
-    struct vec_event_reg *impl = vch_from( iface );
-    LONG ref = decr( &impl->ref );
-
-    if (!ref)
-    {
-        if (impl->linked && impl->owner) vec_event_reg_unlink( impl->owner, impl );
-        if (impl->handler)
-        {
-            __TRY
-            {
-                CCW_SLOT2( impl->handler )( impl->handler );
-            }
-            __EXCEPT_ALL
-            {
-            }
-            __ENDTRY
-        }
-        HeapFree( GetProcessHeap(), 0, impl );
-    }
-    return ref;
-}
+static ULONG WINAPI vch_AddRef( void *iface ) { return winrt_obj_addref( &vch_from( iface )->core ); }
+static ULONG WINAPI vch_Release( void *iface ) { return winrt_obj_release( &vch_from( iface )->core ); }
 static HRESULT WINAPI vch_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI vch_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -758,33 +763,43 @@ static const void *vector_changed_handler_vtbl[] =
     vch_Invoke,
 };
 
+static const struct winrt_flat_face_entry vector_changed_handler_faces[] =
+{
+    { NULL, offsetof( struct vec_event_reg, vt_handler ) },
+};
+static const struct winrt_type vector_changed_handler_type =
+{
+    "Windows.Foundation.Collections.VectorChangedEventHandler`1<System.String>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, vec_event_reg_destroy, NULL, 0,
+    vector_changed_handler_faces, ARRAY_SIZE( vector_changed_handler_faces ),
+};
+
 static HRESULT WINAPI ov_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct str_vector *impl = ov_from( iface );
 
     TRACE( "languages QI %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        param_iid_eq( iid, 2, ELEM_VECTOR L"`1", ELEM_STRING ) ||
+    if (!out) return E_POINTER;
+    if (param_iid_eq( iid, 2, ELEM_VECTOR L"`1", ELEM_STRING ) ||
         param_iid_eq( iid, 2, ELEM_OBSERVABLEVECTOR L"`1", ELEM_STRING ) ||
         param_iid_eq( iid, 2, ELEM_ITERABLE L"`1", ELEM_STRING ) ||
         param_iid_eq( iid, 4, ELEM_ITERABLE L"`1", ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_STRING ))
     {
         *out = &impl->vt_ov;
-        incr( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
     if (param_iid_eq( iid, 2, ELEM_VECTORVIEW L"`1", ELEM_STRING ))
     {
         *out = &impl->vt_vv;
-        incr( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI ov_AddRef( void *iface ) { return incr( &ov_from( iface )->ref ); }
-static ULONG WINAPI ov_Release( void *iface ) { return decr( &ov_from( iface )->ref ); }
+static ULONG WINAPI ov_AddRef( void *iface ) { return winrt_obj_addref( &ov_from( iface )->core ); }
+static ULONG WINAPI ov_Release( void *iface ) { return winrt_obj_release( &ov_from( iface )->core ); }
 static HRESULT WINAPI ov_GetIids( void *iface, ULONG *c, IID **i )
 {
     HRESULT hr = fill_param_iids( c, i, 5, 2, ELEM_OBSERVABLEVECTOR L"`1", ELEM_STRING,
@@ -865,7 +880,7 @@ static HRESULT WINAPI ov_GetView( void *iface, void **view )
     TRACE( "ov_GetView\n" );
     if (!view) return E_POINTER;
     *view = &impl->vt_vv;
-    incr( &impl->ref );
+    winrt_obj_addref( &impl->core );
     return S_OK;
 }
 static HRESULT WINAPI ov_IndexOf( void *iface, HSTRING item, UINT32 *index, INT32 *found )
@@ -901,6 +916,25 @@ const void *str_vector_vtbl[] =
     svv_GetAt, svv_Size, svv_IndexOf, svv_GetMany, svv_First,
 };
 
+static const struct winrt_flat_face_entry str_vector_faces[] =
+{
+    { NULL, offsetof( struct str_vector, vt_vv ) },
+};
+static const struct winrt_type str_vector_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1<System.String>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    str_vector_faces, ARRAY_SIZE( str_vector_faces ),
+};
+
+void str_vector_init( struct str_vector *impl )
+{
+    impl->vt_ov = str_vector_observable_vtbl;
+    impl->vt_vv = str_vector_vtbl;
+    winrt_obj_init_flat( &impl->core, &str_vector_type, &impl->vt_ov );
+}
+
 /* IVectorView<T*> for interface pointers (candidates, qualifiers, maps, named resources) */
 static inline struct iface_vector *ivv_from( void *iface ) { return (struct iface_vector *)iface; }
 static HRESULT WINAPI ivv_QueryInterface( void *iface, REFIID iid, void **out )
@@ -908,20 +942,18 @@ static HRESULT WINAPI ivv_QueryInterface( void *iface, REFIID iid, void **out )
     struct iface_vector *impl = ivv_from( iface );
 
     TRACE( "ivv_QueryInterface enter\n" );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        (impl->elem && (param_iid_eq( iid, 2, ELEM_VECTORVIEW L"`1", impl->elem ) ||
-                        param_iid_eq( iid, 2, ELEM_ITERABLE L"`1", impl->elem ))))
+    if (!out) return E_POINTER;
+    if (impl->elem && (param_iid_eq( iid, 2, ELEM_VECTORVIEW L"`1", impl->elem ) ||
+                       param_iid_eq( iid, 2, ELEM_ITERABLE L"`1", impl->elem )))
     {
         *out = &impl->vt_vv;
-        incr( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI ivv_AddRef( void *iface ) { return incr( &ivv_from( iface )->ref ); }
-static ULONG WINAPI ivv_Release( void *iface ) { return decr( &ivv_from( iface )->ref ); }
+static ULONG WINAPI ivv_AddRef( void *iface ) { return winrt_obj_addref( &ivv_from( iface )->core ); }
+static ULONG WINAPI ivv_Release( void *iface ) { return winrt_obj_release( &ivv_from( iface )->core ); }
 static HRESULT WINAPI ivv_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI ivv_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1012,68 +1044,49 @@ const void *iface_vector_vtbl[] =
     ivv_GetAt, ivv_Size, ivv_IndexOf, ivv_GetMany, ivv_First,
 };
 
+static const struct winrt_flat_face_entry iface_vector_faces[] =
+{
+    { NULL, offsetof( struct iface_vector, vt_vv ) },
+};
+static const struct winrt_type iface_vector_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    iface_vector_faces, ARRAY_SIZE( iface_vector_faces ),
+};
+
+void iface_vector_init( struct iface_vector *vec )
+{
+    vec->vt_vv = iface_vector_vtbl;
+    winrt_obj_init_flat( &vec->core, &iface_vector_type, &vec->vt_vv );
+}
+
 /* ------------------------------------------------------------------ */
 /* IMapView<HSTRING,HSTRING> (QualifierValues)                         */
 /* ------------------------------------------------------------------ */
 
 static inline struct map_view *mv_from( void *iface ) { return (struct map_view *)iface; }
 
+static const GUID IID_IMap_String_String_map =
+    { 0xf6d1f700, 0x49c2, 0x52ae, { 0x81, 0x54, 0x82, 0x6f, 0x99, 0x08, 0x77, 0x3c } };
+static const GUID IID_IMapView_String_String_map =
+    { 0x1e036276, 0x2f60, 0x55f6, { 0xb7, 0xf3, 0xf8, 0x60, 0x79, 0xe6, 0x90, 0x0b } };
+static const GUID IID_IIterable_KVP_String_String_map =
+    { 0xe9bdaaf0, 0xcbf6, 0x5c72, { 0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b } };
+static const GUID IID_IObservableMap_String_String_map =
+    { 0xac7f26f2, 0xfeb7, 0x5b2a, { 0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde } };
+
 static HRESULT WINAPI mv_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct map_view *impl = mv_from( iface );
-    static const GUID IID_IMap_String_String_g =
-        { 0xf6d1f700, 0x49c2, 0x52ae, { 0x81, 0x54, 0x82, 0x6f, 0x99, 0x08, 0x77, 0x3c } };
-    static const GUID IID_IMapView_String_String_g =
-        { 0x1e036276, 0x2f60, 0x55f6, { 0xb7, 0xf3, 0xf8, 0x60, 0x79, 0xe6, 0x90, 0x0b } };
-    static const GUID IID_IIterable_KVP_String_String_g =
-        { 0xe9bdaaf0, 0xcbf6, 0x5c72, { 0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b } };
-    static const GUID IID_IObservableMap_String_String_g =
-        { 0xac7f26f2, 0xfeb7, 0x5b2a, { 0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde } };
 
     TRACE( "map QI %s\n", debugstr_guid( iid ) );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IMapView_String_String_g ) ||
-        param_iid_eq( iid, 3, ELEM_MAPVIEW L"`2", ELEM_STRING, ELEM_STRING ))
-    {
-        *out = &impl->vt_mv;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IIterable_KVP_String_String_g ) ||
-        param_iid_eq( iid, 4, ELEM_ITERABLE L"`1", ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_STRING ))
-    {
-        *out = &impl->vt_iter;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMap_String_String_g ) ||
-        param_iid_eq( iid, 3, ELEM_MAP L"`2", ELEM_STRING, ELEM_STRING ))
-    {
-        *out = &impl->vt_map;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IObservableMap_String_String_g ) ||
-        param_iid_eq( iid, 3, ELEM_OBSERVABLEMAP L"`2", ELEM_STRING, ELEM_STRING ))
-    {
-        *out = &impl->vt_om;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_INotifyCollectionChanged_g ) ||
-        IsEqualGUID( iid, &IID_INotifyPropertyChanged_g ))
-    {
-        *out = &impl->vt_om;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI mv_AddRef( void *iface ) { return incr( &mv_from( iface )->ref ); }
-static ULONG WINAPI mv_Release( void *iface ) { return decr( &mv_from( iface )->ref ); }
+static ULONG WINAPI mv_AddRef( void *iface ) { return winrt_obj_addref( &mv_from( iface )->core ); }
+static ULONG WINAPI mv_Release( void *iface ) { return winrt_obj_release( &mv_from( iface )->core ); }
 static HRESULT WINAPI mv_GetIids( void *iface, ULONG *c, IID **i )
 {
     TRACE( "mv_GetIids enter\n" );
@@ -1158,7 +1171,7 @@ static HRESULT WINAPI mv_GetView( void *iface, void **view )
     TRACE( "GetView\n" );
     if (!view) return E_POINTER;
     *view = iface;
-    incr( &mv_from( iface )->ref );
+    winrt_obj_addref( &mv_from( iface )->core );
     return S_OK;
 }
 static HRESULT WINAPI mv_Split( void *iface, void **first, void **second )
@@ -1184,6 +1197,32 @@ const void *map_view_vtbl[] =
     mv_Get, mv_Size, mv_HasKey, mv_Split,
 };
 
+static const struct winrt_flat_face_entry map_view_faces[] =
+{
+    { &IID_IMapView_String_String_map, offsetof( struct map_view, vt_mv ) },
+    { &IID_IObservableMap_String_String_map, offsetof( struct map_view, vt_om ) },
+    { &IID_IMap_String_String_map, offsetof( struct map_view, vt_map ) },
+    { &IID_IIterable_KVP_String_String_map, offsetof( struct map_view, vt_iter ) },
+    { &IID_INotifyCollectionChanged_g, offsetof( struct map_view, vt_om ) },
+    { &IID_INotifyPropertyChanged_g, offsetof( struct map_view, vt_om ) },
+};
+static const struct winrt_type map_view_type =
+{
+    "Windows.Foundation.Collections.IMapView`2<System.String,System.String>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    map_view_faces, ARRAY_SIZE( map_view_faces ),
+};
+
+void map_view_init( struct map_view *impl )
+{
+    impl->vt_mv = map_view_vtbl;
+    impl->vt_om = map_view_observable_vtbl;
+    impl->vt_map = map_iface_vtbl;
+    impl->vt_iter = map_iterable_vtbl;
+    winrt_obj_init_flat( &impl->core, &map_view_type, &impl->vt_mv );
+}
+
 /* ------------------------------------------------------------------ */
 /* IObservableMap<HSTRING,HSTRING> on the QualifierValues view         */
 /* ------------------------------------------------------------------ */
@@ -1191,7 +1230,7 @@ const void *map_view_vtbl[] =
 struct map_event_reg
 {
     const void *vt_handler;
-    LONG ref;
+    struct winrt_obj core;
     void *handler;
     struct map_view *owner;
     struct map_event_reg *next;
@@ -1225,7 +1264,7 @@ static struct map_event_reg *map_event_reg_new( struct map_view *owner, void *ha
 
     if (!reg) return NULL;
     reg->vt_handler = map_event_handler_vtbl;
-    reg->ref = 1;
+    winrt_obj_init_flat( &reg->core, &map_changed_handler_type, &reg->vt_handler );
     reg->handler = handler;
     reg->owner = owner;
     reg->linked = (owner != NULL);
@@ -1259,46 +1298,41 @@ void map_event_reg_free_list( struct map_view *map )
     }
 }
 
+static void WINAPI map_event_reg_destroy( struct winrt_obj *obj )
+{
+    struct map_event_reg *impl = CONTAINING_RECORD( obj, struct map_event_reg, core );
+
+    if (impl->linked && impl->owner) map_event_reg_unlink( impl->owner, impl );
+    if (impl->handler)
+    {
+        __TRY
+        {
+            CCW_SLOT2( impl->handler )( impl->handler );
+        }
+        __EXCEPT_ALL
+        {
+        }
+        __ENDTRY
+    }
+    HeapFree( GetProcessHeap(), 0, impl );
+}
+
 static HRESULT WINAPI omh_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct map_event_reg *impl = omh_from( iface );
 
     TRACE( "iid %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        param_iid_eq( iid, 3, ELEM_MAPCHANGEDHANDLER L"`2", ELEM_STRING, ELEM_STRING ))
+    if (!out) return E_POINTER;
+    if (param_iid_eq( iid, 3, ELEM_MAPCHANGEDHANDLER L"`2", ELEM_STRING, ELEM_STRING ))
     {
         *out = &impl->vt_handler;
-        incr( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI omh_AddRef( void *iface ) { return incr( &omh_from( iface )->ref ); }
-static ULONG WINAPI omh_Release( void *iface )
-{
-    struct map_event_reg *impl = omh_from( iface );
-    LONG ref = decr( &impl->ref );
-
-    if (!ref)
-    {
-        if (impl->linked && impl->owner) map_event_reg_unlink( impl->owner, impl );
-        if (impl->handler)
-        {
-            __TRY
-            {
-                CCW_SLOT2( impl->handler )( impl->handler );
-            }
-            __EXCEPT_ALL
-            {
-            }
-            __ENDTRY
-        }
-        HeapFree( GetProcessHeap(), 0, impl );
-    }
-    return ref;
-}
+static ULONG WINAPI omh_AddRef( void *iface ) { return winrt_obj_addref( &omh_from( iface )->core ); }
+static ULONG WINAPI omh_Release( void *iface ) { return winrt_obj_release( &omh_from( iface )->core ); }
 static HRESULT WINAPI omh_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI omh_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1317,6 +1351,18 @@ static const void *map_event_handler_vtbl[] =
 {
     omh_QueryInterface, omh_AddRef, omh_Release, omh_GetIids, omh_GetRuntimeClassName, omh_GetTrustLevel,
     omh_Invoke,
+};
+
+static const struct winrt_flat_face_entry map_changed_handler_faces[] =
+{
+    { NULL, offsetof( struct map_event_reg, vt_handler ) },
+};
+static const struct winrt_type map_changed_handler_type =
+{
+    "Windows.Foundation.Collections.MapChangedEventHandler`2<System.String,System.String>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, map_event_reg_destroy, NULL, 0,
+    map_changed_handler_faces, ARRAY_SIZE( map_changed_handler_faces ),
 };
 
 static HRESULT WINAPI om_QueryInterface( void *iface, REFIID iid, void **out )
@@ -1389,7 +1435,7 @@ static HRESULT WINAPI om_get_MapChanged( void *iface, void **handler )
     for (reg = impl->regs; reg; reg = reg->next)
     {
         *handler = &reg->vt_handler;
-        incr( &reg->ref );
+        winrt_obj_addref( &reg->core );
         return S_OK;
     }
     if (!(reg = map_event_reg_new( NULL, NULL ))) return E_OUTOFMEMORY;
@@ -1515,19 +1561,17 @@ static HRESULT WINAPI rmv_QueryInterface( void *iface, REFIID iid, void **out )
     struct rm_map_view *impl = rmv_from( iface );
 
     TRACE( "rmv_QueryInterface enter\n" );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        param_iid_eq( iid, 3, ELEM_MAPVIEW L"`2", ELEM_STRING, ELEM_RESOURCEMAP ))
+    if (!out) return E_POINTER;
+    if (param_iid_eq( iid, 3, ELEM_MAPVIEW L"`2", ELEM_STRING, ELEM_RESOURCEMAP ))
     {
         *out = &impl->vt_mv;
-        incr( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI rmv_AddRef( void *iface ) { return incr( &rmv_from( iface )->ref ); }
-static ULONG WINAPI rmv_Release( void *iface ) { return decr( &rmv_from( iface )->ref ); }
+static ULONG WINAPI rmv_AddRef( void *iface ) { return winrt_obj_addref( &rmv_from( iface )->core ); }
+static ULONG WINAPI rmv_Release( void *iface ) { return winrt_obj_release( &rmv_from( iface )->core ); }
 static HRESULT WINAPI rmv_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI rmv_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1603,6 +1647,24 @@ const void *rm_map_view_vtbl[] =
     rmv_Get, rmv_Size, rmv_HasKey, rmv_Split, rmv_First,
 };
 
+static const struct winrt_flat_face_entry rm_map_view_faces[] =
+{
+    { NULL, offsetof( struct rm_map_view, vt_mv ) },
+};
+static const struct winrt_type rm_map_view_type =
+{
+    "Windows.Foundation.Collections.IMapView`2<System.String,Windows.ApplicationModel.Resources.Core.ResourceMap>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    rm_map_view_faces, ARRAY_SIZE( rm_map_view_faces ),
+};
+
+void rm_map_view_init( struct rm_map_view *view )
+{
+    view->vt_mv = rm_map_view_vtbl;
+    winrt_obj_init_flat( &view->core, &rm_map_view_type, &view->vt_mv );
+}
+
 /* ------------------------------------------------------------------ */
 /* parameterized-IID matching + IIterable/IIterator support            */
 /* ------------------------------------------------------------------ */
@@ -1626,29 +1688,31 @@ BOOL param_iid_eq( REFIID iid, UINT32 count, ... )
 struct kv_pair_obj
 {
     const void *vt_pair;
-    LONG ref;
+    struct winrt_obj core;
     const WCHAR *key;
     const WCHAR *value;
 };
+static void WINAPI kv_pair_obj_destroy( struct winrt_obj *obj )
+{
+    HeapFree( GetProcessHeap(), 0, CONTAINING_RECORD( obj, struct kv_pair_obj, core ) );
+}
 static inline struct kv_pair_obj *pair_from( void *iface ) { return (struct kv_pair_obj *)iface; }
 static HRESULT WINAPI pair_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct kv_pair_obj *impl = pair_from( iface );
 
     TRACE( "pair_QueryInterface enter\n" );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        param_iid_eq( iid, 3, ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_STRING ))
+    if (!out) return E_POINTER;
+    if (param_iid_eq( iid, 3, ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_STRING ))
     {
         *out = &impl->vt_pair;
-        incr( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI pair_AddRef( void *iface ) { return incr( &pair_from( iface )->ref ); }
-static ULONG WINAPI pair_Release( void *iface ) { return decr( &pair_from( iface )->ref ); }
+static ULONG WINAPI pair_AddRef( void *iface ) { return winrt_obj_addref( &pair_from( iface )->core ); }
+static ULONG WINAPI pair_Release( void *iface ) { return winrt_obj_release( &pair_from( iface )->core ); }
 static HRESULT WINAPI pair_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI pair_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1677,33 +1741,47 @@ static const void *kv_pair_obj_vtbl[] =
     pair_Key, pair_Value,
 };
 
+static const struct winrt_flat_face_entry kv_pair_obj_faces[] =
+{
+    { NULL, offsetof( struct kv_pair_obj, vt_pair ) },
+};
+static const struct winrt_type kv_pair_obj_type =
+{
+    "Windows.Foundation.Collections.IKeyValuePair`2<System.String,System.String>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, kv_pair_obj_destroy, NULL, 0,
+    kv_pair_obj_faces, ARRAY_SIZE( kv_pair_obj_faces ),
+};
+
 /* IKeyValuePair<HSTRING,IResourceMap*> */
 struct rm_pair_obj
 {
     const void *vt_pair;
-    LONG ref;
+    struct winrt_obj core;
     WCHAR *key;
     void *map;
 };
+static void WINAPI rm_pair_obj_destroy( struct winrt_obj *obj )
+{
+    HeapFree( GetProcessHeap(), 0, CONTAINING_RECORD( obj, struct rm_pair_obj, core ) );
+}
 static inline struct rm_pair_obj *rmpair_from( void *iface ) { return (struct rm_pair_obj *)iface; }
 static HRESULT WINAPI rmpair_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct rm_pair_obj *impl = rmpair_from( iface );
 
     TRACE( "rmpair_QueryInterface enter\n" );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        param_iid_eq( iid, 3, ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_RESOURCEMAP ))
+    if (!out) return E_POINTER;
+    if (param_iid_eq( iid, 3, ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_RESOURCEMAP ))
     {
         *out = &impl->vt_pair;
-        incr( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI rmpair_AddRef( void *iface ) { return incr( &rmpair_from( iface )->ref ); }
-static ULONG WINAPI rmpair_Release( void *iface ) { return decr( &rmpair_from( iface )->ref ); }
+static ULONG WINAPI rmpair_AddRef( void *iface ) { return winrt_obj_addref( &rmpair_from( iface )->core ); }
+static ULONG WINAPI rmpair_Release( void *iface ) { return winrt_obj_release( &rmpair_from( iface )->core ); }
 static HRESULT WINAPI rmpair_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI rmpair_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1734,11 +1812,23 @@ static const void *rm_pair_obj_vtbl[] =
     rmpair_Key, rmpair_Value,
 };
 
+static const struct winrt_flat_face_entry rm_pair_obj_faces[] =
+{
+    { NULL, offsetof( struct rm_pair_obj, vt_pair ) },
+};
+static const struct winrt_type rm_pair_obj_type =
+{
+    "Windows.Foundation.Collections.IKeyValuePair`2<System.String,Windows.ApplicationModel.Resources.Core.ResourceMap>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, rm_pair_obj_destroy, NULL, 0,
+    rm_pair_obj_faces, ARRAY_SIZE( rm_pair_obj_faces ),
+};
+
 /* IIterator<T> */
 struct iterator
 {
     const void *vt_it;
-    LONG ref;
+    struct winrt_obj core;
     UINT32 count;
     UINT32 idx;
     INT32 begun;
@@ -1751,36 +1841,41 @@ struct iterator
         struct iface_vector *iv;
     } src;
 };
+static void WINAPI iterator_destroy( struct winrt_obj *obj )
+{
+    HeapFree( GetProcessHeap(), 0, CONTAINING_RECORD( obj, struct iterator, core ) );
+}
 static inline struct iterator *iter_from( void *iface ) { return (struct iterator *)iface; }
 
 static HRESULT WINAPI iter_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct iterator *impl = iter_from( iface );
-    BOOL ok;
+    BOOL ok = FALSE;
+
     TRACE( "iid %s\n", debugstr_guid( iid ) );
-    ok = IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-              IsEqualGUID( iid, &IID_IAgileObject );
-    if (!ok)
+    if (!out) return E_POINTER;
+    if (impl->kind == IT_IFACE)
     {
-        switch (impl->kind)
-        {
-        case IT_STRING: ok = param_iid_eq( iid, 2, ELEM_ITERATOR L"`1", ELEM_STRING ); break;
-        case IT_KVPAIR: ok = param_iid_eq( iid, 4, ELEM_ITERATOR L"`1", ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_STRING ); break;
-        case IT_RMPAIR: ok = param_iid_eq( iid, 4, ELEM_ITERATOR L"`1", ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_RESOURCEMAP ); break;
-        case IT_IFACE:  ok = TRUE; break;
-        }
+        *out = &impl->vt_it;
+        winrt_obj_addref( &impl->core );
+        return S_OK;
+    }
+    switch (impl->kind)
+    {
+    case IT_STRING: ok = param_iid_eq( iid, 2, ELEM_ITERATOR L"`1", ELEM_STRING ); break;
+    case IT_KVPAIR: ok = param_iid_eq( iid, 4, ELEM_ITERATOR L"`1", ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_STRING ); break;
+    case IT_RMPAIR: ok = param_iid_eq( iid, 4, ELEM_ITERATOR L"`1", ELEM_KEYVALUEPAIR L"`2", ELEM_STRING, ELEM_RESOURCEMAP ); break;
     }
     if (ok)
     {
         *out = &impl->vt_it;
-        incr( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI iter_AddRef( void *iface ) { return incr( &iter_from( iface )->ref ); }
-static ULONG WINAPI iter_Release( void *iface ) { return decr( &iter_from( iface )->ref ); }
+static ULONG WINAPI iter_AddRef( void *iface ) { return winrt_obj_addref( &iter_from( iface )->core ); }
+static ULONG WINAPI iter_Release( void *iface ) { return winrt_obj_release( &iter_from( iface )->core ); }
 static HRESULT WINAPI iter_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
 static HRESULT WINAPI iter_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1847,7 +1942,7 @@ static HRESULT iter_pair_at( struct iterator *impl, void **v )
         struct kv_pair_obj *p = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*p) );
         if (!p) return E_OUTOFMEMORY;
         p->vt_pair = kv_pair_obj_vtbl;
-        p->ref = 1;
+        winrt_obj_init_flat( &p->core, &kv_pair_obj_type, &p->vt_pair );
         p->key = impl->src.mv->pairs[impl->idx].key;
         p->value = impl->src.mv->pairs[impl->idx].value;
         TRACE( "iter_GetCurrent_Pair kvpair idx %u key %s\n", impl->idx, debugstr_w( p->key ) );
@@ -1859,7 +1954,7 @@ static HRESULT iter_pair_at( struct iterator *impl, void **v )
         struct rm_pair_obj *p = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*p) );
         if (!p) return E_OUTOFMEMORY;
         p->vt_pair = rm_pair_obj_vtbl;
-        p->ref = 1;
+        winrt_obj_init_flat( &p->core, &rm_pair_obj_type, &p->vt_pair );
         p->key = impl->src.rmv->entries[impl->idx].key;
         p->map = impl->src.rmv->entries[impl->idx].map;
         *v = &p->vt_pair;
@@ -1938,12 +2033,25 @@ static const void *iterator_pair_vtbl[] =
     iter_QueryInterface, iter_AddRef, iter_Release, iter_GetIids, iter_GetRuntimeClassName, iter_GetTrustLevel,
     iter_GetCurrent_Pair, iter_HasCurrent, iter_MoveNext, iter_GetMany_Pair,
 };
+
+static const struct winrt_flat_face_entry iterator_faces[] =
+{
+    { NULL, offsetof( struct iterator, vt_it ) },
+};
+static const struct winrt_type iterator_type =
+{
+    "Windows.Foundation.Collections.IIterator`1",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, iterator_destroy, NULL, 0,
+    iterator_faces, ARRAY_SIZE( iterator_faces ),
+};
+
 static struct iterator *iter_new( UINT8 kind, void *src, UINT32 count, const void *vtbl )
 {
     struct iterator *it = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*it) );
     if (!it) return NULL;
     it->vt_it = vtbl;
-    it->ref = 1;
+    winrt_obj_init_flat( &it->core, &iterator_type, &it->vt_it );
     it->count = count;
     it->kind = kind;
     it->src.mv = (struct map_view *)src;
@@ -2190,7 +2298,7 @@ UINT32 builtin_map_count( const WCHAR *prefix )
 struct ref_tracker_manager
 {
     const void *vt_manager;
-    LONG ref;
+    struct winrt_obj core;
     void *host;
     LONG cycles;
     LONG walks;
@@ -2266,13 +2374,11 @@ static struct ref_tracker_manager rc_tracker_manager;
 
 static HRESULT WINAPI rt_GetReferenceTrackerManager( void *iface, void **manager )
 {
-    struct ref_tracker_manager *impl = &rc_tracker_manager;
-
     TRACE( "rt_GetReferenceTrackerManager enter\n" );
 
     if (!manager) return E_POINTER;
-    *manager = &impl->vt_manager;
-    InterlockedIncrement( &impl->ref );
+    *manager = &rc_tracker_manager.vt_manager;
+    winrt_obj_addref( &rc_tracker_manager.core );
     return S_OK;
 }
 
@@ -2283,23 +2389,15 @@ static HRESULT WINAPI mgr_QueryInterface( void *iface, REFIID iid, void **out )
     TRACE( "mgr_QueryInterface enter\n" );
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IReferenceTrackerManager_g )
-        || IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = &impl->vt_manager;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI mgr_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct ref_tracker_manager *)iface)->ref );
+    return winrt_obj_addref( &((struct ref_tracker_manager *)iface)->core );
 }
 static ULONG WINAPI mgr_Release( void *iface )
 {
-    return InterlockedDecrement( &((struct ref_tracker_manager *)iface)->ref );
+    return winrt_obj_release( &((struct ref_tracker_manager *)iface)->core );
 }
 static HRESULT WINAPI mgr_ReferenceTrackingStarted( void *iface )
 {
@@ -2342,7 +2440,27 @@ static const void *rc_manager_vtbl[] =
     mgr_ReferenceTrackingStarted, mgr_FindTrackerTargetsCompleted,
     mgr_ReferenceTrackingCompleted, mgr_SetReferenceTrackerHost,
 };
-static struct ref_tracker_manager rc_tracker_manager = { rc_manager_vtbl, 1, NULL, 0, 0, 0 };
+
+static const struct winrt_flat_face_entry ref_tracker_manager_faces[] =
+{
+    { &IID_IReferenceTrackerManager_g, offsetof( struct ref_tracker_manager, vt_manager ) },
+};
+static const struct winrt_type ref_tracker_manager_type =
+{
+    "Windows.ApplicationModel.Resources.Core.ReferenceTrackerManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    ref_tracker_manager_faces, ARRAY_SIZE( ref_tracker_manager_faces ),
+};
+
+static struct ref_tracker_manager rc_tracker_manager;
+
+void pri_core_object_init( void )
+{
+    rc_tracker_manager.vt_manager = rc_manager_vtbl;
+    winrt_obj_init_flat( &rc_tracker_manager.core, &ref_tracker_manager_type,
+                         &rc_tracker_manager.vt_manager );
+}
 static HRESULT WINAPI rt_AddRefFromTrackerSource( void *iface )
 {
     TRACE( "rt_AddRefFromTrackerSource enter\n" );

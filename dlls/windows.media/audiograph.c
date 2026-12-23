@@ -59,6 +59,19 @@ static HRESULT create_device_input_node( void **out );
 static HRESULT create_device_output_node( void **out );
 static HRESULT create_file_input_node( void *file, void **out );
 
+static const struct winrt_type async_op_type;
+static const struct winrt_type device_input_type;
+static const struct winrt_type device_output_type;
+static const struct winrt_type file_input_type;
+static const struct winrt_type audio_graph_result_type;
+static const struct winrt_type audio_device_input_result_type;
+static const struct winrt_type audio_device_output_result_type;
+static const struct winrt_type audio_file_input_result_type;
+static const struct winrt_type audio_graph_type;
+static const struct winrt_type audio_graph_settings_type;
+static const struct winrt_type audio_graph_factory_type;
+static const struct winrt_type audio_graph_settings_factory_type;
+
 /* =========================================================================
  * Generic Async Operation
  * ========================================================================= */
@@ -67,51 +80,41 @@ struct async_op
 {
     const void *vtbl_op;
     const void *vtbl_info;
-    LONG ref;
+    struct winrt_obj core;
     void *result;
     const WCHAR *class_name;
 };
+
+static void WINAPI async_op_destroy( struct winrt_obj *obj )
+{
+    struct async_op *impl = CONTAINING_RECORD( obj, struct async_op, core );
+
+    if (impl->result) IUnknown_Release( (IUnknown *)impl->result );
+    free( impl );
+}
 
 static HRESULT WINAPI async_op_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct async_op *impl = iface;
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = (void *)((BYTE *)iface + sizeof(void *));
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    *out = iface;
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI async_op_AddRef( void *iface )
 {
     struct async_op *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI async_op_Release( void *iface )
 {
     struct async_op *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->result) IUnknown_Release( (IUnknown *)impl->result );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI async_op_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &async_op_type, count, iids );
 }
 
 static HRESULT WINAPI async_op_GetRuntimeClassName( void *iface, HSTRING *class_name )
@@ -174,7 +177,7 @@ static HRESULT WINAPI async_op_info_QueryInterface( void *iface, REFIID iid, voi
 static ULONG WINAPI async_op_info_AddRef( void *iface )
 {
     struct async_op *impl = (void *)((BYTE *)iface - sizeof(void *));
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI async_op_info_Release( void *iface )
@@ -185,9 +188,7 @@ static ULONG WINAPI async_op_info_Release( void *iface )
 
 static HRESULT WINAPI async_op_info_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &async_op_type, count, iids );
 }
 
 static HRESULT WINAPI async_op_info_GetRuntimeClassName( void *iface, HSTRING *class_name )
@@ -244,13 +245,26 @@ static const void *async_op_info_vtbl[] =
     async_op_info_Close,
 };
 
+static const struct winrt_flat_face_entry async_op_faces[] =
+{
+    { NULL, offsetof( struct async_op, vtbl_op ) },
+    { &IID_IAsyncInfo, offsetof( struct async_op, vtbl_info ) },
+};
+static const struct winrt_type async_op_type =
+{
+    "Windows.Foundation.IAsyncOperation`1",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, async_op_destroy, NULL, 0,
+    async_op_faces, ARRAY_SIZE( async_op_faces ),
+};
+
 static HRESULT create_async_op( void *result, const WCHAR *class_name, void **out )
 {
     struct async_op *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl_op = async_op_vtbl;
     impl->vtbl_info = async_op_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &async_op_type, &impl->vtbl_op );
     impl->result = result;
     impl->class_name = class_name;
     *out = impl;
@@ -364,8 +378,13 @@ struct device_input_node
     const void *vtbl_input_node;
     const void *vtbl_node;
     const void *vtbl_closable;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI device_input_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct device_input_node, core ) );
+}
 
 static inline struct device_input_node *impl_from_device_input( void *iface )
 {
@@ -376,59 +395,24 @@ static HRESULT WINAPI device_input_QueryInterface( void *iface, REFIID iid, void
 {
     struct device_input_node *impl = impl_from_device_input( iface );
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &guid_IAudioDeviceInputNode ))
-    {
-        *out = &impl->vtbl_device_input;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &guid_IAudioInputNode ))
-    {
-        *out = &impl->vtbl_input_node;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &guid_IAudioNode ))
-    {
-        *out = &impl->vtbl_node;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &guid_IClosable ))
-    {
-        *out = &impl->vtbl_closable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    WARN( "unsupported IID %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI device_input_AddRef( void *iface )
 {
     struct device_input_node *impl = impl_from_device_input( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI device_input_Release( void *iface )
 {
     struct device_input_node *impl = impl_from_device_input( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI device_input_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &device_input_type, count, iids );
 }
 
 static HRESULT WINAPI device_input_GetRuntimeClassName( void *iface, HSTRING *class_name )
@@ -554,6 +538,21 @@ static const void *device_input_closable_vtbl[] =
     closable_common_Close,
 };
 
+static const struct winrt_flat_face_entry device_input_faces[] =
+{
+    { &guid_IAudioDeviceInputNode, offsetof( struct device_input_node, vtbl_device_input ) },
+    { &guid_IAudioInputNode, offsetof( struct device_input_node, vtbl_input_node ) },
+    { &guid_IAudioNode, offsetof( struct device_input_node, vtbl_node ) },
+    { &guid_IClosable, offsetof( struct device_input_node, vtbl_closable ) },
+};
+static const struct winrt_type device_input_type =
+{
+    "Windows.Media.Audio.AudioDeviceInputNode",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, device_input_destroy, NULL, 0,
+    device_input_faces, ARRAY_SIZE( device_input_faces ),
+};
+
 static HRESULT create_device_input_node( void **out )
 {
     struct device_input_node *impl = calloc( 1, sizeof(*impl) );
@@ -562,7 +561,7 @@ static HRESULT create_device_input_node( void **out )
     impl->vtbl_input_node   = device_input_node_input_vtbl;
     impl->vtbl_node         = device_input_node_node_vtbl;
     impl->vtbl_closable     = device_input_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &device_input_type, &impl->vtbl_device_input );
     *out = impl;
     return S_OK;
 }
@@ -576,8 +575,13 @@ struct device_output_node
     const void *vtbl_device_output;
     const void *vtbl_node;
     const void *vtbl_closable;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI device_output_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct device_output_node, core ) );
+}
 
 static inline struct device_output_node *impl_from_device_output( void *iface )
 {
@@ -588,53 +592,24 @@ static HRESULT WINAPI device_output_QueryInterface( void *iface, REFIID iid, voi
 {
     struct device_output_node *impl = impl_from_device_output( iface );
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &guid_IAudioDeviceOutputNode ))
-    {
-        *out = &impl->vtbl_device_output;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &guid_IAudioNode ))
-    {
-        *out = &impl->vtbl_node;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &guid_IClosable ))
-    {
-        *out = &impl->vtbl_closable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    WARN( "unsupported IID %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI device_output_AddRef( void *iface )
 {
     struct device_output_node *impl = impl_from_device_output( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI device_output_Release( void *iface )
 {
     struct device_output_node *impl = impl_from_device_output( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI device_output_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &device_output_type, count, iids );
 }
 
 static HRESULT WINAPI device_output_GetRuntimeClassName( void *iface, HSTRING *class_name )
@@ -729,6 +704,20 @@ static const void *device_output_closable_vtbl[] =
     closable_common_Close,
 };
 
+static const struct winrt_flat_face_entry device_output_faces[] =
+{
+    { &guid_IAudioDeviceOutputNode, offsetof( struct device_output_node, vtbl_device_output ) },
+    { &guid_IAudioNode, offsetof( struct device_output_node, vtbl_node ) },
+    { &guid_IClosable, offsetof( struct device_output_node, vtbl_closable ) },
+};
+static const struct winrt_type device_output_type =
+{
+    "Windows.Media.Audio.AudioDeviceOutputNode",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, device_output_destroy, NULL, 0,
+    device_output_faces, ARRAY_SIZE( device_output_faces ),
+};
+
 static HRESULT create_device_output_node( void **out )
 {
     struct device_output_node *impl = calloc( 1, sizeof(*impl) );
@@ -736,7 +725,7 @@ static HRESULT create_device_output_node( void **out )
     impl->vtbl_device_output = device_output_vtbl;
     impl->vtbl_node          = device_output_node_vtbl;
     impl->vtbl_closable      = device_output_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &device_output_type, &impl->vtbl_device_output );
     *out = impl;
     return S_OK;
 }
@@ -751,11 +740,19 @@ struct file_input_node
     const void *vtbl_input_node;
     const void *vtbl_node;
     const void *vtbl_closable;
-    LONG ref;
+    struct winrt_obj core;
     void *file;
     DOUBLE speed;
     DOUBLE gain;
 };
+
+static void WINAPI file_input_destroy( struct winrt_obj *obj )
+{
+    struct file_input_node *impl = CONTAINING_RECORD( obj, struct file_input_node, core );
+
+    if (impl->file) IUnknown_Release( (IUnknown *)impl->file );
+    free( impl );
+}
 
 static inline struct file_input_node *impl_from_file_input( void *iface )
 {
@@ -766,63 +763,24 @@ static HRESULT WINAPI file_input_QueryInterface( void *iface, REFIID iid, void *
 {
     struct file_input_node *impl = impl_from_file_input( iface );
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &guid_IAudioFileInputNode ))
-    {
-        *out = &impl->vtbl_file_input;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &guid_IAudioInputNode ))
-    {
-        *out = &impl->vtbl_input_node;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &guid_IAudioNode ))
-    {
-        *out = &impl->vtbl_node;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &guid_IClosable ))
-    {
-        *out = &impl->vtbl_closable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    WARN( "unsupported IID %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI file_input_AddRef( void *iface )
 {
     struct file_input_node *impl = impl_from_file_input( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI file_input_Release( void *iface )
 {
     struct file_input_node *impl = impl_from_file_input( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->file) IUnknown_Release( (IUnknown *)impl->file );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI file_input_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &file_input_type, count, iids );
 }
 
 static HRESULT WINAPI file_input_GetRuntimeClassName( void *iface, HSTRING *class_name )
@@ -1039,6 +997,21 @@ static const void *file_input_closable_vtbl[] =
     closable_common_Close,
 };
 
+static const struct winrt_flat_face_entry file_input_faces[] =
+{
+    { &guid_IAudioFileInputNode, offsetof( struct file_input_node, vtbl_file_input ) },
+    { &guid_IAudioInputNode, offsetof( struct file_input_node, vtbl_input_node ) },
+    { &guid_IAudioNode, offsetof( struct file_input_node, vtbl_node ) },
+    { &guid_IClosable, offsetof( struct file_input_node, vtbl_closable ) },
+};
+static const struct winrt_type file_input_type =
+{
+    "Windows.Media.Audio.AudioFileInputNode",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, file_input_destroy, NULL, 0,
+    file_input_faces, ARRAY_SIZE( file_input_faces ),
+};
+
 static HRESULT create_file_input_node( void *file, void **out )
 {
     struct file_input_node *impl = calloc( 1, sizeof(*impl) );
@@ -1047,7 +1020,7 @@ static HRESULT create_file_input_node( void *file, void **out )
     impl->vtbl_input_node = file_input_node_input_vtbl;
     impl->vtbl_node       = file_input_node_node_vtbl;
     impl->vtbl_closable   = file_input_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &file_input_type, &impl->vtbl_file_input );
     impl->speed = 1.0;
     impl->gain = 1.0;
     impl->file = file;
@@ -1064,12 +1037,18 @@ struct node_result
 {
     const void *vtbl_result;
     const void *vtbl_result2;
-    LONG ref;
+    struct winrt_obj core;
     void *node;
     const WCHAR *class_name;
-    const GUID *guid_result;
-    const GUID *guid_result2;
 };
+
+static void WINAPI node_result_destroy( struct winrt_obj *obj )
+{
+    struct node_result *impl = CONTAINING_RECORD( obj, struct node_result, core );
+
+    if (impl->node) IUnknown_Release( (IUnknown *)impl->node );
+    free( impl );
+}
 
 static inline struct node_result *impl_from_result( void *iface )
 {
@@ -1080,51 +1059,25 @@ static HRESULT WINAPI result_QueryInterface( void *iface, REFIID iid, void **out
 {
     struct node_result *impl = impl_from_result( iface );
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, impl->guid_result ))
-    {
-        *out = &impl->vtbl_result;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, impl->guid_result2 ))
-    {
-        *out = &impl->vtbl_result2;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    WARN( "unsupported IID %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI result_AddRef( void *iface )
 {
     struct node_result *impl = impl_from_result( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI result_Release( void *iface )
 {
     struct node_result *impl = impl_from_result( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->node) IUnknown_Release( (IUnknown *)impl->node );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI result_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    struct node_result *impl = impl_from_result( iface );
+    return winrt_obj_get_iids( impl->core.type, count, iids );
 }
 
 static HRESULT WINAPI result_GetRuntimeClassName( void *iface, HSTRING *class_name )
@@ -1181,6 +1134,16 @@ static ULONG WINAPI result2_sec_Release( void *iface )
     void *root = (void *)((BYTE *)iface - sizeof(void *));
     return result_Release( root );
 }
+static HRESULT WINAPI result2_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    void *root = (void *)((BYTE *)iface - sizeof(void *));
+    return result_GetIids( root, count, iids );
+}
+static HRESULT WINAPI result2_GetRuntimeClassName( void *iface, HSTRING *class_name )
+{
+    void *root = (void *)((BYTE *)iface - sizeof(void *));
+    return result_GetRuntimeClassName( root, class_name );
+}
 
 static HRESULT WINAPI result2_get_ExtendedError( void *iface, HRESULT *error )
 {
@@ -1193,24 +1156,74 @@ static const void *node_result2_vtbl[] =
     result2_sec_QueryInterface,
     result2_sec_AddRef,
     result2_sec_Release,
-    result_GetIids,
-    result_GetRuntimeClassName,
+    result2_GetIids,
+    result2_GetRuntimeClassName,
     result_GetTrustLevel,
     result2_get_ExtendedError,
 };
 
-static HRESULT create_node_result( void *node, const WCHAR *class_name,
-                                  const GUID *guid_res, const GUID *guid_res2, void **out )
+static const struct winrt_flat_face_entry audio_graph_result_faces[] =
+{
+    { &guid_ICreateAudioGraphResult, offsetof( struct node_result, vtbl_result ) },
+    { &guid_ICreateAudioGraphResult2, offsetof( struct node_result, vtbl_result2 ) },
+};
+static const struct winrt_type audio_graph_result_type =
+{
+    "Windows.Media.Audio.CreateAudioGraphResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, node_result_destroy, NULL, 0,
+    audio_graph_result_faces, ARRAY_SIZE( audio_graph_result_faces ),
+};
+
+static const struct winrt_flat_face_entry audio_device_input_result_faces[] =
+{
+    { &guid_ICreateAudioDeviceInputNodeResult, offsetof( struct node_result, vtbl_result ) },
+    { &guid_ICreateAudioDeviceInputNodeResult2, offsetof( struct node_result, vtbl_result2 ) },
+};
+static const struct winrt_type audio_device_input_result_type =
+{
+    "Windows.Media.Audio.CreateAudioDeviceInputNodeResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, node_result_destroy, NULL, 0,
+    audio_device_input_result_faces, ARRAY_SIZE( audio_device_input_result_faces ),
+};
+
+static const struct winrt_flat_face_entry audio_device_output_result_faces[] =
+{
+    { &guid_ICreateAudioDeviceOutputNodeResult, offsetof( struct node_result, vtbl_result ) },
+    { &guid_ICreateAudioDeviceOutputNodeResult2, offsetof( struct node_result, vtbl_result2 ) },
+};
+static const struct winrt_type audio_device_output_result_type =
+{
+    "Windows.Media.Audio.CreateAudioDeviceOutputNodeResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, node_result_destroy, NULL, 0,
+    audio_device_output_result_faces, ARRAY_SIZE( audio_device_output_result_faces ),
+};
+
+static const struct winrt_flat_face_entry audio_file_input_result_faces[] =
+{
+    { &guid_ICreateAudioFileInputNodeResult, offsetof( struct node_result, vtbl_result ) },
+    { &guid_ICreateAudioFileInputNodeResult2, offsetof( struct node_result, vtbl_result2 ) },
+};
+static const struct winrt_type audio_file_input_result_type =
+{
+    "Windows.Media.Audio.CreateAudioFileInputNodeResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, node_result_destroy, NULL, 0,
+    audio_file_input_result_faces, ARRAY_SIZE( audio_file_input_result_faces ),
+};
+
+static HRESULT create_node_result( const struct winrt_type *type, void *node,
+                                  const WCHAR *class_name, void **out )
 {
     struct node_result *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl_result  = node_result_vtbl;
     impl->vtbl_result2 = node_result2_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, type, &impl->vtbl_result );
     impl->node = node;
     impl->class_name = class_name;
-    impl->guid_result = guid_res;
-    impl->guid_result2 = guid_res2;
     *out = impl;
     return S_OK;
 }
@@ -1223,8 +1236,13 @@ struct audio_graph
 {
     const void *vtbl_graph;
     const void *vtbl_closable;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI audio_graph_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct audio_graph, core ) );
+}
 
 static inline struct audio_graph *impl_from_graph( void *iface )
 {
@@ -1235,47 +1253,24 @@ static HRESULT WINAPI graph_QueryInterface( void *iface, REFIID iid, void **out 
 {
     struct audio_graph *impl = impl_from_graph( iface );
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &guid_IAudioGraph ))
-    {
-        *out = &impl->vtbl_graph;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &guid_IClosable ))
-    {
-        *out = &impl->vtbl_closable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    WARN( "unsupported IID %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI graph_AddRef( void *iface )
 {
     struct audio_graph *impl = impl_from_graph( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI graph_Release( void *iface )
 {
     struct audio_graph *impl = impl_from_graph( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI graph_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &audio_graph_type, count, iids );
 }
 
 static HRESULT WINAPI graph_GetRuntimeClassName( void *iface, HSTRING *class_name )
@@ -1309,9 +1304,8 @@ static HRESULT WINAPI graph_CreateDeviceInputNodeAsync( void *iface, UINT32 cate
     TRACE( "iface %p, category %u, operation %p.\n", iface, category, operation );
 
     if ((hr = create_device_input_node( &node )) != S_OK) return hr;
-    if ((hr = create_node_result( node, L"Windows.Media.Audio.CreateAudioDeviceInputNodeResult",
-                                  &guid_ICreateAudioDeviceInputNodeResult,
-                                  &guid_ICreateAudioDeviceInputNodeResult2, &res )) != S_OK)
+    if ((hr = create_node_result( &audio_device_input_result_type, node,
+                                  L"Windows.Media.Audio.CreateAudioDeviceInputNodeResult", &res )) != S_OK)
     {
         IUnknown_Release( (IUnknown *)node );
         return hr;
@@ -1350,9 +1344,8 @@ static HRESULT WINAPI graph_CreateDeviceOutputNodeAsync( void *iface, void **ope
     TRACE( "iface %p, operation %p.\n", iface, operation );
 
     if ((hr = create_device_output_node( &node )) != S_OK) return hr;
-    if ((hr = create_node_result( node, L"Windows.Media.Audio.CreateAudioDeviceOutputNodeResult",
-                                  &guid_ICreateAudioDeviceOutputNodeResult,
-                                  &guid_ICreateAudioDeviceOutputNodeResult2, &res )) != S_OK)
+    if ((hr = create_node_result( &audio_device_output_result_type, node,
+                                  L"Windows.Media.Audio.CreateAudioDeviceOutputNodeResult", &res )) != S_OK)
     {
         IUnknown_Release( (IUnknown *)node );
         return hr;
@@ -1369,9 +1362,8 @@ static HRESULT WINAPI graph_CreateFileInputNodeAsync( void *iface, void *file, v
     TRACE( "iface %p, file %p, operation %p.\n", iface, file, operation );
 
     if ((hr = create_file_input_node( file, &node )) != S_OK) return hr;
-    if ((hr = create_node_result( node, L"Windows.Media.Audio.CreateAudioFileInputNodeResult",
-                                  &guid_ICreateAudioFileInputNodeResult,
-                                  &guid_ICreateAudioFileInputNodeResult2, &res )) != S_OK)
+    if ((hr = create_node_result( &audio_file_input_result_type, node,
+                                  L"Windows.Media.Audio.CreateAudioFileInputNodeResult", &res )) != S_OK)
     {
         IUnknown_Release( (IUnknown *)node );
         return hr;
@@ -1556,13 +1548,26 @@ static const void *audio_graph_closable_vtbl[] =
     closable_common_Close,
 };
 
+static const struct winrt_flat_face_entry audio_graph_faces[] =
+{
+    { &guid_IAudioGraph, offsetof( struct audio_graph, vtbl_graph ) },
+    { &guid_IClosable, offsetof( struct audio_graph, vtbl_closable ) },
+};
+static const struct winrt_type audio_graph_type =
+{
+    "Windows.Media.Audio.AudioGraph",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, audio_graph_destroy, NULL, 0,
+    audio_graph_faces, ARRAY_SIZE( audio_graph_faces ),
+};
+
 static HRESULT create_audio_graph( void **out )
 {
     struct audio_graph *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl_graph    = audio_graph_vtbl;
     impl->vtbl_closable = audio_graph_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &audio_graph_type, &impl->vtbl_graph );
     *out = impl;
     return S_OK;
 }
@@ -1575,11 +1580,16 @@ struct audio_graph_settings
 {
     const void *vtbl_settings;
     const void *vtbl_settings2;
-    LONG ref;
+    struct winrt_obj core;
     UINT32 category;
     UINT32 processing;
     INT32 samples;
 };
+
+static void WINAPI audio_graph_settings_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct audio_graph_settings, core ) );
+}
 
 static inline struct audio_graph_settings *impl_from_settings( void *iface )
 {
@@ -1590,47 +1600,24 @@ static HRESULT WINAPI settings_QueryInterface( void *iface, REFIID iid, void **o
 {
     struct audio_graph_settings *impl = impl_from_settings( iface );
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &guid_IAudioGraphSettings ))
-    {
-        *out = &impl->vtbl_settings;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &guid_IAudioGraphSettings2 ))
-    {
-        *out = &impl->vtbl_settings2;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    WARN( "unsupported IID %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI settings_AddRef( void *iface )
 {
     struct audio_graph_settings *impl = impl_from_settings( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI settings_Release( void *iface )
 {
     struct audio_graph_settings *impl = impl_from_settings( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI settings_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &audio_graph_settings_type, count, iids );
 }
 
 static HRESULT WINAPI settings_GetRuntimeClassName( void *iface, HSTRING *class_name )
@@ -1780,13 +1767,26 @@ static const void *audio_graph_settings2_vtbl[] =
     settings2_set_MaxPlaybackSpeedFactor,
 };
 
+static const struct winrt_flat_face_entry audio_graph_settings_faces[] =
+{
+    { &guid_IAudioGraphSettings, offsetof( struct audio_graph_settings, vtbl_settings ) },
+    { &guid_IAudioGraphSettings2, offsetof( struct audio_graph_settings, vtbl_settings2 ) },
+};
+static const struct winrt_type audio_graph_settings_type =
+{
+    "Windows.Media.Audio.AudioGraphSettings",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, audio_graph_settings_destroy, NULL, 0,
+    audio_graph_settings_faces, ARRAY_SIZE( audio_graph_settings_faces ),
+};
+
 static HRESULT create_audio_graph_settings( UINT32 category, void **out )
 {
     struct audio_graph_settings *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl_settings  = audio_graph_settings_vtbl;
     impl->vtbl_settings2 = audio_graph_settings2_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &audio_graph_settings_type, &impl->vtbl_settings );
     impl->category = category;
     impl->samples = 480;
     *out = impl;
@@ -1800,7 +1800,7 @@ static HRESULT create_audio_graph_settings( UINT32 category, void **out )
 struct audio_graph_factory
 {
     IActivationFactory IActivationFactory_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 static inline struct audio_graph_factory *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -1808,48 +1808,34 @@ static inline struct audio_graph_factory *impl_from_IActivationFactory( IActivat
     return CONTAINING_RECORD( iface, struct audio_graph_factory, IActivationFactory_iface );
 }
 
+static HRESULT WINAPI graph_factory_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct audio_graph_factory *impl = CONTAINING_RECORD( obj, struct audio_graph_factory, core );
+    return winrt_tracker_face( impl, iid, out );
+}
+
 static HRESULT WINAPI graph_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct audio_graph_factory *impl = impl_from_IActivationFactory( iface );
-    HRESULT hr;
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &guid_IAudioGraphStatics ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IActivationFactory_AddRef( iface );
-        return S_OK;
-    }
-
-    hr = winrt_tracker_face( impl, iid, out );
-    if (hr != E_NOINTERFACE) return hr;
-
-    WARN( "unsupported IID %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI graph_factory_AddRef( IActivationFactory *iface )
 {
     struct audio_graph_factory *impl = impl_from_IActivationFactory( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI graph_factory_Release( IActivationFactory *iface )
 {
     struct audio_graph_factory *impl = impl_from_IActivationFactory( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI graph_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &audio_graph_factory_type, count, iids );
 }
 
 static HRESULT WINAPI graph_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -1878,9 +1864,8 @@ static HRESULT WINAPI graph_factory_CreateAsync( void *iface, void *settings, vo
     TRACE( "iface %p, settings %p, operation %p.\n", iface, settings, operation );
 
     if ((hr = create_audio_graph( &graph )) != S_OK) return hr;
-    if ((hr = create_node_result( graph, L"Windows.Media.Audio.CreateAudioGraphResult",
-                                  &guid_ICreateAudioGraphResult,
-                                  &guid_ICreateAudioGraphResult2, &res )) != S_OK)
+    if ((hr = create_node_result( &audio_graph_result_type, graph,
+                                  L"Windows.Media.Audio.CreateAudioGraphResult", &res )) != S_OK)
     {
         IUnknown_Release( (IUnknown *)graph );
         return hr;
@@ -1912,10 +1897,22 @@ static const struct
     graph_factory_CreateAsync,
 };
 
+static const struct winrt_flat_face_entry audio_graph_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct audio_graph_factory, IActivationFactory_iface ) },
+    { &guid_IAudioGraphStatics, offsetof( struct audio_graph_factory, IActivationFactory_iface ) },
+};
+static const struct winrt_type audio_graph_factory_type =
+{
+    "Windows.Media.Audio.AudioGraph",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    audio_graph_factory_faces, ARRAY_SIZE( audio_graph_factory_faces ),
+};
+
 static struct audio_graph_factory default_audio_graph_factory =
 {
     .IActivationFactory_iface.lpVtbl = (void *)&audio_graph_factory_vtbl,
-    .ref = 1,
 };
 
 IActivationFactory *audio_graph_factory = &default_audio_graph_factory.IActivationFactory_iface;
@@ -1927,7 +1924,7 @@ IActivationFactory *audio_graph_factory = &default_audio_graph_factory.IActivati
 struct settings_factory
 {
     IActivationFactory IActivationFactory_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 static inline struct settings_factory *impl_from_settings_factory( IActivationFactory *iface )
@@ -1935,48 +1932,34 @@ static inline struct settings_factory *impl_from_settings_factory( IActivationFa
     return CONTAINING_RECORD( iface, struct settings_factory, IActivationFactory_iface );
 }
 
+static HRESULT WINAPI settings_factory_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct settings_factory *impl = CONTAINING_RECORD( obj, struct settings_factory, core );
+    return winrt_tracker_face( impl, iid, out );
+}
+
 static HRESULT WINAPI settings_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct settings_factory *impl = impl_from_settings_factory( iface );
-    HRESULT hr;
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &guid_IAudioGraphSettingsFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IActivationFactory_AddRef( iface );
-        return S_OK;
-    }
-
-    hr = winrt_tracker_face( impl, iid, out );
-    if (hr != E_NOINTERFACE) return hr;
-
-    WARN( "unsupported IID %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI settings_factory_AddRef( IActivationFactory *iface )
 {
     struct settings_factory *impl = impl_from_settings_factory( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI settings_factory_Release( IActivationFactory *iface )
 {
     struct settings_factory *impl = impl_from_settings_factory( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI settings_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &audio_graph_settings_factory_type, count, iids );
 }
 
 static HRESULT WINAPI settings_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -2023,10 +2006,32 @@ static const struct
     settings_factory_Create,
 };
 
+static const struct winrt_flat_face_entry audio_graph_settings_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct settings_factory, IActivationFactory_iface ) },
+    { &guid_IAudioGraphSettingsFactory, offsetof( struct settings_factory, IActivationFactory_iface ) },
+};
+static const struct winrt_type audio_graph_settings_factory_type =
+{
+    "Windows.Media.Audio.AudioGraphSettings",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    audio_graph_settings_factory_faces, ARRAY_SIZE( audio_graph_settings_factory_faces ),
+};
+
 static struct settings_factory default_settings_factory =
 {
     .IActivationFactory_iface.lpVtbl = (void *)&audio_graph_settings_factory_vtbl,
-    .ref = 1,
 };
 
 IActivationFactory *audio_graph_settings_factory = &default_settings_factory.IActivationFactory_iface;
+
+void audiograph_object_init( void )
+{
+    winrt_obj_init_flat( &default_audio_graph_factory.core, &audio_graph_factory_type,
+                         &default_audio_graph_factory.IActivationFactory_iface );
+    default_audio_graph_factory.core.tracker_face = graph_factory_tracker_face;
+    winrt_obj_init_flat( &default_settings_factory.core, &audio_graph_settings_factory_type,
+                         &default_settings_factory.IActivationFactory_iface );
+    default_settings_factory.core.tracker_face = settings_factory_tracker_face;
+}

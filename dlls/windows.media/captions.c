@@ -23,11 +23,13 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(media);
 
+static const struct winrt_type captions_statics_type;
+
 struct captions_statics
 {
     IActivationFactory IActivationFactory_iface;
     IClosedCaptionPropertiesStatics IClosedCaptionPropertiesStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 static inline struct captions_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -35,42 +37,25 @@ static inline struct captions_statics *impl_from_IActivationFactory( IActivation
     return CONTAINING_RECORD( iface, struct captions_statics, IActivationFactory_iface );
 }
 
+static inline struct captions_statics *impl_from_IClosedCaptionPropertiesStatics( IClosedCaptionPropertiesStatics *iface )
+{
+    return CONTAINING_RECORD( iface, struct captions_statics, IClosedCaptionPropertiesStatics_iface );
+}
+
 static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct captions_statics *impl = impl_from_IActivationFactory( iface );
-    HRESULT hr;
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IClosedCaptionPropertiesStatics ))
-    {
-        *out = &impl->IClosedCaptionPropertiesStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    hr = winrt_tracker_face( impl, iid, out );
-    if (hr != E_NOINTERFACE) return hr;
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct captions_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -78,27 +63,27 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct captions_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &captions_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    static const WCHAR cls[] = L"Windows.Media.ClosedCaptioning.ClosedCaptionProperties";
+
+    return WindowsCreateString( cls, ARRAY_SIZE( cls ) - 1, class_name );
 }
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -120,7 +105,45 @@ static const struct IActivationFactoryVtbl factory_vtbl =
     factory_ActivateInstance,
 };
 
-DEFINE_IINSPECTABLE( captions, IClosedCaptionPropertiesStatics, struct captions_statics, IActivationFactory_iface )
+static HRESULT WINAPI captions_QueryInterface( IClosedCaptionPropertiesStatics *iface, REFIID iid, void **out )
+{
+    struct captions_statics *impl = impl_from_IClosedCaptionPropertiesStatics( iface );
+
+    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
+
+static ULONG WINAPI captions_AddRef( IClosedCaptionPropertiesStatics *iface )
+{
+    struct captions_statics *impl = impl_from_IClosedCaptionPropertiesStatics( iface );
+    return winrt_obj_addref( &impl->core );
+}
+
+static ULONG WINAPI captions_Release( IClosedCaptionPropertiesStatics *iface )
+{
+    struct captions_statics *impl = impl_from_IClosedCaptionPropertiesStatics( iface );
+    return winrt_obj_release( &impl->core );
+}
+
+static HRESULT WINAPI captions_GetIids( IClosedCaptionPropertiesStatics *iface, ULONG *iid_count, IID **iids )
+{
+    return winrt_obj_get_iids( &captions_statics_type, iid_count, iids );
+}
+
+static HRESULT WINAPI captions_GetRuntimeClassName( IClosedCaptionPropertiesStatics *iface, HSTRING *class_name )
+{
+    static const WCHAR cls[] = L"Windows.Media.ClosedCaptioning.ClosedCaptionProperties";
+
+    return WindowsCreateString( cls, ARRAY_SIZE( cls ) - 1, class_name );
+}
+
+static HRESULT WINAPI captions_GetTrustLevel( IClosedCaptionPropertiesStatics *iface, TrustLevel *trust_level )
+{
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
+}
 
 static HRESULT WINAPI captions_get_FontColor( IClosedCaptionPropertiesStatics *iface, ClosedCaptionColor *value )
 {
@@ -236,11 +259,30 @@ static const struct IClosedCaptionPropertiesStaticsVtbl captions_statics_vtbl =
     captions_get_RegionOpacity,
 };
 
+static const struct winrt_flat_face_entry captions_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct captions_statics, IActivationFactory_iface ) },
+    { &IID_IClosedCaptionPropertiesStatics,
+      offsetof( struct captions_statics, IClosedCaptionPropertiesStatics_iface ) },
+};
+static const struct winrt_type captions_statics_type =
+{
+    "Windows.Media.ClosedCaptioning.ClosedCaptionProperties",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    captions_faces, ARRAY_SIZE( captions_faces ),
+};
+
 static struct captions_statics captions_statics =
 {
     {&factory_vtbl},
     {&captions_statics_vtbl},
-    1,
 };
+
+void captions_object_init( void )
+{
+    winrt_obj_init_flat( &captions_statics.core, &captions_statics_type,
+                         &captions_statics.IActivationFactory_iface );
+}
 
 IActivationFactory *captions_factory = &captions_statics.IActivationFactory_iface;

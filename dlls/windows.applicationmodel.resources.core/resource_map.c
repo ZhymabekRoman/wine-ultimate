@@ -23,6 +23,14 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(resources);
 
+static const struct winrt_type qualifier_type;
+static const struct winrt_type res_candidate_type;
+static const struct winrt_type res_map_type;
+static const struct winrt_type named_resource_type;
+static const struct winrt_type map_nr_iter_type;
+static const struct winrt_type map_nr_kvp_type;
+static HRESULT WINAPI named_resource_tracker_face( struct winrt_obj *obj, REFIID iid, void **out );
+
 /* CoreRT's RCW probes IReferenceTracker {11d3b13a} on every projected object,
  * including the flat ResourceCandidate / NamedResource faces; the shared
  * combase tracker face answers it (same shape the factory faces serve). */
@@ -35,7 +43,7 @@ extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count
 struct qualifier
 {
     const void *vt_q;
-    LONG ref;
+    struct winrt_obj core;
     const WCHAR *name;
     const WCHAR *value;
 };
@@ -45,19 +53,12 @@ static HRESULT WINAPI q_QueryInterface( void *iface, REFIID iid, void **out )
     struct qualifier *impl = q_from( iface );
 
     TRACE( "q_QueryInterface enter\n" );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IResourceQualifier_g ))
-    {
-        *out = &impl->vt_q;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI q_AddRef( void *iface ) { return incr( &q_from( iface )->ref ); }
-static ULONG WINAPI q_Release( void *iface ) { return decr( &q_from( iface )->ref ); }
-static HRESULT WINAPI q_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI q_AddRef( void *iface ) { return winrt_obj_addref( &q_from( iface )->core ); }
+static ULONG WINAPI q_Release( void *iface ) { return winrt_obj_release( &q_from( iface )->core ); }
+static HRESULT WINAPI q_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &qualifier_type, c, i ); }
 static HRESULT WINAPI q_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCEQUALIFIER, n ); }
 static HRESULT WINAPI q_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI q_Name( void *iface, HSTRING *n )
@@ -79,6 +80,18 @@ static const void *qualifier_vtbl[] =
     q_Name, q_Value, q_IsDefault, q_IsMatch, q_Score,
 };
 
+static const struct winrt_flat_face_entry qualifier_faces[] =
+{
+    { &IID_IResourceQualifier_g, offsetof( struct qualifier, vt_q ) },
+};
+static const struct winrt_type qualifier_type =
+{
+    "Windows.ApplicationModel.Resources.Core.ResourceQualifier",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    qualifier_faces, ARRAY_SIZE( qualifier_faces ),
+};
+
 /* ------------------------------------------------------------------ */
 /* ResourceCandidate: [II 5][Qualifiers 6][IsMatch 7][IsMatchAsDefault 8][IsDefault 9]
  *                    [ValueAsString 10][GetValueAsFileAsync 11][GetQualifierValue 12]
@@ -90,42 +103,27 @@ static inline struct res_candidate *cand_from( void *iface ) { return (struct re
 static inline struct res_candidate *cand2_from( void *iface ) { return (struct res_candidate *)((BYTE *)iface - sizeof(void *)); }
 static inline struct res_candidate *cand3_from( void *iface ) { return (struct res_candidate *)((BYTE *)iface - 2 * sizeof(void *)); }
 
-static HRESULT WINAPI cand_QueryInterface( void *iface, REFIID iid, void **out )
+static HRESULT WINAPI res_candidate_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
 {
-    struct res_candidate *impl = cand_from( iface );
-    TRACE( "iid %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IResourceCandidate_g ))
-    {
-        *out = &impl->vt_cand;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceCandidate2_g ))
-    {
-        *out = &impl->vt_cand2;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceCandidate3_g ))
-    {
-        *out = &impl->vt_cand3;
-        incr( &impl->ref );
-        return S_OK;
-    }
+    struct res_candidate *impl = CONTAINING_RECORD( obj, struct res_candidate, core );
+
     if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( impl, 20, 0, out );
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
+        return winrt_tracker_face_qi( impl, iid, out );
     *out = NULL;
     return E_NOINTERFACE;
 }
-static ULONG WINAPI cand_AddRef( void *iface ) { return incr( &cand_from( iface )->ref ); }
-static ULONG WINAPI cand_Release( void *iface )
+
+static HRESULT WINAPI cand_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct res_candidate *impl = cand_from( iface );
-    return decr( &impl->ref );
+
+    TRACE( "iid %s\n", debugstr_guid( iid ) );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static HRESULT WINAPI cand_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI cand_AddRef( void *iface ) { return winrt_obj_addref( &cand_from( iface )->core ); }
+static ULONG WINAPI cand_Release( void *iface ) { return winrt_obj_release( &cand_from( iface )->core ); }
+static HRESULT WINAPI cand_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &res_candidate_type, c, i ); }
 static HRESULT WINAPI cand_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCECANDIDATE, n ); }
 static HRESULT WINAPI cand_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI cand_Qualifiers( void *iface, void **out )
@@ -145,15 +143,14 @@ static HRESULT WINAPI cand_Qualifiers( void *iface, void **out )
         struct qualifier *q = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*q) );
         if (!q) break;
         q->vt_q = qualifier_vtbl;
-        q->ref = 1;
+        winrt_obj_init_flat( &q->core, &qualifier_type, &q->vt_q );
         q->name = impl->qpairs[i].key;
         q->value = impl->qpairs[i].value;
         items[i] = &q->vt_q;
     }
     vec = HeapAlloc( GetProcessHeap(), 0, sizeof(*vec) );
     if (!vec) { HeapFree( GetProcessHeap(), 0, items ); return E_OUTOFMEMORY; }
-    vec->vt_vv = iface_vector_vtbl;
-    vec->ref = 1;
+    iface_vector_init( vec );
     vec->items = items;
     vec->count = impl->qcount;
     vec->elem = ELEM_RESQUALIFIER;
@@ -211,9 +208,9 @@ static const void *res_candidate_vtbl[] =
     cand_ValueAsString, cand_GetValueAsFileAsync, cand_GetQualifierValue,
 };
 static HRESULT WINAPI cand2_QueryInterface( void *iface, REFIID iid, void **out ) { return cand_QueryInterface( cand2_from( iface ), iid, out ); }
-static ULONG WINAPI cand2_AddRef( void *iface ) { return incr( &cand2_from( iface )->ref ); }
-static ULONG WINAPI cand2_Release( void *iface ) { return decr( &cand2_from( iface )->ref ); }
-static HRESULT WINAPI cand2_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI cand2_AddRef( void *iface ) { return winrt_obj_addref( &cand2_from( iface )->core ); }
+static ULONG WINAPI cand2_Release( void *iface ) { return winrt_obj_release( &cand2_from( iface )->core ); }
+static HRESULT WINAPI cand2_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &res_candidate_type, c, i ); }
 static HRESULT WINAPI cand2_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCECANDIDATE, n ); }
 static HRESULT WINAPI cand2_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI cand2_GetValueAsStreamAsync( void *iface, void **op ) { FIXME( "stub\n" ); *op = NULL; return E_NOTIMPL; }
@@ -223,9 +220,9 @@ static const void *res_candidate2_vtbl[] =
     cand2_GetValueAsStreamAsync, cand_IsDefault,
 };
 static HRESULT WINAPI cand3_QueryInterface( void *iface, REFIID iid, void **out ) { return cand_QueryInterface( cand3_from( iface ), iid, out ); }
-static ULONG WINAPI cand3_AddRef( void *iface ) { return incr( &cand3_from( iface )->ref ); }
-static ULONG WINAPI cand3_Release( void *iface ) { return decr( &cand3_from( iface )->ref ); }
-static HRESULT WINAPI cand3_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI cand3_AddRef( void *iface ) { return winrt_obj_addref( &cand3_from( iface )->core ); }
+static ULONG WINAPI cand3_Release( void *iface ) { return winrt_obj_release( &cand3_from( iface )->core ); }
+static HRESULT WINAPI cand3_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &res_candidate_type, c, i ); }
 static HRESULT WINAPI cand3_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCECANDIDATE, n ); }
 static HRESULT WINAPI cand3_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI cand3_Kind( void *iface, INT32 *kind ) { TRACE( "cand3 get_Kind\n" ); *kind = 1 /* String */; return S_OK; }
@@ -233,6 +230,20 @@ static const void *res_candidate3_vtbl[] =
 {
     cand3_QueryInterface, cand3_AddRef, cand3_Release, cand3_GetIids, cand3_GetRuntimeClassName, cand3_GetTrustLevel,
     cand3_Kind,
+};
+
+static const struct winrt_flat_face_entry res_candidate_faces[] =
+{
+    { &IID_IResourceCandidate_g, offsetof( struct res_candidate, vt_cand ) },
+    { &IID_IResourceCandidate2_g, offsetof( struct res_candidate, vt_cand2 ) },
+    { &IID_IResourceCandidate3_g, offsetof( struct res_candidate, vt_cand3 ) },
+};
+static const struct winrt_type res_candidate_type =
+{
+    "Windows.ApplicationModel.Resources.Core.ResourceCandidate",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    res_candidate_faces, ARRAY_SIZE( res_candidate_faces ),
 };
 
 /* ------------------------------------------------------------------ */
@@ -245,7 +256,7 @@ static UINT32 subtree_count;
 static CRITICAL_SECTION subtree_cs;
 static volatile LONG cs_done;
 
-struct res_map main_map = { NULL, NULL, NULL, NULL, 1, NULL, NULL };
+struct res_map main_map;
 
 static inline pri_index *map_pri( struct res_map *m )
 {
@@ -277,7 +288,8 @@ static HRESULT create_candidate( const WCHAR *full, WCHAR *value, const pri_qual
     cand->vt_cand = res_candidate_vtbl;
     cand->vt_cand2 = res_candidate2_vtbl;
     cand->vt_cand3 = res_candidate3_vtbl;
-    cand->ref = 1;
+    winrt_obj_init_flat( &cand->core, &res_candidate_type, &cand->vt_cand );
+    cand->core.tracker_face = res_candidate_tracker_face;
     cand->is_default = TRUE;
     cand->full_name = full ? lstrdupW( full ) : NULL;
     cand->value = value;
@@ -424,42 +436,13 @@ static const void *named_resource_vtbl[];
 static HRESULT WINAPI map_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct res_map *impl = map_from( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IResourceMap_g ))
-    {
-        *out = &impl->vt_map;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceMap2_g ))
-    {
-        *out = &impl->vt_map2;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMapView_String_NamedRes_g ))
-    {
-        *out = &impl->vt_mapview;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IIterable_KVP_String_NR_g ))
-    {
-        *out = &impl->vt_mapiter;
-        incr( &impl->ref );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented (Map3 GetInt32/GetInts/GetUri/GetEmbedded/GetView/GetString)\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI map_AddRef( void *iface ) { return incr( &map_from( iface )->ref ); }
-static ULONG WINAPI map_Release( void *iface ) { return decr( &map_from( iface )->ref ); }
-static HRESULT WINAPI map_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI map_AddRef( void *iface ) { return winrt_obj_addref( &map_from( iface )->core ); }
+static ULONG WINAPI map_Release( void *iface ) { return winrt_obj_release( &map_from( iface )->core ); }
+static HRESULT WINAPI map_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &res_map_type, c, i ); }
 static HRESULT WINAPI map_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCEMAP, n ); }
 static HRESULT WINAPI map_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI map_Uri( void *iface, HSTRING *uri )
@@ -481,8 +464,8 @@ HRESULT WINAPI map_QualifierValues( void *iface, void **out )
     TRACE( "map get_QualifierValues\n" );
     if ((hr = get_current_context( (void **)&ctx ))) return hr;
     *out = &ctx->qualifiers.vt_mv;
-    incr( &ctx->qualifiers.ref );
-    decr( &ctx->ref );
+    winrt_obj_addref( &ctx->qualifiers.core );
+    winrt_obj_release( &ctx->core );
     return S_OK;
 }
 
@@ -577,7 +560,7 @@ static HRESULT WINAPI map_GetSubtree( void *iface, HSTRING name, void **out )
         if (subtree_maps[i]->pri == impl->pri && !lstrcmpiW( subtree_maps[i]->prefix, prefix ))
         {
             *out = &subtree_maps[i]->vt_map;
-            incr( &subtree_maps[i]->ref );
+            winrt_obj_addref( &subtree_maps[i]->core );
             LeaveCriticalSection( &subtree_cs );
             return S_OK;
         }
@@ -587,11 +570,7 @@ static HRESULT WINAPI map_GetSubtree( void *iface, HSTRING name, void **out )
         struct res_map *sub = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*sub) );
         if (sub)
         {
-            sub->vt_map = res_map_vtbl;
-            sub->vt_map2 = res_map2_vtbl;
-            sub->vt_mapview = res_mapview_vtbl;
-            sub->vt_mapiter = res_mapiter_vtbl;
-            sub->ref = 2;
+            res_map_flat_init( sub, 2 );
             sub->prefix = lstrdupW( prefix );
             sub->pri = impl->pri;
             subtree_maps[subtree_count++] = sub;
@@ -610,15 +589,44 @@ const void *res_map_vtbl[] =
     map_Uri, map_GetValue, map_GetValueForContext, map_GetSubtree,
 };
 
+static const struct winrt_flat_face_entry res_map_faces[] =
+{
+    { &IID_IResourceMap_g, offsetof( struct res_map, vt_map ) },
+    { &IID_IResourceMap2_g, offsetof( struct res_map, vt_map2 ) },
+    { &IID_IMapView_String_NamedRes_g, offsetof( struct res_map, vt_mapview ) },
+    { &IID_IIterable_KVP_String_NR_g, offsetof( struct res_map, vt_mapiter ) },
+};
+static const struct winrt_type res_map_type =
+{
+    "Windows.ApplicationModel.Resources.Core.ResourceMap",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    res_map_faces, ARRAY_SIZE( res_map_faces ),
+};
+
+void res_map_flat_init( struct res_map *map, LONG refs )
+{
+    map->vt_map = res_map_vtbl;
+    map->vt_map2 = res_map2_vtbl;
+    map->vt_mapview = res_mapview_vtbl;
+    map->vt_mapiter = res_mapiter_vtbl;
+    winrt_obj_init_flat_refs( &map->core, &res_map_type, &map->vt_map, refs );
+}
+
+void resource_map_main_init( void )
+{
+    res_map_flat_init( &main_map, 1 );
+}
+
 /* IResourceMap2: [II 5][GetByIndex 6][GetCount 7][GetFullCount 8][FullGetByIndex 9] */
 static HRESULT WINAPI map2_QueryInterface( void *iface, REFIID iid, void **out )
 {
     TRACE( "map2_QueryInterface enter\n" );
     return map_QueryInterface( map2_from( iface ), iid, out );
 }
-static ULONG WINAPI map2_AddRef( void *iface ) { return incr( &map2_from( iface )->ref ); }
-static ULONG WINAPI map2_Release( void *iface ) { return decr( &map2_from( iface )->ref ); }
-static HRESULT WINAPI map2_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI map2_AddRef( void *iface ) { return winrt_obj_addref( &map2_from( iface )->core ); }
+static ULONG WINAPI map2_Release( void *iface ) { return winrt_obj_release( &map2_from( iface )->core ); }
+static HRESULT WINAPI map2_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &res_map_type, c, i ); }
 static HRESULT WINAPI map2_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_RESOURCEMAP, n ); }
 static HRESULT WINAPI map2_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI map2_GetByIndex( void *iface, UINT32 index, void **out )
@@ -687,13 +695,13 @@ const void *res_map2_vtbl[] =
 struct named_resource
 {
     const void *vt_named;
-    LONG ref;
+    struct winrt_obj core;
     struct res_candidate *cand;
 };
 
 static HRESULT WINAPI mapview_QueryInterface( void *iface, REFIID iid, void **out ) { return map_QueryInterface( mapview_from( iface ), iid, out ); }
-static ULONG WINAPI mapview_AddRef( void *iface ) { return incr( &mapview_from( iface )->ref ); }
-static ULONG WINAPI mapview_Release( void *iface ) { return decr( &mapview_from( iface )->ref ); }
+static ULONG WINAPI mapview_AddRef( void *iface ) { return winrt_obj_addref( &mapview_from( iface )->core ); }
+static ULONG WINAPI mapview_Release( void *iface ) { return winrt_obj_release( &mapview_from( iface )->core ); }
 static HRESULT WINAPI mapview_Lookup( void *iface, HSTRING key, void **out )
 {
     struct res_map *impl = mapview_from( iface );
@@ -710,9 +718,10 @@ static HRESULT WINAPI mapview_Lookup( void *iface, HSTRING key, void **out )
     key_release( tmp, owned );
     if (FAILED( hr ) || !cand) return E_BOUNDS;
     nr = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*nr) );
-    if (!nr) { decr( &cand->ref ); return E_OUTOFMEMORY; }
+    if (!nr) { winrt_obj_release( &cand->core ); return E_OUTOFMEMORY; }
     nr->vt_named = named_resource_vtbl;
-    nr->ref = 1;
+    winrt_obj_init_flat( &nr->core, &named_resource_type, &nr->vt_named );
+    nr->core.tracker_face = named_resource_tracker_face;
     nr->cand = cand;
     *out = &nr->vt_named;
     return S_OK;
@@ -763,33 +772,28 @@ const void *res_mapview_vtbl[] =
 struct map_nr_iter
 {
     const void *vt;
-    LONG ref;
+    struct winrt_obj core;
     struct res_map *map;
     UINT32 idx;
     UINT32 count;
 };
+static void WINAPI map_nr_iter_destroy( struct winrt_obj *obj )
+{
+    struct map_nr_iter *it = CONTAINING_RECORD( obj, struct map_nr_iter, core );
+
+    if (it->map) winrt_obj_release( &it->map->core );
+    HeapFree( GetProcessHeap(), 0, it );
+}
 static HRESULT WINAPI mapnriter_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IIterator_KVP_String_NR_g ))
-    {
-        *out = iface;
-        incr( &((struct map_nr_iter *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
-}
-static ULONG WINAPI mapnriter_AddRef( void *iface ) { return incr( &((struct map_nr_iter *)iface)->ref ); }
-static ULONG WINAPI mapnriter_Release( void *iface )
-{
     struct map_nr_iter *it = iface;
-    LONG r = decr( &it->ref );
-    if (!r) { if (it->map) decr( &it->map->ref ); HeapFree( GetProcessHeap(), 0, it ); }
-    return r;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &it->core, iface, iid, out );
 }
-static HRESULT WINAPI mapnriter_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI mapnriter_AddRef( void *iface ) { return winrt_obj_addref( &((struct map_nr_iter *)iface)->core ); }
+static ULONG WINAPI mapnriter_Release( void *iface ) { return winrt_obj_release( &((struct map_nr_iter *)iface)->core ); }
+static HRESULT WINAPI mapnriter_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &map_nr_iter_type, c, i ); }
 static HRESULT WINAPI mapnriter_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.Collections.IIterator`1<Windows.Foundation.Collections.IKeyValuePair`2<String, Windows.ApplicationModel.Resources.Core.NamedResource>>", 149, n ); }
 static HRESULT WINAPI mapnriter_GetTL( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI mapnriter_get_HasCurrent( void *iface, boolean *has )
@@ -805,29 +809,41 @@ static HRESULT WINAPI mapnriter_MoveNext( void *iface, boolean *has )
     if (has) *has = (it->idx < it->count) ? TRUE : FALSE;
     return S_OK;
 }
-struct map_nr_kvp { const void *vt; LONG ref; HSTRING k; void *v; };
+struct map_nr_kvp { const void *vt; struct winrt_obj core; HSTRING k; void *v; };
+static void WINAPI map_nr_kvp_destroy( struct winrt_obj *obj )
+{
+    struct map_nr_kvp *p = CONTAINING_RECORD( obj, struct map_nr_kvp, core );
+
+    WindowsDeleteString( p->k );
+    if (p->v) IUnknown_Release( (IUnknown *)p->v );
+    HeapFree( GetProcessHeap(), 0, p );
+}
 static HRESULT WINAPI mapnrkvp_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IKVP_String_NamedRes_g ))
-    {
-        *out = iface; incr( &((struct map_nr_kvp *)iface)->ref ); return S_OK;
-    }
-    *out = NULL; return E_NOINTERFACE;
-}
-static ULONG WINAPI mapnrkvp_AddRef( void *iface ) { return incr( &((struct map_nr_kvp *)iface)->ref ); }
-static ULONG WINAPI mapnrkvp_Release( void *iface )
-{
     struct map_nr_kvp *p = iface;
-    LONG r = decr( &p->ref );
-    if (!r) { WindowsDeleteString( p->k ); if (p->v) IUnknown_Release( (IUnknown *)p->v ); HeapFree( GetProcessHeap(), 0, p ); }
-    return r;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &p->core, iface, iid, out );
 }
+static ULONG WINAPI mapnrkvp_AddRef( void *iface ) { return winrt_obj_addref( &((struct map_nr_kvp *)iface)->core ); }
+static ULONG WINAPI mapnrkvp_Release( void *iface ) { return winrt_obj_release( &((struct map_nr_kvp *)iface)->core ); }
+static HRESULT WINAPI mapnrkvp_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &map_nr_kvp_type, c, i ); }
 static HRESULT WINAPI mapnrkvp_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.Collections.IKeyValuePair`2<String, Windows.ApplicationModel.Resources.Core.NamedResource>", 109, n ); }
 static HRESULT WINAPI mapnrkvp_get_Key( void *iface, HSTRING *k ) { return WindowsDuplicateString( ((struct map_nr_kvp *)iface)->k, k ); }
 static HRESULT WINAPI mapnrkvp_get_Value( void *iface, void **v ) { struct map_nr_kvp *p = iface; *v = p->v; if (p->v) IUnknown_AddRef( (IUnknown *)p->v ); return S_OK; }
-static const void *mapnrkvp_vtbl[] = { mapnrkvp_QI, mapnrkvp_AddRef, mapnrkvp_Release, mapnriter_GetIids, mapnrkvp_GetRCN, mapnriter_GetTL, mapnrkvp_get_Key, mapnrkvp_get_Value };
+static const void *mapnrkvp_vtbl[] = { mapnrkvp_QI, mapnrkvp_AddRef, mapnrkvp_Release, mapnrkvp_GetIids, mapnrkvp_GetRCN, mapnriter_GetTL, mapnrkvp_get_Key, mapnrkvp_get_Value };
+
+static const struct winrt_flat_face_entry map_nr_kvp_faces[] =
+{
+    { &IID_IKVP_String_NamedRes_g, offsetof( struct map_nr_kvp, vt ) },
+};
+static const struct winrt_type map_nr_kvp_type =
+{
+    "Windows.Foundation.Collections.IKeyValuePair`2<System.String,Windows.ApplicationModel.Resources.Core.NamedResource>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, map_nr_kvp_destroy, NULL, 0,
+    map_nr_kvp_faces, ARRAY_SIZE( map_nr_kvp_faces ),
+};
 static HRESULT WINAPI mapnriter_get_Current( void *iface, void **out )
 {
     struct map_nr_iter *it = iface;
@@ -853,9 +869,13 @@ static HRESULT WINAPI mapnriter_get_Current( void *iface, void **out )
     pri_free_result( NULL, quals );
     nr = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*nr) );
     kv = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*kv) );
-    if (!nr || !kv) { if (nr) HeapFree( GetProcessHeap(), 0, nr ); if (kv) HeapFree( GetProcessHeap(), 0, kv ); decr( &cand->ref ); return E_OUTOFMEMORY; }
-    nr->vt_named = named_resource_vtbl; nr->ref = 1; nr->cand = cand;
-    kv->vt = mapnrkvp_vtbl; kv->ref = 1;
+    if (!nr || !kv) { if (nr) HeapFree( GetProcessHeap(), 0, nr ); if (kv) HeapFree( GetProcessHeap(), 0, kv ); winrt_obj_release( &cand->core ); return E_OUTOFMEMORY; }
+    nr->vt_named = named_resource_vtbl;
+    winrt_obj_init_flat( &nr->core, &named_resource_type, &nr->vt_named );
+    nr->core.tracker_face = named_resource_tracker_face;
+    nr->cand = cand;
+    kv->vt = mapnrkvp_vtbl;
+    winrt_obj_init_flat( &kv->core, &map_nr_kvp_type, &kv->vt );
     WindowsCreateString( namebuf, (UINT32)lstrlenW( namebuf ), &kv->k );
     kv->v = &nr->vt_named;
     *out = kv;
@@ -875,9 +895,21 @@ static HRESULT WINAPI mapnriter_GetMany( void *iface, UINT32 cap, void **items, 
 }
 static const void *mapnriter_vtbl[] = { mapnriter_QI, mapnriter_AddRef, mapnriter_Release, mapnriter_GetIids, mapnriter_GetRCN, mapnriter_GetTL, mapnriter_get_Current, mapnriter_get_HasCurrent, mapnriter_MoveNext, mapnriter_GetMany };
 
+static const struct winrt_flat_face_entry map_nr_iter_faces[] =
+{
+    { &IID_IIterator_KVP_String_NR_g, offsetof( struct map_nr_iter, vt ) },
+};
+static const struct winrt_type map_nr_iter_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<Windows.Foundation.Collections.IKeyValuePair`2<System.String,Windows.ApplicationModel.Resources.Core.NamedResource>>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, map_nr_iter_destroy, NULL, 0,
+    map_nr_iter_faces, ARRAY_SIZE( map_nr_iter_faces ),
+};
+
 static HRESULT WINAPI mapiter_QueryInterface( void *iface, REFIID iid, void **out ) { return map_QueryInterface( mapiter_from( iface ), iid, out ); }
-static ULONG WINAPI mapiter_AddRef( void *iface ) { return incr( &mapiter_from( iface )->ref ); }
-static ULONG WINAPI mapiter_Release( void *iface ) { return decr( &mapiter_from( iface )->ref ); }
+static ULONG WINAPI mapiter_AddRef( void *iface ) { return winrt_obj_addref( &mapiter_from( iface )->core ); }
+static ULONG WINAPI mapiter_Release( void *iface ) { return winrt_obj_release( &mapiter_from( iface )->core ); }
 static HRESULT WINAPI mapiter_First( void *iface, void **out )
 {
     struct res_map *m = mapiter_from( iface );
@@ -889,8 +921,10 @@ static HRESULT WINAPI mapiter_First( void *iface, void **out )
     cnt = idx ? pri_map_count( idx, m->prefix ) : 0;
     it = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*it) );
     if (!it) return E_OUTOFMEMORY;
-    it->vt = mapnriter_vtbl; it->ref = 1; it->map = m; it->idx = 0; it->count = cnt;
-    incr( &m->ref );
+    it->vt = mapnriter_vtbl;
+    winrt_obj_init_flat( &it->core, &map_nr_iter_type, &it->vt );
+    it->map = m; it->idx = 0; it->count = cnt;
+    winrt_obj_addref( &m->core );
     *out = it;
     return S_OK;
 }
@@ -900,31 +934,34 @@ const void *res_mapiter_vtbl[] =
     mapiter_First,
 };
 static inline struct named_resource *named_from( void *iface ) { return (struct named_resource *)iface; }
-static HRESULT WINAPI named_QueryInterface( void *iface, REFIID iid, void **out )
+static void WINAPI named_resource_destroy( struct winrt_obj *obj )
 {
-    struct named_resource *impl = named_from( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_INamedResource_g ))
-    {
-        *out = &impl->vt_named;
-        incr( &impl->ref );
-        return S_OK;
-    }
+    struct named_resource *impl = CONTAINING_RECORD( obj, struct named_resource, core );
+
+    if (impl->cand) winrt_obj_release( &impl->cand->core );
+    HeapFree( GetProcessHeap(), 0, impl );
+}
+
+static HRESULT WINAPI named_resource_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct named_resource *impl = CONTAINING_RECORD( obj, struct named_resource, core );
+
     if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( impl, 20, 0, out );
-    FIXME( "%s not implemented (ResourceMapSubtree, NamedResource2)\n", debugstr_guid( iid ) );
+        return winrt_tracker_face_qi( impl, iid, out );
     *out = NULL;
     return E_NOINTERFACE;
 }
-static ULONG WINAPI named_AddRef( void *iface ) { return incr( &named_from( iface )->ref ); }
-static ULONG WINAPI named_Release( void *iface )
+
+static HRESULT WINAPI named_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct named_resource *impl = named_from( iface );
-    LONG ref = decr( &impl->ref );
-    if (!ref && impl->cand) decr( &impl->cand->ref );
-    return ref;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static HRESULT WINAPI named_GetIids( void *iface, ULONG *c, IID **i ) { return simple_get_iids( iface, c, i ); }
+static ULONG WINAPI named_AddRef( void *iface ) { return winrt_obj_addref( &named_from( iface )->core ); }
+static ULONG WINAPI named_Release( void *iface ) { return winrt_obj_release( &named_from( iface )->core ); }
+static HRESULT WINAPI named_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &named_resource_type, c, i ); }
 static HRESULT WINAPI named_GetRuntimeClassName( void *iface, HSTRING *n ) { return className( RTCLASS_NAMEDRESOURCE, n ); }
 static HRESULT WINAPI named_GetTrustLevel( void *iface, INT32 *t ) { return get_trust_base( iface, t ); }
 static HRESULT WINAPI named_Uri( void *iface, HSTRING *uri )
@@ -948,10 +985,9 @@ static HRESULT WINAPI named_Candidates( void *iface, void **out )
     items = HeapAlloc( GetProcessHeap(), 0, sizeof(*items) );
     vec = HeapAlloc( GetProcessHeap(), 0, sizeof(*vec) );
     if (!items || !vec) { HeapFree( GetProcessHeap(), 0, items ); HeapFree( GetProcessHeap(), 0, vec ); return E_OUTOFMEMORY; }
-    incr( &impl->cand->ref );
+    winrt_obj_addref( &impl->cand->core );
     items[0] = &impl->cand->vt_cand;
-    vec->vt_vv = iface_vector_vtbl;
-    vec->ref = 1;
+    iface_vector_init( vec );
     vec->items = items;
     vec->count = 1;
     vec->elem = ELEM_RESCANDIDATE;
@@ -964,7 +1000,7 @@ static HRESULT WINAPI named_Resolve( void *iface, void **out )
 
     TRACE( "named_Resolve enter\n" );
     *out = &impl->cand->vt_cand;
-    incr( &impl->cand->ref );
+    winrt_obj_addref( &impl->cand->core );
     return S_OK;
 }
 static HRESULT WINAPI named_ResolveForContext( void *iface, void *context, void **out )
@@ -986,4 +1022,16 @@ static const void *named_resource_vtbl[] =
 {
     named_QueryInterface, named_AddRef, named_Release, named_GetIids, named_GetRuntimeClassName, named_GetTrustLevel,
     named_Uri, named_Candidates, named_Resolve, named_ResolveForContext, named_ResolveAll, named_ResolveAllForContext,
+};
+
+static const struct winrt_flat_face_entry named_resource_faces[] =
+{
+    { &IID_INamedResource_g, offsetof( struct named_resource, vt_named ) },
+};
+static const struct winrt_type named_resource_type =
+{
+    "Windows.ApplicationModel.Resources.Core.NamedResource",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, named_resource_destroy, NULL, 0,
+    named_resource_faces, ARRAY_SIZE( named_resource_faces ),
 };

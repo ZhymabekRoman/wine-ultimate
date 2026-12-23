@@ -2892,6 +2892,20 @@ static const IID IID_IMemoryManagerStatics_Real_loc = {0x5c6c279c, 0xd7ca, 0x477
 static const IID IID_IMemoryManagerStatics2_loc = {0x13dc79ba, 0x55e3, 0x5951, {0xa1, 0xb8, 0xdd, 0x0a, 0xbd, 0xd3, 0x01, 0x60}};
 static const IID IID_IMemoryManagerStatics3_loc = {0xecb7a292, 0xfd03, 0x5492, {0xb4, 0xd8, 0xd9, 0xd5, 0x17, 0xd7, 0x9e, 0x5c}};
 static const IID IID_IMemoryAppReport_loc = {0x267f7f6a, 0x5743, 0x4acf, {0xb2, 0x04, 0xe5, 0xc4, 0xd0, 0x86, 0x4a, 0x0a}};
+static const IID IID_IResourceContextNamed_loc = {0x12f5efaf, 0x45fb, 0x4669, {0x93, 0x5c, 0x3f, 0x38, 0xa9, 0x0d, 0xab, 0x26}};
+static const IID IID_IResourceMap_loc = {0x72284824, 0xdb8c, 0x42f8, {0xb0, 0x8c, 0x53, 0xff, 0x35, 0x7d, 0xad, 0x82}};
+static const IID IID_IResourceCandidate2_loc = {0x69e5b468, 0xf6fc, 0x4013, {0xaa, 0xa2, 0xd5, 0x3f, 0x17, 0x57, 0xd3, 0xb5}};
+static const IID IID_IResourceCandidate3_loc = {0x08ae97f8, 0x517a, 0x4674, {0x95, 0x8c, 0x4a, 0x3c, 0x7c, 0xd2, 0xcc, 0x6b}};
+static const IID IID_IResourceQualifier_loc = {0x785da5b2, 0x4afd, 0x4376, {0xa8, 0x88, 0xc5, 0xf9, 0xa6, 0xb7, 0xa0, 0x5c}};
+static const IID IID_IMapView_String_String_loc = {0x1e036276, 0x2f60, 0x55f6, {0xb7, 0xf3, 0xf8, 0x60, 0x79, 0xe6, 0x90, 0x0b}};
+static const IID IID_IObservableMap_String_String_loc = {0xac7f26f2, 0xfeb7, 0x5b2a, {0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde}};
+static const IID IID_IMap_String_String_loc = {0xf6d1f700, 0x49c2, 0x52ae, {0x81, 0x54, 0x82, 0x6f, 0x99, 0x08, 0x77, 0x3c}};
+static const IID IID_IIterable_KVP_String_String_loc = {0xe9bdaaf0, 0xcbf6, 0x5c72, {0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b}};
+static const IID IID_IMapView_String_NamedRes_loc = {0x4825d6c4, 0x835a, 0x5da1, {0x9b, 0xdd, 0x12, 0xe9, 0x7e, 0x16, 0xfb, 0x7a}};
+static const IID IID_IIterator_KVP_String_NR_loc = {0x46ad4d3d, 0x8a84, 0x5d07, {0xbc, 0xa8, 0x58, 0xd2, 0x8a, 0xb0, 0x2f, 0xf9}};
+static const IID IID_IKVP_String_NamedRes_loc = {0xbd4b0143, 0x3a22, 0x5ee2, {0x92, 0xed, 0x7b, 0xc3, 0xc1, 0x29, 0xe5, 0x2b}};
+static const IID IID_INamedResource_loc = {0x1c98c219, 0x0b13, 0x4240, {0x89, 0xa5, 0xd4, 0x95, 0xdc, 0x18, 0x9a, 0x00}};
+static const IID IID_IIterable_KVP_String_NR_loc = {0xbf16482e, 0x80ed, 0x51f0, {0xb9, 0xc9, 0x3a, 0x80, 0x4e, 0x2d, 0x64, 0x03}};
 
 static void check_migrated_iids( void *obj, ULONG expect, const GUID *first, const char *who )
 {
@@ -3245,6 +3259,558 @@ static void test_migrated_passive_factories( void )
     CALL( factory, 2, (ULONG *)&hr );
 }
 
+static void test_migrated_resourcecontext_faces( void )
+{
+    void *factory = NULL, *statics = NULL, *ctx = NULL, *ctx2face = NULL;
+    void *named = NULL, *tracker = NULL, *rt_inst = NULL, *canon = (void *)0xdeadbeef;
+    ULONG count = 0;
+    IID *iids = NULL;
+    HRESULT hr;
+
+    set_pri_env();
+    hr = get_factory( L"Windows.ApplicationModel.Resources.Core.ResourceContext", &factory );
+    ok( hr == S_OK && factory, "mig-rc: factory hr=%08x\n", hr );
+    if (hr != S_OK || !factory) return;
+
+    check_migrated_iids( factory, 10, &IID_IActivationFactory_loc, "mig-rc factory" );
+
+    canon = (void *)0xdeadbeef;
+    hr = QI_SLOT( factory, &IID_IUnknown_loc, &canon );
+    ok( hr == S_OK && canon == factory, "mig-rc factory QI(IUnknown) hr=%08x canon=%p factory=%p\n",
+        hr, canon, factory );
+    if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+    canon = (void *)0xdeadbeef;
+    hr = QI_SLOT( factory, &IID_IAgileObject_loc, &canon );
+    ok( hr == S_OK && canon == factory, "mig-rc factory QI(Agile) hr=%08x canon=%p factory=%p\n",
+        hr, canon, factory );
+    if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+    statics = NULL;
+    hr = QI_SLOT( factory, &IID_IResourceContextStatics2_loc, &statics );
+    ok( hr == S_OK && statics == (BYTE *)factory + 2 * sizeof(void *),
+        "mig-rc factory QI(statics2) hr=%08x ptr=%p factory=%p\n", hr, statics, factory );
+    if (SUCCEEDED( hr ) && statics)
+    {
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( statics, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == factory, "mig-rc statics2 QI(IUnknown) hr=%08x canon=%p factory=%p\n",
+            hr, canon, factory );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+        CALL( statics, 2, (ULONG *)&hr );
+    }
+
+    tracker = NULL;
+    hr = QI_SLOT( factory, &IID_IReferenceTracker_wine, &tracker );
+    ok( hr == S_OK && tracker, "mig-rc factory QI(tracker) hr=%08x tracker=%p\n", hr, tracker );
+    if (tracker) CALL( tracker, 2, (ULONG *)&hr );
+
+    ctx = NULL;
+    hr = CALL( factory, 6, &ctx );
+    ok( hr == S_OK && ctx, "mig-rc ActivateInstance hr=%08x ctx=%p\n", hr, ctx );
+    if (SUCCEEDED( hr ) && ctx)
+    {
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( ctx, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == ctx, "mig-rc ctx QI(IUnknown) hr=%08x canon=%p ctx=%p\n",
+            hr, canon, ctx );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( ctx, &IID_IAgileObject_loc, &canon );
+        ok( hr == S_OK && canon == ctx, "mig-rc ctx QI(Agile) hr=%08x canon=%p ctx=%p\n",
+            hr, canon, ctx );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        ctx2face = NULL;
+        hr = QI_SLOT( ctx, &IID_IResourceContext2_loc, &ctx2face );
+        ok( hr == S_OK && ctx2face == (BYTE *)ctx + 2 * sizeof(void *),
+            "mig-rc ctx QI(ctx2) hr=%08x ptr=%p ctx=%p\n", hr, ctx2face, ctx );
+        if (SUCCEEDED( hr ) && ctx2face)
+        {
+            canon = (void *)0xdeadbeef;
+            hr = QI_SLOT( ctx2face, &IID_IUnknown_loc, &canon );
+            ok( hr == S_OK && canon == ctx, "mig-rc ctx2 QI(IUnknown) hr=%08x canon=%p ctx=%p\n",
+                hr, canon, ctx );
+            if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+            CALL( ctx2face, 2, (ULONG *)&hr );
+        }
+
+        named = NULL;
+        hr = QI_SLOT( ctx, &IID_IResourceContextNamed_loc, &named );
+        ok( hr == S_OK && named == (BYTE *)ctx + sizeof(void *),
+            "mig-rc ctx QI(named) hr=%08x ptr=%p ctx=%p\n", hr, named, ctx );
+        if (SUCCEEDED( hr ) && named) CALL( named, 2, (ULONG *)&hr );
+
+        hr = CALL( ctx, 3, &count, &iids );
+        ok( hr == S_OK && count > 1 && iids, "mig-rc ctx GetIids hr=%08x count=%u iids=%p\n",
+            hr, count, iids );
+        if (iids) CoTaskMemFree( iids );
+
+        rt_inst = NULL;
+        hr = QI_SLOT( ctx, &IID_IReferenceTracker_wine, &rt_inst );
+        ok( hr == S_OK && rt_inst, "mig-rc ctx QI(tracker) hr=%08x rt=%p\n", hr, rt_inst );
+        if (rt_inst) CALL( rt_inst, 2, (ULONG *)&hr );
+
+        CALL( ctx, 2, (ULONG *)&hr );
+    }
+    CALL( factory, 2, (ULONG *)&hr );
+}
+
+static void test_migrated_resourcemap_faces( void )
+{
+    void *factory = NULL, *statics = NULL, *rm = NULL, *rm2 = NULL, *map = NULL;
+    void *face = NULL, *cand = NULL, *quals = NULL, *qual0 = NULL;
+    void *nr = NULL, *iterface = NULL, *it = NULL, *kvp = NULL, *kvpface = NULL;
+    void *allmaps = NULL, *canon = NULL, *tracker = NULL;
+    HSTRING hkey = NULL;
+    UINT32 size = 0;
+    HRESULT hr;
+
+    set_pri_env();
+    hr = get_factory( L"Windows.ApplicationModel.Resources.Core.ResourceManager", &factory );
+    ok( hr == S_OK && factory, "mig-rmap: factory hr=%08x\n", hr );
+    if (hr != S_OK || !factory) return;
+
+    statics = NULL;
+    hr = QI_SLOT( factory, &IID_IResourceManagerStatics_loc, &statics );
+    ok( hr == S_OK && statics, "mig-rmap: statics hr=%08x\n", hr );
+    if (SUCCEEDED( hr ) && statics)
+    {
+        rm = NULL;
+        hr = CALL( statics, 6, &rm );
+        ok( hr == S_OK && rm, "mig-rmap: Current rm hr=%08x\n", hr );
+        CALL( statics, 2, (ULONG *)&hr );
+    }
+    CALL( factory, 2, (ULONG *)&hr );
+    if (!rm) return;
+
+    rm2 = NULL;
+    hr = QI_SLOT( rm, &IID_IResourceManager_loc, &rm2 );
+    ok( hr == S_OK && rm2, "mig-rmap: QI(IResourceManager) hr=%08x\n", hr );
+
+    allmaps = NULL;
+    hr = CALL( rm, 7, &allmaps );
+    ok( hr == S_OK && allmaps, "mig-rmap: AllResourceMaps hr=%08x ptr=%p\n", hr, allmaps );
+    if (SUCCEEDED( hr ) && allmaps)
+    {
+        static const WCHAR *elems_mv_rm[] = { L"Windows.Foundation.Collections.IMapView`2",
+                                              L"Windows.Foundation.String",
+                                              L"Windows.ApplicationModel.Resources.Core.ResourceMap" };
+        GUID iid_mv_rm = {0};
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( allmaps, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == allmaps, "mig-rmap: allmaps QI(IUnknown) hr=%08x canon=%p ptr=%p\n",
+            hr, canon, allmaps );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+        hr = RoGetParameterizedTypeInstanceIID( 3, elems_mv_rm, NULL, &iid_mv_rm, NULL );
+        ok( hr == S_OK, "mig-rmap: PIID(IMapView<string,ResourceMap>) hr=%08x\n", hr );
+        if (SUCCEEDED( hr ))
+        {
+            face = NULL;
+            hr = QI_SLOT( allmaps, &iid_mv_rm, &face );
+            ok( hr == S_OK && face == allmaps,
+                "mig-rmap: allmaps QI(IMapView<string,ResourceMap>) hr=%08x ptr=%p\n", hr, face );
+            if (SUCCEEDED( hr ) && face) CALL( face, 2, (ULONG *)&hr );
+        }
+        CALL( allmaps, 2, (ULONG *)&hr );
+    }
+
+    map = NULL;
+    if (rm2)
+    {
+        hr = CALL( rm2, 6, &map );
+        ok( hr == S_OK && map, "mig-rmap: MainResourceMap hr=%08x ptr=%p\n", hr, map );
+        CALL( rm2, 2, (ULONG *)&hr );
+    }
+    CALL( rm, 2, (ULONG *)&hr );
+    if (!map) return;
+
+    check_migrated_iids( map, 4, &IID_IResourceMap_loc, "mig-rmap map" );
+
+    canon = (void *)0xdeadbeef;
+    hr = QI_SLOT( map, &IID_IUnknown_loc, &canon );
+    ok( hr == S_OK && canon == map, "mig-rmap map QI(IUnknown) hr=%08x canon=%p map=%p\n",
+        hr, canon, map );
+    if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+    canon = (void *)0xdeadbeef;
+    hr = QI_SLOT( map, &IID_IAgileObject_loc, &canon );
+    ok( hr == S_OK && canon == map, "mig-rmap map QI(Agile) hr=%08x canon=%p map=%p\n",
+        hr, canon, map );
+    if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+    face = NULL;
+    hr = QI_SLOT( map, &IID_IResourceMap2_loc, &face );
+    ok( hr == S_OK && face == (BYTE *)map + sizeof(void *),
+        "mig-rmap map QI(map2) hr=%08x ptr=%p map=%p\n", hr, face, map );
+    if (SUCCEEDED( hr ) && face)
+    {
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( face, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == map, "mig-rmap map2 QI(IUnknown) hr=%08x canon=%p map=%p\n",
+            hr, canon, map );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+        CALL( face, 2, (ULONG *)&hr );
+    }
+
+    face = NULL;
+    hr = QI_SLOT( map, &IID_IMapView_String_NamedRes_loc, &face );
+    ok( hr == S_OK && face == (BYTE *)map + 2 * sizeof(void *),
+        "mig-rmap map QI(mapview) hr=%08x ptr=%p map=%p\n", hr, face, map );
+    if (SUCCEEDED( hr ) && face)
+    {
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( face, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == map, "mig-rmap mapview QI(IUnknown) hr=%08x canon=%p map=%p\n",
+            hr, canon, map );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        nr = NULL;
+        hr = WindowsCreateString( L"Resources", 9, &hkey );
+        ok( hr == S_OK, "mig-rmap: make key hr=%08x\n", hr );
+        hr = CALL( face, 6, hkey, &nr );
+        ok( hr == S_OK && nr, "mig-rmap: mapview Lookup(Resources) hr=%08x nr=%p\n", hr, nr );
+        if (hkey) WindowsDeleteString( hkey );
+        if (SUCCEEDED( hr ) && nr)
+        {
+            canon = (void *)0xdeadbeef;
+            hr = QI_SLOT( nr, &IID_IUnknown_loc, &canon );
+            ok( hr == S_OK && canon == nr, "mig-rmap nr QI(IUnknown) hr=%08x canon=%p nr=%p\n",
+                hr, canon, nr );
+            if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+            check_migrated_iids( nr, 1, &IID_INamedResource_loc, "mig-rmap nr" );
+            tracker = NULL;
+            hr = QI_SLOT( nr, &IID_IReferenceTracker_wine, &tracker );
+            ok( hr == S_OK && tracker, "mig-rmap nr QI(tracker) hr=%08x tracker=%p\n", hr, tracker );
+            if (tracker) CALL( tracker, 2, (ULONG *)&hr );
+            CALL( nr, 2, (ULONG *)&hr );
+        }
+        CALL( face, 2, (ULONG *)&hr );
+    }
+
+    face = NULL;
+    hr = QI_SLOT( map, &IID_IIterable_KVP_String_NR_loc, &face );
+    ok( hr == S_OK && face == (BYTE *)map + 3 * sizeof(void *),
+        "mig-rmap map QI(iterable) hr=%08x ptr=%p map=%p\n", hr, face, map );
+    if (SUCCEEDED( hr ) && face)
+    {
+        it = NULL;
+        hr = CALL( face, 6, &it );
+        ok( hr == S_OK && it, "mig-rmap: mapiter First hr=%08x it=%p\n", hr, it );
+        if (SUCCEEDED( hr ) && it)
+        {
+            canon = (void *)0xdeadbeef;
+            hr = QI_SLOT( it, &IID_IUnknown_loc, &canon );
+            ok( hr == S_OK && canon == it, "mig-rmap iter QI(IUnknown) hr=%08x canon=%p it=%p\n",
+                hr, canon, it );
+            if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+            kvp = NULL;
+            hr = CALL( it, 6, &kvp );
+            ok( hr == S_OK && kvp, "mig-rmap: iterator Current hr=%08x kvp=%p\n", hr, kvp );
+            if (SUCCEEDED( hr ) && kvp)
+            {
+                canon = (void *)0xdeadbeef;
+                hr = QI_SLOT( kvp, &IID_IUnknown_loc, &canon );
+                ok( hr == S_OK && canon == kvp, "mig-rmap kvp QI(IUnknown) hr=%08x canon=%p kvp=%p\n",
+                    hr, canon, kvp );
+                if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+                kvpface = NULL;
+                hr = QI_SLOT( kvp, &IID_IKVP_String_NamedRes_loc, &kvpface );
+                ok( hr == S_OK && kvpface == kvp, "mig-rmap kvp QI(kvp) hr=%08x ptr=%p kvp=%p\n",
+                    hr, kvpface, kvp );
+                if (SUCCEEDED( hr ) && kvpface) CALL( kvpface, 2, (ULONG *)&hr );
+                check_migrated_iids( kvp, 1, &IID_IKVP_String_NamedRes_loc, "mig-rmap kvp" );
+                CALL( kvp, 2, (ULONG *)&hr );
+            }
+            CALL( it, 2, (ULONG *)&hr );
+        }
+        CALL( face, 2, (ULONG *)&hr );
+    }
+
+    hkey = NULL;
+    hr = WindowsCreateString( L"Resources", 9, &hkey );
+    ok( hr == S_OK, "mig-rmap: make cand key hr=%08x\n", hr );
+    cand = NULL;
+    hr = CALL( map, 7, hkey, &cand );
+    ok( hr == S_OK && cand, "mig-rmap: map GetValue(Resources) hr=%08x cand=%p\n", hr, cand );
+    if (hkey) WindowsDeleteString( hkey );
+    if (SUCCEEDED( hr ) && cand)
+    {
+        check_migrated_iids( cand, 3, &IID_IResourceCandidate_loc, "mig-rmap cand" );
+
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( cand, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == cand, "mig-rmap cand QI(IUnknown) hr=%08x canon=%p cand=%p\n",
+            hr, canon, cand );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        face = NULL;
+        hr = QI_SLOT( cand, &IID_IResourceCandidate2_loc, &face );
+        ok( hr == S_OK && face == (BYTE *)cand + sizeof(void *),
+            "mig-rmap cand QI(cand2) hr=%08x ptr=%p cand=%p\n", hr, face, cand );
+        if (SUCCEEDED( hr ) && face)
+        {
+            canon = (void *)0xdeadbeef;
+            hr = QI_SLOT( face, &IID_IUnknown_loc, &canon );
+            ok( hr == S_OK && canon == cand, "mig-rmap cand2 QI(IUnknown) hr=%08x canon=%p cand=%p\n",
+                hr, canon, cand );
+            if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+            CALL( face, 2, (ULONG *)&hr );
+        }
+
+        face = NULL;
+        hr = QI_SLOT( cand, &IID_IResourceCandidate3_loc, &face );
+        ok( hr == S_OK && face == (BYTE *)cand + 2 * sizeof(void *),
+            "mig-rmap cand QI(cand3) hr=%08x ptr=%p cand=%p\n", hr, face, cand );
+        if (SUCCEEDED( hr ) && face)
+        {
+            canon = (void *)0xdeadbeef;
+            hr = QI_SLOT( face, &IID_IUnknown_loc, &canon );
+            ok( hr == S_OK && canon == cand, "mig-rmap cand3 QI(IUnknown) hr=%08x canon=%p cand=%p\n",
+                hr, canon, cand );
+            if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+            CALL( face, 2, (ULONG *)&hr );
+        }
+
+        tracker = NULL;
+        hr = QI_SLOT( cand, &IID_IReferenceTracker_wine, &tracker );
+        ok( hr == S_OK && tracker, "mig-rmap cand QI(tracker) hr=%08x tracker=%p\n", hr, tracker );
+        if (tracker) CALL( tracker, 2, (ULONG *)&hr );
+
+        quals = NULL;
+        hr = CALL( cand, 6, &quals );
+        ok( hr == S_OK && quals, "mig-rmap cand Qualifiers hr=%08x quals=%p\n", hr, quals );
+        if (SUCCEEDED( hr ) && quals)
+        {
+            canon = (void *)0xdeadbeef;
+            hr = QI_SLOT( quals, &IID_IUnknown_loc, &canon );
+            ok( hr == S_OK && canon == quals, "mig-rmap quals QI(IUnknown) hr=%08x canon=%p quals=%p\n",
+                hr, canon, quals );
+            if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+            size = 0;
+            hr = CALL( quals, 7, &size );
+            ok( hr == S_OK && size > 0, "mig-rmap quals Size hr=%08x size=%u\n", hr, size );
+            qual0 = NULL;
+            hr = CALL( quals, 6, 0, &qual0 );
+            ok( hr == S_OK && qual0, "mig-rmap quals GetAt(0) hr=%08x qual=%p\n", hr, qual0 );
+            if (SUCCEEDED( hr ) && qual0)
+            {
+                canon = (void *)0xdeadbeef;
+                hr = QI_SLOT( qual0, &IID_IUnknown_loc, &canon );
+                ok( hr == S_OK && canon == qual0, "mig-rmap qual QI(IUnknown) hr=%08x canon=%p qual=%p\n",
+                    hr, canon, qual0 );
+                if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+                check_migrated_iids( qual0, 1, &IID_IResourceQualifier_loc, "mig-rmap qual" );
+                CALL( qual0, 2, (ULONG *)&hr );
+            }
+            CALL( quals, 2, (ULONG *)&hr );
+        }
+        CALL( cand, 2, (ULONG *)&hr );
+    }
+    CALL( map, 2, (ULONG *)&hr );
+}
+
+static void test_migrated_pri_core_faces( void )
+{
+    static const WCHAR *elems_ov_s[] = { L"Windows.Foundation.Collections.IObservableVector`1",
+                                         L"Windows.Foundation.String" };
+    static const WCHAR *elems_vv_s[] = { L"Windows.Foundation.Collections.IVectorView`1",
+                                         L"Windows.Foundation.String" };
+    static const WCHAR *elems_iter_kvp[] = { L"Windows.Foundation.Collections.IIterator`1",
+                                             L"Windows.Foundation.Collections.IKeyValuePair`2",
+                                             L"Windows.Foundation.String",
+                                             L"Windows.Foundation.String" };
+    static const WCHAR *elems_kvp[] = { L"Windows.Foundation.Collections.IKeyValuePair`2",
+                                        L"Windows.Foundation.String",
+                                        L"Windows.Foundation.String" };
+    void *factory = NULL, *statics = NULL, *ctx = NULL;
+    void *langs = NULL, *ov = NULL, *mv = NULL, *face = NULL;
+    void *iterface = NULL, *it = NULL, *kvp = NULL, *canon = NULL;
+    GUID iid_ov = {0}, iid_vv = {0}, iid_iter = {0}, iid_kvp = {0};
+    UINT32 size = 0, count = 0;
+    INT32 has = -1;
+    IID *iids = NULL;
+    HRESULT hr;
+
+    set_pri_env();
+    hr = get_factory( L"Windows.ApplicationModel.Resources.Core.ResourceContext", &factory );
+    ok( hr == S_OK && factory, "mig-pri: factory hr=%08x\n", hr );
+    if (hr != S_OK || !factory) return;
+    statics = NULL;
+    hr = QI_SLOT( factory, &IID_IResourceContextStatics2_loc, &statics );
+    if (SUCCEEDED( hr ) && statics)
+        hr = CALL( statics, 6, &ctx );
+    else
+        hr = CALL( factory, 6, &ctx );
+    ok( hr == S_OK && ctx, "mig-pri: context hr=%08x ctx=%p\n", hr, ctx );
+    if (statics) CALL( statics, 2, (ULONG *)&hr );
+    CALL( factory, 2, (ULONG *)&hr );
+    if (FAILED( hr ) || !ctx) return;
+
+    /* Languages: str_vector flat faces and refcount */
+    langs = NULL;
+    hr = CALL( ctx, 11, &langs );
+    ok( hr == S_OK && langs, "mig-pri: get_Languages hr=%08x langs=%p\n", hr, langs );
+    if (SUCCEEDED( hr ) && langs)
+    {
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( langs, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == langs, "mig-pri langs QI(IUnknown) hr=%08x canon=%p langs=%p\n",
+            hr, canon, langs );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( langs, &IID_IAgileObject_loc, &canon );
+        ok( hr == S_OK && canon == langs, "mig-pri langs QI(Agile) hr=%08x canon=%p langs=%p\n",
+            hr, canon, langs );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        hr = RoGetParameterizedTypeInstanceIID( 2, elems_ov_s, NULL, &iid_ov, NULL );
+        ok( hr == S_OK, "mig-pri: PIID(IObservableVector<string>) hr=%08x\n", hr );
+        if (SUCCEEDED( hr ))
+        {
+            ov = NULL;
+            hr = QI_SLOT( langs, &iid_ov, &ov );
+            ok( hr == S_OK && ov == (BYTE *)langs - sizeof(void *),
+                "mig-pri langs QI(observable) hr=%08x ov=%p langs=%p\n", hr, ov, langs );
+        }
+        hr = RoGetParameterizedTypeInstanceIID( 2, elems_vv_s, NULL, &iid_vv, NULL );
+        ok( hr == S_OK, "mig-pri: PIID(IVectorView<string>) hr=%08x\n", hr );
+        if (SUCCEEDED( hr ))
+        {
+            face = NULL;
+            hr = QI_SLOT( langs, &iid_vv, &face );
+            ok( hr == S_OK && face == langs, "mig-pri langs QI(vectorview) hr=%08x face=%p langs=%p\n",
+                hr, face, langs );
+            if (SUCCEEDED( hr ) && face) CALL( face, 2, (ULONG *)&hr );
+        }
+        if (ov)
+        {
+            canon = (void *)0xdeadbeef;
+            hr = QI_SLOT( ov, &IID_IUnknown_loc, &canon );
+            ok( hr == S_OK && canon == langs, "mig-pri ov QI(IUnknown) hr=%08x canon=%p langs=%p\n",
+                hr, canon, langs );
+            if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+            size = 0;
+            hr = CALL( ov, 9, &size );
+            ok( hr == S_OK && size >= 1, "mig-pri ov Size hr=%08x size=%u\n", hr, size );
+            count = 0;
+            iids = NULL;
+            hr = CALL( ov, 3, &count, &iids );
+            ok( hr == S_OK && count == 5 && iids, "mig-pri ov GetIids hr=%08x count=%u\n", hr, count );
+            if (iids) CoTaskMemFree( iids );
+            CALL( ov, 2, (ULONG *)&hr );
+        }
+        CALL( langs, 2, (ULONG *)&hr );
+    }
+
+    /* QualifierValues: map_view flat faces, iterator and kv pair */
+    mv = NULL;
+    hr = CALL( ctx, 6, &mv );
+    ok( hr == S_OK && mv, "mig-pri: get_QualifierValues hr=%08x mv=%p\n", hr, mv );
+    if (SUCCEEDED( hr ) && mv)
+    {
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( mv, &IID_IUnknown_loc, &canon );
+        ok( hr == S_OK && canon == mv, "mig-pri mv QI(IUnknown) hr=%08x canon=%p mv=%p\n",
+            hr, canon, mv );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        canon = (void *)0xdeadbeef;
+        hr = QI_SLOT( mv, &IID_IAgileObject_loc, &canon );
+        ok( hr == S_OK && canon == mv, "mig-pri mv QI(Agile) hr=%08x canon=%p mv=%p\n",
+            hr, canon, mv );
+        if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+        face = NULL;
+        hr = QI_SLOT( mv, &IID_IObservableMap_String_String_loc, &face );
+        ok( hr == S_OK && face == (BYTE *)mv + sizeof(void *),
+            "mig-pri mv QI(observable) hr=%08x face=%p mv=%p\n", hr, face, mv );
+        if (SUCCEEDED( hr ) && face)
+        {
+            canon = (void *)0xdeadbeef;
+            hr = QI_SLOT( face, &IID_IInspectable_loc, &canon );
+            ok( hr == S_OK && canon == mv, "mig-pri om QI(IInspectable) hr=%08x canon=%p mv=%p\n",
+                hr, canon, mv );
+            if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+            CALL( face, 2, (ULONG *)&hr );
+        }
+        face = NULL;
+        hr = QI_SLOT( mv, &IID_IMap_String_String_loc, &face );
+        ok( hr == S_OK && face == (BYTE *)mv + 2 * sizeof(void *),
+            "mig-pri mv QI(map) hr=%08x face=%p mv=%p\n", hr, face, mv );
+        if (SUCCEEDED( hr ) && face) CALL( face, 2, (ULONG *)&hr );
+
+        count = 0;
+        iids = NULL;
+        hr = CALL( mv, 3, &count, &iids );
+        ok( hr == S_OK && count == 3 && iids, "mig-pri mv GetIids hr=%08x count=%u\n", hr, count );
+        if (iids) CoTaskMemFree( iids );
+
+        iterface = NULL;
+        hr = QI_SLOT( mv, &IID_IIterable_KVP_String_String_loc, &iterface );
+        ok( hr == S_OK && iterface == (BYTE *)mv + 3 * sizeof(void *),
+            "mig-pri mv QI(iterable) hr=%08x face=%p mv=%p\n", hr, iterface, mv );
+        if (SUCCEEDED( hr ) && iterface)
+        {
+            it = NULL;
+            hr = CALL( iterface, 6, &it );
+            ok( hr == S_OK && it, "mig-pri: First iterator hr=%08x it=%p\n", hr, it );
+            if (SUCCEEDED( hr ) && it)
+            {
+                canon = (void *)0xdeadbeef;
+                hr = QI_SLOT( it, &IID_IUnknown_loc, &canon );
+                ok( hr == S_OK && canon == it, "mig-pri iter QI(IUnknown) hr=%08x canon=%p it=%p\n",
+                    hr, canon, it );
+                if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+                hr = RoGetParameterizedTypeInstanceIID( 4, elems_iter_kvp, NULL, &iid_iter, NULL );
+                ok( hr == S_OK, "mig-pri: PIID(IIterator<KVP<string,string>>) hr=%08x\n", hr );
+                if (SUCCEEDED( hr ))
+                {
+                    face = NULL;
+                    hr = QI_SLOT( it, &iid_iter, &face );
+                    ok( hr == S_OK && face == it, "mig-pri iter QI(pinterface) hr=%08x face=%p it=%p\n",
+                        hr, face, it );
+                    if (SUCCEEDED( hr ) && face) CALL( face, 2, (ULONG *)&hr );
+                }
+
+                has = -1;
+                hr = CALL( it, 8, &has );
+                ok( hr == S_OK && has, "mig-pri: iterator MoveNext hr=%08x has=%d\n", hr, has );
+                kvp = NULL;
+                hr = CALL( it, 6, &kvp );
+                ok( hr == S_OK && kvp, "mig-pri: iterator Current hr=%08x kvp=%p\n", hr, kvp );
+                if (SUCCEEDED( hr ) && kvp)
+                {
+                    canon = (void *)0xdeadbeef;
+                    hr = QI_SLOT( kvp, &IID_IUnknown_loc, &canon );
+                    ok( hr == S_OK && canon == kvp, "mig-pri kvp QI(IUnknown) hr=%08x canon=%p kvp=%p\n",
+                        hr, canon, kvp );
+                    if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
+
+                    hr = RoGetParameterizedTypeInstanceIID( 3, elems_kvp, NULL, &iid_kvp, NULL );
+                    ok( hr == S_OK, "mig-pri: PIID(KVP<string,string>) hr=%08x\n", hr );
+                    if (SUCCEEDED( hr ))
+                    {
+                        face = NULL;
+                        hr = QI_SLOT( kvp, &iid_kvp, &face );
+                        ok( hr == S_OK && face == kvp, "mig-pri kvp QI(pinterface) hr=%08x face=%p kvp=%p\n",
+                            hr, face, kvp );
+                        if (SUCCEEDED( hr ) && face) CALL( face, 2, (ULONG *)&hr );
+                    }
+                    CALL( kvp, 2, (ULONG *)&hr );
+                }
+                CALL( it, 2, (ULONG *)&hr );
+            }
+            CALL( iterface, 2, (ULONG *)&hr );
+        }
+        CALL( mv, 2, (ULONG *)&hr );
+    }
+    CALL( ctx, 2, (ULONG *)&hr );
+}
+
 START_TEST(core)
 {
     HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
@@ -3273,6 +3839,9 @@ START_TEST(core)
     test_migrated_resourceloader_faces();
     test_migrated_memorymanager_faces();
     test_migrated_passive_factories();
+    test_migrated_resourcecontext_faces();
+    test_migrated_resourcemap_faces();
+    test_migrated_pri_core_faces();
 
     RoUninitialize();
 }
