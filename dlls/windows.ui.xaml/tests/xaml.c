@@ -23,6 +23,8 @@
 
 #include "windef.h"
 #include "winbase.h"
+#include "wingdi.h"
+#include "winuser.h"
 #include "winstring.h"
 
 #include "roapi.h"
@@ -4836,6 +4838,134 @@ static void test_Mrt100SafeProbe(void)
     FreeLibrary( mrt );
 }
 
+/* mrt100.dll's sweeper adaptive cadence: 1 ms while suspension is armed or
+ * frames are live/stale or GC activity is recent, 16 ms once idle. The hook
+ * takes the state inputs directly so the decision is deterministic. */
+static void test_Mrt100SweeperCadence(void)
+{
+    typedef ULONG (WINAPI *sleep_ms_fn)( const ULONG *, const ULONG *, const ULONG64 * );
+    HMODULE mrt;
+    sleep_ms_fn sleep_ms;
+    ULONG suspending, active;
+    ULONG64 idle_us;
+
+    mrt = LoadLibraryW( L"mrt100.dll" );
+    ok( !!mrt || broken( !mrt ), "LoadLibraryW(mrt100.dll)\n" );
+    if (!mrt) return;
+    sleep_ms = (void *)GetProcAddress( mrt, "WINE_Mrt100TestSweeperSleepMs" );
+    ok( !!sleep_ms, "WINE_Mrt100TestSweeperSleepMs exported\n" );
+    if (!sleep_ms) return;
+
+    suspending = 1; active = 0; idle_us = 0;
+    ok( sleep_ms( &suspending, &active, &idle_us ) == 1, "suspending keeps 1 ms cadence\n" );
+    suspending = 0; active = 1; idle_us = 0;
+    ok( sleep_ms( &suspending, &active, &idle_us ) == 1, "live frames keep 1 ms cadence\n" );
+    suspending = 0; active = 0; idle_us = 0;
+    ok( sleep_ms( &suspending, &active, &idle_us ) == 1, "fresh activity keeps 1 ms cadence\n" );
+    idle_us = 199999;
+    ok( sleep_ms( &suspending, &active, &idle_us ) == 1, "activity within window keeps 1 ms cadence\n" );
+    idle_us = 200000;
+    ok( sleep_ms( &suspending, &active, &idle_us ) == 16, "expired activity window uses idle cadence\n" );
+    idle_us = 1000000;
+    ok( sleep_ms( &suspending, &active, &idle_us ) == 16, "long idle uses idle cadence\n" );
+    suspending = 1; idle_us = 1000000;
+    ok( sleep_ms( &suspending, &active, &idle_us ) == 1, "suspension overrides idle cadence\n" );
+    suspending = 0; active = 1;
+    ok( sleep_ms( &suspending, &active, &idle_us ) == 1, "active frames override idle cadence\n" );
+    ok( !sleep_ms( NULL, &active, &idle_us ), "NULL suspending rejected\n" );
+    FreeLibrary( mrt );
+}
+
+/* opengl32's Wine-private bulk pixel-format helpers: wined3d enumerates every
+ * format through these instead of per-format wglGetPixelFormatAttribivARB /
+ * DescribePixelFormat calls (each of which validated the DC through a
+ * NtGdiGetDCDword syscall). */
+static void test_OpenglBulkPixelFormatHelpers(void)
+{
+    typedef BOOL (WINAPI *bulk_desc_fn)( HDC, PIXELFORMATDESCRIPTOR *, UINT, UINT * );
+    typedef BOOL (WINAPI *bulk_attr_fn)( HDC, const int *, UINT, int *, UINT * );
+    typedef INT  (WINAPI *describe_fn)( HDC, INT, UINT, PIXELFORMATDESCRIPTOR * );
+    HMODULE gl;
+    bulk_desc_fn bulk_desc;
+    bulk_attr_fn bulk_attribs;
+    describe_fn describe;
+    HDC hdc;
+    UINT count = 123;
+
+    gl = LoadLibraryW( L"opengl32.dll" );
+    ok( !!gl, "LoadLibraryW(opengl32.dll)\n" );
+    if (!gl) return;
+    bulk_desc = (void *)GetProcAddress( gl, "WINE_GetPixelFormatDescriptors" );
+    bulk_attribs = (void *)GetProcAddress( gl, "WINE_GetPixelFormatAttribivBulk" );
+    describe = (void *)GetProcAddress( gl, "wglDescribePixelFormat" );
+    ok( !!bulk_desc && !!bulk_attribs, "bulk pixel format helpers exported\n" );
+    ok( !!describe, "wglDescribePixelFormat exported\n" );
+    if (!bulk_desc || !bulk_attribs || !describe) { FreeLibrary( gl ); return; }
+
+    ok( !bulk_desc( NULL, NULL, 0, &count ) && count == 0,
+        "invalid DC rejected by bulk descriptor query\n" );
+    count = 123;
+    ok( !bulk_attribs( NULL, NULL, 0, NULL, &count ) && count == 0,
+        "invalid DC rejected by bulk attribute query\n" );
+
+    hdc = GetDC( NULL );
+    if (!hdc)
+    {
+        skip( "no screen DC available\n" );
+        FreeLibrary( gl );
+        return;
+    }
+    if (!bulk_desc( hdc, NULL, 0, &count ))
+    {
+        skip( "no GL pixel formats on this display (%lu)\n", GetLastError() );
+        ReleaseDC( NULL, hdc );
+        FreeLibrary( gl );
+        return;
+    }
+    ok( count > 0, "bulk descriptor count positive (%u)\n", count );
+    if (count)
+    {
+        PIXELFORMATDESCRIPTOR *all = calloc( count, sizeof(*all) );
+        PIXELFORMATDESCRIPTOR one;
+        UINT got = 0;
+        INT idx;
+
+        ok( !!all && bulk_desc( hdc, all, count, &got ) && got == count,
+            "bulk descriptors copied (%u)\n", got );
+        if (all)
+        {
+            idx = describe( hdc, 1, sizeof(one), &one );
+            ok( idx > 0 && !memcmp( &one, &all[0], sizeof(one) ),
+                "first bulk descriptor matches wglDescribePixelFormat\n" );
+            free( all );
+        }
+
+        {
+            const int attrs[2] = { 0x2014 /* WGL_COLOR_BITS_ARB */, 0x2000 /* WGL_NUMBER_PIXEL_FORMATS_ARB */ };
+            int vals[2] = { -1, -1 };
+            int *allvals = NULL;
+            UINT fcount = 0;
+
+            ok( !bulk_attribs( hdc, NULL, 1, vals, &fcount ),
+                "NULL attribute list rejected\n" );
+            fcount = 0;
+            ok( bulk_attribs( hdc, attrs, 2, NULL, &fcount ) && fcount > 0,
+                "bulk attribute count query (%u)\n", fcount );
+            allvals = calloc( (size_t)fcount * 2, sizeof(*allvals) );
+            ok( !!allvals && bulk_attribs( hdc, attrs, 2, allvals, &fcount ),
+                "bulk attribute query filled formats\n" );
+            if (allvals)
+            {
+                ok( allvals[1] == (int)fcount,
+                    "WGL_NUMBER_PIXEL_FORMATS_ARB row matches format count (%d/%u)\n", allvals[1], fcount );
+                free( allvals );
+            }
+        }
+    }
+    ReleaseDC( NULL, hdc );
+    FreeLibrary( gl );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -4882,6 +5012,8 @@ START_TEST(xaml)
     test_IXamlTypeCanonicalIid();
     test_FabricatedGuidCollisionsFixed();
     test_Mrt100SafeProbe();
+    test_Mrt100SweeperCadence();
+    test_OpenglBulkPixelFormatHelpers();
 
     RoUninitialize();
 }

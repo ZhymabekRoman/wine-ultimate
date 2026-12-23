@@ -1090,6 +1090,19 @@ static volatile LONG g_suspension_swept;
 static volatile LONG g_suspension_active;
 static volatile ULONG64 g_hijack_callback;
 
+/* Adaptive sweeper cadence: 1 ms while frames are live/stale or GC activity
+ * was seen recently, 16 ms when the process is idle.  A GC suspension arms
+ * RhpTrapThreads bit 0x2 and mark_gc_activity signals g_sweeper_event so the
+ * sweeper wakes at once and enters its 2 ms during-GC refresh loop; the host
+ * entry points also run one synchronous cache refresh before the scan. */
+#define SWEEPER_ACTIVE_SLEEP_MS   1
+#define SWEEPER_IDLE_SLEEP_MS    16
+#define SWEEPER_ACTIVE_WINDOW_US 200000ULL
+
+static HANDLE g_sweeper_event;
+static volatile LONG g_gc_activity_ms;
+static ULONG g_sweeper_last_activity_ms;
+
 static BOOL suspending_in_progress(void)
 {
     return g_trap_threads && (*g_trap_threads & 0x2);
@@ -1097,6 +1110,9 @@ static BOOL suspending_in_progress(void)
 
 static void mark_gc_activity(void)
 {
+    /* keep the sweeper on its short cadence around every GC host entry */
+    InterlockedExchange(&g_gc_activity_ms, (LONG)GetTickCount());
+
     /* RhpTrapThreads bit 0x2 ("suspending in progress") brackets the GC's
      * suspension loop and its stack scan; track the transition so the
      * one-shot per-suspension refresh happens before the scan starts. */
@@ -1106,6 +1122,7 @@ static void mark_gc_activity(void)
         {
             g_suspension_swept = 0;
             ring_log(RK_SUSP_ARM, *g_trap_threads, 0);
+            if (g_sweeper_event) SetEvent(g_sweeper_event);
         }
     }
     else
@@ -1188,6 +1205,16 @@ static BOOL sweep_thread_node(char *th, ULONG64 *live, ULONG64 *cached, void **n
     return ok;
 }
 
+/* Cadence decision for the sweeper's idle wait: short 1 ms cadence while a
+ * suspension is in progress, frames are live/stale, or GC activity falls
+ * within the active window; long 16 ms idle cadence otherwise. */
+static ULONG sweeper_sleep_ms(BOOL suspending, BOOL active, ULONG64 idle_us)
+{
+    if (suspending || active) return SWEEPER_ACTIVE_SLEEP_MS;
+    if (idle_us < SWEEPER_ACTIVE_WINDOW_US) return SWEEPER_ACTIVE_SLEEP_MS;
+    return SWEEPER_IDLE_SLEEP_MS;
+}
+
 /* Test hooks for the SEH-guarded probe mechanism (dlls/windows.ui.xaml/tests). */
 BOOL WINAPI WINE_Mrt100TestReadQword( void *addr, void **out )
 {
@@ -1205,6 +1232,13 @@ BOOL WINAPI WINE_Mrt100TestWriteQword( void *addr, void *val )
     if (!val) return FALSE;
     v = *(ULONG64 *)val;
     return write_thread_qword( addr, v );
+}
+
+ULONG WINAPI WINE_Mrt100TestSweeperSleepMs( const ULONG *suspending, const ULONG *active,
+                                            const ULONG64 *idle_us )
+{
+    if (!suspending || !active || !idle_us) return 0;
+    return sweeper_sleep_ms( !!*suspending, !!*active, *idle_us );
 }
 
 static HMODULE get_mrt100_app(void)
@@ -1301,10 +1335,18 @@ static DWORD WINAPI sweeper_proc(LPVOID arg)
 {
     TRACE("stale transition-frame sweeper started\n");
     mark_thread_gc_exempt();
+    /* start in the active window while the runtime is still building its
+     * thread list, then settle to the idle cadence */
+    g_sweeper_last_activity_ms = GetTickCount();
     while (!g_sweeper_quit)
     {
         void *t;
         int n;
+        BOOL active = FALSE;
+        ULONG now, last, host;
+        LONG delta_ms;
+        ULONG64 idle_us;
+        ULONG sleep_ms;
 
         drain_poll_events();
 
@@ -1329,8 +1371,6 @@ static DWORD WINAPI sweeper_proc(LPVOID arg)
             continue;
         }
 
-        Sleep(1);
-
         for (t = get_thread_list_head(), n = 0; t && n < 256; n++)
         {
             char *th = (char *)t;
@@ -1350,12 +1390,30 @@ static DWORD WINAPI sweeper_proc(LPVOID arg)
                 /* left native mode behind a stale cache: force the next GC
                  * suspension to re-examine this thread from its live state */
                 ULONG64 tid64 = 0;
+                active = TRUE;
                 read_thread_qword(th + 0xa8, &tid64);
                 TRACE("invalidated stale cache for thread %lu\n",
                       (ULONG)(ULONG32)tid64);
             }
             t = next;
         }
+
+        now = GetTickCount();
+        if (active)
+            g_sweeper_last_activity_ms = now;
+        host = (ULONG)g_gc_activity_ms;
+        last = g_sweeper_last_activity_ms;
+        if ((LONG)(host - last) > 0)
+            last = host;
+        delta_ms = (LONG)(now - last);
+        if (delta_ms < 0)
+            delta_ms = 0;
+        idle_us = (ULONG64)delta_ms * 1000ULL;
+        sleep_ms = sweeper_sleep_ms( FALSE, active, idle_us );
+        if (g_sweeper_event)
+            WaitForSingleObject( g_sweeper_event, sleep_ms );
+        else
+            Sleep( sleep_ms );
     }
     return 0;
 }
@@ -1373,6 +1431,9 @@ static void ensure_sweeper_started(void)
         if (mrt)
             g_trap_threads = (volatile ULONG32 *)GetProcAddress(mrt, "RhpTrapThreads");
     }
+
+    if (!g_sweeper_event)
+        g_sweeper_event = CreateEventW( NULL, FALSE, FALSE, NULL );
 
     hThread = CreateThread(NULL, 0, sweeper_proc, NULL, 0, NULL);
     if (hThread)
