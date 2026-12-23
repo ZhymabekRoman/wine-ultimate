@@ -107,4 +107,6 @@ extern IActivationFactory *audio_graph_settings_factory;
 #include "windows.media.devices.h"
 #define WIDL_using_Windows_Media_Capture
 #include "windows.media.capture.h"
+
+#include "wine/winrt_object.h"
 #endif

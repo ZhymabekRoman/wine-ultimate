@@ -27,6 +27,39 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(media);
 
+struct media_raw_factory
+{
+    const void *lpVtbl;
+    struct winrt_obj core;
+};
+
+static const struct winrt_type reference_tracker_type;
+static const struct winrt_type reference_tracker_mpi_type;
+static const struct winrt_type appdata_map_type;
+static const struct winrt_type appdata_container_type;
+static const struct winrt_type codec_info_type;
+static const struct winrt_type codec_iter_type;
+static const struct winrt_type codec_vec_view_type;
+static const struct winrt_type codec_async_op_type;
+static const struct winrt_type codec_query_type;
+static const struct winrt_type codec_query_factory_type;
+static const struct winrt_type codec_subtypes_factory_type;
+static const struct winrt_type media_source_type;
+static const struct winrt_type media_async_action_type;
+static const struct winrt_type media_streaming_info_type;
+static const struct winrt_type media_resource_type;
+static const struct winrt_type media_source_factory_type;
+static const struct winrt_type mpl_items_vec_type;
+static const struct winrt_type mpl_iterator_type;
+static const struct winrt_type media_playback_list_type;
+static const struct winrt_type mpl_timespan_type;
+static const struct winrt_type media_playback_item_type;
+static const struct winrt_type mpi_stub_type;
+static const struct winrt_type media_protection_manager_type;
+static const struct winrt_type mpi_factory_type;
+static const struct winrt_type mpl_factory_type;
+static const struct winrt_type mpm_factory_type;
+
 /* Windows.Foundation.IReferenceTracker - CoreRT's RCW queries it on every projected
  * object it wraps and drives GC-external refcounts through it; a stateless singleton
  * serves the projection objects. */
@@ -35,23 +68,28 @@ struct reference_tracker
 {
     const void *vtbl;
     void *container;                  /* cached GetContainer result (ref-owned) */
+    struct winrt_obj core;
 };
 static const void * const reference_tracker_vtbl[];
 
 static HRESULT WINAPI tracker_QI( void *iface, REFIID iid, void **out )
 {
+    struct reference_tracker *impl = iface;
+
     TRACE( "tracker QI %s\n", debugstr_guid( iid ) );
-    if (!IsEqualGUID( iid, &IID_IUnknown ) && !IsEqualGUID( iid, &IID_IInspectable ) &&
-        !IsEqualGUID( iid, &IID_IAgileObject ) && !IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    *out = iface;
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI tracker_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI tracker_Release( void *iface ) { return 1; }
+static ULONG WINAPI tracker_AddRef( void *iface )
+{
+    struct reference_tracker *impl = iface;
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI tracker_Release( void *iface )
+{
+    struct reference_tracker *impl = iface;
+    return winrt_obj_release( &impl->core );
+}
 
 /* Windows.Storage.ApplicationDataContainer + its IObservableMap faces. CoreRT's RCW
  * reaches the container through the {11d3b13a} projection (IApplicationDataContainerMethods
@@ -61,7 +99,7 @@ struct appdata_map
 {
     const void *vtbl;
     const void *vtbl_view;
-    LONG ref;
+    struct winrt_obj core;
 };
 static const void * const appdata_map_vtbl[];
 static const void * const appdata_mapview_vtbl[];
@@ -70,33 +108,32 @@ static const void * const appdata_container_vtbl[];
 static HRESULT appdata_map_create( void **out );
 static HRESULT appdata_container_create( void **out );
 
+static void WINAPI appdata_map_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct appdata_map, core ) );
+}
+
 static HRESULT WINAPI appdata_map_QI( void *iface, REFIID iid, void **out )
 {
     struct appdata_map *impl = CONTAINING_RECORD( iface, struct appdata_map, vtbl );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    FIXME( "unsupported iid %s.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI appdata_map_AddRef( void *iface )
 {
-    return InterlockedIncrement( &CONTAINING_RECORD( iface, struct appdata_map, vtbl )->ref );
+    struct appdata_map *impl = CONTAINING_RECORD( iface, struct appdata_map, vtbl );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI appdata_map_Release( void *iface )
 {
     struct appdata_map *impl = CONTAINING_RECORD( iface, struct appdata_map, vtbl );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI appdata_map_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI appdata_map_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &appdata_map_type, c, i );
+}
 static HRESULT WINAPI appdata_map_GetRCN( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.Foundation.Collections.IObservableMap`1<System.__wchar,java.lang.Object>";
@@ -114,7 +151,7 @@ static HRESULT WINAPI appdata_map_GetView( void *iface, void **out )
     struct appdata_map *impl = CONTAINING_RECORD( iface, struct appdata_map, vtbl );
     if (!out) return E_POINTER;
     *out = &impl->vtbl_view;
-    InterlockedIncrement( &impl->ref );
+    winrt_obj_addref( &impl->core );
     return S_OK;
 }
 static HRESULT WINAPI appdata_map_IndexOf( void *iface, void *k, void *v, UINT32 *idx, boolean *found )
@@ -145,14 +182,13 @@ static HRESULT WINAPI appdata_mapview_QI( void *iface, REFIID iid, void **out )
 }
 static ULONG WINAPI appdata_mapview_AddRef( void *iface )
 {
-    return InterlockedIncrement( &CONTAINING_RECORD( iface, struct appdata_map, vtbl_view )->ref );
+    struct appdata_map *impl = CONTAINING_RECORD( iface, struct appdata_map, vtbl_view );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI appdata_mapview_Release( void *iface )
 {
     struct appdata_map *impl = CONTAINING_RECORD( iface, struct appdata_map, vtbl_view );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &impl->core );
 }
 static const void * const appdata_map_vtbl[] =
 {
@@ -178,7 +214,7 @@ static HRESULT appdata_map_create( void **out )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = appdata_map_vtbl;
     impl->vtbl_view = appdata_mapview_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &appdata_map_type, &impl->vtbl );
     *out = &impl->vtbl;
     return S_OK;
 }
@@ -186,36 +222,49 @@ static HRESULT appdata_map_create( void **out )
 struct appdata_container
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI appdata_container_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct appdata_container, core ) );
+}
+
+static HRESULT WINAPI appdata_container_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct appdata_container *impl = CONTAINING_RECORD( obj, struct appdata_container, core );
+
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+    {
+        *out = (void *)&impl->vtbl;
+        winrt_obj_addref( &impl->core );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
 
 static HRESULT WINAPI appdata_container_QI( void *iface, REFIID iid, void **out )
 {
     struct appdata_container *impl = CONTAINING_RECORD( iface, struct appdata_container, vtbl );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    FIXME( "unsupported iid %s.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI appdata_container_AddRef( void *iface )
 {
-    return InterlockedIncrement( &CONTAINING_RECORD( iface, struct appdata_container, vtbl )->ref );
+    struct appdata_container *impl = CONTAINING_RECORD( iface, struct appdata_container, vtbl );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI appdata_container_Release( void *iface )
 {
     struct appdata_container *impl = CONTAINING_RECORD( iface, struct appdata_container, vtbl );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI appdata_container_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI appdata_container_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &appdata_container_type, c, i );
+}
 static HRESULT WINAPI appdata_container_GetRCN( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.Storage.ApplicationDataContainer";
@@ -266,7 +315,8 @@ static HRESULT appdata_container_create( void **out )
     if (!out) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = appdata_container_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &appdata_container_type, &impl->vtbl );
+    impl->core.tracker_face = appdata_container_tracker_face;
     *out = &impl->vtbl;
     return S_OK;
 }
@@ -351,6 +401,28 @@ static HRESULT WINAPI tracker_UpdatePointer( void *iface, void **v ) {
 static struct reference_tracker reference_tracker;
 static struct reference_tracker reference_tracker_mpi;
 
+static HRESULT WINAPI media_ref_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+    {
+        *out = (void *)&reference_tracker;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static HRESULT WINAPI media_mpi_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+    {
+        *out = (void *)&reference_tracker_mpi;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
 static inline BOOL winrt_tracker_QI( REFIID iid, void **out, struct reference_tracker *self )
 {
     if (!IsEqualGUID( iid, &IID_IReferenceTracker_wine )) return FALSE;
@@ -378,30 +450,32 @@ static const GUID IID_IAsyncInfo_local =
 static const GUID IID_ICodecInfo_local =
     { 0x51e89f85, 0xea97, 0x499c, {0x86, 0xac, 0x4c, 0xe5, 0xe7, 0x3f, 0x3a, 0x42} };
 
-struct codec_info { const void *lpVtbl; LONG ref; };
+struct codec_info { const void *lpVtbl; struct winrt_obj core; };
+static void WINAPI codec_info_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct codec_info, core ) );
+}
 static HRESULT WINAPI cinfo_QI( void *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
+    struct codec_info *impl = iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICodecInfo_local ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct codec_info *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI cinfo_AddRef( void *iface ) { return InterlockedIncrement( &((struct codec_info *)iface)->ref ); }
+static ULONG WINAPI cinfo_AddRef( void *iface )
+{
+    struct codec_info *impl = iface;
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI cinfo_Release( void *iface )
 {
-    struct codec_info *impl = (struct codec_info *)iface;
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    struct codec_info *impl = iface;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI cinfo_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI cinfo_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &codec_info_type, c, i );
+}
 static HRESULT WINAPI cinfo_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.Media.Core.CodecInfo";
@@ -428,35 +502,38 @@ static HRESULT codec_info_create( void **out )
     if (!out) return E_POINTER;
     if (!(ci = calloc( 1, sizeof(*ci) ))) return E_OUTOFMEMORY;
     ci->lpVtbl = cinfo_vtbl;
-    ci->ref = 1;
+    winrt_obj_init_flat( &ci->core, &codec_info_type, &ci->lpVtbl );
+    ci->core.tracker_face = media_ref_tracker_face;
     *out = ci;
     return S_OK;
 }
 
-struct codec_iter { const void *lpVtbl; LONG ref; UINT32 idx; };
+struct codec_iter { const void *lpVtbl; struct winrt_obj core; UINT32 idx; };
+static void WINAPI codec_iter_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct codec_iter, core ) );
+}
 static HRESULT WINAPI ci_iter_QI( void *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
+    struct codec_iter *impl = iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IIterator_CodecInfo ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct codec_iter *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI ci_iter_AddRef( void *iface ) { return InterlockedIncrement( &((struct codec_iter *)iface)->ref ); }
+static ULONG WINAPI ci_iter_AddRef( void *iface )
+{
+    struct codec_iter *impl = iface;
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI ci_iter_Release( void *iface )
 {
-    struct codec_iter *impl = (struct codec_iter *)iface;
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    struct codec_iter *impl = iface;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI ci_iter_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ci_iter_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &codec_iter_type, c, i );
+}
 static HRESULT WINAPI ci_iter_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.Foundation.Collections.IIterator`1<Windows.Media.Core.CodecInfo>";
@@ -506,42 +583,33 @@ struct codec_vec_view
 {
     const void *lpVtbl_view;
     const void *lpVtbl_iterable;
-    LONG ref;
+    struct winrt_obj core;
 };
+static void WINAPI codec_vec_view_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct codec_vec_view, core ) );
+}
 static HRESULT WINAPI cvv_QI( void *iface, REFIID iid, void **out )
 {
     struct codec_vec_view *impl = CONTAINING_RECORD( iface, struct codec_vec_view, lpVtbl_view );
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IVectorView_CodecInfo ))
-    {
-        *out = &impl->lpVtbl_view;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IIterable_CodecInfo ))
-    {
-        *out = &impl->lpVtbl_iterable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI cvv_AddRef( void *iface )
 {
     struct codec_vec_view *impl = CONTAINING_RECORD( iface, struct codec_vec_view, lpVtbl_view );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI cvv_Release( void *iface )
 {
     struct codec_vec_view *impl = CONTAINING_RECORD( iface, struct codec_vec_view, lpVtbl_view );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI cvv_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI cvv_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &codec_vec_view_type, c, i );
+}
 static HRESULT WINAPI cvv_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.Foundation.Collections.IVectorView`1<Windows.Media.Core.CodecInfo>";
@@ -580,7 +648,8 @@ static HRESULT WINAPI cvv_it_First( void *iface, void **out )
     if (!out) return E_POINTER;
     if (!(it = calloc( 1, sizeof(*it) ))) return E_OUTOFMEMORY;
     it->lpVtbl = ci_iter_vtbl;
-    it->ref = 1;
+    winrt_obj_init_flat( &it->core, &codec_iter_type, &it->lpVtbl );
+    it->core.tracker_face = media_ref_tracker_face;
     *out = it;
     return S_OK;
 }
@@ -599,47 +668,37 @@ struct codec_async_op
 {
     const void *lpVtbl_op;
     const void *lpVtbl_info;
-    LONG ref;
+    struct winrt_obj core;
     void *completed_handler;
 };
+static void WINAPI codec_async_op_destroy( struct winrt_obj *obj )
+{
+    struct codec_async_op *impl = CONTAINING_RECORD( obj, struct codec_async_op, core );
+
+    if (impl->completed_handler) IUnknown_Release( (IUnknown *)impl->completed_handler );
+    free( impl );
+}
 static HRESULT WINAPI cao_QI( void *iface, REFIID iid, void **out )
 {
     struct codec_async_op *impl = CONTAINING_RECORD( iface, struct codec_async_op, lpVtbl_op );
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncOperation_IVectorView_CodecInfo ))
-    {
-        *out = &impl->lpVtbl_op;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo_local ))
-    {
-        *out = &impl->lpVtbl_info;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI cao_AddRef( void *iface )
 {
     struct codec_async_op *impl = CONTAINING_RECORD( iface, struct codec_async_op, lpVtbl_op );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI cao_Release( void *iface )
 {
     struct codec_async_op *impl = CONTAINING_RECORD( iface, struct codec_async_op, lpVtbl_op );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->completed_handler) IUnknown_Release( (IUnknown *)impl->completed_handler );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI cao_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI cao_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &codec_async_op_type, c, i );
+}
 static HRESULT WINAPI cao_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.Foundation.IAsyncOperation`1<Windows.Foundation.Collections.IVectorView`1<Windows.Media.Core.CodecInfo>>";
@@ -675,7 +734,8 @@ static HRESULT WINAPI cao_GetResults( void *iface, void **out )
     if (!(v = calloc( 1, sizeof(*v) ))) return E_OUTOFMEMORY;
     v->lpVtbl_view = cvv_view_vtbl;
     v->lpVtbl_iterable = cvv_iter_vtbl;
-    v->ref = 1;
+    winrt_obj_init_flat( &v->core, &codec_vec_view_type, &v->lpVtbl_view );
+    v->core.tracker_face = media_ref_tracker_face;
     *out = &v->lpVtbl_view;
     return S_OK;
 }
@@ -711,37 +771,31 @@ static const void * const cao_info_vtbl[] =
     cao_info_get_Id, cao_info_get_Status, cao_info_get_ErrorCode, cao_info_Cancel, cao_info_Close,
 };
 
-struct codec_query { const void *lpVtbl; LONG ref; };
+struct codec_query { const void *lpVtbl; struct winrt_obj core; };
+static void WINAPI codec_query_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct codec_query, core ) );
+}
 static HRESULT WINAPI cq_QI( void *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
+    struct codec_query *impl = iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICodecQuery_local ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct codec_query *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI cq_AddRef( void *iface ) { return InterlockedIncrement( &((struct codec_query *)iface)->ref ); }
+static ULONG WINAPI cq_AddRef( void *iface )
+{
+    struct codec_query *impl = iface;
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI cq_Release( void *iface )
 {
-    struct codec_query *impl = (struct codec_query *)iface;
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    struct codec_query *impl = iface;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI cq_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (!c || !i) return E_POINTER;
-    *i = CoTaskMemAlloc( sizeof(IID) );
-    if (!*i) { *c = 0; return E_OUTOFMEMORY; }
-    (*i)[0] = IID_ICodecQuery_local;
-    *c = 1;
-    return S_OK;
+    return winrt_obj_get_iids( &codec_query_type, c, i );
 }
 static HRESULT WINAPI cq_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -756,7 +810,8 @@ static HRESULT WINAPI cq_FindAllAsync( void *iface, UINT32 kind, UINT32 category
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->lpVtbl_op = cao_op_vtbl;
     impl->lpVtbl_info = cao_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &codec_async_op_type, &impl->lpVtbl_op );
+    impl->core.tracker_face = media_ref_tracker_face;
     *op = &impl->lpVtbl_op;
     return S_OK;
 }
@@ -768,20 +823,25 @@ static const void * const cq_vtbl[] =
 
 static HRESULT WINAPI cq_fac_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
+    struct media_raw_factory *impl = (struct media_raw_factory *)iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI cq_fac_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI cq_fac_Release( IActivationFactory *iface ) { return 1; }
-static HRESULT WINAPI cq_fac_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI cq_fac_AddRef( IActivationFactory *iface )
+{
+    struct media_raw_factory *impl = (struct media_raw_factory *)iface;
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI cq_fac_Release( IActivationFactory *iface )
+{
+    struct media_raw_factory *impl = (struct media_raw_factory *)iface;
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI cq_fac_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &codec_query_factory_type, c, i );
+}
 static HRESULT WINAPI cq_fac_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.Media.Core.CodecQuery";
@@ -794,7 +854,8 @@ static HRESULT WINAPI cq_fac_ActivateInstance( IActivationFactory *iface, IInspe
     if (!out) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->lpVtbl = cq_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &codec_query_type, &impl->lpVtbl );
+    impl->core.tracker_face = media_ref_tracker_face;
     *out = (IInspectable *)impl;
     return S_OK;
 }
@@ -804,7 +865,7 @@ static const IActivationFactoryVtbl cq_fac_vtbl =
     cq_fac_GetIids, cq_fac_GetRuntimeClassName, cq_fac_GetTrustLevel,
     cq_fac_ActivateInstance,
 };
-static IActivationFactory codec_query_factory = { &cq_fac_vtbl };
+static struct media_raw_factory codec_query_factory_obj;
 
 /* ============================================================================
  * Windows.Media.Core.CodecSubtypes (ICodecSubtypesStatics)
@@ -817,30 +878,21 @@ struct codec_subtypes_factory
 {
     const void *lpVtbl_factory;
     const void *lpVtbl_statics;
+    struct winrt_obj core;
 };
 static struct codec_subtypes_factory codec_subtypes_factory_obj;
 
 static HRESULT WINAPI cs_fac_QI( void *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &codec_subtypes_factory_obj.lpVtbl_factory;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICodecSubtypesStatics_local ))
-    {
-        *out = &codec_subtypes_factory_obj.lpVtbl_statics;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &codec_subtypes_factory_obj.core, iface, iid, out );
 }
-static ULONG WINAPI cs_fac_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI cs_fac_Release( void *iface ) { return 1; }
-static HRESULT WINAPI cs_fac_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI cs_fac_AddRef( void *iface ) { return winrt_obj_addref( &codec_subtypes_factory_obj.core ); }
+static ULONG WINAPI cs_fac_Release( void *iface ) { return winrt_obj_release( &codec_subtypes_factory_obj.core ); }
+static HRESULT WINAPI cs_fac_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &codec_subtypes_factory_type, c, i );
+}
 static HRESULT WINAPI cs_fac_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.Media.Core.CodecSubtypes";
@@ -901,78 +953,38 @@ struct media_source
     const void *lpVtbl_ms4;
     const void *lpVtbl_pb;
     const void *lpVtbl_close;
-    LONG ref;
+    struct winrt_obj core;
     IInspectable *uri;
     INT32 state;
 };
 
+static void WINAPI media_source_destroy( struct winrt_obj *obj )
+{
+    struct media_source *impl = CONTAINING_RECORD( obj, struct media_source, core );
+
+    if (impl->uri) IInspectable_Release( impl->uri );
+    free( impl );
+}
+
 static HRESULT WINAPI ms_QI_impl( struct media_source *impl, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaSource2_local ))
-    {
-        *out = &impl->lpVtbl_ms2;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMediaSource3_local ))
-    {
-        *out = &impl->lpVtbl_ms3;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMediaSource4_local ))
-    {
-        *out = &impl->lpVtbl_ms4;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMediaPlaybackSource_local ))
-    {
-        *out = &impl->lpVtbl_pb;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable_local ))
-    {
-        *out = &impl->lpVtbl_close;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, &impl->lpVtbl_ms2, iid, out );
 }
 
 static ULONG WINAPI ms_AddRef_impl( struct media_source *impl )
 {
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI ms_Release_impl( struct media_source *impl )
 {
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->uri) IInspectable_Release( impl->uri );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI ms_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (!c || !i) return E_POINTER;
-    *i = CoTaskMemAlloc( 5 * sizeof(IID) );
-    if (!*i) { *c = 0; return E_OUTOFMEMORY; }
-    (*i)[0] = IID_IMediaSource2_local;
-    (*i)[1] = IID_IMediaSource3_local;
-    (*i)[2] = IID_IMediaSource4_local;
-    (*i)[3] = IID_IMediaPlaybackSource_local;
-    (*i)[4] = IID_IClosable_local;
-    *c = 5;
-    return S_OK;
+    return winrt_obj_get_iids( &media_source_type, c, i );
 }
 static HRESULT WINAPI ms_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1040,9 +1052,14 @@ static const GUID IID_IMediaStreamingInfo2_local =
 struct media_async_action
 {
     const void *lpVtbl_aa;
-    LONG ref;
+    struct winrt_obj core;
 };
 static const void * const aa_vtbl[];
+
+static void WINAPI media_async_action_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct media_async_action, core ) );
+}
 
 static HRESULT media_async_action_create( void **out )
 {
@@ -1050,7 +1067,8 @@ static HRESULT media_async_action_create( void **out )
     if (!out) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->lpVtbl_aa = aa_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &media_async_action_type, &impl->lpVtbl_aa );
+    impl->core.tracker_face = media_ref_tracker_face;
     *out = (void **)&impl->lpVtbl_aa;
     return S_OK;
 }
@@ -1058,34 +1076,23 @@ static HRESULT media_async_action_create( void **out )
 static HRESULT WINAPI aa_QI( void *iface, REFIID iid, void **out )
 {
     struct media_async_action *impl = CONTAINING_RECORD( iface, struct media_async_action, lpVtbl_aa );
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncAction ) ||
-        IsEqualGUID( iid, &IID_IAsyncInfo_local ))
-    {
-        *out = &impl->lpVtbl_aa;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI aa_AddRef( void *iface ) { return InterlockedIncrement( &CONTAINING_RECORD( iface, struct media_async_action, lpVtbl_aa )->ref ); }
+static ULONG WINAPI aa_AddRef( void *iface )
+{
+    struct media_async_action *impl = CONTAINING_RECORD( iface, struct media_async_action, lpVtbl_aa );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI aa_Release( void *iface )
 {
     struct media_async_action *impl = CONTAINING_RECORD( iface, struct media_async_action, lpVtbl_aa );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI aa_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (!c || !i) return E_POINTER;
-    *i = CoTaskMemAlloc( sizeof(IID) );
-    if (!*i) { *c = 0; return E_OUTOFMEMORY; }
-    (*i)[0] = IID_IAsyncAction;
-    *c = 1;
-    return S_OK;
+    return winrt_obj_get_iids( &media_async_action_type, c, i );
 }
 static HRESULT WINAPI aa_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.IAsyncAction", 31, n ); }
 static HRESULT WINAPI aa_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
@@ -1118,11 +1125,19 @@ struct media_streaming_info
 {
     const void *lpVtbl_si;
     const void *lpVtbl_si2;
-    LONG ref;
+    struct winrt_obj core;
     IInspectable *uri;
 };
 static const void * const si_vtbl[];
 static const void * const si2_vtbl[];
+
+static void WINAPI media_streaming_info_destroy( struct winrt_obj *obj )
+{
+    struct media_streaming_info *impl = CONTAINING_RECORD( obj, struct media_streaming_info, core );
+
+    if (impl->uri) IInspectable_Release( impl->uri );
+    free( impl );
+}
 
 static struct media_streaming_info *si_from_iface( void *iface )
 {
@@ -1133,33 +1148,24 @@ static struct media_streaming_info *si_from_iface( void *iface )
 static HRESULT WINAPI si_QI( void *iface, REFIID iid, void **out )
 {
     struct media_streaming_info *impl = si_from_iface( iface );
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaStreamingInfo_local ))
-        *out = &impl->lpVtbl_si;
-    else if (IsEqualGUID( iid, &IID_IMediaStreamingInfo2_local ))
-        *out = &impl->lpVtbl_si2;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI si_AddRef( void *iface ) { return InterlockedIncrement( &si_from_iface( iface )->ref ); }
+static ULONG WINAPI si_AddRef( void *iface )
+{
+    struct media_streaming_info *impl = si_from_iface( iface );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI si_Release( void *iface )
 {
     struct media_streaming_info *impl = si_from_iface( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->uri) IInspectable_Release( impl->uri );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI si_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI si_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &media_streaming_info_type, c, i );
+}
 static HRESULT WINAPI si_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Media.Core.MediaStreamingInfo", 39, n ); }
 static HRESULT WINAPI si_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI si_get_Uri( void *iface, void **out )
@@ -1197,12 +1203,21 @@ struct media_resource
 {
     const void *lpVtbl_mr;
     const void *lpVtbl_mr2;
-    LONG ref;
+    struct winrt_obj core;
     IInspectable *uri;
     struct media_streaming_info *si;
 };
 static const void * const mr_vtbl[];
 static const void * const mr2_vtbl[];
+
+static void WINAPI media_resource_destroy( struct winrt_obj *obj )
+{
+    struct media_resource *impl = CONTAINING_RECORD( obj, struct media_resource, core );
+
+    if (impl->uri) IInspectable_Release( impl->uri );
+    if (impl->si) winrt_obj_release( &impl->si->core );
+    free( impl );
+}
 
 static struct media_resource *mr_from_iface( void *iface )
 {
@@ -1218,12 +1233,14 @@ static HRESULT media_resource_create( IInspectable *uri, void **out )
     if (!(impl->si = calloc( 1, sizeof(*impl->si) ))) { free( impl ); return E_OUTOFMEMORY; }
     impl->lpVtbl_mr = mr_vtbl;
     impl->lpVtbl_mr2 = mr2_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &media_resource_type, &impl->lpVtbl_mr );
+    impl->core.tracker_face = media_ref_tracker_face;
     impl->uri = uri;
     if (uri) IInspectable_AddRef( uri );
     impl->si->lpVtbl_si = si_vtbl;
     impl->si->lpVtbl_si2 = si2_vtbl;
-    impl->si->ref = 1;
+    winrt_obj_init_flat( &impl->si->core, &media_streaming_info_type, &impl->si->lpVtbl_si );
+    impl->si->core.tracker_face = media_ref_tracker_face;
     impl->si->uri = uri;
     if (uri) IInspectable_AddRef( uri );
     *out = (void **)&impl->lpVtbl_mr;
@@ -1232,34 +1249,24 @@ static HRESULT media_resource_create( IInspectable *uri, void **out )
 static HRESULT WINAPI mr_QI( void *iface, REFIID iid, void **out )
 {
     struct media_resource *impl = mr_from_iface( iface );
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaResource_local ))
-        *out = &impl->lpVtbl_mr;
-    else if (IsEqualGUID( iid, &IID_IMediaResource2_local ))
-        *out = &impl->lpVtbl_mr2;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI mr_AddRef( void *iface ) { return InterlockedIncrement( &mr_from_iface( iface )->ref ); }
+static ULONG WINAPI mr_AddRef( void *iface )
+{
+    struct media_resource *impl = mr_from_iface( iface );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI mr_Release( void *iface )
 {
     struct media_resource *impl = mr_from_iface( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->uri) IInspectable_Release( impl->uri );
-        if (impl->si) InterlockedDecrement( &impl->si->ref );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI mr_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI mr_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &media_resource_type, c, i );
+}
 static HRESULT WINAPI mr_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Media.Core.MediaResource", 32, n ); }
 static HRESULT WINAPI mr_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI mr_get_Name( void *iface, void **out )
@@ -1280,7 +1287,7 @@ static HRESULT WINAPI mr2_get_CreateStreamingInfo( void *iface, void **out )
 {
     struct media_resource *impl = mr_from_iface( iface );
     if (!out) return E_POINTER;
-    InterlockedIncrement( &impl->si->ref );
+    winrt_obj_addref( &impl->si->core );
     *out = (void **)&impl->si->lpVtbl_si;
     return S_OK;
 }
@@ -1393,7 +1400,8 @@ static HRESULT media_source_create( IInspectable *uri, void **out )
     impl->lpVtbl_ms4 = ms4_vtbl;
     impl->lpVtbl_pb = mspb_vtbl;
     impl->lpVtbl_close = mscl_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &media_source_type, &impl->lpVtbl_ms2 );
+    impl->core.tracker_face = media_ref_tracker_face;
     impl->state = 2; /* Opened */
     impl->uri = uri;
     if (impl->uri) IInspectable_AddRef( impl->uri );
@@ -1406,35 +1414,21 @@ struct media_source_factory
     const void *lpVtbl_factory;
     const void *lpVtbl_statics;
     const void *lpVtbl_statics2;
+    struct winrt_obj core;
 };
 static struct media_source_factory media_source_factory_obj;
 
 static HRESULT WINAPI ms_fac_QI( void *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &media_source_factory_obj.lpVtbl_factory;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMediaSourceStatics_local ))
-    {
-        *out = &media_source_factory_obj.lpVtbl_statics;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMediaSourceStatics2_local ))
-    {
-        *out = &media_source_factory_obj.lpVtbl_statics2;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &media_source_factory_obj.core, iface, iid, out );
 }
-static ULONG WINAPI ms_fac_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI ms_fac_Release( void *iface ) { return 1; }
-static HRESULT WINAPI ms_fac_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI ms_fac_AddRef( void *iface ) { return winrt_obj_addref( &media_source_factory_obj.core ); }
+static ULONG WINAPI ms_fac_Release( void *iface ) { return winrt_obj_release( &media_source_factory_obj.core ); }
+static HRESULT WINAPI ms_fac_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &media_source_factory_type, c, i );
+}
 static HRESULT WINAPI ms_fac_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.Media.Core.MediaSource";
@@ -1500,7 +1494,7 @@ struct mpl_items_vec
     const void * const *vtbl_v;
     const void * const *vtbl_it;
     const void * const *vtbl_vv;
-    LONG ref;
+    struct winrt_obj core;
     void **items;
     UINT32 count;
     UINT32 cap;
@@ -1510,6 +1504,17 @@ static const void * const mpl_ov_vtbl[];
 static const void * const mpl_v_vtbl[];
 static const void * const mpl_it_vtbl[];
 static const void * const mpl_vv_vtbl[];
+
+static void WINAPI mpl_items_vec_destroy( struct winrt_obj *obj )
+{
+    struct mpl_items_vec *impl = CONTAINING_RECORD( obj, struct mpl_items_vec, core );
+    UINT32 i;
+
+    for (i = 0; i < impl->count; i++)
+        if (impl->items[i]) IUnknown_Release( (IUnknown *)impl->items[i] );
+    free( impl->items );
+    free( impl );
+}
 
 static struct mpl_items_vec *mpl_vec_from_iface( void *iface )
 {
@@ -1523,43 +1528,25 @@ static struct mpl_items_vec *mpl_vec_from_iface( void *iface )
 static HRESULT WINAPI mpl_vec_QI( void *iface, REFIID iid, void **out )
 {
     struct mpl_items_vec *impl = mpl_vec_from_iface( iface );
+
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IObservableVector_MediaPlaybackItem ))
-        *out = &impl->vtbl_ov;
-    else if (IsEqualGUID( iid, &IID_IVector_MediaPlaybackItem ))
-        *out = &impl->vtbl_v;
-    else if (IsEqualGUID( iid, &IID_IVectorView_MediaPlaybackItem ))
-        *out = &impl->vtbl_vv;
-    else if (IsEqualGUID( iid, &IID_IIterable_MediaPlaybackItem ))
-        *out = &impl->vtbl_it;
-    else
-    {
-        FIXME( "unsupported iid %s.\n", debugstr_guid( iid ) );
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI mpl_vec_AddRef( void *iface ) { return InterlockedIncrement( &mpl_vec_from_iface( iface )->ref ); }
+static ULONG WINAPI mpl_vec_AddRef( void *iface )
+{
+    struct mpl_items_vec *impl = mpl_vec_from_iface( iface );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI mpl_vec_Release( void *iface )
 {
     struct mpl_items_vec *impl = mpl_vec_from_iface( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        UINT32 i;
-        for (i = 0; i < impl->count; i++)
-            if (impl->items[i]) IUnknown_Release( (IUnknown *)impl->items[i] );
-        free( impl->items );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI mpl_vec_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI mpl_vec_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &mpl_items_vec_type, c, i );
+}
 static HRESULT WINAPI mpl_vec_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.Collections.IObservableVector`1<Windows.Media.Playback.MediaPlaybackItem>", 92, n ); }
 static HRESULT WINAPI mpl_vec_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI mpl_ov_add_VectorChanged( void *iface, void *h, EventRegistrationToken *tok ) { if (tok) tok->value = 1; return S_OK; }
@@ -1665,10 +1652,18 @@ struct mpl_iterator
     const void *const *vtbl;
     struct mpl_items_vec *vec;        /* ref-owned */
     UINT32 pos;
-    LONG ref;
+    struct winrt_obj core;
 };
 static const void * const mpl_iter_vtbl[];
 static const void * const mpl_it_vtbl[];
+
+static void WINAPI mpl_iterator_destroy( struct winrt_obj *obj )
+{
+    struct mpl_iterator *impl = CONTAINING_RECORD( obj, struct mpl_iterator, core );
+
+    winrt_obj_release( &impl->vec->core );
+    free( impl );
+}
 
 static struct mpl_iterator *mpl_iter_from_iface( void *iface )
 {
@@ -1683,35 +1678,25 @@ static const GUID IID_IIterator_MediaPlaybackItem =
 static HRESULT WINAPI mpl_iter_QI( void *iface, REFIID iid, void **out )
 {
     struct mpl_iterator *impl = mpl_iter_from_iface( iface );
+
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IIterator_MediaPlaybackItem ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI mpl_iter_AddRef( void *iface )
 {
-    return InterlockedIncrement( &mpl_iter_from_iface( iface )->ref );
+    struct mpl_iterator *impl = mpl_iter_from_iface( iface );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI mpl_iter_Release( void *iface )
 {
     struct mpl_iterator *impl = mpl_iter_from_iface( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        mpl_vec_Release( &impl->vec->vtbl_ov );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI mpl_iter_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI mpl_iter_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &mpl_iterator_type, c, i );
+}
 static HRESULT WINAPI mpl_iter_GetRCN( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Foundation.Collections.IIterator`1<Windows.Media.Playback.MediaPlaybackItem>", 89, n );
@@ -1775,9 +1760,10 @@ static HRESULT WINAPI mpl_it_First( void *iface, void **out )
     if (!(iter = calloc( 1, sizeof(*iter) ))) return E_OUTOFMEMORY;
     iter->vtbl = mpl_iter_vtbl;
     iter->vec = vec;
-    InterlockedIncrement( &vec->ref );
+    winrt_obj_addref( &vec->core );
     iter->pos = 0;
-    iter->ref = 1;
+    winrt_obj_init_flat( &iter->core, &mpl_iterator_type, &iter->vtbl );
+    iter->core.tracker_face = media_ref_tracker_face;
     *out = &iter->vtbl;
     return S_OK;
 }
@@ -1810,7 +1796,7 @@ struct media_playback_list
     const void * const *vtbl2;
     const void * const *vtbl3;
     const void * const *vtbl_src;
-    LONG ref;
+    struct winrt_obj core;
     struct mpl_items_vec *items;
     boolean auto_repeat;
     boolean shuffle;
@@ -1835,43 +1821,37 @@ static struct media_playback_list *mpl_from_iface( void *iface )
     return CONTAINING_RECORD( iface, struct media_playback_list, vtbl_src );
 }
 
+static void WINAPI media_playback_list_destroy( struct winrt_obj *obj )
+{
+    struct media_playback_list *impl = CONTAINING_RECORD( obj, struct media_playback_list, core );
+
+    if (impl->items) winrt_obj_release( &impl->items->core );
+    if (impl->starting_item) IUnknown_Release( (IUnknown *)impl->starting_item );
+    free( impl );
+}
+
 static HRESULT WINAPI mpl_QI( void *iface, REFIID iid, void **out )
 {
     struct media_playback_list *impl = mpl_from_iface( iface );
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
+
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaPlaybackList ))
-        *out = &impl->vtbl1;
-    else if (IsEqualGUID( iid, &IID_IMediaPlaybackList2 ))
-        *out = &impl->vtbl2;
-    else if (IsEqualGUID( iid, &IID_IMediaPlaybackList3 ))
-        *out = &impl->vtbl3;
-    else if (IsEqualGUID( iid, &IID_IMediaPlaybackSource ))
-        *out = &impl->vtbl_src;
-    else
-    {
-        FIXME( "unsupported iid %s.\n", debugstr_guid( iid ) );
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI mpl_AddRef( void *iface ) { return InterlockedIncrement( &mpl_from_iface( iface )->ref ); }
+static ULONG WINAPI mpl_AddRef( void *iface )
+{
+    struct media_playback_list *impl = mpl_from_iface( iface );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI mpl_Release( void *iface )
 {
     struct media_playback_list *impl = mpl_from_iface( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->items) mpl_vec_Release( &impl->items->vtbl_ov );
-        if (impl->starting_item) IUnknown_Release( (IUnknown *)impl->starting_item );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI mpl_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI mpl_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &media_playback_list_type, c, i );
+}
 static HRESULT WINAPI mpl_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Media.Playback.MediaPlaybackList", 40, n ); }
 static HRESULT WINAPI mpl_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI mpl_add_ev( void *iface, void *h, EventRegistrationToken *t ) {if (t) t->value = 1; return S_OK; }
@@ -1882,7 +1862,7 @@ static HRESULT WINAPI mpl_get_Items( void *iface, void **out )
     TRACE( "iface %p, out %p.\n", iface, out );
     if (!out) return E_POINTER;
     *out = &impl->items->vtbl_ov;
-    InterlockedIncrement( &impl->items->ref );
+    winrt_obj_addref( &impl->items->core );
     return S_OK;
 }
 static HRESULT WINAPI mpl_get_AutoRepeat( void *iface, boolean *v ) { TRACE( "enter\n" );if (v) *v = mpl_from_iface( iface )->auto_repeat; return S_OK; }
@@ -2032,32 +2012,34 @@ static const GUID IID_ITimeSpan =
 struct mpl_timespan
 {
     const void *const *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     INT64 duration;
 };
+static void WINAPI mpl_timespan_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct mpl_timespan, core ) );
+}
 static HRESULT WINAPI ts_QI( void *iface, REFIID iid, void **out )
 {
     struct mpl_timespan *impl = CONTAINING_RECORD( iface, struct mpl_timespan, vtbl );
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ITimeSpan ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI ts_AddRef( void *iface ) { return InterlockedIncrement( &CONTAINING_RECORD( iface, struct mpl_timespan, vtbl )->ref ); }
+static ULONG WINAPI ts_AddRef( void *iface )
+{
+    struct mpl_timespan *impl = CONTAINING_RECORD( iface, struct mpl_timespan, vtbl );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI ts_Release( void *iface )
 {
     struct mpl_timespan *impl = CONTAINING_RECORD( iface, struct mpl_timespan, vtbl );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI ts_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ts_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &mpl_timespan_type, c, i );
+}
 static HRESULT WINAPI ts_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.TimeSpan", 28, n ); }
 static HRESULT WINAPI ts_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI ts_get_Duration( void *iface, INT64 *v ) { if (v) *v = CONTAINING_RECORD( iface, struct mpl_timespan, vtbl )->duration; return S_OK; }
@@ -2071,7 +2053,8 @@ static HRESULT mpl_timespan_create( INT64 duration, void **out )
     if (!out) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = ts_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &mpl_timespan_type, &impl->vtbl );
+    impl->core.tracker_face = media_ref_tracker_face;
     impl->duration = duration;
     *out = (void **)&impl->vtbl;
     return S_OK;
@@ -2168,12 +2151,20 @@ struct media_playback_item
 {
     const void * const *vtbl1;
     const void * const *vtbl2;
-    LONG ref;
+    struct winrt_obj core;
     void *source;
 };
 
 static const void * const mpi1_vtbl[];
 static const void * const mpi2_vtbl[];
+
+static void WINAPI media_playback_item_destroy( struct winrt_obj *obj )
+{
+    struct media_playback_item *impl = CONTAINING_RECORD( obj, struct media_playback_item, core );
+
+    if (impl->source) IUnknown_Release( (IUnknown *)impl->source );
+    free( impl );
+}
 
 static struct media_playback_item *mpi_from_iface( void *iface )
 {
@@ -2185,40 +2176,29 @@ static struct media_playback_item *mpi_from_iface( void *iface )
 static HRESULT WINAPI mpi_QI( void *iface, REFIID iid, void **out )
 {
     struct media_playback_item *impl = mpi_from_iface( iface );
-    if (winrt_tracker_QI( iid, out, &reference_tracker_mpi )) return S_OK;
+
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaPlaybackItem ))
-        *out = &impl->vtbl1;
-    else if (IsEqualGUID( iid, &IID_IMediaPlaybackItem2 ))
-        *out = &impl->vtbl2;
-    else
-    {
-        FIXME( "unsupported iid %s.\n", debugstr_guid( iid ) );
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI mpi_AddRef( void *iface )
 {
+    struct media_playback_item *impl = mpi_from_iface( iface );
+
     TRACE( "iface %p\n", iface );
-    return InterlockedIncrement( &mpi_from_iface( iface )->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI mpi_Release( void *iface )
 {
     struct media_playback_item *impl = mpi_from_iface( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
+
     TRACE( "iface %p\n", iface );
-    if (!r)
-    {
-        if (impl->source) IUnknown_Release( (IUnknown *)impl->source );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI mpi_GetIids( void *iface, ULONG *c, IID **i ) {if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI mpi_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &media_playback_item_type, c, i );
+}
 static HRESULT WINAPI mpi_GetRCN( void *iface, HSTRING *n ) {return WindowsCreateString( L"Windows.Media.Playback.MediaPlaybackItem", 40, n ); }
 static HRESULT WINAPI mpi_GetTL( void *iface, TrustLevel *l ) {if (l) *l = BaseTrust; return S_OK; }
 
@@ -2236,32 +2216,34 @@ static HRESULT WINAPI mpi_get_MediaSource( void *iface, void **out )
 struct mpi_stub
 {
     const void * const *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     const WCHAR *rcn;
 };
+static void WINAPI mpi_stub_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct mpi_stub, core ) );
+}
 static HRESULT WINAPI stub_QI( void *iface, REFIID iid, void **out )
 {
     struct mpi_stub *impl = CONTAINING_RECORD( iface, struct mpi_stub, vtbl );
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI stub_AddRef( void *iface ) { return InterlockedIncrement( &CONTAINING_RECORD( iface, struct mpi_stub, vtbl )->ref ); }
+static ULONG WINAPI stub_AddRef( void *iface )
+{
+    struct mpi_stub *impl = CONTAINING_RECORD( iface, struct mpi_stub, vtbl );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI stub_Release( void *iface )
 {
     struct mpi_stub *impl = CONTAINING_RECORD( iface, struct mpi_stub, vtbl );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI stub_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI stub_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &mpi_stub_type, c, i );
+}
 static HRESULT WINAPI stub_GetRCN( void *iface, HSTRING *n )
 {
     struct mpi_stub *impl = CONTAINING_RECORD( iface, struct mpi_stub, vtbl );
@@ -2297,7 +2279,8 @@ static HRESULT mpi_stub_create( const void * const *vtbl, const WCHAR *rcn, void
     if (!out) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &mpi_stub_type, &impl->vtbl );
+    impl->core.tracker_face = media_ref_tracker_face;
     impl->rcn = rcn;
     *out = &impl->vtbl;
     return S_OK;
@@ -2343,7 +2326,8 @@ static HRESULT mpi_vector_create( const WCHAR *rcn, void **out )
     vec->vtbl_v = mpl_v_vtbl;
     vec->vtbl_it = mpl_it_vtbl;
     vec->vtbl_vv = mpl_vv_vtbl;
-    vec->ref = 1;
+    winrt_obj_init_flat( &vec->core, &mpl_items_vec_type, &vec->vtbl_ov );
+    vec->core.tracker_face = media_ref_tracker_face;
     *out = &vec->vtbl_ov;
     return S_OK;
 }
@@ -2423,7 +2407,8 @@ static HRESULT media_playback_item_create_builtin( void **out )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl1 = mpi1_vtbl;
     impl->vtbl2 = mpi2_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &media_playback_item_type, &impl->vtbl1 );
+    impl->core.tracker_face = media_mpi_tracker_face;
     *out = &impl->vtbl1;
     return S_OK;
 }
@@ -2458,21 +2443,25 @@ static HRESULT media_playback_item_create( void **out )
 
 static HRESULT WINAPI mpi_fac_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = iface;
-        IActivationFactory_AddRef( iface );
-        return S_OK;
-    }
-    FIXME( "unsupported iid %s.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct media_raw_factory *impl = (struct media_raw_factory *)iface;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI mpi_fac_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI mpi_fac_Release( IActivationFactory *iface ) { return 1; }
-static HRESULT WINAPI mpi_fac_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI mpi_fac_AddRef( IActivationFactory *iface )
+{
+    struct media_raw_factory *impl = (struct media_raw_factory *)iface;
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI mpi_fac_Release( IActivationFactory *iface )
+{
+    struct media_raw_factory *impl = (struct media_raw_factory *)iface;
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI mpi_fac_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &mpi_factory_type, c, i );
+}
 static HRESULT WINAPI mpi_fac_GetRCN( IActivationFactory *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Media.Playback.MediaPlaybackItem", 40, n ); }
 static HRESULT WINAPI mpi_fac_GetTL( IActivationFactory *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI mpi_fac_ActivateInstance( IActivationFactory *iface, IInspectable **out )
@@ -2490,23 +2479,29 @@ static const IActivationFactoryVtbl mpi_fac_vtbl =
     mpi_fac_GetIids, mpi_fac_GetRCN, mpi_fac_GetTL,
     mpi_fac_ActivateInstance,
 };
-static IActivationFactory mpi_factory_obj = { &mpi_fac_vtbl };
+static struct media_raw_factory mpi_factory_obj;
 
 static HRESULT WINAPI mpl_fac_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct media_raw_factory *impl = (struct media_raw_factory *)iface;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI mpl_fac_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI mpl_fac_Release( IActivationFactory *iface ) { return 1; }
-static HRESULT WINAPI mpl_fac_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI mpl_fac_AddRef( IActivationFactory *iface )
+{
+    struct media_raw_factory *impl = (struct media_raw_factory *)iface;
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI mpl_fac_Release( IActivationFactory *iface )
+{
+    struct media_raw_factory *impl = (struct media_raw_factory *)iface;
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI mpl_fac_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &mpl_factory_type, c, i );
+}
 static HRESULT WINAPI mpl_fac_GetRCN( IActivationFactory *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Media.Playback.MediaPlaybackList", 40, n ); }
 static HRESULT WINAPI mpl_fac_GetTL( IActivationFactory *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI mpl_fac_ActivateInstance( IActivationFactory *iface, IInspectable **out )
@@ -2520,12 +2515,14 @@ static HRESULT WINAPI mpl_fac_ActivateInstance( IActivationFactory *iface, IInsp
     vec->vtbl_v = mpl_v_vtbl;
     vec->vtbl_it = mpl_it_vtbl;
     vec->vtbl_vv = mpl_vv_vtbl;
-    vec->ref = 1;
+    winrt_obj_init_flat( &vec->core, &mpl_items_vec_type, &vec->vtbl_ov );
+    vec->core.tracker_face = media_ref_tracker_face;
     impl->vtbl1 = mpl1_vtbl;
     impl->vtbl2 = mpl2_vtbl;
     impl->vtbl3 = mpl3_vtbl;
     impl->vtbl_src = mpl_src_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &media_playback_list_type, &impl->vtbl1 );
+    impl->core.tracker_face = media_ref_tracker_face;
     impl->items = vec;
     impl->auto_play = TRUE;
     *out = (IInspectable *)&impl->vtbl1;
@@ -2537,7 +2534,7 @@ static const IActivationFactoryVtbl mpl_fac_vtbl =
     mpl_fac_GetIids, mpl_fac_GetRCN, mpl_fac_GetTL,
     mpl_fac_ActivateInstance,
 };
-static IActivationFactory mpl_factory_obj = { &mpl_fac_vtbl };
+static struct media_raw_factory mpl_factory_obj;
 
 /* Windows.Media.Protection.MediaProtectionManager (cycle 121): the ZuneMusic
  * bootstrap (C++/CX via vccorlib140_app) activates the manager during OnLaunched;
@@ -2550,32 +2547,35 @@ static const GUID IID_IMediaProtectionManager_local =
 struct media_protection_manager
 {
     const void **vtbl;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI media_protection_manager_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct media_protection_manager, core ) );
+}
 
 static HRESULT WINAPI mpm_QI( void *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
+    struct media_protection_manager *impl = iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMediaProtectionManager_local ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct media_protection_manager *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI mpm_AddRef( void *iface ) { return InterlockedIncrement( &((struct media_protection_manager *)iface)->ref ); }
+static ULONG WINAPI mpm_AddRef( void *iface )
+{
+    struct media_protection_manager *impl = iface;
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI mpm_Release( void *iface )
 {
     struct media_protection_manager *impl = iface;
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI mpm_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI mpm_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &media_protection_manager_type, c, i );
+}
 static HRESULT WINAPI mpm_GetRCN( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.Media.Protection.MediaProtectionManager";
@@ -2629,21 +2629,25 @@ static const void * const mpm_vtbl[] =
 
 static HRESULT WINAPI mpm_fac_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (winrt_tracker_QI( iid, out, &reference_tracker )) return S_OK;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = iface;
-        IActivationFactory_AddRef( iface );
-        return S_OK;
-    }
-    FIXME( "unsupported iid %s.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct media_raw_factory *impl = (struct media_raw_factory *)iface;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI mpm_fac_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI mpm_fac_Release( IActivationFactory *iface ) { return 1; }
-static HRESULT WINAPI mpm_fac_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI mpm_fac_AddRef( IActivationFactory *iface )
+{
+    struct media_raw_factory *impl = (struct media_raw_factory *)iface;
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI mpm_fac_Release( IActivationFactory *iface )
+{
+    struct media_raw_factory *impl = (struct media_raw_factory *)iface;
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI mpm_fac_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &mpm_factory_type, c, i );
+}
 static HRESULT WINAPI mpm_fac_GetRCN( IActivationFactory *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.Media.Protection.MediaProtectionManager";
@@ -2656,7 +2660,8 @@ static HRESULT WINAPI mpm_fac_ActivateInstance( IActivationFactory *iface, IInsp
     if (!out) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = mpm_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &media_protection_manager_type, &impl->vtbl );
+    impl->core.tracker_face = media_ref_tracker_face;
     *out = (IInspectable *)&impl->vtbl;
     return S_OK;
 }
@@ -2666,7 +2671,7 @@ static const IActivationFactoryVtbl mpm_fac_vtbl =
     mpm_fac_GetIids, mpm_fac_GetRCN, mpm_fac_GetTL,
     mpm_fac_ActivateInstance,
 };
-static IActivationFactory mpm_factory_obj = { &mpm_fac_vtbl };
+static struct media_raw_factory mpm_factory_obj;
 
 HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **out)
 {
@@ -2695,18 +2700,379 @@ HRESULT WINAPI DllGetActivationFactory(HSTRING classid, IActivationFactory **fac
     if (!wcscmp( buffer, L"Windows.Media.Audio.AudioGraphSettings" ))
         IActivationFactory_QueryInterface( audio_graph_settings_factory, &IID_IActivationFactory, (void **)factory );
     if (!wcscmp( buffer, L"Windows.Media.Core.CodecQuery" ))
-        IActivationFactory_QueryInterface( &codec_query_factory, &IID_IActivationFactory, (void **)factory );
+        IActivationFactory_QueryInterface( (IActivationFactory *)&codec_query_factory_obj.lpVtbl, &IID_IActivationFactory, (void **)factory );
     if (!wcscmp( buffer, L"Windows.Media.Core.CodecSubtypes" ))
         IActivationFactory_QueryInterface( (IActivationFactory *)&codec_subtypes_factory_obj.lpVtbl_factory, &IID_IActivationFactory, (void **)factory );
     if (!wcscmp( buffer, L"Windows.Media.Core.MediaSource" ))
         IActivationFactory_QueryInterface( (IActivationFactory *)&media_source_factory_obj.lpVtbl_factory, &IID_IActivationFactory, (void **)factory );
     if (!wcscmp( buffer, L"Windows.Media.Playback.MediaPlaybackList" ))
-        IActivationFactory_QueryInterface( &mpl_factory_obj, &IID_IActivationFactory, (void **)factory );
+        IActivationFactory_QueryInterface( (IActivationFactory *)&mpl_factory_obj.lpVtbl, &IID_IActivationFactory, (void **)factory );
     if (!wcscmp( buffer, L"Windows.Media.Playback.MediaPlaybackItem" ))
-        IActivationFactory_QueryInterface( &mpi_factory_obj, &IID_IActivationFactory, (void **)factory );
+        IActivationFactory_QueryInterface( (IActivationFactory *)&mpi_factory_obj.lpVtbl, &IID_IActivationFactory, (void **)factory );
     if (!wcscmp( buffer, L"Windows.Media.Protection.MediaProtectionManager" ))
-        IActivationFactory_QueryInterface( &mpm_factory_obj, &IID_IActivationFactory, (void **)factory );
+        IActivationFactory_QueryInterface( (IActivationFactory *)&mpm_factory_obj.lpVtbl, &IID_IActivationFactory, (void **)factory );
 
     if (*factory) return S_OK;
     return E_NOINTERFACE;
+}
+
+extern void editing_object_init( void );
+extern void transcoder_object_init( void );
+
+static const struct winrt_flat_face_entry reference_tracker_faces[] =
+{
+    { &IID_IReferenceTracker_wine, offsetof( struct reference_tracker, vtbl ) },
+};
+static const struct winrt_type reference_tracker_type =
+{
+    "Windows.Foundation.IReferenceTracker",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    reference_tracker_faces, ARRAY_SIZE( reference_tracker_faces ),
+};
+static const struct winrt_type reference_tracker_mpi_type =
+{
+    "Windows.Foundation.IReferenceTracker",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    reference_tracker_faces, ARRAY_SIZE( reference_tracker_faces ),
+};
+
+static const struct winrt_flat_face_entry appdata_map_faces[] =
+{
+    { NULL, offsetof( struct appdata_map, vtbl ) },
+};
+static const struct winrt_type appdata_map_type =
+{
+    "Windows.Foundation.Collections.IObservableMap`1<System.__wchar,java.lang.Object>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, appdata_map_destroy, NULL, 0,
+    appdata_map_faces, ARRAY_SIZE( appdata_map_faces ),
+};
+
+static const struct winrt_flat_face_entry appdata_container_faces[] =
+{
+    { NULL, offsetof( struct appdata_container, vtbl ) },
+};
+static const struct winrt_type appdata_container_type =
+{
+    "Windows.Storage.ApplicationDataContainer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, appdata_container_destroy, NULL, 0,
+    appdata_container_faces, ARRAY_SIZE( appdata_container_faces ),
+};
+
+static const struct winrt_flat_face_entry codec_info_faces[] =
+{
+    { &IID_ICodecInfo_local, offsetof( struct codec_info, lpVtbl ) },
+};
+static const struct winrt_type codec_info_type =
+{
+    "Windows.Media.Core.CodecInfo",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, codec_info_destroy, NULL, 0,
+    codec_info_faces, ARRAY_SIZE( codec_info_faces ),
+};
+
+static const struct winrt_flat_face_entry codec_iter_faces[] =
+{
+    { &IID_IIterator_CodecInfo, offsetof( struct codec_iter, lpVtbl ) },
+};
+static const struct winrt_type codec_iter_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<Windows.Media.Core.CodecInfo>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, codec_iter_destroy, NULL, 0,
+    codec_iter_faces, ARRAY_SIZE( codec_iter_faces ),
+};
+
+static const struct winrt_flat_face_entry codec_vec_view_faces[] =
+{
+    { &IID_IVectorView_CodecInfo, offsetof( struct codec_vec_view, lpVtbl_view ) },
+    { &IID_IIterable_CodecInfo, offsetof( struct codec_vec_view, lpVtbl_iterable ) },
+};
+static const struct winrt_type codec_vec_view_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1<Windows.Media.Core.CodecInfo>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, codec_vec_view_destroy, NULL, 0,
+    codec_vec_view_faces, ARRAY_SIZE( codec_vec_view_faces ),
+};
+
+static const struct winrt_flat_face_entry codec_async_op_faces[] =
+{
+    { &IID_IAsyncOperation_IVectorView_CodecInfo, offsetof( struct codec_async_op, lpVtbl_op ) },
+    { &IID_IAsyncInfo_local, offsetof( struct codec_async_op, lpVtbl_info ) },
+};
+static const struct winrt_type codec_async_op_type =
+{
+    "Windows.Foundation.IAsyncOperation`1<Windows.Foundation.Collections.IVectorView`1<Windows.Media.Core.CodecInfo>>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, codec_async_op_destroy, NULL, 0,
+    codec_async_op_faces, ARRAY_SIZE( codec_async_op_faces ),
+};
+
+static const struct winrt_flat_face_entry codec_query_faces[] =
+{
+    { &IID_ICodecQuery_local, offsetof( struct codec_query, lpVtbl ) },
+};
+static const struct winrt_type codec_query_type =
+{
+    "Windows.Media.Core.CodecQuery",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, codec_query_destroy, NULL, 0,
+    codec_query_faces, ARRAY_SIZE( codec_query_faces ),
+};
+
+static const struct winrt_flat_face_entry codec_query_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct media_raw_factory, lpVtbl ) },
+};
+static const struct winrt_type codec_query_factory_type =
+{
+    "Windows.Media.Core.CodecQuery",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    codec_query_factory_faces, ARRAY_SIZE( codec_query_factory_faces ),
+};
+
+static const struct winrt_flat_face_entry codec_subtypes_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct codec_subtypes_factory, lpVtbl_factory ) },
+    { &IID_ICodecSubtypesStatics_local, offsetof( struct codec_subtypes_factory, lpVtbl_statics ) },
+};
+static const struct winrt_type codec_subtypes_factory_type =
+{
+    "Windows.Media.Core.CodecSubtypes",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    codec_subtypes_factory_faces, ARRAY_SIZE( codec_subtypes_factory_faces ),
+};
+
+static const struct winrt_flat_face_entry media_source_faces[] =
+{
+    { &IID_IMediaSource2_local, offsetof( struct media_source, lpVtbl_ms2 ) },
+    { &IID_IMediaSource3_local, offsetof( struct media_source, lpVtbl_ms3 ) },
+    { &IID_IMediaSource4_local, offsetof( struct media_source, lpVtbl_ms4 ) },
+    { &IID_IMediaPlaybackSource_local, offsetof( struct media_source, lpVtbl_pb ) },
+    { &IID_IClosable_local, offsetof( struct media_source, lpVtbl_close ) },
+};
+static const struct winrt_type media_source_type =
+{
+    "Windows.Media.Core.MediaSource",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, media_source_destroy, NULL, 0,
+    media_source_faces, ARRAY_SIZE( media_source_faces ),
+};
+
+static const struct winrt_flat_face_entry media_async_action_faces[] =
+{
+    { &IID_IAsyncAction, offsetof( struct media_async_action, lpVtbl_aa ) },
+    { &IID_IAsyncInfo_local, offsetof( struct media_async_action, lpVtbl_aa ) },
+};
+static const struct winrt_type media_async_action_type =
+{
+    "Windows.Foundation.IAsyncAction",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, media_async_action_destroy, NULL, 0,
+    media_async_action_faces, ARRAY_SIZE( media_async_action_faces ),
+};
+
+static const struct winrt_flat_face_entry media_streaming_info_faces[] =
+{
+    { &IID_IMediaStreamingInfo_local, offsetof( struct media_streaming_info, lpVtbl_si ) },
+    { &IID_IMediaStreamingInfo2_local, offsetof( struct media_streaming_info, lpVtbl_si2 ) },
+};
+static const struct winrt_type media_streaming_info_type =
+{
+    "Windows.Media.Core.MediaStreamingInfo",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, media_streaming_info_destroy, NULL, 0,
+    media_streaming_info_faces, ARRAY_SIZE( media_streaming_info_faces ),
+};
+
+static const struct winrt_flat_face_entry media_resource_faces[] =
+{
+    { &IID_IMediaResource_local, offsetof( struct media_resource, lpVtbl_mr ) },
+    { &IID_IMediaResource2_local, offsetof( struct media_resource, lpVtbl_mr2 ) },
+};
+static const struct winrt_type media_resource_type =
+{
+    "Windows.Media.Core.MediaResource",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, media_resource_destroy, NULL, 0,
+    media_resource_faces, ARRAY_SIZE( media_resource_faces ),
+};
+
+static const struct winrt_flat_face_entry media_source_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct media_source_factory, lpVtbl_factory ) },
+    { &IID_IMediaSourceStatics_local, offsetof( struct media_source_factory, lpVtbl_statics ) },
+    { &IID_IMediaSourceStatics2_local, offsetof( struct media_source_factory, lpVtbl_statics2 ) },
+};
+static const struct winrt_type media_source_factory_type =
+{
+    "Windows.Media.Core.MediaSource",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    media_source_factory_faces, ARRAY_SIZE( media_source_factory_faces ),
+};
+
+static const struct winrt_flat_face_entry mpl_items_vec_faces[] =
+{
+    { &IID_IObservableVector_MediaPlaybackItem, offsetof( struct mpl_items_vec, vtbl_ov ) },
+    { &IID_IVector_MediaPlaybackItem, offsetof( struct mpl_items_vec, vtbl_v ) },
+    { &IID_IIterable_MediaPlaybackItem, offsetof( struct mpl_items_vec, vtbl_it ) },
+    { &IID_IVectorView_MediaPlaybackItem, offsetof( struct mpl_items_vec, vtbl_vv ) },
+};
+static const struct winrt_type mpl_items_vec_type =
+{
+    "Windows.Foundation.Collections.IObservableVector`1<Windows.Media.Playback.MediaPlaybackItem>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, mpl_items_vec_destroy, NULL, 0,
+    mpl_items_vec_faces, ARRAY_SIZE( mpl_items_vec_faces ),
+};
+
+static const struct winrt_flat_face_entry mpl_iterator_faces[] =
+{
+    { &IID_IIterator_MediaPlaybackItem, offsetof( struct mpl_iterator, vtbl ) },
+};
+static const struct winrt_type mpl_iterator_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<Windows.Media.Playback.MediaPlaybackItem>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, mpl_iterator_destroy, NULL, 0,
+    mpl_iterator_faces, ARRAY_SIZE( mpl_iterator_faces ),
+};
+
+static const struct winrt_flat_face_entry media_playback_list_faces[] =
+{
+    { &IID_IMediaPlaybackList, offsetof( struct media_playback_list, vtbl1 ) },
+    { &IID_IMediaPlaybackList2, offsetof( struct media_playback_list, vtbl2 ) },
+    { &IID_IMediaPlaybackList3, offsetof( struct media_playback_list, vtbl3 ) },
+    { &IID_IMediaPlaybackSource, offsetof( struct media_playback_list, vtbl_src ) },
+};
+static const struct winrt_type media_playback_list_type =
+{
+    "Windows.Media.Playback.MediaPlaybackList",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, media_playback_list_destroy, NULL, 0,
+    media_playback_list_faces, ARRAY_SIZE( media_playback_list_faces ),
+};
+
+static const struct winrt_flat_face_entry mpl_timespan_faces[] =
+{
+    { &IID_ITimeSpan, offsetof( struct mpl_timespan, vtbl ) },
+};
+static const struct winrt_type mpl_timespan_type =
+{
+    "Windows.Foundation.TimeSpan",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, mpl_timespan_destroy, NULL, 0,
+    mpl_timespan_faces, ARRAY_SIZE( mpl_timespan_faces ),
+};
+
+static const struct winrt_flat_face_entry media_playback_item_faces[] =
+{
+    { &IID_IMediaPlaybackItem, offsetof( struct media_playback_item, vtbl1 ) },
+    { &IID_IMediaPlaybackItem2, offsetof( struct media_playback_item, vtbl2 ) },
+};
+static const struct winrt_type media_playback_item_type =
+{
+    "Windows.Media.Playback.MediaPlaybackItem",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, media_playback_item_destroy, NULL, 0,
+    media_playback_item_faces, ARRAY_SIZE( media_playback_item_faces ),
+};
+
+static const struct winrt_flat_face_entry mpi_stub_faces[] =
+{
+    { NULL, offsetof( struct mpi_stub, vtbl ) },
+};
+static const struct winrt_type mpi_stub_type =
+{
+    "Windows.Media.Playback.MediaPlaybackStub",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, mpi_stub_destroy, NULL, 0,
+    mpi_stub_faces, ARRAY_SIZE( mpi_stub_faces ),
+};
+
+static const struct winrt_flat_face_entry media_protection_manager_faces[] =
+{
+    { &IID_IMediaProtectionManager_local, offsetof( struct media_protection_manager, vtbl ) },
+};
+static const struct winrt_type media_protection_manager_type =
+{
+    "Windows.Media.Protection.MediaProtectionManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, media_protection_manager_destroy, NULL, 0,
+    media_protection_manager_faces, ARRAY_SIZE( media_protection_manager_faces ),
+};
+
+static const struct winrt_flat_face_entry mpi_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct media_raw_factory, lpVtbl ) },
+};
+static const struct winrt_type mpi_factory_type =
+{
+    "Windows.Media.Playback.MediaPlaybackItem",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    mpi_factory_faces, ARRAY_SIZE( mpi_factory_faces ),
+};
+static const struct winrt_type mpl_factory_type =
+{
+    "Windows.Media.Playback.MediaPlaybackList",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    mpi_factory_faces, ARRAY_SIZE( mpi_factory_faces ),
+};
+static const struct winrt_type mpm_factory_type =
+{
+    "Windows.Media.Protection.MediaProtectionManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    mpi_factory_faces, ARRAY_SIZE( mpi_factory_faces ),
+};
+
+void windows_media_main_object_init( void )
+{
+    winrt_obj_init_flat( &reference_tracker.core, &reference_tracker_type, &reference_tracker.vtbl );
+    winrt_obj_init_flat( &reference_tracker_mpi.core, &reference_tracker_mpi_type, &reference_tracker_mpi.vtbl );
+
+    codec_query_factory_obj.lpVtbl = &cq_fac_vtbl;
+    winrt_obj_init_flat( &codec_query_factory_obj.core, &codec_query_factory_type,
+                         &codec_query_factory_obj.lpVtbl );
+    codec_query_factory_obj.core.tracker_face = media_ref_tracker_face;
+
+    winrt_obj_init_flat( &codec_subtypes_factory_obj.core, &codec_subtypes_factory_type,
+                         &codec_subtypes_factory_obj.lpVtbl_factory );
+    codec_subtypes_factory_obj.core.tracker_face = media_ref_tracker_face;
+
+    winrt_obj_init_flat( &media_source_factory_obj.core, &media_source_factory_type,
+                         &media_source_factory_obj.lpVtbl_factory );
+    media_source_factory_obj.core.tracker_face = media_ref_tracker_face;
+
+    mpi_factory_obj.lpVtbl = &mpi_fac_vtbl;
+    winrt_obj_init_flat( &mpi_factory_obj.core, &mpi_factory_type, &mpi_factory_obj.lpVtbl );
+    mpi_factory_obj.core.tracker_face = media_ref_tracker_face;
+
+    mpl_factory_obj.lpVtbl = &mpl_fac_vtbl;
+    winrt_obj_init_flat( &mpl_factory_obj.core, &mpl_factory_type, &mpl_factory_obj.lpVtbl );
+    mpl_factory_obj.core.tracker_face = media_ref_tracker_face;
+
+    mpm_factory_obj.lpVtbl = &mpm_fac_vtbl;
+    winrt_obj_init_flat( &mpm_factory_obj.core, &mpm_factory_type, &mpm_factory_obj.lpVtbl );
+    mpm_factory_obj.core.tracker_face = media_ref_tracker_face;
+}
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    if (reason == DLL_PROCESS_ATTACH)
+    {
+        windows_media_main_object_init();
+        editing_object_init();
+        transcoder_object_init();
+    }
+    return TRUE;
 }

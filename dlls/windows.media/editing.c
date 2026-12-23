@@ -28,6 +28,24 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(media);
 
+struct media_raw_factory
+{
+    const void *lpVtbl;
+    struct winrt_obj core;
+};
+static struct media_raw_factory clip_factory_obj;
+static struct media_raw_factory composition_factory_obj;
+
+static const struct winrt_type image_stream_type;
+static const struct winrt_type read_buffer_async_op_type;
+static const struct winrt_type thumbnail_async_op_type;
+static const struct winrt_type media_clip_type;
+static const struct winrt_type clip_async_op_type;
+static const struct winrt_type media_clip_factory_type;
+static const struct winrt_type media_clip_vector_type;
+static const struct winrt_type media_composition_type;
+static const struct winrt_type media_composition_factory_type;
+
 static const GUID guid_IMediaCompositionStatics = {0x87a08f04, 0xe32a, 0x45ce, {0x8f, 0x66, 0xa3, 0x0d, 0xf0, 0x76, 0x62, 0x24}};
 static const GUID guid_IMediaComposition        = {0x2e06e605, 0xdc71, 0x41d6, {0xb8, 0x37, 0x2d, 0xb1, 0x4a, 0x29, 0x47}};
 static const GUID guid_IMediaComposition2       = {0xa59e5372, 0x2366, 0x492c, {0xbe, 0xc8, 0xe6, 0xdf, 0xba, 0x6d, 0x02, 0x81}};
@@ -72,7 +90,7 @@ struct image_stream
     const void *vtbl_ras;
     const void *vtbl_stream;
     const void *vtbl_async_info;
-    LONG ref;
+    struct winrt_obj core;
     struct bmp_image bmp;
     UINT64 pos;
 };
@@ -83,33 +101,33 @@ struct read_buffer_async_op
 {
     const void *vtbl_op;
     const void *vtbl_info;
-    LONG ref;
+    struct winrt_obj core;
     void *buffer;
     void *completed_handler;
 };
 
 static HRESULT WINAPI read_buffer_op_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAsyncOperationWithProgress_IBuffer_UINT32 ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = (void *)((BYTE *)iface + sizeof(void *));
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct read_buffer_async_op *impl = iface;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
-static ULONG WINAPI read_buffer_op_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI read_buffer_op_Release( void *iface ) { return 1; }
-static HRESULT WINAPI read_buffer_op_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static ULONG WINAPI read_buffer_op_AddRef( void *iface )
+{
+    struct read_buffer_async_op *impl = iface;
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI read_buffer_op_Release( void *iface )
+{
+    struct read_buffer_async_op *impl = iface;
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI read_buffer_op_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &read_buffer_async_op_type, c, i );
+}
 static HRESULT WINAPI read_buffer_op_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Foundation.IAsyncOperationWithProgress`2<Windows.Storage.Streams.IBuffer, UInt32>", 87, n );
@@ -155,9 +173,20 @@ static HRESULT WINAPI read_buffer_info_QueryInterface( void *iface, REFIID iid, 
     void *op = (void *)((BYTE *)iface - sizeof(void *));
     return read_buffer_op_QueryInterface( op, iid, out );
 }
-static ULONG WINAPI read_buffer_info_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI read_buffer_info_Release( void *iface ) { return 1; }
-static HRESULT WINAPI read_buffer_info_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static ULONG WINAPI read_buffer_info_AddRef( void *iface )
+{
+    struct read_buffer_async_op *impl = (struct read_buffer_async_op *)((BYTE *)iface - sizeof(void *));
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI read_buffer_info_Release( void *iface )
+{
+    struct read_buffer_async_op *impl = (struct read_buffer_async_op *)((BYTE *)iface - sizeof(void *));
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI read_buffer_info_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &read_buffer_async_op_type, c, i );
+}
 static HRESULT WINAPI read_buffer_info_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Foundation.IAsyncInfo", 29, n );
@@ -190,58 +219,42 @@ static HRESULT create_read_buffer_async_op( void *buffer, void **out )
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl_op = read_buffer_op_vtbl;
     impl->vtbl_info = read_buffer_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &read_buffer_async_op_type, &impl->vtbl_op );
     impl->buffer = buffer;
     *out = impl;
     return S_OK;
+}
+
+static void WINAPI image_stream_destroy( struct winrt_obj *obj )
+{
+    struct image_stream *impl = CONTAINING_RECORD( obj, struct image_stream, core );
+    free( impl );
 }
 
 static HRESULT WINAPI image_stream_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct image_stream *impl = iface;
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IRandomAccessStreamWithContentType ) ||
-        IsEqualGUID( iid, &IID_IRandomAccessStream ) ||
-        IsEqualGUID( iid, &IID_IInputStream ) ||
-        IsEqualGUID( iid, &IID_IOutputStream ) ||
-        IsEqualGUID( iid, &IID_IContentTypeProvider ) ||
-        IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->vtbl_ras;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStream ) || IsEqualGUID( iid, &IID_ISequentialStream ))
-    {
-        *out = &impl->vtbl_stream;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "image_stream %s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI image_stream_AddRef( void *iface )
 {
     struct image_stream *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI image_stream_Release( void *iface )
 {
     struct image_stream *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
-static HRESULT WINAPI image_stream_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI image_stream_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &image_stream_type, c, i );
+}
 static HRESULT WINAPI image_stream_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Graphics.Imaging.ImageStream", 35, n );
@@ -466,7 +479,7 @@ static HRESULT create_image_stream( void **out )
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl_ras = image_stream_ras_vtbl;
     impl->vtbl_stream = image_stream_stream_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &image_stream_type, &impl->vtbl_ras );
     init_bmp_image( &impl->bmp );
     *out = impl;
     return S_OK;
@@ -478,31 +491,31 @@ struct thumbnail_async_op
 {
     const void *vtbl_op;
     const void *vtbl_info;
-    LONG ref;
+    struct winrt_obj core;
     void *stream;
 };
 
 static HRESULT WINAPI thumb_op_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &guid_IAsyncOperation_ImageStream ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = (void *)((BYTE *)iface + sizeof(void *));
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct thumbnail_async_op *impl = iface;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI thumb_op_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI thumb_op_Release( void *iface ) { return 1; }
-static HRESULT WINAPI thumb_op_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static ULONG WINAPI thumb_op_AddRef( void *iface )
+{
+    struct thumbnail_async_op *impl = iface;
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI thumb_op_Release( void *iface )
+{
+    struct thumbnail_async_op *impl = iface;
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI thumb_op_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &thumbnail_async_op_type, c, i );
+}
 static HRESULT WINAPI thumb_op_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Foundation.IAsyncOperation`1<Windows.Graphics.Imaging.ImageStream>", 69, n );
@@ -544,9 +557,20 @@ static HRESULT WINAPI thumb_info_QueryInterface( void *iface, REFIID iid, void *
     void *op = (void *)((BYTE *)iface - sizeof(void *));
     return thumb_op_QueryInterface( op, iid, out );
 }
-static ULONG WINAPI thumb_info_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI thumb_info_Release( void *iface ) { return 1; }
-static HRESULT WINAPI thumb_info_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static ULONG WINAPI thumb_info_AddRef( void *iface )
+{
+    struct thumbnail_async_op *impl = (struct thumbnail_async_op *)((BYTE *)iface - sizeof(void *));
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI thumb_info_Release( void *iface )
+{
+    struct thumbnail_async_op *impl = (struct thumbnail_async_op *)((BYTE *)iface - sizeof(void *));
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI thumb_info_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &thumbnail_async_op_type, c, i );
+}
 static HRESULT WINAPI thumb_info_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Foundation.IAsyncInfo", 29, n );
@@ -579,7 +603,7 @@ static HRESULT create_thumbnail_async_op( void **out )
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl_op = thumb_op_vtbl;
     impl->vtbl_info = thumb_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &thumbnail_async_op_type, &impl->vtbl_op );
     create_image_stream( &impl->stream );
     *out = impl;
     return S_OK;
@@ -590,45 +614,39 @@ static HRESULT create_thumbnail_async_op( void **out )
 struct media_clip
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     IStorageFile *file;
 };
+
+static void WINAPI media_clip_destroy( struct winrt_obj *obj )
+{
+    struct media_clip *impl = CONTAINING_RECORD( obj, struct media_clip, core );
+
+    if (impl->file) IStorageFile_Release( impl->file );
+    free( impl );
+}
 
 static HRESULT WINAPI clip_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct media_clip *impl = iface;
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &guid_IMediaClip ))
-    {
-        *out = impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "clip %s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI clip_AddRef( void *iface )
 {
     struct media_clip *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI clip_Release( void *iface )
 {
     struct media_clip *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->file) IStorageFile_Release( impl->file );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI clip_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI clip_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &media_clip_type, c, i );
+}
 static HRESULT WINAPI clip_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Media.Editing.MediaClip", 31, n );
@@ -687,7 +705,7 @@ static HRESULT create_media_clip( IStorageFile *file, void **out )
     struct media_clip *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl = media_clip_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &media_clip_type, &impl->vtbl );
     impl->file = file;
     if (file) IStorageFile_AddRef( file );
     *out = impl;
@@ -700,31 +718,31 @@ struct clip_async_op
 {
     const void *vtbl_op;
     const void *vtbl_info;
-    LONG ref;
+    struct winrt_obj core;
     void *clip;
 };
 
 static HRESULT WINAPI clip_op_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &guid_IAsyncOperation_MediaClip ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = (void *)((BYTE *)iface + sizeof(void *));
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct clip_async_op *impl = iface;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI clip_op_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI clip_op_Release( void *iface ) { return 1; }
-static HRESULT WINAPI clip_op_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static ULONG WINAPI clip_op_AddRef( void *iface )
+{
+    struct clip_async_op *impl = iface;
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI clip_op_Release( void *iface )
+{
+    struct clip_async_op *impl = iface;
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI clip_op_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &clip_async_op_type, c, i );
+}
 static HRESULT WINAPI clip_op_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Foundation.IAsyncOperation`1<Windows.Media.Editing.MediaClip>", 66, n );
@@ -766,9 +784,20 @@ static HRESULT WINAPI clip_info_QueryInterface( void *iface, REFIID iid, void **
     void *op = (void *)((BYTE *)iface - sizeof(void *));
     return clip_op_QueryInterface( op, iid, out );
 }
-static ULONG WINAPI clip_info_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI clip_info_Release( void *iface ) { return 1; }
-static HRESULT WINAPI clip_info_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static ULONG WINAPI clip_info_AddRef( void *iface )
+{
+    struct clip_async_op *impl = (struct clip_async_op *)((BYTE *)iface - sizeof(void *));
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI clip_info_Release( void *iface )
+{
+    struct clip_async_op *impl = (struct clip_async_op *)((BYTE *)iface - sizeof(void *));
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI clip_info_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &clip_async_op_type, c, i );
+}
 static HRESULT WINAPI clip_info_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Foundation.IAsyncInfo", 29, n );
@@ -801,7 +830,7 @@ static HRESULT create_clip_async_op( IStorageFile *file, void **out )
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl_op = clip_op_vtbl;
     impl->vtbl_info = clip_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &clip_async_op_type, &impl->vtbl_op );
     create_media_clip( file, &impl->clip );
     *out = impl;
     return S_OK;
@@ -811,23 +840,25 @@ static HRESULT create_clip_async_op( IStorageFile *file, void **out )
 
 static HRESULT WINAPI clip_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    HRESULT hr;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &guid_IMediaClipStatics ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    hr = winrt_tracker_face( iface, iid, out );
-    if (hr != E_NOINTERFACE) return hr;
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct media_raw_factory *impl = iface;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI clip_factory_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI clip_factory_Release( void *iface ) { return 1; }
-static HRESULT WINAPI clip_factory_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static ULONG WINAPI clip_factory_AddRef( void *iface )
+{
+    struct media_raw_factory *impl = iface;
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI clip_factory_Release( void *iface )
+{
+    struct media_raw_factory *impl = iface;
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI clip_factory_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &media_clip_factory_type, c, i );
+}
 static HRESULT WINAPI clip_factory_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Media.Editing.MediaClip", 31, n );
@@ -870,59 +901,51 @@ static const void *media_clip_factory_vtbl[] =
     clip_statics_CreateFromImageFileAsync,
 };
 
-static const void *media_clip_factory_inst = media_clip_factory_vtbl;
-IActivationFactory *media_clip_factory = (IActivationFactory *)&media_clip_factory_inst;
+IActivationFactory *media_clip_factory = (IActivationFactory *)&clip_factory_obj.lpVtbl;
 
 /* --- media_clip_vector (IVector<MediaClip*>) --- */
 
 struct media_clip_vector
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     void **items;
     UINT32 count;
     UINT32 capacity;
 };
 
+static void WINAPI media_clip_vector_destroy( struct winrt_obj *obj )
+{
+    struct media_clip_vector *impl = CONTAINING_RECORD( obj, struct media_clip_vector, core );
+    UINT32 i;
+
+    for (i = 0; i < impl->count; i++)
+        if (impl->items[i]) IUnknown_Release( (IUnknown *)impl->items[i] );
+    free( impl->items );
+    free( impl );
+}
+
 static HRESULT WINAPI vector_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct media_clip_vector *impl = iface;
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &guid_IVector_MediaClip ) ||
-        IsEqualGUID( iid, &guid_IIterable_MediaClip ))
-    {
-        *out = impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "vector %s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI vector_AddRef( void *iface )
 {
     struct media_clip_vector *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI vector_Release( void *iface )
 {
     struct media_clip_vector *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        UINT32 i;
-        for (i = 0; i < impl->count; i++)
-            if (impl->items[i]) IUnknown_Release( (IUnknown *)impl->items[i] );
-        free( impl->items );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI vector_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI vector_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &media_clip_vector_type, c, i );
+}
 static HRESULT WINAPI vector_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Foundation.Collections.IVector`1<Windows.Media.Editing.MediaClip>", 71, n );
@@ -1095,7 +1118,7 @@ static HRESULT create_media_clip_vector( void **out )
     struct media_clip_vector *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl = media_clip_vector_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &media_clip_vector_type, &impl->vtbl );
     *out = impl;
     return S_OK;
 }
@@ -1106,9 +1129,17 @@ struct media_composition
 {
     const void *vtbl_comp;
     const void *vtbl_comp2;
-    LONG ref;
+    struct winrt_obj core;
     void *clips;
 };
+
+static void WINAPI media_composition_destroy( struct winrt_obj *obj )
+{
+    struct media_composition *impl = CONTAINING_RECORD( obj, struct media_composition, core );
+
+    if (impl->clips) IUnknown_Release( (IUnknown *)impl->clips );
+    free( impl );
+}
 
 static inline struct media_composition *impl_from_IMediaComposition2( void *iface )
 {
@@ -1119,44 +1150,23 @@ static HRESULT WINAPI comp_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct media_composition *impl = iface;
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &guid_IMediaComposition ))
-    {
-        *out = &impl->vtbl_comp;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &guid_IMediaComposition2 ))
-    {
-        *out = &impl->vtbl_comp2;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    FIXME( "composition %s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI comp_AddRef( void *iface )
 {
     struct media_composition *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI comp_Release( void *iface )
 {
     struct media_composition *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->clips) IUnknown_Release( (IUnknown *)impl->clips );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI comp_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI comp_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &media_composition_type, c, i );
+}
 static HRESULT WINAPI comp_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Media.Editing.MediaComposition", 38, n );
@@ -1238,7 +1248,10 @@ static ULONG WINAPI comp2_Release( void *iface )
     struct media_composition *impl = impl_from_IMediaComposition2( iface );
     return comp_Release( impl );
 }
-static HRESULT WINAPI comp2_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI comp2_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &media_composition_type, c, i );
+}
 static HRESULT WINAPI comp2_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Media.Editing.MediaComposition", 38, n );
@@ -1263,7 +1276,7 @@ static HRESULT create_media_composition( void **out )
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl_comp = media_composition_vtbl;
     impl->vtbl_comp2 = media_composition2_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &media_composition_type, &impl->vtbl_comp );
     create_media_clip_vector( &impl->clips );
     *out = impl;
     return S_OK;
@@ -1273,23 +1286,25 @@ static HRESULT create_media_composition( void **out )
 
 static HRESULT WINAPI comp_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    HRESULT hr;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &guid_IMediaCompositionStatics ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    hr = winrt_tracker_face( iface, iid, out );
-    if (hr != E_NOINTERFACE) return hr;
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct media_raw_factory *impl = iface;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI comp_factory_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI comp_factory_Release( void *iface ) { return 1; }
-static HRESULT WINAPI comp_factory_GetIids( void *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static ULONG WINAPI comp_factory_AddRef( void *iface )
+{
+    struct media_raw_factory *impl = iface;
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI comp_factory_Release( void *iface )
+{
+    struct media_raw_factory *impl = iface;
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI comp_factory_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &media_composition_factory_type, c, i );
+}
 static HRESULT WINAPI comp_factory_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Media.Editing.MediaComposition", 38, n );
@@ -1318,5 +1333,136 @@ static const void *media_composition_factory_vtbl[] =
     comp_statics_LoadAsync,
 };
 
-static const void *media_composition_factory_inst = media_composition_factory_vtbl;
-IActivationFactory *media_composition_factory = (IActivationFactory *)&media_composition_factory_inst;
+IActivationFactory *media_composition_factory = (IActivationFactory *)&composition_factory_obj.lpVtbl;
+
+static const struct winrt_flat_face_entry image_stream_faces[] =
+{
+    { &IID_IRandomAccessStreamWithContentType, offsetof( struct image_stream, vtbl_ras ) },
+    { &IID_IRandomAccessStream, offsetof( struct image_stream, vtbl_ras ) },
+    { &IID_IInputStream, offsetof( struct image_stream, vtbl_ras ) },
+    { &IID_IOutputStream, offsetof( struct image_stream, vtbl_ras ) },
+    { &IID_IContentTypeProvider, offsetof( struct image_stream, vtbl_ras ) },
+    { &IID_IClosable, offsetof( struct image_stream, vtbl_ras ) },
+    { &IID_IStream, offsetof( struct image_stream, vtbl_stream ) },
+    { &IID_ISequentialStream, offsetof( struct image_stream, vtbl_stream ) },
+};
+static const struct winrt_type image_stream_type =
+{
+    "Windows.Graphics.Imaging.ImageStream",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, image_stream_destroy, NULL, 0,
+    image_stream_faces, ARRAY_SIZE( image_stream_faces ),
+};
+
+static const struct winrt_flat_face_entry read_buffer_async_op_faces[] =
+{
+    { &IID_IAsyncOperationWithProgress_IBuffer_UINT32, offsetof( struct read_buffer_async_op, vtbl_op ) },
+    { &IID_IAsyncInfo, offsetof( struct read_buffer_async_op, vtbl_info ) },
+};
+static const struct winrt_type read_buffer_async_op_type =
+{
+    "Windows.Foundation.IAsyncOperationWithProgress`2<Windows.Storage.Streams.IBuffer, UInt32>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    read_buffer_async_op_faces, ARRAY_SIZE( read_buffer_async_op_faces ),
+};
+
+static const struct winrt_flat_face_entry thumbnail_async_op_faces[] =
+{
+    { &guid_IAsyncOperation_ImageStream, offsetof( struct thumbnail_async_op, vtbl_op ) },
+    { &IID_IAsyncInfo, offsetof( struct thumbnail_async_op, vtbl_info ) },
+};
+static const struct winrt_type thumbnail_async_op_type =
+{
+    "Windows.Foundation.IAsyncOperation`1<Windows.Graphics.Imaging.ImageStream>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    thumbnail_async_op_faces, ARRAY_SIZE( thumbnail_async_op_faces ),
+};
+
+static const struct winrt_flat_face_entry media_clip_faces[] =
+{
+    { &guid_IMediaClip, offsetof( struct media_clip, vtbl ) },
+};
+static const struct winrt_type media_clip_type =
+{
+    "Windows.Media.Editing.MediaClip",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, media_clip_destroy, NULL, 0,
+    media_clip_faces, ARRAY_SIZE( media_clip_faces ),
+};
+
+static const struct winrt_flat_face_entry clip_async_op_faces[] =
+{
+    { &guid_IAsyncOperation_MediaClip, offsetof( struct clip_async_op, vtbl_op ) },
+    { &IID_IAsyncInfo, offsetof( struct clip_async_op, vtbl_info ) },
+};
+static const struct winrt_type clip_async_op_type =
+{
+    "Windows.Foundation.IAsyncOperation`1<Windows.Media.Editing.MediaClip>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    clip_async_op_faces, ARRAY_SIZE( clip_async_op_faces ),
+};
+
+static const struct winrt_flat_face_entry media_clip_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct media_raw_factory, lpVtbl ) },
+    { &guid_IMediaClipStatics, offsetof( struct media_raw_factory, lpVtbl ) },
+};
+static const struct winrt_type media_clip_factory_type =
+{
+    "Windows.Media.Editing.MediaClip",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    media_clip_factory_faces, ARRAY_SIZE( media_clip_factory_faces ),
+};
+
+static const struct winrt_flat_face_entry media_clip_vector_faces[] =
+{
+    { &guid_IVector_MediaClip, offsetof( struct media_clip_vector, vtbl ) },
+    { &guid_IIterable_MediaClip, offsetof( struct media_clip_vector, vtbl ) },
+};
+static const struct winrt_type media_clip_vector_type =
+{
+    "Windows.Foundation.Collections.IVector`1<Windows.Media.Editing.MediaClip>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, media_clip_vector_destroy, NULL, 0,
+    media_clip_vector_faces, ARRAY_SIZE( media_clip_vector_faces ),
+};
+
+static const struct winrt_flat_face_entry media_composition_faces[] =
+{
+    { &guid_IMediaComposition, offsetof( struct media_composition, vtbl_comp ) },
+    { &guid_IMediaComposition2, offsetof( struct media_composition, vtbl_comp2 ) },
+};
+static const struct winrt_type media_composition_type =
+{
+    "Windows.Media.Editing.MediaComposition",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, media_composition_destroy, NULL, 0,
+    media_composition_faces, ARRAY_SIZE( media_composition_faces ),
+};
+
+static const struct winrt_flat_face_entry media_composition_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct media_raw_factory, lpVtbl ) },
+    { &guid_IMediaCompositionStatics, offsetof( struct media_raw_factory, lpVtbl ) },
+};
+static const struct winrt_type media_composition_factory_type =
+{
+    "Windows.Media.Editing.MediaComposition",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    media_composition_factory_faces, ARRAY_SIZE( media_composition_factory_faces ),
+};
+
+void editing_object_init( void )
+{
+    clip_factory_obj.lpVtbl = media_clip_factory_vtbl;
+    winrt_obj_init_flat( &clip_factory_obj.core, &media_clip_factory_type,
+                         &clip_factory_obj.lpVtbl );
+    composition_factory_obj.lpVtbl = media_composition_factory_vtbl;
+    winrt_obj_init_flat( &composition_factory_obj.core, &media_composition_factory_type,
+                         &composition_factory_obj.lpVtbl );
+}

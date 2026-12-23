@@ -22,6 +22,12 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(media);
 
+static const struct winrt_type transcode_action_type;
+static const struct winrt_type prepare_transcode_result_type;
+static const struct winrt_type prepare_transcode_async_op_type;
+static const struct winrt_type media_transcoder_type;
+static const struct winrt_type media_transcoder_statics_type;
+
 #ifndef AsyncStatus_Completed
 #define AsyncStatus_Completed Completed
 #endif
@@ -32,7 +38,7 @@ struct transcode_action
 {
     IAsyncActionWithProgress_DOUBLE IAsyncActionWithProgress_DOUBLE_iface;
     IAsyncInfo IAsyncInfo_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     IAsyncActionProgressHandler_DOUBLE *progress_handler;
     IAsyncActionWithProgressCompletedHandler_DOUBLE *completed_handler;
@@ -48,58 +54,40 @@ static inline struct transcode_action *impl_from_action_IAsyncInfo( IAsyncInfo *
     return CONTAINING_RECORD( iface, struct transcode_action, IAsyncInfo_iface );
 }
 
+static void WINAPI transcode_action_destroy( struct winrt_obj *obj )
+{
+    struct transcode_action *impl = CONTAINING_RECORD( obj, struct transcode_action, core );
+
+    if (impl->progress_handler) IAsyncActionProgressHandler_DOUBLE_Release( impl->progress_handler );
+    if (impl->completed_handler) IAsyncActionWithProgressCompletedHandler_DOUBLE_Release( impl->completed_handler );
+    free( impl );
+}
+
 static HRESULT WINAPI transcode_action_QueryInterface( IAsyncActionWithProgress_DOUBLE *iface, REFIID iid, void **out )
 {
     struct transcode_action *impl = impl_from_IAsyncActionWithProgress_DOUBLE( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAsyncActionWithProgress_DOUBLE ))
-    {
-        *out = &impl->IAsyncActionWithProgress_DOUBLE_iface;
-        IAsyncActionWithProgress_DOUBLE_AddRef( iface );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = &impl->IAsyncInfo_iface;
-        IAsyncInfo_AddRef( &impl->IAsyncInfo_iface );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI transcode_action_AddRef( IAsyncActionWithProgress_DOUBLE *iface )
 {
     struct transcode_action *impl = impl_from_IAsyncActionWithProgress_DOUBLE( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI transcode_action_Release( IAsyncActionWithProgress_DOUBLE *iface )
 {
     struct transcode_action *impl = impl_from_IAsyncActionWithProgress_DOUBLE( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        if (impl->progress_handler) IAsyncActionProgressHandler_DOUBLE_Release( impl->progress_handler );
-        if (impl->completed_handler) IAsyncActionWithProgressCompletedHandler_DOUBLE_Release( impl->completed_handler );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI transcode_action_GetIids( IAsyncActionWithProgress_DOUBLE *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &transcode_action_type, iid_count, iids );
 }
 
 static HRESULT WINAPI transcode_action_GetRuntimeClassName( IAsyncActionWithProgress_DOUBLE *iface, HSTRING *class_name )
@@ -207,8 +195,7 @@ static ULONG WINAPI action_async_info_Release( IAsyncInfo *iface )
 
 static HRESULT WINAPI action_async_info_GetIids( IAsyncInfo *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &transcode_action_type, iid_count, iids );
 }
 
 static HRESULT WINAPI action_async_info_GetRuntimeClassName( IAsyncInfo *iface, HSTRING *class_name )
@@ -274,7 +261,8 @@ static HRESULT transcode_action_create( IAsyncActionWithProgress_DOUBLE **out )
 
     impl->IAsyncActionWithProgress_DOUBLE_iface.lpVtbl = &transcode_action_vtbl;
     impl->IAsyncInfo_iface.lpVtbl = &action_async_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &transcode_action_type,
+                         &impl->IAsyncActionWithProgress_DOUBLE_iface );
 
     *out = &impl->IAsyncActionWithProgress_DOUBLE_iface;
     return S_OK;
@@ -285,7 +273,7 @@ static HRESULT transcode_action_create( IAsyncActionWithProgress_DOUBLE **out )
 struct prepare_transcode_result
 {
     IPrepareTranscodeResult IPrepareTranscodeResult_iface;
-    LONG ref;
+    struct winrt_obj core;
     WCHAR *src_path;
     WCHAR *dst_path;
 };
@@ -295,51 +283,41 @@ static inline struct prepare_transcode_result *impl_from_IPrepareTranscodeResult
     return CONTAINING_RECORD( iface, struct prepare_transcode_result, IPrepareTranscodeResult_iface );
 }
 
+static void WINAPI prepare_transcode_result_destroy( struct winrt_obj *obj )
+{
+    struct prepare_transcode_result *impl =
+        CONTAINING_RECORD( obj, struct prepare_transcode_result, core );
+
+    free( impl->src_path );
+    free( impl->dst_path );
+    free( impl );
+}
+
 static HRESULT WINAPI prepare_result_QueryInterface( IPrepareTranscodeResult *iface, REFIID iid, void **out )
 {
     struct prepare_transcode_result *impl = impl_from_IPrepareTranscodeResult( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IPrepareTranscodeResult ))
-    {
-        *out = &impl->IPrepareTranscodeResult_iface;
-        IPrepareTranscodeResult_AddRef( iface );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI prepare_result_AddRef( IPrepareTranscodeResult *iface )
 {
     struct prepare_transcode_result *impl = impl_from_IPrepareTranscodeResult( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI prepare_result_Release( IPrepareTranscodeResult *iface )
 {
     struct prepare_transcode_result *impl = impl_from_IPrepareTranscodeResult( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        free( impl->src_path );
-        free( impl->dst_path );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI prepare_result_GetIids( IPrepareTranscodeResult *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &prepare_transcode_result_type, iid_count, iids );
 }
 
 static HRESULT WINAPI prepare_result_GetRuntimeClassName( IPrepareTranscodeResult *iface, HSTRING *class_name )
@@ -401,7 +379,7 @@ struct prepare_transcode_async_op
 {
     IAsyncOperation_PrepareTranscodeResult IAsyncOperation_PrepareTranscodeResult_iface;
     IAsyncInfo IAsyncInfo_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     IPrepareTranscodeResult *result;
     IAsyncOperationCompletedHandler_PrepareTranscodeResult *handler;
@@ -417,58 +395,41 @@ static inline struct prepare_transcode_async_op *impl_from_op_IAsyncInfo( IAsync
     return CONTAINING_RECORD( iface, struct prepare_transcode_async_op, IAsyncInfo_iface );
 }
 
+static void WINAPI prepare_transcode_async_op_destroy( struct winrt_obj *obj )
+{
+    struct prepare_transcode_async_op *impl =
+        CONTAINING_RECORD( obj, struct prepare_transcode_async_op, core );
+
+    if (impl->result) IPrepareTranscodeResult_Release( impl->result );
+    if (impl->handler) IAsyncOperationCompletedHandler_PrepareTranscodeResult_Release( impl->handler );
+    free( impl );
+}
+
 static HRESULT WINAPI prepare_op_QueryInterface( IAsyncOperation_PrepareTranscodeResult *iface, REFIID iid, void **out )
 {
     struct prepare_transcode_async_op *impl = impl_from_IAsyncOperation_PrepareTranscodeResult( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAsyncOperation_PrepareTranscodeResult ))
-    {
-        *out = &impl->IAsyncOperation_PrepareTranscodeResult_iface;
-        IAsyncOperation_PrepareTranscodeResult_AddRef( iface );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = &impl->IAsyncInfo_iface;
-        IAsyncInfo_AddRef( &impl->IAsyncInfo_iface );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI prepare_op_AddRef( IAsyncOperation_PrepareTranscodeResult *iface )
 {
     struct prepare_transcode_async_op *impl = impl_from_IAsyncOperation_PrepareTranscodeResult( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI prepare_op_Release( IAsyncOperation_PrepareTranscodeResult *iface )
 {
     struct prepare_transcode_async_op *impl = impl_from_IAsyncOperation_PrepareTranscodeResult( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        if (impl->result) IPrepareTranscodeResult_Release( impl->result );
-        if (impl->handler) IAsyncOperationCompletedHandler_PrepareTranscodeResult_Release( impl->handler );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI prepare_op_GetIids( IAsyncOperation_PrepareTranscodeResult *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &prepare_transcode_async_op_type, iid_count, iids );
 }
 
 static HRESULT WINAPI prepare_op_GetRuntimeClassName( IAsyncOperation_PrepareTranscodeResult *iface, HSTRING *class_name )
@@ -554,8 +515,7 @@ static ULONG WINAPI op_async_info_Release( IAsyncInfo *iface )
 
 static HRESULT WINAPI op_async_info_GetIids( IAsyncInfo *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &prepare_transcode_async_op_type, iid_count, iids );
 }
 
 static HRESULT WINAPI op_async_info_GetRuntimeClassName( IAsyncInfo *iface, HSTRING *class_name )
@@ -647,13 +607,15 @@ static HRESULT prepare_transcode_async_create( IStorageFile *source, IStorageFil
     }
 
     res->IPrepareTranscodeResult_iface.lpVtbl = &prepare_result_vtbl;
-    res->ref = 1;
+    winrt_obj_init_flat( &res->core, &prepare_transcode_result_type,
+                         &res->IPrepareTranscodeResult_iface );
     res->src_path = get_storage_file_path( source );
     res->dst_path = get_storage_file_path( destination );
 
     op->IAsyncOperation_PrepareTranscodeResult_iface.lpVtbl = &prepare_op_vtbl;
     op->IAsyncInfo_iface.lpVtbl = &op_async_info_vtbl;
-    op->ref = 1;
+    winrt_obj_init_flat( &op->core, &prepare_transcode_async_op_type,
+                         &op->IAsyncOperation_PrepareTranscodeResult_iface );
     op->result = &res->IPrepareTranscodeResult_iface;
 
     *out = &op->IAsyncOperation_PrepareTranscodeResult_iface;
@@ -666,7 +628,7 @@ struct media_transcoder
 {
     IMediaTranscoder IMediaTranscoder_iface;
     IMediaTranscoder2 IMediaTranscoder2_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     TimeSpan trim_start;
     TimeSpan trim_stop;
@@ -685,38 +647,26 @@ static inline struct media_transcoder *impl_from_IMediaTranscoder2( IMediaTransc
     return CONTAINING_RECORD( iface, struct media_transcoder, IMediaTranscoder2_iface );
 }
 
+static void WINAPI media_transcoder_destroy( struct winrt_obj *obj )
+{
+    struct media_transcoder *impl = CONTAINING_RECORD( obj, struct media_transcoder, core );
+    free( impl );
+}
+
 static HRESULT WINAPI media_transcoder_QueryInterface( IMediaTranscoder *iface, REFIID iid, void **out )
 {
     struct media_transcoder *impl = impl_from_IMediaTranscoder( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IMediaTranscoder ))
-    {
-        *out = &impl->IMediaTranscoder_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IMediaTranscoder2 ))
-    {
-        *out = &impl->IMediaTranscoder2_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI media_transcoder_AddRef( IMediaTranscoder *iface )
 {
     struct media_transcoder *impl = impl_from_IMediaTranscoder( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -724,18 +674,15 @@ static ULONG WINAPI media_transcoder_AddRef( IMediaTranscoder *iface )
 static ULONG WINAPI media_transcoder_Release( IMediaTranscoder *iface )
 {
     struct media_transcoder *impl = impl_from_IMediaTranscoder( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref) free( impl );
     return ref;
 }
 
 static HRESULT WINAPI media_transcoder_GetIids( IMediaTranscoder *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &media_transcoder_type, iid_count, iids );
 }
 
 static HRESULT WINAPI media_transcoder_GetRuntimeClassName( IMediaTranscoder *iface, HSTRING *class_name )
@@ -911,8 +858,7 @@ static ULONG WINAPI media_transcoder2_Release( IMediaTranscoder2 *iface )
 
 static HRESULT WINAPI media_transcoder2_GetIids( IMediaTranscoder2 *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &media_transcoder_type, iid_count, iids );
 }
 
 static HRESULT WINAPI media_transcoder2_GetRuntimeClassName( IMediaTranscoder2 *iface, HSTRING *class_name )
@@ -968,7 +914,7 @@ static const struct IMediaTranscoder2Vtbl media_transcoder2_vtbl =
 struct media_transcoder_statics
 {
     IActivationFactory IActivationFactory_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 static inline struct media_transcoder_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -979,32 +925,17 @@ static inline struct media_transcoder_statics *impl_from_IActivationFactory( IAc
 static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct media_transcoder_statics *impl = impl_from_IActivationFactory( iface );
-    HRESULT hr;
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    hr = winrt_tracker_face( impl, iid, out );
-    if (hr != E_NOINTERFACE) return hr;
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct media_transcoder_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -1012,15 +943,14 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct media_transcoder_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &media_transcoder_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -1048,7 +978,7 @@ static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInsp
 
     impl->IMediaTranscoder_iface.lpVtbl = &media_transcoder_vtbl;
     impl->IMediaTranscoder2_iface.lpVtbl = &media_transcoder2_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &media_transcoder_type, &impl->IMediaTranscoder_iface );
 
     *instance = (IInspectable *)&impl->IMediaTranscoder_iface;
     return S_OK;
@@ -1070,7 +1000,79 @@ static const struct IActivationFactoryVtbl factory_vtbl =
 static struct media_transcoder_statics media_transcoder_statics =
 {
     {&factory_vtbl},
-    1,
 };
+
+static const struct winrt_flat_face_entry transcode_action_faces[] =
+{
+    { &IID_IAsyncActionWithProgress_DOUBLE,
+      offsetof( struct transcode_action, IAsyncActionWithProgress_DOUBLE_iface ) },
+    { &IID_IAsyncInfo, offsetof( struct transcode_action, IAsyncInfo_iface ) },
+};
+static const struct winrt_type transcode_action_type =
+{
+    "Windows.Foundation.IAsyncActionWithProgress`1<Double>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, transcode_action_destroy, NULL, 0,
+    transcode_action_faces, ARRAY_SIZE( transcode_action_faces ),
+};
+
+static const struct winrt_flat_face_entry prepare_transcode_result_faces[] =
+{
+    { &IID_IPrepareTranscodeResult,
+      offsetof( struct prepare_transcode_result, IPrepareTranscodeResult_iface ) },
+};
+static const struct winrt_type prepare_transcode_result_type =
+{
+    "Windows.Media.Transcoding.PrepareTranscodeResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, prepare_transcode_result_destroy, NULL, 0,
+    prepare_transcode_result_faces, ARRAY_SIZE( prepare_transcode_result_faces ),
+};
+
+static const struct winrt_flat_face_entry prepare_transcode_async_op_faces[] =
+{
+    { &IID_IAsyncOperation_PrepareTranscodeResult,
+      offsetof( struct prepare_transcode_async_op, IAsyncOperation_PrepareTranscodeResult_iface ) },
+    { &IID_IAsyncInfo, offsetof( struct prepare_transcode_async_op, IAsyncInfo_iface ) },
+};
+static const struct winrt_type prepare_transcode_async_op_type =
+{
+    "Windows.Foundation.IAsyncOperation`1<Windows.Media.Transcoding.PrepareTranscodeResult>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, prepare_transcode_async_op_destroy, NULL, 0,
+    prepare_transcode_async_op_faces, ARRAY_SIZE( prepare_transcode_async_op_faces ),
+};
+
+static const struct winrt_flat_face_entry media_transcoder_faces[] =
+{
+    { &IID_IMediaTranscoder, offsetof( struct media_transcoder, IMediaTranscoder_iface ) },
+    { &IID_IMediaTranscoder2, offsetof( struct media_transcoder, IMediaTranscoder2_iface ) },
+};
+static const struct winrt_type media_transcoder_type =
+{
+    "Windows.Media.Transcoding.MediaTranscoder",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, media_transcoder_destroy, NULL, 0,
+    media_transcoder_faces, ARRAY_SIZE( media_transcoder_faces ),
+};
+
+static const struct winrt_flat_face_entry media_transcoder_statics_faces[] =
+{
+    { &IID_IActivationFactory,
+      offsetof( struct media_transcoder_statics, IActivationFactory_iface ) },
+};
+static const struct winrt_type media_transcoder_statics_type =
+{
+    "Windows.Media.Transcoding.MediaTranscoder",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    media_transcoder_statics_faces, ARRAY_SIZE( media_transcoder_statics_faces ),
+};
+
+void transcoder_object_init( void )
+{
+    winrt_obj_init_flat( &media_transcoder_statics.core, &media_transcoder_statics_type,
+                         &media_transcoder_statics.IActivationFactory_iface );
+}
 
 IActivationFactory *media_transcoder_factory = &media_transcoder_statics.IActivationFactory_iface;
