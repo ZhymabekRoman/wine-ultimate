@@ -39,8 +39,11 @@
 #include "windows.storage.streams.h"
 #include "windows.storage.h"
 
+#include "wine/winrt_object.h"
+
 extern IActivationFactory *application_data_factory;
 extern void application_data_preseed( void ); /* head-block pre-seed, see applicationdata.c */
+extern void applicationdata_object_init( void );
 
 #define DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from, iface_mem, expr )             \
     static inline impl_type *impl_from( iface_type *iface )                                        \
