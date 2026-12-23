@@ -38,6 +38,8 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(winsystem);
 
+static const struct winrt_type launcher_statics_type;
+
 /* {277151c3-9e3e-42f6-91a4-5dfdeb232451} */
 static const IID IID_ILauncherStatics =
     { 0x277151c3, 0x9e3e, 0x42f6, { 0x91, 0xa4, 0x5d, 0xfd, 0xeb, 0x23, 0x24, 0x51 } };
@@ -62,13 +64,37 @@ struct launch_op
 {
     const void **self_vtbl;
     const void **info_vtbl;
-    LONG ref;
+    struct winrt_obj core;
     const IID *iid;           /* canonical closed-instantiation IID */
     const IID *iid2;          /* C++/WinRT projection IID, accepted on QI */
     const WCHAR *class_name;
     void *handler;            /* IAsyncOperationCompletedHandler`1<T> *, owned */
     INT32 result;             /* boolean (0/1) or enum value */
     enum op_result_kind kind;
+};
+
+static void WINAPI launch_op_destroy( struct winrt_obj *obj )
+{
+    struct launch_op *impl = CONTAINING_RECORD( obj, struct launch_op, core );
+
+    if (impl->handler) IUnknown_Release( (IUnknown *)impl->handler );
+    free( impl );
+}
+
+/* Flat leading-slot type: slot 0 is the per-instance closed-instantiation
+ * face (with an optional second projection IID alias matched by the QI
+ * wrapper), slot 1 is the fixed IAsyncInfo face. */
+static const struct winrt_flat_face_entry launch_op_faces[] =
+{
+    { NULL, offsetof( struct launch_op, self_vtbl ) },
+    { &IID_IAsyncInfo, offsetof( struct launch_op, info_vtbl ) },
+};
+static const struct winrt_type launch_op_type =
+{
+    "Windows.Foundation.IAsyncOperation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, launch_op_destroy, NULL, 0,
+    launch_op_faces, ARRAY_SIZE( launch_op_faces ),
 };
 
 static inline struct launch_op *launch_op_from_self( const void *iface )
@@ -103,50 +129,50 @@ static HRESULT WINAPI launch_op_QueryInterface( const void *iface, REFIID iid, v
     if (!out) return E_POINTER;
     *out = NULL;
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, impl->iid ) ||
+    /* The closed-instantiation face IIDs are per-instance. */
+    if (IsEqualGUID( iid, impl->iid ) ||
         (impl->iid2 && IsEqualGUID( iid, impl->iid2 )))
     {
         *out = (void *)impl;
-        InterlockedIncrement( &impl->ref );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
 
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = (void *)&impl->info_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, (void *)iface, iid, out );
 }
 
 static ULONG WINAPI launch_op_AddRef( const void *iface )
 {
     struct launch_op *impl = launch_op_from_self( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI launch_op_Release( const void *iface )
 {
     struct launch_op *impl = launch_op_from_self( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
+}
 
-    if (!ref)
-    {
-        if (impl->handler) IUnknown_Release( (IUnknown *)impl->handler );
-        free( impl );
-    }
-    return ref;
+static HRESULT launch_op_get_iids( struct launch_op *impl, ULONG *iid_count, IID **iids )
+{
+    ULONG count = impl->iid2 ? 3 : 2;
+    IID *array;
+
+    if (!iid_count || !iids) return E_POINTER;
+    if (!(array = CoTaskMemAlloc( count * sizeof(*array) ))) return E_OUTOFMEMORY;
+    array[0] = *impl->iid;
+    if (impl->iid2) array[1] = *impl->iid2;
+    array[count - 1] = IID_IAsyncInfo;
+    *iid_count = count;
+    *iids = array;
+    return S_OK;
 }
 
 static HRESULT WINAPI launch_op_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    struct launch_op *impl = launch_op_from_self( iface );
+
+    return launch_op_get_iids( impl, iid_count, iids );
 }
 
 static HRESULT WINAPI launch_op_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -159,8 +185,8 @@ static HRESULT WINAPI launch_op_GetRuntimeClassName( const void *iface, HSTRING 
 
 static HRESULT WINAPI launch_op_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI launch_op_put_Completed( const void *iface, void *handler )
@@ -259,7 +285,7 @@ static ULONG WINAPI launch_info_Release( const void *iface )
 static HRESULT WINAPI launch_info_GetIids( const void *iface, ULONG *iid_count, IID **iids )
 {
     struct launch_op *impl = launch_op_from_info( iface );
-    return launch_op_GetIids( (void *)impl, iid_count, iids );
+    return launch_op_get_iids( impl, iid_count, iids );
 }
 
 static HRESULT WINAPI launch_info_GetRuntimeClassName( const void *iface, HSTRING *class_name )
@@ -270,8 +296,8 @@ static HRESULT WINAPI launch_info_GetRuntimeClassName( const void *iface, HSTRIN
 
 static HRESULT WINAPI launch_info_GetTrustLevel( const void *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI launch_info_get_Id( const void *iface, UINT32 *id )
@@ -329,7 +355,7 @@ static struct launch_op *create_launch_op( const IID *iid, const IID *iid2,
 
     impl->self_vtbl = kind == RESULT_BOOL ? launch_op_bool_vtbl : launch_op_enum_vtbl;
     impl->info_vtbl = launch_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &launch_op_type, &impl->self_vtbl );
     impl->iid = iid;
     impl->iid2 = iid2;
     impl->class_name = class_name;
@@ -569,26 +595,9 @@ static HRESULT completed_null_op( const IID *iid, const WCHAR *class_name, void 
 
 /* IActivationFactory/IInspectable prologue shared by the four faces */
 
-static const IID *const launcher_iids[] =
-{
-    &IID_ILauncherStatics, &IID_ILauncherStatics2, &IID_ILauncherStatics3,
-};
-
 static HRESULT WINAPI launcher_GetIids( void *iface, ULONG *iid_count, IID **iids )
 {
-    IID *arr;
-
-    if (!iid_count || !iids) return E_POINTER;
-
-    if (!(arr = CoTaskMemAlloc( ARRAYSIZE( launcher_iids ) * sizeof(*arr) )))
-        return E_OUTOFMEMORY;
-
-    for (unsigned int i = 0; i < ARRAYSIZE( launcher_iids ); i++)
-        arr[i] = *launcher_iids[i];
-
-    *iid_count = ARRAYSIZE( launcher_iids );
-    *iids = arr;
-    return S_OK;
+    return winrt_obj_get_iids( &launcher_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI launcher_GetRuntimeClassName( void *iface, HSTRING *class_name )
@@ -798,34 +807,42 @@ struct launcher_statics
     const void **vtbl_statics;
     const void **vtbl_statics2;
     const void **vtbl_statics3;
+    struct winrt_obj core;
 };
 
 static struct launcher_statics launcher_statics_obj;
 
+static const struct winrt_flat_face_entry launcher_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct launcher_statics, vtbl_factory ) },
+    { &IID_ILauncherStatics, offsetof( struct launcher_statics, vtbl_statics ) },
+    { &IID_ILauncherStatics2, offsetof( struct launcher_statics, vtbl_statics2 ) },
+    { &IID_ILauncherStatics3, offsetof( struct launcher_statics, vtbl_statics3 ) },
+};
+static const struct winrt_type launcher_statics_type =
+{
+    "Windows.System.Launcher",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    launcher_statics_faces, ARRAY_SIZE( launcher_statics_faces ),
+};
+
 static HRESULT WINAPI launcher_statics_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    /* The singleton serves all four slots from its own base regardless of the
+     * arriving face pointer. */
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-        *out = &launcher_statics_obj.vtbl_factory;
-    else if (IsEqualGUID( iid, &IID_ILauncherStatics ))
-        *out = &launcher_statics_obj.vtbl_statics;
-    else if (IsEqualGUID( iid, &IID_ILauncherStatics2 ))
-        *out = &launcher_statics_obj.vtbl_statics2;
-    else if (IsEqualGUID( iid, &IID_ILauncherStatics3 ))
-        *out = &launcher_statics_obj.vtbl_statics3;
-    else
-        return E_NOINTERFACE;
-
-    return S_OK;
+    return winrt_obj_qi( &launcher_statics_obj.core, iface, iid, out );
 }
 
-static ULONG WINAPI launcher_statics_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI launcher_statics_Release( void *iface ) { return 1; }
+static ULONG WINAPI launcher_statics_AddRef( void *iface )
+{
+    return winrt_obj_addref( &launcher_statics_obj.core );
+}
+static ULONG WINAPI launcher_statics_Release( void *iface )
+{
+    return winrt_obj_release( &launcher_statics_obj.core );
+}
 
 static HRESULT WINAPI launcher_statics_ActivateInstance( void *iface, IInspectable **instance )
 {
@@ -900,5 +917,11 @@ static struct launcher_statics launcher_statics_obj =
     launcher_statics2_vtbl,
     launcher_statics3_vtbl,
 };
+
+void launcher_object_init( void )
+{
+    winrt_obj_init_flat_refs( &launcher_statics_obj.core, &launcher_statics_type,
+                              &launcher_statics_obj.vtbl_factory, 1 );
+}
 
 IActivationFactory *launcher_factory = (IActivationFactory *)&launcher_statics_obj.vtbl_factory;

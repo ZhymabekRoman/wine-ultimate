@@ -30,6 +30,8 @@
 #include "windows.storage.streams.h"
 #include "windows.system.h"
 
+#include "wine/winrt_object.h"
+
 extern IActivationFactory *user_factory;
 extern IActivationFactory *launcher_factory;
 
@@ -96,5 +98,7 @@ void async_op_release( struct async_op *impl );
 HRESULT create_user( void **user );
 void user_add_ref( IUser *user );
 void user_release( IUser *user );
+void user_object_init( void );
+void launcher_object_init( void );
 
 #endif /* __WINE_WINDOWS_SYSTEM_PRIVATE_H */

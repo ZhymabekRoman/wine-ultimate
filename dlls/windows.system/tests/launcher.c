@@ -24,6 +24,7 @@
 #include "winbase.h"
 #include "winstring.h"
 #include "winreg.h"
+#include "objbase.h"
 
 #include "activation.h"
 #include "asyncinfo.h"
@@ -35,6 +36,7 @@
 #include "windows.foundation.collections.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 /* {277151c3-9e3e-42f6-91a4-5dfdeb232451} */
 static const IID IID_ILauncherStatics =
@@ -97,6 +99,15 @@ static void check_interface_( unsigned int line, void *obj, const IID *iid, BOOL
         IUnknown_Release( unk );
 }
 #define check_interface( obj, iid, supported ) check_interface_( __LINE__, obj, iid, supported )
+
+static BOOL iid_list_has( const IID *iids, ULONG count, const IID *want )
+{
+    ULONG i;
+
+    for (i = 0; i < count; i++)
+        if (IsEqualGUID( &iids[i], want )) return TRUE;
+    return FALSE;
+}
 
 static HRESULT make_uri( const WCHAR *uri, IUriRuntimeClass **out )
 {
@@ -193,6 +204,45 @@ static void test_launcher( void )
     check_interface( statics, &IID_ILauncherStatics3, TRUE );
     check_interface( statics, &IID_random, FALSE );
 
+    {
+        IUnknown *unk = (void *)0xdeadbeef;
+        IID *iids = NULL;
+        TrustLevel level = (TrustLevel)0xdeadbeef;
+        HSTRING cls = NULL;
+        ULONG count = 0;
+        const WCHAR *raw;
+
+        hr = IInspectable_GetIids( (IInspectable *)statics, &count, &iids );
+        ok( hr == S_OK && count == 4 && iids, "statics GetIids hr %#lx count %lu.\n", hr, count );
+        if (iids)
+        {
+            ok( iid_list_has( iids, count, &IID_IActivationFactory ), "missing IActivationFactory.\n" );
+            ok( iid_list_has( iids, count, &IID_ILauncherStatics ), "missing ILauncherStatics.\n" );
+            ok( iid_list_has( iids, count, &IID_ILauncherStatics2 ), "missing ILauncherStatics2.\n" );
+            ok( iid_list_has( iids, count, &IID_ILauncherStatics3 ), "missing ILauncherStatics3.\n" );
+            CoTaskMemFree( iids );
+        }
+
+        hr = IInspectable_GetRuntimeClassName( (IInspectable *)statics, &cls );
+        ok( hr == S_OK && cls, "statics GetRuntimeClassName hr %#lx.\n", hr );
+        if (cls)
+        {
+            raw = WindowsGetStringRawBuffer( cls, NULL );
+            ok( raw && !lstrcmpW( raw, L"Windows.System.Launcher" ), "class name %s.\n",
+                wine_dbgstr_w( raw ) );
+            WindowsDeleteString( cls );
+        }
+        hr = IInspectable_GetTrustLevel( (IInspectable *)statics, &level );
+        ok( hr == S_OK && level == FullTrust, "statics trust hr %#lx level %u.\n", hr, level );
+
+        hr = IUnknown_QueryInterface( (IUnknown *)statics, &IID_random, (void **)&unk );
+        ok( hr == E_NOINTERFACE && !unk, "statics bogus QI hr %#lx out %p.\n", hr, unk );
+        unk = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)statics, &IID_IReferenceTracker_wine, (void **)&unk );
+        ok( hr == S_OK && unk, "statics tracker QI hr %#lx out %p.\n", hr, unk );
+        if (unk) IUnknown_Release( unk );
+    }
+
     /* the factory face answers IActivationFactory, ActivateInstance is not supported */
     hr = IUnknown_QueryInterface( (IUnknown *)statics, &IID_IActivationFactory, (void **)&factory );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
@@ -227,6 +277,19 @@ static void test_launcher( void )
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     check_op_completed( info );
     IAsyncInfo_Release( info );
+    {
+        IID *iids = NULL;
+        ULONG count = 0;
+
+        hr = IInspectable_GetIids( (IInspectable *)op, &count, &iids );
+        ok( hr == S_OK && count == 3 && iids, "op GetIids hr %#lx count %lu.\n", hr, count );
+        if (iids)
+        {
+            ok( iid_list_has( iids, count, &IID_op_lqss ), "op IID table missing closed IID.\n" );
+            ok( iid_list_has( iids, count, &IID_IAsyncInfo ), "op IID table missing IAsyncInfo.\n" );
+            CoTaskMemFree( iids );
+        }
+    }
     IUnknown_Release( (IUnknown *)op );
 
     /* QueryUriSupportAsync: unregistered scheme -> NotSupported */

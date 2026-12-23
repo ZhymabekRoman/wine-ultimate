@@ -70,9 +70,29 @@ WINE_DEFAULT_DEBUG_CHANNEL(winsystem);
 struct user
 {
     IUser IUser_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     HSTRING nonroamable_id;
+};
+
+static void WINAPI user_destroy( struct winrt_obj *obj )
+{
+    struct user *impl = CONTAINING_RECORD( obj, struct user, core );
+
+    WindowsDeleteString( impl->nonroamable_id );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry user_faces[] =
+{
+    { &IID_IUser, offsetof( struct user, IUser_iface ) },
+};
+static const struct winrt_type user_type =
+{
+    "Windows.System.User",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, user_destroy, NULL, 0,
+    user_faces, ARRAY_SIZE( user_faces ),
 };
 
 static RTL_SRWLOCK user_lock = RTL_SRWLOCK_INIT;
@@ -123,36 +143,19 @@ static HRESULT WINAPI user_QueryInterface( IUser *iface, REFIID iid, void **out 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IUser ))
-    {
-        *out = &impl->IUser_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
     /*
      * IUser2 {98ba5628-a6e3-518e-89d9-d3b2b1991a10} carries CheckUserAgeConsentGroupAsync
      * (windows-rs Windows/System/mod.rs:2411, :2420); no age-consent service exists in a prefix,
      * so the interface is not advertised.
      */
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI user_AddRef( IUser *iface )
 {
     struct user *impl = impl_from_IUser( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
 
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
@@ -161,23 +164,16 @@ static ULONG WINAPI user_AddRef( IUser *iface )
 static ULONG WINAPI user_Release( IUser *iface )
 {
     struct user *impl = impl_from_IUser( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
     /* The singleton keeps its own reference; a released client reference never destroys it. */
-    if (!ref)
-    {
-        WindowsDeleteString( impl->nonroamable_id );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI user_GetIids( IUser *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &user_type, iid_count, iids );
 }
 
 static HRESULT WINAPI user_GetRuntimeClassName( IUser *iface, HSTRING *class_name )
@@ -188,8 +184,8 @@ static HRESULT WINAPI user_GetRuntimeClassName( IUser *iface, HSTRING *class_nam
 
 static HRESULT WINAPI user_GetTrustLevel( IUser *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI user_get_NonRoamableId( IUser *iface, HSTRING *value )
@@ -307,7 +303,7 @@ HRESULT create_user( void **user )
         if (!(impl = calloc( 1, sizeof(*impl) ))) { RtlReleaseSRWLockExclusive( &user_lock ); return E_OUTOFMEMORY; }
 
         impl->IUser_iface.lpVtbl = &user_vtbl;
-        impl->ref = 1;
+        winrt_obj_init_flat( &impl->core, &user_type, &impl->IUser_iface );
         if (FAILED(hr = build_nonroamable_id( &impl->nonroamable_id )))
         {
             FIXME( "no user SID available, hr %#lx.\n", hr );
@@ -315,12 +311,12 @@ HRESULT create_user( void **user )
             if (FAILED(hr)) { free( impl ); RtlReleaseSRWLockExclusive( &user_lock ); return hr; }
         }
         /* The static reference keeps the singleton alive for the process lifetime. */
-        impl->ref++;
+        winrt_obj_addref( &impl->core );
         user_singleton = impl;
         TRACE( "created user %p, nonroamable id.\n", impl );
     }
 
-    user_singleton->ref++;
+    winrt_obj_addref( &user_singleton->core );
     *user = &user_singleton->IUser_iface;
     RtlReleaseSRWLockExclusive( &user_lock );
     return S_OK;
@@ -346,8 +342,24 @@ struct user_statics
     IActivationFactory IActivationFactory_iface;
     IUserStatics IUserStatics_iface;
     IUserStatics2 IUserStatics2_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static const struct winrt_flat_face_entry user_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct user_statics, IActivationFactory_iface ) },
+    { &IID_IUserStatics, offsetof( struct user_statics, IUserStatics_iface ) },
+    { &IID_IUserStatics2, offsetof( struct user_statics, IUserStatics2_iface ) },
+};
+static const struct winrt_type user_statics_type =
+{
+    "Windows.System.User",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    user_statics_faces, ARRAY_SIZE( user_statics_faces ),
+};
+
+static struct user_statics user_statics;
 
 static inline struct user_statics *impl_from_IActivationFactory( IActivationFactory *iface )
 {
@@ -356,49 +368,15 @@ static inline struct user_statics *impl_from_IActivationFactory( IActivationFact
 
 static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
-    struct user_statics *impl = impl_from_IActivationFactory( iface );
-
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IUserStatics ))
-    {
-        *out = &impl->IUserStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IUserStatics2 ))
-    {
-        *out = &impl->IUserStatics2_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &user_statics.core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
-    struct user_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &user_statics.core );
 
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
@@ -406,8 +384,7 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
-    struct user_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &user_statics.core );
 
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
@@ -415,8 +392,7 @@ static ULONG WINAPI factory_Release( IActivationFactory *iface )
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &user_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -427,8 +403,8 @@ static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HS
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -504,18 +480,70 @@ struct user_find_list
     __FIVectorView_1_Windows__CSystem__CUser view;
     IAsyncInfo info;
     const struct user_iterable_vtbl *iterable_vtbl;
-    LONG ref;
+    struct winrt_obj core;
     __FIAsyncOperationCompletedHandler_1___FIVectorView_1_Windows__CSystem__CUser *handler;
     IUser *user;
     UINT32 count;
 };
 
+static void WINAPI find_list_destroy( struct winrt_obj *obj )
+{
+    struct user_find_list *This = CONTAINING_RECORD( obj, struct user_find_list, core );
+
+    if (This->handler) IUnknown_Release( (IUnknown *)This->handler );
+    if (This->user) IUser_Release( This->user );
+    free( This );
+}
+
+static HRESULT WINAPI find_list_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct user_find_list *This = CONTAINING_RECORD( obj, struct user_find_list, core );
+
+    return winrt_tracker_face_qi( This, iid, out );
+}
+
+static const struct winrt_flat_face_entry user_find_list_faces[] =
+{
+    { &IID___FIAsyncOperation_1___FIVectorView_1_Windows__CSystem__CUser,
+      offsetof( struct user_find_list, op ) },
+    { &IID___FIVectorView_1_Windows__CSystem__CUser, offsetof( struct user_find_list, view ) },
+    { &IID_IAsyncInfo, offsetof( struct user_find_list, info ) },
+    { &IID_IIterable_User, offsetof( struct user_find_list, iterable_vtbl ) },
+};
+static const struct winrt_type user_find_list_type =
+{
+    "Windows.Foundation.IAsyncOperation`1<Windows.Foundation.Collections.IVectorView`1<Windows.System.User>>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, find_list_destroy, NULL, 0,
+    user_find_list_faces, ARRAY_SIZE( user_find_list_faces ),
+};
+
 struct user_iterator
 {
     const struct user_iter_vtbl *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     struct user_find_list *list;
     UINT32 pos;
+};
+
+static void WINAPI find_iter_destroy( struct winrt_obj *obj )
+{
+    struct user_iterator *impl = CONTAINING_RECORD( obj, struct user_iterator, core );
+
+    winrt_obj_release( &impl->list->core );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry user_iterator_faces[] =
+{
+    { &IID_IIterator_User, offsetof( struct user_iterator, vtbl ) },
+};
+static const struct winrt_type user_iterator_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<Windows.System.User>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, find_iter_destroy, NULL, 0,
+    user_iterator_faces, ARRAY_SIZE( user_iterator_faces ),
 };
 
 static inline struct user_find_list *find_from_op( __FIAsyncOperation_1___FIVectorView_1_Windows__CSystem__CUser *iface )
@@ -541,49 +569,14 @@ static inline struct user_find_list *find_from_iterable( void *iface )
 static HRESULT find_list_query( struct user_find_list *This, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___FIAsyncOperation_1___FIVectorView_1_Windows__CSystem__CUser ))
-    {
-        *out = &This->op;
-    }
-    else if (IsEqualGUID( iid, &IID___FIVectorView_1_Windows__CSystem__CUser ))
-    {
-        *out = &This->view;
-    }
-    else if (IsEqualGUID( iid, &IID_IIterable_User ))
-    {
-        *out = &This->iterable_vtbl;
-    }
-    else if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = &This->info;
-    }
-    else
-    {
-        HRESULT hr = winrt_tracker_face_qi( This, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-        FIXME( "iid %s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    InterlockedIncrement( &This->ref );
-    return S_OK;
-}
-
-static void find_list_release( struct user_find_list *This )
-{
-    if (This->handler) IUnknown_Release( (IUnknown *)This->handler );
-    if (This->user) IUser_Release( This->user );
-    free( This );
+    return winrt_obj_qi( &This->core, &This->op, iid, out );
 }
 
 #define USER_FIND_FWD(name, type, from) \
 static HRESULT WINAPI name##_QueryInterface( type *iface, REFIID iid, void **out ) { return find_list_query( from( iface ), iid, out ); } \
-static ULONG WINAPI name##_AddRef( type *iface ) { return InterlockedIncrement( &from( iface )->ref ); } \
-static ULONG WINAPI name##_Release( type *iface ) { struct user_find_list *This = from( iface ); ULONG ref = InterlockedDecrement( &This->ref ); \
-    if (!ref) find_list_release( This ); return ref; } \
-static HRESULT WINAPI name##_GetIids( type *iface, ULONG *count, IID **iids ) { if (count) *count = 0; if (iids) *iids = NULL; return S_OK; } \
+static ULONG WINAPI name##_AddRef( type *iface ) { return winrt_obj_addref( &from( iface )->core ); } \
+static ULONG WINAPI name##_Release( type *iface ) { return winrt_obj_release( &from( iface )->core ); } \
+static HRESULT WINAPI name##_GetIids( type *iface, ULONG *count, IID **iids ) { return winrt_obj_get_iids( &user_find_list_type, count, iids ); } \
 static HRESULT WINAPI name##_GetRuntimeClassName( type *iface, HSTRING *name ) { return WindowsCreateString( L"Windows.Foundation.IAsyncOperation", 34, name ); } \
 static HRESULT WINAPI name##_GetTrustLevel( type *iface, TrustLevel *level ) { if (level) *level = BaseTrust; return S_OK; }
 
@@ -623,7 +616,7 @@ static HRESULT WINAPI find_op_GetResults( __FIAsyncOperation_1___FIVectorView_1_
 
     TRACE( "iface %p, results %p.\n", iface, results );
     *results = &This->view;
-    InterlockedIncrement( &This->ref );
+    winrt_obj_addref( &This->core );
     return S_OK;
 }
 
@@ -729,40 +722,29 @@ static const struct IAsyncInfoVtbl find_info_vtbl =
 
 static HRESULT WINAPI find_iter_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    struct user_iterator *impl = CONTAINING_RECORD( iface, struct user_iterator, vtbl );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IIterator_User ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct user_iterator *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI find_iter_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct user_iterator *)iface)->ref );
+    struct user_iterator *impl = CONTAINING_RECORD( iface, struct user_iterator, vtbl );
+
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI find_iter_Release( void *iface )
 {
-    struct user_iterator *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        find_view_Release( &impl->list->view );
-        free( impl );
-    }
-    return ref;
+    struct user_iterator *impl = CONTAINING_RECORD( iface, struct user_iterator, vtbl );
+
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI find_iter_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &user_iterator_type, count, iids );
 }
 
 static HRESULT WINAPI find_iter_GetRuntimeClassName( void *iface, HSTRING *name )
@@ -842,9 +824,9 @@ static HRESULT WINAPI find_iterable_First( void *iface, void **first )
     if (!first) return E_POINTER;
     if (!(iter = calloc( 1, sizeof(*iter) ))) return E_OUTOFMEMORY;
     iter->vtbl = &find_iter_vtbl;
-    iter->ref = 1;
+    winrt_obj_init_flat( &iter->core, &user_iterator_type, &iter->vtbl );
     iter->list = This;
-    InterlockedIncrement( &This->ref );
+    winrt_obj_addref( &This->core );
     *first = &iter->vtbl;
     return S_OK;
 }
@@ -870,7 +852,8 @@ static HRESULT create_find_all_op( __FIAsyncOperation_1___FIVectorView_1_Windows
     impl->view.lpVtbl = &find_view_vtbl;
     impl->info.lpVtbl = &find_info_vtbl;
     impl->iterable_vtbl = &find_iterable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &user_find_list_type, &impl->op );
+    impl->core.tracker_face = find_list_tracker_face;
     if (SUCCEEDED((hr = create_user( (void **)&impl->user )))) impl->count = 1;
     *operation = &impl->op;
     return S_OK;
@@ -957,7 +940,12 @@ static struct user_statics user_statics =
     { &factory_vtbl },
     { &statics_vtbl },
     { &statics2_vtbl },
-    1,
 };
+
+void user_object_init( void )
+{
+    winrt_obj_init_flat( &user_statics.core, &user_statics_type,
+                         &user_statics.IActivationFactory_iface );
+}
 
 IActivationFactory *user_factory = &user_statics.IActivationFactory_iface;

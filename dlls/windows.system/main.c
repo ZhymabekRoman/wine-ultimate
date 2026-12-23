@@ -35,39 +35,57 @@ WINE_DEFAULT_DEBUG_CHANNEL(winsystem);
 struct telemetry_client
 {
     const void **vtbl;
-    LONG ref;
+    struct winrt_obj core;
 };
-
-static ULONG WINAPI telemetry_AddRef( void *t )
-{
-    struct telemetry_client *c = t;
-    return InterlockedIncrement( &c->ref );
-}
-
-static ULONG WINAPI telemetry_Release( void *t )
-{
-    struct telemetry_client *c = t;
-    return InterlockedDecrement( &c->ref );
-}
 
 static const GUID IID_IPlatformTelemetryClientStatics_local =
     { 0x9bf3f25d, 0xd5c3, 0x4eea, { 0x8d, 0xbe, 0x9c, 0x8d, 0xbb, 0x0d, 0x9d, 0x8f } };
 static const GUID IID_IPlatformTelemetryRegistrationResult_local =
     { 0x4d8518ab, 0x2292, 0x49bd, { 0xa1, 0x5a, 0x3d, 0x71, 0xd2, 0x14, 0x51, 0x12 } };
 
+static const struct winrt_flat_face_entry telemetry_client_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct telemetry_client, vtbl ) },
+    { &IID_IPlatformTelemetryClientStatics_local, offsetof( struct telemetry_client, vtbl ) },
+};
+static const struct winrt_type telemetry_client_type =
+{
+    "Windows.System.Diagnostics.Telemetry.PlatformTelemetryClient",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    telemetry_client_faces, ARRAY_SIZE( telemetry_client_faces ),
+};
+
+static const struct winrt_flat_face_entry telemetry_map_faces[] =
+{
+    { &IID_IPlatformTelemetryRegistrationResult_local, offsetof( struct telemetry_client, vtbl ) },
+};
+static const struct winrt_type telemetry_map_type =
+{
+    "Windows.System.Diagnostics.Telemetry.PlatformTelemetryRegistrationResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    telemetry_map_faces, ARRAY_SIZE( telemetry_map_faces ),
+};
+
+static ULONG WINAPI telemetry_AddRef( void *t )
+{
+    struct telemetry_client *c = t;
+    return winrt_obj_addref( &c->core );
+}
+
+static ULONG WINAPI telemetry_Release( void *t )
+{
+    struct telemetry_client *c = t;
+    return winrt_obj_release( &c->core );
+}
+
 static HRESULT WINAPI telemetry_QueryInterface( void *t, REFIID riid, void **obj )
 {
+    struct telemetry_client *c = t;
+
     if (!obj) return E_POINTER;
-    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
-        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_IActivationFactory ) ||
-        IsEqualGUID( riid, &IID_IPlatformTelemetryClientStatics_local ))
-    {
-        telemetry_AddRef( t );
-        *obj = t;
-        return S_OK;
-    }
-    *obj = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &c->core, t, riid, obj );
 }
 
 static HRESULT WINAPI telemetry_stub( void *t )
@@ -77,9 +95,9 @@ static HRESULT WINAPI telemetry_stub( void *t )
 
 static HRESULT WINAPI telemetry_GetIids( void *t, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    struct telemetry_client *c = t;
+
+    return winrt_obj_get_iids( c->core.type, count, iids );
 }
 
 static HRESULT WINAPI telemetry_GetRuntimeClassName( void *t, HSTRING *name )
@@ -106,21 +124,22 @@ static const void **telemetry_map_vtbl;
 
 static HRESULT WINAPI telemetry_map_QI( void *t, REFIID riid, void **obj )
 {
+    struct telemetry_client *c = t;
+
     if (!obj) return E_POINTER;
-    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
-        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_IPlatformTelemetryRegistrationResult_local ))
-    {
-        telemetry_AddRef( t );
-        *obj = t;
-        return S_OK;
-    }
-    *obj = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &c->core, t, riid, obj );
+}
+
+static HRESULT WINAPI telemetry_map_GetRuntimeClassName( void *t, HSTRING *name )
+{
+    static const WCHAR cls[] = L"Windows.System.Diagnostics.Telemetry.PlatformTelemetryRegistrationResult";
+
+    return WindowsCreateString( cls, ARRAY_SIZE( cls ) - 1, name );
 }
 
 static struct telemetry_client *create_telemetry_map( void )
 {
-    static struct telemetry_client map_obj = { NULL, 1 };
+    static struct telemetry_client map_obj;
     const void **vt;
     unsigned int i;
 
@@ -135,11 +154,12 @@ static struct telemetry_client *create_telemetry_map( void )
     vt[1] = telemetry_AddRef;
     vt[2] = telemetry_Release;
     vt[3] = telemetry_GetIids;
-    vt[4] = telemetry_GetRuntimeClassName;
+    vt[4] = telemetry_map_GetRuntimeClassName;
     vt[5] = telemetry_GetTrustLevel;
     vt[6] = telemetry_result_get_Status;
     telemetry_map_vtbl = vt;
     map_obj.vtbl = vt;
+    winrt_obj_init_flat( &map_obj.core, &telemetry_map_type, &map_obj.vtbl );
     telemetry_AddRef( &map_obj );
     return &map_obj;
 }
@@ -191,7 +211,7 @@ static struct telemetry_client *create_telemetry_client( void )
     vt[6] = telemetry_register;
     vt[7] = telemetry_register_with_settings;
     c->vtbl = vt;
-    c->ref = 1;
+    winrt_obj_init_flat( &c->core, &telemetry_client_type, &c->vtbl );
     client = c;
     return client;
 }
@@ -221,72 +241,80 @@ struct named_policy
 {
     const void **vtbl;              /* INamedPolicy / IInspectable face */
     const void **vtbl_weak_source;  /* IWeakReferenceSource face */
-    LONG ref;
+    struct winrt_obj core;
     HSTRING area;
     HSTRING name;
+};
+
+static void WINAPI named_policy_destroy( struct winrt_obj *obj )
+{
+    struct named_policy *impl = CONTAINING_RECORD( obj, struct named_policy, core );
+
+    WindowsDeleteString( impl->area );
+    WindowsDeleteString( impl->name );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry named_policy_faces[] =
+{
+    { &IID_INamedPolicy, offsetof( struct named_policy, vtbl ) },
+    { &IID_INamedPolicy_IWeakReferenceSource,
+      offsetof( struct named_policy, vtbl_weak_source ) },
+};
+static const struct winrt_type named_policy_type =
+{
+    "Windows.Management.Policies.NamedPolicy",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, named_policy_destroy, NULL, 0,
+    named_policy_faces, ARRAY_SIZE( named_policy_faces ),
 };
 
 struct named_policy_statics
 {
     const void **vtbl_factory;      /* IActivationFactory face */
     const void **vtbl_statics;      /* INamedPolicyStatics face */
+    struct winrt_obj core;
 };
 static struct named_policy_statics named_policy_statics_obj;
 
-static HRESULT named_policy_qi( struct named_policy *impl, REFIID iid, void **out )
+static const struct winrt_flat_face_entry named_policy_statics_faces[] =
 {
-    if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_INamedPolicy ))
-        *out = &impl->vtbl;
-    else if (IsEqualGUID( iid, &IID_INamedPolicy_IWeakReferenceSource ))
-        *out = &impl->vtbl_weak_source;
-    else
-        return E_NOINTERFACE;
-
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
-}
+    { &IID_IActivationFactory, offsetof( struct named_policy_statics, vtbl_factory ) },
+    { &IID_INamedPolicyStatics, offsetof( struct named_policy_statics, vtbl_statics ) },
+};
+static const struct winrt_type named_policy_statics_type =
+{
+    "Windows.Management.Policies.NamedPolicy",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    named_policy_statics_faces, ARRAY_SIZE( named_policy_statics_faces ),
+};
 
 static HRESULT WINAPI named_policy_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct named_policy *impl = CONTAINING_RECORD( iface, struct named_policy, vtbl );
-    return named_policy_qi( impl, iid, out );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI named_policy_AddRef( void *iface )
 {
     struct named_policy *impl = CONTAINING_RECORD( iface, struct named_policy, vtbl );
-    return InterlockedIncrement( &impl->ref );
-}
 
-static ULONG named_policy_release( struct named_policy *impl )
-{
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        WindowsDeleteString( impl->area );
-        WindowsDeleteString( impl->name );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI named_policy_Release( void *iface )
 {
-    return named_policy_release( CONTAINING_RECORD( iface, struct named_policy, vtbl ) );
+    struct named_policy *impl = CONTAINING_RECORD( iface, struct named_policy, vtbl );
+
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI named_policy_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &named_policy_type, count, iids );
 }
 
 static HRESULT WINAPI named_policy_GetRuntimeClassName( void *iface, HSTRING *name )
@@ -421,25 +449,52 @@ static const void *named_policy_vtbl[] =
 static HRESULT WINAPI named_policy_weak_source_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct named_policy *impl = CONTAINING_RECORD( iface, struct named_policy, vtbl_weak_source );
-    return named_policy_qi( impl, iid, out );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI named_policy_weak_source_AddRef( void *iface )
 {
     struct named_policy *impl = CONTAINING_RECORD( iface, struct named_policy, vtbl_weak_source );
-    return InterlockedIncrement( &impl->ref );
+
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI named_policy_weak_source_Release( void *iface )
 {
-    return named_policy_release( CONTAINING_RECORD( iface, struct named_policy, vtbl_weak_source ) );
+    struct named_policy *impl = CONTAINING_RECORD( iface, struct named_policy, vtbl_weak_source );
+
+    return winrt_obj_release( &impl->core );
 }
 
 struct named_policy_weak_reference
 {
     const void **vtbl;
-    LONG ref;
+    struct winrt_obj core;
     struct named_policy *owner;
+};
+
+static void WINAPI named_policy_weakref_destroy( struct winrt_obj *obj )
+{
+    struct named_policy_weak_reference *impl =
+        CONTAINING_RECORD( obj, struct named_policy_weak_reference, core );
+    struct named_policy *owner = impl->owner;
+
+    free( impl );
+    winrt_obj_release( &owner->core );
+}
+
+static const struct winrt_flat_face_entry named_policy_weakref_faces[] =
+{
+    { &IID_INamedPolicy_IWeakReference, offsetof( struct named_policy_weak_reference, vtbl ) },
+};
+static const struct winrt_type named_policy_weakref_type =
+{
+    "Windows.Foundation.IWeakReference`1",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, named_policy_weakref_destroy, NULL, 0,
+    named_policy_weakref_faces, ARRAY_SIZE( named_policy_weakref_faces ),
 };
 
 static HRESULT WINAPI named_policy_weakref_QueryInterface( void *iface, REFIID iid, void **out )
@@ -448,43 +503,29 @@ static HRESULT WINAPI named_policy_weakref_QueryInterface( void *iface, REFIID i
         CONTAINING_RECORD( iface, struct named_policy_weak_reference, vtbl );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_INamedPolicy_IWeakReference ))
-        *out = &impl->vtbl;
-    else
-        return E_NOINTERFACE;
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI named_policy_weakref_AddRef( void *iface )
 {
     struct named_policy_weak_reference *impl =
         CONTAINING_RECORD( iface, struct named_policy_weak_reference, vtbl );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI named_policy_weakref_Release( void *iface )
 {
     struct named_policy_weak_reference *impl =
         CONTAINING_RECORD( iface, struct named_policy_weak_reference, vtbl );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        struct named_policy *owner = impl->owner;
-        free( impl );
-        named_policy_release( owner );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI named_policy_weakref_Resolve( void *iface, REFIID iid, void **obj )
 {
     struct named_policy_weak_reference *impl =
         CONTAINING_RECORD( iface, struct named_policy_weak_reference, vtbl );
-    return named_policy_qi( impl->owner, iid, obj );
+
+    return winrt_obj_qi( &impl->owner->core, &impl->owner->vtbl, iid, obj );
 }
 
 static const void *named_policy_weakref_vtbl[] =
@@ -503,9 +544,9 @@ static HRESULT WINAPI named_policy_weak_source_GetWeakReference( void *iface, vo
     if (!out) return E_POINTER;
     if (!(weak = calloc( 1, sizeof(*weak) ))) return E_OUTOFMEMORY;
     weak->vtbl = named_policy_weakref_vtbl;
-    weak->ref = 1;
+    winrt_obj_init_flat( &weak->core, &named_policy_weakref_type, &weak->vtbl );
     weak->owner = impl;
-    InterlockedIncrement( &impl->ref );
+    winrt_obj_addref( &impl->core );
     *out = &weak->vtbl;
     return S_OK;
 }
@@ -528,7 +569,7 @@ static HRESULT create_named_policy( HSTRING area, HSTRING name, void **out )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = named_policy_vtbl;
     impl->vtbl_weak_source = named_policy_weak_source_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &named_policy_type, &impl->vtbl );
     WindowsDuplicateString( area, &impl->area );
     WindowsDuplicateString( name, &impl->name );
     *out = &impl->vtbl;
@@ -539,22 +580,22 @@ static HRESULT create_named_policy( HSTRING area, HSTRING name, void **out )
 static HRESULT WINAPI named_policy_statics_QueryInterface( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-        *out = &named_policy_statics_obj.vtbl_factory;
-    else if (IsEqualGUID( iid, &IID_INamedPolicyStatics ))
-        *out = &named_policy_statics_obj.vtbl_statics;
-    else
-        return E_NOINTERFACE;
-    return S_OK;
+    return winrt_obj_qi( &named_policy_statics_obj.core, iface, iid, out );
 }
 
-static ULONG WINAPI named_policy_statics_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI named_policy_statics_Release( void *iface ) { return 1; }
+static ULONG WINAPI named_policy_statics_AddRef( void *iface )
+{
+    return winrt_obj_addref( &named_policy_statics_obj.core );
+}
+static ULONG WINAPI named_policy_statics_Release( void *iface )
+{
+    return winrt_obj_release( &named_policy_statics_obj.core );
+}
+
+static HRESULT WINAPI named_policy_statics_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    return winrt_obj_get_iids( &named_policy_statics_type, count, iids );
+}
 
 static HRESULT WINAPI named_policy_statics_ActivateInstance( void *iface, IInspectable **instance )
 {
@@ -587,7 +628,7 @@ static const void *named_policy_factory_vtbl[] =
     named_policy_statics_QueryInterface,
     named_policy_statics_AddRef,
     named_policy_statics_Release,
-    named_policy_GetIids,
+    named_policy_statics_GetIids,
     named_policy_GetRuntimeClassName,
     named_policy_GetTrustLevel,
     named_policy_statics_ActivateInstance,
@@ -598,7 +639,7 @@ static const void *named_policy_statics_vtbl[] =
     named_policy_statics_QueryInterface,
     named_policy_statics_AddRef,
     named_policy_statics_Release,
-    named_policy_GetIids,
+    named_policy_statics_GetIids,
     named_policy_GetRuntimeClassName,
     named_policy_GetTrustLevel,
     named_policy_statics_GetPolicyFromPath,
@@ -622,51 +663,54 @@ static const GUID IID_IAsyncOperation_User_picker =
 struct user_picker
 {
     const void **vtbl;
-    LONG ref;
+    struct winrt_obj core;
     boolean allow_guest;
     IUser *suggested_user;
+};
+
+static void WINAPI user_picker_destroy( struct winrt_obj *obj )
+{
+    struct user_picker *impl = CONTAINING_RECORD( obj, struct user_picker, core );
+
+    if (impl->suggested_user) user_release( impl->suggested_user );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry user_picker_faces[] =
+{
+    { &IID_IUserPicker, offsetof( struct user_picker, vtbl ) },
+};
+static const struct winrt_type user_picker_type =
+{
+    "Windows.System.UserPicker",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, user_picker_destroy, NULL, 0,
+    user_picker_faces, ARRAY_SIZE( user_picker_faces ),
 };
 
 static HRESULT WINAPI user_picker_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct user_picker *impl = iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IUserPicker ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = impl;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI user_picker_AddRef( void *iface )
 {
     struct user_picker *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI user_picker_Release( void *iface )
 {
     struct user_picker *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->suggested_user) user_release( impl->suggested_user );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI user_picker_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &user_picker_type, count, iids );
 }
 
 static HRESULT WINAPI user_picker_GetRuntimeClassName( void *iface, HSTRING *name )
@@ -750,28 +794,43 @@ struct user_picker_statics
 {
     const void **vtbl_factory;
     const void **vtbl_statics;
+    struct winrt_obj core;
 };
 
 static struct user_picker_statics user_picker_statics_obj;
 
+static const struct winrt_flat_face_entry user_picker_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct user_picker_statics, vtbl_factory ) },
+    { &IID_IUserPickerStatics, offsetof( struct user_picker_statics, vtbl_statics ) },
+};
+static const struct winrt_type user_picker_statics_type =
+{
+    "Windows.System.UserPicker",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    user_picker_statics_faces, ARRAY_SIZE( user_picker_statics_faces ),
+};
+
 static HRESULT WINAPI user_picker_statics_QueryInterface( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-        *out = &user_picker_statics_obj.vtbl_factory;
-    else if (IsEqualGUID( iid, &IID_IUserPickerStatics ))
-        *out = &user_picker_statics_obj.vtbl_statics;
-    else
-        return E_NOINTERFACE;
-    return S_OK;
+    return winrt_obj_qi( &user_picker_statics_obj.core, iface, iid, out );
 }
 
-static ULONG WINAPI user_picker_statics_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI user_picker_statics_Release( void *iface ) { return 1; }
+static ULONG WINAPI user_picker_statics_AddRef( void *iface )
+{
+    return winrt_obj_addref( &user_picker_statics_obj.core );
+}
+static ULONG WINAPI user_picker_statics_Release( void *iface )
+{
+    return winrt_obj_release( &user_picker_statics_obj.core );
+}
+
+static HRESULT WINAPI user_picker_statics_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    return winrt_obj_get_iids( &user_picker_statics_type, count, iids );
+}
 
 static HRESULT WINAPI user_picker_statics_ActivateInstance( void *iface, IInspectable **instance )
 {
@@ -779,7 +838,7 @@ static HRESULT WINAPI user_picker_statics_ActivateInstance( void *iface, IInspec
     if (!instance) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = user_picker_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &user_picker_type, &impl->vtbl );
     *instance = (IInspectable *)impl;
     return S_OK;
 }
@@ -796,7 +855,7 @@ static const void *user_picker_factory_vtbl[] =
     user_picker_statics_QueryInterface,
     user_picker_statics_AddRef,
     user_picker_statics_Release,
-    user_picker_GetIids,
+    user_picker_statics_GetIids,
     user_picker_GetRuntimeClassName,
     user_picker_GetTrustLevel,
     user_picker_statics_ActivateInstance,
@@ -807,7 +866,7 @@ static const void *user_picker_statics_vtbl[] =
     user_picker_statics_QueryInterface,
     user_picker_statics_AddRef,
     user_picker_statics_Release,
-    user_picker_GetIids,
+    user_picker_statics_GetIids,
     user_picker_GetRuntimeClassName,
     user_picker_GetTrustLevel,
     user_picker_statics_IsSupported,
@@ -841,42 +900,44 @@ static const GUID IID_ISystemCpuUsageReport =
 struct sys_mem_report
 {
     const void *lpVtbl;
-    LONG ref;
+    struct winrt_obj core;
     UINT64 total_phys;
     UINT64 avail_phys;
     UINT64 committed;
 };
 
+static void WINAPI sys_mem_report_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct sys_mem_report, core ) );
+}
+
+static const struct winrt_flat_face_entry sys_mem_report_faces[] =
+{
+    { &IID_ISystemMemoryUsageReport, offsetof( struct sys_mem_report, lpVtbl ) },
+};
+static const struct winrt_type sys_mem_report_type =
+{
+    "Windows.System.Diagnostics.SystemMemoryUsageReport",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, sys_mem_report_destroy, NULL, 0,
+    sys_mem_report_faces, ARRAY_SIZE( sys_mem_report_faces ),
+};
+
 static HRESULT WINAPI smr_QI( void *iface, REFIID iid, void **out )
 {
     struct sys_mem_report *impl = (struct sys_mem_report *)iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ISystemMemoryUsageReport ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI smr_AddRef( void *iface ) { return InterlockedIncrement( &((struct sys_mem_report *)iface)->ref ); }
+static ULONG WINAPI smr_AddRef( void *iface ) { return winrt_obj_addref( &((struct sys_mem_report *)iface)->core ); }
 static ULONG WINAPI smr_Release( void *iface )
 {
-    struct sys_mem_report *impl = (struct sys_mem_report *)iface;
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &((struct sys_mem_report *)iface)->core );
 }
 static HRESULT WINAPI smr_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (!c || !i) return E_POINTER;
-    *i = CoTaskMemAlloc( sizeof(IID) );
-    if (!*i) { *c = 0; return E_OUTOFMEMORY; }
-    (*i)[0] = IID_ISystemMemoryUsageReport;
-    *c = 1;
-    return S_OK;
+    return winrt_obj_get_iids( &sys_mem_report_type, c, i );
 }
 static HRESULT WINAPI smr_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -909,37 +970,44 @@ static const void * const smr_vtbl[] =
     smr_get_TotalPhysical, smr_get_Available, smr_get_Committed,
 };
 
-struct sys_mem_usage { const void *lpVtbl; LONG ref; };
+struct sys_mem_usage
+{
+    const void *lpVtbl;
+    struct winrt_obj core;
+};
+
+static void WINAPI sys_mem_usage_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct sys_mem_usage, core ) );
+}
+
+static const struct winrt_flat_face_entry sys_mem_usage_faces[] =
+{
+    { &IID_ISystemMemoryUsage, offsetof( struct sys_mem_usage, lpVtbl ) },
+};
+static const struct winrt_type sys_mem_usage_type =
+{
+    "Windows.System.Diagnostics.SystemMemoryUsage",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, sys_mem_usage_destroy, NULL, 0,
+    sys_mem_usage_faces, ARRAY_SIZE( sys_mem_usage_faces ),
+};
+
 static HRESULT WINAPI smu_QI( void *iface, REFIID iid, void **out )
 {
     struct sys_mem_usage *impl = (struct sys_mem_usage *)iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ISystemMemoryUsage ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI smu_AddRef( void *iface ) { return InterlockedIncrement( &((struct sys_mem_usage *)iface)->ref ); }
+static ULONG WINAPI smu_AddRef( void *iface ) { return winrt_obj_addref( &((struct sys_mem_usage *)iface)->core ); }
 static ULONG WINAPI smu_Release( void *iface )
 {
-    struct sys_mem_usage *impl = (struct sys_mem_usage *)iface;
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &((struct sys_mem_usage *)iface)->core );
 }
 static HRESULT WINAPI smu_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (!c || !i) return E_POINTER;
-    *i = CoTaskMemAlloc( sizeof(IID) );
-    if (!*i) { *c = 0; return E_OUTOFMEMORY; }
-    (*i)[0] = IID_ISystemMemoryUsage;
-    *c = 1;
-    return S_OK;
+    return winrt_obj_get_iids( &sys_mem_usage_type, c, i );
 }
 static HRESULT WINAPI smu_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -954,7 +1022,7 @@ static HRESULT WINAPI smu_GetReport( void *iface, void **out )
     if (!out) return E_POINTER;
     if (!(r = calloc( 1, sizeof(*r) ))) return E_OUTOFMEMORY;
     r->lpVtbl = smr_vtbl;
-    r->ref = 1;
+    winrt_obj_init_flat( &r->core, &sys_mem_report_type, &r->lpVtbl );
     ms.dwLength = sizeof(ms);
     if (GlobalMemoryStatusEx( &ms ))
     {
@@ -974,42 +1042,44 @@ static const void * const smu_vtbl[] =
 struct sys_cpu_report
 {
     const void *lpVtbl;
-    LONG ref;
+    struct winrt_obj core;
     INT64 kernel_time;
     INT64 user_time;
     INT64 idle_time;
 };
 
+static void WINAPI sys_cpu_report_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct sys_cpu_report, core ) );
+}
+
+static const struct winrt_flat_face_entry sys_cpu_report_faces[] =
+{
+    { &IID_ISystemCpuUsageReport, offsetof( struct sys_cpu_report, lpVtbl ) },
+};
+static const struct winrt_type sys_cpu_report_type =
+{
+    "Windows.System.Diagnostics.SystemCpuUsageReport",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, sys_cpu_report_destroy, NULL, 0,
+    sys_cpu_report_faces, ARRAY_SIZE( sys_cpu_report_faces ),
+};
+
 static HRESULT WINAPI scr_QI( void *iface, REFIID iid, void **out )
 {
     struct sys_cpu_report *impl = (struct sys_cpu_report *)iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ISystemCpuUsageReport ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI scr_AddRef( void *iface ) { return InterlockedIncrement( &((struct sys_cpu_report *)iface)->ref ); }
+static ULONG WINAPI scr_AddRef( void *iface ) { return winrt_obj_addref( &((struct sys_cpu_report *)iface)->core ); }
 static ULONG WINAPI scr_Release( void *iface )
 {
-    struct sys_cpu_report *impl = (struct sys_cpu_report *)iface;
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &((struct sys_cpu_report *)iface)->core );
 }
 static HRESULT WINAPI scr_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (!c || !i) return E_POINTER;
-    *i = CoTaskMemAlloc( sizeof(IID) );
-    if (!*i) { *c = 0; return E_OUTOFMEMORY; }
-    (*i)[0] = IID_ISystemCpuUsageReport;
-    *c = 1;
-    return S_OK;
+    return winrt_obj_get_iids( &sys_cpu_report_type, c, i );
 }
 static HRESULT WINAPI scr_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1041,37 +1111,44 @@ static const void * const scr_vtbl[] =
     scr_get_KernelTime, scr_get_UserTime, scr_get_IdleTime,
 };
 
-struct sys_cpu_usage { const void *lpVtbl; LONG ref; };
+struct sys_cpu_usage
+{
+    const void *lpVtbl;
+    struct winrt_obj core;
+};
+
+static void WINAPI sys_cpu_usage_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct sys_cpu_usage, core ) );
+}
+
+static const struct winrt_flat_face_entry sys_cpu_usage_faces[] =
+{
+    { &IID_ISystemCpuUsage, offsetof( struct sys_cpu_usage, lpVtbl ) },
+};
+static const struct winrt_type sys_cpu_usage_type =
+{
+    "Windows.System.Diagnostics.SystemCpuUsage",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, sys_cpu_usage_destroy, NULL, 0,
+    sys_cpu_usage_faces, ARRAY_SIZE( sys_cpu_usage_faces ),
+};
+
 static HRESULT WINAPI scu_QI( void *iface, REFIID iid, void **out )
 {
     struct sys_cpu_usage *impl = (struct sys_cpu_usage *)iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ISystemCpuUsage ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI scu_AddRef( void *iface ) { return InterlockedIncrement( &((struct sys_cpu_usage *)iface)->ref ); }
+static ULONG WINAPI scu_AddRef( void *iface ) { return winrt_obj_addref( &((struct sys_cpu_usage *)iface)->core ); }
 static ULONG WINAPI scu_Release( void *iface )
 {
-    struct sys_cpu_usage *impl = (struct sys_cpu_usage *)iface;
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &((struct sys_cpu_usage *)iface)->core );
 }
 static HRESULT WINAPI scu_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (!c || !i) return E_POINTER;
-    *i = CoTaskMemAlloc( sizeof(IID) );
-    if (!*i) { *c = 0; return E_OUTOFMEMORY; }
-    (*i)[0] = IID_ISystemCpuUsage;
-    *c = 1;
-    return S_OK;
+    return winrt_obj_get_iids( &sys_cpu_usage_type, c, i );
 }
 static HRESULT WINAPI scu_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1086,7 +1163,7 @@ static HRESULT WINAPI scu_GetReport( void *iface, void **out )
     if (!out) return E_POINTER;
     if (!(r = calloc( 1, sizeof(*r) ))) return E_OUTOFMEMORY;
     r->lpVtbl = scr_vtbl;
-    r->ref = 1;
+    winrt_obj_init_flat( &r->core, &sys_cpu_report_type, &r->lpVtbl );
     if (GetProcessTimes( GetCurrentProcess(), &create, &exit_t, &kernel, &user ))
     {
         r->kernel_time = ((INT64)kernel.dwHighDateTime << 32) | kernel.dwLowDateTime;
@@ -1102,37 +1179,44 @@ static const void * const scu_vtbl[] =
     scu_GetReport,
 };
 
-struct sys_diag_info { const void *lpVtbl; LONG ref; };
+struct sys_diag_info
+{
+    const void *lpVtbl;
+    struct winrt_obj core;
+};
+
+static void WINAPI sys_diag_info_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct sys_diag_info, core ) );
+}
+
+static const struct winrt_flat_face_entry sys_diag_info_faces[] =
+{
+    { &IID_ISystemDiagnosticInfo, offsetof( struct sys_diag_info, lpVtbl ) },
+};
+static const struct winrt_type sys_diag_info_type =
+{
+    "Windows.System.Diagnostics.SystemDiagnosticInfo",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, sys_diag_info_destroy, NULL, 0,
+    sys_diag_info_faces, ARRAY_SIZE( sys_diag_info_faces ),
+};
+
 static HRESULT WINAPI sdi_QI( void *iface, REFIID iid, void **out )
 {
     struct sys_diag_info *impl = (struct sys_diag_info *)iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ISystemDiagnosticInfo ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI sdi_AddRef( void *iface ) { return InterlockedIncrement( &((struct sys_diag_info *)iface)->ref ); }
+static ULONG WINAPI sdi_AddRef( void *iface ) { return winrt_obj_addref( &((struct sys_diag_info *)iface)->core ); }
 static ULONG WINAPI sdi_Release( void *iface )
 {
-    struct sys_diag_info *impl = (struct sys_diag_info *)iface;
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &((struct sys_diag_info *)iface)->core );
 }
 static HRESULT WINAPI sdi_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (!c || !i) return E_POINTER;
-    *i = CoTaskMemAlloc( sizeof(IID) );
-    if (!*i) { *c = 0; return E_OUTOFMEMORY; }
-    (*i)[0] = IID_ISystemDiagnosticInfo;
-    *c = 1;
-    return S_OK;
+    return winrt_obj_get_iids( &sys_diag_info_type, c, i );
 }
 static HRESULT WINAPI sdi_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1146,7 +1230,7 @@ static HRESULT WINAPI sdi_get_MemoryUsage( void *iface, void **out )
     if (!out) return E_POINTER;
     if (!(u = calloc( 1, sizeof(*u) ))) return E_OUTOFMEMORY;
     u->lpVtbl = smu_vtbl;
-    u->ref = 1;
+    winrt_obj_init_flat( &u->core, &sys_mem_usage_type, &u->lpVtbl );
     *out = u;
     return S_OK;
 }
@@ -1156,7 +1240,7 @@ static HRESULT WINAPI sdi_get_CpuUsage( void *iface, void **out )
     if (!out) return E_POINTER;
     if (!(u = calloc( 1, sizeof(*u) ))) return E_OUTOFMEMORY;
     u->lpVtbl = scu_vtbl;
-    u->ref = 1;
+    winrt_obj_init_flat( &u->core, &sys_cpu_usage_type, &u->lpVtbl );
     *out = u;
     return S_OK;
 }
@@ -1171,38 +1255,40 @@ struct sys_diag_factory
     const void *lpVtbl_factory;
     const void *lpVtbl_statics;
     const void *lpVtbl_statics2;
+    struct winrt_obj core;
 };
 static struct sys_diag_factory sys_diag_factory_obj;
+
+static const struct winrt_flat_face_entry sys_diag_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct sys_diag_factory, lpVtbl_factory ) },
+    { &IID_ISystemDiagnosticInfoStatics, offsetof( struct sys_diag_factory, lpVtbl_statics ) },
+    { &IID_ISystemDiagnosticInfoStatics2, offsetof( struct sys_diag_factory, lpVtbl_statics2 ) },
+};
+static const struct winrt_type sys_diag_factory_type =
+{
+    "Windows.System.Diagnostics.SystemDiagnosticInfo",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    sys_diag_factory_faces, ARRAY_SIZE( sys_diag_factory_faces ),
+};
 
 static HRESULT WINAPI sdi_fac_QI( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &sys_diag_factory_obj.lpVtbl_factory;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ISystemDiagnosticInfoStatics ))
-    {
-        *out = &sys_diag_factory_obj.lpVtbl_statics;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ISystemDiagnosticInfoStatics2 ))
-    {
-        *out = &sys_diag_factory_obj.lpVtbl_statics2;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &sys_diag_factory_obj.core, iface, iid, out );
 }
-static ULONG WINAPI sdi_fac_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI sdi_fac_Release( void *iface ) { return 1; }
+static ULONG WINAPI sdi_fac_AddRef( void *iface )
+{
+    return winrt_obj_addref( &sys_diag_factory_obj.core );
+}
+static ULONG WINAPI sdi_fac_Release( void *iface )
+{
+    return winrt_obj_release( &sys_diag_factory_obj.core );
+}
 static HRESULT WINAPI sdi_fac_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (!c || !i) return E_POINTER;
-    *c = 0; *i = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &sys_diag_factory_type, c, i );
 }
 static HRESULT WINAPI sdi_fac_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1221,7 +1307,7 @@ static HRESULT WINAPI sdi_statics_GetForCurrentSystem( void *iface, void **out )
     if (!out) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->lpVtbl = sdi_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &sys_diag_info_type, &impl->lpVtbl );
     *out = impl;
     return S_OK;
 }
@@ -1273,32 +1359,42 @@ static const GUID IID_IProcessDiagnosticInfo =
 struct proc_diag_info
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     UINT32 pid;
+};
+
+static void WINAPI proc_diag_info_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct proc_diag_info, core ) );
+}
+
+static const struct winrt_flat_face_entry proc_diag_info_faces[] =
+{
+    { &IID_IProcessDiagnosticInfo, offsetof( struct proc_diag_info, vtbl ) },
+};
+static const struct winrt_type proc_diag_info_type =
+{
+    "Windows.System.Diagnostics.ProcessDiagnosticInfo",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, proc_diag_info_destroy, NULL, 0,
+    proc_diag_info_faces, ARRAY_SIZE( proc_diag_info_faces ),
 };
 
 static HRESULT WINAPI pdi_QI( void *iface, REFIID iid, void **out )
 {
     struct proc_diag_info *impl = iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IProcessDiagnosticInfo ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI pdi_AddRef( void *iface ) { return InterlockedIncrement( &((struct proc_diag_info *)iface)->ref ); }
+static ULONG WINAPI pdi_AddRef( void *iface ) { return winrt_obj_addref( &((struct proc_diag_info *)iface)->core ); }
 static ULONG WINAPI pdi_Release( void *iface )
 {
-    struct proc_diag_info *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &((struct proc_diag_info *)iface)->core );
+}
+static HRESULT WINAPI pdi_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &proc_diag_info_type, c, i );
 }
 static HRESULT WINAPI pdi_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1325,7 +1421,7 @@ static HRESULT WINAPI pdi_get_Report( void *iface, void **out ) { if (out) *out 
 static const void * const pdi_vtbl[] =
 {
     pdi_QI, pdi_AddRef, pdi_Release,
-    sdi_fac_GetIids, pdi_GetRuntimeClassName, sdi_fac_GetTrustLevel,
+    pdi_GetIids, pdi_GetRuntimeClassName, sdi_fac_GetTrustLevel,
     pdi_get_ProcessId,
     pdi_get_ExecutableFileName,
     pdi_get_Parent,
@@ -1339,26 +1435,39 @@ struct proc_diag_factory
 {
     const void *const *lpVtbl_factory;
     const void *const *lpVtbl_statics;
+    struct winrt_obj core;
 };
 static struct proc_diag_factory proc_diag_factory_obj;
+
+static const struct winrt_flat_face_entry proc_diag_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct proc_diag_factory, lpVtbl_factory ) },
+    { &IID_IProcessDiagnosticInfoStatics, offsetof( struct proc_diag_factory, lpVtbl_statics ) },
+};
+static const struct winrt_type proc_diag_factory_type =
+{
+    "Windows.System.Diagnostics.ProcessDiagnosticInfo",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    proc_diag_factory_faces, ARRAY_SIZE( proc_diag_factory_faces ),
+};
 
 static HRESULT WINAPI pdi_fac_QI( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &proc_diag_factory_obj.lpVtbl_factory;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IProcessDiagnosticInfoStatics ))
-    {
-        *out = &proc_diag_factory_obj.lpVtbl_statics;
-        return S_OK;
-    }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &proc_diag_factory_obj.core, iface, iid, out );
+}
+static ULONG WINAPI pdi_fac_AddRef( void *iface )
+{
+    return winrt_obj_addref( &proc_diag_factory_obj.core );
+}
+static ULONG WINAPI pdi_fac_Release( void *iface )
+{
+    return winrt_obj_release( &proc_diag_factory_obj.core );
+}
+static HRESULT WINAPI pdi_fac_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &proc_diag_factory_type, c, i );
 }
 static HRESULT WINAPI pdi_statics_GetForProcesses( void *iface, void **out )
 {
@@ -1371,21 +1480,21 @@ static HRESULT WINAPI pdi_statics_GetForCurrentProcess( void *iface, void **out 
     if (!out) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = pdi_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &proc_diag_info_type, &impl->vtbl );
     impl->pid = GetCurrentProcessId();
     *out = impl;
     return S_OK;
 }
 static const void * const pdi_factory_vtbl[] =
 {
-    pdi_fac_QI, sdi_fac_AddRef, sdi_fac_Release,
-    sdi_fac_GetIids, pdi_GetRuntimeClassName, sdi_fac_GetTrustLevel,
+    pdi_fac_QI, pdi_fac_AddRef, pdi_fac_Release,
+    pdi_fac_GetIids, pdi_GetRuntimeClassName, sdi_fac_GetTrustLevel,
     sdi_fac_ActivateInstance,
 };
 static const void * const pdi_statics_vtbl[] =
 {
-    pdi_fac_QI, sdi_fac_AddRef, sdi_fac_Release,
-    sdi_fac_GetIids, pdi_GetRuntimeClassName, sdi_fac_GetTrustLevel,
+    pdi_fac_QI, pdi_fac_AddRef, pdi_fac_Release,
+    pdi_fac_GetIids, pdi_GetRuntimeClassName, sdi_fac_GetTrustLevel,
     pdi_statics_GetForProcesses,
     pdi_statics_GetForCurrentProcess,
 };
@@ -1402,9 +1511,26 @@ static const GUID IID_IPlatformTelemetryRegistrationSettings_local =
 struct pt_reg_settings
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     UINT32 storage_size;
     UINT32 upload_quota;
+};
+
+static void WINAPI pt_reg_settings_destroy( struct winrt_obj *obj )
+{
+    HeapFree( GetProcessHeap(), 0, CONTAINING_RECORD( obj, struct pt_reg_settings, core ) );
+}
+
+static const struct winrt_flat_face_entry pt_reg_settings_faces[] =
+{
+    { &IID_IPlatformTelemetryRegistrationSettings_local, offsetof( struct pt_reg_settings, vtbl ) },
+};
+static const struct winrt_type pt_reg_settings_type =
+{
+    "Windows.System.Diagnostics.Telemetry.PlatformTelemetryRegistrationSettings",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, pt_reg_settings_destroy, NULL, 0,
+    pt_reg_settings_faces, ARRAY_SIZE( pt_reg_settings_faces ),
 };
 
 static inline struct pt_reg_settings *ptrs_from_vt( void *iface )
@@ -1415,26 +1541,19 @@ static inline struct pt_reg_settings *ptrs_from_vt( void *iface )
 static HRESULT WINAPI ptrs_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct pt_reg_settings *impl = ptrs_from_vt( iface );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IPlatformTelemetryRegistrationSettings_local ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI ptrs_AddRef( void *iface ) { return InterlockedIncrement( &ptrs_from_vt( iface )->ref ); }
+static ULONG WINAPI ptrs_AddRef( void *iface ) { return winrt_obj_addref( &ptrs_from_vt( iface )->core ); }
 static ULONG WINAPI ptrs_Release( void *iface )
 {
-    struct pt_reg_settings *impl = ptrs_from_vt( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) HeapFree( GetProcessHeap(), 0, impl );
-    return ref;
+    return winrt_obj_release( &ptrs_from_vt( iface )->core );
 }
-static HRESULT WINAPI ptrs_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ptrs_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &pt_reg_settings_type, c, i );
+}
 static HRESULT WINAPI ptrs_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.System.Diagnostics.Telemetry.PlatformTelemetryRegistrationSettings", 74, n );
@@ -1453,21 +1572,50 @@ static const void *ptrs_vtbl[] =
     ptrs_get_UploadQuotaSize, ptrs_put_UploadQuotaSize,
 };
 
+struct ptrs_factory_object
+{
+    const struct IActivationFactoryVtbl *vtbl;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry ptrs_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct ptrs_factory_object, vtbl ) },
+};
+static const struct winrt_type ptrs_factory_type =
+{
+    "Windows.System.Diagnostics.Telemetry.PlatformTelemetryRegistrationSettings",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    ptrs_factory_faces, ARRAY_SIZE( ptrs_factory_faces ),
+};
+
 static HRESULT WINAPI ptrsf_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
+    struct ptrs_factory_object *impl =
+        CONTAINING_RECORD( iface, struct ptrs_factory_object, vtbl );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI ptrsf_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI ptrsf_Release( IActivationFactory *iface ) { return 1; }
-static HRESULT WINAPI ptrsf_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI ptrsf_AddRef( IActivationFactory *iface )
+{
+    struct ptrs_factory_object *impl =
+        CONTAINING_RECORD( iface, struct ptrs_factory_object, vtbl );
+
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI ptrsf_Release( IActivationFactory *iface )
+{
+    struct ptrs_factory_object *impl =
+        CONTAINING_RECORD( iface, struct ptrs_factory_object, vtbl );
+
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI ptrsf_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &ptrs_factory_type, c, i );
+}
 static HRESULT WINAPI ptrsf_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.System.Diagnostics.Telemetry.PlatformTelemetryRegistrationSettings", 74, n );
@@ -1481,7 +1629,7 @@ static HRESULT WINAPI ptrsf_ActivateInstance( IActivationFactory *iface, IInspec
     impl = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl = ptrs_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &pt_reg_settings_type, &impl->vtbl );
     *out = (IInspectable *)&impl->vtbl;
     return S_OK;
 }
@@ -1492,7 +1640,7 @@ static const struct IActivationFactoryVtbl ptrsf_vtbl =
     ptrsf_GetIids, ptrsf_GetRuntimeClassName, ptrsf_GetTrustLevel,
     ptrsf_ActivateInstance,
 };
-static const struct IActivationFactoryVtbl *ptrs_factory_obj = &ptrsf_vtbl;
+static struct ptrs_factory_object ptrs_factory_wrapper = { &ptrsf_vtbl };
 
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
 {
@@ -1517,7 +1665,7 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
                                                   (void **)factory );
     }
     else if (!wcscmp( name, L"Windows.System.Diagnostics.Telemetry.PlatformTelemetryRegistrationSettings" ))
-        *factory = (IActivationFactory *)&ptrs_factory_obj;
+        *factory = (IActivationFactory *)&ptrs_factory_wrapper.vtbl;
     else if (!wcscmp( name, L"Windows.System.Diagnostics.SystemDiagnosticInfo" ))
         IActivationFactory_QueryInterface( (IActivationFactory *)&sys_diag_factory_obj.lpVtbl_factory,
                                            &IID_IActivationFactory, (void **)factory );
@@ -1530,6 +1678,31 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
 
     if (*factory) return S_OK;
     return E_NOINTERFACE;
+}
+
+void windows_system_main_object_init( void )
+{
+    winrt_obj_init_flat_refs( &named_policy_statics_obj.core, &named_policy_statics_type,
+                              &named_policy_statics_obj.vtbl_factory, 1 );
+    winrt_obj_init_flat_refs( &user_picker_statics_obj.core, &user_picker_statics_type,
+                              &user_picker_statics_obj.vtbl_factory, 1 );
+    winrt_obj_init_flat_refs( &sys_diag_factory_obj.core, &sys_diag_factory_type,
+                              &sys_diag_factory_obj.lpVtbl_factory, 1 );
+    winrt_obj_init_flat_refs( &proc_diag_factory_obj.core, &proc_diag_factory_type,
+                              &proc_diag_factory_obj.lpVtbl_factory, 1 );
+    winrt_obj_init_flat_refs( &ptrs_factory_wrapper.core, &ptrs_factory_type,
+                              &ptrs_factory_wrapper.vtbl, 1 );
+}
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    if (reason == DLL_PROCESS_ATTACH)
+    {
+        windows_system_main_object_init();
+        user_object_init();
+        launcher_object_init();
+    }
+    return TRUE;
 }
 
 HRESULT WINAPI DllCanUnloadNow( void )
