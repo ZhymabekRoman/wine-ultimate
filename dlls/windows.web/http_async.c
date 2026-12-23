@@ -26,6 +26,53 @@ static HRESULT WINAPI async_http_info_get_ErrorCode( IAsyncInfo *This, HRESULT *
 static HRESULT WINAPI async_http_info_Cancel( IAsyncInfo *This );
 static HRESULT WINAPI async_http_info_Close( IAsyncInfo *This );
 
+static const GUID IID_IAsyncOpWithProg_IBuffer_UINT32 =
+    { 0xd26b2819, 0x897f, 0x5c7d, { 0x84, 0xd6, 0x56, 0xd7, 0x96, 0x56, 0x14, 0x31 } };
+static const GUID IID_IAsyncOpWithProg_UINT64_UINT64 =
+    { 0x8f1db6e3, 0x6556, 0x5516, { 0xb2, 0x5c, 0x10, 0x21, 0xee, 0x27, 0xcd, 0x0c } };
+static const GUID IID_IAsyncOpWithProg_HttpResponse_SDK =
+    { 0x014907a6, 0xaaa3, 0x5546, { 0x9b, 0x16, 0x69, 0x51, 0xaf, 0x31, 0x86, 0x17 } };
+
+static void WINAPI async_http_op_destroy( struct winrt_obj *obj )
+{
+    struct async_http_op *impl = CONTAINING_RECORD( obj, struct async_http_op, core );
+
+    if (impl->result_obj) IInspectable_Release( impl->result_obj );
+    if (impl->result_str) WindowsDeleteString( impl->result_str );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry async_http_op_faces[] =
+{
+    { &IID___FIAsyncOperationWithProgress_2_Windows__CWeb__CHttp__CHttpResponseMessage_HttpProgress,
+      offsetof( struct async_http_op, vtbl_op ) },
+    { &IID_IAsyncOpWithProg_HttpResponse_SDK, offsetof( struct async_http_op, vtbl_op ) },
+    { &IID___FIAsyncOperationWithProgress_2_Windows__CStorage__CStreams__CIBuffer_HttpProgress,
+      offsetof( struct async_http_op, vtbl_op ) },
+    { &IID___FIAsyncOperationWithProgress_2_Windows__CStorage__CStreams__CIInputStream_HttpProgress,
+      offsetof( struct async_http_op, vtbl_op ) },
+    { &IID___FIAsyncOperationWithProgress_2_HSTRING_HttpProgress, offsetof( struct async_http_op, vtbl_op ) },
+    { &IID_IAsyncOpWithProg_IBuffer_UINT32, offsetof( struct async_http_op, vtbl_op ) },
+    { &IID_IAsyncOpWithProg_UINT64_UINT64, offsetof( struct async_http_op, vtbl_op ) },
+    { &IID___FIAsyncOperation_1_Windows__CWeb__CHttp__CHttpResponseMessage, offsetof( struct async_http_op, vtbl_op ) },
+    { &IID___FIAsyncOperation_1_Windows__CStorage__CStreams__CIBuffer, offsetof( struct async_http_op, vtbl_op ) },
+    { &IID___FIAsyncOperation_1_Windows__CStorage__CStreams__CIInputStream, offsetof( struct async_http_op, vtbl_op ) },
+    { &IID___FIAsyncOperation_1_HSTRING, offsetof( struct async_http_op, vtbl_op ) },
+    { &IID_IAsyncInfo, offsetof( struct async_http_op, vtbl_info ) },
+};
+static const GUID *const async_http_op_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget,
+};
+static const struct winrt_type async_http_op_type =
+{
+    "Windows.Foundation.IAsyncOperationWithProgress`2",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, async_http_op_destroy, async_http_op_reject_iids, ARRAY_SIZE( async_http_op_reject_iids ),
+    async_http_op_faces, ARRAY_SIZE( async_http_op_faces ),
+};
+
 
 /* --- Async Operation with Progress for HTTP --- */
 
@@ -42,86 +89,29 @@ static inline struct async_http_op *impl_from_async_info( IAsyncInfo *This )
 
 static HRESULT WINAPI async_http_op_QueryInterface( IAsyncInfo *This, REFIID iid, void **out )
 {
-    static const GUID IID_IAsyncOpWithProg_IBuffer_UINT32 =
-        { 0xd26b2819, 0x897f, 0x5c7d, { 0x84, 0xd6, 0x56, 0xd7, 0x96, 0x56, 0x14, 0x31 } };
-    static const GUID IID_IAsyncOpWithProg_UINT64_UINT64 =
-        { 0x8f1db6e3, 0x6556, 0x5516, { 0xb2, 0x5c, 0x10, 0x21, 0xee, 0x27, 0xcd, 0x0c } };
-    static const GUID IID_IAsyncOpWithProg_HttpResponse_SDK =
-        { 0x014907a6, 0xaaa3, 0x5546, { 0x9b, 0x16, 0x69, 0x51, 0xaf, 0x31, 0x86, 0x17 } };
     struct async_http_op *impl = impl_from_async_op( This );
 
     WDBG( "op_QI {%08x-%04x-%04x-%02x%02x}\n", (unsigned)iid->Data1, iid->Data2, iid->Data3, (unsigned)iid->Data4[6], (unsigned)iid->Data4[7] );
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = &impl->vtbl_op;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = &impl->vtbl_info;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    /* instantiated parameterized async faces */
-    if (IsEqualGUID( iid, &IID___FIAsyncOperationWithProgress_2_Windows__CWeb__CHttp__CHttpResponseMessage_HttpProgress ) ||
-        IsEqualGUID( iid, &IID_IAsyncOpWithProg_HttpResponse_SDK ) ||
-        IsEqualGUID( iid, &IID___FIAsyncOperationWithProgress_2_Windows__CStorage__CStreams__CIBuffer_HttpProgress ) ||
-        IsEqualGUID( iid, &IID___FIAsyncOperationWithProgress_2_Windows__CStorage__CStreams__CIInputStream_HttpProgress ) ||
-        IsEqualGUID( iid, &IID___FIAsyncOperationWithProgress_2_HSTRING_HttpProgress ) ||
-        IsEqualGUID( iid, &IID_IAsyncOpWithProg_IBuffer_UINT32 ) ||
-        IsEqualGUID( iid, &IID_IAsyncOpWithProg_UINT64_UINT64 ) ||
-        IsEqualGUID( iid, &IID___FIAsyncOperation_1_Windows__CWeb__CHttp__CHttpResponseMessage ) ||
-        IsEqualGUID( iid, &IID___FIAsyncOperation_1_Windows__CStorage__CStreams__CIBuffer ) ||
-        IsEqualGUID( iid, &IID___FIAsyncOperation_1_Windows__CStorage__CStreams__CIInputStream ) ||
-        IsEqualGUID( iid, &IID___FIAsyncOperation_1_HSTRING ))
-    {
-        *out = &impl->vtbl_op;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI async_http_op_AddRef( IAsyncInfo *This )
 {
     struct async_http_op *impl = impl_from_async_op( This );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI async_http_op_Release( IAsyncInfo *This )
 {
     struct async_http_op *impl = impl_from_async_op( This );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->result_obj) IInspectable_Release( impl->result_obj );
-        if (impl->result_str) WindowsDeleteString( impl->result_str );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI async_http_op_GetIids( IAsyncInfo *This, ULONG *count, IID **iids )
 {
-    if (!count || !iids) return E_POINTER;
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &async_http_op_type, count, iids );
 }
 static HRESULT WINAPI async_http_op_GetRuntimeClassName( IAsyncInfo *This, HSTRING *name )
 {
@@ -303,10 +293,7 @@ static ULONG WINAPI async_http_info_Release( IAsyncInfo *This )
 }
 static HRESULT WINAPI async_http_info_GetIids( IAsyncInfo *This, ULONG *count, IID **iids )
 {
-    if (!count || !iids) return E_POINTER;
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &async_http_op_type, count, iids );
 }
 static HRESULT WINAPI async_http_info_GetRuntimeClassName( IAsyncInfo *This, HSTRING *name )
 {
@@ -368,7 +355,7 @@ HRESULT create_async_http_op_u64( UINT64 val, void **out )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl_op = &async_http_op_vtbl;
     impl->vtbl_info = &async_http_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &async_http_op_type, &impl->vtbl_op );
     impl->is_u64 = TRUE;
     impl->result_u64 = val;
     *out = &impl->vtbl_op;
@@ -381,7 +368,7 @@ HRESULT create_async_http_op_ex( void *result_obj, HSTRING result_str, BOOL is_s
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl_op = &async_http_op_vtbl;
     impl->vtbl_info = &async_http_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &async_http_op_type, &impl->vtbl_op );
     impl->is_str = is_str;
     impl->handler_at_0x10 = handler_at_0x10;
     if (is_str && result_str)

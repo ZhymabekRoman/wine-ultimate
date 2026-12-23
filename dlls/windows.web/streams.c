@@ -40,20 +40,21 @@ struct mem_buffer
 {
     const void *vtbl;
     const void *vtbl_byte_access;
-    LONG ref;
     BYTE *data;
     ULONG len;
+    struct winrt_obj core;
 };
 
 static const void *mem_buffer_vtbl[];
 static const void *mem_buffer_ba_vtbl[];
+static ULONG WINAPI buffer_Release( void *iface );
 
 struct buffer_iter
 {
     const void *vtbl;
-    LONG ref;
     struct mem_buffer *buf;
     ULONG pos;
+    struct winrt_obj core;
 };
 
 static const GUID IID_IBuffer_s =
@@ -68,7 +69,7 @@ static const GUID IID_IAsyncOpWithProg_UINT32_UINT32_s =
     { 0xeccb574a, 0xc684, 0x5572, { 0xa6, 0x79, 0x6b, 0x08, 0x42, 0xcf, 0xb5, 0x7f } };
 static const GUID IID_IAsyncOp_boolean_s =
     { 0xcdb5efb3, 0x5788, 0x509d, { 0x9b, 0xe1, 0x71, 0xcc, 0xb8, 0xa3, 0x36, 0x2a } };
-static const GUID IID_IBufferByteAccess_s =
+static const GUID IID_IBufferByteAccess_local =
     { 0x905a0fef, 0xbc53, 0x11df, { 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda } };
 static const GUID IID_IBufferFactory_s =
     { 0x71af914d, 0xc10f, 0x484b, { 0xbc, 0x50, 0x14, 0xbc, 0x62, 0x3b, 0x3a, 0x27 } };
@@ -81,55 +82,64 @@ static const GUID IID_IDataReaderStatics_s =
 static const GUID IID_IIterator_Byte_s =
     { 0x40556131, 0xa2a1, 0x5fab, { 0xaa, 0xee, 0x5f, 0x35, 0x26, 0x8c, 0xa2, 0x6b } };
 
+static void WINAPI mem_buffer_destroy( struct winrt_obj *obj )
+{
+    struct mem_buffer *impl = CONTAINING_RECORD( obj, struct mem_buffer, core );
+
+    free( impl->data );
+    free( impl );
+}
+static const struct winrt_flat_face_entry mem_buffer_faces[] =
+{
+    { &IID_IBuffer_s, offsetof( struct mem_buffer, vtbl ) },
+    { &IID_IBufferByteAccess_local, offsetof( struct mem_buffer, vtbl_byte_access ) },
+};
+static const struct winrt_type mem_buffer_type =
+{
+    "Windows.Storage.Streams.IBuffer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, mem_buffer_destroy, NULL, 0,
+    mem_buffer_faces, ARRAY_SIZE( mem_buffer_faces ),
+};
+
+static void WINAPI buffer_iter_destroy( struct winrt_obj *obj )
+{
+    struct buffer_iter *impl = CONTAINING_RECORD( obj, struct buffer_iter, core );
+
+    buffer_Release( impl->buf );
+    free( impl );
+}
+static const struct winrt_flat_face_entry buffer_iter_faces[] =
+{
+    { &IID_IIterator_Byte_s, offsetof( struct buffer_iter, vtbl ) },
+};
+static const struct winrt_type buffer_iter_type __attribute__((unused)) =
+{
+    "Windows.Foundation.Collections.IIterator`1<UINT8>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, buffer_iter_destroy, NULL, 0,
+    buffer_iter_faces, ARRAY_SIZE( buffer_iter_faces ),
+};
+
 static HRESULT WINAPI buffer_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct mem_buffer *impl = iface;
     SDBG( "buffer_QI %s\n", debugstr_guid( iid ) );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IBuffer_s ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IBufferByteAccess_s ))
-    {
-        *out = &impl->vtbl_byte_access;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI buffer_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct mem_buffer *)iface)->ref );
+    return winrt_obj_addref( &((struct mem_buffer *)iface)->core );
 }
 static ULONG WINAPI buffer_Release( void *iface )
 {
     struct mem_buffer *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        free( impl->data );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI buffer_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (!count || !iids) return E_POINTER;
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &mem_buffer_type, count, iids );
 }
 static HRESULT WINAPI buffer_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -162,38 +172,19 @@ static const void *buffer_iter_vtbl[];
 
 static HRESULT WINAPI biter_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    struct buffer_iter *impl = iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IIterator_Byte_s ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct buffer_iter *)iface)->ref );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI biter_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct buffer_iter *)iface)->ref );
+    return winrt_obj_addref( &((struct buffer_iter *)iface)->core );
 }
 static ULONG WINAPI biter_Release( void *iface )
 {
     struct buffer_iter *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        buffer_Release( impl->buf );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI biter_MoveNext( void *iface, boolean *has )
 {
@@ -304,7 +295,7 @@ static HRESULT create_mem_buffer( const void *data, ULONG len, void **out )
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl = mem_buffer_vtbl;
     impl->vtbl_byte_access = mem_buffer_ba_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &mem_buffer_type, &impl->vtbl );
     impl->len = len;
     if (len)
     {
@@ -360,53 +351,50 @@ HRESULT create_mem_buffer_from_bytes( const void *data, unsigned long len, void 
 struct data_reader
 {
     const void *vtbl;
-    LONG ref;
     struct mem_buffer *buf;
     ULONG pos;
+    struct winrt_obj core;
+};
+
+static void WINAPI data_reader_destroy( struct winrt_obj *obj )
+{
+    struct data_reader *impl = CONTAINING_RECORD( obj, struct data_reader, core );
+
+    if (impl->buf) buffer_Release( impl->buf );
+    free( impl );
+}
+static const struct winrt_flat_face_entry data_reader_faces[] =
+{
+    { &IID_IDataReader_s, offsetof( struct data_reader, vtbl ) },
+};
+static const struct winrt_type data_reader_type =
+{
+    "Windows.Storage.Streams.DataReader",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, data_reader_destroy, NULL, 0,
+    data_reader_faces, ARRAY_SIZE( data_reader_faces ),
 };
 
 static HRESULT WINAPI reader_QI( void *iface, REFIID iid, void **out )
 {
+    struct data_reader *impl = iface;
+
     SDBG( "reader_QI %s\n", debugstr_guid( iid ) );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IDataReader_s ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct data_reader *)iface)->ref );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI reader_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct data_reader *)iface)->ref );
+    return winrt_obj_addref( &((struct data_reader *)iface)->core );
 }
 static ULONG WINAPI reader_Release( void *iface )
 {
     struct data_reader *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->buf) buffer_Release( impl->buf );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI reader_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (!count || !iids) return E_POINTER;
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &data_reader_type, count, iids );
 }
 static HRESULT WINAPI reader_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -575,49 +563,49 @@ static const void *data_reader_vtbl[] =
 struct reader_factory
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI reader_factory_destroy( struct winrt_obj *obj )
+{
+    struct reader_factory *impl = CONTAINING_RECORD( obj, struct reader_factory, core );
+
+    free( impl );
+}
+static const struct winrt_flat_face_entry reader_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct reader_factory, vtbl ) },
+    { &IID_IDataReaderFactory_s, offsetof( struct reader_factory, vtbl ) },
+    { &IID_IDataReaderStatics_s, offsetof( struct reader_factory, vtbl ) },
+};
+static const struct winrt_type reader_factory_type =
+{
+    "Windows.Storage.Streams.DataReader",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, reader_factory_destroy, NULL, 0,
+    reader_factory_faces, ARRAY_SIZE( reader_factory_faces ),
 };
 
 static HRESULT WINAPI factory_QI( void *iface, REFIID iid, void **out )
 {
+    struct reader_factory *impl = iface;
+
     SDBG( "reader_factory_QI %s\n", debugstr_guid( iid ) );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IDataReaderFactory_s ) ||
-        IsEqualGUID( iid, &IID_IDataReaderStatics_s ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct reader_factory *)iface)->ref );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI factory_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct reader_factory *)iface)->ref );
+    return winrt_obj_addref( &((struct reader_factory *)iface)->core );
 }
 static ULONG WINAPI factory_Release( void *iface )
 {
     struct reader_factory *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI factory_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (!count || !iids) return E_POINTER;
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &reader_factory_type, count, iids );
 }
 static HRESULT WINAPI factory_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -637,7 +625,7 @@ static HRESULT WINAPI factory_ActivateInstance( void *iface, void *arg1, void *a
     struct mem_buffer *buf = arg1;
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl = data_reader_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &data_reader_type, &impl->vtbl );
     if (arg2 && arg1 && buf->vtbl == mem_buffer_vtbl)
     {
         /* FromBuffer(buffer, &reader) */
@@ -666,7 +654,7 @@ void *create_data_reader_factory( void )
     struct reader_factory *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return NULL;
     impl->vtbl = reader_factory_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &reader_factory_type, &impl->vtbl );
     return impl;
 }
 
@@ -691,75 +679,57 @@ struct ras_stream
     const void *vtbl_input;
     const void *vtbl_output;
     const void *vtbl_closable;
-    LONG ref;
     struct mem_buffer *buf;
     ULONG pos;
+    struct winrt_obj core;
 };
 
 static const void *ras_input_vtbl[];
 static const void *ras_output_vtbl[];
 static const void *ras_closable_vtbl[];
 
+static void WINAPI ras_stream_destroy( struct winrt_obj *obj )
+{
+    struct ras_stream *impl = CONTAINING_RECORD( obj, struct ras_stream, core );
+
+    if (impl->buf) buffer_Release( impl->buf );
+    free( impl );
+}
+static const struct winrt_flat_face_entry ras_stream_faces[] =
+{
+    { &IID_IRandomAccessStream_s, offsetof( struct ras_stream, vtbl ) },
+    { &IID_IInputStream_s, offsetof( struct ras_stream, vtbl_input ) },
+    { &IID_IOutputStream_s, offsetof( struct ras_stream, vtbl_output ) },
+    { &IID_IClosable, offsetof( struct ras_stream, vtbl_closable ) },
+};
+static const struct winrt_type ras_stream_type =
+{
+    "Windows.Storage.Streams.InMemoryRandomAccessStream",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ras_stream_destroy, NULL, 0,
+    ras_stream_faces, ARRAY_SIZE( ras_stream_faces ),
+};
+
 static HRESULT WINAPI ras_QI( void *iface, REFIID iid, void **out )
 {
     struct ras_stream *impl = iface;
+
     SDBG( "ras_QI %s\n", debugstr_guid( iid ) );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IRandomAccessStream_s ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IInputStream_s ))
-    {
-        *out = &impl->vtbl_input;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IOutputStream_s ))
-    {
-        *out = &impl->vtbl_output;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->vtbl_closable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI ras_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct ras_stream *)iface)->ref );
+    return winrt_obj_addref( &((struct ras_stream *)iface)->core );
 }
 static ULONG WINAPI ras_Release( void *iface )
 {
     struct ras_stream *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        buffer_Release( impl->buf );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI ras_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (!count || !iids) return E_POINTER;
-    *count = 0; *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &ras_stream_type, count, iids );
 }
 static HRESULT WINAPI ras_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -811,7 +781,7 @@ static HRESULT WINAPI ras_GetInputStreamAt( void *iface, UINT64 pos, void **out 
     clone->vtbl_input = ras_input_vtbl;
     clone->vtbl_output = ras_output_vtbl;
     clone->vtbl_closable = ras_closable_vtbl;
-    clone->ref = 1;
+    winrt_obj_init_flat( &clone->core, &ras_stream_type, &clone->vtbl );
     clone->buf = impl->buf;
     clone->pos = (ULONG)pos;
     buffer_AddRef( impl->buf );
@@ -830,7 +800,7 @@ static HRESULT WINAPI ras_GetOutputStreamAt( void *iface, UINT64 pos, void **out
     clone->vtbl_input = ras_input_vtbl;
     clone->vtbl_output = ras_output_vtbl;
     clone->vtbl_closable = ras_closable_vtbl;
-    clone->ref = 1;
+    winrt_obj_init_flat( &clone->core, &ras_stream_type, &clone->vtbl );
     clone->buf = impl->buf;
     clone->pos = (ULONG)pos;
     buffer_AddRef( impl->buf );
@@ -861,7 +831,7 @@ static HRESULT WINAPI ras_CloneStream( void *iface, void **out )
     clone->vtbl_input = ras_input_vtbl;
     clone->vtbl_output = ras_output_vtbl;
     clone->vtbl_closable = ras_closable_vtbl;
-    clone->ref = 1;
+    winrt_obj_init_flat( &clone->core, &ras_stream_type, &clone->vtbl );
     clone->buf = impl->buf;
     buffer_AddRef( impl->buf );
     *out = clone;
@@ -883,9 +853,6 @@ static HRESULT WINAPI ras_get_CanWrite( void *iface, boolean *value )
 }
 /* Win11 projection slot 30: ReadAsync(IBuffer*, IAsyncOperationWithProgress**)
  * — count comes from the destination buffer's Capacity. */
-static const GUID IID_IBufferByteAccess_local =
-    { 0x905a0fef, 0xbc53, 0x11df, { 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda } };
-
 static HRESULT WINAPI ras_ReadAsync_impl( struct ras_stream *impl, void *buffer, UINT32 count, void **op )
 {
     HRESULT (WINAPI *cap)( void *, UINT32 * );
@@ -1057,64 +1024,55 @@ struct ras_write_op
 {
     const void *vtbl;
     const void *vtbl_info;
-    LONG ref;
     UINT32 bytes_written;
     void *progress_handler;
     void *completed_handler;
+    struct winrt_obj core;
 };
 
 static const void *ras_wop_vtbl[];
 static const void *ras_wop_info_vtbl[];
 
+static void WINAPI ras_write_op_destroy( struct winrt_obj *obj )
+{
+    struct ras_write_op *impl = CONTAINING_RECORD( obj, struct ras_write_op, core );
+
+    if (impl->progress_handler) IUnknown_Release( (IUnknown *)impl->progress_handler );
+    if (impl->completed_handler) IUnknown_Release( (IUnknown *)impl->completed_handler );
+    free( impl );
+}
+static const struct winrt_flat_face_entry ras_write_op_faces[] =
+{
+    { &IID_IAsyncOpWithProg_UINT32_UINT32_s, offsetof( struct ras_write_op, vtbl ) },
+    { &IID_IAsyncInfo, offsetof( struct ras_write_op, vtbl_info ) },
+};
+static const struct winrt_type ras_write_op_type =
+{
+    "Windows.Foundation.IAsyncOperationWithProgress`2<UInt32, UInt32>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ras_write_op_destroy, NULL, 0,
+    ras_write_op_faces, ARRAY_SIZE( ras_write_op_faces ),
+};
+
 static HRESULT WINAPI ras_wop_QI( void *iface, REFIID iid, void **out )
 {
     struct ras_write_op *impl = iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAsyncOpWithProg_UINT32_UINT32_s ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = &impl->vtbl_info;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI ras_wop_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct ras_write_op *)iface)->ref );
+    return winrt_obj_addref( &((struct ras_write_op *)iface)->core );
 }
 static ULONG WINAPI ras_wop_Release( void *iface )
 {
     struct ras_write_op *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->progress_handler) IUnknown_Release( (IUnknown *)impl->progress_handler );
-        if (impl->completed_handler) IUnknown_Release( (IUnknown *)impl->completed_handler );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI ras_wop_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (!count || !iids) return E_POINTER;
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &ras_write_op_type, count, iids );
 }
 static HRESULT WINAPI ras_wop_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -1153,7 +1111,7 @@ static HRESULT WINAPI ras_wop_put_Completed( void *iface, void *handler )
     {
         HRESULT (WINAPI *invoke)( void *, void *, AsyncStatus ) =
             (void *)((void *const *)(*(void *const **)handler))[3];
-        InterlockedIncrement( &impl->ref );
+        winrt_obj_addref( &impl->core );
         invoke( handler, &impl->vtbl, Completed );
         ras_wop_Release( &impl->vtbl );
     }
@@ -1260,7 +1218,7 @@ static HRESULT create_ras_write_op( UINT32 bytes_written, void **out )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = ras_wop_vtbl;
     impl->vtbl_info = ras_wop_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &ras_write_op_type, &impl->vtbl );
     impl->bytes_written = bytes_written;
     *out = &impl->vtbl;
     return S_OK;
@@ -1272,62 +1230,53 @@ struct ras_flush_op
 {
     const void *vtbl;
     const void *vtbl_info;
-    LONG ref;
     boolean result;
     void *completed_handler;
+    struct winrt_obj core;
 };
 
 static const void *ras_fop_vtbl[];
 static const void *ras_fop_info_vtbl[];
 
+static void WINAPI ras_flush_op_destroy( struct winrt_obj *obj )
+{
+    struct ras_flush_op *impl = CONTAINING_RECORD( obj, struct ras_flush_op, core );
+
+    if (impl->completed_handler) IUnknown_Release( (IUnknown *)impl->completed_handler );
+    free( impl );
+}
+static const struct winrt_flat_face_entry ras_flush_op_faces[] =
+{
+    { &IID_IAsyncOp_boolean_s, offsetof( struct ras_flush_op, vtbl ) },
+    { &IID_IAsyncInfo, offsetof( struct ras_flush_op, vtbl_info ) },
+};
+static const struct winrt_type ras_flush_op_type =
+{
+    "Windows.Foundation.IAsyncOperation`1<Boolean>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ras_flush_op_destroy, NULL, 0,
+    ras_flush_op_faces, ARRAY_SIZE( ras_flush_op_faces ),
+};
+
 static HRESULT WINAPI ras_fop_QI( void *iface, REFIID iid, void **out )
 {
     struct ras_flush_op *impl = iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAsyncOp_boolean_s ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = &impl->vtbl_info;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI ras_fop_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct ras_flush_op *)iface)->ref );
+    return winrt_obj_addref( &((struct ras_flush_op *)iface)->core );
 }
 static ULONG WINAPI ras_fop_Release( void *iface )
 {
     struct ras_flush_op *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->completed_handler) IUnknown_Release( (IUnknown *)impl->completed_handler );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI ras_fop_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (!count || !iids) return E_POINTER;
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &ras_flush_op_type, count, iids );
 }
 static HRESULT WINAPI ras_fop_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -1350,7 +1299,7 @@ static HRESULT WINAPI ras_fop_put_Completed( void *iface, void *handler )
     {
         HRESULT (WINAPI *invoke)( void *, void *, AsyncStatus ) =
             (void *)((void *const *)(*(void *const **)handler))[3];
-        InterlockedIncrement( &impl->ref );
+        winrt_obj_addref( &impl->core );
         invoke( handler, &impl->vtbl, Completed );
         ras_fop_Release( &impl->vtbl );
     }
@@ -1429,7 +1378,7 @@ static HRESULT create_ras_flush_op( boolean result, void **out )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = ras_fop_vtbl;
     impl->vtbl_info = ras_fop_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &ras_flush_op_type, &impl->vtbl );
     impl->result = result;
     *out = &impl->vtbl;
     return S_OK;
@@ -1495,7 +1444,7 @@ static HRESULT WINAPI ras_out_WriteAsync( void *iface, void *buffer, void **op )
         if (len)
         {
             HRESULT (WINAPI *get_buf)( void *, BYTE ** );
-            hr = IUnknown_QueryInterface( (IUnknown *)buffer, &IID_IBufferByteAccess_s, &ba );
+            hr = IUnknown_QueryInterface( (IUnknown *)buffer, &IID_IBufferByteAccess_local, &ba );
             if (FAILED( hr ) || !ba) return FAILED( hr ) ? hr : E_NOINTERFACE;
             get_buf = (void *)((void *const *)(*(void *const **)ba))[3];
             hr = get_buf( ba, &src_data );
@@ -1591,7 +1540,7 @@ HRESULT create_ras_stream_from_buffer( void *buffer, void **out )
     impl->vtbl_input = ras_input_vtbl;
     impl->vtbl_output = ras_output_vtbl;
     impl->vtbl_closable = ras_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &ras_stream_type, &impl->vtbl );
     impl->buf = (struct mem_buffer *)buffer;
     buffer_AddRef( impl->buf );
     *out = impl;
@@ -1604,40 +1553,58 @@ HRESULT create_ras_stream_from_buffer( void *buffer, void **out )
 struct buffer_factory
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI buffer_factory_destroy( struct winrt_obj *obj )
+{
+    struct buffer_factory *impl = CONTAINING_RECORD( obj, struct buffer_factory, core );
+
+    free( impl );
+}
+static const struct winrt_flat_face_entry buffer_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct buffer_factory, vtbl ) },
+    { &IID_IBufferFactory_s, offsetof( struct buffer_factory, vtbl ) },
+};
+static const struct winrt_type buffer_factory_type =
+{
+    "Windows.Storage.Streams.Buffer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, buffer_factory_destroy, NULL, 0,
+    buffer_factory_faces, ARRAY_SIZE( buffer_factory_faces ),
 };
 
 static HRESULT WINAPI bfac_QI( void *iface, REFIID iid, void **out )
 {
+    struct buffer_factory *impl = iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IBufferFactory_s ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct buffer_factory *)iface)->ref );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI bfac_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct buffer_factory *)iface)->ref );
+    return winrt_obj_addref( &((struct buffer_factory *)iface)->core );
 }
 static ULONG WINAPI bfac_Release( void *iface )
 {
     struct buffer_factory *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI bfac_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    return winrt_obj_get_iids( &buffer_factory_type, count, iids );
+}
+static HRESULT WINAPI bfac_GetRuntimeClassName( void *iface, HSTRING *name )
+{
+    static const WCHAR class_name[] = L"Windows.Storage.Streams.Buffer";
+    if (!name) return E_POINTER;
+    return WindowsCreateString( class_name, ARRAY_SIZE(class_name) - 1, name );
+}
+static HRESULT WINAPI bfac_GetTrustLevel( void *iface, int *level )
+{
+    if (level) *level = 0;
+    return S_OK;
 }
 static HRESULT WINAPI bfac_Create( void *iface, ULONG capacity, void **out )
 {
@@ -1647,7 +1614,8 @@ static HRESULT WINAPI bfac_Create( void *iface, ULONG capacity, void **out )
     *out = NULL;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = mem_buffer_vtbl;
-    impl->ref = 1;
+    impl->vtbl_byte_access = mem_buffer_ba_vtbl;
+    winrt_obj_init_flat( &impl->core, &mem_buffer_type, &impl->vtbl );
     if (capacity && !(impl->data = malloc( capacity )))
     {
         free( impl );
@@ -1660,7 +1628,7 @@ static HRESULT WINAPI bfac_Create( void *iface, ULONG capacity, void **out )
 static const void *buffer_factory_vtbl[] =
 {
     bfac_QI, bfac_AddRef, bfac_Release,
-    bfac_QI, bfac_QI, bfac_QI, /* IInspectable stubs */
+    bfac_GetIids, bfac_GetRuntimeClassName, bfac_GetTrustLevel,
     bfac_Create, /* 6 IBufferFactory::Create */
 };
 
@@ -1669,6 +1637,6 @@ void *create_buffer_factory( void )
     struct buffer_factory *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return NULL;
     impl->vtbl = buffer_factory_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &buffer_factory_type, &impl->vtbl );
     return impl;
 }

@@ -11,11 +11,37 @@ struct json_array
     IJsonValueInternal IJsonValueInternal_iface;
     IStringable IStringable_iface;
     __FIVector_1_Windows__CData__CJson__CIJsonValue IVector_iface;
-    LONG ref;
 
     cJSON *node;
     struct json_root *root;
     HSTRING str_cache;
+    struct winrt_obj core;
+};
+
+static void WINAPI json_array_destroy( struct winrt_obj *obj )
+{
+    struct json_array *impl = CONTAINING_RECORD( obj, struct json_array, core );
+
+    if (impl->str_cache)
+        WindowsDeleteString( impl->str_cache );
+    json_root_release( impl->root );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry json_array_faces[] =
+{
+    { &IID_IJsonArray, offsetof( struct json_array, IJsonArray_iface ) },
+    { &IID_IJsonValue, offsetof( struct json_array, IJsonValue_iface ) },
+    { &IID_IJsonValueInternal, offsetof( struct json_array, IJsonValueInternal_iface ) },
+    { &IID_IStringable, offsetof( struct json_array, IStringable_iface ) },
+    { &IID___FIVector_1_Windows__CData__CJson__CIJsonValue, offsetof( struct json_array, IVector_iface ) },
+};
+static const struct winrt_type json_array_type =
+{
+    "Windows.Data.Json.JsonArray",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, json_array_destroy, NULL, 0,
+    json_array_faces, ARRAY_SIZE( json_array_faces ),
 };
 
 static inline struct json_array *impl_from_IJsonArray( IJsonArray *iface )
@@ -253,57 +279,14 @@ static HRESULT WINAPI json_array_QueryInterface( IJsonArray *iface, REFIID iid, 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IJsonArray ))
-    {
-        *out = &impl->IJsonArray_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IJsonValue ))
-    {
-        *out = &impl->IJsonValue_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStringable ))
-    {
-        *out = &impl->IStringable_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IJsonValueInternal ))
-    {
-        *out = &impl->IJsonValueInternal_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID___FIVector_1_Windows__CData__CJson__CIJsonValue ))
-    {
-        *out = &impl->IVector_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI json_array_AddRef( IJsonArray *iface )
 {
     struct json_array *impl = impl_from_IJsonArray( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -311,24 +294,15 @@ static ULONG WINAPI json_array_AddRef( IJsonArray *iface )
 static ULONG WINAPI json_array_Release( IJsonArray *iface )
 {
     struct json_array *impl = impl_from_IJsonArray( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->str_cache)
-            WindowsDeleteString( impl->str_cache );
-        json_root_release( impl->root );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI json_array_GetIids( IJsonArray *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &json_array_type, iid_count, iids );
 }
 
 static HRESULT WINAPI json_array_GetRuntimeClassName( IJsonArray *iface, HSTRING *class_name )
@@ -614,7 +588,7 @@ HRESULT create_json_array( cJSON *node, struct json_root *root, IJsonArray **out
     impl->IJsonValueInternal_iface.lpVtbl = &json_array_internal_vtbl;
     impl->IStringable_iface.lpVtbl = &json_array_stringable_vtbl;
     impl->IVector_iface.lpVtbl = &json_array_vec_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &json_array_type, &impl->IJsonArray_iface );
     impl->node = node;
     impl->root = root;
     json_root_addref( root );
@@ -627,7 +601,20 @@ struct json_array_statics
 {
     IActivationFactory IActivationFactory_iface;
     IJsonArrayStatics IJsonArrayStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry json_array_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct json_array_statics, IActivationFactory_iface ) },
+    { &IID_IJsonArrayStatics, offsetof( struct json_array_statics, IJsonArrayStatics_iface ) },
+};
+static const struct winrt_type json_array_statics_type =
+{
+    "Windows.Data.Json.JsonArray",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    json_array_statics_faces, ARRAY_SIZE( json_array_statics_faces ),
 };
 
 static inline struct json_array_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -641,36 +628,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IJsonArrayStatics ))
-    {
-        *out = &impl->IJsonArrayStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct json_array_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -678,15 +643,14 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct json_array_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &json_array_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -825,11 +789,14 @@ static const struct IJsonArrayStaticsVtbl json_array_statics_vtbl =
     json_array_statics_TryParse,
 };
 
-static struct json_array_statics json_array_statics =
-{
-    {&factory_vtbl},
-    {&json_array_statics_vtbl},
-    1,
-};
+static struct json_array_statics json_array_statics;
+IActivationFactory *json_array_factory;
 
-IActivationFactory *json_array_factory = &json_array_statics.IActivationFactory_iface;
+void json_array_object_init( void )
+{
+    json_array_statics.IActivationFactory_iface.lpVtbl = &factory_vtbl;
+    json_array_statics.IJsonArrayStatics_iface.lpVtbl = &json_array_statics_vtbl;
+    winrt_obj_init_flat_refs( &json_array_statics.core, &json_array_statics_type,
+                              &json_array_statics.IActivationFactory_iface, 1 );
+    json_array_factory = (IActivationFactory *)&json_array_statics.IActivationFactory_iface;
+}

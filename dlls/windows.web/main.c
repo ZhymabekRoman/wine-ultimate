@@ -24,6 +24,25 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(web);
 
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    TRACE( "instance %p, reason %lu, reserved %p.\n", instance, reason, reserved );
+
+    switch (reason)
+    {
+    case DLL_PROCESS_ATTACH:
+        DisableThreadLibraryCalls( instance );
+        json_value_object_init();
+        json_array_object_init();
+        json_object_object_init();
+        http_client_object_init();
+        http_message_object_init();
+        http_headers_object_init();
+        break;
+    }
+    return TRUE;
+}
+
 HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
 {
     FIXME( "clsid %s, riid %s, out %p stub!\n", debugstr_guid( clsid ), debugstr_guid( riid ), out );

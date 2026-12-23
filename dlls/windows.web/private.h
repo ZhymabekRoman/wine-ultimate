@@ -40,6 +40,7 @@
 #define WIDL_using_Windows_Web_Http_Headers
 #define WIDL_using_Windows_Web_Http_Filters
 #include "windows.web.http.h"
+#include "wine/winrt_object.h"
 
 #include "cjson/cJSON.h"
 
@@ -55,6 +56,13 @@ HRESULT create_async_http_op_obj( void *result_obj, void **out );
 extern IActivationFactory *json_array_factory;
 extern IActivationFactory *json_object_factory;
 extern IActivationFactory *json_value_factory;
+
+extern void json_value_object_init( void );
+extern void json_array_object_init( void );
+extern void json_object_object_init( void );
+extern void http_client_object_init( void );
+extern void http_message_object_init( void );
+extern void http_headers_object_init( void );
 
 extern IActivationFactory *http_client_factory;
 extern IActivationFactory *http_request_factory;

@@ -38,11 +38,39 @@ struct json_object
     __FIMap_2_HSTRING_Windows__CData__CJson__CIJsonValue IMap_iface;
     __FIIterable_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue IIterable_iface;
     IStringable IStringable_iface;
-    LONG ref;
 
     cJSON *node;
     struct json_root *root;
     HSTRING str_cache;
+    struct winrt_obj core;
+};
+
+static void WINAPI json_object_destroy( struct winrt_obj *obj )
+{
+    struct json_object *impl = CONTAINING_RECORD( obj, struct json_object, core );
+
+    if (impl->str_cache)
+        WindowsDeleteString( impl->str_cache );
+    json_root_release( impl->root );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry json_object_faces[] =
+{
+    { &IID_IJsonObject, offsetof( struct json_object, IJsonObject_iface ) },
+    { &IID_IJsonValue, offsetof( struct json_object, IJsonValue_iface ) },
+    { &IID_IJsonValueInternal, offsetof( struct json_object, IJsonValueInternal_iface ) },
+    { &IID_IJsonObjectWithDefaultValues_local, offsetof( struct json_object, IJsonObjectWithDefaultValues_iface ) },
+    { &IID___FIMap_2_HSTRING_Windows__CData__CJson__CIJsonValue, offsetof( struct json_object, IMap_iface ) },
+    { &IID___FIIterable_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue, offsetof( struct json_object, IIterable_iface ) },
+    { &IID_IStringable, offsetof( struct json_object, IStringable_iface ) },
+};
+static const struct winrt_type json_object_type =
+{
+    "Windows.Data.Json.JsonObject",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, json_object_destroy, NULL, 0,
+    json_object_faces, ARRAY_SIZE( json_object_faces ),
 };
 
 static inline struct json_object *impl_from_IJsonObject( IJsonObject *iface )
@@ -93,71 +121,14 @@ static HRESULT WINAPI json_object_QueryInterface( IJsonObject *iface, REFIID iid
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IJsonObject ))
-    {
-        *out = &impl->IJsonObject_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IJsonValue ))
-    {
-        *out = &impl->IJsonValue_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IJsonValueInternal ))
-    {
-        *out = &impl->IJsonValueInternal_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IJsonObjectWithDefaultValues_local ))
-    {
-        *out = &impl->IJsonObjectWithDefaultValues_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID___FIMap_2_HSTRING_Windows__CData__CJson__CIJsonValue ))
-    {
-        *out = &impl->IMap_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID___FIIterable_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue ))
-    {
-        *out = &impl->IIterable_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStringable ))
-    {
-        *out = &impl->IStringable_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI json_object_AddRef( IJsonObject *iface )
 {
     struct json_object *impl = impl_from_IJsonObject( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -165,24 +136,15 @@ static ULONG WINAPI json_object_AddRef( IJsonObject *iface )
 static ULONG WINAPI json_object_Release( IJsonObject *iface )
 {
     struct json_object *impl = impl_from_IJsonObject( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->str_cache)
-            WindowsDeleteString( impl->str_cache );
-        json_root_release( impl->root );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI json_object_GetIids( IJsonObject *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &json_object_type, iid_count, iids );
 }
 
 static HRESULT WINAPI json_object_GetRuntimeClassName( IJsonObject *iface, HSTRING *class_name )
@@ -598,9 +560,30 @@ static const __FIMap_2_HSTRING_Windows__CData__CJson__CIJsonValueVtbl json_objec
 struct json_kvp
 {
     __FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue IKeyValuePair_iface;
-    LONG ref;
     cJSON *child;
     struct json_root *root;
+    struct winrt_obj core;
+};
+
+static void WINAPI json_kvp_destroy( struct winrt_obj *obj )
+{
+    struct json_kvp *impl = CONTAINING_RECORD( obj, struct json_kvp, core );
+
+    json_root_release( impl->root );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry json_kvp_faces[] =
+{
+    { &IID___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue,
+      offsetof( struct json_kvp, IKeyValuePair_iface ) },
+};
+static const struct winrt_type json_kvp_type =
+{
+    "Windows.Foundation.Collections.IKeyValuePair`2<String, Windows.Data.Json.IJsonValue>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, json_kvp_destroy, NULL, 0,
+    json_kvp_faces, ARRAY_SIZE( json_kvp_faces ),
 };
 
 static inline struct json_kvp *impl_from_json_kvp( __FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue *iface )
@@ -611,42 +594,26 @@ static inline struct json_kvp *impl_from_json_kvp( __FIKeyValuePair_2_HSTRING_Wi
 static HRESULT WINAPI json_kvp_QueryInterface( __FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue *iface, REFIID iid, void **out )
 {
     struct json_kvp *impl = impl_from_json_kvp( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue ))
-    {
-        *out = &impl->IKeyValuePair_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI json_kvp_AddRef( __FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue *iface )
 {
     struct json_kvp *impl = impl_from_json_kvp( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI json_kvp_Release( __FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue *iface )
 {
     struct json_kvp *impl = impl_from_json_kvp( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        json_root_release( impl->root );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI json_kvp_GetIids( __FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue *iface, ULONG *count, IID **iids )
 {
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &json_kvp_type, count, iids );
 }
 
 static HRESULT WINAPI json_kvp_GetRuntimeClassName( __FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue *iface, HSTRING *name )
@@ -689,9 +656,30 @@ static const __FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValueVtbl j
 struct json_obj_iterator
 {
     __FIIterator_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue IIterator_iface;
-    LONG ref;
     cJSON *cur;
     struct json_root *root;
+    struct winrt_obj core;
+};
+
+static void WINAPI json_obj_iterator_destroy( struct winrt_obj *obj )
+{
+    struct json_obj_iterator *impl = CONTAINING_RECORD( obj, struct json_obj_iterator, core );
+
+    json_root_release( impl->root );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry json_obj_iterator_faces[] =
+{
+    { &IID___FIIterator_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue,
+      offsetof( struct json_obj_iterator, IIterator_iface ) },
+};
+static const struct winrt_type json_obj_iterator_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<Windows.Foundation.Collections.IKeyValuePair`2<String, Windows.Data.Json.IJsonValue>>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, json_obj_iterator_destroy, NULL, 0,
+    json_obj_iterator_faces, ARRAY_SIZE( json_obj_iterator_faces ),
 };
 
 static inline struct json_obj_iterator *impl_from_json_obj_iterator( __FIIterator_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue *iface )
@@ -702,42 +690,26 @@ static inline struct json_obj_iterator *impl_from_json_obj_iterator( __FIIterato
 static HRESULT WINAPI json_obj_iter_QueryInterface( __FIIterator_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue *iface, REFIID iid, void **out )
 {
     struct json_obj_iterator *impl = impl_from_json_obj_iterator( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___FIIterator_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue ))
-    {
-        *out = &impl->IIterator_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI json_obj_iter_AddRef( __FIIterator_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue *iface )
 {
     struct json_obj_iterator *impl = impl_from_json_obj_iterator( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI json_obj_iter_Release( __FIIterator_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue *iface )
 {
     struct json_obj_iterator *impl = impl_from_json_obj_iterator( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        json_root_release( impl->root );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI json_obj_iter_GetIids( __FIIterator_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue *iface, ULONG *count, IID **iids )
 {
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &json_obj_iterator_type, count, iids );
 }
 
 static HRESULT WINAPI json_obj_iter_GetRuntimeClassName( __FIIterator_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue *iface, HSTRING *name )
@@ -763,7 +735,7 @@ static HRESULT WINAPI json_obj_iter_get_Current( __FIIterator_1___FIKeyValuePair
 
     if (!(kvp = calloc( 1, sizeof(*kvp) ))) return E_OUTOFMEMORY;
     kvp->IKeyValuePair_iface.lpVtbl = &json_kvp_vtbl;
-    kvp->ref = 1;
+    winrt_obj_init_flat( &kvp->core, &json_kvp_type, &kvp->IKeyValuePair_iface );
     kvp->child = impl->cur;
     kvp->root = impl->root;
     json_root_addref( impl->root );
@@ -874,7 +846,7 @@ static HRESULT WINAPI json_obj_iterable_First( __FIIterable_1___FIKeyValuePair_2
 
     if (!(iter = calloc( 1, sizeof(*iter) ))) return E_OUTOFMEMORY;
     iter->IIterator_iface.lpVtbl = &json_obj_iter_vtbl;
-    iter->ref = 1;
+    winrt_obj_init_flat( &iter->core, &json_obj_iterator_type, &iter->IIterator_iface );
     iter->cur = impl->node ? impl->node->child : NULL;
     iter->root = impl->root;
     json_root_addref( impl->root );
@@ -1074,7 +1046,7 @@ HRESULT create_json_object( cJSON *node, struct json_root *root, IJsonObject **o
     impl->IMap_iface.lpVtbl = &json_object_map_vtbl;
     impl->IIterable_iface.lpVtbl = &json_object_iterable_vtbl;
     impl->IStringable_iface.lpVtbl = &json_object_stringable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &json_object_type, &impl->IJsonObject_iface );
     impl->node = node;
     impl->root = root;
     json_root_addref( root );
@@ -1087,7 +1059,20 @@ struct json_object_statics
 {
     IActivationFactory IActivationFactory_iface;
     IJsonObjectStatics IJsonObjectStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry json_object_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct json_object_statics, IActivationFactory_iface ) },
+    { &IID_IJsonObjectStatics, offsetof( struct json_object_statics, IJsonObjectStatics_iface ) },
+};
+static const struct winrt_type json_object_statics_type =
+{
+    "Windows.Data.Json.JsonObject",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    json_object_statics_faces, ARRAY_SIZE( json_object_statics_faces ),
 };
 
 static inline struct json_object_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -1101,36 +1086,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IJsonObjectStatics ))
-    {
-        *out = &impl->IJsonObjectStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct json_object_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -1138,15 +1101,14 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct json_object_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &json_object_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -1287,11 +1249,14 @@ static const struct IJsonObjectStaticsVtbl json_object_statics_vtbl =
     json_object_statics_TryParse,
 };
 
-static struct json_object_statics json_object_statics =
-{
-    {&factory_vtbl},
-    {&json_object_statics_vtbl},
-    1,
-};
+static struct json_object_statics json_object_statics;
+IActivationFactory *json_object_factory;
 
-IActivationFactory *json_object_factory = &json_object_statics.IActivationFactory_iface;
+void json_object_object_init( void )
+{
+    json_object_statics.IActivationFactory_iface.lpVtbl = &factory_vtbl;
+    json_object_statics.IJsonObjectStatics_iface.lpVtbl = &json_object_statics_vtbl;
+    winrt_obj_init_flat_refs( &json_object_statics.core, &json_object_statics_type,
+                              &json_object_statics.IActivationFactory_iface, 1 );
+    json_object_factory = (IActivationFactory *)&json_object_statics.IActivationFactory_iface;
+}

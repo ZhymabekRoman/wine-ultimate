@@ -40,6 +40,61 @@ static inline struct http_client *impl_from_client( void *iface )
 #define ISTRM_AO __FIAsyncOperation_1_Windows__CStorage__CStreams__CIInputStream
 #define STR_AO __FIAsyncOperation_1_HSTRING
 
+struct http_static_factory
+{
+    const void *vtbl_activation;
+    const void *vtbl_factory;
+    const void *vtbl_statics;
+    struct winrt_obj core;
+};
+
+#define DEFINE_STATIC_FACTORY_SLOT_FUNCS( pfx, field ) \
+static HRESULT WINAPI pfx##_QueryInterface( void *iface, REFIID iid, void **out ) \
+{ \
+    struct http_static_factory *impl = CONTAINING_RECORD( iface, struct http_static_factory, field ); \
+    if (!out) return E_POINTER; \
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out ); \
+} \
+static ULONG WINAPI pfx##_AddRef( void *iface ) \
+{ \
+    struct http_static_factory *impl = CONTAINING_RECORD( iface, struct http_static_factory, field ); \
+    return winrt_obj_addref( &impl->core ); \
+} \
+static ULONG WINAPI pfx##_Release( void *iface ) \
+{ \
+    struct http_static_factory *impl = CONTAINING_RECORD( iface, struct http_static_factory, field ); \
+    return winrt_obj_release( &impl->core ); \
+}
+DEFINE_STATIC_FACTORY_SLOT_FUNCS( static_factory_act, vtbl_activation )
+DEFINE_STATIC_FACTORY_SLOT_FUNCS( static_factory_fac, vtbl_factory )
+DEFINE_STATIC_FACTORY_SLOT_FUNCS( static_factory_stat, vtbl_statics )
+
+static void WINAPI http_client_destroy( struct winrt_obj *obj )
+{
+    struct http_client *impl = CONTAINING_RECORD( obj, struct http_client, core );
+
+    if (impl->default_headers) IUnknown_Release( (IUnknown *)impl->default_headers );
+    free( impl );
+}
+static const struct winrt_flat_face_entry http_client_faces[] =
+{
+    { &IID_IHttpClient, offsetof( struct http_client, vtbl_client ) },
+    { &IID_IHttpClient2, offsetof( struct http_client, vtbl_client2 ) },
+    { &IID_IClosable, offsetof( struct http_client, vtbl_closable ) },
+};
+static const GUID *const http_client_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget,
+};
+static const struct winrt_type http_client_type =
+{
+    "Windows.Web.Http.HttpClient",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, http_client_destroy, http_client_reject_iids, ARRAY_SIZE( http_client_reject_iids ),
+    http_client_faces, ARRAY_SIZE( http_client_faces ),
+};
+
 static inline struct http_client *impl_from_client2( void *iface )
 {
     return (struct http_client *)((BYTE *)iface - sizeof(void *));
@@ -52,47 +107,24 @@ static inline struct http_client *impl_from_client_closable( void *iface )
 static HRESULT WINAPI client_QueryInterface( IHttpClient *This, REFIID iid, void **out )
 {
     struct http_client *impl = impl_from_client( This );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IHttpClient ))
-    {
-        *out = &impl->vtbl_client;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpClient2 ))
-    {
-        *out = &impl->vtbl_client2;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->vtbl_closable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI client_AddRef( IHttpClient *This )
 {
     struct http_client *impl = impl_from_client( This );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI client_Release( IHttpClient *This )
 {
     struct http_client *impl = impl_from_client( This );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->default_headers) IUnknown_Release( (IUnknown *)impl->default_headers );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI client_GetIids( IHttpClient *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI client_GetIids( IHttpClient *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_client_type, c, i );
+}
 static HRESULT WINAPI client_GetRuntimeClassName( IHttpClient *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpClient";
@@ -468,7 +500,7 @@ static HRESULT send_request( void *req, void **op )
 
     if (r && r->content)
     {
-        static const GUID IID_IBufferByteAccess_c =
+        static const GUID IID_IBufferByteAccess_local =
             { 0x905a0fef, 0xbc53, 0x11df, { 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda } };
         HSTRING cls = NULL;
         const WCHAR *cls_w = L"";
@@ -535,7 +567,7 @@ static HRESULT send_request( void *req, void **op )
                     ULONG blen = 0;
                     BYTE *bptr = NULL;
                     if (SUCCEEDED( get_len( ibuf, &blen ) ) && blen > 0 &&
-                        SUCCEEDED( IUnknown_QueryInterface( (IUnknown *)ibuf, &IID_IBufferByteAccess_c, &bba ) ) && bba)
+                        SUCCEEDED( IUnknown_QueryInterface( (IUnknown *)ibuf, &IID_IBufferByteAccess_local, &bba ) ) && bba)
                     {
                         HRESULT (WINAPI *buf_ptr)( void *, BYTE ** ) =
                             (void *)((void *const *)(*(void *const **)bba))[3];
@@ -649,7 +681,10 @@ static ULONG WINAPI client2_Release( IHttpClient2 *This )
 {
     return client_Release( (IHttpClient *)&impl_from_client2( This )->vtbl_client );
 }
-static HRESULT WINAPI client2_GetIids( IHttpClient2 *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI client2_GetIids( IHttpClient2 *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_client_type, c, i );
+}
 static HRESULT WINAPI client2_GetRuntimeClassName( IHttpClient2 *This, HSTRING *n ) { return E_NOTIMPL; }
 static HRESULT WINAPI client2_GetTrustLevel( IHttpClient2 *This, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 
@@ -695,7 +730,10 @@ static ULONG WINAPI client_closable_Release( IClosable *This )
 {
     return client_Release( (IHttpClient *)&impl_from_client_closable( This )->vtbl_client );
 }
-static HRESULT WINAPI client_closable_GetIids( IClosable *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI client_closable_GetIids( IClosable *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_client_type, c, i );
+}
 static HRESULT WINAPI client_closable_GetRuntimeClassName( IClosable *This, HSTRING *n ) { return E_NOTIMPL; }
 static HRESULT WINAPI client_closable_GetTrustLevel( IClosable *This, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI client_closable_Close( IClosable *This ) { return S_OK; }
@@ -717,52 +755,32 @@ HRESULT create_http_client( void **out )
     impl->vtbl_client = &http_client_vtbl;
     impl->vtbl_client2 = &http_client2_vtbl;
     impl->vtbl_closable = &http_client_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &http_client_type, &impl->vtbl_client );
     *out = &impl->vtbl_client;
     return S_OK;
 }
 
 /* --- Activation Factories --- */
 
+static const struct winrt_flat_face_entry http_client_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct http_static_factory, vtbl_activation ) },
+    { &IID_IHttpClientFactory, offsetof( struct http_static_factory, vtbl_factory ) },
+};
+static const struct winrt_type http_client_factory_type =
+{
+    "Windows.Web.Http.HttpClient",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    http_client_factory_faces, ARRAY_SIZE( http_client_factory_faces ),
+};
+
 /* HttpClient factory */
 
-static inline struct http_client_factory_impl *impl_from_client_act_factory( void *iface )
+static HRESULT WINAPI http_client_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i )
 {
-    return (struct http_client_factory_impl *)iface;
+    return winrt_obj_get_iids( &http_client_factory_type, c, i );
 }
-static inline struct http_client_factory_impl *impl_from_client_factory( void *iface )
-{
-    return (struct http_client_factory_impl *)((char *)iface - sizeof(void *));
-}
-
-static HRESULT WINAPI http_client_factory_QueryInterface( IActivationFactory *This, REFIID iid, void **out )
-{
-    struct http_client_factory_impl *impl = impl_from_client_act_factory( This );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->vtbl_activation;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpClientFactory ))
-    {
-        *out = &impl->vtbl_factory;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
-}
-static HRESULT WINAPI http_client_factory_iface_QueryInterface( IHttpClientFactory *This, REFIID iid, void **out )
-{
-    struct http_client_factory_impl *impl = impl_from_client_factory( This );
-    return http_client_factory_QueryInterface( (IActivationFactory *)&impl->vtbl_activation, iid, out );
-}
-static ULONG WINAPI http_client_factory_AddRef( IActivationFactory *This ) { return 2; }
-static ULONG WINAPI http_client_factory_Release( IActivationFactory *This ) { return 1; }
-static HRESULT WINAPI http_client_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
 static HRESULT WINAPI http_client_factory_GetRuntimeClassName( IActivationFactory *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpClient";
@@ -780,9 +798,9 @@ static HRESULT WINAPI http_client_factory_Create( IHttpClientFactory *This, IHtt
 }
 
 static const IActivationFactoryVtbl http_client_activation_vtbl = {
-    http_client_factory_QueryInterface,
-    http_client_factory_AddRef,
-    http_client_factory_Release,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, REFIID, void **))static_factory_act_QueryInterface,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_act_AddRef,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_act_Release,
     http_client_factory_GetIids,
     http_client_factory_GetRuntimeClassName,
     http_client_factory_GetTrustLevel,
@@ -790,48 +808,36 @@ static const IActivationFactoryVtbl http_client_activation_vtbl = {
 };
 
 static const IHttpClientFactoryVtbl http_client_factory_vtbl = {
-    http_client_factory_iface_QueryInterface,
-    (ULONG (STDMETHODCALLTYPE *)(IHttpClientFactory *))http_client_factory_AddRef,
-    (ULONG (STDMETHODCALLTYPE *)(IHttpClientFactory *))http_client_factory_Release,
+    (HRESULT (STDMETHODCALLTYPE *)(IHttpClientFactory *, REFIID, void **))static_factory_fac_QueryInterface,
+    (ULONG (STDMETHODCALLTYPE *)(IHttpClientFactory *))static_factory_fac_AddRef,
+    (ULONG (STDMETHODCALLTYPE *)(IHttpClientFactory *))static_factory_fac_Release,
     (HRESULT (STDMETHODCALLTYPE *)(IHttpClientFactory *, ULONG *, IID **))http_client_factory_GetIids,
     (HRESULT (STDMETHODCALLTYPE *)(IHttpClientFactory *, HSTRING *))http_client_factory_GetRuntimeClassName,
     (HRESULT (STDMETHODCALLTYPE *)(IHttpClientFactory *, TrustLevel *))http_client_factory_GetTrustLevel,
     http_client_factory_Create
 };
 
-static const struct http_client_factory_impl http_client_factory_obj =
-{
-    &http_client_activation_vtbl,
-    &http_client_factory_vtbl,
-    1,
-};
-IActivationFactory *http_client_factory = (IActivationFactory *)&http_client_factory_obj;
+static struct http_static_factory http_client_factory_obj;
+IActivationFactory *http_client_factory;
 
 /* HttpRequestMessage factory */
-static const void *http_request_activation_obj;
-static const void *http_request_factory_obj;
-
-static HRESULT WINAPI http_request_factory_QueryInterface( IActivationFactory *This, REFIID iid, void **out )
+static const struct winrt_flat_face_entry http_request_factory_faces[] =
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &http_request_activation_obj;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpRequestMessageFactory ))
-    {
-        *out = &http_request_factory_obj;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    { &IID_IActivationFactory, offsetof( struct http_static_factory, vtbl_activation ) },
+    { &IID_IHttpRequestMessageFactory, offsetof( struct http_static_factory, vtbl_factory ) },
+};
+static const struct winrt_type http_request_factory_type =
+{
+    "Windows.Web.Http.HttpRequestMessage",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    http_request_factory_faces, ARRAY_SIZE( http_request_factory_faces ),
+};
+
+static HRESULT WINAPI http_request_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_request_factory_type, c, i );
 }
-static ULONG WINAPI http_request_factory_AddRef( IActivationFactory *This ) { return 2; }
-static ULONG WINAPI http_request_factory_Release( IActivationFactory *This ) { return 1; }
-static HRESULT WINAPI http_request_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
 static HRESULT WINAPI http_request_factory_GetRuntimeClassName( IActivationFactory *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpRequestMessage";
@@ -850,9 +856,9 @@ static HRESULT WINAPI http_request_factory_Create( IActivationFactory *This, voi
 }
 
 static const IActivationFactoryVtbl http_request_activation_vtbl = {
-    http_request_factory_QueryInterface,
-    http_request_factory_AddRef,
-    http_request_factory_Release,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, REFIID, void **))static_factory_act_QueryInterface,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_act_AddRef,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_act_Release,
     http_request_factory_GetIids,
     http_request_factory_GetRuntimeClassName,
     http_request_factory_GetTrustLevel,
@@ -860,12 +866,12 @@ static const IActivationFactoryVtbl http_request_activation_vtbl = {
 };
 static const struct request_factory_vtbl http_request_factory_vtbl = {
   {
-    http_request_factory_QueryInterface,
-    http_request_factory_AddRef,
-    http_request_factory_Release,
-    http_request_factory_GetIids,
-    http_request_factory_GetRuntimeClassName,
-    http_request_factory_GetTrustLevel,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, REFIID, void **))static_factory_fac_QueryInterface,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_fac_AddRef,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_fac_Release,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, ULONG *, IID **))http_request_factory_GetIids,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, HSTRING *))http_request_factory_GetRuntimeClassName,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, TrustLevel *))http_request_factory_GetTrustLevel,
     (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, IInspectable **))http_request_factory_Create
   },
   {
@@ -873,35 +879,27 @@ static const struct request_factory_vtbl http_request_factory_vtbl = {
     http_request_factory_Create
   }
 };
-static const void *http_request_activation_obj = (const void *)&http_request_activation_vtbl;
-static const void *http_request_factory_obj = (const void *)&http_request_factory_vtbl;
-IActivationFactory *http_request_factory = (IActivationFactory *)&http_request_activation_obj;
+static struct http_static_factory http_request_factory_obj;
+IActivationFactory *http_request_factory;
 
 /* HttpResponseMessage factory */
-static const void *http_response_activation_obj;
-static const void *http_response_factory_obj;
-
-static HRESULT WINAPI http_response_factory_QueryInterface( IActivationFactory *This, REFIID iid, void **out )
+static const struct winrt_flat_face_entry http_response_factory_faces[] =
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &http_response_activation_obj;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpResponseMessageFactory ))
-    {
-        *out = &http_response_factory_obj;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    { &IID_IActivationFactory, offsetof( struct http_static_factory, vtbl_activation ) },
+    { &IID_IHttpResponseMessageFactory, offsetof( struct http_static_factory, vtbl_factory ) },
+};
+static const struct winrt_type http_response_factory_type =
+{
+    "Windows.Web.Http.HttpResponseMessage",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    http_response_factory_faces, ARRAY_SIZE( http_response_factory_faces ),
+};
+
+static HRESULT WINAPI http_response_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_response_factory_type, c, i );
 }
-static ULONG WINAPI http_response_factory_AddRef( IActivationFactory *This ) { return 2; }
-static ULONG WINAPI http_response_factory_Release( IActivationFactory *This ) { return 1; }
-static HRESULT WINAPI http_response_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
 static HRESULT WINAPI http_response_factory_GetRuntimeClassName( IActivationFactory *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpResponseMessage";
@@ -923,9 +921,9 @@ static HRESULT WINAPI http_response_factory_Create( IActivationFactory *This, vo
 }
 
 static const IActivationFactoryVtbl http_response_activation_vtbl = {
-    http_response_factory_QueryInterface,
-    http_response_factory_AddRef,
-    http_response_factory_Release,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, REFIID, void **))static_factory_act_QueryInterface,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_act_AddRef,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_act_Release,
     http_response_factory_GetIids,
     http_response_factory_GetRuntimeClassName,
     http_response_factory_GetTrustLevel,
@@ -933,47 +931,39 @@ static const IActivationFactoryVtbl http_response_activation_vtbl = {
 };
 static const struct response_factory_vtbl http_response_factory_vtbl = {
   {
-    http_response_factory_QueryInterface,
-    http_response_factory_AddRef,
-    http_response_factory_Release,
-    http_response_factory_GetIids,
-    http_response_factory_GetRuntimeClassName,
-    http_response_factory_GetTrustLevel,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, REFIID, void **))static_factory_fac_QueryInterface,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_fac_AddRef,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_fac_Release,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, ULONG *, IID **))http_response_factory_GetIids,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, HSTRING *))http_response_factory_GetRuntimeClassName,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, TrustLevel *))http_response_factory_GetTrustLevel,
     (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, IInspectable **))http_response_factory_Create
   },
   {
     http_response_factory_ActivateInstance
   }
 };
-static const void *http_response_activation_obj = (const void *)&http_response_activation_vtbl;
-static const void *http_response_factory_obj = (const void *)&http_response_factory_vtbl;
-IActivationFactory *http_response_factory = (IActivationFactory *)&http_response_activation_obj;
+static struct http_static_factory http_response_factory_obj;
+IActivationFactory *http_response_factory;
 
 /* HttpStringContent factory */
-static const void *http_string_content_activation_obj;
-static const void *http_string_content_factory_obj;
-
-static HRESULT WINAPI http_string_content_factory_QueryInterface( IActivationFactory *This, REFIID iid, void **out )
+static const struct winrt_flat_face_entry http_string_content_factory_faces[] =
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &http_string_content_activation_obj;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpStringContentFactory ))
-    {
-        *out = &http_string_content_factory_obj;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    { &IID_IActivationFactory, offsetof( struct http_static_factory, vtbl_activation ) },
+    { &IID_IHttpStringContentFactory, offsetof( struct http_static_factory, vtbl_factory ) },
+};
+static const struct winrt_type http_string_content_factory_type =
+{
+    "Windows.Web.Http.HttpStringContent",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    http_string_content_factory_faces, ARRAY_SIZE( http_string_content_factory_faces ),
+};
+
+static HRESULT WINAPI http_string_content_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_string_content_factory_type, c, i );
 }
-static ULONG WINAPI http_string_content_factory_AddRef( IActivationFactory *This ) { return 2; }
-static ULONG WINAPI http_string_content_factory_Release( IActivationFactory *This ) { return 1; }
-static HRESULT WINAPI http_string_content_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
 static HRESULT WINAPI http_string_content_factory_GetRuntimeClassName( IActivationFactory *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpStringContent";
@@ -1017,9 +1007,9 @@ static HRESULT WINAPI http_string_content_factory_CreateFromStringWithEncodingAn
 }
 
 static const IActivationFactoryVtbl http_string_content_activation_vtbl = {
-    http_string_content_factory_QueryInterface,
-    http_string_content_factory_AddRef,
-    http_string_content_factory_Release,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, REFIID, void **))static_factory_act_QueryInterface,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_act_AddRef,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_act_Release,
     http_string_content_factory_GetIids,
     http_string_content_factory_GetRuntimeClassName,
     http_string_content_factory_GetTrustLevel,
@@ -1027,12 +1017,12 @@ static const IActivationFactoryVtbl http_string_content_activation_vtbl = {
 };
 static const struct string_content_factory_vtbl http_string_content_factory_vtbl = {
   {
-    http_string_content_factory_QueryInterface,
-    http_string_content_factory_AddRef,
-    http_string_content_factory_Release,
-    http_string_content_factory_GetIids,
-    http_string_content_factory_GetRuntimeClassName,
-    http_string_content_factory_GetTrustLevel,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, REFIID, void **))static_factory_fac_QueryInterface,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_fac_AddRef,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_fac_Release,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, ULONG *, IID **))http_string_content_factory_GetIids,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, HSTRING *))http_string_content_factory_GetRuntimeClassName,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, TrustLevel *))http_string_content_factory_GetTrustLevel,
     (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, IInspectable **))http_string_content_factory_CreateFromString
   },
   {
@@ -1041,38 +1031,30 @@ static const struct string_content_factory_vtbl http_string_content_factory_vtbl
     http_string_content_factory_ActivateInstance
   }
 };
-static const void *http_string_content_activation_obj = (const void *)&http_string_content_activation_vtbl;
-static const void *http_string_content_factory_obj = (const void *)&http_string_content_factory_vtbl;
-IActivationFactory *http_string_content_factory = (IActivationFactory *)&http_string_content_activation_obj;
+static struct http_static_factory http_string_content_factory_obj;
+IActivationFactory *http_string_content_factory;
 
 /* HttpBufferContent factory (IHttpBufferContentFactory {bc20c193-c41f-4ff7-9123-6435736eadc2}) */
 HRESULT create_http_buffer_content( void *ibuf, UINT32 offset, UINT32 count, BOOL has_range, void **out );
 static const GUID IID_IHttpBufferContentFactory =
     { 0xbc20c193, 0xc41f, 0x4ff7, { 0x91, 0x23, 0x64, 0x35, 0x73, 0x6e, 0xad, 0xc2 } };
-static const void *http_buffer_content_activation_obj;
-static const void *http_buffer_content_factory_obj;
-
-static HRESULT WINAPI http_buffer_content_factory_QueryInterface( IActivationFactory *This, REFIID iid, void **out )
+static const struct winrt_flat_face_entry http_buffer_content_factory_faces[] =
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &http_buffer_content_activation_obj;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpBufferContentFactory ))
-    {
-        *out = &http_buffer_content_factory_obj;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    { &IID_IActivationFactory, offsetof( struct http_static_factory, vtbl_activation ) },
+    { &IID_IHttpBufferContentFactory, offsetof( struct http_static_factory, vtbl_factory ) },
+};
+static const struct winrt_type http_buffer_content_factory_type =
+{
+    "Windows.Web.Http.HttpBufferContent",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    http_buffer_content_factory_faces, ARRAY_SIZE( http_buffer_content_factory_faces ),
+};
+
+static HRESULT WINAPI http_buffer_content_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_buffer_content_factory_type, c, i );
 }
-static ULONG WINAPI http_buffer_content_factory_AddRef( IActivationFactory *This ) { return 2; }
-static ULONG WINAPI http_buffer_content_factory_Release( IActivationFactory *This ) { return 1; }
-static HRESULT WINAPI http_buffer_content_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
 static HRESULT WINAPI http_buffer_content_factory_GetRuntimeClassName( IActivationFactory *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpBufferContent";
@@ -1093,9 +1075,9 @@ static HRESULT WINAPI http_buffer_content_factory_CreateFromBufferWithOffset( vo
 }
 static const void *http_buffer_content_activation_vtbl[7] =
 {
-    http_buffer_content_factory_QueryInterface,
-    http_buffer_content_factory_AddRef,
-    http_buffer_content_factory_Release,
+    static_factory_act_QueryInterface,
+    static_factory_act_AddRef,
+    static_factory_act_Release,
     http_buffer_content_factory_GetIids,
     http_buffer_content_factory_GetRuntimeClassName,
     http_buffer_content_factory_GetTrustLevel,
@@ -1103,51 +1085,37 @@ static const void *http_buffer_content_activation_vtbl[7] =
 };
 static const void *http_buffer_content_factory_vtbl[8] =
 {
-    http_buffer_content_factory_QueryInterface,
-    http_buffer_content_factory_AddRef,
-    http_buffer_content_factory_Release,
+    static_factory_fac_QueryInterface,
+    static_factory_fac_AddRef,
+    static_factory_fac_Release,
     http_buffer_content_factory_GetIids,
     http_buffer_content_factory_GetRuntimeClassName,
     http_buffer_content_factory_GetTrustLevel,
     http_buffer_content_factory_CreateFromBuffer,
     http_buffer_content_factory_CreateFromBufferWithOffset,
 };
-static const void *http_buffer_content_activation_obj = (const void *)http_buffer_content_activation_vtbl;
-static const void *http_buffer_content_factory_obj = (const void *)http_buffer_content_factory_vtbl;
-IActivationFactory *http_buffer_content_factory = (IActivationFactory *)&http_buffer_content_activation_obj;
+static struct http_static_factory http_buffer_content_factory_obj;
+IActivationFactory *http_buffer_content_factory;
 
 /* HttpMethod factory */
-static const void *http_method_activation_obj;
-static const void *http_method_factory_obj;
-static const void *http_method_statics_obj;
-
-static HRESULT WINAPI http_method_factory_QueryInterface( IActivationFactory *This, REFIID iid, void **out )
+static const struct winrt_flat_face_entry http_method_factory_faces[] =
 {
-    if (iid) WDBG( "method_factory_QI {%08x-%04x-%04x-%02x%02x}\n", (unsigned)iid->Data1, iid->Data2, iid->Data3, iid->Data4[0], iid->Data4[1] );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &http_method_activation_obj;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpMethodFactory ))
-    {
-        *out = &http_method_factory_obj;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpMethodStatics ))
-    {
-        *out = &http_method_statics_obj;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    { &IID_IActivationFactory, offsetof( struct http_static_factory, vtbl_activation ) },
+    { &IID_IHttpMethodFactory, offsetof( struct http_static_factory, vtbl_factory ) },
+    { &IID_IHttpMethodStatics, offsetof( struct http_static_factory, vtbl_statics ) },
+};
+static const struct winrt_type http_method_factory_type =
+{
+    "Windows.Web.Http.HttpMethod",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    http_method_factory_faces, ARRAY_SIZE( http_method_factory_faces ),
+};
+
+static HRESULT WINAPI http_method_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_method_factory_type, c, i );
 }
-static ULONG WINAPI http_method_factory_AddRef( IActivationFactory *This ) { return 2; }
-static ULONG WINAPI http_method_factory_Release( IActivationFactory *This ) { return 1; }
-static HRESULT WINAPI http_method_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
 static HRESULT WINAPI http_method_factory_GetRuntimeClassName( IActivationFactory *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpMethod";
@@ -1192,27 +1160,27 @@ static HRESULT WINAPI http_method_factory_get_Post( IHttpMethodStatics *This, IH
 static HRESULT WINAPI http_method_factory_get_Put( IHttpMethodStatics *This, IHttpMethod **val ) { return http_method_factory_get_named( L"PUT", (void **)val ); }
 
 static const IActivationFactoryVtbl http_method_activation_vtbl = {
-    http_method_factory_QueryInterface,
-    http_method_factory_AddRef,
-    http_method_factory_Release,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, REFIID, void **))static_factory_act_QueryInterface,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_act_AddRef,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_act_Release,
     http_method_factory_GetIids,
     http_method_factory_GetRuntimeClassName,
     http_method_factory_GetTrustLevel,
     http_method_factory_ActivateInstance
 };
 static const IHttpMethodFactoryVtbl http_method_factory_vtbl = {
-    (HRESULT (STDMETHODCALLTYPE *)(IHttpMethodFactory *, REFIID, void **))http_method_factory_QueryInterface,
-    (ULONG (STDMETHODCALLTYPE *)(IHttpMethodFactory *))http_method_factory_AddRef,
-    (ULONG (STDMETHODCALLTYPE *)(IHttpMethodFactory *))http_method_factory_Release,
+    (HRESULT (STDMETHODCALLTYPE *)(IHttpMethodFactory *, REFIID, void **))static_factory_fac_QueryInterface,
+    (ULONG (STDMETHODCALLTYPE *)(IHttpMethodFactory *))static_factory_fac_AddRef,
+    (ULONG (STDMETHODCALLTYPE *)(IHttpMethodFactory *))static_factory_fac_Release,
     (HRESULT (STDMETHODCALLTYPE *)(IHttpMethodFactory *, ULONG *, IID **))http_method_factory_GetIids,
     (HRESULT (STDMETHODCALLTYPE *)(IHttpMethodFactory *, HSTRING *))http_method_factory_GetRuntimeClassName,
     (HRESULT (STDMETHODCALLTYPE *)(IHttpMethodFactory *, TrustLevel *))http_method_factory_GetTrustLevel,
     http_method_factory_Create
 };
 static const IHttpMethodStaticsVtbl http_method_statics_vtbl = {
-    (HRESULT (STDMETHODCALLTYPE *)(IHttpMethodStatics *, REFIID, void **))http_method_factory_QueryInterface,
-    (ULONG (STDMETHODCALLTYPE *)(IHttpMethodStatics *))http_method_factory_AddRef,
-    (ULONG (STDMETHODCALLTYPE *)(IHttpMethodStatics *))http_method_factory_Release,
+    (HRESULT (STDMETHODCALLTYPE *)(IHttpMethodStatics *, REFIID, void **))static_factory_stat_QueryInterface,
+    (ULONG (STDMETHODCALLTYPE *)(IHttpMethodStatics *))static_factory_stat_AddRef,
+    (ULONG (STDMETHODCALLTYPE *)(IHttpMethodStatics *))static_factory_stat_Release,
     (HRESULT (STDMETHODCALLTYPE *)(IHttpMethodStatics *, ULONG *, IID **))http_method_factory_GetIids,
     (HRESULT (STDMETHODCALLTYPE *)(IHttpMethodStatics *, HSTRING *))http_method_factory_GetRuntimeClassName,
     (HRESULT (STDMETHODCALLTYPE *)(IHttpMethodStatics *, TrustLevel *))http_method_factory_GetTrustLevel,
@@ -1224,13 +1192,39 @@ static const IHttpMethodStaticsVtbl http_method_statics_vtbl = {
     http_method_factory_get_Post,
     http_method_factory_get_Put
 };
-static const void *http_method_activation_obj = (const void *)&http_method_activation_vtbl;
-static const void *http_method_factory_obj = (const void *)&http_method_factory_vtbl;
-static const void *http_method_statics_obj = (const void *)&http_method_statics_vtbl;
-IActivationFactory *http_method_factory = (IActivationFactory *)&http_method_activation_obj;
+static struct http_static_factory http_method_factory_obj;
+IActivationFactory *http_method_factory;
 
 /* HttpBaseProtocolFilter implementation */
 
+static void WINAPI http_base_protocol_filter_destroy( struct winrt_obj *obj )
+{
+    struct http_base_protocol_filter *impl = CONTAINING_RECORD( obj, struct http_base_protocol_filter, core );
+
+    free( impl );
+}
+static const GUID *const http_base_protocol_filter_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget,
+};
+static const struct winrt_flat_face_entry http_base_protocol_filter_faces[] =
+{
+    { &IID_IHttpBaseProtocolFilter, offsetof( struct http_base_protocol_filter, vtbl_base ) },
+    { &IID_IHttpBaseProtocolFilter2, offsetof( struct http_base_protocol_filter, vtbl_base ) },
+    { &IID_IHttpBaseProtocolFilter3, offsetof( struct http_base_protocol_filter, vtbl_base ) },
+    { &IID_IHttpBaseProtocolFilter4, offsetof( struct http_base_protocol_filter, vtbl_base ) },
+    { &IID_IHttpFilter, offsetof( struct http_base_protocol_filter, vtbl_filter ) },
+    { &IID_IClosable, offsetof( struct http_base_protocol_filter, vtbl_closable ) },
+};
+static const struct winrt_type http_base_protocol_filter_type =
+{
+    "Windows.Web.Http.Filters.HttpBaseProtocolFilter",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, http_base_protocol_filter_destroy,
+    http_base_protocol_filter_reject_iids, ARRAY_SIZE( http_base_protocol_filter_reject_iids ),
+    http_base_protocol_filter_faces, ARRAY_SIZE( http_base_protocol_filter_faces ),
+};
 
 static inline struct http_base_protocol_filter *impl_from_filter_base( void *This )
 {
@@ -1240,64 +1234,23 @@ static HRESULT WINAPI base_filter_QueryInterface( IHttpBaseProtocolFilter *This,
 {
     struct http_base_protocol_filter *impl = impl_from_filter_base( This );
     TRACE( "This %p, iid %s, out %p\n", This, debugstr_guid( iid ), out );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IHttpBaseProtocolFilter ) ||
-        IsEqualGUID( iid, &IID_IHttpBaseProtocolFilter2 ) ||
-        IsEqualGUID( iid, &IID_IHttpBaseProtocolFilter3 ) ||
-        IsEqualGUID( iid, &IID_IHttpBaseProtocolFilter4 ))
-    {
-        *out = &impl->vtbl_base;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpFilter ))
-    {
-        *out = &impl->vtbl_filter;
-        InterlockedIncrement( &impl->ref );
-        TRACE( "QI IHttpFilter returning *out = %p\n", *out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->vtbl_closable;
-        InterlockedIncrement( &impl->ref );
-        TRACE( "QI IClosable returning *out = %p\n", *out );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( This, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unimplemented iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI base_filter_AddRef( IHttpBaseProtocolFilter *This )
 {
     struct http_base_protocol_filter *impl = impl_from_filter_base( This );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI base_filter_Release( IHttpBaseProtocolFilter *This )
 {
     struct http_base_protocol_filter *impl = impl_from_filter_base( This );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI base_filter_GetIids( IHttpBaseProtocolFilter *This, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &http_base_protocol_filter_type, count, iids );
 }
 static HRESULT WINAPI base_filter_GetRuntimeClassName( IHttpBaseProtocolFilter *This, HSTRING *name )
 {
@@ -1314,29 +1267,45 @@ static HRESULT WINAPI base_filter_GetTrustLevel( IHttpBaseProtocolFilter *This, 
 static const GUID IID_FIVector_UINT32 =
     { 0xf7bb005b, 0xc0c7, 0x49c6, { 0x87, 0xe5, 0x4d, 0x5d, 0x5a, 0x47, 0xa9, 0xf1 } };
 
+struct filter_stub_obj
+{
+    const void *vtbl;
+    struct winrt_obj core;
+};
+static const struct winrt_flat_face_entry filter_stub_faces[] =
+{
+    { &IID_ICacheControl, offsetof( struct filter_stub_obj, vtbl ) },
+    { &IID_ICookieManager, offsetof( struct filter_stub_obj, vtbl ) },
+    { &IID_FIVector_UINT32, offsetof( struct filter_stub_obj, vtbl ) },
+};
+static const struct winrt_type filter_stub_type =
+{
+    "Windows.Foundation.Collections.PropertySet",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    filter_stub_faces, ARRAY_SIZE( filter_stub_faces ),
+};
+
 static HRESULT WINAPI filter_stub_QueryInterface( IUnknown *iface, REFIID iid, void **out )
 {
+    struct filter_stub_obj *impl = (struct filter_stub_obj *)iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICacheControl ) ||
-        IsEqualGUID( iid, &IID_ICookieManager ) ||
-        IsEqualGUID( iid, &IID_FIVector_UINT32 ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI filter_stub_AddRef( IUnknown *iface ) { return 2; }
-static ULONG WINAPI filter_stub_Release( IUnknown *iface ) { return 1; }
+static ULONG WINAPI filter_stub_AddRef( IUnknown *iface )
+{
+    struct filter_stub_obj *impl = (struct filter_stub_obj *)iface;
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI filter_stub_Release( IUnknown *iface )
+{
+    struct filter_stub_obj *impl = (struct filter_stub_obj *)iface;
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI filter_stub_GetIids( IInspectable *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &filter_stub_type, count, iids );
 }
 static HRESULT WINAPI filter_stub_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
 {
@@ -1372,7 +1341,7 @@ static const struct cache_control_vtbl http_cache_control_vtbl = {
   }
 };
 
-static const void *http_cache_control_obj = (const void *)&http_cache_control_vtbl;
+static struct filter_stub_obj http_cache_control_obj;
 
 static HRESULT WINAPI cert_errors_GetAt( void *iface, UINT32 index, UINT32 *item )
 {
@@ -1439,7 +1408,7 @@ static const struct cert_errors_vector_vtbl cert_errors_vector_vtbl = {
   }
 };
 
-static const void *cert_errors_vector_obj = (const void *)&cert_errors_vector_vtbl;
+static struct filter_stub_obj cert_errors_vector_obj;
 
 static HRESULT WINAPI cookie_manager_SetCookie( void *iface, void *cookie, boolean *replaced )
 {
@@ -1479,7 +1448,7 @@ static const struct cookie_manager_vtbl http_cookie_manager_vtbl = {
   }
 };
 
-static const void *http_cookie_manager_obj = (const void *)&http_cookie_manager_vtbl;
+static struct filter_stub_obj http_cookie_manager_obj;
 
 static HRESULT WINAPI base_filter_get_AllowAutoRedirect( IHttpBaseProtocolFilter *This, boolean *val ) { if (val) *val = TRUE; return S_OK; }
 static HRESULT WINAPI base_filter_put_AllowAutoRedirect( IHttpBaseProtocolFilter *This, boolean val ) { return S_OK; }
@@ -1611,7 +1580,7 @@ static HRESULT create_http_base_protocol_filter( void **out )
     impl->vtbl_base = &http_base_protocol_filter_vtbl;
     impl->vtbl_filter = &http_filter_vtbl;
     impl->vtbl_closable = &http_filter_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &http_base_protocol_filter_type, &impl->vtbl_base );
     impl->allow_auto_redirect = TRUE;
     impl->allow_ui = TRUE;
     impl->auto_decompression = TRUE;
@@ -1622,28 +1591,22 @@ static HRESULT create_http_base_protocol_filter( void **out )
 }
 
 /* HttpBaseProtocolFilter Factory */
-static HRESULT WINAPI filter_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+static const struct winrt_flat_face_entry http_base_protocol_filter_factory_faces[] =
 {
-    TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unimplemented iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    { &IID_IActivationFactory, offsetof( struct http_static_factory, vtbl_activation ) },
+};
+static const struct winrt_type http_base_protocol_filter_factory_type =
+{
+    "Windows.Web.Http.Filters.HttpBaseProtocolFilter",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    http_base_protocol_filter_factory_faces, ARRAY_SIZE( http_base_protocol_filter_factory_faces ),
+};
+
+static HRESULT WINAPI filter_factory_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_base_protocol_filter_factory_type, c, i );
 }
-static ULONG WINAPI filter_factory_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI filter_factory_Release( IActivationFactory *iface ) { return 1; }
-static HRESULT WINAPI filter_factory_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
 static HRESULT WINAPI filter_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.Filters.HttpBaseProtocolFilter";
@@ -1657,13 +1620,70 @@ static HRESULT WINAPI filter_factory_ActivateInstance( IActivationFactory *iface
 }
 
 static const IActivationFactoryVtbl http_base_protocol_filter_factory_vtbl = {
-    filter_factory_QueryInterface,
-    filter_factory_AddRef,
-    filter_factory_Release,
+    (HRESULT (STDMETHODCALLTYPE *)(IActivationFactory *, REFIID, void **))static_factory_act_QueryInterface,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_act_AddRef,
+    (ULONG (STDMETHODCALLTYPE *)(IActivationFactory *))static_factory_act_Release,
     filter_factory_GetIids,
     filter_factory_GetRuntimeClassName,
     filter_factory_GetTrustLevel,
     filter_factory_ActivateInstance
 };
-static const void *http_base_protocol_filter_factory_obj = (const void *)&http_base_protocol_filter_factory_vtbl;
-IActivationFactory *http_base_protocol_filter_factory = (IActivationFactory *)&http_base_protocol_filter_factory_obj;
+static struct http_static_factory http_base_protocol_filter_factory_obj;
+IActivationFactory *http_base_protocol_filter_factory;
+
+void http_client_object_init( void )
+{
+    http_client_factory_obj.vtbl_activation = &http_client_activation_vtbl;
+    http_client_factory_obj.vtbl_factory = &http_client_factory_vtbl;
+    winrt_obj_init_flat_refs( &http_client_factory_obj.core, &http_client_factory_type,
+                              &http_client_factory_obj.vtbl_activation, 1 );
+    http_client_factory = (IActivationFactory *)&http_client_factory_obj.vtbl_activation;
+
+    http_request_factory_obj.vtbl_activation = &http_request_activation_vtbl;
+    http_request_factory_obj.vtbl_factory = &http_request_factory_vtbl;
+    winrt_obj_init_flat_refs( &http_request_factory_obj.core, &http_request_factory_type,
+                              &http_request_factory_obj.vtbl_activation, 1 );
+    http_request_factory = (IActivationFactory *)&http_request_factory_obj.vtbl_activation;
+
+    http_response_factory_obj.vtbl_activation = &http_response_activation_vtbl;
+    http_response_factory_obj.vtbl_factory = &http_response_factory_vtbl;
+    winrt_obj_init_flat_refs( &http_response_factory_obj.core, &http_response_factory_type,
+                              &http_response_factory_obj.vtbl_activation, 1 );
+    http_response_factory = (IActivationFactory *)&http_response_factory_obj.vtbl_activation;
+
+    http_string_content_factory_obj.vtbl_activation = &http_string_content_activation_vtbl;
+    http_string_content_factory_obj.vtbl_factory = &http_string_content_factory_vtbl;
+    winrt_obj_init_flat_refs( &http_string_content_factory_obj.core, &http_string_content_factory_type,
+                              &http_string_content_factory_obj.vtbl_activation, 1 );
+    http_string_content_factory = (IActivationFactory *)&http_string_content_factory_obj.vtbl_activation;
+
+    http_buffer_content_factory_obj.vtbl_activation = http_buffer_content_activation_vtbl;
+    http_buffer_content_factory_obj.vtbl_factory = http_buffer_content_factory_vtbl;
+    winrt_obj_init_flat_refs( &http_buffer_content_factory_obj.core, &http_buffer_content_factory_type,
+                              &http_buffer_content_factory_obj.vtbl_activation, 1 );
+    http_buffer_content_factory = (IActivationFactory *)&http_buffer_content_factory_obj.vtbl_activation;
+
+    http_method_factory_obj.vtbl_activation = &http_method_activation_vtbl;
+    http_method_factory_obj.vtbl_factory = &http_method_factory_vtbl;
+    http_method_factory_obj.vtbl_statics = &http_method_statics_vtbl;
+    winrt_obj_init_flat_refs( &http_method_factory_obj.core, &http_method_factory_type,
+                              &http_method_factory_obj.vtbl_activation, 1 );
+    http_method_factory = (IActivationFactory *)&http_method_factory_obj.vtbl_activation;
+
+    http_cache_control_obj.vtbl = &http_cache_control_vtbl;
+    winrt_obj_init_flat_refs( &http_cache_control_obj.core, &filter_stub_type,
+                              &http_cache_control_obj.vtbl, 1 );
+    cert_errors_vector_obj.vtbl = &cert_errors_vector_vtbl;
+    winrt_obj_init_flat_refs( &cert_errors_vector_obj.core, &filter_stub_type,
+                              &cert_errors_vector_obj.vtbl, 1 );
+    http_cookie_manager_obj.vtbl = &http_cookie_manager_vtbl;
+    winrt_obj_init_flat_refs( &http_cookie_manager_obj.core, &filter_stub_type,
+                              &http_cookie_manager_obj.vtbl, 1 );
+
+    http_base_protocol_filter_factory_obj.vtbl_activation = &http_base_protocol_filter_factory_vtbl;
+    winrt_obj_init_flat_refs( &http_base_protocol_filter_factory_obj.core,
+                              &http_base_protocol_filter_factory_type,
+                              &http_base_protocol_filter_factory_obj.vtbl_activation, 1 );
+    http_base_protocol_filter_factory =
+        (IActivationFactory *)&http_base_protocol_filter_factory_obj.vtbl_activation;
+}

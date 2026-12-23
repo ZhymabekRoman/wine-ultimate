@@ -48,6 +48,7 @@ WINE_DEFAULT_DEBUG_CHANNEL(web);
 #define WIDL_using_Windows_Web_Http_Headers
 #define WIDL_using_Windows_Web_Http_Filters
 #include "windows.web.http.h"
+#include "wine/winrt_object.h"
 
 /* streams.c */
 HRESULT create_mem_buffer_from_hstring( HSTRING str, void **out );
@@ -140,13 +141,13 @@ struct async_http_op
 {
     const struct async_op_vtbl *vtbl_op;
     const IAsyncInfoVtbl *vtbl_info;
-    LONG ref;
     IInspectable *result_obj;
     HSTRING result_str;
     UINT64 result_u64;
     BOOL is_str;
     BOOL is_u64;
     BOOL handler_at_0x10; /* WPM awaiter delegate keeps its vtbl at +0x10 */
+    struct winrt_obj core;
 };
 
 struct hdr_pair
@@ -161,37 +162,37 @@ struct http_headers
     const struct http_headers_map_vtbl *vtbl_map;
     const void *const *vtbl_imap;
     const void *const *vtbl_req_headers;
-    LONG ref;
     GUID iid;
     struct hdr_pair *pairs;
     UINT32 count;
     UINT32 cap;
     HSTRING last_name;   /* most recently appended name (per-instance) */
     HSTRING last_value;  /* most recently appended value (per-instance) */
+    struct winrt_obj core;
 };
 
 struct hdr_kvp
 {
     const IKeyValuePair_HSTRING_HSTRINGVtbl *vtbl;
-    LONG ref;
     HSTRING k;
     HSTRING v;
+    struct winrt_obj core;
 };
 
 struct hdr_iter
 {
     const struct hdr_iter_vtbl *vtbl;
-    LONG ref;
     struct http_headers *owner;
     UINT32 idx;
+    struct winrt_obj core;
 };
 
 struct http_method
 {
     const IHttpMethodVtbl *vtbl_method;
     const IStringableVtbl *vtbl_stringable;
-    LONG ref;
     HSTRING method_name;
+    struct winrt_obj core;
 };
 
 struct http_string_content
@@ -199,11 +200,11 @@ struct http_string_content
     const struct http_content_vtbl *vtbl_content;
     const IClosableVtbl *vtbl_closable;
     const IStringableVtbl *vtbl_stringable;
-    LONG ref;
     HSTRING content;
     void *headers;
     BYTE *raw_bytes;
     ULONG raw_len;
+    struct winrt_obj core;
 };
 
 struct http_stream_content
@@ -211,18 +212,17 @@ struct http_stream_content
     const struct http_content_vtbl *vtbl_content;
     const IClosableVtbl *vtbl_closable;
     const void *reserved;
-    LONG ref;
     void *stream;   /* IInspectable* over IRandomAccessStream(WithContentType) */
     void *headers;
     BYTE *cached;
     ULONG cached_len;
+    struct winrt_obj core;
 };
 
 struct http_response_message
 {
     const struct http_response_vtbl *vtbl_response;
     const IClosableVtbl *vtbl_closable;
-    LONG ref;
     INT32 status_code;
     HSTRING reason_phrase;
     void *content;
@@ -230,26 +230,27 @@ struct http_response_message
     void *request_message;
     INT32 source;
     INT32 version;
+    struct winrt_obj core;
 };
 
 struct uri_obj
 {
     const struct uri_vtbl *vtbl;
-    LONG ref;
     HSTRING uri;
+    struct winrt_obj core;
 };
 
 struct http_request_message
 {
     const IHttpRequestMessageVtbl *vtbl_request;
     const IClosableVtbl *vtbl_closable;
-    LONG ref;
     void *content;
     void *headers;
     void *method;   /* HSTRING */
     void *method_obj;
     void *uri;      /* HSTRING */
     IInspectable *properties;
+    struct winrt_obj core;
 };
 
 struct http_client
@@ -257,15 +258,15 @@ struct http_client
     const IHttpClientVtbl *vtbl_client;
     const IHttpClient2Vtbl *vtbl_client2;
     const IClosableVtbl *vtbl_closable;
-    LONG ref;
     void *default_headers;
+    struct winrt_obj core;
 };
 
 struct http_client_factory_impl
 {
     const IActivationFactoryVtbl *vtbl_activation;
     const IHttpClientFactoryVtbl *vtbl_factory;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 struct http_base_protocol_filter
@@ -273,12 +274,12 @@ struct http_base_protocol_filter
     const IHttpBaseProtocolFilterVtbl *vtbl_base;
     const IHttpFilterVtbl *vtbl_filter;
     const IClosableVtbl *vtbl_closable;
-    LONG ref;
     boolean allow_auto_redirect;
     boolean allow_ui;
     boolean auto_decompression;
     UINT32 max_connections_per_server;
     boolean use_proxy;
+    struct winrt_obj core;
 };
 
 /* ---------------------------------------------------------------------
@@ -462,8 +463,8 @@ struct dstr_pv
 {
     const IPropertyValueVtbl *vtbl;
     const void *const *vtbl_iter;  /* {c312da8d-c82f-51c9-b705-5a26d52fbee6} face */
-    LONG ref;
     HSTRING str;
+    struct winrt_obj core;
 };
 
 static inline struct dstr_pv *dstr_pv_from_iter( void *iface )

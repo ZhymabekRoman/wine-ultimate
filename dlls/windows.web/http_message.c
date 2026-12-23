@@ -23,6 +23,138 @@
 #define IRAS __x_ABI_CWindows_CStorage_CStreams_CIRandomAccessStream
 #define HttpResponseHeaderCollection __x_ABI_CWindows_CWeb_CHttp_CHeaders_CIHttpResponseHeaderCollection
 
+static void WINAPI http_method_destroy( struct winrt_obj *obj )
+{
+    struct http_method *impl = CONTAINING_RECORD( obj, struct http_method, core );
+
+    if (impl->method_name) WindowsDeleteString( impl->method_name );
+    free( impl );
+}
+static const struct winrt_flat_face_entry http_method_faces[] =
+{
+    { &IID_IHttpMethod, offsetof( struct http_method, vtbl_method ) },
+    { &IID_IStringable, offsetof( struct http_method, vtbl_stringable ) },
+};
+static const struct winrt_type http_method_type =
+{
+    "Windows.Web.Http.HttpMethod",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, http_method_destroy, NULL, 0,
+    http_method_faces, ARRAY_SIZE( http_method_faces ),
+};
+
+static void WINAPI http_string_content_destroy( struct winrt_obj *obj )
+{
+    struct http_string_content *impl = CONTAINING_RECORD( obj, struct http_string_content, core );
+
+    if (impl->content) WindowsDeleteString( impl->content );
+    if (impl->headers) IUnknown_Release( (IUnknown *)impl->headers );
+    free( impl->raw_bytes );
+    free( impl );
+}
+static const struct winrt_flat_face_entry http_string_content_faces[] =
+{
+    { &IID_IHttpContent, offsetof( struct http_string_content, vtbl_content ) },
+    { &IID_IClosable, offsetof( struct http_string_content, vtbl_closable ) },
+    { &IID_IStringable, offsetof( struct http_string_content, vtbl_stringable ) },
+};
+static const struct winrt_type http_string_content_type =
+{
+    "Windows.Web.Http.HttpStringContent",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, http_string_content_destroy, NULL, 0,
+    http_string_content_faces, ARRAY_SIZE( http_string_content_faces ),
+};
+
+static void WINAPI http_stream_content_destroy( struct winrt_obj *obj )
+{
+    struct http_stream_content *impl = CONTAINING_RECORD( obj, struct http_stream_content, core );
+
+    if (impl->stream) IUnknown_Release( (IUnknown *)impl->stream );
+    if (impl->headers) IUnknown_Release( (IUnknown *)impl->headers );
+    if (impl->cached) HeapFree( GetProcessHeap(), 0, impl->cached );
+    free( impl );
+}
+static const struct winrt_flat_face_entry http_stream_content_faces[] =
+{
+    { &IID_IHttpContent, offsetof( struct http_stream_content, vtbl_content ) },
+    { &IID_IClosable, offsetof( struct http_stream_content, vtbl_closable ) },
+};
+static const struct winrt_type http_stream_content_type =
+{
+    "Windows.Web.Http.HttpStreamContent",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, http_stream_content_destroy, NULL, 0,
+    http_stream_content_faces, ARRAY_SIZE( http_stream_content_faces ),
+};
+
+static void WINAPI http_response_message_destroy( struct winrt_obj *obj )
+{
+    struct http_response_message *impl = CONTAINING_RECORD( obj, struct http_response_message, core );
+
+    if (impl->reason_phrase) WindowsDeleteString( impl->reason_phrase );
+    if (impl->content) IUnknown_Release( (IUnknown *)impl->content );
+    if (impl->headers) IUnknown_Release( (IUnknown *)impl->headers );
+    if (impl->request_message) IUnknown_Release( (IUnknown *)impl->request_message );
+    free( impl );
+}
+static const struct winrt_flat_face_entry http_response_message_faces[] =
+{
+    { &IID_IHttpResponseMessage, offsetof( struct http_response_message, vtbl_response ) },
+    { &IID_IClosable, offsetof( struct http_response_message, vtbl_closable ) },
+};
+static const struct winrt_type http_response_message_type =
+{
+    "Windows.Web.Http.HttpResponseMessage",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, http_response_message_destroy, NULL, 0,
+    http_response_message_faces, ARRAY_SIZE( http_response_message_faces ),
+};
+
+static void WINAPI uri_obj_destroy( struct winrt_obj *obj )
+{
+    struct uri_obj *impl = CONTAINING_RECORD( obj, struct uri_obj, core );
+
+    WindowsDeleteString( impl->uri );
+    free( impl );
+}
+static const struct winrt_flat_face_entry uri_obj_faces[] =
+{
+    { &IID_IUriRuntimeClass, offsetof( struct uri_obj, vtbl ) },
+};
+static const struct winrt_type uri_obj_type =
+{
+    "Windows.Foundation.Uri",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uri_obj_destroy, NULL, 0,
+    uri_obj_faces, ARRAY_SIZE( uri_obj_faces ),
+};
+
+static void WINAPI http_request_message_destroy( struct winrt_obj *obj )
+{
+    struct http_request_message *impl = CONTAINING_RECORD( obj, struct http_request_message, core );
+
+    if (impl->content) IUnknown_Release( (IUnknown *)impl->content );
+    if (impl->headers) IUnknown_Release( (IUnknown *)impl->headers );
+    if (impl->method_obj) IUnknown_Release( (IUnknown *)impl->method_obj );
+    if (impl->method) WindowsDeleteString( (HSTRING)impl->method );
+    if (impl->uri) WindowsDeleteString( (HSTRING)impl->uri );
+    if (impl->properties) IInspectable_Release( impl->properties );
+    free( impl );
+}
+static const struct winrt_flat_face_entry http_request_message_faces[] =
+{
+    { &IID_IHttpRequestMessage, offsetof( struct http_request_message, vtbl_request ) },
+    { &IID_IClosable, offsetof( struct http_request_message, vtbl_closable ) },
+};
+static const struct winrt_type http_request_message_type =
+{
+    "Windows.Web.Http.HttpRequestMessage",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, http_request_message_destroy, NULL, 0,
+    http_request_message_faces, ARRAY_SIZE( http_request_message_faces ),
+};
+
 /* --- HttpMethod --- */
 
 
@@ -38,41 +170,24 @@ static inline struct http_method *impl_from_method_IStringable( void *iface )
 static HRESULT WINAPI method_QueryInterface( IHttpMethod *This, REFIID iid, void **out )
 {
     struct http_method *impl = impl_from_IHttpMethod( This );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IHttpMethod ))
-    {
-        *out = &impl->vtbl_method;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IStringable ))
-    {
-        *out = &impl->vtbl_stringable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI method_AddRef( IHttpMethod *This )
 {
     struct http_method *impl = impl_from_IHttpMethod( This );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI method_Release( IHttpMethod *This )
 {
     struct http_method *impl = impl_from_IHttpMethod( This );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->method_name) WindowsDeleteString( impl->method_name );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI method_GetIids( IHttpMethod *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI method_GetIids( IHttpMethod *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_method_type, c, i );
+}
 static HRESULT WINAPI method_GetRuntimeClassName( IHttpMethod *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpMethod";
@@ -110,7 +225,7 @@ static ULONG WINAPI method_str_Release( IStringable *This )
 {
     return method_Release( (IHttpMethod *)&impl_from_method_IStringable( This )->vtbl_method );
 }
-static HRESULT WINAPI method_str_GetIids( IStringable *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI method_str_GetIids( IStringable *This, ULONG *c, IID **i ) { return winrt_obj_get_iids( &http_method_type, c, i ); }
 static HRESULT WINAPI method_str_GetRuntimeClassName( IStringable *This, HSTRING *n ) { return E_NOTIMPL; }
 static HRESULT WINAPI method_str_GetTrustLevel( IStringable *This, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI method_str_ToString( IStringable *This, HSTRING *value )
@@ -135,7 +250,7 @@ HRESULT create_http_method( HSTRING method, void **out )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl_method = &http_method_vtbl;
     impl->vtbl_stringable = &http_method_stringable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &http_method_type, &impl->vtbl_method );
     __TRY
     {
         const WCHAR *s = method ? WindowsGetStringRawBuffer( method, NULL ) : NULL;
@@ -164,55 +279,28 @@ static HRESULT WINAPI content_QueryInterface( IHttpContent *This, REFIID iid, vo
     struct http_string_content *impl = impl_from_content( This );
     WDBG( "content_QueryInterface\n" );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IHttpContent ))
-    {
-        *out = &impl->vtbl_content;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->vtbl_closable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IStringable ))
-    {
-        *out = &impl->vtbl_stringable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI content_AddRef( IHttpContent *This )
 {
     struct http_string_content *impl = impl_from_content( This );
     WDBG( "content_AddRef\n" );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI content_Release( IHttpContent *This )
 {
-    struct http_string_content *impl;
+    struct http_string_content *impl = impl_from_content( This );
     ULONG ref;
 
     WDBG( "content_Release\n" );
-    impl = impl_from_content( This );
-    ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->content) WindowsDeleteString( impl->content );
-        if (impl->headers) IUnknown_Release( (IUnknown *)impl->headers );
-        free( impl->raw_bytes );
-        free( impl );
-    }
+    ref = winrt_obj_release( &impl->core );
     return ref;
 }
-static HRESULT WINAPI content_GetIids( IHttpContent *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI content_GetIids( IHttpContent *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_string_content_type, c, i );
+}
 static HRESULT WINAPI content_GetRuntimeClassName( IHttpContent *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpStringContent";
@@ -296,7 +384,7 @@ static HRESULT WINAPI content_TryComputeLength( IHttpContent *This, UINT64 *leng
 }
 static HRESULT WINAPI content_WriteToStreamAsync( IHttpContent *This, void *stream, void **op )
 {
-    static const GUID IID_IOutputStream_m =
+    static const GUID IID_IOutputStream_s =
         { 0x905a0fe6, 0xbc53, 0x11df, { 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda } };
     struct http_string_content *impl = impl_from_content( This );
     void *buffer = NULL, *out_stream = NULL, *write_op = NULL;
@@ -323,7 +411,7 @@ static HRESULT WINAPI content_WriteToStreamAsync( IHttpContent *This, void *stre
 
         if (SUCCEEDED( hr ) && buffer)
         {
-            if (SUCCEEDED( IUnknown_QueryInterface( (IUnknown *)stream, &IID_IOutputStream_m, &out_stream ) ) && out_stream)
+            if (SUCCEEDED( IUnknown_QueryInterface( (IUnknown *)stream, &IID_IOutputStream_s, &out_stream ) ) && out_stream)
             {
                 /* IOutputStream::WriteAsync is slot 6 */
                 HRESULT (WINAPI *write_async)( void *, void *, void ** ) =
@@ -435,7 +523,10 @@ static ULONG WINAPI content_closable_Release( IClosable *This )
     WDBG( "content_closable_Release\n" );
     return content_Release( (IHttpContent *)&impl_from_content_closable( This )->vtbl_content );
 }
-static HRESULT WINAPI content_closable_GetIids( IClosable *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI content_closable_GetIids( IClosable *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_string_content_type, c, i );
+}
 static HRESULT WINAPI content_closable_GetRuntimeClassName( IClosable *This, HSTRING *n ) { return E_NOTIMPL; }
 static HRESULT WINAPI content_closable_GetTrustLevel( IClosable *This, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI content_closable_Close( IClosable *This ) { return S_OK; }
@@ -497,7 +588,7 @@ HRESULT create_http_string_content( HSTRING content, void **out )
     impl->vtbl_content = &http_content_vtbl;
     impl->vtbl_closable = &http_content_closable_vtbl;
     impl->vtbl_stringable = &http_content_stringable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &http_string_content_type, &impl->vtbl_content );
     if (content) WindowsDuplicateString( content, &impl->content );
     *out = &impl->vtbl_content;
     return S_OK;
@@ -517,7 +608,7 @@ HRESULT create_http_buffer_content( void *ibuf, UINT32 offset, UINT32 count, BOO
     impl->vtbl_content = &http_content_vtbl;
     impl->vtbl_closable = &http_content_closable_vtbl;
     impl->vtbl_stringable = &http_content_stringable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &http_string_content_type, &impl->vtbl_content );
 
     if (ibuf)
     {
@@ -667,42 +758,24 @@ static HRESULT WINAPI streamc_QueryInterface( IHttpContent *This, REFIID iid, vo
 {
     struct http_stream_content *impl = impl_from_stream_content( This );
     WDBG( "streamc_QI\n" );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IHttpContent ))
-    {
-        *out = &impl->vtbl_content;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->vtbl_closable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI streamc_AddRef( IHttpContent *This )
 {
-    return InterlockedIncrement( &impl_from_stream_content( This )->ref );
+    return winrt_obj_addref( &impl_from_stream_content( This )->core );
 }
 static ULONG WINAPI streamc_Release( IHttpContent *This )
 {
     struct http_stream_content *impl = impl_from_stream_content( This );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->stream) IUnknown_Release( (IUnknown *)impl->stream );
-        if (impl->headers) IUnknown_Release( (IUnknown *)impl->headers );
-        if (impl->cached) HeapFree( GetProcessHeap(), 0, impl->cached );
-        free( impl );
-    }
+    ULONG ref = winrt_obj_release( &impl->core );
     return ref;
 }
-static HRESULT WINAPI streamc_GetIids( IHttpContent *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI streamc_GetIids( IHttpContent *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_stream_content_type, c, i );
+}
 static HRESULT WINAPI streamc_GetRuntimeClassName( IHttpContent *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpStreamContent";
@@ -875,14 +948,39 @@ static const struct http_content_vtbl http_stream_content_vtbl = {
   }
 };
 
+static HRESULT WINAPI streamc_closable_QueryInterface( IClosable *This, REFIID iid, void **out )
+{
+    struct http_stream_content *impl = impl_from_stream_content_closable( This );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
+}
+static ULONG WINAPI streamc_closable_AddRef( IClosable *This )
+{
+    struct http_stream_content *impl = impl_from_stream_content_closable( This );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI streamc_closable_Release( IClosable *This )
+{
+    struct http_stream_content *impl = impl_from_stream_content_closable( This );
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI streamc_closable_GetIids( IClosable *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_stream_content_type, c, i );
+}
+static HRESULT WINAPI streamc_closable_GetRuntimeClassName( IClosable *This, HSTRING *n ) { return E_NOTIMPL; }
+static HRESULT WINAPI streamc_closable_GetTrustLevel( IClosable *This, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+static HRESULT WINAPI streamc_closable_Close( IClosable *This ) { return S_OK; }
+
 static const IClosableVtbl http_stream_content_closable_vtbl = {
-    content_closable_QueryInterface,
-    content_closable_AddRef,
-    content_closable_Release,
-    content_closable_GetIids,
-    content_closable_GetRuntimeClassName,
-    content_closable_GetTrustLevel,
-    content_closable_Close
+    streamc_closable_QueryInterface,
+    streamc_closable_AddRef,
+    streamc_closable_Release,
+    streamc_closable_GetIids,
+    streamc_closable_GetRuntimeClassName,
+    streamc_closable_GetTrustLevel,
+    streamc_closable_Close
 };
 
 HRESULT create_http_stream_content( void *stream, void **out )
@@ -892,7 +990,7 @@ HRESULT create_http_stream_content( void *stream, void **out )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl_content = &http_stream_content_vtbl;
     impl->vtbl_closable = &http_stream_content_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &http_stream_content_type, &impl->vtbl_content );
     impl->stream = stream;
     if (stream) IUnknown_AddRef( (IUnknown *)stream );
     *out = &impl->vtbl_content;
@@ -901,23 +999,50 @@ HRESULT create_http_stream_content( void *stream, void **out )
 
 /* IHttpStreamContentFactory + IActivationFactory share one vtable:
  * 6 CreateInstance(), 7 get_Compressor, 8 put_Compressor, 9 CreateInstance(stream). */
+struct stream_content_factory_obj
+{
+    const struct stream_content_factory_vtbl *vtbl;
+    struct winrt_obj core;
+};
+static const struct winrt_flat_face_entry http_stream_content_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct stream_content_factory_obj, vtbl ) },
+    { &IID_IHttpStreamContentFactory, offsetof( struct stream_content_factory_obj, vtbl ) },
+};
+static const struct winrt_type http_stream_content_factory_type =
+{
+    "Windows.Web.Http.HttpStreamContent",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    http_stream_content_factory_faces, ARRAY_SIZE( http_stream_content_factory_faces ),
+};
+
+static inline struct stream_content_factory_obj *impl_from_stream_factory( IActivationFactory *iface )
+{
+    return CONTAINING_RECORD( iface, struct stream_content_factory_obj, vtbl );
+}
+
 static HRESULT WINAPI http_stream_content_factory_QueryInterface( IActivationFactory *This, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IHttpStreamContentFactory ))
-    {
-        *out = This;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct stream_content_factory_obj *impl = impl_from_stream_factory( This );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI http_stream_content_factory_AddRef( IActivationFactory *This ) { return 2; }
-static ULONG WINAPI http_stream_content_factory_Release( IActivationFactory *This ) { return 1; }
-static HRESULT WINAPI http_stream_content_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static ULONG WINAPI http_stream_content_factory_AddRef( IActivationFactory *This )
+{
+    struct stream_content_factory_obj *impl = impl_from_stream_factory( This );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI http_stream_content_factory_Release( IActivationFactory *This )
+{
+    struct stream_content_factory_obj *impl = impl_from_stream_factory( This );
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI http_stream_content_factory_GetIids( IActivationFactory *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_stream_content_factory_type, c, i );
+}
 static HRESULT WINAPI http_stream_content_factory_GetRuntimeClassName( IActivationFactory *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpStreamContent";
@@ -957,8 +1082,16 @@ static const struct stream_content_factory_vtbl http_stream_content_factory_vtbl
     http_stream_content_factory_CreateInstanceWithStream
   }
 };
-static const void *http_stream_content_factory_obj = (const void *)&http_stream_content_factory_vtbl;
-IActivationFactory *http_stream_content_factory = (IActivationFactory *)&http_stream_content_factory_obj;
+static struct stream_content_factory_obj http_stream_content_factory_obj;
+IActivationFactory *http_stream_content_factory;
+
+void http_message_object_init( void )
+{
+    http_stream_content_factory_obj.vtbl = &http_stream_content_factory_vtbl;
+    winrt_obj_init_flat_refs( &http_stream_content_factory_obj.core, &http_stream_content_factory_type,
+                              &http_stream_content_factory_obj.vtbl, 1 );
+    http_stream_content_factory = (IActivationFactory *)&http_stream_content_factory_obj.vtbl;
+}
 
 /* --- HttpResponseMessage --- */
 
@@ -976,49 +1109,29 @@ static HRESULT WINAPI resp_QueryInterface( IHttpResponseMessage *This, REFIID ii
 {
     struct http_response_message *impl = impl_from_response( This );
     WDBG( "resp_QI {%08x-%04x}\n", (unsigned)iid->Data1, iid->Data4[6] );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IHttpResponseMessage ))
-    {
-        *out = &impl->vtbl_response;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->vtbl_closable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI resp_AddRef( IHttpResponseMessage *This )
 {
     struct http_response_message *impl = impl_from_response( This );
     WDBG( "resp_AddRef\n" );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI resp_Release( IHttpResponseMessage *This )
 {
-    struct http_response_message *impl;
+    struct http_response_message *impl = impl_from_response( This );
     ULONG ref;
 
     WDBG( "resp_Release\n" );
-    impl = impl_from_response( This );
-    ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->reason_phrase) WindowsDeleteString( impl->reason_phrase );
-        if (impl->content) IUnknown_Release( (IUnknown *)impl->content );
-        if (impl->headers) IUnknown_Release( (IUnknown *)impl->headers );
-        if (impl->request_message) IUnknown_Release( (IUnknown *)impl->request_message );
-        free( impl );
-    }
+    ref = winrt_obj_release( &impl->core );
     return ref;
 }
-static HRESULT WINAPI resp_GetIids( IHttpResponseMessage *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI resp_GetIids( IHttpResponseMessage *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_response_message_type, c, i );
+}
 static HRESULT WINAPI resp_GetRuntimeClassName( IHttpResponseMessage *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpResponseMessage";
@@ -1220,7 +1333,10 @@ static ULONG WINAPI resp_closable_Release( IClosable *This )
     WDBG( "resp_closable_Release\n" );
     return resp_Release( (IHttpResponseMessage *)&impl_from_response_closable( This )->vtbl_response );
 }
-static HRESULT WINAPI resp_closable_GetIids( IClosable *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI resp_closable_GetIids( IClosable *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_response_message_type, c, i );
+}
 static HRESULT WINAPI resp_closable_GetRuntimeClassName( IClosable *This, HSTRING *n ) { return E_NOTIMPL; }
 static HRESULT WINAPI resp_closable_GetTrustLevel( IClosable *This, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI resp_closable_Close( IClosable *This ) { return S_OK; }
@@ -1241,7 +1357,7 @@ HRESULT create_http_response( INT32 status_code, void **out )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl_response = &http_response_vtbl;
     impl->vtbl_closable = &http_response_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &http_response_message_type, &impl->vtbl_response );
     impl->status_code = status_code ? status_code : 200;
     impl->source = 2;
     impl->version = 1;
@@ -1260,37 +1376,24 @@ static HRESULT WINAPI uri_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct uri_obj *impl = impl_from_uri( iface );
     WDBG( "uri_QueryInterface %s\n", debugstr_guid( iid ) );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IUriRuntimeClass ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI uri_AddRef( void *iface ) { return InterlockedIncrement( &impl_from_uri( iface )->ref ); }
+static ULONG WINAPI uri_AddRef( void *iface ) { return winrt_obj_addref( &impl_from_uri( iface )->core ); }
 static ULONG WINAPI uri_Release( void *iface )
 {
-    struct uri_obj *impl;
+    struct uri_obj *impl = impl_from_uri( iface );
     ULONG ref;
 
     WDBG( "uri_Release\n" );
-    impl = impl_from_uri( iface );
-    ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        WindowsDeleteString( impl->uri );
-        free( impl );
-    }
+    ref = winrt_obj_release( &impl->core );
     return ref;
 }
-static HRESULT WINAPI uri_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI uri_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &uri_obj_type, c, i );
+}
 static HRESULT WINAPI uri_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Foundation.Uri";
@@ -1354,7 +1457,7 @@ HRESULT create_uri( HSTRING uri, void **out )
     struct uri_obj *impl;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = &uri_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &uri_obj_type, &impl->vtbl );
     WindowsDuplicateString( uri, &impl->uri );
     *out = &impl->vtbl;
     return S_OK;
@@ -1371,46 +1474,24 @@ static inline struct http_request_message *impl_from_request_closable( void *ifa
 static HRESULT WINAPI req_QueryInterface( IHttpRequestMessage *This, REFIID iid, void **out )
 {
     struct http_request_message *impl = impl_from_request( This );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IHttpRequestMessage ))
-    {
-        *out = &impl->vtbl_request;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->vtbl_closable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI req_AddRef( IHttpRequestMessage *This )
 {
     struct http_request_message *impl = impl_from_request( This );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI req_Release( IHttpRequestMessage *This )
 {
     struct http_request_message *impl = impl_from_request( This );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->content) IUnknown_Release( (IUnknown *)impl->content );
-        if (impl->headers) IUnknown_Release( (IUnknown *)impl->headers );
-        if (impl->method_obj) IUnknown_Release( (IUnknown *)impl->method_obj );
-        if (impl->method) WindowsDeleteString( (HSTRING)impl->method );
-        if (impl->uri) WindowsDeleteString( (HSTRING)impl->uri );
-        if (impl->properties) IInspectable_Release( impl->properties );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI req_GetIids( IHttpRequestMessage *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI req_GetIids( IHttpRequestMessage *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_request_message_type, c, i );
+}
 static HRESULT WINAPI req_GetRuntimeClassName( IHttpRequestMessage *This, HSTRING *n )
 {
     static const WCHAR class_name[] = L"Windows.Web.Http.HttpRequestMessage";
@@ -1541,7 +1622,10 @@ static ULONG WINAPI req_closable_Release( IClosable *This )
 {
     return req_Release( (IHttpRequestMessage *)&impl_from_request_closable( This )->vtbl_request );
 }
-static HRESULT WINAPI req_closable_GetIids( IClosable *This, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI req_closable_GetIids( IClosable *This, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &http_request_message_type, c, i );
+}
 static HRESULT WINAPI req_closable_GetRuntimeClassName( IClosable *This, HSTRING *n ) { return E_NOTIMPL; }
 static HRESULT WINAPI req_closable_GetTrustLevel( IClosable *This, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI req_closable_Close( IClosable *This ) { return S_OK; }
@@ -1563,7 +1647,7 @@ HRESULT create_http_request( void *method, void *uri, void **out )
     WDBG( "create_http_request impl %p\n", impl );
     impl->vtbl_request = &http_request_vtbl;
     impl->vtbl_closable = &http_request_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &http_request_message_type, &impl->vtbl_request );
     if (method && !is_hstring( method ))
     {
         void *hm = NULL;

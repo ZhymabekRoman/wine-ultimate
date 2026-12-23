@@ -32,6 +32,7 @@
 #include "windows.data.json.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 #define check_interface( obj, iid ) check_interface_( __LINE__, obj, iid )
 static void check_interface_( unsigned int line, void *obj, const IID *iid )
@@ -962,6 +963,204 @@ static void test_JsonBenchmark(void)
     IJsonValueStatics_Release( json_value_statics );
 }
 
+static const GUID IID_IJsonValueInternal =
+    {0x65a7c57e, 0x0644, 0x48e0, {0xa6, 0xe5, 0xa9, 0xd6, 0xa0, 0x55, 0x3a, 0x89}};
+static const GUID IID_IJsonObjectWithDefaultValues_local =
+    {0xd960d2a2, 0xb7f0, 0x4f00, {0x8e, 0x44, 0xd8, 0x2c, 0xf4, 0x15, 0xea, 0x13}};
+static const GUID IID_IStringable_local =
+    {0x96369f54, 0x8eb6, 0x48f0, {0xab, 0xce, 0xc1, 0xb2, 0x11, 0xe6, 0x27, 0xc3}};
+static const GUID IID_Bogus_test =
+    {0xdeadbeef, 0x1234, 0x5678, {0x9a, 0xbc, 0xde, 0xf0, 0x11, 0x22, 0x33, 0x44}};
+
+static void check_iids_( unsigned int line, void *iface, const GUID *const *expected,
+                         unsigned int expected_count, const char *what )
+{
+    ULONG count = 0;
+    IID *iids = NULL;
+    HRESULT hr;
+    unsigned int i, j;
+
+    hr = IInspectable_GetIids( (IInspectable *)iface, &count, &iids );
+    ok_(__FILE__, line)( hr == S_OK, "%s: GetIids returned %#lx.\n", what, hr );
+    ok_(__FILE__, line)( count == expected_count, "%s: GetIids count %lu, expected %u.\n",
+                         what, count, expected_count );
+    for (i = 0; i < expected_count; i++)
+    {
+        BOOL found = FALSE;
+        for (j = 0; j < count; j++)
+            if (IsEqualGUID( expected[i], &iids[j] )) found = TRUE;
+        ok_(__FILE__, line)( found, "%s: GetIids missing %s.\n", what, debugstr_guid(expected[i]) );
+    }
+    CoTaskMemFree( iids );
+}
+
+static void check_identity_( unsigned int line, void *primary, void *secondary, const char *what )
+{
+    void *unk = NULL, *insp = NULL;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)secondary, &IID_IUnknown, &unk );
+    ok_(__FILE__, line)( hr == S_OK, "%s: QI(IUnknown) returned %#lx.\n", what, hr );
+    ok_(__FILE__, line)( unk == primary, "%s: QI(IUnknown) gave %p, expected %p.\n",
+                         what, unk, primary );
+    if (SUCCEEDED(hr) && unk) IUnknown_Release( (IUnknown *)unk );
+
+    hr = IUnknown_QueryInterface( (IUnknown *)secondary, &IID_IInspectable, &insp );
+    ok_(__FILE__, line)( hr == S_OK, "%s: QI(IInspectable) returned %#lx.\n", what, hr );
+    ok_(__FILE__, line)( insp == primary, "%s: QI(IInspectable) gave %p, expected %p.\n",
+                         what, insp, primary );
+    if (SUCCEEDED(hr) && insp) IUnknown_Release( (IUnknown *)insp );
+}
+
+static void check_tracker_( unsigned int line, void *iface, BOOL expect_ok, const char *what )
+{
+    void *tracker = NULL;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, &IID_IReferenceTracker_wine, &tracker );
+    if (expect_ok)
+    {
+        ok_(__FILE__, line)( hr == S_OK && tracker, "%s: tracker QI returned %#lx, %p.\n",
+                             what, hr, tracker );
+        if (SUCCEEDED(hr) && tracker) IUnknown_Release( (IUnknown *)tracker );
+    }
+    else
+        ok_(__FILE__, line)( hr == E_NOINTERFACE && !tracker,
+                             "%s: tracker QI returned %#lx, %p.\n", what, hr, tracker );
+}
+
+static void check_bogus_( unsigned int line, void *iface, const char *what )
+{
+    void *out = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, &IID_Bogus_test, &out );
+    ok_(__FILE__, line)( hr == E_NOINTERFACE && !out,
+                         "%s: bogus QI returned %#lx, %p.\n", what, hr, out );
+}
+
+#define check_iids( iface, expected, n, what ) check_iids_( __LINE__, iface, expected, n, what )
+#define check_identity( primary, secondary, what ) check_identity_( __LINE__, primary, secondary, what )
+#define check_tracker( iface, expect, what ) check_tracker_( __LINE__, iface, expect, what )
+#define check_bogus( iface, what ) check_bogus_( __LINE__, iface, what )
+
+static IActivationFactory *get_flat_factory( const WCHAR *name )
+{
+    IActivationFactory *factory = NULL;
+    HSTRING str = NULL;
+    HRESULT hr;
+
+    hr = WindowsCreateString( name, wcslen( name ), &str );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoGetActivationFactory(%s) returned %#lx.\n", debugstr_w(name), hr );
+    return factory;
+}
+
+static void test_JsonFlatObjects(void)
+{
+    static const GUID *value_statics_faces[] =
+        { &IID_IActivationFactory, &IID_IJsonValueStatics };
+    static const GUID *array_statics_faces[] =
+        { &IID_IActivationFactory, &IID_IJsonArrayStatics };
+    static const GUID *object_statics_faces[] =
+        { &IID_IActivationFactory, &IID_IJsonObjectStatics };
+    static const GUID *value_faces[] =
+        { &IID_IJsonValue, &IID_IJsonValueInternal, &IID_IStringable_local };
+    static const GUID *array_faces[] =
+        { &IID_IJsonArray, &IID_IJsonValue, &IID_IJsonValueInternal,
+          &IID_IStringable_local, &IID___FIVector_1_Windows__CData__CJson__CIJsonValue };
+    static const GUID *object_faces[] =
+        { &IID_IJsonObject, &IID_IJsonValue, &IID_IJsonValueInternal,
+          &IID_IJsonObjectWithDefaultValues_local,
+          &IID___FIMap_2_HSTRING_Windows__CData__CJson__CIJsonValue,
+          &IID___FIIterable_1___FIKeyValuePair_2_HSTRING_Windows__CData__CJson__CIJsonValue,
+          &IID_IStringable_local };
+
+    IActivationFactory *factory, *array_factory, *object_factory;
+    IJsonValueStatics *statics;
+    IJsonValue *value;
+    IInspectable *inspectable;
+    IStringable *stringable;
+    void *internal, *map, *unk;
+    HSTRING str;
+    HRESULT hr;
+
+    factory = get_flat_factory( L"Windows.Data.Json.JsonValue" );
+    check_iids( factory, value_statics_faces, ARRAY_SIZE(value_statics_faces), "JsonValue factory" );
+    check_tracker( factory, TRUE, "JsonValue factory" );
+    check_bogus( factory, "JsonValue factory" );
+    hr = IActivationFactory_QueryInterface( factory, &IID_IJsonValueStatics, (void **)&statics );
+    ok( hr == S_OK, "QI JsonValueStatics returned %#lx.\n", hr );
+    check_identity( factory, statics, "JsonValueStatics" );
+
+    hr = IJsonValueStatics_CreateBooleanValue( statics, FALSE, &value );
+    ok( hr == S_OK, "CreateBooleanValue returned %#lx.\n", hr );
+    check_iids( value, value_faces, ARRAY_SIZE(value_faces), "JsonValue" );
+    hr = IJsonValue_QueryInterface( value, &IID_IJsonValueInternal, &internal );
+    ok( hr == S_OK, "QI JsonValueInternal returned %#lx.\n", hr );
+    check_identity( value, internal, "JsonValue internal face" );
+    IUnknown_Release( (IUnknown *)internal );
+    hr = IJsonValue_QueryInterface( value, &IID_IStringable_local, (void **)&stringable );
+    ok( hr == S_OK, "QI IStringable returned %#lx.\n", hr );
+    check_identity( value, stringable, "JsonValue stringable face" );
+    IUnknown_Release( (IUnknown *)stringable );
+    check_tracker( value, TRUE, "JsonValue" );
+    check_bogus( value, "JsonValue" );
+    IJsonValue_Release( value );
+    IJsonValueStatics_Release( statics );
+    IActivationFactory_Release( factory );
+
+    array_factory = get_flat_factory( L"Windows.Data.Json.JsonArray" );
+    check_iids( array_factory, array_statics_faces, ARRAY_SIZE(array_statics_faces), "JsonArray factory" );
+    check_bogus( array_factory, "JsonArray factory" );
+    hr = WindowsCreateString( L"Windows.Data.Json.JsonArray", wcslen(L"Windows.Data.Json.JsonArray"), &str );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+    hr = RoActivateInstance( str, &inspectable );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoActivateInstance(JsonArray) returned %#lx.\n", hr );
+    check_iids( inspectable, array_faces, ARRAY_SIZE(array_faces), "JsonArray" );
+    hr = IInspectable_QueryInterface( inspectable, &IID_IJsonValue, (void **)&value );
+    ok( hr == S_OK, "QI IJsonValue returned %#lx.\n", hr );
+    check_identity( inspectable, value, "JsonArray value face" );
+    IJsonValue_Release( value );
+    hr = IInspectable_QueryInterface( inspectable, &IID_IStringable_local, (void **)&stringable );
+    ok( hr == S_OK, "QI IStringable returned %#lx.\n", hr );
+    check_identity( inspectable, stringable, "JsonArray stringable face" );
+    IUnknown_Release( (IUnknown *)stringable );
+    check_tracker( inspectable, TRUE, "JsonArray" );
+    check_bogus( inspectable, "JsonArray" );
+    IUnknown_Release( (IUnknown *)inspectable );
+    IActivationFactory_Release( array_factory );
+
+    object_factory = get_flat_factory( L"Windows.Data.Json.JsonObject" );
+    check_iids( object_factory, object_statics_faces, ARRAY_SIZE(object_statics_faces), "JsonObject factory" );
+    check_bogus( object_factory, "JsonObject factory" );
+    hr = WindowsCreateString( L"Windows.Data.Json.JsonObject", wcslen(L"Windows.Data.Json.JsonObject"), &str );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+    hr = RoActivateInstance( str, &inspectable );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoActivateInstance(JsonObject) returned %#lx.\n", hr );
+    check_iids( inspectable, object_faces, ARRAY_SIZE(object_faces), "JsonObject" );
+    hr = IInspectable_QueryInterface( inspectable, &IID_IJsonValue, (void **)&value );
+    ok( hr == S_OK, "QI IJsonValue returned %#lx.\n", hr );
+    check_identity( inspectable, value, "JsonObject value face" );
+    IJsonValue_Release( value );
+    hr = IInspectable_QueryInterface( inspectable,
+            &IID___FIMap_2_HSTRING_Windows__CData__CJson__CIJsonValue, &map );
+    ok( hr == S_OK, "QI IMap returned %#lx.\n", hr );
+    check_identity( inspectable, map, "JsonObject map face" );
+    IUnknown_Release( (IUnknown *)map );
+    hr = IInspectable_QueryInterface( inspectable, &IID_IUnknown, &unk );
+    ok( hr == S_OK && unk == inspectable, "JsonObject canonical identity returned %#lx, %p.\n", hr, unk );
+    if (SUCCEEDED(hr) && unk) IUnknown_Release( (IUnknown *)unk );
+    check_tracker( inspectable, TRUE, "JsonObject" );
+    check_bogus( inspectable, "JsonObject" );
+    IUnknown_Release( (IUnknown *)inspectable );
+    IActivationFactory_Release( object_factory );
+}
+
 START_TEST(json)
 {
     HRESULT hr;
@@ -973,6 +1172,7 @@ START_TEST(json)
     test_JsonObjectStatics();
     test_JsonValueStatics();
     test_JsonBenchmark();
+    test_JsonFlatObjects();
 
     RoUninitialize();
 }

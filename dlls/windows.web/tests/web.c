@@ -51,7 +51,7 @@ static void check_interface_( unsigned int line, void *obj, const IID *iid )
  * ------------------------------------------------------------------------- */
 
 static const GUID IID_web_IClosable = {0x30d5a829, 0x7fa4, 0x4026, {0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e}};
-static const GUID IID_web_IStringable = {0x96369f54, 0x8eb6, 0x48f0, {0xab, 0xce, 0xc1, 0xb2, 0x11, 0xe6, 0x27, 0xc3}};
+static const GUID IID_IStringable_local = {0x96369f54, 0x8eb6, 0x48f0, {0xab, 0xce, 0xc1, 0xb2, 0x11, 0xe6, 0x27, 0xc3}};
 
 static const GUID IID_IHttpClient = {0x7fda1151, 0x3574, 0x4880, {0xa8, 0xba, 0xe6, 0xb1, 0xe0, 0x06, 0x1f, 0x3d}};
 static const GUID IID_IHttpClient2 = {0xcdd83348, 0xe8b7, 0x4cec, {0xb1, 0xb0, 0xdc, 0x45, 0x5f, 0xe7, 0x2c, 0x92}};
@@ -76,6 +76,69 @@ static const GUID IID_IHttpContentHeaderCollection = {0x40612a44, 0x47ae, 0x4b7e
 
 static const GUID IID_IAsyncOperationWithProgress_HttpResponseMessage_HttpProgress =
     {0x342ec4a0, 0xb09d, 0x55de, {0x9a, 0x07, 0x54, 0xa0, 0x19, 0x4d, 0xb4, 0x8c}};
+
+static const GUID IID_Bogus_test =
+    {0xdeadbeef, 0x1234, 0x5678, {0x9a, 0xbc, 0xde, 0xf0, 0x11, 0x22, 0x33, 0x44}};
+static const GUID IID_IMap_HSTRING_HSTRING_h =
+    {0xf6d1f700, 0x49c2, 0x52ae, {0x81, 0x54, 0x82, 0x6f, 0x99, 0x08, 0x77, 0x3c}};
+static const GUID IID_IIterable_KVP_HSTRING_HSTRING_h =
+    {0xe9bdaaf0, 0xcbf6, 0x5c72, {0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b}};
+static const GUID IID_IMapView_HSTRING_HSTRING_h =
+    {0xac7f26f2, 0xfeb7, 0x5b2a, {0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde}};
+static const GUID IID_http_headers_iterator =
+    {0xc312da8d, 0xc82f, 0x51c9, {0xb7, 0x05, 0x5a, 0x26, 0xd5, 0x2f, 0xbe, 0xe6}};
+static const GUID IID_IKVP_HSTRING_HSTRING =
+    {0x60310303, 0x49c5, 0x52e6, {0xab, 0xc6, 0xa9, 0xb3, 0x6e, 0xcc, 0xc7, 0x16}};
+static const GUID IID_IIterator_KVP_HSTRING_HSTRING =
+    {0x05eb86f1, 0x7140, 0x5517, {0xb8, 0x8d, 0xcb, 0xae, 0xbe, 0x57, 0xe6, 0xb1}};
+static const GUID IID_IHttpCacheDirectiveHeaderValueCollection =
+    {0x9a586b89, 0xd5d0, 0x4fbe, {0xbd, 0x9d, 0xb5, 0xb3, 0x63, 0x68, 0x11, 0xb4}};
+static const GUID IID_IHttpCredentialsHeaderValue =
+    {0xc34cc3cb, 0x542e, 0x4177, {0xa6, 0xc7, 0xb6, 0x74, 0xce, 0x19, 0x3f, 0xbf}};
+static const GUID IID_IHttpCredentialsHeaderValueFactory =
+    {0xf21d9e91, 0x4d1c, 0x4182, {0xbf, 0xd1, 0x34, 0x47, 0x0a, 0x62, 0xf9, 0x50}};
+static const GUID IID_IHttpCredentialsHeaderValueStatics =
+    {0xa69b2be6, 0xce8c, 0x4443, {0xa3, 0x5a, 0x1b, 0x72, 0x7b, 0x13, 0x10, 0x36}};
+static const GUID IID_IHttpStreamContentFactory =
+    {0xd799228c, 0xc766, 0x4633, {0xae, 0x29, 0x96, 0x4a, 0x29, 0x63, 0x77, 0xab}};
+static const GUID IID_IHttpBufferContentFactory =
+    {0xbc20c193, 0xc41f, 0x4ff7, {0x91, 0x23, 0x64, 0x35, 0x73, 0x6e, 0xad, 0xc2}};
+static const GUID IID_web_IHttpBaseProtocolFilter =
+    {0x71c89b09, 0xe131, 0x4b54, {0xa5, 0x3c, 0xeb, 0x43, 0xff, 0x37, 0xe9, 0xbb}};
+static const GUID IID_web_IHttpBaseProtocolFilter2 =
+    {0x2ec30013, 0x9427, 0x4900, {0xa0, 0x17, 0xfa, 0x7d, 0xa3, 0xb5, 0xc9, 0xae}};
+static const GUID IID_web_IHttpBaseProtocolFilter3 =
+    {0xd43f4d4c, 0xbd42, 0x43ae, {0x87, 0x17, 0xad, 0x2c, 0x8f, 0x4b, 0x29, 0x37}};
+static const GUID IID_web_IHttpBaseProtocolFilter4 =
+    {0x9fe36ccf, 0x2983, 0x4893, {0x94, 0x1f, 0xeb, 0x51, 0x8c, 0xa8, 0xce, 0xf9}};
+static const GUID IID_web_IHttpFilter =
+    {0xa4cb6dd5, 0x0902, 0x439e, {0xbf, 0xd7, 0xe1, 0x25, 0x52, 0xb1, 0x65, 0xce}};
+static const GUID IID_IBuffer_s =
+    {0x905a0fe0, 0xbc53, 0x11df, {0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda}};
+static const GUID IID_IBufferByteAccess_local =
+    {0x905a0fef, 0xbc53, 0x11df, {0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda}};
+static const GUID IID_IBufferFactory_s =
+    {0x71af914d, 0xc10f, 0x484b, {0xbc, 0x50, 0x14, 0xbc, 0x62, 0x3b, 0x3a, 0x27}};
+static const GUID IID_IDataReader_s =
+    {0xe2b50029, 0xb4c1, 0x4314, {0xa4, 0xb8, 0xfb, 0x81, 0x3a, 0x2f, 0x27, 0x5e}};
+static const GUID IID_IDataReaderFactory_s =
+    {0xd7527847, 0x57da, 0x4e15, {0x91, 0x4c, 0x06, 0x80, 0x66, 0x99, 0xa0, 0x98}};
+static const GUID IID_IDataReaderStatics_s =
+    {0x11fcbefc, 0xfd05, 0x4181, {0x9f, 0x31, 0x65, 0x6e, 0x75, 0x04, 0x92, 0x1e}};
+static const GUID IID_IAsyncOpWithProg_HttpResponse_SDK =
+    {0x014907a6, 0xaaa3, 0x5546, {0x9b, 0x16, 0x69, 0x51, 0xaf, 0x31, 0x86, 0x17}};
+
+static const GUID header_val_coll_test_iids[] =
+{
+    { 0xe4f56c1d, 0x5142, 0x4e00, { 0x8e, 0x0f, 0x01, 0x95, 0x09, 0x33, 0x76, 0x29 } },
+    { 0x7c0d753e, 0xe899, 0x4378, { 0xb5, 0xc8, 0x41, 0x2d, 0x82, 0x07, 0x11, 0xcc } },
+    { 0xf3f44350, 0x581e, 0x4ecc, { 0x9f, 0x59, 0xe5, 0x07, 0xd0, 0x4f, 0x06, 0xe6 } },
+    { 0xe78521b3, 0xa0e2, 0x4ac4, { 0x9e, 0x66, 0x79, 0x70, 0x6c, 0xb9, 0xfd, 0x58 } },
+    { 0x885d5abd, 0x4b4f, 0x480a, { 0x89, 0xce, 0x8a, 0xed, 0xce, 0xe6, 0xe3, 0xa0 } },
+    { 0x3c0c6b73, 0x1342, 0x4587, { 0xa0, 0x56, 0x18, 0xd0, 0x2f, 0xf6, 0x71, 0x65 } },
+    { 0x877df74a, 0xd69b, 0x44f8, { 0xad, 0x4f, 0x45, 0x3a, 0xf9, 0xc4, 0x2e, 0xd0 } },
+    { 0x202c8c34, 0x2c03, 0x49b8, { 0x96, 0x65, 0x73, 0xe2, 0x7c, 0xb2, 0xfc, 0x79 } },
+};
 
 /* Local declarations of the Windows.Web.Http interface surface, following
  * the widl-generated ABI of the Windows SDK metadata. */
@@ -727,7 +790,7 @@ static void test_HttpRequestMessage(void)
     hr = IHttpRequestMessage_get_Method( request, &method );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     check_interface( method, &IID_IHttpMethod );
-    check_interface( method, &IID_web_IStringable );
+    check_interface( method, &IID_IStringable_local );
     hr = IHttpMethod_get_Method( method, &str );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     check_string( str, L"GET" );
@@ -746,7 +809,7 @@ static void test_HttpRequestMessage(void)
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     check_interface( content, &IID_IHttpContent );
     check_interface( content, &IID_web_IClosable );
-    check_interface( content, &IID_web_IStringable );
+    check_interface( content, &IID_IStringable_local );
     check_runtimeclass_str( __LINE__, (IInspectable *)content, L"Windows.Web.Http.HttpStringContent" );
 
     hr = IHttpRequestMessage_put_Content( request, content );
@@ -764,7 +827,7 @@ static void test_HttpRequestMessage(void)
     hr = IHttpStringContentFactory_CreateFromString( str_factory, str, &content );
     WindowsDeleteString( str );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
-    hr = IHttpContent_QueryInterface( content, &IID_web_IStringable, (void **)&stringable );
+    hr = IHttpContent_QueryInterface( content, &IID_IStringable_local, (void **)&stringable );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     hr = IWebStringable_ToString( stringable, &str );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
@@ -961,7 +1024,7 @@ static void test_HttpResponseMessage(void)
     check_interface( content, &IID_IHttpContent );
     {
         IWebStringable *content_str = NULL;
-        hr = IHttpContent_QueryInterface( content, &IID_web_IStringable, (void **)&content_str );
+        hr = IHttpContent_QueryInterface( content, &IID_IStringable_local, (void **)&content_str );
         ok( hr == S_OK, "got hr %#lx.\n", hr );
         if (content_str)
         {
@@ -1277,13 +1340,13 @@ static void test_HttpMethod(void)
     hr = IHttpMethodStatics_get_Get( method_statics, &method );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     check_interface( method, &IID_IHttpMethod );
-    check_interface( method, &IID_web_IStringable );
+    check_interface( method, &IID_IStringable_local );
     check_runtimeclass_str( __LINE__, (IInspectable *)method, L"Windows.Web.Http.HttpMethod" );
     hr = IHttpMethod_get_Method( method, &str );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     check_string( str, L"GET" );
     WindowsDeleteString( str );
-    hr = IHttpMethod_QueryInterface( method, &IID_web_IStringable, (void **)&stringable );
+    hr = IHttpMethod_QueryInterface( method, &IID_IStringable_local, (void **)&stringable );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     hr = IWebStringable_ToString( stringable, &str );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
@@ -1321,6 +1384,629 @@ static void test_HttpMethod(void)
     ok( ref == 1, "got ref %ld.\n", ref );
 }
 
+static void flat_check_iids_( unsigned int line, void *iface, const GUID *const *required,
+                             unsigned int required_count, unsigned int expected_count, const char *what )
+{
+    ULONG count = 0;
+    IID *iids = NULL;
+    HRESULT hr;
+    unsigned int i, j;
+
+    hr = IInspectable_GetIids( (IInspectable *)iface, &count, &iids );
+    ok_(__FILE__, line)( hr == S_OK, "%s: GetIids returned %#lx.\n", what, hr );
+    ok_(__FILE__, line)( count == expected_count, "%s: GetIids count %lu, expected %u.\n",
+                         what, count, expected_count );
+    for (i = 0; i < required_count; i++)
+    {
+        BOOL found = FALSE;
+        for (j = 0; j < count; j++)
+            if (IsEqualGUID( required[i], &iids[j] )) found = TRUE;
+        ok_(__FILE__, line)( found, "%s: GetIids missing expected IID %u.\n", what, i );
+    }
+    CoTaskMemFree( iids );
+}
+
+static void flat_check_canonical_( unsigned int line, void *iface, void *expected_primary, const char *what )
+{
+    void *unk = NULL, *insp = NULL, *agile = NULL;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, &IID_IUnknown, &unk );
+    ok_(__FILE__, line)( hr == S_OK && unk, "%s: QI(IUnknown) returned %#lx, %p.\n", what, hr, unk );
+    if (expected_primary)
+        ok_(__FILE__, line)( unk == expected_primary, "%s: QI(IUnknown) gave %p, expected %p.\n",
+                             what, unk, expected_primary );
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, &IID_IInspectable, &insp );
+    ok_(__FILE__, line)( hr == S_OK && insp == unk, "%s: QI(IInspectable) returned %#lx, %p.\n",
+                         what, hr, insp );
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, &IID_IAgileObject, &agile );
+    ok_(__FILE__, line)( hr == S_OK && agile == unk, "%s: QI(IAgileObject) returned %#lx, %p.\n",
+                         what, hr, agile );
+
+    if (unk) IUnknown_Release( (IUnknown *)unk );
+    if (insp) IUnknown_Release( (IUnknown *)insp );
+    if (agile) IUnknown_Release( (IUnknown *)agile );
+}
+
+static void flat_check_tracker_( unsigned int line, void *iface, BOOL expect_ok, const char *what )
+{
+    void *tracker = NULL;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, &IID_IReferenceTracker_wine, &tracker );
+    if (expect_ok)
+    {
+        ok_(__FILE__, line)( hr == S_OK && tracker, "%s: tracker QI returned %#lx, %p.\n",
+                             what, hr, tracker );
+        if (SUCCEEDED(hr) && tracker) IUnknown_Release( (IUnknown *)tracker );
+    }
+    else
+        ok_(__FILE__, line)( hr == E_NOINTERFACE && !tracker,
+                             "%s: tracker QI returned %#lx, %p.\n", what, hr, tracker );
+}
+
+static void flat_check_bogus_( unsigned int line, void *iface, const char *what )
+{
+    void *out = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, &IID_Bogus_test, &out );
+    ok_(__FILE__, line)( hr == E_NOINTERFACE && !out,
+                         "%s: bogus QI returned %#lx, %p.\n", what, hr, out );
+}
+
+#define flat_check_iids( iface, req, reqn, total, what ) \
+    flat_check_iids_( __LINE__, iface, req, reqn, total, what )
+#define flat_check_canonical( iface, primary, what ) \
+    flat_check_canonical_( __LINE__, iface, primary, what )
+#define flat_check_tracker( iface, expect, what ) \
+    flat_check_tracker_( __LINE__, iface, expect, what )
+#define flat_check_bogus( iface, what ) \
+    flat_check_bogus_( __LINE__, iface, what )
+
+static void *flat_vtbl( void *iface )
+{
+    return *(void **)iface;
+}
+
+static void *flat_slot( void *iface, unsigned int slot )
+{
+    return ((void **)flat_vtbl( iface ))[slot];
+}
+
+static HRESULT flat_call_getter2( void *iface, unsigned int slot, void **out )
+{
+    HRESULT (WINAPI *fn)( void *, void ** ) = (void *)flat_slot( iface, slot );
+    return fn( iface, out );
+}
+
+static HRESULT flat_call_create_u32( void *iface, UINT32 capacity, void **out )
+{
+    HRESULT (WINAPI *fn)( void *, UINT32, void ** ) = (void *)flat_slot( iface, 6 );
+    return fn( iface, capacity, out );
+}
+
+static HRESULT flat_call_hstr2( void *iface, unsigned int slot, HSTRING name, HSTRING value )
+{
+    HRESULT (WINAPI *fn)( void *, HSTRING, HSTRING ) = (void *)flat_slot( iface, slot );
+    return fn( iface, name, value );
+}
+
+static HRESULT flat_call_reader_from_buffer( void *factory, void *buffer, void **out )
+{
+    HRESULT (WINAPI *fn)( void *, void *, void * ) = (void *)flat_slot( factory, 6 );
+    return fn( factory, buffer, out );
+}
+
+static HRESULT flat_call_cred_create_scheme( void *factory_iface, HSTRING scheme, void **out )
+{
+    HRESULT (WINAPI *fn)( void *, HSTRING, void ** ) = (void *)flat_slot( factory_iface, 6 );
+    return fn( factory_iface, scheme, out );
+}
+
+static IActivationFactory *get_dll_factory( const WCHAR *name )
+{
+    HMODULE module = GetModuleHandleW( L"windows.web.dll" );
+    HRESULT (WINAPI *dll_get_factory)( HSTRING, IActivationFactory ** );
+    IActivationFactory *factory = NULL;
+    HSTRING str = NULL;
+    HRESULT hr;
+
+    if (!module) module = LoadLibraryW( L"windows.web.dll" );
+    ok( !!module, "windows.web.dll not loaded.\n" );
+    if (!module) return NULL;
+
+    dll_get_factory = (void *)GetProcAddress( module, "DllGetActivationFactory" );
+    ok( !!dll_get_factory, "DllGetActivationFactory not found.\n" );
+    if (!dll_get_factory) return NULL;
+
+    hr = WindowsCreateString( name, wcslen( name ), &str );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+    hr = dll_get_factory( str, &factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory, "DllGetActivationFactory(%s) returned %#lx, %p.\n",
+        debugstr_w(name), hr, factory );
+    return factory;
+}
+
+static void test_flat_objects(void)
+{
+    static const GUID *client_faces[] =
+        { &IID_IHttpClient, &IID_IHttpClient2, &IID_web_IClosable };
+    static const GUID *client_factory_faces[] =
+        { &IID_IActivationFactory, &IID_IHttpClientFactory };
+    static const GUID *request_faces[] =
+        { &IID_IHttpRequestMessage, &IID_web_IClosable };
+    static const GUID *request_factory_faces[] =
+        { &IID_IActivationFactory, &IID_IHttpRequestMessageFactory };
+    static const GUID *response_faces[] =
+        { &IID_IHttpResponseMessage, &IID_web_IClosable };
+    static const GUID *response_factory_faces[] =
+        { &IID_IActivationFactory, &IID_IHttpResponseMessageFactory };
+    static const GUID *content_faces[] =
+        { &IID_IHttpContent, &IID_web_IClosable, &IID_IStringable_local };
+    static const GUID *stream_content_faces[] =
+        { &IID_IHttpContent, &IID_web_IClosable };
+    static const GUID *string_factory_faces[] =
+        { &IID_IActivationFactory, &IID_IHttpStringContentFactory };
+    static const GUID *stream_factory_faces[] =
+        { &IID_IActivationFactory, &IID_IHttpStreamContentFactory };
+    static const GUID *buffer_content_factory_faces[] =
+        { &IID_IActivationFactory, &IID_IHttpBufferContentFactory };
+    static const GUID *method_faces[] =
+        { &IID_IHttpMethod, &IID_IStringable_local };
+    static const GUID *method_factory_faces[] =
+        { &IID_IActivationFactory, &IID_IHttpMethodFactory, &IID_IHttpMethodStatics };
+    static const GUID *filter_factory_faces[] = { &IID_IActivationFactory };
+    static const GUID *filter_faces[] =
+        { &IID_web_IHttpBaseProtocolFilter, &IID_web_IHttpBaseProtocolFilter2,
+          &IID_web_IHttpBaseProtocolFilter3, &IID_web_IHttpBaseProtocolFilter4,
+          &IID_web_IHttpFilter, &IID_web_IClosable };
+    static const GUID *request_header_faces[] =
+        { &IID_http_headers_iterator, &IID_IMap_HSTRING_HSTRING_h,
+          &IID_IIterable_KVP_HSTRING_HSTRING_h, &IID_IMapView_HSTRING_HSTRING_h,
+          &IID_IHttpRequestHeaderCollection };
+    static const GUID *response_header_faces[] =
+        { &IID_http_headers_iterator, &IID_IMap_HSTRING_HSTRING_h,
+          &IID_IIterable_KVP_HSTRING_HSTRING_h, &IID_IMapView_HSTRING_HSTRING_h,
+          &IID_IHttpResponseHeaderCollection };
+    static const GUID *content_header_faces[] =
+        { &IID_http_headers_iterator, &IID_IMap_HSTRING_HSTRING_h,
+          &IID_IIterable_KVP_HSTRING_HSTRING_h, &IID_IMapView_HSTRING_HSTRING_h,
+          &IID_IHttpContentHeaderCollection };
+    static const GUID *header_val_faces[] =
+        { &header_val_coll_test_iids[0], &header_val_coll_test_iids[1],
+          &header_val_coll_test_iids[2], &header_val_coll_test_iids[3],
+          &header_val_coll_test_iids[4], &header_val_coll_test_iids[5],
+          &header_val_coll_test_iids[6], &header_val_coll_test_iids[7],
+          &IID_IHttpCacheDirectiveHeaderValueCollection };
+    static const GUID *kvp_faces[] = { &IID_IKVP_HSTRING_HSTRING };
+    static const GUID *iter_faces[] = { &IID_IIterator_KVP_HSTRING_HSTRING };
+    static const GUID *async_op_required[] =
+        { &IID_IAsyncOperationWithProgress_HttpResponseMessage_HttpProgress,
+          &IID_IAsyncOpWithProg_HttpResponse_SDK, &IID_IAsyncInfo };
+    static const GUID *buffer_factory_faces[] =
+        { &IID_IActivationFactory, &IID_IBufferFactory_s };
+    static const GUID *buffer_faces[] =
+        { &IID_IBuffer_s, &IID_IBufferByteAccess_local };
+    static const GUID *reader_factory_faces[] =
+        { &IID_IActivationFactory, &IID_IDataReaderFactory_s, &IID_IDataReaderStatics_s };
+    static const GUID *reader_faces[] = { &IID_IDataReader_s };
+    static const GUID *cred_factory_faces[] =
+        { &IID_IActivationFactory, &IID_IHttpCredentialsHeaderValueFactory,
+          &IID_IHttpCredentialsHeaderValueStatics };
+    static const GUID *cred_header_faces[] =
+        { &IID_IHttpCredentialsHeaderValue, &IID_IStringable_local };
+
+    IActivationFactory *factory, *buffer_factory, *reader_factory, *cred_factory;
+    IInspectable *inspectable;
+    IHttpClient *client;
+    IHttpClientFactory *client_factory;
+    IHttpClient2 *client2;
+    IHttpRequestMessage *request;
+    IHttpResponseMessage *response;
+    IHttpContent *content;
+    IHttpMethod *method;
+    IHttpMethodFactory *method_factory;
+    IHttpMethodStatics *method_statics;
+    IHttpHeaderCollection *headers;
+    IAsyncOpHttp *op;
+    IAsyncInfo *async_info;
+    IWebClosable *closable;
+    IWebStringable *stringable;
+    void *map = NULL, *iter = NULL, *kvp = NULL;
+    void *subcol = NULL, *cache_dir = NULL, *val_coll = NULL;
+    void *client_factory_iface = NULL, *factory_face = NULL, *statics_iface = NULL;
+    void *byte_access = NULL, *cred_str = NULL, *cred_header = NULL;
+    void *data_reader = NULL;
+    void *buf = NULL;
+    HSTRING str = NULL, str2 = NULL;
+    HRESULT hr;
+
+    /* HttpClient factory and client */
+    get_factory( L"Windows.Web.Http.HttpClient", &factory );
+    if (!factory) return;
+    flat_check_iids( factory, client_factory_faces, 2, 2, "HttpClient factory" );
+    flat_check_tracker( factory, TRUE, "HttpClient factory" );
+    flat_check_bogus( factory, "HttpClient factory" );
+    hr = IActivationFactory_QueryInterface( factory, &IID_IHttpClientFactory, &client_factory_iface );
+    ok( hr == S_OK, "QI IHttpClientFactory returned %#lx.\n", hr );
+    flat_check_canonical( client_factory_iface, factory, "HttpClient factory face" );
+    client_factory = client_factory_iface;
+    hr = IHttpClientFactory_Create( client_factory, NULL, &client );
+    ok( hr == S_OK, "IHttpClientFactory_Create returned %#lx.\n", hr );
+    flat_check_iids( client, client_faces, 3, 3, "HttpClient" );
+    check_runtimeclass_str( __LINE__, (IInspectable *)client, L"Windows.Web.Http.HttpClient" );
+    hr = IHttpClient_QueryInterface( client, &IID_IHttpClient2, (void **)&client2 );
+    ok( hr == S_OK, "QI IHttpClient2 returned %#lx.\n", hr );
+    flat_check_canonical( client2, client, "HttpClient2 face" );
+    flat_check_tracker( client, FALSE, "HttpClient" );
+    flat_check_bogus( client, "HttpClient" );
+    IUnknown_Release( (IUnknown *)client2 );
+    hr = IHttpClient_GetAsync( client, NULL, (void **)&op );
+    ok( hr == S_OK, "IHttpClient_GetAsync returned %#lx.\n", hr );
+    flat_check_iids( op, async_op_required, ARRAY_SIZE(async_op_required), 12, "async operation" );
+    hr = IAsyncOpHttp_QueryInterface( op, &IID_IAsyncInfo, (void **)&async_info );
+    ok( hr == S_OK, "QI IAsyncInfo returned %#lx.\n", hr );
+    flat_check_canonical( async_info, op, "async operation info face" );
+    flat_check_tracker( op, FALSE, "async operation" );
+    flat_check_bogus( op, "async operation" );
+    IUnknown_Release( (IUnknown *)async_info );
+    IUnknown_Release( (IUnknown *)op );
+    hr = IHttpClient_QueryInterface( client, &IID_web_IClosable, (void **)&closable );
+    ok( hr == S_OK, "QI IClosable returned %#lx.\n", hr );
+    flat_check_canonical( closable, client, "HttpClient closable face" );
+    IWebClosable_Release( closable );
+    IHttpClient_Release( client );
+    IUnknown_Release( (IUnknown *)client_factory_iface );
+    IUnknown_Release( (IUnknown *)factory );
+
+    /* HttpRequestMessage factory and instance + headers */
+    get_factory( L"Windows.Web.Http.HttpRequestMessage", &factory );
+    if (!factory) return;
+    flat_check_iids( factory, request_factory_faces, 2, 2, "HttpRequestMessage factory" );
+    flat_check_tracker( factory, TRUE, "HttpRequestMessage factory" );
+    flat_check_bogus( factory, "HttpRequestMessage factory" );
+    hr = WindowsCreateString( L"Windows.Web.Http.HttpRequestMessage", 35, &str );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+    hr = RoActivateInstance( str, &inspectable );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoActivateInstance(HttpRequestMessage) returned %#lx.\n", hr );
+    request = (IHttpRequestMessage *)inspectable;
+    flat_check_iids( request, request_faces, 2, 2, "HttpRequestMessage" );
+    check_runtimeclass_str( __LINE__, inspectable, L"Windows.Web.Http.HttpRequestMessage" );
+    hr = IInspectable_QueryInterface( inspectable, &IID_web_IClosable, (void **)&closable );
+    ok( hr == S_OK, "QI IClosable returned %#lx.\n", hr );
+    flat_check_canonical( closable, request, "HttpRequestMessage closable face" );
+    flat_check_tracker( request, TRUE, "HttpRequestMessage" );
+    flat_check_bogus( request, "HttpRequestMessage" );
+    IWebClosable_Release( closable );
+
+    headers = NULL;
+    hr = IHttpRequestMessage_get_Headers( request, &headers );
+    ok( hr == S_OK, "request get_Headers returned %#lx.\n", hr );
+    flat_check_iids( headers, request_header_faces, 5, 5, "request header collection" );
+    flat_check_canonical( headers, NULL, "request header collection" );
+    flat_check_tracker( headers, TRUE, "request header collection" );
+    flat_check_bogus( headers, "request header collection" );
+    hr = IUnknown_QueryInterface( (IUnknown *)headers, &IID_IHttpRequestHeaderCollection, &factory_face );
+    ok( hr == S_OK && factory_face == headers, "request header collection QI gave %#lx, %p.\n",
+        hr, factory_face );
+    if (factory_face) IUnknown_Release( (IUnknown *)factory_face );
+
+    hr = IUnknown_QueryInterface( (IUnknown *)headers, &IID_IHttpCacheDirectiveHeaderValueCollection, &subcol );
+    ok( hr == S_OK && subcol, "header cache directive QI returned %#lx, %p.\n", hr, subcol );
+    if (subcol)
+    {
+        flat_check_iids( subcol, header_val_faces, 9, 9, "header cache directive subcol" );
+        check_runtimeclass_str( __LINE__, (IInspectable *)subcol,
+                                L"Windows.Web.Http.Headers.HttpCacheDirectiveHeaderValueCollection" );
+        flat_check_tracker( subcol, FALSE, "header subcollection" );
+        flat_check_bogus( subcol, "header subcollection" );
+        hr = IUnknown_QueryInterface( (IUnknown *)subcol,
+                                      &IID_IHttpCacheDirectiveHeaderValueCollection, &cache_dir );
+        ok( hr == S_OK, "QI cache directive face returned %#lx.\n", hr );
+        flat_check_canonical( cache_dir, subcol, "header subcollection cache-dir face" );
+        IUnknown_Release( (IUnknown *)cache_dir );
+        IUnknown_Release( (IUnknown *)subcol );
+    }
+
+    hr = flat_call_getter2( headers, 6, &val_coll );
+    ok( hr == S_OK && val_coll, "request header get_Accept returned %#lx, %p.\n", hr, val_coll );
+    if (val_coll)
+    {
+        flat_check_iids( val_coll, header_val_faces, 9, 9, "header value collection" );
+        flat_check_tracker( val_coll, TRUE, "header value collection" );
+        flat_check_bogus( val_coll, "header value collection" );
+        flat_check_canonical( val_coll, val_coll, "header value collection" );
+        IUnknown_Release( (IUnknown *)val_coll );
+    }
+
+    hr = WindowsCreateString( L"X-Test", 6, &str );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+    hr = WindowsCreateString( L"1", 1, &str2 );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+    hr = flat_call_hstr2( headers, 33, str, str2 );
+    ok( hr == S_OK, "request header Append returned %#lx.\n", hr );
+    WindowsDeleteString( str );
+    WindowsDeleteString( str2 );
+
+    hr = IUnknown_QueryInterface( (IUnknown *)headers, &IID_IIterable_KVP_HSTRING_HSTRING_h, &map );
+    ok( hr == S_OK && map, "header iterable QI returned %#lx, %p.\n", hr, map );
+    if (map)
+    {
+        hr = flat_call_getter2( map, 6, &iter );
+        ok( hr == S_OK && iter, "header iterable First returned %#lx, %p.\n", hr, iter );
+        if (iter)
+        {
+            flat_check_iids( iter, iter_faces, 1, 1, "header iterator" );
+            flat_check_tracker( iter, TRUE, "header iterator" );
+            flat_check_bogus( iter, "header iterator" );
+            flat_check_canonical( iter, iter, "header iterator" );
+            hr = flat_call_getter2( iter, 6, &kvp );
+            ok( hr == S_OK && kvp, "iterator get_Current returned %#lx, %p.\n", hr, kvp );
+            if (kvp)
+            {
+                flat_check_iids( kvp, kvp_faces, 1, 1, "header key-value pair" );
+                flat_check_tracker( kvp, TRUE, "header key-value pair" );
+                flat_check_bogus( kvp, "header key-value pair" );
+                flat_check_canonical( kvp, kvp, "header key-value pair" );
+                IUnknown_Release( (IUnknown *)kvp );
+            }
+            IUnknown_Release( (IUnknown *)iter );
+        }
+        IUnknown_Release( (IUnknown *)map );
+    }
+
+    IUnknown_Release( (IUnknown *)headers );
+    IHttpRequestMessage_Release( request );
+    IUnknown_Release( (IUnknown *)factory );
+
+    /* HttpResponseMessage factory and instance + headers */
+    get_factory( L"Windows.Web.Http.HttpResponseMessage", &factory );
+    if (!factory) return;
+    flat_check_iids( factory, response_factory_faces, 2, 2, "HttpResponseMessage factory" );
+    flat_check_bogus( factory, "HttpResponseMessage factory" );
+    hr = WindowsCreateString( L"Windows.Web.Http.HttpResponseMessage", 36, &str );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+    hr = RoActivateInstance( str, &inspectable );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoActivateInstance(HttpResponseMessage) returned %#lx.\n", hr );
+    response = (IHttpResponseMessage *)inspectable;
+    flat_check_iids( response, response_faces, 2, 2, "HttpResponseMessage" );
+    check_runtimeclass_str( __LINE__, inspectable, L"Windows.Web.Http.HttpResponseMessage" );
+    hr = IInspectable_QueryInterface( inspectable, &IID_web_IClosable, (void **)&closable );
+    ok( hr == S_OK, "QI IClosable returned %#lx.\n", hr );
+    flat_check_canonical( closable, response, "HttpResponseMessage closable face" );
+    IWebClosable_Release( closable );
+    flat_check_tracker( response, TRUE, "HttpResponseMessage" );
+    flat_check_bogus( response, "HttpResponseMessage" );
+
+    headers = NULL;
+    hr = IHttpResponseMessage_get_Headers( response, &headers );
+    ok( hr == S_OK, "response get_Headers returned %#lx.\n", hr );
+    flat_check_iids( headers, response_header_faces, 5, 5, "response header collection" );
+    flat_check_canonical( headers, headers, "response header collection" );
+    flat_check_tracker( headers, TRUE, "response header collection" );
+    flat_check_bogus( headers, "response header collection" );
+    IUnknown_Release( (IUnknown *)headers );
+    IHttpResponseMessage_Release( response );
+    IUnknown_Release( (IUnknown *)factory );
+
+    /* HttpStringContent factory and instance + content headers */
+    get_factory( L"Windows.Web.Http.HttpStringContent", &factory );
+    if (!factory) return;
+    flat_check_iids( factory, string_factory_faces, 2, 2, "HttpStringContent factory" );
+    flat_check_tracker( factory, TRUE, "HttpStringContent factory" );
+    flat_check_bogus( factory, "HttpStringContent factory" );
+    hr = WindowsCreateString( L"Windows.Web.Http.HttpStringContent", 35, &str );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+    hr = RoActivateInstance( str, &inspectable );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoActivateInstance(HttpStringContent) returned %#lx.\n", hr );
+    content = (IHttpContent *)inspectable;
+    flat_check_iids( content, content_faces, 3, 3, "HttpStringContent" );
+    check_runtimeclass_str( __LINE__, inspectable, L"Windows.Web.Http.HttpStringContent" );
+    hr = IInspectable_QueryInterface( inspectable, &IID_web_IClosable, (void **)&closable );
+    ok( hr == S_OK, "QI IClosable returned %#lx.\n", hr );
+    flat_check_canonical( closable, content, "HttpStringContent closable face" );
+    IWebClosable_Release( closable );
+    hr = IInspectable_QueryInterface( inspectable, &IID_IStringable_local, (void **)&stringable );
+    ok( hr == S_OK, "QI IStringable returned %#lx.\n", hr );
+    flat_check_canonical( stringable, content, "HttpStringContent stringable face" );
+    IWebStringable_Release( stringable );
+    flat_check_tracker( content, TRUE, "HttpStringContent" );
+    flat_check_bogus( content, "HttpStringContent" );
+
+    headers = NULL;
+    hr = IHttpContent_get_Headers( content, &headers );
+    ok( hr == S_OK, "content get_Headers returned %#lx.\n", hr );
+    flat_check_iids( headers, content_header_faces, 5, 5, "content header collection" );
+    flat_check_canonical( headers, headers, "content header collection" );
+    flat_check_tracker( headers, TRUE, "content header collection" );
+    flat_check_bogus( headers, "content header collection" );
+    IUnknown_Release( (IUnknown *)headers );
+    IHttpContent_Release( content );
+    IUnknown_Release( (IUnknown *)factory );
+
+    /* HttpStreamContent factory and instance */
+    get_factory( L"Windows.Web.Http.HttpStreamContent", &factory );
+    if (!factory) return;
+    flat_check_iids( factory, stream_factory_faces, 2, 2, "HttpStreamContent factory" );
+    flat_check_tracker( factory, TRUE, "HttpStreamContent factory" );
+    flat_check_bogus( factory, "HttpStreamContent factory" );
+    hr = IActivationFactory_QueryInterface( factory, &IID_IHttpStreamContentFactory, &factory_face );
+    ok( hr == S_OK, "QI IHttpStreamContentFactory returned %#lx.\n", hr );
+    flat_check_canonical( factory_face, factory, "HttpStreamContent factory face" );
+    IUnknown_Release( (IUnknown *)factory_face );
+    hr = WindowsCreateString( L"Windows.Web.Http.HttpStreamContent", 34, &str );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+    hr = RoActivateInstance( str, &inspectable );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoActivateInstance(HttpStreamContent) returned %#lx.\n", hr );
+    content = (IHttpContent *)inspectable;
+    flat_check_iids( content, stream_content_faces, 2, 2, "HttpStreamContent" );
+    check_runtimeclass_str( __LINE__, inspectable, L"Windows.Web.Http.HttpStreamContent" );
+    hr = IInspectable_QueryInterface( inspectable, &IID_web_IClosable, (void **)&closable );
+    ok( hr == S_OK, "QI IClosable returned %#lx.\n", hr );
+    flat_check_canonical( closable, content, "HttpStreamContent closable face" );
+    IWebClosable_Release( closable );
+    flat_check_tracker( content, TRUE, "HttpStreamContent" );
+    flat_check_bogus( content, "HttpStreamContent" );
+    IHttpContent_Release( content );
+    IUnknown_Release( (IUnknown *)factory );
+
+    /* HttpBufferContent factory */
+    factory = get_dll_factory( L"Windows.Web.Http.HttpBufferContent" );
+    if (factory)
+    {
+        flat_check_iids( factory, buffer_content_factory_faces, 2, 2, "HttpBufferContent factory" );
+        flat_check_tracker( factory, TRUE, "HttpBufferContent factory" );
+        flat_check_bogus( factory, "HttpBufferContent factory" );
+        IUnknown_Release( (IUnknown *)factory );
+    }
+
+    /* HttpMethod factory and instance */
+    get_factory( L"Windows.Web.Http.HttpMethod", &factory );
+    if (!factory) return;
+    flat_check_iids( factory, method_factory_faces, 3, 3, "HttpMethod factory" );
+    flat_check_tracker( factory, TRUE, "HttpMethod factory" );
+    flat_check_bogus( factory, "HttpMethod factory" );
+    hr = IActivationFactory_QueryInterface( factory, &IID_IHttpMethodFactory, (void **)&method_factory );
+    ok( hr == S_OK, "QI IHttpMethodFactory returned %#lx.\n", hr );
+    flat_check_canonical( method_factory, factory, "HttpMethod factory face" );
+    hr = IActivationFactory_QueryInterface( factory, &IID_IHttpMethodStatics, (void **)&method_statics );
+    ok( hr == S_OK, "QI IHttpMethodStatics returned %#lx.\n", hr );
+    flat_check_canonical( method_statics, factory, "HttpMethod statics face" );
+    hr = IHttpMethodStatics_get_Get( method_statics, &method );
+    ok( hr == S_OK, "IHttpMethodStatics_get_Get returned %#lx.\n", hr );
+    flat_check_iids( method, method_faces, 2, 2, "HttpMethod" );
+    check_runtimeclass_str( __LINE__, (IInspectable *)method, L"Windows.Web.Http.HttpMethod" );
+    hr = IHttpMethod_QueryInterface( method, &IID_IStringable_local, (void **)&stringable );
+    ok( hr == S_OK, "QI IStringable returned %#lx.\n", hr );
+    flat_check_canonical( stringable, method, "HttpMethod stringable face" );
+    IWebStringable_Release( stringable );
+    flat_check_tracker( method, TRUE, "HttpMethod" );
+    flat_check_bogus( method, "HttpMethod" );
+    IHttpMethod_Release( method );
+    IUnknown_Release( (IUnknown *)method_factory );
+    IUnknown_Release( (IUnknown *)method_statics );
+    IUnknown_Release( (IUnknown *)factory );
+
+    /* HttpBaseProtocolFilter factory and instance */
+    get_factory( L"Windows.Web.Http.Filters.HttpBaseProtocolFilter", &factory );
+    if (!factory) return;
+    flat_check_iids( factory, filter_factory_faces, 1, 1, "HttpBaseProtocolFilter factory" );
+    flat_check_tracker( factory, TRUE, "HttpBaseProtocolFilter factory" );
+    flat_check_bogus( factory, "HttpBaseProtocolFilter factory" );
+    hr = WindowsCreateString( L"Windows.Web.Http.Filters.HttpBaseProtocolFilter", 47, &str );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+    hr = RoActivateInstance( str, &inspectable );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "RoActivateInstance(HttpBaseProtocolFilter) returned %#lx.\n", hr );
+    flat_check_iids( inspectable, filter_faces, 6, 6, "HttpBaseProtocolFilter" );
+    check_runtimeclass_str( __LINE__, inspectable, L"Windows.Web.Http.Filters.HttpBaseProtocolFilter" );
+    hr = IInspectable_QueryInterface( inspectable, &IID_web_IClosable, (void **)&closable );
+    ok( hr == S_OK, "QI IClosable returned %#lx.\n", hr );
+    flat_check_canonical( closable, inspectable, "HttpBaseProtocolFilter closable face" );
+    IWebClosable_Release( closable );
+    flat_check_tracker( inspectable, FALSE, "HttpBaseProtocolFilter" );
+    flat_check_bogus( inspectable, "HttpBaseProtocolFilter" );
+    IUnknown_Release( inspectable );
+    IUnknown_Release( (IUnknown *)factory );
+
+    /* Windows.Storage.Streams.Buffer + DataReader factories and instances */
+    buffer_factory = get_dll_factory( L"Windows.Storage.Streams.Buffer" );
+    if (!buffer_factory) return;
+    flat_check_iids( buffer_factory, buffer_factory_faces, 2, 2, "Buffer factory" );
+    flat_check_tracker( buffer_factory, TRUE, "Buffer factory" );
+    flat_check_bogus( buffer_factory, "Buffer factory" );
+    hr = flat_call_create_u32( buffer_factory, 32, &buf );
+    ok( hr == S_OK && buf, "IBufferFactory::Create returned %#lx, %p.\n", hr, buf );
+    if (buf)
+    {
+        flat_check_iids( buf, buffer_faces, 2, 2, "Buffer" );
+        check_runtimeclass_str( __LINE__, (IInspectable *)buf, L"Windows.Storage.Streams.IBuffer" );
+        flat_check_tracker( buf, TRUE, "Buffer" );
+        flat_check_bogus( buf, "Buffer" );
+        hr = IUnknown_QueryInterface( (IUnknown *)buf, &IID_IBufferByteAccess_local, &byte_access );
+        ok( hr == S_OK && byte_access, "QI IBufferByteAccess returned %#lx, %p.\n", hr, byte_access );
+        flat_check_canonical( byte_access, buf, "Buffer byte-access face" );
+        IUnknown_Release( (IUnknown *)byte_access );
+    }
+
+    reader_factory = get_dll_factory( L"Windows.Storage.Streams.DataReader" );
+    if (reader_factory)
+    {
+        flat_check_iids( reader_factory, reader_factory_faces, 3, 3, "DataReader factory" );
+        flat_check_tracker( reader_factory, TRUE, "DataReader factory" );
+        flat_check_bogus( reader_factory, "DataReader factory" );
+        hr = IUnknown_QueryInterface( (IUnknown *)reader_factory, &IID_IDataReaderStatics_s, &statics_iface );
+        ok( hr == S_OK, "QI IDataReaderStatics returned %#lx.\n", hr );
+        flat_check_canonical( statics_iface, reader_factory, "DataReader statics face" );
+        IUnknown_Release( (IUnknown *)statics_iface );
+        if (buf)
+        {
+            hr = flat_call_reader_from_buffer( reader_factory, buf, &data_reader );
+            ok( hr == S_OK && data_reader, "DataReader FromBuffer returned %#lx, %p.\n", hr, data_reader );
+            if (data_reader)
+            {
+                flat_check_iids( data_reader, reader_faces, 1, 1, "DataReader" );
+                check_runtimeclass_str( __LINE__, (IInspectable *)data_reader,
+                                        L"Windows.Storage.Streams.DataReader" );
+                flat_check_tracker( data_reader, TRUE, "DataReader" );
+                flat_check_bogus( data_reader, "DataReader" );
+                flat_check_canonical( data_reader, data_reader, "DataReader" );
+                IUnknown_Release( (IUnknown *)data_reader );
+            }
+        }
+        IUnknown_Release( (IUnknown *)reader_factory );
+    }
+    if (buf) IUnknown_Release( (IUnknown *)buf );
+    IUnknown_Release( (IUnknown *)buffer_factory );
+
+    /* HttpCredentialsHeaderValue factory + header object */
+    cred_factory = get_dll_factory( L"Windows.Web.Http.Headers.HttpCredentialsHeaderValue" );
+    if (cred_factory)
+    {
+        flat_check_iids( cred_factory, cred_factory_faces, 3, 3, "HttpCredentialsHeaderValue factory" );
+        flat_check_tracker( cred_factory, TRUE, "HttpCredentialsHeaderValue factory" );
+        flat_check_bogus( cred_factory, "HttpCredentialsHeaderValue factory" );
+        hr = IUnknown_QueryInterface( (IUnknown *)cred_factory,
+                                      &IID_IHttpCredentialsHeaderValueFactory, &factory_face );
+        ok( hr == S_OK, "QI credentials factory face returned %#lx.\n", hr );
+        flat_check_canonical( factory_face, cred_factory, "credentials factory face" );
+        hr = IUnknown_QueryInterface( (IUnknown *)cred_factory,
+                                      &IID_IHttpCredentialsHeaderValueStatics, &statics_iface );
+        ok( hr == S_OK, "QI credentials statics face returned %#lx.\n", hr );
+        flat_check_canonical( statics_iface, cred_factory, "credentials statics face" );
+        IUnknown_Release( (IUnknown *)statics_iface );
+
+        hr = WindowsCreateString( L"Basic", 5, &str );
+        ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+        hr = flat_call_cred_create_scheme( factory_face, str, &cred_header );
+        WindowsDeleteString( str );
+        ok( hr == S_OK && cred_header, "CreateFromScheme returned %#lx, %p.\n", hr, cred_header );
+        if (cred_header)
+        {
+            flat_check_iids( cred_header, cred_header_faces, 2, 2, "HttpCredentialsHeaderValue" );
+            check_runtimeclass_str( __LINE__, (IInspectable *)cred_header,
+                                    L"Windows.Web.Http.Headers.HttpCredentialsHeaderValue" );
+            flat_check_tracker( cred_header, TRUE, "HttpCredentialsHeaderValue" );
+            flat_check_bogus( cred_header, "HttpCredentialsHeaderValue" );
+            hr = IUnknown_QueryInterface( (IUnknown *)cred_header, &IID_IStringable_local, &cred_str );
+            ok( hr == S_OK, "QI IStringable returned %#lx.\n", hr );
+            flat_check_canonical( cred_str, cred_header, "HttpCredentialsHeaderValue stringable face" );
+            IUnknown_Release( (IUnknown *)cred_str );
+            IUnknown_Release( (IUnknown *)cred_header );
+        }
+        IUnknown_Release( (IUnknown *)factory_face );
+        IUnknown_Release( (IUnknown *)cred_factory );
+    }
+}
+
 START_TEST(web)
 {
     HRESULT hr;
@@ -1333,6 +2019,7 @@ START_TEST(web)
     test_HttpResponseMessage();
     test_HttpClient();
     test_HttpMethod();
+    test_flat_objects();
 
     RoUninitialize();
 }

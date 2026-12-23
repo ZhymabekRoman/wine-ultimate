@@ -28,8 +28,70 @@
  * on which it virtual-calls slot 15 (+0x78). */
 static const GUID IID_http_headers_iterator =
     { 0xc312da8d, 0xc82f, 0x51c9, { 0xb7, 0x05, 0x5a, 0x26, 0xd5, 0x2f, 0xbe, 0xe6 } };
+static const GUID IID_IMap_HSTRING_HSTRING_h =
+    { 0xf6d1f700, 0x49c2, 0x52ae, { 0x81, 0x54, 0x82, 0x6f, 0x99, 0x08, 0x77, 0x3c } };
+static const GUID IID_IIterable_KVP_HSTRING_HSTRING_h =
+    { 0xe9bdaaf0, 0xcbf6, 0x5c72, { 0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b } };
+static const GUID IID_IMapView_HSTRING_HSTRING_h =
+    { 0xac7f26f2, 0xfeb7, 0x5b2a, { 0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde } };
+static const GUID IID_IHttpCacheDirectiveHeaderValueCollection =
+    { 0x9a586b89, 0xd5d0, 0x4fbe, { 0xbd, 0x9d, 0xb5, 0xb3, 0x63, 0x68, 0x11, 0xb4 } };
+static const GUID IID_IKVP_HSTRING_HSTRING =
+    { 0x60310303, 0x49c5, 0x52e6, { 0xab, 0xc6, 0xa9, 0xb3, 0x6e, 0xcc, 0xc7, 0x16 } };
 
+static void WINAPI http_headers_destroy( struct winrt_obj *obj )
+{
+    struct http_headers *impl = CONTAINING_RECORD( obj, struct http_headers, core );
+    UINT32 i;
 
+    for (i = 0; i < impl->count; i++)
+    {
+        WindowsDeleteString( impl->pairs[i].k );
+        WindowsDeleteString( impl->pairs[i].v );
+    }
+    WindowsDeleteString( impl->last_name );
+    WindowsDeleteString( impl->last_value );
+    free( impl->pairs );
+    free( impl );
+}
+
+#define HEADER_COMMON_FACES \
+    { &IID_http_headers_iterator, offsetof( struct http_headers, vtbl_headers ) }, \
+    { &IID_IMap_HSTRING_HSTRING_h, offsetof( struct http_headers, vtbl_imap ) }, \
+    { &IID_IIterable_KVP_HSTRING_HSTRING_h, offsetof( struct http_headers, vtbl_map ) }, \
+    { &IID_IMapView_HSTRING_HSTRING_h, offsetof( struct http_headers, vtbl_map ) }
+static const struct winrt_flat_face_entry headers_unknown_faces[] =
+{
+    HEADER_COMMON_FACES,
+    { &IID_IHttpResponseHeaderCollection, offsetof( struct http_headers, vtbl_headers ) },
+    { &IID_IHttpContentHeaderCollection, offsetof( struct http_headers, vtbl_headers ) },
+    { &IID_IHttpRequestHeaderCollection, offsetof( struct http_headers, vtbl_req_headers ) },
+};
+static const struct winrt_flat_face_entry headers_response_faces[] =
+{
+    HEADER_COMMON_FACES,
+    { &IID_IHttpResponseHeaderCollection, offsetof( struct http_headers, vtbl_headers ) },
+};
+static const struct winrt_flat_face_entry headers_content_faces[] =
+{
+    HEADER_COMMON_FACES,
+    { &IID_IHttpContentHeaderCollection, offsetof( struct http_headers, vtbl_headers ) },
+};
+static const struct winrt_flat_face_entry headers_request_faces[] =
+{
+    HEADER_COMMON_FACES,
+    { &IID_IHttpRequestHeaderCollection, offsetof( struct http_headers, vtbl_req_headers ) },
+};
+#define DEFINE_HEADERS_TYPE( name ) \
+    { "Windows.Web.Http.Headers.HttpRequestHeaderCollection", \
+      NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE, \
+      NULL, http_headers_destroy, NULL, 0, \
+      headers_##name##_faces, ARRAY_SIZE( headers_##name##_faces ) }
+static const struct winrt_type headers_unknown_type = DEFINE_HEADERS_TYPE( unknown );
+static const struct winrt_type headers_response_type = DEFINE_HEADERS_TYPE( response );
+static const struct winrt_type headers_content_type = DEFINE_HEADERS_TYPE( content );
+static const struct winrt_type headers_request_type = DEFINE_HEADERS_TYPE( request );
+#undef DEFINE_HEADERS_TYPE
 
 static struct http_headers *map_impl( void *iface )
 {
@@ -53,102 +115,35 @@ static HRESULT WINAPI headers_get_CacheControl( void *iface, void **out );
 
 static HRESULT WINAPI headers_QueryInterface( IHttpHeaderCollection *This, REFIID iid, void **out )
 {
-    static const GUID IID_IMap_HSTRING_HSTRING_h =
-        { 0xf6d1f700, 0x49c2, 0x52ae, { 0x81, 0x54, 0x82, 0x6f, 0x99, 0x08, 0x77, 0x3c } };
-    static const GUID IID_IIterable_KVP_HSTRING_HSTRING_h =
-        { 0xe9bdaaf0, 0xcbf6, 0x5c72, { 0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b } };
-    static const GUID IID_IMapView_HSTRING_HSTRING_h =
-        { 0xac7f26f2, 0xfeb7, 0x5b2a, { 0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde } };
     struct http_headers *impl = (struct http_headers *)This;
     WDBG( "headers_QI %s\n", debugstr_guid( iid ) );
+
     if (!out) return E_POINTER;
     if (!iid)
     {
         *out = NULL;
         return E_INVALIDARG;
     }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_http_headers_iterator ))
-    {
-        *out = This;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if ((IsEqualGUID( iid, &IID_IHttpResponseHeaderCollection ) ||
-         IsEqualGUID( iid, &IID_IHttpContentHeaderCollection )) &&
-        (IsEqualGUID( &impl->iid, &IID_IUnknown ) || IsEqualGUID( iid, &impl->iid )))
-    {
-        *out = This;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpRequestHeaderCollection ) &&
-        (IsEqualGUID( &impl->iid, &IID_IUnknown ) || IsEqualGUID( iid, &impl->iid )))
-    {
-        *out = &impl->vtbl_req_headers;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    {
-        static const GUID IID_IHttpCacheDirectiveHeaderValueCollection =
-            { 0x9a586b89, 0xd5d0, 0x4fbe, { 0xbd, 0x9d, 0xb5, 0xb3, 0x63, 0x68, 0x11, 0xb4 } };
-        if (IsEqualGUID( iid, &IID_IHttpCacheDirectiveHeaderValueCollection ))
-        {
-            return headers_get_CacheControl( (void *)This, out );
-        }
-    }
-    if (IsEqualGUID( iid, &IID_IMap_HSTRING_HSTRING_h ))
-    {
-        *out = &impl->vtbl_imap;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IIterable_KVP_HSTRING_HSTRING_h ) ||
-        IsEqualGUID( iid, &IID_IMapView_HSTRING_HSTRING_h ))
-    {
-        *out = &impl->vtbl_map;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( This, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (IsEqualGUID( iid, &IID_IHttpCacheDirectiveHeaderValueCollection ))
+        return headers_get_CacheControl( (void *)This, out );
+
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI headers_AddRef( IHttpHeaderCollection *This )
 {
     struct http_headers *impl = (struct http_headers *)This;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI headers_Release( IHttpHeaderCollection *This )
 {
     struct http_headers *impl = (struct http_headers *)This;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        UINT32 i;
-        for (i = 0; i < impl->count; i++)
-        {
-            WindowsDeleteString( impl->pairs[i].k );
-            WindowsDeleteString( impl->pairs[i].v );
-        }
-        WindowsDeleteString( impl->last_name );
-        WindowsDeleteString( impl->last_value );
-        free( impl->pairs );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI headers_GetIids( IHttpHeaderCollection *This, ULONG *c, IID **i )
 {
-    if (c) *c = 0;
-    if (i) *i = NULL;
-    return S_OK;
+    struct http_headers *impl = (struct http_headers *)This;
+
+    return winrt_obj_get_iids( impl->core.type, c, i );
 }
 static HRESULT WINAPI headers_GetRuntimeClassName( IHttpHeaderCollection *This, HSTRING *n )
 {
@@ -161,47 +156,46 @@ static HRESULT WINAPI headers_GetTrustLevel( IHttpHeaderCollection *This, TrustL
 /* Standard IPropertyValue wrapper over an HSTRING (no VA tricks): the
  * header-collection Get accessors hand out the value as a
  * Windows.Foundation.IPropertyValue. */
+static void WINAPI dstr_pv_destroy( struct winrt_obj *obj )
+{
+    struct dstr_pv *impl = CONTAINING_RECORD( obj, struct dstr_pv, core );
+
+    WindowsDeleteString( impl->str );
+    free( impl );
+}
+static const struct winrt_flat_face_entry dstr_pv_faces[] =
+{
+    { &IID_IPropertyValue, offsetof( struct dstr_pv, vtbl ) },
+    { &IID_http_headers_iterator, offsetof( struct dstr_pv, vtbl_iter ) },
+};
+static const struct winrt_type dstr_pv_type =
+{
+    "Windows.Foundation.PropertyValue",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, dstr_pv_destroy, NULL, 0,
+    dstr_pv_faces, ARRAY_SIZE( dstr_pv_faces ),
+};
+
 static HRESULT WINAPI pv_QueryInterface( IPropertyValue *This, REFIID iid, void **out )
 {
     struct dstr_pv *impl = (struct dstr_pv *)This;
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IPropertyValue ))
-    {
-        *out = impl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_http_headers_iterator ))
-    {
-        *out = &impl->vtbl_iter;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI pv_AddRef( IPropertyValue *This )
 {
     struct dstr_pv *impl = (struct dstr_pv *)This;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI pv_Release( IPropertyValue *This )
 {
     struct dstr_pv *impl = (struct dstr_pv *)This;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        WindowsDeleteString( impl->str );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI pv_GetIids( IPropertyValue *This, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &dstr_pv_type, count, iids );
 }
 static HRESULT WINAPI pv_GetRuntimeClassName( IPropertyValue *This, HSTRING *name )
 {
@@ -304,38 +298,22 @@ static HRESULT WINAPI pv_iter_QueryInterface( void *iface, REFIID iid, void **ou
 {
     struct dstr_pv *impl = dstr_pv_from_iter( iface );
     TRACE( "pv_iter_QI %s\n", debugstr_guid( iid ) );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IPropertyValue ) ||
-        IsEqualGUID( iid, &IID_http_headers_iterator ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI pv_iter_AddRef( void *iface )
 {
-    return InterlockedIncrement( &dstr_pv_from_iter( iface )->ref );
+    return winrt_obj_addref( &dstr_pv_from_iter( iface )->core );
 }
 static ULONG WINAPI pv_iter_Release( void *iface )
 {
     struct dstr_pv *impl = dstr_pv_from_iter( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        WindowsDeleteString( impl->str );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI pv_iter_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &dstr_pv_type, count, iids );
 }
 static HRESULT WINAPI pv_iter_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -379,7 +357,7 @@ static HRESULT WINAPI pv_iter_GetValue( void *iface, REFIID key, void **object )
            debugstr_w( impl->str ? WindowsGetStringRawBuffer( impl->str, NULL ) : NULL ) );
     if (!object) return E_POINTER;
     *object = impl;
-    InterlockedIncrement( &impl->ref );
+    winrt_obj_addref( &impl->core );
     return S_OK;
 }
 PV_ITER_STUB(16)
@@ -417,7 +395,7 @@ static struct dstr_pv *create_dstr_pv( const WCHAR *str )
     }
     obj->vtbl = &dstr_pv_vtbl;
     obj->vtbl_iter = pv_iter_vtbl;
-    obj->ref = 1;
+    winrt_obj_init_flat( &obj->core, &dstr_pv_type, &obj->vtbl );
     return obj;
 }
 
@@ -471,8 +449,36 @@ struct header_subcol
 {
     const void *lpVtbl;
     const void *lpVtbl_cache_dir;
-    LONG ref;
     const WCHAR *cls_name;
+    struct winrt_obj core;
+};
+
+static void WINAPI header_subcol_destroy( struct winrt_obj *obj )
+{
+    struct header_subcol *impl = CONTAINING_RECORD( obj, struct header_subcol, core );
+
+    free( impl );
+}
+static const GUID *const header_subcol_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_flat_face_entry header_subcol_faces[] =
+{
+    { &header_val_coll_iids[0], offsetof( struct header_subcol, lpVtbl ) },
+    { &header_val_coll_iids[1], offsetof( struct header_subcol, lpVtbl ) },
+    { &header_val_coll_iids[2], offsetof( struct header_subcol, lpVtbl ) },
+    { &header_val_coll_iids[3], offsetof( struct header_subcol, lpVtbl ) },
+    { &header_val_coll_iids[4], offsetof( struct header_subcol, lpVtbl ) },
+    { &header_val_coll_iids[5], offsetof( struct header_subcol, lpVtbl ) },
+    { &header_val_coll_iids[6], offsetof( struct header_subcol, lpVtbl ) },
+    { &header_val_coll_iids[7], offsetof( struct header_subcol, lpVtbl ) },
+    { &IID_IHttpCacheDirectiveHeaderValueCollection, offsetof( struct header_subcol, lpVtbl_cache_dir ) },
+};
+static const struct winrt_type header_subcol_type =
+{
+    "Windows.Web.Http.Headers.HttpMediaTypeWithQualityHeaderValueCollection",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, header_subcol_destroy,
+    header_subcol_reject_iids, ARRAY_SIZE( header_subcol_reject_iids ),
+    header_subcol_faces, ARRAY_SIZE( header_subcol_faces ),
 };
 
 static inline struct header_subcol *subcol_from_cache_dir( void *iface )
@@ -576,9 +582,6 @@ static const void * const cache_dir_vtbl[16] =
 static HRESULT WINAPI subcol_QI( void *iface, REFIID iid, void **out )
 {
     struct header_subcol *impl = iface;
-    size_t i;
-    static const GUID IID_IHttpCacheDirectiveHeaderValueCollection =
-        { 0x9a586b89, 0xd5d0, 0x4fbe, { 0xbd, 0x9d, 0xb5, 0xb3, 0x63, 0x68, 0x11, 0xb4 } };
 
     TRACE( "subcol_QI %s (%s)\n", debugstr_guid( iid ), debugstr_w( impl->cls_name ) );
     if (!out) return E_POINTER;
@@ -587,50 +590,18 @@ static HRESULT WINAPI subcol_QI( void *iface, REFIID iid, void **out )
         *out = NULL;
         return E_INVALIDARG;
     }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpCacheDirectiveHeaderValueCollection ))
-    {
-        *out = (void *)&impl->lpVtbl_cache_dir;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    for (i = 0; i < ARRAY_SIZE(header_val_coll_iids); i++)
-    {
-        if (IsEqualGUID( iid, &header_val_coll_iids[i] ))
-        {
-            *out = iface;
-            InterlockedIncrement( &impl->ref );
-            return S_OK;
-        }
-    }
-    /* CoreRT's RCW probes IReferenceTracker {11d3b13a} on every projected
-     * object; the RCW glue handles the decline, so answer silently (web
-     * module convention, http_async.c). */
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    FIXME( "unsupported iid %s (%s)\n", debugstr_guid( iid ), debugstr_w( impl->cls_name ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI subcol_AddRef( void *iface ) { return InterlockedIncrement( &((struct header_subcol *)iface)->ref ); }
+static ULONG WINAPI subcol_AddRef( void *iface ) { return winrt_obj_addref( &((struct header_subcol *)iface)->core ); }
 static ULONG WINAPI subcol_Release( void *iface )
 {
     struct header_subcol *impl = iface;
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) free( impl );
-    return r;
+    return winrt_obj_release( &impl->core );
 }
-static HRESULT WINAPI subcol_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI subcol_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &header_subcol_type, c, i );
+}
 static HRESULT WINAPI subcol_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     struct header_subcol *impl = iface;
@@ -758,8 +729,8 @@ static HRESULT headers_make_subcol( const WCHAR *cls_name, void **out )
     if (!(sc = calloc( 1, sizeof(*sc) ))) return E_OUTOFMEMORY;
     sc->lpVtbl = subcol_vtbl;
     sc->lpVtbl_cache_dir = cache_dir_vtbl;
-    sc->ref = 1;
     sc->cls_name = cls_name;
+    winrt_obj_init_flat( &sc->core, &header_subcol_type, &sc->lpVtbl );
     *out = sc;
     return S_OK;
 }
@@ -867,16 +838,37 @@ static const GUID IID_IHttpCredentialsHeaderValueFactory =
     { 0xf21d9e91, 0x4d1c, 0x4182, { 0xbf, 0xd1, 0x34, 0x47, 0x0a, 0x62, 0xf9, 0x50 } };
 static const GUID IID_IHttpCredentialsHeaderValueStatics =
     { 0xa69b2be6, 0xce8c, 0x4443, { 0xa3, 0x5a, 0x1b, 0x72, 0x7b, 0x13, 0x10, 0x36 } };
-static const GUID IID_IStringable_cred =
+static const GUID IID_IStringable_local =
     { 0x96369f54, 0x8eb6, 0x48f0, { 0xab, 0xce, 0xc1, 0xb2, 0x11, 0xe6, 0x27, 0xc3 } };
 
 struct http_cred_header
 {
     const void *vtbl;
     const void *vtbl_str;
-    LONG ref;
     HSTRING scheme;
     HSTRING token;
+    struct winrt_obj core;
+};
+
+static void WINAPI http_cred_header_destroy( struct winrt_obj *obj )
+{
+    struct http_cred_header *impl = CONTAINING_RECORD( obj, struct http_cred_header, core );
+
+    WindowsDeleteString( impl->scheme );
+    WindowsDeleteString( impl->token );
+    free( impl );
+}
+static const struct winrt_flat_face_entry http_cred_header_faces[] =
+{
+    { &IID_IHttpCredentialsHeaderValue, offsetof( struct http_cred_header, vtbl ) },
+    { &IID_IStringable_local, offsetof( struct http_cred_header, vtbl_str ) },
+};
+static const struct winrt_type http_cred_header_type =
+{
+    "Windows.Web.Http.Headers.HttpCredentialsHeaderValue",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, http_cred_header_destroy, NULL, 0,
+    http_cred_header_faces, ARRAY_SIZE( http_cred_header_faces ),
 };
 
 static inline struct http_cred_header *cred_from_str( void *iface )
@@ -889,49 +881,24 @@ static HRESULT WINAPI cred_QI( void *iface, REFIID iid, void **out )
     struct http_cred_header *impl = iface;
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IHttpCredentialsHeaderValue ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IStringable_cred ))
-    {
-        *out = &impl->vtbl_str;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI cred_AddRef( void *iface )
 {
     struct http_cred_header *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI cred_Release( void *iface )
 {
     struct http_cred_header *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        WindowsDeleteString( impl->scheme );
-        WindowsDeleteString( impl->token );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI cred_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &http_cred_header_type, count, iids );
 }
 
 static HRESULT WINAPI cred_GetRuntimeClassName( void *iface, HSTRING *name )
@@ -1032,7 +999,7 @@ static HRESULT create_http_cred_header( HSTRING scheme, HSTRING token, void **ou
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = cred_vtbl;
     impl->vtbl_str = cred_str_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &http_cred_header_type, &impl->vtbl );
     WindowsDuplicateString( scheme, &impl->scheme );
     if (token) WindowsDuplicateString( token, &impl->token );
     *out = &impl->vtbl;
@@ -1080,7 +1047,21 @@ struct cred_factory_full
     IActivationFactory IActivationFactory_iface;
     const void *vtbl_factory;
     const void *vtbl_statics;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry cred_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct cred_factory_full, IActivationFactory_iface ) },
+    { &IID_IHttpCredentialsHeaderValueFactory, offsetof( struct cred_factory_full, vtbl_factory ) },
+    { &IID_IHttpCredentialsHeaderValueStatics, offsetof( struct cred_factory_full, vtbl_statics ) },
+};
+static const struct winrt_type cred_factory_type =
+{
+    "Windows.Web.Http.Headers.HttpCredentialsHeaderValue",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    cred_factory_faces, ARRAY_SIZE( cred_factory_faces ),
 };
 
 static inline struct cred_factory_full *cred_factory_from_statics( void *iface )
@@ -1091,20 +1072,18 @@ static inline struct cred_factory_full *cred_factory_from_statics( void *iface )
 static ULONG WINAPI cred_factory_AddRef( IActivationFactory *iface )
 {
     struct cred_factory_full *impl = (struct cred_factory_full *)iface;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI cred_factory_Release( IActivationFactory *iface )
 {
     struct cred_factory_full *impl = (struct cred_factory_full *)iface;
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI cred_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &cred_factory_type, count, iids );
 }
 
 static HRESULT WINAPI cred_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name )
@@ -1141,34 +1120,7 @@ static HRESULT WINAPI cred_full_QI( IActivationFactory *iface, REFIID iid, void 
     struct cred_factory_full *impl = (struct cred_factory_full *)iface;
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpCredentialsHeaderValueFactory ))
-    {
-        *out = &impl->vtbl_factory;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHttpCredentialsHeaderValueStatics ))
-    {
-        *out = &impl->vtbl_statics;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "cred_full_QI unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static HRESULT WINAPI cred_f_QI( void *iface, REFIID iid, void **out )
@@ -1247,15 +1199,18 @@ static const IActivationFactoryVtbl cred_full_activation_vtbl =
     cred_factory_ActivateInstance,
 };
 
-static struct cred_factory_full cred_factory_obj =
-{
-    { &cred_full_activation_vtbl },
-    cred_iface_factory_vtbl,
-    cred_statics_vtbl,
-    1,
-};
+static struct cred_factory_full cred_factory_obj;
+IActivationFactory *http_credentials_header_value_factory;
 
-IActivationFactory *http_credentials_header_value_factory = &cred_factory_obj.IActivationFactory_iface;
+void http_headers_object_init( void )
+{
+    cred_factory_obj.IActivationFactory_iface.lpVtbl = &cred_full_activation_vtbl;
+    cred_factory_obj.vtbl_factory = cred_iface_factory_vtbl;
+    cred_factory_obj.vtbl_statics = cred_statics_vtbl;
+    winrt_obj_init_flat_refs( &cred_factory_obj.core, &cred_factory_type,
+                              &cred_factory_obj.IActivationFactory_iface, 1 );
+    http_credentials_header_value_factory = &cred_factory_obj.IActivationFactory_iface;
+}
 
 static HRESULT headers_get_auth_common( struct http_headers *impl, const WCHAR *name, void **out )
 {
@@ -1285,7 +1240,7 @@ static HRESULT headers_put_auth_common( struct http_headers *impl, const WCHAR *
     if (!val)
         return headers_set_named_value( impl, name, NULL );
 
-    if (SUCCEEDED( IUnknown_QueryInterface( (IUnknown *)val, &IID_IStringable_cred, &str_iface ) ) && str_iface)
+    if (SUCCEEDED( IUnknown_QueryInterface( (IUnknown *)val, &IID_IStringable_local, &str_iface ) ) && str_iface)
     {
         HRESULT (WINAPI *to_str)( void *, HSTRING * ) = (void *)(*(void ***)str_iface)[6];
         hr = to_str( str_iface, &h_full );
@@ -1432,13 +1387,21 @@ static const struct http_headers_vtbl http_headers_vtbl = {
 HRESULT create_http_headers( const GUID *collection_iid, void **out )
 {
     struct http_headers *impl;
+    const struct winrt_type *type = &headers_unknown_type;
+
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl_headers = &http_headers_vtbl;
     impl->vtbl_map = &http_headers_map_vtbl;
     impl->vtbl_imap = http_headers_imap_vtbl;
     impl->vtbl_req_headers = http_req_headers_vtbl;
-    impl->ref = 1;
     impl->iid = *collection_iid;
+    if (IsEqualGUID( collection_iid, &IID_IHttpResponseHeaderCollection ))
+        type = &headers_response_type;
+    else if (IsEqualGUID( collection_iid, &IID_IHttpContentHeaderCollection ))
+        type = &headers_content_type;
+    else if (IsEqualGUID( collection_iid, &IID_IHttpRequestHeaderCollection ))
+        type = &headers_request_type;
+    winrt_obj_init_flat( &impl->core, type, &impl->vtbl_headers );
     *out = impl;
     return S_OK;
 }
@@ -1496,45 +1459,42 @@ static HRESULT WINAPI map_Split( void *iface, void *split )
 
 /* IIterable`1<IKeyValuePair<String,String>> view: slot 6 = First. */
 
+static void WINAPI hdr_kvp_destroy( struct winrt_obj *obj )
+{
+    struct hdr_kvp *impl = CONTAINING_RECORD( obj, struct hdr_kvp, core );
+
+    WindowsDeleteString( impl->k );
+    WindowsDeleteString( impl->v );
+    free( impl );
+}
+static const struct winrt_flat_face_entry hdr_kvp_faces[] =
+{
+    { &IID_IKVP_HSTRING_HSTRING, offsetof( struct hdr_kvp, vtbl ) },
+};
+static const struct winrt_type hdr_kvp_type =
+{
+    "Windows.Foundation.Collections.IKeyValuePair`2<System.String,System.String>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, hdr_kvp_destroy, NULL, 0,
+    hdr_kvp_faces, ARRAY_SIZE( hdr_kvp_faces ),
+};
 
 static HRESULT WINAPI kvp_QI( IKeyValuePair_HSTRING_HSTRING *This, REFIID iid, void **out )
 {
-    static const GUID IID_IKVP_HSTRING_HSTRING =
-        { 0x60310303, 0x49c5, 0x52e6, { 0xab, 0xc6, 0xa9, 0xb3, 0x6e, 0xcc, 0xc7, 0x16 } };
+    struct hdr_kvp *impl = (struct hdr_kvp *)This;
     WDBG( "kvp_QI %s\n", debugstr_guid( iid ) );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IKVP_HSTRING_HSTRING ))
-    {
-        *out = This;
-        InterlockedIncrement( &((struct hdr_kvp *)This)->ref );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( This, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI kvp_AddRef( IKeyValuePair_HSTRING_HSTRING *This )
 {
-    return InterlockedIncrement( &((struct hdr_kvp *)This)->ref );
+    return winrt_obj_addref( &((struct hdr_kvp *)This)->core );
 }
 static ULONG WINAPI kvp_Release( IKeyValuePair_HSTRING_HSTRING *This )
 {
     struct hdr_kvp *impl = (struct hdr_kvp *)This;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        WindowsDeleteString( impl->k );
-        WindowsDeleteString( impl->v );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI kvp_Key( IKeyValuePair_HSTRING_HSTRING *This, HSTRING *out )
 {
@@ -1552,10 +1512,7 @@ static HRESULT WINAPI kvp_Value( IKeyValuePair_HSTRING_HSTRING *This, HSTRING *o
 }
 static HRESULT WINAPI kvp_GetIids( IKeyValuePair_HSTRING_HSTRING *This, ULONG *count, IID **iids )
 {
-    if (!count || !iids) return E_POINTER;
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &hdr_kvp_type, count, iids );
 }
 static HRESULT WINAPI kvp_GetRuntimeClassName( IKeyValuePair_HSTRING_HSTRING *This, HSTRING *name )
 {
@@ -1584,43 +1541,44 @@ static const IKeyValuePair_HSTRING_HSTRINGVtbl hdr_kvp_vtbl = {
 static const GUID IID_IIterator_KVP_HSTRING_HSTRING =
     { 0x05eb86f1, 0x7140, 0x5517, { 0xb8, 0x8d, 0xcb, 0xae, 0xbe, 0x57, 0xe6, 0xb1 } };
 
+static void WINAPI hdr_iter_destroy( struct winrt_obj *obj )
+{
+    struct hdr_iter *impl = CONTAINING_RECORD( obj, struct hdr_iter, core );
+
+    IUnknown_Release( (IUnknown *)impl->owner );
+    free( impl );
+}
+static const struct winrt_flat_face_entry hdr_iter_faces[] =
+{
+    { &IID_IIterator_KVP_HSTRING_HSTRING, offsetof( struct hdr_iter, vtbl ) },
+};
+static const struct winrt_type hdr_iter_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<Windows.Foundation.Collections.IKeyValuePair`2<String,String>>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, hdr_iter_destroy, NULL, 0,
+    hdr_iter_faces, ARRAY_SIZE( hdr_iter_faces ),
+};
+
 static HRESULT WINAPI iter_QI( IUnknown *iface, REFIID iid, void **out )
 {
+    struct hdr_iter *impl = (struct hdr_iter *)iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IIterator_KVP_HSTRING_HSTRING ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct hdr_iter *)iface)->ref );
-        return S_OK;
-    }
-    WDBG( "iter_QI unsupported %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI iter_AddRef( IUnknown *iface )
 {
-    return InterlockedIncrement( &((struct hdr_iter *)iface)->ref );
+    return winrt_obj_addref( &((struct hdr_iter *)iface)->core );
 }
 static ULONG WINAPI iter_Release( IUnknown *iface )
 {
     struct hdr_iter *impl = (struct hdr_iter *)iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        IUnknown_Release( (IUnknown *)impl->owner );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI iter_GetIids( IInspectable *iface, ULONG *count, IID **iids )
 {
-    if (!count || !iids) return E_POINTER;
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &hdr_iter_type, count, iids );
 }
 static HRESULT WINAPI iter_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
 {
@@ -1653,7 +1611,7 @@ static HRESULT WINAPI iter_get_Current( void *iface, void **out )
     if (i >= impl->owner->count) return E_BOUNDS;
     if (!(kvp = calloc( 1, sizeof(*kvp) ))) return E_OUTOFMEMORY;
     kvp->vtbl = &hdr_kvp_vtbl;
-    kvp->ref = 1;
+    winrt_obj_init_flat( &kvp->core, &hdr_kvp_type, &kvp->vtbl );
     WindowsDuplicateString( impl->owner->pairs[i].k, &kvp->k );
     WindowsDuplicateString( impl->owner->pairs[i].v, &kvp->v );
     *out = kvp;
@@ -1708,7 +1666,7 @@ static HRESULT WINAPI map_First( void *iface, void **out )
     if (!out) return E_POINTER;
     if (!(it = calloc( 1, sizeof(*it) ))) return E_OUTOFMEMORY;
     it->vtbl = &hdr_iter_vtbl;
-    it->ref = 1;
+    winrt_obj_init_flat( &it->core, &hdr_iter_type, &it->vtbl );
     it->owner = impl;
     IUnknown_AddRef( (IUnknown *)impl );
     *out = it;
@@ -1717,6 +1675,12 @@ static HRESULT WINAPI map_First( void *iface, void **out )
 static HRESULT WINAPI map_QI( void *iface, REFIID iid, void **out )
 {
     return headers_QueryInterface( (IHttpHeaderCollection *)map_impl( iface ), iid, out );
+}
+static HRESULT WINAPI map_GetIids( void *iface, ULONG *c, IID **i )
+{
+    struct http_headers *impl = map_impl( iface );
+
+    return winrt_obj_get_iids( impl->core.type, c, i );
 }
 static ULONG WINAPI map_AddRef( void *iface )
 {
@@ -1735,7 +1699,7 @@ const struct http_headers_map_vtbl http_headers_map_vtbl = {
   },
   {
     {
-    (HRESULT (STDMETHODCALLTYPE *)(IInspectable *, ULONG *, IID **))headers_GetIids,
+    (HRESULT (STDMETHODCALLTYPE *)(IInspectable *, ULONG *, IID **))map_GetIids,
     (HRESULT (STDMETHODCALLTYPE *)(IInspectable *, HSTRING *))headers_GetRuntimeClassName,
     (HRESULT (STDMETHODCALLTYPE *)(IInspectable *, TrustLevel *))headers_GetTrustLevel
     },
@@ -1751,6 +1715,12 @@ const struct http_headers_map_vtbl http_headers_map_vtbl = {
 static HRESULT WINAPI imap_QI( void *iface, REFIID iid, void **out )
 {
     return headers_QueryInterface( (IHttpHeaderCollection *)imap_impl( iface ), iid, out );
+}
+static HRESULT WINAPI imap_GetIids( void *iface, ULONG *c, IID **i )
+{
+    struct http_headers *impl = imap_impl( iface );
+
+    return winrt_obj_get_iids( impl->core.type, c, i );
 }
 static ULONG WINAPI imap_AddRef( void *iface )
 {
@@ -1800,7 +1770,7 @@ static HRESULT WINAPI imap_GetView( void *iface, void **view )
     struct http_headers *impl = imap_impl( iface );
     if (!view) return E_POINTER;
     *view = &impl->vtbl_map;
-    InterlockedIncrement( &impl->ref );
+    winrt_obj_addref( &impl->core );
     return S_OK;
 }
 static HRESULT WINAPI imap_Insert( void *iface, HSTRING key, HSTRING value, boolean *replaced )
@@ -1860,7 +1830,7 @@ static const void *const http_headers_imap_vtbl[] =
     imap_QI,
     imap_AddRef,
     imap_Release,
-    headers_GetIids,
+    imap_GetIids,
     headers_GetRuntimeClassName,
     headers_GetTrustLevel,
     imap_Lookup,
@@ -1876,64 +1846,57 @@ static const void *const http_headers_imap_vtbl[] =
 struct hdr_val_coll
 {
     const void *const *vtbl;
-    LONG ref;
     struct http_headers *owner;
     const WCHAR *header_name;
+    struct winrt_obj core;
+};
+
+static void WINAPI hdr_val_coll_destroy( struct winrt_obj *obj )
+{
+    struct hdr_val_coll *impl = CONTAINING_RECORD( obj, struct hdr_val_coll, core );
+
+    if (impl->owner) headers_Release( (IHttpHeaderCollection *)impl->owner );
+    free( impl );
+}
+static const struct winrt_flat_face_entry hdr_val_coll_faces[] =
+{
+    { &header_val_coll_iids[0], offsetof( struct hdr_val_coll, vtbl ) },
+    { &header_val_coll_iids[1], offsetof( struct hdr_val_coll, vtbl ) },
+    { &header_val_coll_iids[2], offsetof( struct hdr_val_coll, vtbl ) },
+    { &header_val_coll_iids[3], offsetof( struct hdr_val_coll, vtbl ) },
+    { &header_val_coll_iids[4], offsetof( struct hdr_val_coll, vtbl ) },
+    { &header_val_coll_iids[5], offsetof( struct hdr_val_coll, vtbl ) },
+    { &header_val_coll_iids[6], offsetof( struct hdr_val_coll, vtbl ) },
+    { &header_val_coll_iids[7], offsetof( struct hdr_val_coll, vtbl ) },
+    { &IID_IHttpCacheDirectiveHeaderValueCollection, offsetof( struct hdr_val_coll, vtbl ) },
+};
+static const struct winrt_type hdr_val_coll_type =
+{
+    "Windows.Web.Http.Headers.HttpMediaTypeWithQualityHeaderValueCollection",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, hdr_val_coll_destroy, NULL, 0,
+    hdr_val_coll_faces, ARRAY_SIZE( hdr_val_coll_faces ),
 };
 
 static HRESULT WINAPI hdr_val_coll_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID allowed[] =
-    {
-        { 0x9a586b89, 0xd5d0, 0x4fbe, { 0xbd, 0x9d, 0xb5, 0xb3, 0x63, 0x68, 0x11, 0xb4 } }, /* IHttpCacheDirectiveHeaderValueCollection */
-        { 0xe4f56c1d, 0x5142, 0x4e00, { 0x8e, 0x0f, 0x01, 0x95, 0x09, 0x33, 0x76, 0x29 } }, /* IHttpConnectionOptionHeaderValueCollection */
-        { 0x7c0d753e, 0xe899, 0x4378, { 0xb5, 0xc8, 0x41, 0x2d, 0x82, 0x07, 0x11, 0xcc } }, /* IHttpContentCodingWithQualityHeaderValueCollection */
-        { 0xf3f44350, 0x581e, 0x4ecc, { 0x9f, 0x59, 0xe5, 0x07, 0xd0, 0x4f, 0x06, 0xe6 } }, /* IHttpCookiePairHeaderValueCollection */
-        { 0xe78521b3, 0xa0e2, 0x4ac4, { 0x9e, 0x66, 0x79, 0x70, 0x6c, 0xb9, 0xfd, 0x58 } }, /* IHttpExpectationHeaderValueCollection */
-        { 0x885d5abd, 0x4b4f, 0x480a, { 0x89, 0xce, 0x8a, 0xed, 0xce, 0xe6, 0xe3, 0xa0 } }, /* IHttpLanguageRangeWithQualityHeaderValueCollection */
-        { 0x3c0c6b73, 0x1342, 0x4587, { 0xa0, 0x56, 0x18, 0xd0, 0x2f, 0xf6, 0x71, 0x65 } }, /* IHttpMediaTypeWithQualityHeaderValueCollection */
-        { 0x877df74a, 0xd69b, 0x44f8, { 0xad, 0x4f, 0x45, 0x3a, 0xf9, 0xc4, 0x2e, 0xd0 } },  /* IHttpProductInfoHeaderValueCollection */
-        { 0x202c8c34, 0x2c03, 0x49b8, { 0x96, 0x65, 0x73, 0xe2, 0x7c, 0xb2, 0xfc, 0x79 } }, /* IHttpTransferCodingHeaderValueCollection */
-    };
     struct hdr_val_coll *impl = iface;
-    size_t i;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = impl;
-        return S_OK;
-    }
-    for (i = 0; i < ARRAY_SIZE(allowed); i++)
-    {
-        if (IsEqualGUID( iid, &allowed[i] ))
-        {
-            InterlockedIncrement( &impl->ref );
-            *out = impl;
-            return S_OK;
-        }
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI hdr_val_coll_AddRef( void *iface ) { return InterlockedIncrement( &((struct hdr_val_coll *)iface)->ref ); }
+static ULONG WINAPI hdr_val_coll_AddRef( void *iface )
+{
+    return winrt_obj_addref( &((struct hdr_val_coll *)iface)->core );
+}
 static ULONG WINAPI hdr_val_coll_Release( void *iface )
 {
     struct hdr_val_coll *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->owner) headers_Release( (IHttpHeaderCollection *)impl->owner );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI hdr_val_coll_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &hdr_val_coll_type, c, i );
 }
 static HRESULT WINAPI hdr_val_coll_ParseAdd( void *iface, HSTRING input )
 {
@@ -1963,7 +1926,7 @@ static const void *const hdr_val_coll_vtbl[] =
     hdr_val_coll_QI,
     hdr_val_coll_AddRef,
     hdr_val_coll_Release,
-    headers_GetIids,
+    hdr_val_coll_GetIids,
     headers_GetRuntimeClassName,
     headers_GetTrustLevel,
     hdr_val_coll_ParseAdd,
@@ -1984,9 +1947,9 @@ static HRESULT create_hdr_val_coll( struct http_headers *owner, const WCHAR *hea
     if (!out) return E_POINTER;
     if (!(coll = calloc( 1, sizeof(*coll) ))) return E_OUTOFMEMORY;
     coll->vtbl = hdr_val_coll_vtbl;
-    coll->ref = 1;
     coll->owner = owner;
     coll->header_name = header_name;
+    winrt_obj_init_flat( &coll->core, &hdr_val_coll_type, &coll->vtbl );
     if (owner) headers_AddRef( (IHttpHeaderCollection *)owner );
     *out = coll;
     return S_OK;
@@ -1999,6 +1962,12 @@ static HRESULT WINAPI req_hdr_QI( void *iface, REFIID iid, void **out )
 }
 static ULONG WINAPI req_hdr_AddRef( void *iface ) { return headers_AddRef( (IHttpHeaderCollection *)req_hdr_impl( iface ) ); }
 static ULONG WINAPI req_hdr_Release( void *iface ) { return headers_Release( (IHttpHeaderCollection *)req_hdr_impl( iface ) ); }
+static HRESULT WINAPI req_hdr_GetIids( void *iface, ULONG *c, IID **i )
+{
+    struct http_headers *impl = req_hdr_impl( iface );
+
+    return winrt_obj_get_iids( impl->core.type, c, i );
+}
 static HRESULT WINAPI req_hdr_get_Accept( void *iface, void **out ) { return create_hdr_val_coll( req_hdr_impl( iface ), L"Accept", out ); }
 static HRESULT WINAPI req_hdr_get_AcceptEncoding( void *iface, void **out ) { return create_hdr_val_coll( req_hdr_impl( iface ), L"Accept-Encoding", out ); }
 static HRESULT WINAPI req_hdr_get_AcceptLanguage( void *iface, void **out ) { return create_hdr_val_coll( req_hdr_impl( iface ), L"Accept-Language", out ); }
@@ -2022,7 +1991,7 @@ static const void *const http_req_headers_vtbl[] =
     req_hdr_QI,                         /* 0 */
     req_hdr_AddRef,                     /* 1 */
     req_hdr_Release,                    /* 2 */
-    headers_GetIids,                    /* 3 */
+    req_hdr_GetIids,                    /* 3 */
     headers_GetRuntimeClassName,        /* 4 */
     headers_GetTrustLevel,              /* 5 */
     req_hdr_get_Accept,                 /* 6 */
