@@ -3951,6 +3951,12 @@ static void wined3d_adapter_init_ffp_attrib_ops(struct wined3d_adapter_gl *adapt
     }
 }
 
+/* opengl32 private bulk pixel-format query, resolved at process attach */
+static BOOL (WINAPI *p_WINE_GetPixelFormatDescriptors)( HDC hdc, PIXELFORMATDESCRIPTOR *out,
+                                                        UINT max, UINT *count );
+static BOOL (WINAPI *p_WINE_GetPixelFormatAttribivBulk)( HDC hdc, const int *attributes,
+        UINT attrib_count, int *values, UINT *format_count );
+
 static void wined3d_adapter_init_fb_cfgs(struct wined3d_adapter_gl *adapter_gl, HDC dc)
 {
     const struct wined3d_gl_info *gl_info = &adapter_gl->gl_info;
@@ -3958,16 +3964,12 @@ static void wined3d_adapter_init_fb_cfgs(struct wined3d_adapter_gl *adapter_gl, 
 
     if (gl_info->supported[WGL_ARB_PIXEL_FORMAT])
     {
-        UINT attrib_count = 0;
-        GLint cfg_count;
-        int attribs[12];
-        int values[12];
-        int attribute;
+        UINT attrib_count = 0, bulk_count = 0;
+        int cfg_count = 0;
+        int attribs[14];
+        int *values_all = NULL;
+        BOOL bulk = FALSE;
 
-        attribute = WGL_NUMBER_PIXEL_FORMATS_ARB;
-        GL_EXTCALL(wglGetPixelFormatAttribivARB(dc, 0, 0, 1, &attribute, &cfg_count));
-
-        adapter_gl->pixel_formats = calloc(cfg_count, sizeof(*adapter_gl->pixel_formats));
         attribs[attrib_count++] = WGL_RED_BITS_ARB;
         attribs[attrib_count++] = WGL_GREEN_BITS_ARB;
         attribs[attrib_count++] = WGL_BLUE_BITS_ARB;
@@ -3980,13 +3982,49 @@ static void wined3d_adapter_init_fb_cfgs(struct wined3d_adapter_gl *adapter_gl, 
         attribs[attrib_count++] = WGL_DOUBLE_BUFFER_ARB;
         attribs[attrib_count++] = WGL_AUX_BUFFERS_ARB;
         attribs[attrib_count++] = WGL_SWAP_METHOD_ARB;
+        if (gl_info->supported[ARB_MULTISAMPLE])
+        {
+            attribs[attrib_count++] = WGL_SAMPLE_BUFFERS_ARB;
+            attribs[attrib_count++] = WGL_SAMPLES_ARB;
+        }
+
+        /* Prefer opengl32's bulk attribute query: one DC validation instead
+         * of a NtGdiGetDCDword syscall per format attribute call. */
+        if (p_WINE_GetPixelFormatAttribivBulk
+            && p_WINE_GetPixelFormatAttribivBulk(dc, NULL, 0, NULL, &bulk_count) && bulk_count)
+        {
+            values_all = calloc((size_t)bulk_count * attrib_count, sizeof(*values_all));
+            if (values_all && p_WINE_GetPixelFormatAttribivBulk(dc, attribs, attrib_count,
+                                                                values_all, &bulk_count))
+            {
+                cfg_count = bulk_count;
+                bulk = TRUE;
+            }
+            else
+            {
+                free(values_all);
+                values_all = NULL;
+            }
+        }
+        if (!bulk)
+        {
+            int attribute = WGL_NUMBER_PIXEL_FORMATS_ARB, nformats = 0;
+
+            GL_EXTCALL(wglGetPixelFormatAttribivARB(dc, 0, 0, 1, &attribute, &nformats));
+            cfg_count = nformats;
+        }
+
+        adapter_gl->pixel_formats = calloc(cfg_count, sizeof(*adapter_gl->pixel_formats));
 
         for (i = 0, adapter_gl->pixel_format_count = 0; i < cfg_count; ++i)
         {
             struct wined3d_pixel_format *cfg = &adapter_gl->pixel_formats[adapter_gl->pixel_format_count];
             int format_id = i + 1;
+            int values[14] = {0};
 
-            if (!GL_EXTCALL(wglGetPixelFormatAttribivARB(dc, format_id, 0, attrib_count, attribs, values)))
+            if (bulk)
+                memcpy(values, &values_all[(size_t)i * attrib_count], attrib_count * sizeof(*values));
+            else if (!GL_EXTCALL(wglGetPixelFormatAttribivARB(dc, format_id, 0, attrib_count, attribs, values)))
                 continue;
 
             cfg->redSize = values[0];
@@ -4006,17 +4044,10 @@ static void wined3d_adapter_init_fb_cfgs(struct wined3d_adapter_gl *adapter_gl, 
             /* Check multisample support. */
             if (gl_info->supported[ARB_MULTISAMPLE])
             {
-                int attribs[2] = {WGL_SAMPLE_BUFFERS_ARB, WGL_SAMPLES_ARB};
-                int values[2];
-
-                if (GL_EXTCALL(wglGetPixelFormatAttribivARB(dc, format_id, 0, 2, attribs, values)))
-                {
-                    /* values[0] = WGL_SAMPLE_BUFFERS_ARB which tells whether
-                     * multisampling is supported. values[1] = number of
-                     * multisample buffers. */
-                    if (values[0])
-                        cfg->numSamples = values[1];
-                }
+                /* values[12] = WGL_SAMPLE_BUFFERS_ARB (whether multisampling
+                 * is supported), values[13] = WGL_SAMPLES_ARB (buffer count). */
+                if (values[12])
+                    cfg->numSamples = values[13];
             }
 
             TRACE("iPixelFormat=%d, iPixelType=%#x, doubleBuffer=%d, RGBA=%d/%d/%d/%d, "
@@ -4027,12 +4058,31 @@ static void wined3d_adapter_init_fb_cfgs(struct wined3d_adapter_gl *adapter_gl, 
 
             ++adapter_gl->pixel_format_count;
         }
+        free(values_all);
     }
     else
     {
-        int cfg_count;
+        PIXELFORMATDESCRIPTOR *descriptors = NULL;
+        UINT cfg_count = 0, copied = 0;
+        BOOL bulk = FALSE;
 
-        cfg_count = DescribePixelFormat(dc, 0, 0, 0);
+        /* Prefer the opengl32 bulk query: one DC validation instead of one
+         * NtGdiGetDCDword syscall per format in the DescribePixelFormat loop. */
+        if (p_WINE_GetPixelFormatDescriptors
+            && p_WINE_GetPixelFormatDescriptors(dc, NULL, 0, &cfg_count) && cfg_count)
+        {
+            descriptors = calloc(cfg_count, sizeof(*descriptors));
+            if (descriptors && p_WINE_GetPixelFormatDescriptors(dc, descriptors, cfg_count, &copied))
+                bulk = TRUE;
+            else
+            {
+                free(descriptors);
+                descriptors = NULL;
+            }
+        }
+        if (!bulk)
+            cfg_count = DescribePixelFormat(dc, 0, 0, 0);
+
         adapter_gl->pixel_formats = calloc(cfg_count, sizeof(*adapter_gl->pixel_formats));
 
         for (i = 0, adapter_gl->pixel_format_count = 0; i < cfg_count; ++i)
@@ -4041,7 +4091,12 @@ static void wined3d_adapter_init_fb_cfgs(struct wined3d_adapter_gl *adapter_gl, 
             PIXELFORMATDESCRIPTOR pfd;
             int format_id = i + 1;
 
-            if (!DescribePixelFormat(dc, format_id, sizeof(pfd), &pfd))
+            if (bulk)
+            {
+                if (i >= copied) continue;
+                pfd = descriptors[i];
+            }
+            else if (!DescribePixelFormat(dc, format_id, sizeof(pfd), &pfd))
                 continue;
 
             /* We only want HW acceleration using an OpenGL ICD driver.
@@ -4076,6 +4131,7 @@ static void wined3d_adapter_init_fb_cfgs(struct wined3d_adapter_gl *adapter_gl, 
 
             ++adapter_gl->pixel_format_count;
         }
+        free(descriptors);
     }
 }
 
@@ -5082,6 +5138,8 @@ void wined3d_init_gl_module(void)
         return;
 
     wined3d_resolve_gl_funcs(&gl_funcs, mod_gl);
+    p_WINE_GetPixelFormatDescriptors = (void *)GetProcAddress(mod_gl, "WINE_GetPixelFormatDescriptors");
+    p_WINE_GetPixelFormatAttribivBulk = (void *)GetProcAddress(mod_gl, "WINE_GetPixelFormatAttribivBulk");
     gl_funcs_valid = TRUE;
 }
 

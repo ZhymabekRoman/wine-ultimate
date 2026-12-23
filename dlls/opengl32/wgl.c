@@ -1447,12 +1447,16 @@ static const char *debugstr_pixel_format_attrib( int attrib )
     return wine_dbg_sprintf( "%#06X\n", attrib );
 }
 
+static struct wgl_pixel_format *get_pixel_formats( HDC hdc, UINT *num_formats, UINT *num_onscreen_formats );
+
 /***********************************************************************
  *		wglChoosePixelFormat (OPENGL32.@)
  */
 INT WINAPI wglChoosePixelFormat(HDC hdc, const PIXELFORMATDESCRIPTOR* ppfd)
 {
+    struct wgl_pixel_format *formats;
     PIXELFORMATDESCRIPTOR format, best;
+    UINT num_formats, num_onscreen_formats;
     int i, count, best_format;
     int bestDBuffer = -1, bestStereo = -1;
     DWORD is_memdc;
@@ -1463,7 +1467,8 @@ INT WINAPI wglChoosePixelFormat(HDC hdc, const PIXELFORMATDESCRIPTOR* ppfd)
            ppfd->cColorBits, ppfd->cRedBits, ppfd->cGreenBits, ppfd->cBlueBits, ppfd->cAlphaBits,
            ppfd->cAccumBits, ppfd->cDepthBits, ppfd->cStencilBits, ppfd->cAuxBuffers );
 
-    count = wglDescribePixelFormat( hdc, 0, 0, NULL );
+    if (!(formats = get_pixel_formats( hdc, &num_formats, &num_onscreen_formats ))) return 0;
+    count = num_onscreen_formats;
     if (!count) return 0;
 
     if (!NtGdiGetDCDword( hdc, NtGdiIsMemDC, &is_memdc )) is_memdc = 0;
@@ -1479,7 +1484,10 @@ INT WINAPI wglChoosePixelFormat(HDC hdc, const PIXELFORMATDESCRIPTOR* ppfd)
 
     for (i = 1; i <= count; i++)
     {
-        if (!wglDescribePixelFormat( hdc, i, sizeof(format), &format )) continue;
+        /* formats cache was already validated once by get_pixel_formats:
+         * walking the array avoids re-entering wglDescribePixelFormat (and
+         * its NtGdiGetDCDword syscall) for every format */
+        format = formats[i - 1].pfd;
 
         if ((ppfd->iPixelType == PFD_TYPE_COLORINDEX) != (format.iPixelType == PFD_TYPE_COLORINDEX))
         {
@@ -1706,6 +1714,33 @@ error:
     *num_formats = *num_onscreen_formats = 0;
     free( args.formats );
     return NULL;
+}
+
+/* Wine-internal bulk pixel-format query: validates the DC once, copies up to
+ * max descriptors, and returns the total on-screen format count.  Callers
+ * that enumerate every format (wined3d adapter init) use this instead of
+ * DescribePixelFormat per index, which would validate the DC through
+ * NtGdiGetDCDword for every format. */
+BOOL WINAPI WINE_GetPixelFormatDescriptors( HDC hdc, PIXELFORMATDESCRIPTOR *out, UINT max, UINT *count )
+{
+    struct wgl_pixel_format *formats;
+    UINT num_formats, num_onscreen_formats, i, limit;
+
+    if (!count) return FALSE;
+    if (!(formats = get_pixel_formats( hdc, &num_formats, &num_onscreen_formats )))
+    {
+        *count = 0;
+        return FALSE;
+    }
+
+    *count = num_onscreen_formats;
+    if (out && max)
+    {
+        limit = min( num_onscreen_formats, max );
+        for (i = 0; i < limit; ++i)
+            out[i] = formats[i].pfd;
+    }
+    return TRUE;
 }
 
 static BOOL wgl_attrib_uses_layer( int attrib )
@@ -2210,6 +2245,47 @@ BOOL WINAPI wglGetPixelFormatAttribivARB( HDC hdc, int index, int plane, UINT co
         {
             SetLastError( invalid_data_error );
             return FALSE;
+        }
+    }
+
+    return TRUE;
+}
+
+/* Wine-internal bulk attribute query: validates the DC once, then fills
+ * values[format * attrib_count + attrib_index] for every format.  wined3d's
+ * adapter enumeration uses one call instead of two wglGetPixelFormatAttribivARB
+ * calls per format, each of which validated the DC via NtGdiGetDCDword. */
+BOOL WINAPI WINE_GetPixelFormatAttribivBulk( HDC hdc, const int *attributes, UINT attrib_count,
+                                             int *values, UINT *format_count )
+{
+    static const DWORD invalid_data_error = 0xC007000D;
+    struct wgl_pixel_format *formats;
+    UINT num_formats, num_onscreen_formats, i, j;
+
+    if (!format_count) return FALSE;
+    if (!(formats = get_pixel_formats( hdc, &num_formats, &num_onscreen_formats )))
+    {
+        *format_count = 0;
+        return FALSE;
+    }
+
+    *format_count = num_formats;
+    if (!values) return TRUE;
+    if (attrib_count && !attributes) return FALSE;
+
+    for (j = 0; j < num_formats; ++j)
+    {
+        for (i = 0; i < attrib_count; ++i)
+        {
+            int attrib = attributes[i];
+
+            if (attrib == WGL_NUMBER_PIXEL_FORMATS_ARB)
+                values[j * attrib_count + i] = num_formats;
+            else if (!wgl_pixel_format_get_attrib( &formats[j], attrib, &values[j * attrib_count + i] ))
+            {
+                SetLastError( invalid_data_error );
+                return FALSE;
+            }
         }
     }
 

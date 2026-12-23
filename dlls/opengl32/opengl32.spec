@@ -359,3 +359,5 @@
 @ stdcall wglUseFontBitmapsW(long long long long)
 @ stdcall wglUseFontOutlinesA(long long long long float float long ptr)
 @ stdcall wglUseFontOutlinesW(long long long long float float long ptr)
+@ stdcall WINE_GetPixelFormatDescriptors(long ptr long ptr)
+@ stdcall WINE_GetPixelFormatAttribivBulk(long ptr long ptr ptr)
