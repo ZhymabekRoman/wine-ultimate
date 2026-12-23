@@ -1068,13 +1068,13 @@ void iface_vector_init( struct iface_vector *vec )
 
 static inline struct map_view *mv_from( void *iface ) { return (struct map_view *)iface; }
 
-static const GUID IID_IMap_String_String_map =
+static const GUID IID_IMap_String_String_g =
     { 0xf6d1f700, 0x49c2, 0x52ae, { 0x81, 0x54, 0x82, 0x6f, 0x99, 0x08, 0x77, 0x3c } };
-static const GUID IID_IMapView_String_String_map =
+static const GUID IID_IMapView_String_String_g =
     { 0x1e036276, 0x2f60, 0x55f6, { 0xb7, 0xf3, 0xf8, 0x60, 0x79, 0xe6, 0x90, 0x0b } };
-static const GUID IID_IIterable_KVP_String_String_map =
+static const GUID IID_IIterable_KVP_String_String_g =
     { 0xe9bdaaf0, 0xcbf6, 0x5c72, { 0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b } };
-static const GUID IID_IObservableMap_String_String_map =
+static const GUID IID_IObservableMap_String_String_g =
     { 0xac7f26f2, 0xfeb7, 0x5b2a, { 0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde } };
 
 static HRESULT WINAPI mv_QueryInterface( void *iface, REFIID iid, void **out )
@@ -1199,10 +1199,10 @@ const void *map_view_vtbl[] =
 
 static const struct winrt_flat_face_entry map_view_faces[] =
 {
-    { &IID_IMapView_String_String_map, offsetof( struct map_view, vt_mv ) },
-    { &IID_IObservableMap_String_String_map, offsetof( struct map_view, vt_om ) },
-    { &IID_IMap_String_String_map, offsetof( struct map_view, vt_map ) },
-    { &IID_IIterable_KVP_String_String_map, offsetof( struct map_view, vt_iter ) },
+    { &IID_IMapView_String_String_g, offsetof( struct map_view, vt_mv ) },
+    { &IID_IObservableMap_String_String_g, offsetof( struct map_view, vt_om ) },
+    { &IID_IMap_String_String_g, offsetof( struct map_view, vt_map ) },
+    { &IID_IIterable_KVP_String_String_g, offsetof( struct map_view, vt_iter ) },
     { &IID_INotifyCollectionChanged_g, offsetof( struct map_view, vt_om ) },
     { &IID_INotifyPropertyChanged_g, offsetof( struct map_view, vt_om ) },
 };

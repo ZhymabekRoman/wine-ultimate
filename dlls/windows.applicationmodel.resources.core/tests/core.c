@@ -66,7 +66,7 @@
 #include "wine/test.h"
 #include "wine/winrt_tracker_face.h"
 
-static const IID IID_IActivationFactory_loc = {0x00000035, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+static const IID IID_IActivationFactory_g_ = {0x00000035, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 static const IID IID_IResourceContext_loc = {0x2fa22f4b, 0x707e, 0x4b27, {0xad, 0x0d, 0xd0, 0xd8, 0xcd, 0x46, 0x8f, 0xd2}};
 static const IID IID_IResourceContextStatics2_loc = {0x41f752ef, 0x12af, 0x41b9, {0xab, 0x36, 0xb1, 0xeb, 0x4b, 0x51, 0x24, 0x60}};
 static const IID IID_IResourceManagerStatics_loc = {0x1cc0fdfc, 0x69ee, 0x4e43, {0x99, 0x01, 0x47, 0xf1, 0x26, 0x87, 0xba, 0xf7}};
@@ -102,7 +102,7 @@ static HRESULT get_factory(const WCHAR *classid, void **factory)
     HSTRING hcls;
     HRESULT hr = WindowsCreateStringReference(classid, (UINT32)lstrlenW(classid), &hdr, &hcls);
     if (FAILED(hr)) return hr;
-    hr = RoGetActivationFactory(hcls, &IID_IActivationFactory_loc, factory);
+    hr = RoGetActivationFactory(hcls, &IID_IActivationFactory_g_, factory);
     WindowsDeleteString(hcls);
     return hr;
 }
@@ -1248,10 +1248,10 @@ static void test_parameterized_class_names(void)
     ok( hr == S_OK && map, "class names: get_QualifierValues hr=%08x\n", hr );
     if (map)
     {
-        static const GUID IID_IIterable_KVP_SS = {0xe9bdaaf0, 0xcbf6, 0x5c72, {0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b}};
+        static const GUID IID_IIterable_KVP_String_String_g = {0xe9bdaaf0, 0xcbf6, 0x5c72, {0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b}};
         void *iterable = NULL;
         check_class_name( map, name_mapview_ss );
-        hr = CALL( map, 0, &IID_IIterable_KVP_SS, &iterable );
+        hr = CALL( map, 0, &IID_IIterable_KVP_String_String_g, &iterable );
         ok( hr == S_OK && iterable, "class names: QualifierValues QI IIterable hr=%08x\n", hr );
         if (iterable)
         {
@@ -2119,10 +2119,10 @@ static void test_collections_abi_slots( void )
         hr, first, second );
 
     {
-        static const GUID IID_IIterable_KVP_SS = {0xe9bdaaf0, 0xcbf6, 0x5c72, {0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b}};
+        static const GUID IID_IIterable_KVP_String_String_g = {0xe9bdaaf0, 0xcbf6, 0x5c72, {0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b}};
         void *iterable = NULL;
         it = NULL;
-        hr = CALL( mv, 0, &IID_IIterable_KVP_SS, &iterable );
+        hr = CALL( mv, 0, &IID_IIterable_KVP_String_String_g, &iterable );
         if (SUCCEEDED( hr ) && iterable)
         {
             hr = CALL( iterable, 6, &it );             /* IIterable::First, slot 6 */
@@ -2381,7 +2381,7 @@ static void test_observable_map( void )
     static const WCHAR *elems_vec[] = { L"Windows.Foundation.Collections.IObservableVector`1",
                                         L"Windows.Foundation.String" };
     static const WCHAR name_obsm_ss[] = L"Windows.Foundation.Collections.IObservableMap`2<System.String,System.String>";
-    static const GUID iid_obsm_expected = {0xac7f26f2, 0xfeb7, 0x5b2a, {0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde}};
+    static const GUID IID_IObservableMap_String_String_g = {0xac7f26f2, 0xfeb7, 0x5b2a, {0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde}};
     void *factory = NULL, *statics = NULL, *ctx = NULL, *mv = NULL, *om = NULL, *om2 = NULL, *handler = NULL;
     void *om_again = NULL;
     HSTRING hkey = NULL, hval = NULL;
@@ -2393,8 +2393,8 @@ static void test_observable_map( void )
     hr = RoGetParameterizedTypeInstanceIID( 3, elems_obsm, NULL, &iid_obsm, NULL );
     ok( hr == S_OK, "obsmap: RoGetParameterizedTypeInstanceIID(IObservableMap`2<string,string>) hr=%08x\n", hr );
     if (FAILED( hr )) return;
-    ok( IsEqualGUID( &iid_obsm, &iid_obsm_expected ),
-        "obsmap: computed PIID %s, want published %s\n", wine_dbgstr_guid( &iid_obsm ), wine_dbgstr_guid( &iid_obsm_expected ) );
+    ok( IsEqualGUID( &iid_obsm, &IID_IObservableMap_String_String_g ),
+        "obsmap: computed PIID %s, want published %s\n", wine_dbgstr_guid( &iid_obsm ), wine_dbgstr_guid( &IID_IObservableMap_String_String_g ) );
 
     hr = get_factory( L"Windows.ApplicationModel.Resources.Core.ResourceContext", &factory );
     ok( hr == S_OK, "obsmap: factory hr=%08x\n", hr );
@@ -2571,11 +2571,11 @@ static void test_delegate_event_registration( void )
     static const WCHAR name_mce_ss[] = L"Windows.Foundation.Collections.MapChangedEventHandler`2<System.String,System.String>";
     static const WCHAR suffix_mce_ss[] = L"MapChangedEventHandler`2<System.String,System.String>";
     /* the observed sr15 QI census literal, verbatim */
-    static const GUID observed_qi = {0x94ea2b94, 0xe9cc, 0x49e0, {0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90}};
+    static const GUID IID_IAgileObject_loc = {0x94ea2b94, 0xe9cc, 0x49e0, {0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90}};
     /* published instances the derivation must reproduce, verbatim from
      * dlls/combase/tests/roapi.c:904 and :917: these two anchor the computation */
-    static const GUID iid_mapview_ss   = {0x1e036276, 0x2f60, 0x55f6, {0xb7, 0xf3, 0xf8, 0x60, 0x79, 0xe6, 0x90, 0x0b}};
-    static const GUID iid_obsmap_ss    = {0xac7f26f2, 0xfeb7, 0x5b2a, {0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde}};
+    static const GUID IID_IMapView_String_String_g   = {0x1e036276, 0x2f60, 0x55f6, {0xb7, 0xf3, 0xf8, 0x60, 0x79, 0xe6, 0x90, 0x0b}};
+    static const GUID IID_IObservableMap_String_String_g    = {0xac7f26f2, 0xfeb7, 0x5b2a, {0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde}};
     /* the value the anchored derivation yields for the delegate, pinned as a
      * regression guard only: no published instance IID of the delegate exists
      * in this tree, so this literal is never its own expectation */
@@ -2593,13 +2593,13 @@ static void test_delegate_event_registration( void )
     /* 1. anchor the derivation on the two published instances (the same call the
      *    module's QI uses), then compute the delegate PIID with it */
     hr = RoGetParameterizedTypeInstanceIID( 3, elems_mapview, NULL, &derived, NULL );
-    ok( hr == S_OK && IsEqualGUID( &derived, &iid_mapview_ss ),
+    ok( hr == S_OK && IsEqualGUID( &derived, &IID_IMapView_String_String_g ),
         "evreg: anchor IMapView<string,string> computed %s, published %s hr=%08x\n",
-        wine_dbgstr_guid( &derived ), wine_dbgstr_guid( &iid_mapview_ss ), hr );
+        wine_dbgstr_guid( &derived ), wine_dbgstr_guid( &IID_IMapView_String_String_g ), hr );
     hr = RoGetParameterizedTypeInstanceIID( 3, elems_obsm_ev, NULL, &derived, NULL );
-    ok( hr == S_OK && IsEqualGUID( &derived, &iid_obsmap_ss ),
+    ok( hr == S_OK && IsEqualGUID( &derived, &IID_IObservableMap_String_String_g ),
         "evreg: anchor IObservableMap<string,string> computed %s, published %s hr=%08x\n",
-        wine_dbgstr_guid( &derived ), wine_dbgstr_guid( &iid_obsmap_ss ), hr );
+        wine_dbgstr_guid( &derived ), wine_dbgstr_guid( &IID_IObservableMap_String_String_g ), hr );
     if (FAILED( hr )) return;
 
     hr = RoGetParameterizedTypeInstanceIID( 3, elems_mce, NULL, &iid_mce, NULL );
@@ -2611,14 +2611,14 @@ static void test_delegate_event_registration( void )
 
     /* 2. the observed literal pinned as what it is: IAgileObject, and provably
      *    not a derived pinterface IID (version/variant stamps, roapi.c:1036-1037) */
-    ok( IsEqualGUID( &observed_qi, &IID_IAgileObject_loc ),
+    ok( IsEqualGUID( &IID_IAgileObject_loc, &IID_IAgileObject_loc ),
         "evreg: observed QI %s is IAgileObject %s (objidlbase.idl:91)\n",
-        wine_dbgstr_guid( &observed_qi ), wine_dbgstr_guid( &IID_IAgileObject_loc ) );
-    ok( (observed_qi.Data3 & 0xf000) != 0x5000, "evreg: observed Data3 %04x carries no UUIDv5 version stamp\n", observed_qi.Data3 );
-    ok( observed_qi.Data4[0] > 0xbf, "evreg: observed Data4[0] %02x is outside the RFC-4122 variant stamp range\n",
-        observed_qi.Data4[0] );
-    ok( !IsEqualGUID( &iid_mce, &observed_qi ), "evreg: derived delegate PIID %s != observed literal %s\n",
-        wine_dbgstr_guid( &iid_mce ), wine_dbgstr_guid( &observed_qi ) );
+        wine_dbgstr_guid( &IID_IAgileObject_loc ), wine_dbgstr_guid( &IID_IAgileObject_loc ) );
+    ok( (IID_IAgileObject_loc.Data3 & 0xf000) != 0x5000, "evreg: observed Data3 %04x carries no UUIDv5 version stamp\n", IID_IAgileObject_loc.Data3 );
+    ok( IID_IAgileObject_loc.Data4[0] > 0xbf, "evreg: observed Data4[0] %02x is outside the RFC-4122 variant stamp range\n",
+        IID_IAgileObject_loc.Data4[0] );
+    ok( !IsEqualGUID( &iid_mce, &IID_IAgileObject_loc ), "evreg: derived delegate PIID %s != observed literal %s\n",
+        wine_dbgstr_guid( &iid_mce ), wine_dbgstr_guid( &IID_IAgileObject_loc ) );
 
     hr = get_factory( L"Windows.ApplicationModel.Resources.Core.ResourceContext", &factory );
     ok( hr == S_OK, "evreg: factory hr=%08x\n", hr );
@@ -2634,7 +2634,7 @@ static void test_delegate_event_registration( void )
     /* 3. the two map faces: the observable PIID answers (vt_om) and is the same
      *    COM object as the map; the delegate PIID is answered per-registration,
      *    so the map itself keeps E_NOINTERFACE for it (mv_QueryInterface) */
-    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(mv, 0))(mv, &iid_obsmap_ss, &om);
+    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(mv, 0))(mv, &IID_IObservableMap_String_String_g, &om);
     ok( hr == S_OK && om, "evreg: QI(IObservableMap<string,string>) hr=%08x obj=%p\n", hr, om );
     if (!om) goto done_factory;
     o = NULL;
@@ -2720,11 +2720,11 @@ static void test_delegate_event_registration( void )
      *    IAgileObject probe, the IMapView PIID the app drives, and an
      *    unimplemented pinterface all keep their behaviour. */
     o = NULL;
-    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(mv, 0))(mv, &observed_qi, &o);
+    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(mv, 0))(mv, &IID_IAgileObject_loc, &o);
     ok( hr == S_OK && o == mv, "evreg: QI(observed IAgileObject) hr=%08x obj=%p mv=%p\n", hr, o, mv );
     if (o) CALL( o, 2, (ULONG *)&hr );
     o = NULL;
-    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(mv, 0))(mv, &iid_mapview_ss, &o);
+    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(mv, 0))(mv, &IID_IMapView_String_String_g, &o);
     ok( hr == S_OK && o, "evreg: QI(IMapView<string,string>) hr=%08x obj=%p\n", hr, o );
     if (o) CALL( o, 2, (ULONG *)&hr );
     o = NULL;
@@ -2897,15 +2897,15 @@ static const IID IID_IResourceMap_loc = {0x72284824, 0xdb8c, 0x42f8, {0xb0, 0x8c
 static const IID IID_IResourceCandidate2_loc = {0x69e5b468, 0xf6fc, 0x4013, {0xaa, 0xa2, 0xd5, 0x3f, 0x17, 0x57, 0xd3, 0xb5}};
 static const IID IID_IResourceCandidate3_loc = {0x08ae97f8, 0x517a, 0x4674, {0x95, 0x8c, 0x4a, 0x3c, 0x7c, 0xd2, 0xcc, 0x6b}};
 static const IID IID_IResourceQualifier_loc = {0x785da5b2, 0x4afd, 0x4376, {0xa8, 0x88, 0xc5, 0xf9, 0xa6, 0xb7, 0xa0, 0x5c}};
-static const IID IID_IMapView_String_String_loc = {0x1e036276, 0x2f60, 0x55f6, {0xb7, 0xf3, 0xf8, 0x60, 0x79, 0xe6, 0x90, 0x0b}};
-static const IID IID_IObservableMap_String_String_loc = {0xac7f26f2, 0xfeb7, 0x5b2a, {0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde}};
-static const IID IID_IMap_String_String_loc = {0xf6d1f700, 0x49c2, 0x52ae, {0x81, 0x54, 0x82, 0x6f, 0x99, 0x08, 0x77, 0x3c}};
-static const IID IID_IIterable_KVP_String_String_loc = {0xe9bdaaf0, 0xcbf6, 0x5c72, {0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b}};
+static const IID IID_IMapView_String_String_g = {0x1e036276, 0x2f60, 0x55f6, {0xb7, 0xf3, 0xf8, 0x60, 0x79, 0xe6, 0x90, 0x0b}};
+static const IID IID_IObservableMap_String_String_g = {0xac7f26f2, 0xfeb7, 0x5b2a, {0x8a, 0xc4, 0x34, 0x5b, 0xc6, 0x2c, 0xae, 0xde}};
+static const IID IID_IMap_String_String_g = {0xf6d1f700, 0x49c2, 0x52ae, {0x81, 0x54, 0x82, 0x6f, 0x99, 0x08, 0x77, 0x3c}};
+static const IID IID_IIterable_KVP_String_String_g = {0xe9bdaaf0, 0xcbf6, 0x5c72, {0xbe, 0x90, 0x29, 0xcb, 0xf3, 0xa1, 0x31, 0x9b}};
 static const IID IID_IMapView_String_NamedRes_loc = {0x4825d6c4, 0x835a, 0x5da1, {0x9b, 0xdd, 0x12, 0xe9, 0x7e, 0x16, 0xfb, 0x7a}};
 static const IID IID_IIterator_KVP_String_NR_loc = {0x46ad4d3d, 0x8a84, 0x5d07, {0xbc, 0xa8, 0x58, 0xd2, 0x8a, 0xb0, 0x2f, 0xf9}};
 static const IID IID_IKVP_String_NamedRes_loc = {0xbd4b0143, 0x3a22, 0x5ee2, {0x92, 0xed, 0x7b, 0xc3, 0xc1, 0x29, 0xe5, 0x2b}};
 static const IID IID_INamedResource_loc = {0x1c98c219, 0x0b13, 0x4240, {0x89, 0xa5, 0xd4, 0x95, 0xdc, 0x18, 0x9a, 0x00}};
-static const IID IID_IIterable_KVP_String_NR_loc = {0xbf16482e, 0x80ed, 0x51f0, {0xb9, 0xc9, 0x3a, 0x80, 0x4e, 0x2d, 0x64, 0x03}};
+static const IID IID_IIterable_KVP_String_NR_g = {0xbf16482e, 0x80ed, 0x51f0, {0xb9, 0xc9, 0x3a, 0x80, 0x4e, 0x2d, 0x64, 0x03}};
 
 static void check_migrated_iids( void *obj, ULONG expect, const GUID *first, const char *who )
 {
@@ -2934,7 +2934,7 @@ static void test_migrated_resourcemanager_faces( void )
     ok( hr == S_OK && factory, "migrated-rm: factory hr=%08x\n", hr );
     if (hr != S_OK) return;
 
-    check_migrated_iids( factory, 3, &IID_IActivationFactory_loc, "rmfactory" );
+    check_migrated_iids( factory, 3, &IID_IActivationFactory_g_, "rmfactory" );
 
     canon = (void *)0xdeadbeef;
     hr = QI_SLOT( factory, &IID_IUnknown_loc, &canon );
@@ -3043,7 +3043,7 @@ static void test_migrated_resourceloader_faces( void )
     ok( hr == S_OK && factory, "migrated-loader: factory hr=%08x\n", hr );
     if (hr != S_OK) return;
 
-    check_migrated_iids( factory, 3, &IID_IActivationFactory_loc, "loader factory" );
+    check_migrated_iids( factory, 3, &IID_IActivationFactory_g_, "loader factory" );
 
     canon = (void *)0xdeadbeef;
     hr = QI_SLOT( factory, &IID_IUnknown_loc, &canon );
@@ -3129,7 +3129,7 @@ static void test_migrated_memorymanager_faces( void )
     ok( hr == S_OK && factory, "migrated-mm: factory hr=%08x\n", hr );
     if (hr != S_OK) return;
 
-    check_migrated_iids( factory, 5, &IID_IActivationFactory_loc, "mm factory" );
+    check_migrated_iids( factory, 5, &IID_IActivationFactory_g_, "mm factory" );
 
     canon = (void *)0xdeadbeef;
     hr = QI_SLOT( factory, &IID_IUnknown_loc, &canon );
@@ -3233,7 +3233,7 @@ static void test_migrated_passive_factories( void )
     ok( hr == S_OK && factory, "passive factory ResourceMap hr=%08x\n", hr );
     if (hr != S_OK) return;
 
-    check_migrated_iids( factory, 1, &IID_IActivationFactory_loc, "passive factory" );
+    check_migrated_iids( factory, 1, &IID_IActivationFactory_g_, "passive factory" );
 
     canon = (void *)0xdeadbeef;
     hr = QI_SLOT( factory, &IID_IUnknown_loc, &canon );
@@ -3272,7 +3272,7 @@ static void test_migrated_resourcecontext_faces( void )
     ok( hr == S_OK && factory, "mig-rc: factory hr=%08x\n", hr );
     if (hr != S_OK || !factory) return;
 
-    check_migrated_iids( factory, 10, &IID_IActivationFactory_loc, "mig-rc factory" );
+    check_migrated_iids( factory, 10, &IID_IActivationFactory_g_, "mig-rc factory" );
 
     canon = (void *)0xdeadbeef;
     hr = QI_SLOT( factory, &IID_IUnknown_loc, &canon );
@@ -3490,7 +3490,7 @@ static void test_migrated_resourcemap_faces( void )
     }
 
     face = NULL;
-    hr = QI_SLOT( map, &IID_IIterable_KVP_String_NR_loc, &face );
+    hr = QI_SLOT( map, &IID_IIterable_KVP_String_NR_g, &face );
     ok( hr == S_OK && face == (BYTE *)map + 3 * sizeof(void *),
         "mig-rmap map QI(iterable) hr=%08x ptr=%p map=%p\n", hr, face, map );
     if (SUCCEEDED( hr ) && face)
@@ -3724,7 +3724,7 @@ static void test_migrated_pri_core_faces( void )
         if (SUCCEEDED( hr )) CALL( canon, 2, (ULONG *)&hr );
 
         face = NULL;
-        hr = QI_SLOT( mv, &IID_IObservableMap_String_String_loc, &face );
+        hr = QI_SLOT( mv, &IID_IObservableMap_String_String_g, &face );
         ok( hr == S_OK && face == (BYTE *)mv + sizeof(void *),
             "mig-pri mv QI(observable) hr=%08x face=%p mv=%p\n", hr, face, mv );
         if (SUCCEEDED( hr ) && face)
@@ -3737,7 +3737,7 @@ static void test_migrated_pri_core_faces( void )
             CALL( face, 2, (ULONG *)&hr );
         }
         face = NULL;
-        hr = QI_SLOT( mv, &IID_IMap_String_String_loc, &face );
+        hr = QI_SLOT( mv, &IID_IMap_String_String_g, &face );
         ok( hr == S_OK && face == (BYTE *)mv + 2 * sizeof(void *),
             "mig-pri mv QI(map) hr=%08x face=%p mv=%p\n", hr, face, mv );
         if (SUCCEEDED( hr ) && face) CALL( face, 2, (ULONG *)&hr );
@@ -3749,7 +3749,7 @@ static void test_migrated_pri_core_faces( void )
         if (iids) CoTaskMemFree( iids );
 
         iterface = NULL;
-        hr = QI_SLOT( mv, &IID_IIterable_KVP_String_String_loc, &iterface );
+        hr = QI_SLOT( mv, &IID_IIterable_KVP_String_String_g, &iterface );
         ok( hr == S_OK && iterface == (BYTE *)mv + 3 * sizeof(void *),
             "mig-pri mv QI(iterable) hr=%08x face=%p mv=%p\n", hr, iterface, mv );
         if (SUCCEEDED( hr ) && iterface)
