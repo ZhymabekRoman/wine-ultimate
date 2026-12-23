@@ -53,7 +53,7 @@ struct event_entry
 struct core_text_edit_context
 {
     ICoreTextEditContext ICoreTextEditContext;
-    LONG ref;
+    struct winrt_obj core;
     CRITICAL_SECTION cs;
 
     HSTRING name;
@@ -190,62 +190,65 @@ static HSTRING hstring_dup( HSTRING src )
 /* ICoreTextEditContext                                                */
 /* ------------------------------------------------------------------ */
 
+static void WINAPI text_edit_context_destroy( struct winrt_obj *obj )
+{
+    struct core_text_edit_context *impl =
+        CONTAINING_RECORD( obj, struct core_text_edit_context, core );
+    struct core_text_edit_context *saved = ime_current;
+
+    event_list_clear( impl, &impl->text_requested );
+    event_list_clear( impl, &impl->selection_requested );
+    event_list_clear( impl, &impl->layout_requested );
+    event_list_clear( impl, &impl->text_updating );
+    event_list_clear( impl, &impl->selection_updating );
+    event_list_clear( impl, &impl->format_updating );
+    event_list_clear( impl, &impl->composition_started );
+    event_list_clear( impl, &impl->composition_completed );
+    event_list_clear( impl, &impl->focus_removed );
+    WindowsDeleteString( impl->name );
+    WindowsDeleteString( impl->preedit );
+    DeleteCriticalSection( &impl->cs );
+    if (saved == impl) ime_current = NULL;
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry core_text_edit_context_faces[] =
+{
+    { &IID_ICoreTextEditContext, offsetof( struct core_text_edit_context, ICoreTextEditContext ) },
+};
+static const struct winrt_type core_text_edit_context_type =
+{
+    "Windows.UI.Text.Core.CoreTextEditContext",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, text_edit_context_destroy, NULL, 0,
+    core_text_edit_context_faces, ARRAY_SIZE( core_text_edit_context_faces ),
+};
+
 static HRESULT WINAPI text_edit_context_QueryInterface( ICoreTextEditContext *iface, REFIID iid, void **out )
 {
     struct core_text_edit_context *impl = impl_from_ICoreTextEditContext( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICoreTextEditContext ))
-    {
-        IInspectable_AddRef( (*out = &impl->ICoreTextEditContext) );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI text_edit_context_AddRef( ICoreTextEditContext *iface )
 {
     struct core_text_edit_context *impl = impl_from_ICoreTextEditContext( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI text_edit_context_Release( ICoreTextEditContext *iface )
 {
     struct core_text_edit_context *impl = impl_from_ICoreTextEditContext( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        struct core_text_edit_context *saved = ime_current;
-        event_list_clear( impl, &impl->text_requested );
-        event_list_clear( impl, &impl->selection_requested );
-        event_list_clear( impl, &impl->layout_requested );
-        event_list_clear( impl, &impl->text_updating );
-        event_list_clear( impl, &impl->selection_updating );
-        event_list_clear( impl, &impl->format_updating );
-        event_list_clear( impl, &impl->composition_started );
-        event_list_clear( impl, &impl->composition_completed );
-        event_list_clear( impl, &impl->focus_removed );
-        WindowsDeleteString( impl->name );
-        WindowsDeleteString( impl->preedit );
-        DeleteCriticalSection( &impl->cs );
-        if (saved == impl) ime_current = NULL;
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI text_edit_context_GetIids( ICoreTextEditContext *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &core_text_edit_context_type, iid_count, iids );
 }
 
 static HRESULT WINAPI text_edit_context_GetRuntimeClassName( ICoreTextEditContext *iface, HSTRING *class_name )
@@ -256,7 +259,7 @@ static HRESULT WINAPI text_edit_context_GetRuntimeClassName( ICoreTextEditContex
 
 static HRESULT WINAPI text_edit_context_GetTrustLevel( ICoreTextEditContext *iface, TrustLevel *trust_level )
 {
-    *trust_level = FullTrust;
+    if (trust_level) *trust_level = FullTrust;
     return S_OK;
 }
 
@@ -512,45 +515,55 @@ static const struct ICoreTextEditContextVtbl core_text_edit_context_vtbl =
 /* Event-args / request / bounds / segment objects                     */
 /* ------------------------------------------------------------------ */
 
-/* Boilerplate reducer: each auxiliary object has a refcount and a single
- * primary interface with a strict QueryInterface allowlist. */
-#define BEGIN_AUX( type, iface_field, iid_primary ) \
+/* Boilerplate reducer: each auxiliary object has a winrt_obj core and a single
+ * primary flat-slot interface served through the winrt_type table. */
+#define BEGIN_WINRT_AUX( type, iface_field, type_desc, cls_lit ) \
     static inline type *aux_from_##iface_field( iface_field *iface ) \
     { return CONTAINING_RECORD( iface, type, iface_field ); } \
     static HRESULT WINAPI iface_field##_QI( iface_field *iface, REFIID iid, void **out ) \
     { \
-        type *impl = aux_from( iface ); \
-        if (IsEqualGUID( iid, &IID_IUnknown ) || \
-            IsEqualGUID( iid, &IID_IInspectable ) || \
-            IsEqualGUID( iid, &IID_IAgileObject ) || \
-            IsEqualGUID( iid, &iid_primary )) \
-        { \
-            IInspectable_AddRef( (*out = &impl->iface_field) ); \
-            return S_OK; \
-        } \
-        *out = NULL; \
-        return E_NOINTERFACE; \
+        type *impl = aux_from_##iface_field( iface ); \
+        if (!out) return E_POINTER; \
+        return winrt_obj_qi( &impl->core, iface, iid, out ); \
     } \
     static ULONG WINAPI iface_field##_AR( iface_field *iface ) \
-    { type *impl = aux_from( iface ); return InterlockedIncrement( &impl->ref ); } \
+    { type *impl = aux_from_##iface_field( iface ); return winrt_obj_addref( &impl->core ); } \
     static ULONG WINAPI iface_field##_Rel( iface_field *iface ) \
-    { type *impl = aux_from( iface ); return InterlockedDecrement( &impl->ref ); } \
+    { type *impl = aux_from_##iface_field( iface ); return winrt_obj_release( &impl->core ); } \
     static HRESULT WINAPI iface_field##_GIids( iface_field *iface, ULONG *n, IID **iids ) \
-    { return E_NOTIMPL; } \
+    { return winrt_obj_get_iids( &type_desc, n, iids ); } \
     static HRESULT WINAPI iface_field##_GRCN( iface_field *iface, HSTRING *name ) \
-    { return E_NOTIMPL; } \
+    { static const WCHAR cls[] = cls_lit; return WindowsCreateString( cls, ARRAY_SIZE(cls) - 1, name ); } \
     static HRESULT WINAPI iface_field##_GTL( iface_field *iface, TrustLevel *level ) \
-    { *level = FullTrust; return S_OK; }
+    { if (level) *level = FullTrust; return S_OK; }
 
 /* ---- CompositionStarted args ---- */
 struct composition_started_args
 {
     ICoreTextCompositionStartedEventArgs ICoreTextCompositionStartedEventArgs;
-    LONG ref;
+    struct winrt_obj core;
+};
+static void WINAPI composition_started_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct composition_started_args, core ) );
+}
+static const struct winrt_flat_face_entry composition_started_args_faces[] =
+{
+    { &IID_ICoreTextCompositionStartedEventArgs,
+      offsetof( struct composition_started_args, ICoreTextCompositionStartedEventArgs ) },
+};
+static const struct winrt_type composition_started_args_type =
+{
+    "Windows.UI.Text.Core.CoreTextCompositionStartedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, composition_started_args_destroy, NULL, 0,
+    composition_started_args_faces, ARRAY_SIZE( composition_started_args_faces ),
 };
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextCompositionStartedEventArgs(iface)
-BEGIN_AUX( struct composition_started_args, ICoreTextCompositionStartedEventArgs, IID_ICoreTextCompositionStartedEventArgs )
+BEGIN_WINRT_AUX( struct composition_started_args, ICoreTextCompositionStartedEventArgs,
+                 composition_started_args_type,
+                 L"Windows.UI.Text.Core.CoreTextCompositionStartedEventArgs" )
 
 static HRESULT WINAPI started_get_IsCanceled( ICoreTextCompositionStartedEventArgs *iface, boolean *value )
 { *value = FALSE; return S_OK; }
@@ -575,7 +588,8 @@ static HRESULT composition_started_args_create( ICoreTextCompositionStartedEvent
     struct composition_started_args *args = calloc( 1, sizeof(*args) );
     if (!args) return E_OUTOFMEMORY;
     args->ICoreTextCompositionStartedEventArgs.lpVtbl = &composition_started_args_vtbl;
-    args->ref = 1;
+    winrt_obj_init_flat( &args->core, &composition_started_args_type,
+                         &args->ICoreTextCompositionStartedEventArgs );
     *out = &args->ICoreTextCompositionStartedEventArgs;
     return S_OK;
 }
@@ -584,12 +598,30 @@ static HRESULT composition_started_args_create( ICoreTextCompositionStartedEvent
 struct composition_completed_args
 {
     ICoreTextCompositionCompletedEventArgs ICoreTextCompositionCompletedEventArgs;
-    LONG ref;
+    struct winrt_obj core;
     BOOL canceled;
+};
+static void WINAPI composition_completed_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct composition_completed_args, core ) );
+}
+static const struct winrt_flat_face_entry composition_completed_args_faces[] =
+{
+    { &IID_ICoreTextCompositionCompletedEventArgs,
+      offsetof( struct composition_completed_args, ICoreTextCompositionCompletedEventArgs ) },
+};
+static const struct winrt_type composition_completed_args_type =
+{
+    "Windows.UI.Text.Core.CoreTextCompositionCompletedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, composition_completed_args_destroy, NULL, 0,
+    composition_completed_args_faces, ARRAY_SIZE( composition_completed_args_faces ),
 };
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextCompositionCompletedEventArgs(iface)
-BEGIN_AUX( struct composition_completed_args, ICoreTextCompositionCompletedEventArgs, IID_ICoreTextCompositionCompletedEventArgs )
+BEGIN_WINRT_AUX( struct composition_completed_args, ICoreTextCompositionCompletedEventArgs,
+                 composition_completed_args_type,
+                 L"Windows.UI.Text.Core.CoreTextCompositionCompletedEventArgs" )
 
 static HRESULT WINAPI completed_get_IsCanceled( ICoreTextCompositionCompletedEventArgs *iface, boolean *value )
 {
@@ -644,7 +676,8 @@ static HRESULT composition_completed_args_create( BOOL canceled, ICoreTextCompos
     struct composition_completed_args *args = calloc( 1, sizeof(*args) );
     if (!args) return E_OUTOFMEMORY;
     args->ICoreTextCompositionCompletedEventArgs.lpVtbl = &composition_completed_args_vtbl;
-    args->ref = 1;
+    winrt_obj_init_flat( &args->core, &composition_completed_args_type,
+                         &args->ICoreTextCompositionCompletedEventArgs );
     args->canceled = canceled;
     *out = &args->ICoreTextCompositionCompletedEventArgs;
     return S_OK;
@@ -654,15 +687,36 @@ static HRESULT composition_completed_args_create( BOOL canceled, ICoreTextCompos
 struct text_updating_args
 {
     ICoreTextTextUpdatingEventArgs ICoreTextTextUpdatingEventArgs;
-    LONG ref;
+    struct winrt_obj core;
     CoreTextRange range;
     HSTRING text;
     CoreTextRange new_selection;
     CoreTextTextUpdatingResult result;
 };
+static void WINAPI text_updating_args_destroy( struct winrt_obj *obj )
+{
+    struct text_updating_args *impl =
+        CONTAINING_RECORD( obj, struct text_updating_args, core );
+
+    WindowsDeleteString( impl->text );
+    free( impl );
+}
+static const struct winrt_flat_face_entry text_updating_args_faces[] =
+{
+    { &IID_ICoreTextTextUpdatingEventArgs,
+      offsetof( struct text_updating_args, ICoreTextTextUpdatingEventArgs ) },
+};
+static const struct winrt_type text_updating_args_type =
+{
+    "Windows.UI.Text.Core.CoreTextTextUpdatingEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, text_updating_args_destroy, NULL, 0,
+    text_updating_args_faces, ARRAY_SIZE( text_updating_args_faces ),
+};
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextTextUpdatingEventArgs(iface)
-BEGIN_AUX( struct text_updating_args, ICoreTextTextUpdatingEventArgs, IID_ICoreTextTextUpdatingEventArgs )
+BEGIN_WINRT_AUX( struct text_updating_args, ICoreTextTextUpdatingEventArgs, text_updating_args_type,
+                 L"Windows.UI.Text.Core.CoreTextTextUpdatingEventArgs" )
 
 static HRESULT WINAPI text_updating_get_Range( ICoreTextTextUpdatingEventArgs *iface, CoreTextRange *value )
 { struct text_updating_args *impl = aux_from( iface ); *value = impl->range; return S_OK; }
@@ -706,7 +760,8 @@ static HRESULT text_updating_args_create( CoreTextRange range, HSTRING text, Cor
     struct text_updating_args *args = calloc( 1, sizeof(*args) );
     if (!args) return E_OUTOFMEMORY;
     args->ICoreTextTextUpdatingEventArgs.lpVtbl = &text_updating_args_vtbl;
-    args->ref = 1;
+    winrt_obj_init_flat( &args->core, &text_updating_args_type,
+                         &args->ICoreTextTextUpdatingEventArgs );
     args->range = range;
     args->text = hstring_dup( text );
     args->new_selection = new_selection;
@@ -719,13 +774,31 @@ static HRESULT text_updating_args_create( CoreTextRange range, HSTRING text, Cor
 struct selection_updating_args
 {
     ICoreTextSelectionUpdatingEventArgs ICoreTextSelectionUpdatingEventArgs;
-    LONG ref;
+    struct winrt_obj core;
     CoreTextRange selection;
     CoreTextSelectionUpdatingResult result;
 };
+static void WINAPI selection_updating_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct selection_updating_args, core ) );
+}
+static const struct winrt_flat_face_entry selection_updating_args_faces[] =
+{
+    { &IID_ICoreTextSelectionUpdatingEventArgs,
+      offsetof( struct selection_updating_args, ICoreTextSelectionUpdatingEventArgs ) },
+};
+static const struct winrt_type selection_updating_args_type =
+{
+    "Windows.UI.Text.Core.CoreTextSelectionUpdatingEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, selection_updating_args_destroy, NULL, 0,
+    selection_updating_args_faces, ARRAY_SIZE( selection_updating_args_faces ),
+};
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextSelectionUpdatingEventArgs(iface)
-BEGIN_AUX( struct selection_updating_args, ICoreTextSelectionUpdatingEventArgs, IID_ICoreTextSelectionUpdatingEventArgs )
+BEGIN_WINRT_AUX( struct selection_updating_args, ICoreTextSelectionUpdatingEventArgs,
+                 selection_updating_args_type,
+                 L"Windows.UI.Text.Core.CoreTextSelectionUpdatingEventArgs" )
 
 static HRESULT WINAPI sel_updating_get_Selection( ICoreTextSelectionUpdatingEventArgs *iface, CoreTextRange *value )
 { struct selection_updating_args *impl = aux_from( iface ); *value = impl->selection; return S_OK; }
@@ -759,7 +832,8 @@ static HRESULT selection_updating_args_create( CoreTextRange selection, ICoreTex
     struct selection_updating_args *args = calloc( 1, sizeof(*args) );
     if (!args) return E_OUTOFMEMORY;
     args->ICoreTextSelectionUpdatingEventArgs.lpVtbl = &selection_updating_args_vtbl;
-    args->ref = 1;
+    winrt_obj_init_flat( &args->core, &selection_updating_args_type,
+                         &args->ICoreTextSelectionUpdatingEventArgs );
     args->selection = selection;
     args->result = CoreTextSelectionUpdatingResult_Succeeded;
     *out = &args->ICoreTextSelectionUpdatingEventArgs;
@@ -770,14 +844,32 @@ static HRESULT selection_updating_args_create( CoreTextRange selection, ICoreTex
 struct format_updating_args
 {
     ICoreTextFormatUpdatingEventArgs ICoreTextFormatUpdatingEventArgs;
-    LONG ref;
+    struct winrt_obj core;
     CoreTextRange range;
     CoreTextFormatUpdatingReason reason;
     CoreTextFormatUpdatingResult result;
 };
+static void WINAPI format_updating_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct format_updating_args, core ) );
+}
+static const struct winrt_flat_face_entry format_updating_args_faces[] =
+{
+    { &IID_ICoreTextFormatUpdatingEventArgs,
+      offsetof( struct format_updating_args, ICoreTextFormatUpdatingEventArgs ) },
+};
+static const struct winrt_type format_updating_args_type =
+{
+    "Windows.UI.Text.Core.CoreTextFormatUpdatingEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, format_updating_args_destroy, NULL, 0,
+    format_updating_args_faces, ARRAY_SIZE( format_updating_args_faces ),
+};
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextFormatUpdatingEventArgs(iface)
-BEGIN_AUX( struct format_updating_args, ICoreTextFormatUpdatingEventArgs, IID_ICoreTextFormatUpdatingEventArgs )
+BEGIN_WINRT_AUX( struct format_updating_args, ICoreTextFormatUpdatingEventArgs,
+                 format_updating_args_type,
+                 L"Windows.UI.Text.Core.CoreTextFormatUpdatingEventArgs" )
 
 static HRESULT WINAPI format_updating_get_Range( ICoreTextFormatUpdatingEventArgs *iface, CoreTextRange *value )
 { struct format_updating_args *impl = aux_from( iface ); *value = impl->range; return S_OK; }
@@ -825,13 +917,29 @@ static const struct ICoreTextFormatUpdatingEventArgsVtbl format_updating_args_vt
 struct layout_bounds
 {
     ICoreTextLayoutBounds ICoreTextLayoutBounds;
-    LONG ref;
+    struct winrt_obj core;
     Rect text_bounds;
     Rect control_bounds;
 };
+static void WINAPI layout_bounds_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct layout_bounds, core ) );
+}
+static const struct winrt_flat_face_entry layout_bounds_faces[] =
+{
+    { &IID_ICoreTextLayoutBounds, offsetof( struct layout_bounds, ICoreTextLayoutBounds ) },
+};
+static const struct winrt_type layout_bounds_type =
+{
+    "Windows.UI.Text.Core.CoreTextLayoutBounds",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, layout_bounds_destroy, NULL, 0,
+    layout_bounds_faces, ARRAY_SIZE( layout_bounds_faces ),
+};
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextLayoutBounds(iface)
-BEGIN_AUX( struct layout_bounds, ICoreTextLayoutBounds, IID_ICoreTextLayoutBounds )
+BEGIN_WINRT_AUX( struct layout_bounds, ICoreTextLayoutBounds, layout_bounds_type,
+                 L"Windows.UI.Text.Core.CoreTextLayoutBounds" )
 
 static HRESULT WINAPI layout_bounds_get_TextBounds( ICoreTextLayoutBounds *iface, Rect *value )
 { struct layout_bounds *impl = aux_from( iface ); *value = impl->text_bounds; return S_OK; }
@@ -862,7 +970,7 @@ static HRESULT layout_bounds_create( ICoreTextLayoutBounds **out )
     struct layout_bounds *bounds = calloc( 1, sizeof(*bounds) );
     if (!bounds) return E_OUTOFMEMORY;
     bounds->ICoreTextLayoutBounds.lpVtbl = &layout_bounds_vtbl;
-    bounds->ref = 1;
+    winrt_obj_init_flat( &bounds->core, &layout_bounds_type, &bounds->ICoreTextLayoutBounds );
     *out = &bounds->ICoreTextLayoutBounds;
     return S_OK;
 }
@@ -871,13 +979,32 @@ static HRESULT layout_bounds_create( ICoreTextLayoutBounds **out )
 struct layout_request
 {
     ICoreTextLayoutRequest ICoreTextLayoutRequest;
-    LONG ref;
+    struct winrt_obj core;
     CoreTextRange range;
     ICoreTextLayoutBounds *bounds;
 };
+static void WINAPI layout_request_destroy( struct winrt_obj *obj )
+{
+    struct layout_request *impl = CONTAINING_RECORD( obj, struct layout_request, core );
+
+    if (impl->bounds) ICoreTextLayoutBounds_Release( impl->bounds );
+    free( impl );
+}
+static const struct winrt_flat_face_entry layout_request_faces[] =
+{
+    { &IID_ICoreTextLayoutRequest, offsetof( struct layout_request, ICoreTextLayoutRequest ) },
+};
+static const struct winrt_type layout_request_type =
+{
+    "Windows.UI.Text.Core.CoreTextLayoutRequest",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, layout_request_destroy, NULL, 0,
+    layout_request_faces, ARRAY_SIZE( layout_request_faces ),
+};
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextLayoutRequest(iface)
-BEGIN_AUX( struct layout_request, ICoreTextLayoutRequest, IID_ICoreTextLayoutRequest )
+BEGIN_WINRT_AUX( struct layout_request, ICoreTextLayoutRequest, layout_request_type,
+                 L"Windows.UI.Text.Core.CoreTextLayoutRequest" )
 
 static HRESULT WINAPI layout_request_get_Range( ICoreTextLayoutRequest *iface, CoreTextRange *value )
 { struct layout_request *impl = aux_from( iface ); *value = impl->range; return S_OK; }
@@ -907,12 +1034,30 @@ static const struct ICoreTextLayoutRequestVtbl layout_request_vtbl =
 struct layout_requested_args
 {
     ICoreTextLayoutRequestedEventArgs ICoreTextLayoutRequestedEventArgs;
-    LONG ref;
+    struct winrt_obj core;
     struct layout_request *request;
+};
+static void WINAPI layout_requested_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct layout_requested_args, core ) );
+}
+static const struct winrt_flat_face_entry layout_requested_args_faces[] =
+{
+    { &IID_ICoreTextLayoutRequestedEventArgs,
+      offsetof( struct layout_requested_args, ICoreTextLayoutRequestedEventArgs ) },
+};
+static const struct winrt_type layout_requested_args_type =
+{
+    "Windows.UI.Text.Core.CoreTextLayoutRequestedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, layout_requested_args_destroy, NULL, 0,
+    layout_requested_args_faces, ARRAY_SIZE( layout_requested_args_faces ),
 };
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextLayoutRequestedEventArgs(iface)
-BEGIN_AUX( struct layout_requested_args, ICoreTextLayoutRequestedEventArgs, IID_ICoreTextLayoutRequestedEventArgs )
+BEGIN_WINRT_AUX( struct layout_requested_args, ICoreTextLayoutRequestedEventArgs,
+                 layout_requested_args_type,
+                 L"Windows.UI.Text.Core.CoreTextLayoutRequestedEventArgs" )
 
 static HRESULT WINAPI layout_requested_get_Request( ICoreTextLayoutRequestedEventArgs *iface, ICoreTextLayoutRequest **value )
 { struct layout_requested_args *impl = aux_from( iface ); IInspectable_AddRef( (IInspectable *)(*value = &impl->request->ICoreTextLayoutRequest) ); return S_OK; }
@@ -933,13 +1078,32 @@ static const struct ICoreTextLayoutRequestedEventArgsVtbl layout_requested_args_
 struct text_request
 {
     ICoreTextTextRequest ICoreTextTextRequest;
-    LONG ref;
+    struct winrt_obj core;
     CoreTextRange range;
     HSTRING text;
 };
+static void WINAPI text_request_destroy( struct winrt_obj *obj )
+{
+    struct text_request *impl = CONTAINING_RECORD( obj, struct text_request, core );
+
+    WindowsDeleteString( impl->text );
+    free( impl );
+}
+static const struct winrt_flat_face_entry text_request_faces[] =
+{
+    { &IID_ICoreTextTextRequest, offsetof( struct text_request, ICoreTextTextRequest ) },
+};
+static const struct winrt_type text_request_type =
+{
+    "Windows.UI.Text.Core.CoreTextTextRequest",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, text_request_destroy, NULL, 0,
+    text_request_faces, ARRAY_SIZE( text_request_faces ),
+};
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextTextRequest(iface)
-BEGIN_AUX( struct text_request, ICoreTextTextRequest, IID_ICoreTextTextRequest )
+BEGIN_WINRT_AUX( struct text_request, ICoreTextTextRequest, text_request_type,
+                 L"Windows.UI.Text.Core.CoreTextTextRequest" )
 
 static HRESULT WINAPI text_request_get_Range( ICoreTextTextRequest *iface, CoreTextRange *value )
 { struct text_request *impl = aux_from( iface ); *value = impl->range; return S_OK; }
@@ -978,12 +1142,30 @@ static const struct ICoreTextTextRequestVtbl text_request_vtbl =
 struct text_requested_args
 {
     ICoreTextTextRequestedEventArgs ICoreTextTextRequestedEventArgs;
-    LONG ref;
+    struct winrt_obj core;
     struct text_request *request;
+};
+static void WINAPI text_requested_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct text_requested_args, core ) );
+}
+static const struct winrt_flat_face_entry text_requested_args_faces[] =
+{
+    { &IID_ICoreTextTextRequestedEventArgs,
+      offsetof( struct text_requested_args, ICoreTextTextRequestedEventArgs ) },
+};
+static const struct winrt_type text_requested_args_type =
+{
+    "Windows.UI.Text.Core.CoreTextTextRequestedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, text_requested_args_destroy, NULL, 0,
+    text_requested_args_faces, ARRAY_SIZE( text_requested_args_faces ),
 };
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextTextRequestedEventArgs(iface)
-BEGIN_AUX( struct text_requested_args, ICoreTextTextRequestedEventArgs, IID_ICoreTextTextRequestedEventArgs )
+BEGIN_WINRT_AUX( struct text_requested_args, ICoreTextTextRequestedEventArgs,
+                 text_requested_args_type,
+                 L"Windows.UI.Text.Core.CoreTextTextRequestedEventArgs" )
 
 static HRESULT WINAPI text_requested_get_Request( ICoreTextTextRequestedEventArgs *iface, ICoreTextTextRequest **value )
 { struct text_requested_args *impl = aux_from( iface ); IInspectable_AddRef( (IInspectable *)(*value = &impl->request->ICoreTextTextRequest) ); return S_OK; }
@@ -1004,12 +1186,28 @@ static const struct ICoreTextTextRequestedEventArgsVtbl text_requested_args_vtbl
 struct selection_request
 {
     ICoreTextSelectionRequest ICoreTextSelectionRequest;
-    LONG ref;
+    struct winrt_obj core;
     CoreTextRange selection;
+};
+static void WINAPI selection_request_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct selection_request, core ) );
+}
+static const struct winrt_flat_face_entry selection_request_faces[] =
+{
+    { &IID_ICoreTextSelectionRequest, offsetof( struct selection_request, ICoreTextSelectionRequest ) },
+};
+static const struct winrt_type selection_request_type =
+{
+    "Windows.UI.Text.Core.CoreTextSelectionRequest",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, selection_request_destroy, NULL, 0,
+    selection_request_faces, ARRAY_SIZE( selection_request_faces ),
 };
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextSelectionRequest(iface)
-BEGIN_AUX( struct selection_request, ICoreTextSelectionRequest, IID_ICoreTextSelectionRequest )
+BEGIN_WINRT_AUX( struct selection_request, ICoreTextSelectionRequest, selection_request_type,
+                 L"Windows.UI.Text.Core.CoreTextSelectionRequest" )
 
 static HRESULT WINAPI selection_request_get_Selection( ICoreTextSelectionRequest *iface, CoreTextRange *value )
 { struct selection_request *impl = aux_from( iface ); *value = impl->selection; return S_OK; }
@@ -1039,12 +1237,30 @@ static const struct ICoreTextSelectionRequestVtbl selection_request_vtbl =
 struct selection_requested_args
 {
     ICoreTextSelectionRequestedEventArgs ICoreTextSelectionRequestedEventArgs;
-    LONG ref;
+    struct winrt_obj core;
     struct selection_request *request;
+};
+static void WINAPI selection_requested_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct selection_requested_args, core ) );
+}
+static const struct winrt_flat_face_entry selection_requested_args_faces[] =
+{
+    { &IID_ICoreTextSelectionRequestedEventArgs,
+      offsetof( struct selection_requested_args, ICoreTextSelectionRequestedEventArgs ) },
+};
+static const struct winrt_type selection_requested_args_type =
+{
+    "Windows.UI.Text.Core.CoreTextSelectionRequestedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, selection_requested_args_destroy, NULL, 0,
+    selection_requested_args_faces, ARRAY_SIZE( selection_requested_args_faces ),
 };
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextSelectionRequestedEventArgs(iface)
-BEGIN_AUX( struct selection_requested_args, ICoreTextSelectionRequestedEventArgs, IID_ICoreTextSelectionRequestedEventArgs )
+BEGIN_WINRT_AUX( struct selection_requested_args, ICoreTextSelectionRequestedEventArgs,
+                 selection_requested_args_type,
+                 L"Windows.UI.Text.Core.CoreTextSelectionRequestedEventArgs" )
 
 static HRESULT WINAPI selection_requested_get_Request( ICoreTextSelectionRequestedEventArgs *iface, ICoreTextSelectionRequest **value )
 { struct selection_requested_args *impl = aux_from( iface ); IInspectable_AddRef( (IInspectable *)(*value = &impl->request->ICoreTextSelectionRequest) ); return S_OK; }
@@ -1065,13 +1281,34 @@ static const struct ICoreTextSelectionRequestedEventArgsVtbl selection_requested
 struct composition_segment
 {
     ICoreTextCompositionSegment ICoreTextCompositionSegment;
-    LONG ref;
+    struct winrt_obj core;
     HSTRING preconversion;
     CoreTextRange range;
 };
+static void WINAPI composition_segment_destroy( struct winrt_obj *obj )
+{
+    struct composition_segment *impl =
+        CONTAINING_RECORD( obj, struct composition_segment, core );
+
+    WindowsDeleteString( impl->preconversion );
+    free( impl );
+}
+static const struct winrt_flat_face_entry composition_segment_faces[] =
+{
+    { &IID_ICoreTextCompositionSegment,
+      offsetof( struct composition_segment, ICoreTextCompositionSegment ) },
+};
+static const struct winrt_type composition_segment_type =
+{
+    "Windows.UI.Text.Core.CoreTextCompositionSegment",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, composition_segment_destroy, NULL, 0,
+    composition_segment_faces, ARRAY_SIZE( composition_segment_faces ),
+};
 #undef aux_from
 #define aux_from(iface) aux_from_ICoreTextCompositionSegment(iface)
-BEGIN_AUX( struct composition_segment, ICoreTextCompositionSegment, IID_ICoreTextCompositionSegment )
+BEGIN_WINRT_AUX( struct composition_segment, ICoreTextCompositionSegment, composition_segment_type,
+                 L"Windows.UI.Text.Core.CoreTextCompositionSegment" )
 
 static HRESULT WINAPI segment_get_PreconversionString( ICoreTextCompositionSegment *iface, HSTRING *value )
 { struct composition_segment *impl = aux_from( iface ); *value = hstring_dup( impl->preconversion ); return S_OK; }
@@ -1121,11 +1358,13 @@ static Rect query_layout_text_bounds( struct core_text_edit_context *impl )
     }
 
     args->ICoreTextLayoutRequestedEventArgs.lpVtbl = &layout_requested_args_vtbl;
-    args->ref = 1;
+    winrt_obj_init_flat( &args->core, &layout_requested_args_type,
+                         &args->ICoreTextLayoutRequestedEventArgs );
     args->request = request;
 
     request->ICoreTextLayoutRequest.lpVtbl = &layout_request_vtbl;
-    request->ref = 1;
+    winrt_obj_init_flat( &request->core, &layout_request_type,
+                         &request->ICoreTextLayoutRequest );
     request->bounds = bounds;
     EnterCriticalSection( &impl->cs );
     request->range = impl->composition.StartCaretPosition || impl->composition.EndCaretPosition
@@ -1137,11 +1376,8 @@ static Rect query_layout_text_bounds( struct core_text_edit_context *impl )
 
     ICoreTextLayoutBounds_get_TextBounds( bounds, &result );
 
-    ICoreTextLayoutBounds_Release( bounds );
-    request->ref--;
-    free( request );
-    args->ref--;
-    free( args );
+    winrt_obj_release( &request->core );
+    winrt_obj_release( &args->core );
     return result;
 }
 
@@ -1355,7 +1591,8 @@ HRESULT core_text_edit_context_create( ICoreTextEditContext **out )
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
 
     impl->ICoreTextEditContext.lpVtbl = &core_text_edit_context_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &core_text_edit_context_type,
+                         &impl->ICoreTextEditContext );
     InitializeCriticalSection( &impl->cs );
     list_init( &impl->text_requested );
     list_init( &impl->selection_requested );

@@ -26,14 +26,50 @@ struct core_text_services_manager_statics
 {
     IActivationFactory IActivationFactory_iface;
     ICoreTextServicesManagerStatics ICoreTextServicesManagerStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 struct core_text_services_manager
 {
     ICoreTextServicesManager ICoreTextServicesManager_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static const struct winrt_flat_face_entry core_text_services_manager_statics_faces[] =
+{
+    { &IID_IActivationFactory,
+      offsetof( struct core_text_services_manager_statics, IActivationFactory_iface ) },
+    { &IID_ICoreTextServicesManagerStatics,
+      offsetof( struct core_text_services_manager_statics, ICoreTextServicesManagerStatics_iface ) },
+};
+static const struct winrt_type core_text_services_manager_statics_type =
+{
+    "Windows.UI.Text.Core.CoreTextServicesManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    core_text_services_manager_statics_faces,
+    ARRAY_SIZE( core_text_services_manager_statics_faces ),
+};
+
+static void WINAPI core_text_services_manager_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct core_text_services_manager, core ) );
+}
+
+static const struct winrt_flat_face_entry core_text_services_manager_faces[] =
+{
+    { &IID_ICoreTextServicesManager,
+      offsetof( struct core_text_services_manager, ICoreTextServicesManager_iface ) },
+};
+static const struct winrt_type core_text_services_manager_type =
+{
+    "Windows.UI.Text.Core.CoreTextServicesManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, core_text_services_manager_destroy, NULL, 0,
+    core_text_services_manager_faces, ARRAY_SIZE( core_text_services_manager_faces ),
+};
+
+static struct core_text_services_manager_statics core_text_services_manager_statics;
 
 static inline struct core_text_services_manager_statics *impl_from_IActivationFactory( IActivationFactory *iface )
 {
@@ -48,64 +84,42 @@ static inline struct core_text_services_manager *impl_from_ICoreTextServicesMana
 
 static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
-    struct core_text_services_manager_statics *impl = impl_from_IActivationFactory( iface );
-
     TRACE( "xiface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_ICoreTextServicesManagerStatics ))
-    {
-        *out = &impl->ICoreTextServicesManagerStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &core_text_services_manager_statics.core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
-    struct core_text_services_manager_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &core_text_services_manager_statics.core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
 
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
-    struct core_text_services_manager_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &core_text_services_manager_statics.core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &core_text_services_manager_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    return WindowsCreateString( RuntimeClass_Windows_UI_Text_Core_CoreTextServicesManager,
+                               wcslen( RuntimeClass_Windows_UI_Text_Core_CoreTextServicesManager ),
+                               class_name );
 }
 
 static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
-    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
@@ -135,25 +149,14 @@ static HRESULT WINAPI core_text_services_manager_QueryInterface( ICoreTextServic
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICoreTextServicesManager ))
-    {
-        *out = &impl->ICoreTextServicesManager_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI core_text_services_manager_AddRef( ICoreTextServicesManager *iface )
 {
     struct core_text_services_manager *impl = impl_from_ICoreTextServicesManager( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -161,25 +164,21 @@ static ULONG WINAPI core_text_services_manager_AddRef( ICoreTextServicesManager 
 static ULONG WINAPI core_text_services_manager_Release( ICoreTextServicesManager *iface )
 {
     struct core_text_services_manager *impl = impl_from_ICoreTextServicesManager( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!impl->ref)
-    {
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI core_text_services_manager_GetIids( ICoreTextServicesManager *iface, ULONG *iid_count, IID **iids )
 {
-    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &core_text_services_manager_type, iid_count, iids );
 }
 
 static HRESULT WINAPI core_text_services_manager_GetRuntimeClassName( ICoreTextServicesManager *iface, HSTRING *class_name )
 {
-    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
-    return E_NOTIMPL;
+    return WindowsCreateString( RuntimeClass_Windows_UI_Text_Core_CoreTextServicesManager,
+                               wcslen( RuntimeClass_Windows_UI_Text_Core_CoreTextServicesManager ),
+                               class_name );
 }
 
 static HRESULT WINAPI core_text_services_manager_GetTrustLevel( ICoreTextServicesManager *iface, TrustLevel *trust_level )
@@ -239,7 +238,8 @@ static HRESULT WINAPI core_text_services_manager_statics_GetForCurrentView( ICor
     if (!(manager = calloc( 1, sizeof(*manager) ))) return E_OUTOFMEMORY;
 
     manager->ICoreTextServicesManager_iface.lpVtbl = &core_text_services_manager_vtbl;
-    manager->ref = 1;
+    winrt_obj_init_flat( &manager->core, &core_text_services_manager_type,
+                         &manager->ICoreTextServicesManager_iface );
 
     *out = &manager->ICoreTextServicesManager_iface;
 
@@ -263,7 +263,13 @@ static struct core_text_services_manager_statics core_text_services_manager_stat
 {
     {&factory_vtbl},
     {&core_text_services_manager_statics_vtbl},
-    1,
 };
+
+void core_text_services_object_init( void )
+{
+    winrt_obj_init_flat( &core_text_services_manager_statics.core,
+                         &core_text_services_manager_statics_type,
+                         &core_text_services_manager_statics.IActivationFactory_iface );
+}
 
 IActivationFactory *core_text_services_manager_factory = &core_text_services_manager_statics.IActivationFactory_iface;

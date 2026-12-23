@@ -37,6 +37,8 @@
 #include "windows.ui.viewmanagement.core.h"
 #include "windows.ui.text.core.h"
 
+#include "wine/winrt_object.h"
+
 struct vector_iids
 {
     const GUID *vector;
@@ -48,6 +50,7 @@ extern HRESULT vector_create(const struct vector_iids *iids, void **out);
 
 extern IActivationFactory *core_text_services_manager_factory;
 extern HRESULT core_text_edit_context_create( ICoreTextEditContext **out );
+void core_text_services_object_init( void );
 
 #define DEFINE_IINSPECTABLE_(pfx, iface_type, impl_type, impl_from, iface_mem, expr)        \
     static inline impl_type *impl_from(iface_type *iface)                                   \

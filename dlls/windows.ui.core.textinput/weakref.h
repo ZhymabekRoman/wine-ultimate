@@ -22,6 +22,8 @@
 
 #include "weakreference.h"
 
+struct winrt_obj;
+
 struct weak_reference_source
 {
     IWeakReferenceSource IWeakReferenceSource_iface;
@@ -29,10 +31,9 @@ struct weak_reference_source
 };
 
 /* Initialize a IWeakReferenceSource with the object to manage */
-HRESULT weak_reference_source_init( struct weak_reference_source *source, IUnknown *object );
-/* Add a strong reference to the managed object */
-ULONG weak_reference_strong_add_ref( struct weak_reference_source *source );
-/* Release a strong reference to the managed object */
-ULONG weak_reference_strong_release( struct weak_reference_source *source );
+HRESULT weak_reference_source_init( struct weak_reference_source *source, IUnknown *object,
+                                    struct winrt_obj *target );
+/* Clear the weak reference when the managed object is destroyed */
+void weak_reference_source_clear( struct weak_reference_source *source );
 
 #endif /* __WINE_WEAKREF_H */

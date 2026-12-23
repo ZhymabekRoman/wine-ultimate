@@ -24,9 +24,11 @@
 #include "winuser.h"
 #include "imm.h"
 #include "winstring.h"
+#include "objbase.h"
 #include "roapi.h"
 #include "weakreference.h"
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 #define WIDL_using_Windows_UI_ViewManagement_Core
 #define WIDL_using_Windows_Foundation
@@ -411,6 +413,258 @@ static void test_CoreTextEditContext_IME(void)
     UnregisterClassW(class_name, wc.hInstance);
 }
 
+static BOOL iid_list_has( const IID *iids, ULONG count, const IID *want )
+{
+    ULONG i;
+
+    for (i = 0; i < count; i++)
+        if (IsEqualGUID( &iids[i], want )) return TRUE;
+    return FALSE;
+}
+
+static BOOL check_rcn( unsigned int line, void *obj, const WCHAR *want )
+{
+    HSTRING cls = NULL;
+    const WCHAR *raw;
+    HRESULT hr;
+
+    hr = IInspectable_GetRuntimeClassName( (IInspectable *)obj, &cls );
+    ok_(__FILE__, line)( hr == S_OK && cls, "GetRuntimeClassName hr %#lx.\n", hr );
+    if (!cls) return FALSE;
+    raw = WindowsGetStringRawBuffer( cls, NULL );
+    if (raw && lstrcmpW( raw, want ) == 0)
+    {
+        WindowsDeleteString( cls );
+        return TRUE;
+    }
+    ok_(__FILE__, line)( FALSE, "runtime class %s, expected %s.\n",
+                         wine_dbgstr_w( raw ), wine_dbgstr_w( want ) );
+    WindowsDeleteString( cls );
+    return FALSE;
+}
+
+static void test_winrt_flat_faces( void )
+{
+    static const GUID bogus_iid =
+        { 0x0badf002, 0x5678, 0x1234, { 0x91, 0x82, 0x73, 0x64, 0x55, 0x46, 0x37, 0x28 } };
+    IActivationFactory *factory;
+    ICoreInputViewStatics *view_statics;
+    ICoreTextServicesManagerStatics *svc_statics;
+    ICoreTextServicesManager *manager;
+    ICoreTextEditContext *context;
+    IVectorView_CoreInputViewOcclusion *occlusions;
+    IIterable_CoreInputViewOcclusion *iterable;
+    IIterator_CoreInputViewOcclusion *iterator;
+    ICoreInputView *view;
+    IWeakReferenceSource *source;
+    IWeakReference *weak;
+    IInspectable *resolved;
+    IUnknown *unk;
+    IID *iids;
+    HSTRING str;
+    ULONG count;
+    HRESULT hr;
+
+    /* CoreInputView statics factory */
+    hr = WindowsCreateString( RuntimeClass_Windows_UI_ViewManagement_Core_CoreInputView,
+                              wcslen( RuntimeClass_Windows_UI_ViewManagement_Core_CoreInputView ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK || broken( hr == REGDB_E_CLASSNOTREG ), "got hr %#lx.\n", hr );
+    if (FAILED( hr )) return;
+
+    count = 0; iids = NULL;
+    hr = IActivationFactory_GetIids( factory, &count, &iids );
+    ok( hr == S_OK && count == 2 && iids, "factory GetIids hr %#lx count %lu.\n", hr, count );
+    if (iids)
+    {
+        ok( iid_list_has( iids, count, &IID_IActivationFactory ), "missing IActivationFactory.\n" );
+        ok( iid_list_has( iids, count, &IID_ICoreInputViewStatics ), "missing ICoreInputViewStatics.\n" );
+        CoTaskMemFree( iids );
+    }
+    ok( check_rcn( __LINE__, factory, RuntimeClass_Windows_UI_ViewManagement_Core_CoreInputView ),
+        "factory runtime class.\n" );
+    unk = (void *)0xdeadbeef;
+    hr = IUnknown_QueryInterface( (IUnknown *)factory, &bogus_iid, (void **)&unk );
+    ok( hr == E_NOINTERFACE && !unk, "factory bogus QI hr %#lx out %p.\n", hr, unk );
+    unk = (void *)0xdeadbeef;
+    hr = IUnknown_QueryInterface( (IUnknown *)factory, &IID_IReferenceTracker_wine, (void **)&unk );
+    ok( hr == S_OK && unk, "factory tracker QI hr %#lx out %p.\n", hr, unk );
+    if (unk) IUnknown_Release( unk );
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_ICoreInputViewStatics,
+                                            (void **)&view_statics );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = ICoreInputViewStatics_GetForCurrentView( view_statics, &view );
+    ok( hr == S_OK && view, "GetForCurrentView hr %#lx view %p.\n", hr, view );
+    if (!view) goto done_view_statics;
+
+    count = 0; iids = NULL;
+    hr = IInspectable_GetIids( (IInspectable *)view, &count, &iids );
+    ok( hr == S_OK && count == 5 && iids, "view GetIids hr %#lx count %lu.\n", hr, count );
+    if (iids)
+    {
+        ok( iid_list_has( iids, count, &IID_ICoreInputView ), "missing ICoreInputView.\n" );
+        ok( iid_list_has( iids, count, &IID_ICoreInputView2 ), "missing ICoreInputView2.\n" );
+        ok( iid_list_has( iids, count, &IID_ICoreInputView3 ), "missing ICoreInputView3.\n" );
+        ok( iid_list_has( iids, count, &IID_ICoreInputView4 ), "missing ICoreInputView4.\n" );
+        ok( iid_list_has( iids, count, &IID_IWeakReferenceSource ), "missing IWeakReferenceSource.\n" );
+        CoTaskMemFree( iids );
+    }
+    ok( check_rcn( __LINE__, view, RuntimeClass_Windows_UI_ViewManagement_Core_CoreInputView ),
+        "view runtime class.\n" );
+    unk = (void *)0xdeadbeef;
+    hr = IUnknown_QueryInterface( (IUnknown *)view, &bogus_iid, (void **)&unk );
+    ok( hr == E_NOINTERFACE && !unk, "view bogus QI hr %#lx out %p.\n", hr, unk );
+    unk = (void *)0xdeadbeef;
+    hr = IUnknown_QueryInterface( (IUnknown *)view, &IID_IReferenceTracker_wine, (void **)&unk );
+    ok( hr == S_OK && unk, "view tracker QI hr %#lx out %p.\n", hr, unk );
+    if (unk) IUnknown_Release( unk );
+
+    /* occlusions vector view (dynamic faces) and iterator */
+    hr = ICoreInputView_GetCoreInputViewOcclusions( view, &occlusions );
+    ok( hr == S_OK && occlusions, "GetCoreInputViewOcclusions hr %#lx.\n", hr );
+    if (occlusions)
+    {
+        count = 0; iids = NULL;
+        hr = IInspectable_GetIids( (IInspectable *)occlusions, &count, &iids );
+        ok( hr == S_OK && count == 2 && iids, "view vector GetIids hr %#lx count %lu.\n", hr, count );
+        if (iids)
+        {
+            ok( iid_list_has( iids, count, &IID_IVectorView_CoreInputViewOcclusion ),
+                "missing IVectorView face IID.\n" );
+            ok( iid_list_has( iids, count, &IID_IIterable_CoreInputViewOcclusion ),
+                "missing IIterable face IID.\n" );
+            CoTaskMemFree( iids );
+        }
+        hr = IVectorView_CoreInputViewOcclusion_QueryInterface( occlusions,
+                &IID_IIterable_CoreInputViewOcclusion, (void **)&iterable );
+        ok( hr == S_OK && iterable, "view iterable QI hr %#lx.\n", hr );
+        if (iterable)
+        {
+            hr = IIterable_CoreInputViewOcclusion_First( iterable, &iterator );
+            ok( hr == S_OK && iterator, "iterable First hr %#lx iter %p.\n", hr, iterator );
+            if (iterator)
+            {
+                count = 0; iids = NULL;
+                hr = IInspectable_GetIids( (IInspectable *)iterator, &count, &iids );
+                ok( hr == S_OK && count == 1 && iids, "iterator GetIids hr %#lx count %lu.\n", hr, count );
+                if (iids)
+                {
+                    ok( IsEqualGUID( &iids[0], &IID_IIterator_CoreInputViewOcclusion ),
+                        "iterator IID mismatch.\n" );
+                    CoTaskMemFree( iids );
+                }
+                unk = (void *)0xdeadbeef;
+                hr = IIterator_CoreInputViewOcclusion_QueryInterface( iterator,
+                        &IID_IIterator_CoreInputViewOcclusion, (void **)&unk );
+                ok( hr == S_OK && unk == (void *)iterator, "iterator self QI hr %#lx out %p.\n",
+                    hr, unk );
+                if (unk) IUnknown_Release( unk );
+                unk = (void *)0xdeadbeef;
+                hr = IUnknown_QueryInterface( (IUnknown *)iterator, &bogus_iid, (void **)&unk );
+                ok( hr == E_NOINTERFACE && !unk, "iterator bogus QI hr %#lx out %p.\n", hr, unk );
+                IIterator_CoreInputViewOcclusion_Release( iterator );
+            }
+            IIterable_CoreInputViewOcclusion_Release( iterable );
+        }
+        IVectorView_CoreInputViewOcclusion_Release( occlusions );
+    }
+
+    /* weak reference resolves while alive and returns S_OK NULL after death */
+    hr = ICoreInputView_QueryInterface( view, &IID_IWeakReferenceSource, (void **)&source );
+    ok( hr == S_OK && source, "weak source QI hr %#lx.\n", hr );
+    hr = IWeakReferenceSource_GetWeakReference( source, &weak );
+    ok( hr == S_OK && weak, "GetWeakReference hr %#lx.\n", hr );
+    resolved = (void *)0xdeadbeef;
+    hr = IWeakReference_Resolve( weak, &IID_ICoreInputView, &resolved );
+    ok( hr == S_OK && resolved, "Resolve(alive) hr %#lx out %p.\n", hr, resolved );
+    if (resolved) IUnknown_Release( (IUnknown *)resolved );
+    IUnknown_Release( (IUnknown *)source );
+    ICoreInputView_Release( view );
+
+    resolved = (void *)0xdeadbeef;
+    hr = IWeakReference_Resolve( weak, &IID_ICoreInputView, &resolved );
+    ok( hr == S_OK && !resolved, "Resolve(dead) hr %#lx out %p.\n", hr, resolved );
+    IWeakReference_Release( weak );
+
+done_view_statics:
+    ICoreInputViewStatics_Release( view_statics );
+    IActivationFactory_Release( factory );
+
+    /* CoreTextServicesManager statics and instance */
+    hr = WindowsCreateString( RuntimeClass_Windows_UI_Text_Core_CoreTextServicesManager,
+                              wcslen( RuntimeClass_Windows_UI_Text_Core_CoreTextServicesManager ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+
+    count = 0; iids = NULL;
+    hr = IActivationFactory_GetIids( factory, &count, &iids );
+    ok( hr == S_OK && count == 2 && iids, "svc factory GetIids hr %#lx count %lu.\n", hr, count );
+    if (iids)
+    {
+        ok( iid_list_has( iids, count, &IID_IActivationFactory ), "missing IActivationFactory.\n" );
+        ok( iid_list_has( iids, count, &IID_ICoreTextServicesManagerStatics ),
+            "missing ICoreTextServicesManagerStatics.\n" );
+        CoTaskMemFree( iids );
+    }
+    ok( check_rcn( __LINE__, factory, RuntimeClass_Windows_UI_Text_Core_CoreTextServicesManager ),
+        "svc factory runtime class.\n" );
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_ICoreTextServicesManagerStatics,
+                                            (void **)&svc_statics );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = ICoreTextServicesManagerStatics_GetForCurrentView( svc_statics, &manager );
+    ok( hr == S_OK && manager, "svc GetForCurrentView hr %#lx.\n", hr );
+    if (manager)
+    {
+        count = 0; iids = NULL;
+        hr = IInspectable_GetIids( (IInspectable *)manager, &count, &iids );
+        ok( hr == S_OK && count == 1 && iids, "manager GetIids hr %#lx count %lu.\n", hr, count );
+        if (iids)
+        {
+            ok( IsEqualGUID( &iids[0], &IID_ICoreTextServicesManager ), "manager IID mismatch.\n" );
+            CoTaskMemFree( iids );
+        }
+        ok( check_rcn( __LINE__, manager, RuntimeClass_Windows_UI_Text_Core_CoreTextServicesManager ),
+            "manager runtime class.\n" );
+        {
+            TrustLevel level = (TrustLevel)0xdeadbeef;
+            hr = IInspectable_GetTrustLevel( (IInspectable *)manager, &level );
+            ok( hr == S_OK && level == FullTrust, "manager trust hr %#lx level %u.\n", hr, level );
+        }
+        hr = ICoreTextServicesManager_CreateEditContext( manager, &context );
+        ok( hr == S_OK && context, "CreateEditContext hr %#lx.\n", hr );
+        if (context)
+        {
+            count = 0; iids = NULL;
+            hr = IInspectable_GetIids( (IInspectable *)context, &count, &iids );
+            ok( hr == S_OK && count == 1 && iids, "context GetIids hr %#lx count %lu.\n", hr, count );
+            if (iids)
+            {
+                ok( IsEqualGUID( &iids[0], &IID_ICoreTextEditContext ), "context IID mismatch.\n" );
+                CoTaskMemFree( iids );
+            }
+            ok( check_rcn( __LINE__, context, RuntimeClass_Windows_UI_Text_Core_CoreTextEditContext ),
+                "context runtime class.\n" );
+            unk = (void *)0xdeadbeef;
+            hr = IUnknown_QueryInterface( (IUnknown *)context, &bogus_iid, (void **)&unk );
+            ok( hr == E_NOINTERFACE && !unk, "context bogus QI hr %#lx out %p.\n", hr, unk );
+            unk = (void *)0xdeadbeef;
+            hr = IUnknown_QueryInterface( (IUnknown *)context, &IID_IReferenceTracker_wine, (void **)&unk );
+            ok( hr == S_OK && unk, "context tracker QI hr %#lx out %p.\n", hr, unk );
+            if (unk) IUnknown_Release( unk );
+            ICoreTextEditContext_Release( context );
+        }
+        ICoreTextServicesManager_Release( manager );
+    }
+    ICoreTextServicesManagerStatics_Release( svc_statics );
+    IActivationFactory_Release( factory );
+}
+
 START_TEST(textinput)
 {
     HRESULT hr;
@@ -423,6 +677,7 @@ START_TEST(textinput)
     test_CoreTextServicesManager();
     test_CoreTextEditContext();
     test_CoreTextEditContext_IME();
+    test_winrt_flat_faces();
 
     RoUninitialize();
 }

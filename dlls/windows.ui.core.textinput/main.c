@@ -30,6 +30,31 @@ struct core_input_view
     ICoreInputView3 ICoreInputView3_iface;
     ICoreInputView4 ICoreInputView4_iface;
     struct weak_reference_source weak_reference_source;
+    struct winrt_obj core;
+};
+
+static void WINAPI core_input_view_destroy(struct winrt_obj *obj)
+{
+    struct core_input_view *impl = CONTAINING_RECORD(obj, struct core_input_view, core);
+
+    weak_reference_source_clear(&impl->weak_reference_source);
+    free(impl);
+}
+
+static const struct winrt_flat_face_entry core_input_view_faces[] =
+{
+    { &IID_ICoreInputView, offsetof(struct core_input_view, ICoreInputView_iface) },
+    { &IID_ICoreInputView2, offsetof(struct core_input_view, ICoreInputView2_iface) },
+    { &IID_ICoreInputView3, offsetof(struct core_input_view, ICoreInputView3_iface) },
+    { &IID_ICoreInputView4, offsetof(struct core_input_view, ICoreInputView4_iface) },
+    { &IID_IWeakReferenceSource, offsetof(struct core_input_view, weak_reference_source) },
+};
+static const struct winrt_type core_input_view_type =
+{
+    "Windows.UI.ViewManagement.Core.CoreInputView",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, core_input_view_destroy, NULL, 0,
+    core_input_view_faces, ARRAY_SIZE(core_input_view_faces),
 };
 
 static inline struct core_input_view *impl_from_ICoreInputView(ICoreInputView *iface)
@@ -43,46 +68,14 @@ static HRESULT WINAPI core_input_view_QueryInterface(ICoreInputView *iface, REFI
 
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
 
-    *out = NULL;
-
-    if (IsEqualGUID(iid, &IID_IUnknown)
-        || IsEqualGUID(iid, &IID_IInspectable)
-        || IsEqualGUID(iid, &IID_IAgileObject)
-        || IsEqualGUID(iid, &IID_ICoreInputView))
-    {
-        *out = &impl->ICoreInputView_iface;
-    }
-    else if (IsEqualGUID(iid, &IID_ICoreInputView2))
-    {
-        *out = &impl->ICoreInputView2_iface;
-    }
-    else if (IsEqualGUID(iid, &IID_ICoreInputView3))
-    {
-        *out = &impl->ICoreInputView3_iface;
-    }
-    else if (IsEqualGUID(iid, &IID_ICoreInputView4))
-    {
-        *out = &impl->ICoreInputView4_iface;
-    }
-    else if (IsEqualGUID(iid, &IID_IWeakReferenceSource))
-    {
-        *out = &impl->weak_reference_source.IWeakReferenceSource_iface;
-    }
-
-    if (*out)
-    {
-        IUnknown_AddRef((IUnknown *)*out);
-        return S_OK;
-    }
-
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi(&impl->core, iface, iid, out);
 }
 
 static ULONG WINAPI core_input_view_AddRef(ICoreInputView *iface)
 {
     struct core_input_view *impl = impl_from_ICoreInputView(iface);
-    ULONG ref = weak_reference_strong_add_ref(&impl->weak_reference_source);
+    ULONG ref = winrt_obj_addref(&impl->core);
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -90,31 +83,28 @@ static ULONG WINAPI core_input_view_AddRef(ICoreInputView *iface)
 static ULONG WINAPI core_input_view_Release(ICoreInputView *iface)
 {
     struct core_input_view *impl = impl_from_ICoreInputView(iface);
-    ULONG ref = weak_reference_strong_release(&impl->weak_reference_source);
+    ULONG ref = winrt_obj_release(&impl->core);
 
     TRACE("iface %p, ref %lu.\n", iface, ref);
-
-    if (!ref)
-        free(impl);
     return ref;
 }
 
 static HRESULT WINAPI core_input_view_GetIids(ICoreInputView *iface, ULONG *iid_count, IID **iids)
 {
-    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids(&core_input_view_type, iid_count, iids);
 }
 
 static HRESULT WINAPI core_input_view_GetRuntimeClassName(ICoreInputView *iface, HSTRING *class_name)
 {
-    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
-    return E_NOTIMPL;
+    return WindowsCreateString(RuntimeClass_Windows_UI_ViewManagement_Core_CoreInputView,
+                               wcslen(RuntimeClass_Windows_UI_ViewManagement_Core_CoreInputView),
+                               class_name);
 }
 
 static HRESULT WINAPI core_input_view_GetTrustLevel(ICoreInputView *iface, TrustLevel *trust_level)
 {
-    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI core_input_view_add_OcclusionsChanged(ICoreInputView *iface,
@@ -337,8 +327,25 @@ struct core_input_view_statics
 {
     IActivationFactory IActivationFactory_iface;
     ICoreInputViewStatics ICoreInputViewStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static const struct winrt_flat_face_entry core_input_view_statics_faces[] =
+{
+    { &IID_IActivationFactory,
+      offsetof(struct core_input_view_statics, IActivationFactory_iface) },
+    { &IID_ICoreInputViewStatics,
+      offsetof(struct core_input_view_statics, ICoreInputViewStatics_iface) },
+};
+static const struct winrt_type core_input_view_statics_type =
+{
+    "Windows.UI.ViewManagement.Core.CoreInputView",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    core_input_view_statics_faces, ARRAY_SIZE(core_input_view_statics_faces),
+};
+
+static struct core_input_view_statics core_input_view_statics;
 
 static inline struct core_input_view_statics *impl_from_IActivationFactory(IActivationFactory *iface)
 {
@@ -347,64 +354,42 @@ static inline struct core_input_view_statics *impl_from_IActivationFactory(IActi
 
 static HRESULT WINAPI factory_QueryInterface(IActivationFactory *iface, REFIID iid, void **out)
 {
-    struct core_input_view_statics *impl = impl_from_IActivationFactory(iface);
-
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown)
-        || IsEqualGUID(iid, &IID_IAgileObject)
-        || IsEqualGUID(iid, &IID_IInspectable)
-        || IsEqualGUID(iid, &IID_IActivationFactory))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IActivationFactory_AddRef(*out);
-        return S_OK;
-    }
-
-    if (IsEqualGUID(iid, &IID_ICoreInputViewStatics))
-    {
-        *out = &impl->ICoreInputViewStatics_iface;
-        ICoreInputViewStatics_AddRef(*out);
-        return S_OK;
-    }
-
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi(&core_input_view_statics.core, iface, iid, out);
 }
 
 static ULONG WINAPI factory_AddRef(IActivationFactory *iface)
 {
-    struct core_input_view_statics *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref(&core_input_view_statics.core);
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
 
 static ULONG WINAPI factory_Release(IActivationFactory *iface)
 {
-    struct core_input_view_statics *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release(&core_input_view_statics.core);
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids(IActivationFactory *iface, ULONG *iid_count, IID **iids)
 {
-    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
-    return E_NOTIMPL;
+    return winrt_obj_get_iids(&core_input_view_statics_type, iid_count, iids);
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName(IActivationFactory *iface, HSTRING *class_name)
 {
-    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
-    return E_NOTIMPL;
+    return WindowsCreateString(RuntimeClass_Windows_UI_ViewManagement_Core_CoreInputView,
+                               wcslen(RuntimeClass_Windows_UI_ViewManagement_Core_CoreInputView),
+                               class_name);
 }
 
 static HRESULT WINAPI factory_GetTrustLevel(IActivationFactory *iface, TrustLevel *trust_level)
 {
-    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
-    return E_NOTIMPL;
+    if (trust_level) *trust_level = BaseTrust;
+    return S_OK;
 }
 
 static HRESULT WINAPI factory_ActivateInstance(IActivationFactory *iface, IInspectable **instance)
@@ -447,9 +432,11 @@ static HRESULT WINAPI core_input_view_statics_GetForCurrentView(ICoreInputViewSt
     view->ICoreInputView2_iface.lpVtbl = &core_input_view2_vtbl;
     view->ICoreInputView3_iface.lpVtbl = &core_input_view3_vtbl;
     view->ICoreInputView4_iface.lpVtbl = &core_input_view4_vtbl;
+    winrt_obj_init_flat(&view->core, &core_input_view_type, &view->ICoreInputView_iface);
 
     if (FAILED(hr = weak_reference_source_init(&view->weak_reference_source,
-                                               (IUnknown *)&view->ICoreInputView_iface)))
+                                               (IUnknown *)&view->ICoreInputView_iface,
+                                               &view->core)))
     {
         *result = NULL;
         free(view);
@@ -477,10 +464,25 @@ static struct core_input_view_statics core_input_view_statics =
 {
     {&factory_vtbl},
     {&core_input_view_statics_vtbl},
-    1,
 };
 
 static IActivationFactory *core_input_view_factory = &core_input_view_statics.IActivationFactory_iface;
+
+static void core_input_view_object_init(void)
+{
+    winrt_obj_init_flat(&core_input_view_statics.core, &core_input_view_statics_type,
+                        &core_input_view_statics.IActivationFactory_iface);
+}
+
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
+{
+    if (reason == DLL_PROCESS_ATTACH)
+    {
+        core_input_view_object_init();
+        core_text_services_object_init();
+    }
+    return TRUE;
+}
 
 HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **out)
 {
