@@ -38,7 +38,26 @@ struct app_data_paths
 {
     IAppDataPaths IAppDataPaths_iface;
     IInspectable IAppDataPaths_Real_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI app_data_paths_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct app_data_paths, core ) );
+}
+
+static const struct winrt_flat_face_entry app_data_paths_faces[] =
+{
+    { &IID_IAppDataPaths, offsetof( struct app_data_paths, IAppDataPaths_iface ) },
+    { &IID_IAppDataPaths_Real, offsetof( struct app_data_paths, IAppDataPaths_Real_iface ) },
+};
+static const GUID *const app_data_paths_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type app_data_paths_type =
+{
+    "Windows.Storage.AppDataPaths", NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, app_data_paths_destroy,
+    app_data_paths_reject_iids, ARRAY_SIZE( app_data_paths_reject_iids ),
+    app_data_paths_faces, ARRAY_SIZE( app_data_paths_faces ),
 };
 
 static inline struct app_data_paths *impl_from_IAppDataPaths( IAppDataPaths *iface )
@@ -98,49 +117,24 @@ static HRESULT WINAPI app_data_paths_QueryInterface( IAppDataPaths *iface, REFII
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAppDataPaths ))
-    {
-        *out = &impl->IAppDataPaths_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IAppDataPaths_Real ))
-    {
-        *out = &impl->IAppDataPaths_Real_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI app_data_paths_AddRef( IAppDataPaths *iface )
 {
     struct app_data_paths *impl = impl_from_IAppDataPaths( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI app_data_paths_Release( IAppDataPaths *iface )
 {
     struct app_data_paths *impl = impl_from_IAppDataPaths( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI app_data_paths_GetIids( IAppDataPaths *iface, ULONG *iid_count, IID **iids )
 {
-    if (!iid_count || !iids) return E_INVALIDARG;
-    *iid_count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &app_data_paths_type, iid_count, iids );
 }
 
 static HRESULT WINAPI app_data_paths_GetRuntimeClassName( IAppDataPaths *iface, HSTRING *class_name )
@@ -312,7 +306,22 @@ struct app_data_paths_statics
     IActivationFactory IActivationFactory_iface;
     IAppDataPathsStatics IAppDataPathsStatics_iface;
     IInspectable IAppDataPathsStatics_Real_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry app_data_paths_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct app_data_paths_statics, IActivationFactory_iface ) },
+    { &IID_IAppDataPathsStatics, offsetof( struct app_data_paths_statics, IAppDataPathsStatics_iface ) },
+    { &IID_IAppDataPathsStatics_Real, offsetof( struct app_data_paths_statics, IAppDataPathsStatics_Real_iface ) },
+};
+static const GUID *const app_data_paths_statics_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type app_data_paths_statics_type =
+{
+    "Windows.Storage.AppDataPaths", NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    app_data_paths_statics_reject_iids, ARRAY_SIZE( app_data_paths_statics_reject_iids ),
+    app_data_paths_statics_faces, ARRAY_SIZE( app_data_paths_statics_faces ),
 };
 
 static inline struct app_data_paths_statics *impl_from_IActivationFactory_AppDataPaths( IActivationFactory *iface )
@@ -331,53 +340,25 @@ static HRESULT WINAPI app_data_paths_factory_QueryInterface( IActivationFactory 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IAppDataPathsStatics ))
-    {
-        *out = &impl->IAppDataPathsStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IAppDataPathsStatics_Real ))
-    {
-        *out = &impl->IAppDataPathsStatics_Real_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI app_data_paths_factory_AddRef( IActivationFactory *iface )
 {
     struct app_data_paths_statics *impl = impl_from_IActivationFactory_AppDataPaths( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI app_data_paths_factory_Release( IActivationFactory *iface )
 {
     struct app_data_paths_statics *impl = impl_from_IActivationFactory_AppDataPaths( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI app_data_paths_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    if (!iid_count || !iids) return E_INVALIDARG;
-    *iid_count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &app_data_paths_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI app_data_paths_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -422,7 +403,7 @@ static HRESULT WINAPI app_data_paths_statics_GetCurrent( IAppDataPathsStatics *i
 
     impl->IAppDataPaths_iface.lpVtbl = &app_data_paths_vtbl;
     impl->IAppDataPaths_Real_iface.lpVtbl = (const IInspectableVtbl *)app_data_paths_real_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &app_data_paths_type, &impl->IAppDataPaths_iface );
     *value = &impl->IAppDataPaths_iface;
     return S_OK;
 }
@@ -461,7 +442,7 @@ static HRESULT WINAPI app_data_paths_statics_real_GetDefault( IInspectable *ifac
 
     impl->IAppDataPaths_iface.lpVtbl = &app_data_paths_vtbl;
     impl->IAppDataPaths_Real_iface.lpVtbl = (const IInspectableVtbl *)app_data_paths_real_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &app_data_paths_type, &impl->IAppDataPaths_iface );
     *value = &impl->IAppDataPaths_Real_iface;
     return S_OK;
 }
@@ -498,8 +479,13 @@ static struct app_data_paths_statics app_data_paths_statics_obj =
     {&app_data_paths_factory_vtbl},
     {&app_data_paths_statics_vtbl},
     {(const IInspectableVtbl *)app_data_paths_statics_real_vtbl},
-    1,
 };
 
 IActivationFactory *app_data_paths_factory = &app_data_paths_statics_obj.IActivationFactory_iface;
+
+void storage_appdata_object_init( void )
+{
+    winrt_obj_init_flat_refs( &app_data_paths_statics_obj.core, &app_data_paths_statics_type,
+                              &app_data_paths_statics_obj.IActivationFactory_iface, 1 );
+}
 

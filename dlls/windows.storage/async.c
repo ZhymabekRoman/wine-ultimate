@@ -37,7 +37,7 @@ struct async_op
 {
     IInspectable IInspectable_iface;
     IAsyncInfo IAsyncInfo_iface;
-    LONG ref;
+    struct winrt_obj core;
     IID iid;
     const WCHAR *class_name;
     enum async_kind kind;
@@ -56,6 +56,52 @@ struct async_op
     } result;
 };
 
+static void WINAPI async_op_destroy( struct winrt_obj *obj )
+{
+    struct async_op *impl = CONTAINING_RECORD( obj, struct async_op, core );
+
+    if (impl->completed_handler)
+        IUnknown_Release( impl->completed_handler );
+    if ((impl->kind == ASYNC_INSPECTABLE || impl->kind == ASYNC_PROGRESS_BUFFER) && impl->result.inspectable)
+        IInspectable_Release( impl->result.inspectable );
+    if (impl->kind == ASYNC_HSTRING && impl->result.hstr)
+        WindowsDeleteString( impl->result.hstr );
+
+    DeleteCriticalSection( &impl->cs );
+    free( impl );
+}
+
+/* The operation face IID is selected per instance (parameterized
+ * IAsyncOperation<T>/IAsyncOperationWithProgress<T,U> projections), so the flat
+ * table carries only the stable IAsyncInfo slot and the per-instance hook
+ * serves impl->iid.  It also owns the tracker arm and declines it, matching the
+ * pre-migration async helper behaviour. */
+static const struct winrt_flat_face_entry async_op_faces[] =
+{
+    { NULL, offsetof( struct async_op, IInspectable_iface ) },
+    { &IID_IAsyncInfo, offsetof( struct async_op, IAsyncInfo_iface ) },
+};
+static const struct winrt_type async_op_type =
+{
+    "Windows.Foundation.IAsyncOperation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, async_op_destroy, NULL, 0,
+    async_op_faces, ARRAY_SIZE( async_op_faces ),
+};
+static HRESULT WINAPI async_op_dynamic_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct async_op *impl = CONTAINING_RECORD( obj, struct async_op, core );
+
+    if (IsEqualGUID( iid, &impl->iid ))
+    {
+        *out = &impl->IInspectable_iface;
+        winrt_obj_addref( obj );
+        return S_OK;
+    }
+    if (out) *out = NULL;
+    return E_NOINTERFACE;
+}
+
 static inline struct async_op *impl_from_IInspectable( IInspectable *iface )
 {
     return CONTAINING_RECORD( iface, struct async_op, IInspectable_iface );
@@ -72,32 +118,14 @@ static HRESULT WINAPI async_op_QueryInterface( IInspectable *iface, REFIID iid, 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &impl->iid ))
-    {
-        *out = &impl->IInspectable_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = &impl->IAsyncInfo_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    TRACE( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI async_op_AddRef( IInspectable *iface )
 {
     struct async_op *impl = impl_from_IInspectable( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -105,22 +133,8 @@ static ULONG WINAPI async_op_AddRef( IInspectable *iface )
 static ULONG WINAPI async_op_Release( IInspectable *iface )
 {
     struct async_op *impl = impl_from_IInspectable( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->completed_handler)
-            IUnknown_Release( impl->completed_handler );
-        if ((impl->kind == ASYNC_INSPECTABLE || impl->kind == ASYNC_PROGRESS_BUFFER) && impl->result.inspectable)
-            IInspectable_Release( impl->result.inspectable );
-        if (impl->kind == ASYNC_HSTRING && impl->result.hstr)
-            WindowsDeleteString( impl->result.hstr );
-
-        DeleteCriticalSection( &impl->cs );
-        free( impl );
-    }
-
     return ref;
 }
 
@@ -548,7 +562,8 @@ static struct async_op *async_op_alloc( const GUID *iid, const WCHAR *class_name
     if (!(impl = calloc( 1, sizeof(*impl) ))) return NULL;
     impl->IInspectable_iface.lpVtbl = (const IInspectableVtbl *)vtbl;
     impl->IAsyncInfo_iface.lpVtbl = &async_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &async_op_type, &impl->IInspectable_iface );
+    impl->core.tracker_face = async_op_dynamic_face;
     impl->iid = *iid;
     impl->class_name = class_name;
     impl->kind = kind;

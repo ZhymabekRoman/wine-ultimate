@@ -29,6 +29,12 @@ WINE_DEFAULT_DEBUG_CHANNEL(storage);
 /* StorageFile implementation                                                 */
 /* -------------------------------------------------------------------------- */
 
+static const GUID IID_IStorageItemProperties_loc = {0x86664478, 0x8029, 0x46fe, {0xa7, 0x89, 0x1c, 0x2f, 0x3e, 0x2f, 0xfb, 0x5c}};
+static const GUID IID_IStorageItemProperties_alt = {0x86664478, 0x8029, 0x464b, {0xac, 0x98, 0x22, 0xe2, 0x59, 0x09, 0x14, 0x72}};
+static const GUID IID_IStorageItemProperties2_loc = {0x8e86374e, 0x4e00, 0x4ba4, {0xb4, 0x23, 0x25, 0xd0, 0xf7, 0x50, 0x9d, 0x3c}};
+static const GUID IID_IStorageItemPropertiesWithProvider_loc = {0x861bf39b, 0x6368, 0x4dee, {0xb4, 0x0e, 0x74, 0x68, 0x4a, 0x5c, 0xe7, 0x14}};
+static const GUID IID_IStorageItemPropertiesWithProvider_alt = {0x86141e14, 0x4e09, 0x4ba4, {0xb4, 0x23, 0x25, 0xd0, 0xf7, 0x50, 0x9d, 0x3c}};
+
 struct storage_file
 {
     IStorageFile IStorageFile_iface;
@@ -40,11 +46,40 @@ struct storage_file
     const void *IStorageItemProperties_iface;
     const void *IStorageItemProperties2_iface;
     const void *IStorageItemPropertiesWithProvider_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     WCHAR path[STORAGE_MAX_PATH];
     WCHAR name[STORAGE_MAX_PATH];
     WCHAR file_type[32];
+};
+
+static void WINAPI storage_file_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct storage_file, core ) );
+}
+
+static const struct winrt_flat_face_entry storage_file_faces[] =
+{
+    { &IID_IStorageFile, offsetof( struct storage_file, IStorageFile_iface ) },
+    { &IID_IStorageFile2, offsetof( struct storage_file, IStorageFile2_iface ) },
+    { &IID_IStorageItem, offsetof( struct storage_file, IStorageItem_iface ) },
+    { &IID_IStorageItem2, offsetof( struct storage_file, IStorageItem2_iface ) },
+    { &IID_IRandomAccessStreamReference, offsetof( struct storage_file, IRandomAccessStreamReference_iface ) },
+    { &IID_IInputStreamReference, offsetof( struct storage_file, IInputStreamReference_iface ) },
+    { &IID_IStorageItemProperties_loc, offsetof( struct storage_file, IStorageItemProperties_iface ) },
+    { &IID_IStorageItemProperties_alt, offsetof( struct storage_file, IStorageItemProperties_iface ) },
+    { &IID_IStorageItemProperties2_loc, offsetof( struct storage_file, IStorageItemProperties2_iface ) },
+    { &IID_IStorageItemPropertiesWithProvider_loc, offsetof( struct storage_file, IStorageItemPropertiesWithProvider_iface ) },
+    { &IID_IStorageItemPropertiesWithProvider_alt, offsetof( struct storage_file, IStorageItemPropertiesWithProvider_iface ) },
+};
+static const GUID *const storage_file_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type storage_file_type =
+{
+    "Windows.Storage.StorageFile",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, storage_file_destroy,
+    storage_file_reject_iids, ARRAY_SIZE( storage_file_reject_iids ),
+    storage_file_faces, ARRAY_SIZE( storage_file_faces ),
 };
 
 static inline struct storage_file *impl_from_IStorageFile( IStorageFile *iface )
@@ -58,89 +93,13 @@ static HRESULT WINAPI storage_file_QueryInterface( IStorageFile *iface, REFIID i
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IStorageFile ))
-    {
-        *out = &impl->IStorageFile_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStorageFile2 ))
-    {
-        *out = &impl->IStorageFile2_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStorageItem ))
-    {
-        *out = &impl->IStorageItem_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStorageItem2 ))
-    {
-        *out = &impl->IStorageItem2_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IRandomAccessStreamReference ))
-    {
-        *out = &impl->IRandomAccessStreamReference_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IInputStreamReference ))
-    {
-        *out = &impl->IInputStreamReference_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        static const GUID IID_IStorageItemProperties_loc = {0x86664478, 0x8029, 0x46fe, {0xa7, 0x89, 0x1c, 0x2f, 0x3e, 0x2f, 0xfb, 0x5c}};
-        static const GUID IID_IStorageItemProperties_alt = {0x86664478, 0x8029, 0x464b, {0xac, 0x98, 0x22, 0xe2, 0x59, 0x09, 0x14, 0x72}};
-        static const GUID IID_IStorageItemProperties2_loc = {0x8e86374e, 0x4e00, 0x4ba4, {0xb4, 0x23, 0x25, 0xd0, 0xf7, 0x50, 0x9d, 0x3c}};
-        static const GUID IID_IStorageItemPropertiesWithProvider_loc = {0x861bf39b, 0x6368, 0x4dee, {0xb4, 0x0e, 0x74, 0x68, 0x4a, 0x5c, 0xe7, 0x14}};
-        static const GUID IID_IStorageItemPropertiesWithProvider_alt = {0x86141e14, 0x4e09, 0x4ba4, {0xb4, 0x23, 0x25, 0xd0, 0xf7, 0x50, 0x9d, 0x3c}};
-        if (IsEqualGUID( iid, &IID_IStorageItemProperties_loc ) ||
-            IsEqualGUID( iid, &IID_IStorageItemProperties_alt ))
-        {
-            *out = &impl->IStorageItemProperties_iface;
-            IStorageFile_AddRef( &impl->IStorageFile_iface );
-            return S_OK;
-        }
-        if (IsEqualGUID( iid, &IID_IStorageItemProperties2_loc ))
-        {
-            *out = &impl->IStorageItemProperties2_iface;
-            IStorageFile_AddRef( &impl->IStorageFile_iface );
-            return S_OK;
-        }
-        if (IsEqualGUID( iid, &IID_IStorageItemPropertiesWithProvider_loc ) ||
-            IsEqualGUID( iid, &IID_IStorageItemPropertiesWithProvider_alt ))
-        {
-            *out = &impl->IStorageItemPropertiesWithProvider_iface;
-            IStorageFile_AddRef( &impl->IStorageFile_iface );
-            return S_OK;
-        }
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI storage_file_AddRef( IStorageFile *iface )
 {
     struct storage_file *impl = impl_from_IStorageFile( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -148,33 +107,14 @@ static ULONG WINAPI storage_file_AddRef( IStorageFile *iface )
 static ULONG WINAPI storage_file_Release( IStorageFile *iface )
 {
     struct storage_file *impl = impl_from_IStorageFile( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-        free( impl );
-
     return ref;
 }
 
 static HRESULT WINAPI storage_file_GetIids( IStorageFile *iface, ULONG *iid_count, IID **iids )
 {
-    IID instance_iids[] =
-    {
-        IID_IStorageFile,
-        IID_IStorageFile2,
-        IID_IStorageItem,
-        IID_IRandomAccessStreamReference,
-        IID_IInputStreamReference,
-    };
-    IID *array;
-
-    if (!iid_count || !iids) return E_INVALIDARG;
-    if (!(array = CoTaskMemAlloc( sizeof(instance_iids) ))) return E_OUTOFMEMORY;
-    memcpy( array, instance_iids, sizeof(instance_iids) );
-    *iid_count = ARRAY_SIZE(instance_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &storage_file_type, iid_count, iids );
 }
 
 static HRESULT WINAPI storage_file_GetRuntimeClassName( IStorageFile *iface, HSTRING *class_name )
@@ -523,12 +463,32 @@ static HRESULT WINAPI storage_item_file_DeleteAsync( IStorageItem *iface, Storag
     return async_action_create( L"Windows.Foundation.IAsyncAction", S_OK, operation );
 }
 
+static const GUID IID_IBasicProperties_loc = {0xd05d55db, 0x785e, 0x4a66, {0xbe, 0x02, 0x9b, 0xee, 0xc5, 0x8a, 0xea, 0x81}};
+
 struct basic_properties
 {
     IInspectable IInspectable_iface;
-    LONG ref;
+    struct winrt_obj core;
     UINT64 size;
     DateTime date_modified;
+};
+
+static const struct winrt_flat_face_entry basic_properties_faces[] =
+{
+    { &IID_IBasicProperties_loc, offsetof( struct basic_properties, IInspectable_iface ) },
+};
+static void WINAPI basic_properties_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct basic_properties, core ) );
+}
+static const GUID *const basic_properties_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type basic_properties_type =
+{
+    "Windows.Storage.FileProperties.BasicProperties",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, basic_properties_destroy,
+    basic_properties_reject_iids, ARRAY_SIZE( basic_properties_reject_iids ),
+    basic_properties_faces, ARRAY_SIZE( basic_properties_faces ),
 };
 
 static inline struct basic_properties *impl_from_IBasicProperties( void *iface )
@@ -538,38 +498,23 @@ static inline struct basic_properties *impl_from_IBasicProperties( void *iface )
 
 static HRESULT WINAPI basic_props_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IBasicProperties_loc = {0xd05d55db, 0x785e, 0x4a66, {0xbe, 0x02, 0x9b, 0xee, 0xc5, 0x8a, 0xea, 0x81}};
     struct basic_properties *impl = impl_from_IBasicProperties( iface );
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IBasicProperties_loc ))
-    {
-        *out = &impl->IInspectable_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI basic_props_AddRef( IInspectable *iface )
 {
-    return InterlockedIncrement( &impl_from_IBasicProperties( iface )->ref );
+    return winrt_obj_addref( &impl_from_IBasicProperties( iface )->core );
 }
 static ULONG WINAPI basic_props_Release( IInspectable *iface )
 {
     struct basic_properties *impl = impl_from_IBasicProperties( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI basic_props_GetIids( IInspectable *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &basic_properties_type, count, iids );
 }
 static HRESULT WINAPI basic_props_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
 {
@@ -627,7 +572,7 @@ static HRESULT WINAPI storage_item_file_GetBasicPropertiesAsync( IStorageItem *i
 
     if (!(props = calloc( 1, sizeof(*props) ))) return E_OUTOFMEMORY;
     props->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)basic_properties_vtbl;
-    props->ref = 1;
+    winrt_obj_init_flat( &props->core, &basic_properties_type, &props->IInspectable_iface );
 
     if (GetFileAttributesExW( impl->path, GetFileExInfoStandard, &data ))
     {
@@ -898,8 +843,8 @@ struct storage_thumbnail
     const void *vt_in;
     const void *vt_out;
     const void *vt_closable;
+    struct winrt_obj core;
     IRandomAccessStream *inner;
-    LONG ref;
     UINT32 width;
     UINT32 height;
 };
@@ -908,6 +853,30 @@ static const void *thumb_stream_vtbl[];
 static const void *thumb_in_vtbl[];
 static const void *thumb_out_vtbl[];
 static const void *thumb_closable_vtbl[];
+
+static void WINAPI thumbnail_destroy( struct winrt_obj *obj )
+{
+    struct storage_thumbnail *impl = CONTAINING_RECORD( obj, struct storage_thumbnail, core );
+    if (impl->inner) IRandomAccessStream_Release( impl->inner );
+    free( impl );
+}
+static const struct winrt_flat_face_entry thumbnail_faces[] =
+{
+    { &IID_IThumbnailProperties_loc, offsetof( struct storage_thumbnail, vt_thumb_props ) },
+    { &IID_IRandomAccessStream, offsetof( struct storage_thumbnail, vt_stream ) },
+    { &IID_IInputStream, offsetof( struct storage_thumbnail, vt_in ) },
+    { &IID_IOutputStream, offsetof( struct storage_thumbnail, vt_out ) },
+    { &IID_IClosable, offsetof( struct storage_thumbnail, vt_closable ) },
+};
+static const GUID *const thumbnail_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type thumbnail_type =
+{
+    "Windows.Storage.FileProperties.StorageItemThumbnail",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, thumbnail_destroy,
+    thumbnail_reject_iids, ARRAY_SIZE( thumbnail_reject_iids ),
+    thumbnail_faces, ARRAY_SIZE( thumbnail_faces ),
+};
 
 static inline struct storage_thumbnail *thumb_from_iface( void *iface )
 {
@@ -923,38 +892,11 @@ static HRESULT WINAPI thumb_QueryInterface( void *iface, REFIID iid, void **out 
 {
     struct storage_thumbnail *impl = thumb_from_iface( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IThumbnailProperties_loc ))
-        *out = &impl->vt_thumb_props;
-    else if (IsEqualGUID( iid, &IID_IRandomAccessStream ) && impl->inner)
-        *out = &impl->vt_stream;
-    else if (IsEqualGUID( iid, &IID_IInputStream ) && impl->inner)
-        *out = &impl->vt_in;
-    else if (IsEqualGUID( iid, &IID_IOutputStream ) && impl->inner)
-        *out = &impl->vt_out;
-    else if (IsEqualGUID( iid, &IID_IClosable ) && impl->inner)
-        *out = &impl->vt_closable;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI thumb_AddRef( void *iface ) { return InterlockedIncrement( &thumb_from_iface( iface )->ref ); }
-static ULONG WINAPI thumb_Release( void *iface )
-{
-    struct storage_thumbnail *impl = thumb_from_iface( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->inner) IRandomAccessStream_Release( impl->inner );
-        free( impl );
-    }
-    return ref;
-}
-static HRESULT WINAPI thumb_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI thumb_AddRef( void *iface ) { return winrt_obj_addref( &thumb_from_iface( iface )->core ); }
+static ULONG WINAPI thumb_Release( void *iface ) { return winrt_obj_release( &thumb_from_iface( iface )->core ); }
+static HRESULT WINAPI thumb_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &thumbnail_type, c, i ); }
 static HRESULT WINAPI thumb_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Storage.FileProperties.StorageItemThumbnail", 51, n );
@@ -1094,10 +1036,31 @@ struct storage_image_props
 {
     const void *vtbl;
     const void *vt_extra;
-    LONG ref;
+    struct winrt_obj core;
     UINT32 width;
     UINT32 height;
     HSTRING title;
+};
+
+static void WINAPI image_props_destroy( struct winrt_obj *obj )
+{
+    struct storage_image_props *impl = CONTAINING_RECORD( obj, struct storage_image_props, core );
+    if (impl->title) WindowsDeleteString( impl->title );
+    free( impl );
+}
+static const struct winrt_flat_face_entry image_props_faces[] =
+{
+    { &IID_IImageProperties_loc, offsetof( struct storage_image_props, vtbl ) },
+    { &IID_IStorageItemExtraProperties_loc, offsetof( struct storage_image_props, vt_extra ) },
+};
+static const GUID *const image_props_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type image_props_type =
+{
+    "Windows.Storage.FileProperties.ImageProperties",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, image_props_destroy,
+    image_props_reject_iids, ARRAY_SIZE( image_props_reject_iids ),
+    image_props_faces, ARRAY_SIZE( image_props_faces ),
 };
 
 static inline struct storage_image_props *img_props_from_vt( void *iface )
@@ -1112,35 +1075,11 @@ static HRESULT WINAPI iprops_QueryInterface( void *iface, REFIID iid, void **out
 {
     struct storage_image_props *impl = img_props_from_vt( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IImageProperties_loc ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IStorageItemExtraProperties_loc ))
-    {
-        *out = &impl->vt_extra;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI iprops_AddRef( void *iface ) { return InterlockedIncrement( &img_props_from_vt( iface )->ref ); }
-static ULONG WINAPI iprops_Release( void *iface )
-{
-    struct storage_image_props *impl = img_props_from_vt( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->title) WindowsDeleteString( impl->title );
-        free( impl );
-    }
-    return ref;
-}
-static HRESULT WINAPI iprops_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI iprops_AddRef( void *iface ) { return winrt_obj_addref( &img_props_from_vt( iface )->core ); }
+static ULONG WINAPI iprops_Release( void *iface ) { return winrt_obj_release( &img_props_from_vt( iface )->core ); }
+static HRESULT WINAPI iprops_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &image_props_type, c, i ); }
 static HRESULT WINAPI iprops_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Storage.FileProperties.ImageProperties", 46, n );
@@ -1151,7 +1090,25 @@ static HRESULT WINAPI iprops_put_Rating( void *iface, UINT32 val ) { return S_OK
 struct hstring_empty_iter
 {
     __FIIterator_1_HSTRING IIterator_HSTRING_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI hstring_empty_iter_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct hstring_empty_iter, core ) );
+}
+static const struct winrt_flat_face_entry hstring_empty_iter_faces[] =
+{
+    { &IID___FIIterator_1_HSTRING, offsetof( struct hstring_empty_iter, IIterator_HSTRING_iface ) },
+};
+static const GUID *const hstring_empty_iter_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type hstring_empty_iter_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<String>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, hstring_empty_iter_destroy,
+    hstring_empty_iter_reject_iids, ARRAY_SIZE( hstring_empty_iter_reject_iids ),
+    hstring_empty_iter_faces, ARRAY_SIZE( hstring_empty_iter_faces ),
 };
 
 static inline struct hstring_empty_iter *hstring_empty_iter_from_iface( __FIIterator_1_HSTRING *iface )
@@ -1161,36 +1118,25 @@ static inline struct hstring_empty_iter *hstring_empty_iter_from_iface( __FIIter
 
 static HRESULT WINAPI hstring_empty_iter_QueryInterface( __FIIterator_1_HSTRING *iface, REFIID iid, void **out )
 {
+    struct hstring_empty_iter *impl = hstring_empty_iter_from_iface( iface );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID___FIIterator_1_HSTRING ))
-    {
-        *out = iface;
-        __FIIterator_1_HSTRING_AddRef( iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI hstring_empty_iter_AddRef( __FIIterator_1_HSTRING *iface )
 {
-    return InterlockedIncrement( &hstring_empty_iter_from_iface( iface )->ref );
+    return winrt_obj_addref( &hstring_empty_iter_from_iface( iface )->core );
 }
 
 static ULONG WINAPI hstring_empty_iter_Release( __FIIterator_1_HSTRING *iface )
 {
-    struct hstring_empty_iter *impl = hstring_empty_iter_from_iface( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &hstring_empty_iter_from_iface( iface )->core );
 }
 
 static HRESULT WINAPI hstring_empty_iter_GetIids( __FIIterator_1_HSTRING *iface, ULONG *c, IID **i )
 {
-    if (c) *c = 0;
-    if (i) *i = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &hstring_empty_iter_type, c, i );
 }
 
 static HRESULT WINAPI hstring_empty_iter_GetRuntimeClassName( __FIIterator_1_HSTRING *iface, HSTRING *n )
@@ -1250,7 +1196,7 @@ static HRESULT hstring_empty_iter_create( __FIIterator_1_HSTRING **out )
     struct hstring_empty_iter *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->IIterator_HSTRING_iface.lpVtbl = &hstring_empty_iter_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &hstring_empty_iter_type, &impl->IIterator_HSTRING_iface );
     *out = &impl->IIterator_HSTRING_iface;
     return S_OK;
 }
@@ -1259,7 +1205,26 @@ struct hstring_empty_view
 {
     __FIVectorView_1_HSTRING IVectorView_HSTRING_iface;
     IIterable_HSTRING IIterable_HSTRING_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI hstring_empty_view_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct hstring_empty_view, core ) );
+}
+static const struct winrt_flat_face_entry hstring_empty_view_faces[] =
+{
+    { &IID___FIVectorView_1_HSTRING, offsetof( struct hstring_empty_view, IVectorView_HSTRING_iface ) },
+    { &IID_IIterable_HSTRING, offsetof( struct hstring_empty_view, IIterable_HSTRING_iface ) },
+};
+static const GUID *const hstring_empty_view_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type hstring_empty_view_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1<String>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, hstring_empty_view_destroy,
+    hstring_empty_view_reject_iids, ARRAY_SIZE( hstring_empty_view_reject_iids ),
+    hstring_empty_view_faces, ARRAY_SIZE( hstring_empty_view_faces ),
 };
 
 static inline struct hstring_empty_view *hstring_empty_view_from_iface( __FIVectorView_1_HSTRING *iface )
@@ -1276,41 +1241,22 @@ static HRESULT WINAPI hstring_empty_view_QueryInterface( __FIVectorView_1_HSTRIN
 {
     struct hstring_empty_view *impl = hstring_empty_view_from_iface( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID___FIVectorView_1_HSTRING ))
-    {
-        *out = &impl->IVectorView_HSTRING_iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IIterable_HSTRING ))
-    {
-        *out = &impl->IIterable_HSTRING_iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI hstring_empty_view_AddRef( __FIVectorView_1_HSTRING *iface )
 {
-    return InterlockedIncrement( &hstring_empty_view_from_iface( iface )->ref );
+    return winrt_obj_addref( &hstring_empty_view_from_iface( iface )->core );
 }
 
 static ULONG WINAPI hstring_empty_view_Release( __FIVectorView_1_HSTRING *iface )
 {
-    struct hstring_empty_view *impl = hstring_empty_view_from_iface( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &hstring_empty_view_from_iface( iface )->core );
 }
 
 static HRESULT WINAPI hstring_empty_view_GetIids( __FIVectorView_1_HSTRING *iface, ULONG *c, IID **i )
 {
-    if (c) *c = 0;
-    if (i) *i = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &hstring_empty_view_type, c, i );
 }
 
 static HRESULT WINAPI hstring_empty_view_GetRuntimeClassName( __FIVectorView_1_HSTRING *iface, HSTRING *n )
@@ -1416,7 +1362,7 @@ static HRESULT hstring_empty_view_create( __FIVectorView_1_HSTRING **out )
     if (!impl) return E_OUTOFMEMORY;
     impl->IVectorView_HSTRING_iface.lpVtbl = &hstring_empty_view_vtbl;
     impl->IIterable_HSTRING_iface.lpVtbl = &hstring_empty_view_iter_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &hstring_empty_view_type, &impl->IVectorView_HSTRING_iface );
     *out = &impl->IVectorView_HSTRING_iface;
     return S_OK;
 }
@@ -1425,7 +1371,26 @@ struct hstring_empty_vec
 {
     IVector_HSTRING IVector_HSTRING_iface;
     IIterable_HSTRING IIterable_HSTRING_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI hstring_empty_vec_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct hstring_empty_vec, core ) );
+}
+static const struct winrt_flat_face_entry hstring_empty_vec_faces[] =
+{
+    { &IID_IVector_HSTRING, offsetof( struct hstring_empty_vec, IVector_HSTRING_iface ) },
+    { &IID_IIterable_HSTRING, offsetof( struct hstring_empty_vec, IIterable_HSTRING_iface ) },
+};
+static const GUID *const hstring_empty_vec_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type hstring_empty_vec_type =
+{
+    "Windows.Foundation.Collections.IVector`1<String>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, hstring_empty_vec_destroy,
+    hstring_empty_vec_reject_iids, ARRAY_SIZE( hstring_empty_vec_reject_iids ),
+    hstring_empty_vec_faces, ARRAY_SIZE( hstring_empty_vec_faces ),
 };
 
 static inline struct hstring_empty_vec *hstring_empty_vec_from_iface( IVector_HSTRING *iface )
@@ -1442,41 +1407,22 @@ static HRESULT WINAPI hstring_empty_vec_QueryInterface( IVector_HSTRING *iface, 
 {
     struct hstring_empty_vec *impl = hstring_empty_vec_from_iface( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IVector_HSTRING ))
-    {
-        *out = &impl->IVector_HSTRING_iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IIterable_HSTRING ))
-    {
-        *out = &impl->IIterable_HSTRING_iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI hstring_empty_vec_AddRef( IVector_HSTRING *iface )
 {
-    return InterlockedIncrement( &hstring_empty_vec_from_iface( iface )->ref );
+    return winrt_obj_addref( &hstring_empty_vec_from_iface( iface )->core );
 }
 
 static ULONG WINAPI hstring_empty_vec_Release( IVector_HSTRING *iface )
 {
-    struct hstring_empty_vec *impl = hstring_empty_vec_from_iface( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &hstring_empty_vec_from_iface( iface )->core );
 }
 
 static HRESULT WINAPI hstring_empty_vec_GetIids( IVector_HSTRING *iface, ULONG *c, IID **i )
 {
-    if (c) *c = 0;
-    if (i) *i = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &hstring_empty_vec_type, c, i );
 }
 
 static HRESULT WINAPI hstring_empty_vec_GetRuntimeClassName( IVector_HSTRING *iface, HSTRING *n )
@@ -1605,7 +1551,7 @@ static HRESULT hstring_empty_vec_create( IVector_HSTRING **out )
     if (!impl) return E_OUTOFMEMORY;
     impl->IVector_HSTRING_iface.lpVtbl = &hstring_empty_vec_vtbl;
     impl->IIterable_HSTRING_iface.lpVtbl = &hstring_empty_vec_iter_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &hstring_empty_vec_type, &impl->IVector_HSTRING_iface );
     *out = &impl->IVector_HSTRING_iface;
     return S_OK;
 }
@@ -1665,8 +1611,27 @@ struct storage_content_props
 {
     const void *vtbl;
     const void *vt_extra;
-    LONG ref;
+    struct winrt_obj core;
     WCHAR path[STORAGE_MAX_PATH];
+};
+
+static void WINAPI content_props_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct storage_content_props, core ) );
+}
+static const struct winrt_flat_face_entry content_props_faces[] =
+{
+    { &IID_IStorageItemContentProperties_loc, offsetof( struct storage_content_props, vtbl ) },
+    { &IID_IStorageItemExtraProperties_loc, offsetof( struct storage_content_props, vt_extra ) },
+};
+static const GUID *const content_props_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type content_props_type =
+{
+    "Windows.Storage.FileProperties.StorageItemContentProperties",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, content_props_destroy,
+    content_props_reject_iids, ARRAY_SIZE( content_props_reject_iids ),
+    content_props_faces, ARRAY_SIZE( content_props_faces ),
 };
 
 static inline struct storage_content_props *cprops_from_vt( void *iface )
@@ -1681,31 +1646,11 @@ static HRESULT WINAPI cprops_QueryInterface( void *iface, REFIID iid, void **out
 {
     struct storage_content_props *impl = cprops_from_vt( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IStorageItemContentProperties_loc ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IStorageItemExtraProperties_loc ))
-    {
-        *out = &impl->vt_extra;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI cprops_AddRef( void *iface ) { return InterlockedIncrement( &cprops_from_vt( iface )->ref ); }
-static ULONG WINAPI cprops_Release( void *iface )
-{
-    struct storage_content_props *impl = cprops_from_vt( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
-}
-static HRESULT WINAPI cprops_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI cprops_AddRef( void *iface ) { return winrt_obj_addref( &cprops_from_vt( iface )->core ); }
+static ULONG WINAPI cprops_Release( void *iface ) { return winrt_obj_release( &cprops_from_vt( iface )->core ); }
+static HRESULT WINAPI cprops_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &content_props_type, c, i ); }
 static HRESULT WINAPI cprops_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Storage.FileProperties.StorageItemContentProperties", 59, n );
@@ -1736,7 +1681,7 @@ static HRESULT WINAPI cprops_GetImagePropertiesAsync( void *iface, void **op )
     if (!(ip = calloc( 1, sizeof(*ip) ))) return E_OUTOFMEMORY;
     ip->vtbl = img_props_vtbl;
     ip->vt_extra = iprops_extra_vtbl;
-    ip->ref = 1;
+    winrt_obj_init_flat( &ip->core, &image_props_type, &ip->vtbl );
     ip->width = 400;
     ip->height = 300;
     hr = async_operation_inspectable_create( &IID_IAsyncOperation_ImageProperties_loc,
@@ -1813,8 +1758,8 @@ static HRESULT WINAPI sf_props_GetThumbnailAsync( void *iface, UINT32 mode, UINT
     thumb->vt_in = thumb_in_vtbl;
     thumb->vt_out = thumb_out_vtbl;
     thumb->vt_closable = thumb_closable_vtbl;
+    winrt_obj_init_flat( &thumb->core, &thumbnail_type, &thumb->vt_thumb_props );
     thumb->inner = stream;
-    thumb->ref = 1;
     thumb->width = req_size ? req_size : 400;
     thumb->height = req_size ? req_size : 300;
     hr = async_operation_inspectable_create( &IID_IAsyncOperation_StorageItemThumbnail_loc,
@@ -1854,7 +1799,7 @@ static HRESULT WINAPI sf_props_get_Properties( void *iface, void **out )
     if (!(cp = calloc( 1, sizeof(*cp) ))) return E_OUTOFMEMORY;
     cp->vtbl = cprops_vtbl;
     cp->vt_extra = cprops_extra_vtbl;
-    cp->ref = 1;
+    winrt_obj_init_flat( &cp->core, &content_props_type, &cp->vtbl );
     lstrcpynW( cp->path, impl->path, ARRAY_SIZE(cp->path) );
     *out = &cp->vtbl;
     return S_OK;
@@ -1906,26 +1851,45 @@ static const void *sf_props2_vtbl[] =
 
 static const GUID IID_IStorageProvider_loc = {0xe705eed4, 0xd478, 0x47d6, {0xba, 0x46, 0x1a, 0x8e, 0xbe, 0x11, 0x4a, 0x20}};
 
+struct storage_provider_obj_s
+{
+    const void *lpVtbl;
+    struct winrt_obj core;
+};
+static struct storage_provider_obj_s storage_provider_obj;
+
+static const struct winrt_flat_face_entry storage_provider_faces[] =
+{
+    { &IID_IStorageProvider_loc, offsetof( struct storage_provider_obj_s, lpVtbl ) },
+};
+static const GUID *const storage_provider_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type storage_provider_type =
+{
+    "Windows.Storage.StorageProvider",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    storage_provider_reject_iids, ARRAY_SIZE( storage_provider_reject_iids ),
+    storage_provider_faces, ARRAY_SIZE( storage_provider_faces ),
+};
+
 static HRESULT WINAPI storage_provider_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    struct storage_provider_obj_s *impl = CONTAINING_RECORD( iface, struct storage_provider_obj_s, lpVtbl );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IStorageProvider_loc ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI storage_provider_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI storage_provider_Release( void *iface ) { return 1; }
+static ULONG WINAPI storage_provider_AddRef( void *iface )
+{
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct storage_provider_obj_s, lpVtbl )->core );
+}
+static ULONG WINAPI storage_provider_Release( void *iface )
+{
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct storage_provider_obj_s, lpVtbl )->core );
+}
 static HRESULT WINAPI storage_provider_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (!count || !iids) return E_POINTER;
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &storage_provider_type, count, iids );
 }
 static HRESULT WINAPI storage_provider_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -1952,7 +1916,7 @@ static const void *storage_provider_vtbl[] =
     storage_provider_GetIids, storage_provider_GetRuntimeClassName, storage_provider_GetTrustLevel,
     storage_provider_get_Id, storage_provider_get_DisplayName,
 };
-static struct { const void *lpVtbl; } storage_provider_obj = { storage_provider_vtbl };
+static struct storage_provider_obj_s storage_provider_obj = { storage_provider_vtbl };
 
 static inline struct storage_file *impl_from_IStorageItemPropertiesWithProvider( void *iface )
 {
@@ -2017,7 +1981,7 @@ HRESULT storage_file_create( const WCHAR *path, IStorageFile **out )
     impl->IStorageItemProperties_iface = sf_props_vtbl;
     impl->IStorageItemProperties2_iface = sf_props2_vtbl;
     impl->IStorageItemPropertiesWithProvider_iface = sf_provider_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &storage_file_type, &impl->IStorageFile_iface );
 
     lstrcpynW( impl->path, path, ARRAY_SIZE(impl->path) );
 
@@ -2045,7 +2009,22 @@ struct storage_file_statics
     IActivationFactory IActivationFactory_iface;
     IStorageFileStatics IStorageFileStatics_iface;
     IStorageFile IStorageFile_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry storage_file_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct storage_file_statics, IActivationFactory_iface ) },
+    { &IID_IStorageFileStatics, offsetof( struct storage_file_statics, IStorageFileStatics_iface ) },
+    { &IID_IStorageFile, offsetof( struct storage_file_statics, IStorageFile_iface ) },
+};
+static const GUID *const storage_file_statics_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type storage_file_statics_type =
+{
+    "Windows.Storage.StorageFile", NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    storage_file_statics_reject_iids, ARRAY_SIZE( storage_file_statics_reject_iids ),
+    storage_file_statics_faces, ARRAY_SIZE( storage_file_statics_faces ),
 };
 
 static inline struct storage_file_statics *impl_from_IActivationFactory_StorageFile( IActivationFactory *iface )
@@ -2059,67 +2038,25 @@ static HRESULT WINAPI storage_file_factory_QueryInterface( IActivationFactory *i
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStorageFileStatics ))
-    {
-        *out = &impl->IStorageFileStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    /* Windows aggregates the class default interface (IStorageFile) on the factory
-     * object: QI for IID_IStorageFile on the factory succeeds (CsWinRT probes the
-     * factory for the class interfaces). The factory is not an instance; instance
-     * method calls fail. */
-    if (IsEqualGUID( iid, &IID_IStorageFile ))
-    {
-        *out = &impl->IStorageFile_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI storage_file_factory_AddRef( IActivationFactory *iface )
 {
     struct storage_file_statics *impl = impl_from_IActivationFactory_StorageFile( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI storage_file_factory_Release( IActivationFactory *iface )
 {
     struct storage_file_statics *impl = impl_from_IActivationFactory_StorageFile( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI storage_file_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID factory_iids[] =
-    {
-        IID_IActivationFactory,
-        IID_IStorageFileStatics,
-        IID_IStorageFile,
-    };
-    IID *array;
-
-    if (!iid_count || !iids) return E_INVALIDARG;
-    if (!(array = CoTaskMemAlloc( sizeof(factory_iids) ))) return E_OUTOFMEMORY;
-    memcpy( array, factory_iids, sizeof(factory_iids) );
-    *iid_count = ARRAY_SIZE(factory_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &storage_file_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI storage_file_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -2320,8 +2257,15 @@ static struct storage_file_statics storage_file_statics_obj =
     {&storage_file_factory_vtbl},
     {&storage_file_statics_vtbl},
     {&storage_file_def_vtbl},
-    1,
 };
 
 IActivationFactory *storage_file_factory = &storage_file_statics_obj.IActivationFactory_iface;
+
+void storage_file_object_init( void )
+{
+    winrt_obj_init_flat_refs( &storage_file_statics_obj.core, &storage_file_statics_type,
+                              &storage_file_statics_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &storage_provider_obj.core, &storage_provider_type,
+                              &storage_provider_obj.lpVtbl, 1 );
+}
 

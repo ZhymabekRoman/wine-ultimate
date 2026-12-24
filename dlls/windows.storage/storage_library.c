@@ -47,7 +47,27 @@ struct known_folders_statics
     IKnownFoldersCameraRollStatics IKnownFoldersCameraRollStatics_iface;
     IKnownFoldersPlaylistsStatics IKnownFoldersPlaylistsStatics_iface;
     IKnownFoldersSavedPicturesStatics IKnownFoldersSavedPicturesStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry known_folders_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct known_folders_statics, IActivationFactory_iface ) },
+    { &IID_IKnownFoldersStatics, offsetof( struct known_folders_statics, IKnownFoldersStatics_iface ) },
+    { &IID_IKnownFoldersStatics2, offsetof( struct known_folders_statics, IKnownFoldersStatics2_iface ) },
+    { &IID_IKnownFoldersStatics3, offsetof( struct known_folders_statics, IKnownFoldersStatics3_iface ) },
+    { &IID_IKnownFoldersStatics4, offsetof( struct known_folders_statics, IKnownFoldersStatics4_iface ) },
+    { &IID_IKnownFoldersCameraRollStatics, offsetof( struct known_folders_statics, IKnownFoldersCameraRollStatics_iface ) },
+    { &IID_IKnownFoldersPlaylistsStatics, offsetof( struct known_folders_statics, IKnownFoldersPlaylistsStatics_iface ) },
+    { &IID_IKnownFoldersSavedPicturesStatics, offsetof( struct known_folders_statics, IKnownFoldersSavedPicturesStatics_iface ) },
+};
+static const GUID *const known_folders_statics_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type known_folders_statics_type =
+{
+    "Windows.Storage.KnownFolders", NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    known_folders_statics_reject_iids, ARRAY_SIZE( known_folders_statics_reject_iids ),
+    known_folders_statics_faces, ARRAY_SIZE( known_folders_statics_faces ),
 };
 
 static inline struct known_folders_statics *impl_from_IActivationFactory_kf( IActivationFactory *iface )
@@ -59,34 +79,11 @@ static HRESULT WINAPI kf_factory_QueryInterface( IActivationFactory *iface, REFI
 {
     struct known_folders_statics *impl = impl_from_IActivationFactory_kf( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-        *out = &impl->IActivationFactory_iface;
-    else if (IsEqualGUID( iid, &IID_IKnownFoldersStatics ))
-        *out = &impl->IKnownFoldersStatics_iface;
-    else if (IsEqualGUID( iid, &IID_IKnownFoldersStatics2 ))
-        *out = &impl->IKnownFoldersStatics2_iface;
-    else if (IsEqualGUID( iid, &IID_IKnownFoldersStatics3 ))
-        *out = &impl->IKnownFoldersStatics3_iface;
-    else if (IsEqualGUID( iid, &IID_IKnownFoldersStatics4 ))
-        *out = &impl->IKnownFoldersStatics4_iface;
-    else if (IsEqualGUID( iid, &IID_IKnownFoldersCameraRollStatics ))
-        *out = &impl->IKnownFoldersCameraRollStatics_iface;
-    else if (IsEqualGUID( iid, &IID_IKnownFoldersPlaylistsStatics ))
-        *out = &impl->IKnownFoldersPlaylistsStatics_iface;
-    else if (IsEqualGUID( iid, &IID_IKnownFoldersSavedPicturesStatics ))
-        *out = &impl->IKnownFoldersSavedPicturesStatics_iface;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI kf_factory_AddRef( IActivationFactory *iface ) { return InterlockedIncrement( &impl_from_IActivationFactory_kf( iface )->ref ); }
-static ULONG WINAPI kf_factory_Release( IActivationFactory *iface ) { return InterlockedDecrement( &impl_from_IActivationFactory_kf( iface )->ref ); }
-static HRESULT WINAPI kf_factory_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI kf_factory_AddRef( IActivationFactory *iface ) { return winrt_obj_addref( &impl_from_IActivationFactory_kf( iface )->core ); }
+static ULONG WINAPI kf_factory_Release( IActivationFactory *iface ) { return winrt_obj_release( &impl_from_IActivationFactory_kf( iface )->core ); }
+static HRESULT WINAPI kf_factory_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &known_folders_statics_type, c, i ); }
 static HRESULT WINAPI kf_factory_GetRCN( IActivationFactory *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Storage.KnownFolders", 28, n ); }
 static HRESULT WINAPI kf_factory_GetTL( IActivationFactory *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI kf_factory_ActivateInstance( IActivationFactory *iface, IInspectable **out ) { if (out) *out = NULL; return E_NOTIMPL; }
@@ -205,7 +202,6 @@ static struct known_folders_statics known_folders_statics_obj =
     {&kf_cam_vtbl},
     {&kf_pl_vtbl},
     {&kf_sp_vtbl},
-    1,
 };
 IActivationFactory *known_folders_factory = &known_folders_statics_obj.IActivationFactory_iface;
 
@@ -237,13 +233,35 @@ struct sf_obs_vec
     const void * const *vtbl_ov;
     const void * const *vtbl_v;
     const void * const *vtbl_it;
-    LONG ref;
+    struct winrt_obj core;
     IStorageFolder *folder;
 };
 
 static const void * const sf_ov_vtbl[];
 static const void * const sf_v_vtbl[];
 static const void * const sf_it_vtbl[];
+
+static void WINAPI sf_vec_destroy( struct winrt_obj *obj )
+{
+    struct sf_obs_vec *impl = CONTAINING_RECORD( obj, struct sf_obs_vec, core );
+    if (impl->folder) IStorageFolder_Release( impl->folder );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry sf_vec_faces[] =
+{
+    { &IID_IObservableVector_StorageFolder, offsetof( struct sf_obs_vec, vtbl_ov ) },
+    { &IID_IVector_StorageFolder_local, offsetof( struct sf_obs_vec, vtbl_v ) },
+    { &IID_IIterable_StorageFolder_local, offsetof( struct sf_obs_vec, vtbl_it ) },
+};
+static const GUID *const sf_vec_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type sf_vec_type =
+{
+    "Windows.Foundation.Collections.IObservableVector`1<Windows.Storage.StorageFolder>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, sf_vec_destroy, sf_vec_reject_iids, ARRAY_SIZE( sf_vec_reject_iids ),
+    sf_vec_faces, ARRAY_SIZE( sf_vec_faces ),
+};
 
 static struct sf_obs_vec *sf_vec_from_iface( void *iface )
 {
@@ -257,34 +275,11 @@ static HRESULT WINAPI sf_vec_QI( void *iface, REFIID iid, void **out )
 {
     struct sf_obs_vec *impl = sf_vec_from_iface( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IObservableVector_StorageFolder ))
-        *out = &impl->vtbl_ov;
-    else if (IsEqualGUID( iid, &IID_IVector_StorageFolder_local ))
-        *out = &impl->vtbl_v;
-    else if (IsEqualGUID( iid, &IID_IIterable_StorageFolder_local ))
-        *out = &impl->vtbl_it;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI sf_vec_AddRef( void *iface ) { return InterlockedIncrement( &sf_vec_from_iface( iface )->ref ); }
-static ULONG WINAPI sf_vec_Release( void *iface )
-{
-    struct sf_obs_vec *impl = sf_vec_from_iface( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->folder) IStorageFolder_Release( impl->folder );
-        free( impl );
-    }
-    return r;
-}
-static HRESULT WINAPI sf_vec_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI sf_vec_AddRef( void *iface ) { return winrt_obj_addref( &sf_vec_from_iface( iface )->core ); }
+static ULONG WINAPI sf_vec_Release( void *iface ) { return winrt_obj_release( &sf_vec_from_iface( iface )->core ); }
+static HRESULT WINAPI sf_vec_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &sf_vec_type, c, i ); }
 static HRESULT WINAPI sf_vec_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.Collections.IObservableVector`1<Windows.Storage.StorageFolder>", 81, n ); }
 static HRESULT WINAPI sf_vec_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI sf_ov_add_VC( void *iface, void *h, EventRegistrationToken *t ) { if (t) t->value = 1; return S_OK; }
@@ -355,7 +350,7 @@ struct storage_library
     const void * const *vtbl1;
     const void * const *vtbl2;
     const void * const *vtbl3;
-    LONG ref;
+    struct winrt_obj core;
     IStorageFolder *folder;
     struct sf_obs_vec *folders;
 };
@@ -363,6 +358,30 @@ struct storage_library
 static const void * const sl1_vtbl[];
 static const void * const sl2_vtbl[];
 static const void * const sl3_vtbl[];
+
+static void WINAPI storage_library_destroy( struct winrt_obj *obj )
+{
+    struct storage_library *impl = CONTAINING_RECORD( obj, struct storage_library, core );
+    if (impl->folders) sf_vec_Release( &impl->folders->vtbl_ov );
+    if (impl->folder) IStorageFolder_Release( impl->folder );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry storage_library_faces[] =
+{
+    { &IID_IStorageLibrary_local, offsetof( struct storage_library, vtbl1 ) },
+    { &IID_IStorageLibrary2_local, offsetof( struct storage_library, vtbl2 ) },
+    { &IID_IStorageLibrary3_local, offsetof( struct storage_library, vtbl3 ) },
+};
+static const GUID *const storage_library_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type storage_library_type =
+{
+    "Windows.Storage.StorageLibrary",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, storage_library_destroy,
+    storage_library_reject_iids, ARRAY_SIZE( storage_library_reject_iids ),
+    storage_library_faces, ARRAY_SIZE( storage_library_faces ),
+};
 
 static struct storage_library *sl_from_iface( void *iface )
 {
@@ -376,35 +395,11 @@ static HRESULT WINAPI sl_QI( void *iface, REFIID iid, void **out )
 {
     struct storage_library *impl = sl_from_iface( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IStorageLibrary_local ))
-        *out = &impl->vtbl1;
-    else if (IsEqualGUID( iid, &IID_IStorageLibrary2_local ))
-        *out = &impl->vtbl2;
-    else if (IsEqualGUID( iid, &IID_IStorageLibrary3_local ))
-        *out = &impl->vtbl3;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI sl_AddRef( void *iface ) { return InterlockedIncrement( &sl_from_iface( iface )->ref ); }
-static ULONG WINAPI sl_Release( void *iface )
-{
-    struct storage_library *impl = sl_from_iface( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->folders) sf_vec_Release( &impl->folders->vtbl_ov );
-        if (impl->folder) IStorageFolder_Release( impl->folder );
-        free( impl );
-    }
-    return r;
-}
-static HRESULT WINAPI sl_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI sl_AddRef( void *iface ) { return winrt_obj_addref( &sl_from_iface( iface )->core ); }
+static ULONG WINAPI sl_Release( void *iface ) { return winrt_obj_release( &sl_from_iface( iface )->core ); }
+static HRESULT WINAPI sl_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &storage_library_type, c, i ); }
 static HRESULT WINAPI sl_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Storage.StorageLibrary", 30, n ); }
 static HRESULT WINAPI sl_GetTL( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI sl_RequestAddFolderAsync( void *iface, void **op )
@@ -421,7 +416,7 @@ static HRESULT WINAPI sl_get_Folders( void *iface, void **out )
     struct storage_library *impl = sl_from_iface( iface );
     if (!out) return E_POINTER;
     *out = &impl->folders->vtbl_ov;
-    InterlockedIncrement( &impl->folders->ref );
+    winrt_obj_addref( &impl->folders->core );
     return S_OK;
 }
 static HRESULT WINAPI sl_get_SaveFolder( void *iface, IStorageFolder **out )
@@ -462,28 +457,37 @@ struct sl_factory_s
     const void * const *vtbl_act;
     const void * const *vtbl_st1;
     const void * const *vtbl_st2;
+    struct winrt_obj core;
 };
 static struct sl_factory_s sl_factory_obj;
+
+static const struct winrt_flat_face_entry sl_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct sl_factory_s, vtbl_act ) },
+    { &IID_IStorageLibraryStatics_local, offsetof( struct sl_factory_s, vtbl_st1 ) },
+    { &IID_IStorageLibraryStatics2_local, offsetof( struct sl_factory_s, vtbl_st2 ) },
+};
+static const GUID *const sl_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type sl_factory_type =
+{
+    "Windows.Storage.StorageLibrary",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    sl_factory_reject_iids, ARRAY_SIZE( sl_factory_reject_iids ),
+    sl_factory_faces, ARRAY_SIZE( sl_factory_faces ),
+};
 
 static HRESULT WINAPI sl_fac_QI( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-        *out = &sl_factory_obj.vtbl_act;
-    else if (IsEqualGUID( iid, &IID_IStorageLibraryStatics_local ))
-        *out = &sl_factory_obj.vtbl_st1;
-    else if (IsEqualGUID( iid, &IID_IStorageLibraryStatics2_local ))
-        *out = &sl_factory_obj.vtbl_st2;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    return S_OK;
+    return winrt_obj_qi( &sl_factory_obj.core, sl_factory_obj.core.base, iid, out );
 }
-static ULONG WINAPI sl_fac_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI sl_fac_Release( void *iface ) { return 1; }
+static ULONG WINAPI sl_fac_AddRef( void *iface ) { return winrt_obj_addref( &sl_factory_obj.core ); }
+static ULONG WINAPI sl_fac_Release( void *iface ) { return winrt_obj_release( &sl_factory_obj.core ); }
+static HRESULT WINAPI sl_fac_GetIids( void *iface, ULONG *c, IID **iids )
+{
+    return winrt_obj_get_iids( &sl_factory_type, c, iids );
+}
 static HRESULT WINAPI sl_fac_ActivateInstance( void *iface, IInspectable **out ) { if (out) *out = NULL; return E_NOTIMPL; }
 static HRESULT WINAPI sl_st_GetLibraryAsync( void *iface, UINT32 lib_id, void **op )
 {
@@ -503,13 +507,13 @@ static HRESULT WINAPI sl_st_GetLibraryAsync( void *iface, UINT32 lib_id, void **
     vec->vtbl_ov = sf_ov_vtbl;
     vec->vtbl_v = sf_v_vtbl;
     vec->vtbl_it = sf_it_vtbl;
-    vec->ref = 1;
+    winrt_obj_init_flat( &vec->core, &sf_vec_type, &vec->vtbl_ov );
     vec->folder = folder;
     IStorageFolder_AddRef( folder );
     impl->vtbl1 = sl1_vtbl;
     impl->vtbl2 = sl2_vtbl;
     impl->vtbl3 = sl3_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &storage_library_type, &impl->vtbl1 );
     impl->folder = folder;
     impl->folders = vec;
     hr = async_operation_inspectable_create( &IID_IAsyncOperation_StorageLibrary,
@@ -524,18 +528,25 @@ static HRESULT WINAPI sl_st2_GetLibraryForUserAsync( void *iface, void *user, UI
 
 static const void * const sl_fac_act_vtbl[] =
 {
-    sl_fac_QI, sl_fac_AddRef, sl_fac_Release, sl_GetIids, sl_GetRCN, sl_GetTL,
+    sl_fac_QI, sl_fac_AddRef, sl_fac_Release, sl_fac_GetIids, sl_GetRCN, sl_GetTL,
     sl_fac_ActivateInstance,
 };
 static const void * const sl_fac_st1_vtbl[] =
 {
-    sl_fac_QI, sl_fac_AddRef, sl_fac_Release, sl_GetIids, sl_GetRCN, sl_GetTL,
+    sl_fac_QI, sl_fac_AddRef, sl_fac_Release, sl_fac_GetIids, sl_GetRCN, sl_GetTL,
     sl_st_GetLibraryAsync,
 };
 static const void * const sl_fac_st2_vtbl[] =
 {
-    sl_fac_QI, sl_fac_AddRef, sl_fac_Release, sl_GetIids, sl_GetRCN, sl_GetTL,
+    sl_fac_QI, sl_fac_AddRef, sl_fac_Release, sl_fac_GetIids, sl_GetRCN, sl_GetTL,
     sl_st2_GetLibraryForUserAsync,
 };
 static struct sl_factory_s sl_factory_obj = { sl_fac_act_vtbl, sl_fac_st1_vtbl, sl_fac_st2_vtbl };
 IActivationFactory *storage_library_factory = (IActivationFactory *)&sl_factory_obj.vtbl_act;
+
+void storage_library_object_init( void )
+{
+    winrt_obj_init_flat_refs( &known_folders_statics_obj.core, &known_folders_statics_type,
+                              &known_folders_statics_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &sl_factory_obj.core, &sl_factory_type, &sl_factory_obj.vtbl_act, 1 );
+}

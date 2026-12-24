@@ -22,6 +22,28 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(storage);
 
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    TRACE( "instance %p, reason %lu, reserved %p.\n", instance, reason, reserved );
+
+    switch (reason)
+    {
+    case DLL_PROCESS_ATTACH:
+        DisableThreadLibraryCalls( instance );
+        catalog_object_init();
+        pickers_object_init();
+        storage_appdata_object_init();
+        storage_file_object_init();
+        storage_folder_object_init();
+        storage_io_object_init();
+        storage_library_object_init();
+        storage_search_object_init();
+        streams_object_init();
+        break;
+    }
+    return TRUE;
+}
+
 HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
 {
     if (is_windows_storage_catalog_clsid( clsid ))

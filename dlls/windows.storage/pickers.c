@@ -112,7 +112,7 @@ struct hstring_vector
     __FIVector_1_HSTRING __FIVector_1_HSTRING_iface;
     __FIVectorView_1_HSTRING __FIVectorView_1_HSTRING_iface;
     __FIIterable_1_HSTRING __FIIterable_1_HSTRING_iface;
-    LONG ref;
+    struct winrt_obj core;
     CRITICAL_SECTION cs;
     HSTRING *items;
     UINT32 count;
@@ -122,9 +122,55 @@ struct hstring_vector
 struct hstring_iterator
 {
     __FIIterator_1_HSTRING __FIIterator_1_HSTRING_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct hstring_vector *vec;
     UINT32 index;
+};
+
+static void WINAPI hstring_vector_destroy( struct winrt_obj *obj )
+{
+    struct hstring_vector *impl = CONTAINING_RECORD( obj, struct hstring_vector, core );
+    UINT32 i;
+
+    for (i = 0; i < impl->count; ++i) WindowsDeleteString( impl->items[i] );
+    free( impl->items );
+    DeleteCriticalSection( &impl->cs );
+    free( impl );
+}
+static const struct winrt_flat_face_entry hstring_vector_faces[] =
+{
+    { &IID___FIVector_1_HSTRING, offsetof( struct hstring_vector, __FIVector_1_HSTRING_iface ) },
+    { &IID___FIVectorView_1_HSTRING, offsetof( struct hstring_vector, __FIVectorView_1_HSTRING_iface ) },
+    { &IID___FIIterable_1_HSTRING, offsetof( struct hstring_vector, __FIIterable_1_HSTRING_iface ) },
+};
+static const GUID *const hstring_vector_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type hstring_vector_type =
+{
+    "Windows.Foundation.Collections.IVector`1<String>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, hstring_vector_destroy,
+    hstring_vector_reject_iids, ARRAY_SIZE( hstring_vector_reject_iids ),
+    hstring_vector_faces, ARRAY_SIZE( hstring_vector_faces ),
+};
+
+static void WINAPI hstring_iterator_destroy( struct winrt_obj *obj )
+{
+    struct hstring_iterator *impl = CONTAINING_RECORD( obj, struct hstring_iterator, core );
+    __FIVector_1_HSTRING_Release( &impl->vec->__FIVector_1_HSTRING_iface );
+    free( impl );
+}
+static const struct winrt_flat_face_entry hstring_iterator_faces[] =
+{
+    { &IID___FIIterator_1_HSTRING, offsetof( struct hstring_iterator, __FIIterator_1_HSTRING_iface ) },
+};
+static const GUID *const hstring_iterator_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type hstring_iterator_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<String>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, hstring_iterator_destroy,
+    hstring_iterator_reject_iids, ARRAY_SIZE( hstring_iterator_reject_iids ),
+    hstring_iterator_faces, ARRAY_SIZE( hstring_iterator_faces ),
 };
 
 static inline struct hstring_vector *impl_from_IVector_HSTRING( __FIVector_1_HSTRING *iface )
@@ -139,46 +185,30 @@ static inline struct hstring_iterator *impl_from_IIterator_HSTRING( __FIIterator
 
 static HRESULT WINAPI hstring_iterator_QueryInterface( __FIIterator_1_HSTRING *iface, REFIID iid, void **out )
 {
+    struct hstring_iterator *impl = impl_from_IIterator_HSTRING( iface );
+
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___FIIterator_1_HSTRING ))
-    {
-        *out = iface;
-        IInspectable_AddRef( (IInspectable *)iface );
-        return S_OK;
-    }
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI hstring_iterator_AddRef( __FIIterator_1_HSTRING *iface )
 {
-    struct hstring_iterator *impl = impl_from_IIterator_HSTRING( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl_from_IIterator_HSTRING( iface )->core );
 }
 
 static ULONG WINAPI hstring_iterator_Release( __FIIterator_1_HSTRING *iface )
 {
-    struct hstring_iterator *impl = impl_from_IIterator_HSTRING( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        __FIVector_1_HSTRING_Release( &impl->vec->__FIVector_1_HSTRING_iface );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_IIterator_HSTRING( iface )->core );
 }
 
 static HRESULT WINAPI hstring_iterator_GetIids( __FIIterator_1_HSTRING *iface, ULONG *count, IID **iids )
 {
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &hstring_iterator_type, count, iids );
 }
 
 static HRESULT WINAPI hstring_iterator_GetRuntimeClassName( __FIIterator_1_HSTRING *iface, HSTRING *name )
 {
-    return E_NOTIMPL;
+    return WindowsCreateString( L"Windows.Foundation.Collections.IIterator`1<String>", 50, name );
 }
 
 static HRESULT WINAPI hstring_iterator_GetTrustLevel( __FIIterator_1_HSTRING *iface, TrustLevel *level )
@@ -262,60 +292,27 @@ static HRESULT WINAPI hstring_vector_QueryInterface( __FIVector_1_HSTRING *iface
 {
     struct hstring_vector *impl = impl_from_IVector_HSTRING( iface );
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___FIVector_1_HSTRING ))
-    {
-        *out = &impl->__FIVector_1_HSTRING_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___FIVectorView_1_HSTRING ))
-    {
-        *out = &impl->__FIVectorView_1_HSTRING_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___FIIterable_1_HSTRING ))
-    {
-        *out = &impl->__FIIterable_1_HSTRING_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI hstring_vector_AddRef( __FIVector_1_HSTRING *iface )
 {
-    struct hstring_vector *impl = impl_from_IVector_HSTRING( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl_from_IVector_HSTRING( iface )->core );
 }
 
 static ULONG WINAPI hstring_vector_Release( __FIVector_1_HSTRING *iface )
 {
-    struct hstring_vector *impl = impl_from_IVector_HSTRING( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        UINT32 i;
-        for (i = 0; i < impl->count; ++i) WindowsDeleteString( impl->items[i] );
-        free( impl->items );
-        DeleteCriticalSection( &impl->cs );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_IVector_HSTRING( iface )->core );
 }
 
 static HRESULT WINAPI hstring_vector_GetIids( __FIVector_1_HSTRING *iface, ULONG *count, IID **iids )
 {
-    return E_NOTIMPL;
+    return winrt_obj_get_iids( &hstring_vector_type, count, iids );
 }
 
 static HRESULT WINAPI hstring_vector_GetRuntimeClassName( __FIVector_1_HSTRING *iface, HSTRING *name )
 {
-    return E_NOTIMPL;
+    return WindowsCreateString( L"Windows.Foundation.Collections.IVector`1<String>", 48, name );
 }
 
 static HRESULT WINAPI hstring_vector_GetTrustLevel( __FIVector_1_HSTRING *iface, TrustLevel *level )
@@ -586,7 +583,7 @@ static HRESULT WINAPI hstring_iterable_First( __FIIterable_1_HSTRING *iface, __F
     if (!value) return E_POINTER;
     if (!(iter = calloc( 1, sizeof(*iter) ))) return E_OUTOFMEMORY;
     iter->__FIIterator_1_HSTRING_iface.lpVtbl = &hstring_iterator_vtbl;
-    iter->ref = 1;
+    winrt_obj_init_flat( &iter->core, &hstring_iterator_type, &iter->__FIIterator_1_HSTRING_iface );
     iter->vec = impl;
     __FIVector_1_HSTRING_AddRef( &impl->__FIVector_1_HSTRING_iface );
     *value = &iter->__FIIterator_1_HSTRING_iface;
@@ -611,7 +608,7 @@ static struct hstring_vector *hstring_vector_create( void )
     impl->__FIVector_1_HSTRING_iface.lpVtbl = &hstring_vector_vtbl;
     impl->__FIVectorView_1_HSTRING_iface.lpVtbl = &hstring_vector_view_vtbl;
     impl->__FIIterable_1_HSTRING_iface.lpVtbl = &hstring_iterable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &hstring_vector_type, &impl->__FIVector_1_HSTRING_iface );
     InitializeCriticalSection( &impl->cs );
     return impl;
 }
@@ -631,7 +628,7 @@ struct choices_map
     __FIMap_2_HSTRING___FIVector_1_HSTRING __FIMap_2_HSTRING___FIVector_1_HSTRING_iface;
     __FIMapView_2_HSTRING___FIVector_1_HSTRING __FIMapView_2_HSTRING___FIVector_1_HSTRING_iface;
     __FIIterable_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING __FIIterable_iface;
-    LONG ref;
+    struct winrt_obj core;
     CRITICAL_SECTION cs;
     struct choices_entry *entries;
     UINT32 count;
@@ -641,7 +638,7 @@ struct choices_map
 struct choices_kvp
 {
     __FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING __FIKeyValuePair_iface;
-    LONG ref;
+    struct winrt_obj core;
     HSTRING key;
     __FIVector_1_HSTRING *value;
 };
@@ -649,9 +646,52 @@ struct choices_kvp
 struct choices_iterator
 {
     __FIIterator_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING __FIIterator_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct choices_map *map;
     UINT32 index;
+};
+
+static void WINAPI choices_iterator_destroy( struct winrt_obj *obj )
+{
+    struct choices_iterator *impl = CONTAINING_RECORD( obj, struct choices_iterator, core );
+    __FIMap_2_HSTRING___FIVector_1_HSTRING_Release( &impl->map->__FIMap_2_HSTRING___FIVector_1_HSTRING_iface );
+    free( impl );
+}
+static const struct winrt_flat_face_entry choices_iterator_faces[] =
+{
+    { &IID___FIIterator_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING,
+      offsetof( struct choices_iterator, __FIIterator_iface ) },
+};
+static const GUID *const choices_iterator_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type choices_iterator_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<Windows.Foundation.Collections.IKeyValuePair`2<String, Windows.Foundation.Collections.IVector`1<String>>>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, choices_iterator_destroy,
+    choices_iterator_reject_iids, ARRAY_SIZE( choices_iterator_reject_iids ),
+    choices_iterator_faces, ARRAY_SIZE( choices_iterator_faces ),
+};
+
+static void WINAPI choices_kvp_destroy( struct winrt_obj *obj )
+{
+    struct choices_kvp *impl = CONTAINING_RECORD( obj, struct choices_kvp, core );
+    WindowsDeleteString( impl->key );
+    if (impl->value) __FIVector_1_HSTRING_Release( impl->value );
+    free( impl );
+}
+static const struct winrt_flat_face_entry choices_kvp_faces[] =
+{
+    { &IID___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING,
+      offsetof( struct choices_kvp, __FIKeyValuePair_iface ) },
+};
+static const GUID *const choices_kvp_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type choices_kvp_type =
+{
+    "Windows.Foundation.Collections.IKeyValuePair`2<String, Windows.Foundation.Collections.IVector`1<String>>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, choices_kvp_destroy,
+    choices_kvp_reject_iids, ARRAY_SIZE( choices_kvp_reject_iids ),
+    choices_kvp_faces, ARRAY_SIZE( choices_kvp_faces ),
 };
 
 static inline struct choices_map *impl_from_choices_map( __FIMap_2_HSTRING___FIVector_1_HSTRING *iface )
@@ -671,40 +711,32 @@ static inline struct choices_iterator *impl_from_choices_iterator( __FIIterator_
 
 static HRESULT WINAPI choices_kvp_QueryInterface( __FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface, REFIID iid, void **out )
 {
+    struct choices_kvp *impl = impl_from_choices_kvp( iface );
+
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING ))
-    {
-        *out = iface;
-        IInspectable_AddRef( (IInspectable *)iface );
-        return S_OK;
-    }
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI choices_kvp_AddRef( __FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface )
 {
-    return InterlockedIncrement( &impl_from_choices_kvp( iface )->ref );
+    return winrt_obj_addref( &impl_from_choices_kvp( iface )->core );
 }
 
 static ULONG WINAPI choices_kvp_Release( __FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface )
 {
-    struct choices_kvp *impl = impl_from_choices_kvp( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        WindowsDeleteString( impl->key );
-        if (impl->value) __FIVector_1_HSTRING_Release( impl->value );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_choices_kvp( iface )->core );
 }
 
-static HRESULT WINAPI choices_kvp_GetIids( __FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface, ULONG *c, IID **iids ) { return E_NOTIMPL; }
-static HRESULT WINAPI choices_kvp_GetRuntimeClassName( __FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface, HSTRING *n ) { return E_NOTIMPL; }
+static HRESULT WINAPI choices_kvp_GetIids( __FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface, ULONG *c, IID **iids )
+{
+    return winrt_obj_get_iids( &choices_kvp_type, c, iids );
+}
+static HRESULT WINAPI choices_kvp_GetRuntimeClassName( __FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface, HSTRING *n )
+{
+    static const WCHAR name[] =
+        L"Windows.Foundation.Collections.IKeyValuePair`2<String, Windows.Foundation.Collections.IVector`1<String>>";
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, n );
+}
 static HRESULT WINAPI choices_kvp_GetTrustLevel( __FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface, TrustLevel *l )
 {
     if (!l) return E_POINTER;
@@ -743,7 +775,7 @@ static HRESULT choices_kvp_create( HSTRING key, __FIVector_1_HSTRING *val, __FIK
     struct choices_kvp *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->__FIKeyValuePair_iface.lpVtbl = &choices_kvp_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &choices_kvp_type, &impl->__FIKeyValuePair_iface );
     WindowsDuplicateString( key, &impl->key );
     impl->value = val;
     if (val) __FIVector_1_HSTRING_AddRef( val );
@@ -753,39 +785,32 @@ static HRESULT choices_kvp_create( HSTRING key, __FIVector_1_HSTRING *val, __FIK
 
 static HRESULT WINAPI choices_iterator_QueryInterface( __FIIterator_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface, REFIID iid, void **out )
 {
+    struct choices_iterator *impl = impl_from_choices_iterator( iface );
+
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___FIIterator_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING ))
-    {
-        *out = iface;
-        IInspectable_AddRef( (IInspectable *)iface );
-        return S_OK;
-    }
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI choices_iterator_AddRef( __FIIterator_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface )
 {
-    return InterlockedIncrement( &impl_from_choices_iterator( iface )->ref );
+    return winrt_obj_addref( &impl_from_choices_iterator( iface )->core );
 }
 
 static ULONG WINAPI choices_iterator_Release( __FIIterator_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface )
 {
-    struct choices_iterator *impl = impl_from_choices_iterator( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        __FIMap_2_HSTRING___FIVector_1_HSTRING_Release( &impl->map->__FIMap_2_HSTRING___FIVector_1_HSTRING_iface );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_choices_iterator( iface )->core );
 }
 
-static HRESULT WINAPI choices_iterator_GetIids( __FIIterator_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface, ULONG *c, IID **iids ) { return E_NOTIMPL; }
-static HRESULT WINAPI choices_iterator_GetRuntimeClassName( __FIIterator_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface, HSTRING *n ) { return E_NOTIMPL; }
+static HRESULT WINAPI choices_iterator_GetIids( __FIIterator_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface, ULONG *c, IID **iids )
+{
+    return winrt_obj_get_iids( &choices_iterator_type, c, iids );
+}
+static HRESULT WINAPI choices_iterator_GetRuntimeClassName( __FIIterator_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface, HSTRING *n )
+{
+    static const WCHAR name[] =
+        L"Windows.Foundation.Collections.IIterator`1<Windows.Foundation.Collections.IKeyValuePair`2<String, Windows.Foundation.Collections.IVector`1<String>>>";
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, n );
+}
 static HRESULT WINAPI choices_iterator_GetTrustLevel( __FIIterator_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING *iface, TrustLevel *l )
 {
     if (!l) return E_POINTER;
@@ -873,61 +898,66 @@ static int choices_map_find( struct choices_map *impl, HSTRING key )
     return -1;
 }
 
+static void WINAPI choices_map_destroy( struct winrt_obj *obj )
+{
+    struct choices_map *impl = CONTAINING_RECORD( obj, struct choices_map, core );
+    UINT32 i;
+
+    for (i = 0; i < impl->count; ++i)
+    {
+        WindowsDeleteString( impl->entries[i].key );
+        if (impl->entries[i].value) __FIVector_1_HSTRING_Release( impl->entries[i].value );
+    }
+    free( impl->entries );
+    DeleteCriticalSection( &impl->cs );
+    free( impl );
+}
+static const struct winrt_flat_face_entry choices_map_faces[] =
+{
+    { &IID___FIMap_2_HSTRING___FIVector_1_HSTRING,
+      offsetof( struct choices_map, __FIMap_2_HSTRING___FIVector_1_HSTRING_iface ) },
+    { &IID___FIMapView_2_HSTRING___FIVector_1_HSTRING,
+      offsetof( struct choices_map, __FIMapView_2_HSTRING___FIVector_1_HSTRING_iface ) },
+    { &IID___FIIterable_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING,
+      offsetof( struct choices_map, __FIIterable_iface ) },
+};
+static const GUID *const choices_map_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type choices_map_type =
+{
+    "Windows.Foundation.Collections.IMap`2<String, Windows.Foundation.Collections.IVector`1<String>>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, choices_map_destroy,
+    choices_map_reject_iids, ARRAY_SIZE( choices_map_reject_iids ),
+    choices_map_faces, ARRAY_SIZE( choices_map_faces ),
+};
+
 static HRESULT WINAPI choices_map_QueryInterface( __FIMap_2_HSTRING___FIVector_1_HSTRING *iface, REFIID iid, void **out )
 {
     struct choices_map *impl = impl_from_choices_map( iface );
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___FIMap_2_HSTRING___FIVector_1_HSTRING ))
-    {
-        *out = &impl->__FIMap_2_HSTRING___FIVector_1_HSTRING_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___FIMapView_2_HSTRING___FIVector_1_HSTRING ))
-    {
-        *out = &impl->__FIMapView_2_HSTRING___FIVector_1_HSTRING_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___FIIterable_1___FIKeyValuePair_2_HSTRING___FIVector_1_HSTRING ))
-    {
-        *out = &impl->__FIIterable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI choices_map_AddRef( __FIMap_2_HSTRING___FIVector_1_HSTRING *iface )
 {
-    return InterlockedIncrement( &impl_from_choices_map( iface )->ref );
+    return winrt_obj_addref( &impl_from_choices_map( iface )->core );
 }
 
 static ULONG WINAPI choices_map_Release( __FIMap_2_HSTRING___FIVector_1_HSTRING *iface )
 {
-    struct choices_map *impl = impl_from_choices_map( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        UINT32 i;
-        for (i = 0; i < impl->count; ++i)
-        {
-            WindowsDeleteString( impl->entries[i].key );
-            if (impl->entries[i].value) __FIVector_1_HSTRING_Release( impl->entries[i].value );
-        }
-        free( impl->entries );
-        DeleteCriticalSection( &impl->cs );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_choices_map( iface )->core );
 }
 
-static HRESULT WINAPI choices_map_GetIids( __FIMap_2_HSTRING___FIVector_1_HSTRING *iface, ULONG *c, IID **iids ) { return E_NOTIMPL; }
-static HRESULT WINAPI choices_map_GetRuntimeClassName( __FIMap_2_HSTRING___FIVector_1_HSTRING *iface, HSTRING *n ) { return E_NOTIMPL; }
+static HRESULT WINAPI choices_map_GetIids( __FIMap_2_HSTRING___FIVector_1_HSTRING *iface, ULONG *c, IID **iids )
+{
+    return winrt_obj_get_iids( &choices_map_type, c, iids );
+}
+static HRESULT WINAPI choices_map_GetRuntimeClassName( __FIMap_2_HSTRING___FIVector_1_HSTRING *iface, HSTRING *n )
+{
+    static const WCHAR name[] =
+        L"Windows.Foundation.Collections.IMap`2<String, Windows.Foundation.Collections.IVector`1<String>>";
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, n );
+}
 static HRESULT WINAPI choices_map_GetTrustLevel( __FIMap_2_HSTRING___FIVector_1_HSTRING *iface, TrustLevel *l )
 {
     if (!l) return E_POINTER;
@@ -1127,7 +1157,7 @@ static HRESULT WINAPI choices_iterable_First( __FIIterable_1___FIKeyValuePair_2_
     if (!value) return E_POINTER;
     if (!(iter = calloc( 1, sizeof(*iter) ))) return E_OUTOFMEMORY;
     iter->__FIIterator_iface.lpVtbl = &choices_iterator_vtbl;
-    iter->ref = 1;
+    winrt_obj_init_flat( &iter->core, &choices_iterator_type, &iter->__FIIterator_iface );
     iter->map = impl;
     __FIMap_2_HSTRING___FIVector_1_HSTRING_AddRef( &impl->__FIMap_2_HSTRING___FIVector_1_HSTRING_iface );
     *value = &iter->__FIIterator_iface;
@@ -1152,7 +1182,7 @@ static struct choices_map *choices_map_create( void )
     impl->__FIMap_2_HSTRING___FIVector_1_HSTRING_iface.lpVtbl = &choices_map_vtbl;
     impl->__FIMapView_2_HSTRING___FIVector_1_HSTRING_iface.lpVtbl = &choices_map_view_vtbl;
     impl->__FIIterable_iface.lpVtbl = &choices_iterable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &choices_map_type, &impl->__FIMap_2_HSTRING___FIVector_1_HSTRING_iface );
     InitializeCriticalSection( &impl->cs );
     return impl;
 }
@@ -1165,7 +1195,7 @@ struct file_vector_view
 {
     IVectorView_StorageFile IVectorView_StorageFile_iface;
     __FIIterable_1_Windows__CStorage__CStorageFile __FIIterable_iface;
-    LONG ref;
+    struct winrt_obj core;
     IStorageFile **items;
     UINT32 count;
 };
@@ -1173,9 +1203,53 @@ struct file_vector_view
 struct file_iterator
 {
     __FIIterator_1_Windows__CStorage__CStorageFile __FIIterator_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct file_vector_view *view;
     UINT32 index;
+};
+
+static void WINAPI file_vector_view_destroy( struct winrt_obj *obj )
+{
+    struct file_vector_view *impl = CONTAINING_RECORD( obj, struct file_vector_view, core );
+    UINT32 i;
+    for (i = 0; i < impl->count; ++i) IStorageFile_Release( impl->items[i] );
+    free( impl->items );
+    free( impl );
+}
+static const struct winrt_flat_face_entry file_vector_view_faces[] =
+{
+    { &IID_IVectorView_StorageFile, offsetof( struct file_vector_view, IVectorView_StorageFile_iface ) },
+    { &IID___FIIterable_1_Windows__CStorage__CStorageFile, offsetof( struct file_vector_view, __FIIterable_iface ) },
+};
+static const GUID *const file_vector_view_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type file_vector_view_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1<Windows.Storage.StorageFile>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, file_vector_view_destroy,
+    file_vector_view_reject_iids, ARRAY_SIZE( file_vector_view_reject_iids ),
+    file_vector_view_faces, ARRAY_SIZE( file_vector_view_faces ),
+};
+
+static void WINAPI file_iterator_destroy( struct winrt_obj *obj )
+{
+    struct file_iterator *impl = CONTAINING_RECORD( obj, struct file_iterator, core );
+    IVectorView_StorageFile_Release( &impl->view->IVectorView_StorageFile_iface );
+    free( impl );
+}
+static const struct winrt_flat_face_entry file_iterator_faces[] =
+{
+    { &IID___FIIterator_1_Windows__CStorage__CStorageFile,
+      offsetof( struct file_iterator, __FIIterator_iface ) },
+};
+static const GUID *const file_iterator_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type file_iterator_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<Windows.Storage.StorageFile>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, file_iterator_destroy,
+    file_iterator_reject_iids, ARRAY_SIZE( file_iterator_reject_iids ),
+    file_iterator_faces, ARRAY_SIZE( file_iterator_faces ),
 };
 
 static inline struct file_vector_view *impl_from_file_vector_view( IVectorView_StorageFile *iface )
@@ -1190,39 +1264,31 @@ static inline struct file_iterator *impl_from_file_iterator( __FIIterator_1_Wind
 
 static HRESULT WINAPI file_iterator_QueryInterface( __FIIterator_1_Windows__CStorage__CStorageFile *iface, REFIID iid, void **out )
 {
+    struct file_iterator *impl = impl_from_file_iterator( iface );
+
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___FIIterator_1_Windows__CStorage__CStorageFile ))
-    {
-        *out = iface;
-        IInspectable_AddRef( (IInspectable *)iface );
-        return S_OK;
-    }
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI file_iterator_AddRef( __FIIterator_1_Windows__CStorage__CStorageFile *iface )
 {
-    return InterlockedIncrement( &impl_from_file_iterator( iface )->ref );
+    return winrt_obj_addref( &impl_from_file_iterator( iface )->core );
 }
 
 static ULONG WINAPI file_iterator_Release( __FIIterator_1_Windows__CStorage__CStorageFile *iface )
 {
-    struct file_iterator *impl = impl_from_file_iterator( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        IVectorView_StorageFile_Release( &impl->view->IVectorView_StorageFile_iface );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_file_iterator( iface )->core );
 }
 
-static HRESULT WINAPI file_iterator_GetIids( __FIIterator_1_Windows__CStorage__CStorageFile *iface, ULONG *c, IID **iids ) { return E_NOTIMPL; }
-static HRESULT WINAPI file_iterator_GetRuntimeClassName( __FIIterator_1_Windows__CStorage__CStorageFile *iface, HSTRING *n ) { return E_NOTIMPL; }
+static HRESULT WINAPI file_iterator_GetIids( __FIIterator_1_Windows__CStorage__CStorageFile *iface, ULONG *c, IID **iids )
+{
+    return winrt_obj_get_iids( &file_iterator_type, c, iids );
+}
+static HRESULT WINAPI file_iterator_GetRuntimeClassName( __FIIterator_1_Windows__CStorage__CStorageFile *iface, HSTRING *n )
+{
+    static const WCHAR name[] = L"Windows.Foundation.Collections.IIterator`1<Windows.Storage.StorageFile>";
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, n );
+}
 static HRESULT WINAPI file_iterator_GetTrustLevel( __FIIterator_1_Windows__CStorage__CStorageFile *iface, TrustLevel *l )
 {
     if (!l) return E_POINTER;
@@ -1293,46 +1359,28 @@ static HRESULT WINAPI file_vector_view_QueryInterface( IVectorView_StorageFile *
 {
     struct file_vector_view *impl = impl_from_file_vector_view( iface );
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IVectorView_StorageFile ))
-    {
-        *out = &impl->IVectorView_StorageFile_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___FIIterable_1_Windows__CStorage__CStorageFile ))
-    {
-        *out = &impl->__FIIterable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI file_vector_view_AddRef( IVectorView_StorageFile *iface )
 {
-    return InterlockedIncrement( &impl_from_file_vector_view( iface )->ref );
+    return winrt_obj_addref( &impl_from_file_vector_view( iface )->core );
 }
 
 static ULONG WINAPI file_vector_view_Release( IVectorView_StorageFile *iface )
 {
-    struct file_vector_view *impl = impl_from_file_vector_view( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        UINT32 i;
-        for (i = 0; i < impl->count; ++i) IStorageFile_Release( impl->items[i] );
-        free( impl->items );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_file_vector_view( iface )->core );
 }
 
-static HRESULT WINAPI file_vector_view_GetIids( IVectorView_StorageFile *iface, ULONG *c, IID **iids ) { return E_NOTIMPL; }
-static HRESULT WINAPI file_vector_view_GetRuntimeClassName( IVectorView_StorageFile *iface, HSTRING *n ) { return E_NOTIMPL; }
+static HRESULT WINAPI file_vector_view_GetIids( IVectorView_StorageFile *iface, ULONG *c, IID **iids )
+{
+    return winrt_obj_get_iids( &file_vector_view_type, c, iids );
+}
+static HRESULT WINAPI file_vector_view_GetRuntimeClassName( IVectorView_StorageFile *iface, HSTRING *n )
+{
+    static const WCHAR name[] = L"Windows.Foundation.Collections.IVectorView`1<Windows.Storage.StorageFile>";
+    return WindowsCreateString( name, ARRAY_SIZE( name ) - 1, n );
+}
 static HRESULT WINAPI file_vector_view_GetTrustLevel( IVectorView_StorageFile *iface, TrustLevel *l )
 {
     if (!l) return E_POINTER;
@@ -1416,7 +1464,7 @@ static HRESULT WINAPI file_iterable_First( __FIIterable_1_Windows__CStorage__CSt
     if (!value) return E_POINTER;
     if (!(iter = calloc( 1, sizeof(*iter) ))) return E_OUTOFMEMORY;
     iter->__FIIterator_iface.lpVtbl = &file_iterator_vtbl;
-    iter->ref = 1;
+    winrt_obj_init_flat( &iter->core, &file_iterator_type, &iter->__FIIterator_iface );
     iter->view = impl;
     IVectorView_StorageFile_AddRef( &impl->IVectorView_StorageFile_iface );
     *value = &iter->__FIIterator_iface;
@@ -1446,7 +1494,7 @@ HRESULT file_vector_view_create( IStorageFile **items, UINT32 count, IVectorView
     }
     impl->IVectorView_StorageFile_iface.lpVtbl = &file_vector_view_vtbl;
     impl->__FIIterable_iface.lpVtbl = &file_iterable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &file_vector_view_type, &impl->IVectorView_StorageFile_iface );
     impl->items = items;
     impl->count = count;
     *out = &impl->IVectorView_StorageFile_iface;
@@ -1901,13 +1949,36 @@ struct file_open_picker
 {
     IFileOpenPicker IFileOpenPicker_iface;
     IInitializeWithWindowLocal IInitializeWithWindow_iface;
-    LONG ref;
+    struct winrt_obj core;
     HWND owner;
     PickerViewMode view_mode;
     PickerLocationId start_location;
     HSTRING settings_id;
     HSTRING commit_button_text;
     struct hstring_vector *filters;
+};
+
+static void WINAPI file_open_picker_destroy( struct winrt_obj *obj )
+{
+    struct file_open_picker *impl = CONTAINING_RECORD( obj, struct file_open_picker, core );
+    WindowsDeleteString( impl->settings_id );
+    WindowsDeleteString( impl->commit_button_text );
+    if (impl->filters) __FIVector_1_HSTRING_Release( &impl->filters->__FIVector_1_HSTRING_iface );
+    free( impl );
+}
+static const struct winrt_flat_face_entry file_open_picker_faces[] =
+{
+    { &IID_IFileOpenPicker, offsetof( struct file_open_picker, IFileOpenPicker_iface ) },
+    { &IID_IInitializeWithWindow_local, offsetof( struct file_open_picker, IInitializeWithWindow_iface ) },
+};
+static const GUID *const file_open_picker_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type file_open_picker_type =
+{
+    "Windows.Storage.Pickers.FileOpenPicker",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, file_open_picker_destroy,
+    file_open_picker_reject_iids, ARRAY_SIZE( file_open_picker_reject_iids ),
+    file_open_picker_faces, ARRAY_SIZE( file_open_picker_faces ),
 };
 
 static inline struct file_open_picker *impl_from_IFileOpenPicker( IFileOpenPicker *iface )
@@ -1923,58 +1994,24 @@ static inline struct file_open_picker *impl_from_open_init_window( IInitializeWi
 static HRESULT WINAPI file_open_picker_QueryInterface( IFileOpenPicker *iface, REFIID iid, void **out )
 {
     struct file_open_picker *impl = impl_from_IFileOpenPicker( iface );
-    if (!out) return E_POINTER;
-    *out = NULL;
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IFileOpenPicker ))
-    {
-        *out = &impl->IFileOpenPicker_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IInitializeWithWindow_local ))
-    {
-        *out = &impl->IInitializeWithWindow_iface;
-        IUnknown_AddRef( (IUnknown *)*out );
-        return S_OK;
-    }
-    FIXME( "iid %s not implemented\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI file_open_picker_AddRef( IFileOpenPicker *iface )
 {
-    return InterlockedIncrement( &impl_from_IFileOpenPicker( iface )->ref );
+    return winrt_obj_addref( &impl_from_IFileOpenPicker( iface )->core );
 }
 
 static ULONG WINAPI file_open_picker_Release( IFileOpenPicker *iface )
 {
-    struct file_open_picker *impl = impl_from_IFileOpenPicker( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        WindowsDeleteString( impl->settings_id );
-        WindowsDeleteString( impl->commit_button_text );
-        if (impl->filters) __FIVector_1_HSTRING_Release( &impl->filters->__FIVector_1_HSTRING_iface );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_IFileOpenPicker( iface )->core );
 }
 
 static HRESULT WINAPI file_open_picker_GetIids( IFileOpenPicker *iface, ULONG *count, IID **iids )
 {
-    static const IID iids_array[] =
-    {
-        { 0x2ca8278a, 0x12c5, 0x4c5f, { 0x89,0x77, 0x94,0x54,0x77,0x93,0xc2,0x41 } },
-    };
-    if (!count || !iids) return E_POINTER;
-    if (!(*iids = CoTaskMemAlloc( sizeof(iids_array) ))) return E_OUTOFMEMORY;
-    memcpy( *iids, iids_array, sizeof(iids_array) );
-    *count = ARRAY_SIZE(iids_array);
-    return S_OK;
+    return winrt_obj_get_iids( &file_open_picker_type, count, iids );
 }
 
 static HRESULT WINAPI file_open_picker_GetRuntimeClassName( IFileOpenPicker *iface, HSTRING *name )
@@ -2184,7 +2221,7 @@ struct file_save_picker
 {
     IFileSavePicker IFileSavePicker_iface;
     IInitializeWithWindowLocal IInitializeWithWindow_iface;
-    LONG ref;
+    struct winrt_obj core;
     HWND owner;
     PickerLocationId start_location;
     HSTRING settings_id;
@@ -2193,6 +2230,32 @@ struct file_save_picker
     HSTRING suggested_name;
     IStorageFile *suggested_file;
     struct choices_map *choices;
+};
+
+static void WINAPI file_save_picker_destroy( struct winrt_obj *obj )
+{
+    struct file_save_picker *impl = CONTAINING_RECORD( obj, struct file_save_picker, core );
+    WindowsDeleteString( impl->settings_id );
+    WindowsDeleteString( impl->commit_button_text );
+    WindowsDeleteString( impl->default_ext );
+    WindowsDeleteString( impl->suggested_name );
+    if (impl->suggested_file) IStorageFile_Release( impl->suggested_file );
+    if (impl->choices) __FIMap_2_HSTRING___FIVector_1_HSTRING_Release( &impl->choices->__FIMap_2_HSTRING___FIVector_1_HSTRING_iface );
+    free( impl );
+}
+static const struct winrt_flat_face_entry file_save_picker_faces[] =
+{
+    { &IID_IFileSavePicker, offsetof( struct file_save_picker, IFileSavePicker_iface ) },
+    { &IID_IInitializeWithWindow_local, offsetof( struct file_save_picker, IInitializeWithWindow_iface ) },
+};
+static const GUID *const file_save_picker_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type file_save_picker_type =
+{
+    "Windows.Storage.Pickers.FileSavePicker",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, file_save_picker_destroy,
+    file_save_picker_reject_iids, ARRAY_SIZE( file_save_picker_reject_iids ),
+    file_save_picker_faces, ARRAY_SIZE( file_save_picker_faces ),
 };
 
 static inline struct file_save_picker *impl_from_IFileSavePicker( IFileSavePicker *iface )
@@ -2208,61 +2271,24 @@ static inline struct file_save_picker *impl_from_save_init_window( IInitializeWi
 static HRESULT WINAPI file_save_picker_QueryInterface( IFileSavePicker *iface, REFIID iid, void **out )
 {
     struct file_save_picker *impl = impl_from_IFileSavePicker( iface );
-    if (!out) return E_POINTER;
-    *out = NULL;
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IFileSavePicker ))
-    {
-        *out = &impl->IFileSavePicker_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IInitializeWithWindow_local ))
-    {
-        *out = &impl->IInitializeWithWindow_iface;
-        IUnknown_AddRef( (IUnknown *)*out );
-        return S_OK;
-    }
-    FIXME( "iid %s not implemented\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI file_save_picker_AddRef( IFileSavePicker *iface )
 {
-    return InterlockedIncrement( &impl_from_IFileSavePicker( iface )->ref );
+    return winrt_obj_addref( &impl_from_IFileSavePicker( iface )->core );
 }
 
 static ULONG WINAPI file_save_picker_Release( IFileSavePicker *iface )
 {
-    struct file_save_picker *impl = impl_from_IFileSavePicker( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        WindowsDeleteString( impl->settings_id );
-        WindowsDeleteString( impl->commit_button_text );
-        WindowsDeleteString( impl->default_ext );
-        WindowsDeleteString( impl->suggested_name );
-        if (impl->suggested_file) IStorageFile_Release( impl->suggested_file );
-        if (impl->choices) __FIMap_2_HSTRING___FIVector_1_HSTRING_Release( &impl->choices->__FIMap_2_HSTRING___FIVector_1_HSTRING_iface );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_IFileSavePicker( iface )->core );
 }
 
 static HRESULT WINAPI file_save_picker_GetIids( IFileSavePicker *iface, ULONG *count, IID **iids )
 {
-    static const IID iids_array[] =
-    {
-        { 0x3286ffcb, 0x617f, 0x4cc5, { 0xaf,0x6a, 0xb3,0xfd,0xf2,0x9a,0xd1,0x45 } },
-    };
-    if (!count || !iids) return E_POINTER;
-    if (!(*iids = CoTaskMemAlloc( sizeof(iids_array) ))) return E_OUTOFMEMORY;
-    memcpy( *iids, iids_array, sizeof(iids_array) );
-    *count = ARRAY_SIZE(iids_array);
-    return S_OK;
+    return winrt_obj_get_iids( &file_save_picker_type, count, iids );
 }
 
 static HRESULT WINAPI file_save_picker_GetRuntimeClassName( IFileSavePicker *iface, HSTRING *name )
@@ -2452,13 +2478,36 @@ struct folder_picker
 {
     IFolderPicker IFolderPicker_iface;
     IInitializeWithWindowLocal IInitializeWithWindow_iface;
-    LONG ref;
+    struct winrt_obj core;
     HWND owner;
     PickerViewMode view_mode;
     PickerLocationId start_location;
     HSTRING settings_id;
     HSTRING commit_button_text;
     struct hstring_vector *filters;
+};
+
+static void WINAPI folder_picker_destroy( struct winrt_obj *obj )
+{
+    struct folder_picker *impl = CONTAINING_RECORD( obj, struct folder_picker, core );
+    WindowsDeleteString( impl->settings_id );
+    WindowsDeleteString( impl->commit_button_text );
+    if (impl->filters) __FIVector_1_HSTRING_Release( &impl->filters->__FIVector_1_HSTRING_iface );
+    free( impl );
+}
+static const struct winrt_flat_face_entry folder_picker_faces[] =
+{
+    { &IID_IFolderPicker, offsetof( struct folder_picker, IFolderPicker_iface ) },
+    { &IID_IInitializeWithWindow_local, offsetof( struct folder_picker, IInitializeWithWindow_iface ) },
+};
+static const GUID *const folder_picker_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type folder_picker_type =
+{
+    "Windows.Storage.Pickers.FolderPicker",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, folder_picker_destroy,
+    folder_picker_reject_iids, ARRAY_SIZE( folder_picker_reject_iids ),
+    folder_picker_faces, ARRAY_SIZE( folder_picker_faces ),
 };
 
 static inline struct folder_picker *impl_from_IFolderPicker( IFolderPicker *iface )
@@ -2474,58 +2523,24 @@ static inline struct folder_picker *impl_from_folder_init_window( IInitializeWit
 static HRESULT WINAPI folder_picker_QueryInterface( IFolderPicker *iface, REFIID iid, void **out )
 {
     struct folder_picker *impl = impl_from_IFolderPicker( iface );
-    if (!out) return E_POINTER;
-    *out = NULL;
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IFolderPicker ))
-    {
-        *out = &impl->IFolderPicker_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IInitializeWithWindow_local ))
-    {
-        *out = &impl->IInitializeWithWindow_iface;
-        IUnknown_AddRef( (IUnknown *)*out );
-        return S_OK;
-    }
-    FIXME( "iid %s not implemented\n", debugstr_guid( iid ) );
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI folder_picker_AddRef( IFolderPicker *iface )
 {
-    return InterlockedIncrement( &impl_from_IFolderPicker( iface )->ref );
+    return winrt_obj_addref( &impl_from_IFolderPicker( iface )->core );
 }
 
 static ULONG WINAPI folder_picker_Release( IFolderPicker *iface )
 {
-    struct folder_picker *impl = impl_from_IFolderPicker( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        WindowsDeleteString( impl->settings_id );
-        WindowsDeleteString( impl->commit_button_text );
-        if (impl->filters) __FIVector_1_HSTRING_Release( &impl->filters->__FIVector_1_HSTRING_iface );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_IFolderPicker( iface )->core );
 }
 
 static HRESULT WINAPI folder_picker_GetIids( IFolderPicker *iface, ULONG *count, IID **iids )
 {
-    static const IID iids_array[] =
-    {
-        { 0x084f7799, 0xf3fb, 0x400a, { 0x99,0xb1, 0x7b,0x4a,0x77,0x2f,0xd6,0x0d } },
-    };
-    if (!count || !iids) return E_POINTER;
-    if (!(*iids = CoTaskMemAlloc( sizeof(iids_array) ))) return E_OUTOFMEMORY;
-    memcpy( *iids, iids_array, sizeof(iids_array) );
-    *count = ARRAY_SIZE(iids_array);
-    return S_OK;
+    return winrt_obj_get_iids( &folder_picker_type, count, iids );
 }
 
 static HRESULT WINAPI folder_picker_GetRuntimeClassName( IFolderPicker *iface, HSTRING *name )
@@ -2682,26 +2697,53 @@ static const IInitializeWithWindowLocalVtbl folder_init_window_vtbl =
  * Activation Factories
  * ========================================================================= */
 
+struct picker_factory_obj
+{
+    IActivationFactory IActivationFactory_iface;
+    struct winrt_obj core;
+    const WCHAR *class_name;
+};
+
+static const struct winrt_flat_face_entry picker_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct picker_factory_obj, IActivationFactory_iface ) },
+};
+static const GUID *const picker_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type picker_factory_type =
+{
+    "Windows.Storage.Pickers",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    picker_factory_reject_iids, ARRAY_SIZE( picker_factory_reject_iids ),
+    picker_factory_faces, ARRAY_SIZE( picker_factory_faces ),
+};
+
 static HRESULT WINAPI picker_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
+    struct picker_factory_obj *impl = CONTAINING_RECORD( iface, struct picker_factory_obj, IActivationFactory_iface );
+
     if (!out) return E_POINTER;
-    *out = NULL;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = iface;
-        IInspectable_AddRef( (IInspectable *)iface );
-        return S_OK;
-    }
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
-static ULONG WINAPI picker_factory_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI picker_factory_Release( IActivationFactory *iface ) { return 1; }
-static HRESULT WINAPI picker_factory_GetIids( IActivationFactory *iface, ULONG *c, IID **iids ) { return E_NOTIMPL; }
-static HRESULT WINAPI picker_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n ) { return E_NOTIMPL; }
+static ULONG WINAPI picker_factory_AddRef( IActivationFactory *iface )
+{
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct picker_factory_obj, IActivationFactory_iface )->core );
+}
+static ULONG WINAPI picker_factory_Release( IActivationFactory *iface )
+{
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct picker_factory_obj, IActivationFactory_iface )->core );
+}
+static HRESULT WINAPI picker_factory_GetIids( IActivationFactory *iface, ULONG *c, IID **iids )
+{
+    return winrt_obj_get_iids( &picker_factory_type, c, iids );
+}
+static HRESULT WINAPI picker_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
+{
+    struct picker_factory_obj *impl = CONTAINING_RECORD( iface, struct picker_factory_obj, IActivationFactory_iface );
+    if (!n) return E_POINTER;
+    return WindowsCreateString( impl->class_name, wcslen( impl->class_name ), n );
+}
 static HRESULT WINAPI picker_factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *l )
 {
     if (!l) return E_POINTER;
@@ -2717,7 +2759,7 @@ static HRESULT WINAPI open_picker_factory_ActivateInstance( IActivationFactory *
     if (!(impl->filters = hstring_vector_create())) { free( impl ); return E_OUTOFMEMORY; }
     impl->IFileOpenPicker_iface.lpVtbl = &file_open_picker_vtbl;
     impl->IInitializeWithWindow_iface.lpVtbl = &open_init_window_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &file_open_picker_type, &impl->IFileOpenPicker_iface );
     impl->view_mode = PickerViewMode_List;
     impl->start_location = PickerLocationId_DocumentsLibrary;
     *instance = (IInspectable *)&impl->IFileOpenPicker_iface;
@@ -2732,7 +2774,7 @@ static HRESULT WINAPI save_picker_factory_ActivateInstance( IActivationFactory *
     if (!(impl->choices = choices_map_create())) { free( impl ); return E_OUTOFMEMORY; }
     impl->IFileSavePicker_iface.lpVtbl = &file_save_picker_vtbl;
     impl->IInitializeWithWindow_iface.lpVtbl = &save_init_window_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &file_save_picker_type, &impl->IFileSavePicker_iface );
     impl->start_location = PickerLocationId_DocumentsLibrary;
     *instance = (IInspectable *)&impl->IFileSavePicker_iface;
     return S_OK;
@@ -2746,7 +2788,7 @@ static HRESULT WINAPI folder_picker_factory_ActivateInstance( IActivationFactory
     if (!(impl->filters = hstring_vector_create())) { free( impl ); return E_OUTOFMEMORY; }
     impl->IFolderPicker_iface.lpVtbl = &folder_picker_vtbl;
     impl->IInitializeWithWindow_iface.lpVtbl = &folder_init_window_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &folder_picker_type, &impl->IFolderPicker_iface );
     impl->view_mode = PickerViewMode_List;
     impl->start_location = PickerLocationId_DocumentsLibrary;
     *instance = (IInspectable *)&impl->IFolderPicker_iface;
@@ -2786,10 +2828,28 @@ static const struct IActivationFactoryVtbl folder_picker_factory_vtbl =
     folder_picker_factory_ActivateInstance,
 };
 
-static IActivationFactory open_picker_factory_impl = { &open_picker_factory_vtbl };
-static IActivationFactory save_picker_factory_impl = { &save_picker_factory_vtbl };
-static IActivationFactory folder_picker_factory_impl = { &folder_picker_factory_vtbl };
+static struct picker_factory_obj open_picker_factory_obj;
+static struct picker_factory_obj save_picker_factory_obj;
+static struct picker_factory_obj folder_picker_factory_obj;
 
-IActivationFactory *file_open_picker_factory = &open_picker_factory_impl;
-IActivationFactory *file_save_picker_factory = &save_picker_factory_impl;
-IActivationFactory *folder_picker_factory = &folder_picker_factory_impl;
+IActivationFactory *file_open_picker_factory = &open_picker_factory_obj.IActivationFactory_iface;
+IActivationFactory *file_save_picker_factory = &save_picker_factory_obj.IActivationFactory_iface;
+IActivationFactory *folder_picker_factory = &folder_picker_factory_obj.IActivationFactory_iface;
+
+void pickers_object_init( void )
+{
+    open_picker_factory_obj.IActivationFactory_iface.lpVtbl = &open_picker_factory_vtbl;
+    open_picker_factory_obj.class_name = RuntimeClass_Windows_Storage_Pickers_FileOpenPicker;
+    winrt_obj_init_flat_refs( &open_picker_factory_obj.core, &picker_factory_type,
+                              &open_picker_factory_obj.IActivationFactory_iface, 1 );
+
+    save_picker_factory_obj.IActivationFactory_iface.lpVtbl = &save_picker_factory_vtbl;
+    save_picker_factory_obj.class_name = RuntimeClass_Windows_Storage_Pickers_FileSavePicker;
+    winrt_obj_init_flat_refs( &save_picker_factory_obj.core, &picker_factory_type,
+                              &save_picker_factory_obj.IActivationFactory_iface, 1 );
+
+    folder_picker_factory_obj.IActivationFactory_iface.lpVtbl = &folder_picker_factory_vtbl;
+    folder_picker_factory_obj.class_name = RuntimeClass_Windows_Storage_Pickers_FolderPicker;
+    winrt_obj_init_flat_refs( &folder_picker_factory_obj.core, &picker_factory_type,
+                              &folder_picker_factory_obj.IActivationFactory_iface, 1 );
+}

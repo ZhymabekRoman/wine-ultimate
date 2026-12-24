@@ -38,8 +38,55 @@
 #include "windows.storage.pickers.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
-static const GUID test_IID_IInitializeWithWindow =
+static HRESULT vt_qi( void *obj, const GUID *iid, void **out )
+{
+    void *vtbl = *(void **)obj;
+    HRESULT (WINAPI *fn)( void *, const GUID *, void ** ) = ((void **)vtbl)[0];
+    return fn( obj, iid, out );
+}
+static HRESULT vt_get_iids( void *obj, ULONG *count, void **iids )
+{
+    void *vtbl = *(void **)obj;
+    HRESULT (WINAPI *fn)( void *, ULONG *, void ** ) = ((void **)vtbl)[3];
+    return fn( obj, count, iids );
+}
+static HRESULT vt_get_rcn( void *obj, HSTRING *name )
+{
+    void *vtbl = *(void **)obj;
+    HRESULT (WINAPI *fn)( void *, HSTRING * ) = ((void **)vtbl)[4];
+    return fn( obj, name );
+}
+static HRESULT vt_get_tl( void *obj, TrustLevel *level )
+{
+    void *vtbl = *(void **)obj;
+    HRESULT (WINAPI *fn)( void *, TrustLevel * ) = ((void **)vtbl)[5];
+    return fn( obj, level );
+}
+static ULONG vt_release( void *obj )
+{
+    void *vtbl = *(void **)obj;
+    ULONG (WINAPI *fn)( void * ) = ((void **)vtbl)[2];
+    return fn( obj );
+}
+static void check_qi_identity( void *arriving_face, void *expected_primary, const char *tag )
+{
+    void *same = (void *)0x1;
+    HRESULT hr;
+
+    hr = vt_qi( arriving_face, &IID_IUnknown, &same );
+    ok( hr == S_OK && same == expected_primary, "flat: %s QI(IUnknown) hr %#lx out %p want %p\n",
+        tag, hr, same, expected_primary );
+    if (SUCCEEDED( hr ) && same == expected_primary) vt_release( same );
+    same = (void *)0x1;
+    hr = vt_qi( arriving_face, &IID_IAgileObject, &same );
+    ok( hr == S_OK && same == expected_primary, "flat: %s QI(IAgileObject) hr %#lx out %p\n",
+        tag, hr, same );
+    if (SUCCEEDED( hr ) && same == expected_primary) vt_release( same );
+}
+
+static const GUID IID_IInitializeWithWindow_local =
 {
     0x3e68d4bd, 0x7135, 0x4d10, { 0x80, 0x18, 0x9f, 0xb6, 0xd9, 0xf3, 0x3f, 0xa1 }
 };
@@ -134,14 +181,51 @@ static void test_pickers(void)
     hr = RoGetActivationFactory( hcls, &IID_IActivationFactory, (void **)&factory );
     WindowsDeleteString( hcls );
     ok( hr == S_OK, "RoGetActivationFactory(FileOpenPicker) failed, hr %#lx\n", hr );
+    {
+        ULONG count = 0; IID *iids = NULL; void *face = (void *)0x1; HSTRING rcn = NULL; TrustLevel tl = PartialTrust;
+        check_qi_identity( factory, factory, "open picker factory" );
+        hr = vt_get_iids( factory, &count, (void **)&iids );
+        ok( hr == S_OK && count == 1 && iids && IsEqualGUID( &iids[0], &IID_IActivationFactory ),
+            "flat: open picker factory GetIids hr %#lx count %lu\n", hr, count );
+        if (iids) CoTaskMemFree( iids );
+        hr = vt_get_rcn( factory, &rcn );
+        ok( hr == S_OK && rcn && !wcscmp( WindowsGetStringRawBuffer( rcn, NULL ),
+            RuntimeClass_Windows_Storage_Pickers_FileOpenPicker ), "flat: open picker factory RCN hr %#lx\n", hr );
+        if (rcn) WindowsDeleteString( rcn );
+        hr = vt_get_tl( factory, &tl );
+        ok( hr == S_OK && tl == BaseTrust, "flat: open picker factory TL hr %#lx\n", hr );
+        hr = vt_qi( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: open picker factory tracker declined hr %#lx\n", hr );
+    }
 
     hr = IActivationFactory_ActivateInstance( factory, &obj );
     ok( hr == S_OK, "ActivateInstance(FileOpenPicker) failed, hr %#lx\n", hr );
-    IActivationFactory_Release( factory );
+    {
+        ULONG ref = IActivationFactory_Release( factory );
+        ok( ref == 1, "flat: open picker factory fixed Release ref %lu\n", ref );
+    }
+    {
+        ULONG count = 0; IID *iids = NULL; void *face = (void *)0x1; HSTRING rcn = NULL; TrustLevel tl = PartialTrust;
+        check_qi_identity( obj, obj, "open picker object" );
+        hr = vt_get_iids( obj, &count, (void **)&iids );
+        ok( hr == S_OK && count == 2 && iids &&
+            IsEqualGUID( &iids[0], &test_IID_IFileOpenPicker ) &&
+            IsEqualGUID( &iids[1], &IID_IInitializeWithWindow_local ),
+            "flat: open picker object GetIids hr %#lx count %lu\n", hr, count );
+        if (iids) CoTaskMemFree( iids );
+        hr = vt_get_rcn( obj, &rcn );
+        ok( hr == S_OK && rcn && !wcscmp( WindowsGetStringRawBuffer( rcn, NULL ),
+            RuntimeClass_Windows_Storage_Pickers_FileOpenPicker ), "flat: open picker object RCN hr %#lx\n", hr );
+        if (rcn) WindowsDeleteString( rcn );
+        hr = vt_get_tl( obj, &tl );
+        ok( hr == S_OK && tl == BaseTrust, "flat: open picker object TL hr %#lx\n", hr );
+        hr = vt_qi( obj, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: open picker object tracker declined hr %#lx\n", hr );
+    }
 
     hr = IInspectable_QueryInterface( obj, &test_IID_IFileOpenPicker, (void **)&open_picker );
     ok( hr == S_OK, "QI IFileOpenPicker failed, hr %#lx\n", hr );
-    hr = IInspectable_QueryInterface( obj, &test_IID_IInitializeWithWindow, (void **)&init_win );
+    hr = IInspectable_QueryInterface( obj, &IID_IInitializeWithWindow_local, (void **)&init_win );
     ok( hr == S_OK, "QI IInitializeWithWindow failed, hr %#lx\n", hr );
     if (init_win) IUnknown_Release( init_win );
     IInspectable_Release( obj );
@@ -179,6 +263,21 @@ static void test_pickers(void)
     hr = __FIVector_1_HSTRING_GetAt( filters, 1, &hout );
     ok( hr == S_OK && !wcscmp( WindowsGetStringRawBuffer( hout, NULL ), L".jpg" ), "GetAt(1) mismatch\n" );
     WindowsDeleteString( hout );
+    {
+        ULONG count = 0; IID *iids = NULL; void *face = (void *)0x1, *same = NULL;
+        hr = vt_get_iids( filters, &count, (void **)&iids );
+        ok( hr == S_OK && count == 3 && iids &&
+            IsEqualGUID( &iids[0], &IID___FIVector_1_HSTRING ) &&
+            IsEqualGUID( &iids[1], &IID___FIVectorView_1_HSTRING ) &&
+            IsEqualGUID( &iids[2], &IID___FIIterable_1_HSTRING ),
+            "flat: filter vector GetIids hr %#lx count %lu\n", hr, count );
+        if (iids) CoTaskMemFree( iids );
+        hr = vt_qi( filters, &IID___FIVectorView_1_HSTRING, &same );
+        ok( hr == S_OK && same && same != filters, "flat: filter vector QI view hr %#lx\n", hr );
+        if (same) { check_qi_identity( same, filters, "filter vector view" ); vt_release( same ); }
+        hr = vt_qi( filters, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: filter vector tracker declined hr %#lx\n", hr );
+    }
     __FIVector_1_HSTRING_Release( filters );
 
     test_dialog( open_picker );
@@ -206,6 +305,20 @@ static void test_pickers(void)
 
     hr = IFileSavePicker_get_FileTypeChoices( save_picker, &choices );
     ok( hr == S_OK, "get_FileTypeChoices failed, hr %#lx\n", hr );
+    {
+        static const GUID IID_IMapView_HSTRING_IVector_HSTRING =
+            { 0x153f9c9c, 0xd22a, 0x5c9e, { 0x9c, 0x74, 0x8b, 0x85, 0xc9, 0x08, 0xb0, 0x00 } };
+        ULONG count = 0; IID *iids = NULL; void *face = (void *)0x1, *same = NULL;
+        hr = vt_get_iids( choices, &count, (void **)&iids );
+        ok( hr == S_OK && count == 3 && iids,
+            "flat: choices map GetIids hr %#lx count %lu\n", hr, count );
+        if (iids) CoTaskMemFree( iids );
+        hr = vt_qi( choices, &IID_IMapView_HSTRING_IVector_HSTRING, &same );
+        ok( hr == S_OK && same && same != choices, "flat: choices map QI view hr %#lx\n", hr );
+        if (same) { check_qi_identity( same, choices, "choices map view" ); vt_release( same ); }
+        hr = vt_qi( choices, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: choices map tracker declined hr %#lx\n", hr );
+    }
     hr = IFileOpenPicker_get_FileTypeFilter( open_picker, &filters );
     WindowsCreateString( L"Images", 6, &hval );
     hr = __FIMap_2_HSTRING___FIVector_1_HSTRING_Insert( choices, hval, filters, &replaced );

@@ -100,9 +100,45 @@ struct catalog_listener
 struct catalog
 {
     IStorageLibraryChangeListener IStorageLibraryChangeListener_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct list listeners;
     INT64 next_token;
+};
+
+static void WINAPI catalog_destroy( struct winrt_obj *obj )
+{
+    struct catalog *catalog = CONTAINING_RECORD( obj, struct catalog, core );
+    struct catalog_listener *listener;
+    struct list *cursor, *cur2;
+
+    LIST_FOR_EACH_SAFE(cursor, cur2, &catalog->listeners)
+    {
+        listener = LIST_ENTRY(cursor, struct catalog_listener, entry);
+        list_remove(cursor);
+        WindowsDeleteString(listener->name);
+        ITypedEventHandler_Release(listener->handler);
+        HeapFree(GetProcessHeap(), 0, listener);
+    }
+    HeapFree(GetProcessHeap(), 0, catalog);
+}
+
+static const struct winrt_flat_face_entry catalog_faces[] =
+{
+    { &IID_IStorageLibraryChangeListener, offsetof( struct catalog, IStorageLibraryChangeListener_iface ) },
+};
+/* IStorageLibraryChangeListener is an IUnknown-derived cross-process interface,
+ * not IInspectable; keep the pre-migration refusals explicit. */
+static const GUID *const catalog_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type catalog_type =
+{
+    "Windows.Storage.Provider.WindowsStorageCatalog",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, catalog_destroy, catalog_reject_iids, ARRAY_SIZE( catalog_reject_iids ),
+    catalog_faces, ARRAY_SIZE( catalog_faces ),
 };
 
 static inline struct catalog *impl_from_IStorageLibraryChangeListener(IStorageLibraryChangeListener *iface)
@@ -112,46 +148,24 @@ static inline struct catalog *impl_from_IStorageLibraryChangeListener(IStorageLi
 
 static HRESULT WINAPI catalog_QueryInterface(IStorageLibraryChangeListener *iface, REFIID riid, void **obj)
 {
+    struct catalog *catalog = impl_from_IStorageLibraryChangeListener(iface);
+
     TRACE("iface %p, riid %s, obj %p.\n", iface, debugstr_guid(riid), obj);
 
-    if (IsEqualGUID(riid, &IID_IUnknown) || IsEqualGUID(riid, &IID_IStorageLibraryChangeListener))
-    {
-        IStorageLibraryChangeListener_AddRef(iface);
-        *obj = iface;
-        return S_OK;
-    }
-
-    *obj = NULL;
-    return E_NOINTERFACE;
+    if (!obj) return E_POINTER;
+    return winrt_obj_qi( &catalog->core, catalog->core.base, riid, obj );
 }
 
 static ULONG WINAPI catalog_AddRef(IStorageLibraryChangeListener *iface)
 {
     struct catalog *catalog = impl_from_IStorageLibraryChangeListener(iface);
-    return InterlockedIncrement(&catalog->ref);
+    return winrt_obj_addref( &catalog->core );
 }
 
 static ULONG WINAPI catalog_Release(IStorageLibraryChangeListener *iface)
 {
     struct catalog *catalog = impl_from_IStorageLibraryChangeListener(iface);
-    ULONG ref = InterlockedDecrement(&catalog->ref);
-
-    if (!ref)
-    {
-        struct catalog_listener *listener;
-        struct list *cursor, *cur2;
-
-        LIST_FOR_EACH_SAFE(cursor, cur2, &catalog->listeners)
-        {
-            listener = LIST_ENTRY(cursor, struct catalog_listener, entry);
-            list_remove(cursor);
-            WindowsDeleteString(listener->name);
-            ITypedEventHandler_Release(listener->handler);
-            HeapFree(GetProcessHeap(), 0, listener);
-        }
-        HeapFree(GetProcessHeap(), 0, catalog);
-    }
-    return ref;
+    return winrt_obj_release( &catalog->core );
 }
 
 static HRESULT WINAPI catalog_add_StorageLibraryChanged(IStorageLibraryChangeListener *iface,
@@ -225,7 +239,7 @@ static struct catalog *create_catalog(void)
 
     if (!catalog) return NULL;
     catalog->IStorageLibraryChangeListener_iface.lpVtbl = &catalog_vtbl;
-    catalog->ref = 1;
+    winrt_obj_init_flat( &catalog->core, &catalog_type, &catalog->IStorageLibraryChangeListener_iface );
     catalog->next_token = 0;
     list_init(&catalog->listeners);
     return catalog;
@@ -234,7 +248,24 @@ static struct catalog *create_catalog(void)
 struct catalog_factory
 {
     IClassFactory IClassFactory_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry catalog_factory_faces[] =
+{
+    { &IID_IClassFactory, offsetof( struct catalog_factory, IClassFactory_iface ) },
+};
+static const GUID *const catalog_factory_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type catalog_factory_type =
+{
+    "Windows.Storage.Provider.WindowsStorageCatalog",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, NULL, catalog_factory_reject_iids, ARRAY_SIZE( catalog_factory_reject_iids ),
+    catalog_factory_faces, ARRAY_SIZE( catalog_factory_faces ),
 };
 
 static inline struct catalog_factory *impl_from_IClassFactory(IClassFactory *iface)
@@ -244,29 +275,22 @@ static inline struct catalog_factory *impl_from_IClassFactory(IClassFactory *ifa
 
 static HRESULT WINAPI catalogfactory_QueryInterface(IClassFactory *iface, REFIID riid, void **obj)
 {
-    if (IsEqualGUID(riid, &IID_IUnknown) || IsEqualGUID(riid, &IID_IClassFactory))
-    {
-        IClassFactory_AddRef(iface);
-        *obj = iface;
-        return S_OK;
-    }
-    *obj = NULL;
-    return E_NOINTERFACE;
+    struct catalog_factory *factory = impl_from_IClassFactory(iface);
+
+    if (!obj) return E_POINTER;
+    return winrt_obj_qi( &factory->core, factory->core.base, riid, obj );
 }
 
 static ULONG WINAPI catalogfactory_AddRef(IClassFactory *iface)
 {
     struct catalog_factory *factory = impl_from_IClassFactory(iface);
-    return InterlockedIncrement(&factory->ref);
+    return winrt_obj_addref( &factory->core );
 }
 
 static ULONG WINAPI catalogfactory_Release(IClassFactory *iface)
 {
     struct catalog_factory *factory = impl_from_IClassFactory(iface);
-    ULONG ref = InterlockedDecrement(&factory->ref);
-
-    if (!ref) HeapFree(GetProcessHeap(), 0, factory);
-    return ref;
+    return winrt_obj_release( &factory->core );
 }
 
 static HRESULT WINAPI catalogfactory_CreateInstance(IClassFactory *iface, IUnknown *outer, REFIID riid, void **obj)
@@ -299,7 +323,13 @@ static const IClassFactoryVtbl catalogfactory_vtbl =
     catalogfactory_LockServer,
 };
 
-static struct catalog_factory catalog_factory = {{&catalogfactory_vtbl}, 1};
+static struct catalog_factory catalog_factory = {{&catalogfactory_vtbl}};
+
+void catalog_object_init( void )
+{
+    winrt_obj_init_flat_refs( &catalog_factory.core, &catalog_factory_type,
+                              &catalog_factory.IClassFactory_iface, 1 );
+}
 
 BOOL is_windows_storage_catalog_clsid(REFCLSID clsid)
 {

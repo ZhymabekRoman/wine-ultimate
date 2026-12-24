@@ -46,11 +46,41 @@ struct storage_folder
     IStorageItem IStorageItem_iface;
     IStorageItem2 IStorageItem2_iface;
     IInspectable IStorageFolderQueryOperations_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     WCHAR path[STORAGE_MAX_PATH];
     WCHAR name[STORAGE_MAX_PATH];
 };
+
+static void WINAPI storage_folder_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct storage_folder, core ) );
+}
+
+static const struct winrt_flat_face_entry storage_folder_faces[] =
+{
+    { &IID_IStorageFolder, offsetof( struct storage_folder, IStorageFolder_iface ) },
+    { &IID_IStorageItem, offsetof( struct storage_folder, IStorageItem_iface ) },
+    { &IID_IStorageItem2, offsetof( struct storage_folder, IStorageItem2_iface ) },
+    { &IID_IStorageFolderQueryOperations_local, offsetof( struct storage_folder, IStorageFolderQueryOperations_iface ) },
+};
+static const struct winrt_type storage_folder_type =
+{
+    "Windows.Storage.StorageFolder",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, storage_folder_destroy, NULL, 0,
+    storage_folder_faces, ARRAY_SIZE( storage_folder_faces ),
+};
+
+/* CoreRT's RCW queries {11d3b13a} on every StorageFolder face; answer it
+ * through combase's shared per-object tracker face keyed on the flat base. */
+static HRESULT WINAPI storage_folder_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+        return RoapiGetTrackerFace( obj->base, 20, 0, out );
+    if (out) *out = NULL;
+    return E_NOINTERFACE;
+}
 
 static inline struct storage_folder *impl_from_IStorageFolder( IStorageFolder *iface )
 {
@@ -61,6 +91,8 @@ static inline struct storage_folder *impl_from_IStorageItem2_Folder( IStorageIte
 {
     return CONTAINING_RECORD( iface, struct storage_folder, IStorageItem2_iface );
 }
+
+static HRESULT WINAPI storage_folder_GetIids( IStorageFolder *iface, ULONG *iid_count, IID **iids );
 
 static HRESULT WINAPI storage_item2_folder_QueryInterface( IStorageItem2 *iface, REFIID iid, void **out )
 {
@@ -77,7 +109,11 @@ static ULONG WINAPI storage_item2_folder_Release( IStorageItem2 *iface )
     struct storage_folder *impl = impl_from_IStorageItem2_Folder( iface );
     return IStorageFolder_Release( &impl->IStorageFolder_iface );
 }
-static HRESULT WINAPI storage_item2_folder_GetIids( IStorageItem2 *iface, ULONG *c, IID **i ) { return E_NOTIMPL; }
+static HRESULT WINAPI storage_item2_folder_GetIids( IStorageItem2 *iface, ULONG *c, IID **i )
+{
+    struct storage_folder *impl = impl_from_IStorageItem2_Folder( iface );
+    return storage_folder_GetIids( &impl->IStorageFolder_iface, c, i );
+}
 static HRESULT WINAPI storage_item2_folder_GetRuntimeClassName( IStorageItem2 *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Storage.StorageFolder", 29, n );
@@ -155,75 +191,24 @@ static HRESULT WINAPI storage_folder_QueryInterface( IStorageFolder *iface, REFI
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IStorageFolder ))
-    {
-        *out = &impl->IStorageFolder_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStorageItem ))
-    {
-        *out = &impl->IStorageItem_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStorageItem2 ))
-    {
-        *out = &impl->IStorageItem2_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStorageFolderQueryOperations_local ))
-    {
-        *out = &impl->IStorageFolderQueryOperations_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( impl, 20, 0, out );
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI storage_folder_AddRef( IStorageFolder *iface )
 {
     struct storage_folder *impl = impl_from_IStorageFolder( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI storage_folder_Release( IStorageFolder *iface )
 {
     struct storage_folder *impl = impl_from_IStorageFolder( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI storage_folder_GetIids( IStorageFolder *iface, ULONG *iid_count, IID **iids )
 {
-    IID instance_iids[] =
-    {
-        IID_IStorageFolder,
-        IID_IStorageItem,
-    };
-    IID *array;
-
-    if (!iid_count || !iids) return E_INVALIDARG;
-    if (!(array = CoTaskMemAlloc( sizeof(instance_iids) ))) return E_OUTOFMEMORY;
-    memcpy( array, instance_iids, sizeof(instance_iids) );
-    *iid_count = ARRAY_SIZE(instance_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &storage_folder_type, iid_count, iids );
 }
 
 static HRESULT WINAPI storage_folder_GetRuntimeClassName( IStorageFolder *iface, HSTRING *class_name )
@@ -557,16 +542,75 @@ static HRESULT WINAPI storage_folder_GetFilesAsyncOverloadDefaultOptionsStartAnd
 }
 
 /* IVectorView<StorageFolder> over an owned array of folders. */
+/* IVectorView<StorageFolder> over an owned array of folders. */
 struct folder_vector_view
 {
     IVectorView_StorageFolder IVectorView_StorageFolder_iface;
-    LONG ref;
+    struct winrt_obj core;
     IStorageFolder **items;
     UINT32 count;
 };
 
-DEFINE_IINSPECTABLE_( folder_view, IVectorView_StorageFolder, struct folder_vector_view, impl_from,
-                      IVectorView_StorageFolder_iface, &impl->IVectorView_StorageFolder_iface )
+static void WINAPI folder_view_destroy( struct winrt_obj *obj )
+{
+    struct folder_vector_view *impl = CONTAINING_RECORD( obj, struct folder_vector_view, core );
+    UINT32 i;
+
+    for (i = 0; i < impl->count; ++i) IStorageFolder_Release( impl->items[i] );
+    free( impl->items );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry folder_view_faces[] =
+{
+    { &IID_IVectorView_StorageFolder, offsetof( struct folder_vector_view, IVectorView_StorageFolder_iface ) },
+};
+static const GUID *const folder_view_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type folder_view_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1<Windows.Storage.StorageFolder>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, folder_view_destroy,
+    folder_view_reject_iids, ARRAY_SIZE( folder_view_reject_iids ),
+    folder_view_faces, ARRAY_SIZE( folder_view_faces ),
+};
+
+static inline struct folder_vector_view *impl_from( IVectorView_StorageFolder *iface )
+{
+    return CONTAINING_RECORD( iface, struct folder_vector_view, IVectorView_StorageFolder_iface );
+}
+
+static HRESULT WINAPI folder_view_QueryInterface( IVectorView_StorageFolder *iface, REFIID iid, void **out )
+{
+    struct folder_vector_view *impl = impl_from( iface );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
+}
+static ULONG WINAPI folder_view_AddRef( IVectorView_StorageFolder *iface )
+{
+    return winrt_obj_addref( &impl_from( iface )->core );
+}
+static ULONG WINAPI folder_view_Release( IVectorView_StorageFolder *iface )
+{
+    return winrt_obj_release( &impl_from( iface )->core );
+}
+static HRESULT WINAPI folder_view_GetIids( IVectorView_StorageFolder *iface, ULONG *iid_count, IID **iids )
+{
+    return winrt_obj_get_iids( &folder_view_type, iid_count, iids );
+}
+static HRESULT WINAPI folder_view_GetRuntimeClassName( IVectorView_StorageFolder *iface, HSTRING *class_name )
+{
+    static const WCHAR name[] = L"Windows.Foundation.Collections.IVectorView`1<Windows.Storage.StorageFolder>";
+    if (!class_name) return E_POINTER;
+    return WindowsCreateString( name, ARRAY_SIZE(name) - 1, class_name );
+}
+static HRESULT WINAPI folder_view_GetTrustLevel( IVectorView_StorageFolder *iface, TrustLevel *trust_level )
+{
+    if (!trust_level) return E_POINTER;
+    *trust_level = BaseTrust;
+    return S_OK;
+}
 
 static HRESULT WINAPI folder_view_GetAt( IVectorView_StorageFolder *iface, UINT32 index, IStorageFolder **item )
 {
@@ -652,7 +696,7 @@ static HRESULT folder_vector_view_create( IStorageFolder **items, UINT32 count, 
         return E_OUTOFMEMORY;
     }
     impl->IVectorView_StorageFolder_iface.lpVtbl = &folder_view_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &folder_view_type, &impl->IVectorView_StorageFolder_iface );
     impl->items = items;
     impl->count = count;
     *out = &impl->IVectorView_StorageFolder_iface;
@@ -969,7 +1013,8 @@ HRESULT storage_folder_create( const WCHAR *path, IStorageFolder **out )
     impl->IStorageItem_iface.lpVtbl = &storage_item_folder_vtbl;
     impl->IStorageItem2_iface.lpVtbl = &storage_item2_folder_vtbl;
     impl->IStorageFolderQueryOperations_iface.lpVtbl = (const IInspectableVtbl *)sfqo_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &storage_folder_type, &impl->IStorageFolder_iface );
+    impl->core.tracker_face = storage_folder_tracker_face;
 
     lstrcpynW( impl->path, path, ARRAY_SIZE(impl->path) );
     CreateDirectoryW( impl->path, NULL );
@@ -992,7 +1037,22 @@ struct storage_folder_statics
     IActivationFactory IActivationFactory_iface;
     IStorageFolderStatics IStorageFolderStatics_iface;
     IStorageFolder IStorageFolder_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry storage_folder_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct storage_folder_statics, IActivationFactory_iface ) },
+    { &IID_IStorageFolderStatics, offsetof( struct storage_folder_statics, IStorageFolderStatics_iface ) },
+    { &IID_IStorageFolder, offsetof( struct storage_folder_statics, IStorageFolder_iface ) },
+};
+static const GUID *const storage_folder_statics_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type storage_folder_statics_type =
+{
+    "Windows.Storage.StorageFolder", NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    storage_folder_statics_reject_iids, ARRAY_SIZE( storage_folder_statics_reject_iids ),
+    storage_folder_statics_faces, ARRAY_SIZE( storage_folder_statics_faces ),
 };
 
 static inline struct storage_folder_statics *impl_from_IActivationFactory_StorageFolder( IActivationFactory *iface )
@@ -1006,64 +1066,25 @@ static HRESULT WINAPI storage_folder_factory_QueryInterface( IActivationFactory 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStorageFolderStatics ))
-    {
-        *out = &impl->IStorageFolderStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    /* Windows aggregates the class default interface (IStorageFolder) on the factory object. */
-    if (IsEqualGUID( iid, &IID_IStorageFolder ))
-    {
-        *out = &impl->IStorageFolder_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI storage_folder_factory_AddRef( IActivationFactory *iface )
 {
     struct storage_folder_statics *impl = impl_from_IActivationFactory_StorageFolder( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI storage_folder_factory_Release( IActivationFactory *iface )
 {
     struct storage_folder_statics *impl = impl_from_IActivationFactory_StorageFolder( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI storage_folder_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID factory_iids[] =
-    {
-        IID_IActivationFactory,
-        IID_IStorageFolderStatics,
-        IID_IStorageFolder,
-    };
-    IID *array;
-
-    if (!iid_count || !iids) return E_INVALIDARG;
-    if (!(array = CoTaskMemAlloc( sizeof(factory_iids) ))) return E_OUTOFMEMORY;
-    memcpy( array, factory_iids, sizeof(factory_iids) );
-    *iid_count = ARRAY_SIZE(factory_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &storage_folder_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI storage_folder_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -1179,8 +1200,13 @@ static struct storage_folder_statics storage_folder_statics_obj =
     {&storage_folder_factory_vtbl},
     {&storage_folder_statics_vtbl},
     {&storage_folder_def_vtbl},
-    1,
 };
 
 IActivationFactory *storage_folder_factory = &storage_folder_statics_obj.IActivationFactory_iface;
+
+void storage_folder_object_init( void )
+{
+    winrt_obj_init_flat_refs( &storage_folder_statics_obj.core, &storage_folder_statics_type,
+                              &storage_folder_statics_obj.IActivationFactory_iface, 1 );
+}
 

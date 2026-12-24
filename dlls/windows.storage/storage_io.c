@@ -33,7 +33,20 @@ struct file_io_statics
 {
     IActivationFactory IActivationFactory_iface;
     IFileIOStatics IFileIOStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry file_io_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct file_io_statics, IActivationFactory_iface ) },
+    { &IID_IFileIOStatics, offsetof( struct file_io_statics, IFileIOStatics_iface ) },
+};
+static const GUID *const file_io_statics_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type file_io_statics_type =
+{
+    "Windows.Storage.FileIO", NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, file_io_statics_reject_iids, ARRAY_SIZE( file_io_statics_reject_iids ),
+    file_io_statics_faces, ARRAY_SIZE( file_io_statics_faces ),
 };
 
 static inline struct file_io_statics *impl_from_IActivationFactory_FileIO( IActivationFactory *iface )
@@ -47,55 +60,25 @@ static HRESULT WINAPI file_io_factory_QueryInterface( IActivationFactory *iface,
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IFileIOStatics ))
-    {
-        *out = &impl->IFileIOStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI file_io_factory_AddRef( IActivationFactory *iface )
 {
     struct file_io_statics *impl = impl_from_IActivationFactory_FileIO( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI file_io_factory_Release( IActivationFactory *iface )
 {
     struct file_io_statics *impl = impl_from_IActivationFactory_FileIO( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI file_io_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID factory_iids[] =
-    {
-        IID_IActivationFactory,
-        IID_IFileIOStatics,
-    };
-    IID *array;
-
-    if (!iid_count || !iids) return E_INVALIDARG;
-    if (!(array = CoTaskMemAlloc( sizeof(factory_iids) ))) return E_OUTOFMEMORY;
-    memcpy( array, factory_iids, sizeof(factory_iids) );
-    *iid_count = ARRAY_SIZE(factory_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &file_io_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI file_io_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -413,7 +396,6 @@ static struct file_io_statics file_io_statics_obj =
 {
     {&file_io_factory_vtbl},
     {&file_io_statics_vtbl},
-    1,
 };
 
 IActivationFactory *file_io_factory = &file_io_statics_obj.IActivationFactory_iface;
@@ -426,7 +408,20 @@ struct path_io_statics
 {
     IActivationFactory IActivationFactory_iface;
     IPathIOStatics IPathIOStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry path_io_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct path_io_statics, IActivationFactory_iface ) },
+    { &IID_IPathIOStatics, offsetof( struct path_io_statics, IPathIOStatics_iface ) },
+};
+static const GUID *const path_io_statics_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type path_io_statics_type =
+{
+    "Windows.Storage.PathIO", NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, path_io_statics_reject_iids, ARRAY_SIZE( path_io_statics_reject_iids ),
+    path_io_statics_faces, ARRAY_SIZE( path_io_statics_faces ),
 };
 
 static inline struct path_io_statics *impl_from_IActivationFactory_PathIO( IActivationFactory *iface )
@@ -440,46 +435,25 @@ static HRESULT WINAPI path_io_factory_QueryInterface( IActivationFactory *iface,
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IPathIOStatics ))
-    {
-        *out = &impl->IPathIOStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI path_io_factory_AddRef( IActivationFactory *iface )
 {
     struct path_io_statics *impl = impl_from_IActivationFactory_PathIO( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI path_io_factory_Release( IActivationFactory *iface )
 {
     struct path_io_statics *impl = impl_from_IActivationFactory_PathIO( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI path_io_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    if (!iid_count || !iids) return E_INVALIDARG;
-    *iid_count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &path_io_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI path_io_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -726,8 +700,15 @@ static struct path_io_statics path_io_statics_obj =
 {
     {&path_io_factory_vtbl},
     {&path_io_statics_vtbl},
-    1,
 };
 
 IActivationFactory *path_io_factory = &path_io_statics_obj.IActivationFactory_iface;
+
+void storage_io_object_init( void )
+{
+    winrt_obj_init_flat_refs( &file_io_statics_obj.core, &file_io_statics_type,
+                              &file_io_statics_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &path_io_statics_obj.core, &path_io_statics_type,
+                              &path_io_statics_obj.IActivationFactory_iface, 1 );
+}
 

@@ -37,11 +37,31 @@ struct buffer
 {
     IBuffer IBuffer_iface;
     IBufferByteAccess IBufferByteAccess_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     UINT32 capacity;
     UINT32 length;
     BYTE *data;
+};
+
+static void WINAPI buffer_destroy( struct winrt_obj *obj )
+{
+    struct buffer *impl = CONTAINING_RECORD( obj, struct buffer, core );
+    free( impl->data );
+    free( impl );
+}
+static const struct winrt_flat_face_entry buffer_faces[] =
+{
+    { &IID_IBuffer, offsetof( struct buffer, IBuffer_iface ) },
+    { &IID_IBufferByteAccess, offsetof( struct buffer, IBufferByteAccess_iface ) },
+};
+static const GUID *const buffer_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type buffer_type =
+{
+    "Windows.Storage.Streams.Buffer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, buffer_destroy, buffer_reject_iids, ARRAY_SIZE( buffer_reject_iids ),
+    buffer_faces, ARRAY_SIZE( buffer_faces ),
 };
 
 static inline struct buffer *impl_from_IBuffer( IBuffer *iface )
@@ -60,32 +80,14 @@ static HRESULT WINAPI buffer_QueryInterface( IBuffer *iface, REFIID iid, void **
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IBuffer ))
-    {
-        *out = &impl->IBuffer_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IBufferByteAccess ))
-    {
-        *out = &impl->IBufferByteAccess_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI buffer_AddRef( IBuffer *iface )
 {
     struct buffer *impl = impl_from_IBuffer( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -93,32 +95,14 @@ static ULONG WINAPI buffer_AddRef( IBuffer *iface )
 static ULONG WINAPI buffer_Release( IBuffer *iface )
 {
     struct buffer *impl = impl_from_IBuffer( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        free( impl->data );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI buffer_GetIids( IBuffer *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IBuffer,
-        IID_IBufferByteAccess,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &buffer_type, iid_count, iids );
 }
 
 static HRESULT WINAPI buffer_GetRuntimeClassName( IBuffer *iface, HSTRING *class_name )
@@ -221,7 +205,7 @@ static HRESULT buffer_create_raw( UINT32 capacity, BOOL zero_init, struct buffer
 
     impl->IBuffer_iface.lpVtbl = &buffer_vtbl;
     impl->IBufferByteAccess_iface.lpVtbl = &buffer_byte_access_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &buffer_type, &impl->IBuffer_iface );
     impl->capacity = capacity;
     impl->length = 0;
 
@@ -270,7 +254,24 @@ struct buffer_statics
     IBufferFactory IBufferFactory_iface;
     IBufferStatics IBufferStatics_iface;
     IBuffer IBuffer_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry buffer_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct buffer_statics, IActivationFactory_iface ) },
+    { &IID_IBufferFactory, offsetof( struct buffer_statics, IBufferFactory_iface ) },
+    { &IID_IBufferStatics, offsetof( struct buffer_statics, IBufferStatics_iface ) },
+    { &IID_IBuffer, offsetof( struct buffer_statics, IBuffer_iface ) },
+};
+static const GUID *const buffer_statics_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type buffer_statics_type =
+{
+    "Windows.Storage.Streams.Buffer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    buffer_statics_reject_iids, ARRAY_SIZE( buffer_statics_reject_iids ),
+    buffer_statics_faces, ARRAY_SIZE( buffer_statics_faces ),
 };
 
 static inline struct buffer_statics *impl_from_IActivationFactory_Buffer( IActivationFactory *iface )
@@ -284,73 +285,25 @@ static HRESULT WINAPI buffer_factory_QueryInterface( IActivationFactory *iface, 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IBufferFactory ))
-    {
-        *out = &impl->IBufferFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IBufferStatics ))
-    {
-        *out = &impl->IBufferStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    /* Windows aggregates the class default interface (IBuffer) on the factory object
-     * (CsWinRT probes the factory for the class interfaces). The factory is not an
-     * instance; instance method calls fail. */
-    if (IsEqualGUID( iid, &IID_IBuffer ))
-    {
-        *out = &impl->IBuffer_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI buffer_factory_AddRef( IActivationFactory *iface )
 {
     struct buffer_statics *impl = impl_from_IActivationFactory_Buffer( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI buffer_factory_Release( IActivationFactory *iface )
 {
     struct buffer_statics *impl = impl_from_IActivationFactory_Buffer( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI buffer_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID factory_iids[] =
-    {
-        IID_IActivationFactory,
-        IID_IBufferFactory,
-        IID_IBufferStatics,
-        IID_IBuffer,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(factory_iids) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, factory_iids, sizeof(factory_iids) );
-    *iid_count = ARRAY_SIZE(factory_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &buffer_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI buffer_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -456,7 +409,7 @@ static struct buffer_statics buffer_statics_obj =
     {&buffer_factory_vtbl},
     {&buffer_factory_methods_vtbl},
     {&buffer_statics_methods_vtbl},
-    {&buffer_def_v}, 1,
+    {&buffer_def_v},
 };
 
 IActivationFactory *buffer_factory = &buffer_statics_obj.IActivationFactory_iface;
@@ -565,7 +518,7 @@ struct in_memory_stream
     IOutputStream IOutputStream_iface;
     IContentTypeProvider IContentTypeProvider_iface;
     IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     /* Windows InMemoryRandomAccessStream.Clone()/GetInputStreamAt() semantics: the
      * clone shares the underlying content (writes are visible to both) and carries its
@@ -575,6 +528,31 @@ struct in_memory_stream
     UINT64 position;
     BOOL closed;
     BOOL read_only;
+};
+
+static void WINAPI in_memory_stream_destroy( struct winrt_obj *obj )
+{
+    struct in_memory_stream *impl = CONTAINING_RECORD( obj, struct in_memory_stream, core );
+    content_release( impl->content );
+    free( impl );
+}
+static const struct winrt_flat_face_entry in_memory_stream_faces[] =
+{
+    { &IID_IRandomAccessStream, offsetof( struct in_memory_stream, IRandomAccessStream_iface ) },
+    { &IID_IRandomAccessStreamWithContentType, offsetof( struct in_memory_stream, IRandomAccessStreamWithContentType_iface ) },
+    { &IID_IInputStream, offsetof( struct in_memory_stream, IInputStream_iface ) },
+    { &IID_IOutputStream, offsetof( struct in_memory_stream, IOutputStream_iface ) },
+    { &IID_IContentTypeProvider, offsetof( struct in_memory_stream, IContentTypeProvider_iface ) },
+    { &IID_IClosable, offsetof( struct in_memory_stream, IClosable_iface ) },
+};
+static const GUID *const in_memory_stream_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type in_memory_stream_type =
+{
+    "Windows.Storage.Streams.InMemoryRandomAccessStream",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, in_memory_stream_destroy,
+    in_memory_stream_reject_iids, ARRAY_SIZE( in_memory_stream_reject_iids ),
+    in_memory_stream_faces, ARRAY_SIZE( in_memory_stream_faces ),
 };
 
 static inline struct in_memory_stream *impl_from_IRandomAccessStream( IRandomAccessStream *iface )
@@ -656,60 +634,14 @@ static HRESULT WINAPI in_memory_stream_QueryInterface( IRandomAccessStream *ifac
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IRandomAccessStream ))
-    {
-        *out = &impl->IRandomAccessStream_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IRandomAccessStreamWithContentType ))
-    {
-        *out = &impl->IRandomAccessStreamWithContentType_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IInputStream ))
-    {
-        *out = &impl->IInputStream_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IOutputStream ))
-    {
-        *out = &impl->IOutputStream_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IContentTypeProvider ))
-    {
-        *out = &impl->IContentTypeProvider_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI in_memory_stream_AddRef( IRandomAccessStream *iface )
 {
     struct in_memory_stream *impl = impl_from_IRandomAccessStream( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -717,36 +649,14 @@ static ULONG WINAPI in_memory_stream_AddRef( IRandomAccessStream *iface )
 static ULONG WINAPI in_memory_stream_Release( IRandomAccessStream *iface )
 {
     struct in_memory_stream *impl = impl_from_IRandomAccessStream( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        content_release( impl->content );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI in_memory_stream_GetIids( IRandomAccessStream *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IRandomAccessStream,
-        IID_IRandomAccessStreamWithContentType,
-        IID_IInputStream,
-        IID_IOutputStream,
-        IID_IContentTypeProvider,
-        IID_IClosable,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &in_memory_stream_type, iid_count, iids );
 }
 
 static HRESULT WINAPI in_memory_stream_GetRuntimeClassName( IRandomAccessStream *iface, HSTRING *class_name )
@@ -1324,7 +1234,7 @@ HRESULT in_memory_stream_create( IRandomAccessStream **out )
     impl->IOutputStream_iface.lpVtbl = &in_memory_stream_output_vtbl;
     impl->IContentTypeProvider_iface.lpVtbl = &in_memory_stream_content_type_vtbl;
     impl->IClosable_iface.lpVtbl = &in_memory_stream_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &in_memory_stream_type, &impl->IRandomAccessStream_iface );
     if (!(impl->content = content_create()))
     {
         free( impl );
@@ -1406,7 +1316,22 @@ struct in_memory_stream_factory_statics
 {
     IActivationFactory IActivationFactory_iface;
     IRandomAccessStream IRandomAccessStream_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry in_memory_stream_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct in_memory_stream_factory_statics, IActivationFactory_iface ) },
+    { &IID_IRandomAccessStream, offsetof( struct in_memory_stream_factory_statics, IRandomAccessStream_iface ) },
+};
+static const GUID *const in_memory_stream_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type in_memory_stream_factory_type =
+{
+    "Windows.Storage.Streams.InMemoryRandomAccessStream",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    in_memory_stream_factory_reject_iids, ARRAY_SIZE( in_memory_stream_factory_reject_iids ),
+    in_memory_stream_factory_faces, ARRAY_SIZE( in_memory_stream_factory_faces ),
 };
 
 static inline struct in_memory_stream_factory_statics *impl_from_IActivationFactory_InMemoryStream( IActivationFactory *iface )
@@ -1420,57 +1345,25 @@ static HRESULT WINAPI in_memory_stream_factory_QueryInterface( IActivationFactor
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    /* Windows aggregates the class default interface (IRandomAccessStream) on the factory object
-     * (CsWinRT probes the factory for the class interfaces). The factory is not an
-     * instance; instance method calls fail. */
-    if (IsEqualGUID( iid, &IID_IRandomAccessStream ))
-    {
-        *out = &impl->IRandomAccessStream_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI in_memory_stream_factory_AddRef( IActivationFactory *iface )
 {
     struct in_memory_stream_factory_statics *impl = impl_from_IActivationFactory_InMemoryStream( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI in_memory_stream_factory_Release( IActivationFactory *iface )
 {
     struct in_memory_stream_factory_statics *impl = impl_from_IActivationFactory_InMemoryStream( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI in_memory_stream_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID factory_iids[] =
-    {
-        IID_IActivationFactory,
-        IID_IRandomAccessStream,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(factory_iids) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, factory_iids, sizeof(factory_iids) );
-    *iid_count = ARRAY_SIZE(factory_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &in_memory_stream_factory_type, iid_count, iids );
 }
 
 static HRESULT WINAPI in_memory_stream_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -1547,7 +1440,7 @@ static const struct IRandomAccessStreamVtbl ims_def_v =
 static struct in_memory_stream_factory_statics in_memory_stream_factory_obj =
 {
     {&in_memory_stream_factory_vtbl},
-    {&ims_def_v}, 1,
+    {&ims_def_v},
 };
 
 IActivationFactory *in_memory_random_access_stream_factory = &in_memory_stream_factory_obj.IActivationFactory_iface;
@@ -1560,7 +1453,7 @@ struct data_reader
 {
     IDataReader IDataReader_iface;
     IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     CRITICAL_SECTION cs;
     IInputStream *input_stream;
@@ -1575,6 +1468,33 @@ struct data_reader
     BOOL closed;
 };
 
+static void WINAPI data_reader_destroy( struct winrt_obj *obj )
+{
+    struct data_reader *impl = CONTAINING_RECORD( obj, struct data_reader, core );
+
+    if (impl->input_stream)
+        IInputStream_Release( impl->input_stream );
+    if (impl->scratch_buf)
+        IBuffer_Release( &impl->scratch_buf->IBuffer_iface );
+    DeleteCriticalSection( &impl->cs );
+    free( impl->buffer );
+    free( impl );
+}
+static const struct winrt_flat_face_entry data_reader_faces[] =
+{
+    { &IID_IDataReader, offsetof( struct data_reader, IDataReader_iface ) },
+    { &IID_IClosable, offsetof( struct data_reader, IClosable_iface ) },
+};
+static const GUID *const data_reader_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type data_reader_type =
+{
+    "Windows.Storage.Streams.DataReader",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, data_reader_destroy,
+    data_reader_reject_iids, ARRAY_SIZE( data_reader_reject_iids ),
+    data_reader_faces, ARRAY_SIZE( data_reader_faces ),
+};
+
 static inline struct data_reader *impl_from_IDataReader( IDataReader *iface )
 {
     return CONTAINING_RECORD( iface, struct data_reader, IDataReader_iface );
@@ -1586,32 +1506,14 @@ static HRESULT WINAPI data_reader_QueryInterface( IDataReader *iface, REFIID iid
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IDataReader ))
-    {
-        *out = &impl->IDataReader_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI data_reader_AddRef( IDataReader *iface )
 {
     struct data_reader *impl = impl_from_IDataReader( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -1619,37 +1521,14 @@ static ULONG WINAPI data_reader_AddRef( IDataReader *iface )
 static ULONG WINAPI data_reader_Release( IDataReader *iface )
 {
     struct data_reader *impl = impl_from_IDataReader( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->input_stream)
-            IInputStream_Release( impl->input_stream );
-        if (impl->scratch_buf)
-            IBuffer_Release( &impl->scratch_buf->IBuffer_iface );
-        DeleteCriticalSection( &impl->cs );
-        free( impl->buffer );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI data_reader_GetIids( IDataReader *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IDataReader,
-        IID_IClosable,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &data_reader_type, iid_count, iids );
 }
 
 static HRESULT WINAPI data_reader_GetRuntimeClassName( IDataReader *iface, HSTRING *class_name )
@@ -1943,38 +1822,52 @@ static HRESULT WINAPI data_reader_ReadTimeSpan( IDataReader *iface, TimeSpan *va
 struct sync_wait_handler
 {
     const void *lpVtbl;
-    LONG ref;
+    struct winrt_obj core;
     HANDLE event;
+};
+
+static void WINAPI sync_wait_handler_destroy( struct winrt_obj *obj )
+{
+    struct sync_wait_handler *impl = CONTAINING_RECORD( obj, struct sync_wait_handler, core );
+    if (impl->event) CloseHandle( impl->event );
+    free( impl );
+}
+static const struct winrt_flat_face_entry sync_wait_handler_faces[] =
+{
+    { NULL, offsetof( struct sync_wait_handler, lpVtbl ) },
+};
+/* Completed-handler delegates are IUnknown-derived (QueryInterface/AddRef/
+ * Release/Invoke), so keep IInspectable and tracker explicitly refused. */
+static const GUID *const sync_wait_handler_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type sync_wait_handler_type =
+{
+    "Windows.Foundation.IAsyncOperationCompletedHandler",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, sync_wait_handler_destroy,
+    sync_wait_handler_reject_iids, ARRAY_SIZE( sync_wait_handler_reject_iids ),
+    sync_wait_handler_faces, ARRAY_SIZE( sync_wait_handler_faces ),
 };
 
 static HRESULT WINAPI sync_wait_handler_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct sync_wait_handler *)iface)->ref );
-        return S_OK;
-    }
-    *out = iface;
-    InterlockedIncrement( &((struct sync_wait_handler *)iface)->ref );
-    return S_OK;
+    struct sync_wait_handler *impl = CONTAINING_RECORD( iface, struct sync_wait_handler, lpVtbl );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI sync_wait_handler_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct sync_wait_handler *)iface)->ref );
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct sync_wait_handler, lpVtbl )->core );
 }
 
 static ULONG WINAPI sync_wait_handler_Release( void *iface )
 {
-    struct sync_wait_handler *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->event) CloseHandle( impl->event );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct sync_wait_handler, lpVtbl )->core );
 }
 
 static HRESULT WINAPI sync_wait_handler_Invoke( void *iface, void *sender, AsyncStatus status )
@@ -2090,7 +1983,7 @@ static HRESULT WINAPI data_reader_LoadAsync( IDataReader *iface, UINT32 count,
             struct buffer *scratch = impl->scratch_buf;
             IAsyncOperationWithProgress_IBuffer_UINT32 *read_op = NULL;
 
-            if (!scratch || scratch->ref > 1)
+            if (!scratch || scratch->core.refs > 1)
             {
                 if (scratch) IBuffer_Release( &scratch->IBuffer_iface );
                 impl->scratch_buf = NULL;
@@ -2122,7 +2015,7 @@ static HRESULT WINAPI data_reader_LoadAsync( IDataReader *iface, UINT32 count,
                     if (handler)
                     {
                         handler->lpVtbl = sync_wait_handler_vtbl;
-                        handler->ref = 1;
+                        winrt_obj_init_flat( &handler->core, &sync_wait_handler_type, &handler->lpVtbl );
                         handler->event = CreateEventW( NULL, TRUE, FALSE, NULL );
                         if (handler->event &&
                             SUCCEEDED(IAsyncOperationWithProgress_IBuffer_UINT32_put_Completed(
@@ -2320,7 +2213,7 @@ HRESULT data_reader_create( IInputStream *stream, IDataReader **out )
 
     impl->IDataReader_iface.lpVtbl = &data_reader_vtbl;
     impl->IClosable_iface.lpVtbl = &data_reader_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &data_reader_type, &impl->IDataReader_iface );
     impl->encoding = UnicodeEncoding_Utf8;
     impl->byte_order = ByteOrder_LittleEndian;
     impl->options = InputStreamOptions_None;
@@ -2343,7 +2236,24 @@ struct data_reader_statics
     IDataReaderFactory IDataReaderFactory_iface;
     IDataReaderStatics IDataReaderStatics_iface;
     IDataReader IDataReader_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry data_reader_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct data_reader_statics, IActivationFactory_iface ) },
+    { &IID_IDataReaderFactory, offsetof( struct data_reader_statics, IDataReaderFactory_iface ) },
+    { &IID_IDataReaderStatics, offsetof( struct data_reader_statics, IDataReaderStatics_iface ) },
+    { &IID_IDataReader, offsetof( struct data_reader_statics, IDataReader_iface ) },
+};
+static const GUID *const data_reader_statics_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type data_reader_statics_type =
+{
+    "Windows.Storage.Streams.DataReader",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    data_reader_statics_reject_iids, ARRAY_SIZE( data_reader_statics_reject_iids ),
+    data_reader_statics_faces, ARRAY_SIZE( data_reader_statics_faces ),
 };
 
 static inline struct data_reader_statics *impl_from_IActivationFactory_DataReader( IActivationFactory *iface )
@@ -2357,73 +2267,25 @@ static HRESULT WINAPI data_reader_factory_QueryInterface( IActivationFactory *if
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDataReaderFactory ))
-    {
-        *out = &impl->IDataReaderFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDataReaderStatics ))
-    {
-        *out = &impl->IDataReaderStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    /* Windows aggregates the class default interface (IDataReader) on the factory object
-     * (CsWinRT probes the factory for the class interfaces). The factory is not an
-     * instance; instance method calls fail. */
-    if (IsEqualGUID( iid, &IID_IDataReader ))
-    {
-        *out = &impl->IDataReader_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI data_reader_factory_AddRef( IActivationFactory *iface )
 {
     struct data_reader_statics *impl = impl_from_IActivationFactory_DataReader( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI data_reader_factory_Release( IActivationFactory *iface )
 {
     struct data_reader_statics *impl = impl_from_IActivationFactory_DataReader( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI data_reader_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID factory_iids[] =
-    {
-        IID_IActivationFactory,
-        IID_IDataReaderFactory,
-        IID_IDataReaderStatics,
-        IID_IDataReader,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(factory_iids) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, factory_iids, sizeof(factory_iids) );
-    *iid_count = ARRAY_SIZE(factory_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &data_reader_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI data_reader_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -2596,7 +2458,7 @@ static struct data_reader_statics data_reader_statics_obj =
     {&data_reader_factory_vtbl},
     {&data_reader_factory_methods_vtbl},
     {&data_reader_statics_methods_vtbl},
-    {&dr_def_v}, 1,
+    {&dr_def_v},
 };
 
 IActivationFactory *data_reader_factory = &data_reader_statics_obj.IActivationFactory_iface;
@@ -2609,7 +2471,7 @@ struct data_writer
 {
     IDataWriter IDataWriter_iface;
     IClosable IClosable_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     CRITICAL_SECTION cs;
     IOutputStream *output_stream;
@@ -2620,6 +2482,41 @@ struct data_writer
     UnicodeEncoding encoding;
     ByteOrder byte_order;
     BOOL closed;
+};
+
+static void WINAPI data_writer_destroy( struct winrt_obj *obj )
+{
+    struct data_writer *impl = CONTAINING_RECORD( obj, struct data_writer, core );
+
+    if (impl->output_stream)
+    {
+        IClosable *closable = NULL;
+        if (SUCCEEDED(IOutputStream_QueryInterface( impl->output_stream, &IID_IClosable, (void **)&closable )))
+        {
+            IClosable_Close( closable );
+            IClosable_Release( closable );
+        }
+        IOutputStream_Release( impl->output_stream );
+    }
+    if (impl->scratch_buf)
+        IBuffer_Release( &impl->scratch_buf->IBuffer_iface );
+    DeleteCriticalSection( &impl->cs );
+    free( impl->buffer );
+    free( impl );
+}
+static const struct winrt_flat_face_entry data_writer_faces[] =
+{
+    { &IID_IDataWriter, offsetof( struct data_writer, IDataWriter_iface ) },
+    { &IID_IClosable, offsetof( struct data_writer, IClosable_iface ) },
+};
+static const GUID *const data_writer_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type data_writer_type =
+{
+    "Windows.Storage.Streams.DataWriter",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, data_writer_destroy,
+    data_writer_reject_iids, ARRAY_SIZE( data_writer_reject_iids ),
+    data_writer_faces, ARRAY_SIZE( data_writer_faces ),
 };
 
 static inline struct data_writer *impl_from_IDataWriter( IDataWriter *iface )
@@ -2633,32 +2530,14 @@ static HRESULT WINAPI data_writer_QueryInterface( IDataWriter *iface, REFIID iid
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IDataWriter ))
-    {
-        *out = &impl->IDataWriter_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IClosable ))
-    {
-        *out = &impl->IClosable_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI data_writer_AddRef( IDataWriter *iface )
 {
     struct data_writer *impl = impl_from_IDataWriter( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -2666,45 +2545,14 @@ static ULONG WINAPI data_writer_AddRef( IDataWriter *iface )
 static ULONG WINAPI data_writer_Release( IDataWriter *iface )
 {
     struct data_writer *impl = impl_from_IDataWriter( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        if (impl->output_stream)
-        {
-            IClosable *closable = NULL;
-            if (SUCCEEDED(IOutputStream_QueryInterface( impl->output_stream, &IID_IClosable, (void **)&closable )))
-            {
-                IClosable_Close( closable );
-                IClosable_Release( closable );
-            }
-            IOutputStream_Release( impl->output_stream );
-        }
-        if (impl->scratch_buf)
-            IBuffer_Release( &impl->scratch_buf->IBuffer_iface );
-        DeleteCriticalSection( &impl->cs );
-        free( impl->buffer );
-        free( impl );
-    }
-
     return ref;
 }
 
 static HRESULT WINAPI data_writer_GetIids( IDataWriter *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IDataWriter,
-        IID_IClosable,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &data_writer_type, iid_count, iids );
 }
 
 static HRESULT WINAPI data_writer_GetRuntimeClassName( IDataWriter *iface, HSTRING *class_name )
@@ -3011,7 +2859,7 @@ static HRESULT WINAPI data_writer_StoreAsync( IDataWriter *iface, IAsyncOperatio
             struct buffer *scratch = impl->scratch_buf;
             IAsyncOperationWithProgress_UINT32_UINT32 *write_op = NULL;
 
-            if (!scratch || scratch->ref > 1)
+            if (!scratch || scratch->core.refs > 1)
             {
                 if (scratch) IBuffer_Release( &scratch->IBuffer_iface );
                 impl->scratch_buf = NULL;
@@ -3210,7 +3058,7 @@ HRESULT data_writer_create( IOutputStream *stream, IDataWriter **out )
 
     impl->IDataWriter_iface.lpVtbl = &data_writer_vtbl;
     impl->IClosable_iface.lpVtbl = &data_writer_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &data_writer_type, &impl->IDataWriter_iface );
     impl->encoding = UnicodeEncoding_Utf8;
     impl->byte_order = ByteOrder_LittleEndian;
     InitializeCriticalSection( &impl->cs );
@@ -3231,7 +3079,23 @@ struct data_writer_factory_statics
     IActivationFactory IActivationFactory_iface;
     IDataWriterFactory IDataWriterFactory_iface;
     IDataWriter IDataWriter_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry data_writer_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct data_writer_factory_statics, IActivationFactory_iface ) },
+    { &IID_IDataWriterFactory, offsetof( struct data_writer_factory_statics, IDataWriterFactory_iface ) },
+    { &IID_IDataWriter, offsetof( struct data_writer_factory_statics, IDataWriter_iface ) },
+};
+static const GUID *const data_writer_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type data_writer_factory_type =
+{
+    "Windows.Storage.Streams.DataWriter",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    data_writer_factory_reject_iids, ARRAY_SIZE( data_writer_factory_reject_iids ),
+    data_writer_factory_faces, ARRAY_SIZE( data_writer_factory_faces ),
 };
 
 static inline struct data_writer_factory_statics *impl_from_IActivationFactory_DataWriter( IActivationFactory *iface )
@@ -3245,65 +3109,25 @@ static HRESULT WINAPI data_writer_factory_QueryInterface( IActivationFactory *if
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDataWriterFactory ))
-    {
-        *out = &impl->IDataWriterFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    /* Windows aggregates the class default interface (IDataWriter) on the factory object
-     * (CsWinRT probes the factory for the class interfaces). The factory is not an
-     * instance; instance method calls fail. */
-    if (IsEqualGUID( iid, &IID_IDataWriter ))
-    {
-        *out = &impl->IDataWriter_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI data_writer_factory_AddRef( IActivationFactory *iface )
 {
     struct data_writer_factory_statics *impl = impl_from_IActivationFactory_DataWriter( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI data_writer_factory_Release( IActivationFactory *iface )
 {
     struct data_writer_factory_statics *impl = impl_from_IActivationFactory_DataWriter( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI data_writer_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID factory_iids[] =
-    {
-        IID_IActivationFactory,
-        IID_IDataWriterFactory,
-        IID_IDataWriter,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(factory_iids) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, factory_iids, sizeof(factory_iids) );
-    *iid_count = ARRAY_SIZE(factory_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &data_writer_factory_type, iid_count, iids );
 }
 
 static HRESULT WINAPI data_writer_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -3437,7 +3261,7 @@ static struct data_writer_factory_statics data_writer_factory_obj =
 {
     {&data_writer_factory_vtbl},
     {&data_writer_factory_methods_vtbl},
-    {&dw_def_v}, 1,
+    {&dw_def_v},
 };
 
 IActivationFactory *data_writer_factory = &data_writer_factory_obj.IActivationFactory_iface;
@@ -3449,8 +3273,29 @@ IActivationFactory *data_writer_factory = &data_writer_factory_obj.IActivationFa
 struct random_access_stream_reference
 {
     IRandomAccessStreamReference IRandomAccessStreamReference_iface;
-    LONG ref;
+    struct winrt_obj core;
     IRandomAccessStream *stream;
+};
+
+static void WINAPI ras_reference_destroy( struct winrt_obj *obj )
+{
+    struct random_access_stream_reference *impl =
+        CONTAINING_RECORD( obj, struct random_access_stream_reference, core );
+    if (impl->stream) IRandomAccessStream_Release( impl->stream );
+    free( impl );
+}
+static const struct winrt_flat_face_entry ras_reference_faces[] =
+{
+    { &IID_IRandomAccessStreamReference, offsetof( struct random_access_stream_reference, IRandomAccessStreamReference_iface ) },
+};
+static const GUID *const ras_reference_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ras_reference_type =
+{
+    "Windows.Storage.Streams.RandomAccessStreamReference",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ras_reference_destroy,
+    ras_reference_reject_iids, ARRAY_SIZE( ras_reference_reject_iids ),
+    ras_reference_faces, ARRAY_SIZE( ras_reference_faces ),
 };
 
 static inline struct random_access_stream_reference *impl_from_IRandomAccessStreamReference( IRandomAccessStreamReference *iface )
@@ -3464,55 +3309,23 @@ static HRESULT WINAPI random_access_stream_reference_QueryInterface( IRandomAcce
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IRandomAccessStreamReference ))
-    {
-        *out = &impl->IRandomAccessStreamReference_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI random_access_stream_reference_AddRef( IRandomAccessStreamReference *iface )
 {
-    struct random_access_stream_reference *impl = impl_from_IRandomAccessStreamReference( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl_from_IRandomAccessStreamReference( iface )->core );
 }
 
 static ULONG WINAPI random_access_stream_reference_Release( IRandomAccessStreamReference *iface )
 {
-    struct random_access_stream_reference *impl = impl_from_IRandomAccessStreamReference( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        if (impl->stream)
-            IRandomAccessStream_Release( impl->stream );
-        free( impl );
-    }
-
-    return ref;
+    return winrt_obj_release( &impl_from_IRandomAccessStreamReference( iface )->core );
 }
 
 static HRESULT WINAPI random_access_stream_reference_GetIids( IRandomAccessStreamReference *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IRandomAccessStreamReference,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &ras_reference_type, iid_count, iids );
 }
 
 static HRESULT WINAPI random_access_stream_reference_GetRuntimeClassName( IRandomAccessStreamReference *iface, HSTRING *class_name )
@@ -3584,7 +3397,7 @@ HRESULT random_access_stream_reference_create( IRandomAccessStream *stream, IRan
         return E_OUTOFMEMORY;
 
     impl->IRandomAccessStreamReference_iface.lpVtbl = &random_access_stream_reference_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &ras_reference_type, &impl->IRandomAccessStreamReference_iface );
     if (stream)
     {
         impl->stream = stream;
@@ -3601,7 +3414,23 @@ struct random_access_stream_reference_statics
     IActivationFactory IActivationFactory_iface;
     IRandomAccessStreamReferenceStatics IRandomAccessStreamReferenceStatics_iface;
     IRandomAccessStreamReference IRandomAccessStreamReference_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry stream_ref_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct random_access_stream_reference_statics, IActivationFactory_iface ) },
+    { &IID_IRandomAccessStreamReferenceStatics, offsetof( struct random_access_stream_reference_statics, IRandomAccessStreamReferenceStatics_iface ) },
+    { &IID_IRandomAccessStreamReference, offsetof( struct random_access_stream_reference_statics, IRandomAccessStreamReference_iface ) },
+};
+static const GUID *const stream_ref_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type stream_ref_factory_type =
+{
+    "Windows.Storage.Streams.RandomAccessStreamReference",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    stream_ref_factory_reject_iids, ARRAY_SIZE( stream_ref_factory_reject_iids ),
+    stream_ref_factory_faces, ARRAY_SIZE( stream_ref_factory_faces ),
 };
 
 static inline struct random_access_stream_reference_statics *impl_from_IActivationFactory_StreamRef( IActivationFactory *iface )
@@ -3615,65 +3444,25 @@ static HRESULT WINAPI stream_ref_factory_QueryInterface( IActivationFactory *ifa
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IRandomAccessStreamReferenceStatics ))
-    {
-        *out = &impl->IRandomAccessStreamReferenceStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    /* Windows aggregates the class default interface (IRandomAccessStreamReference) on the factory object
-     * (CsWinRT probes the factory for the class interfaces). The factory is not an
-     * instance; instance method calls fail. */
-    if (IsEqualGUID( iid, &IID_IRandomAccessStreamReference ))
-    {
-        *out = &impl->IRandomAccessStreamReference_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI stream_ref_factory_AddRef( IActivationFactory *iface )
 {
     struct random_access_stream_reference_statics *impl = impl_from_IActivationFactory_StreamRef( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI stream_ref_factory_Release( IActivationFactory *iface )
 {
     struct random_access_stream_reference_statics *impl = impl_from_IActivationFactory_StreamRef( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI stream_ref_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID factory_iids[] =
-    {
-        IID_IActivationFactory,
-        IID_IRandomAccessStreamReferenceStatics,
-        IID_IRandomAccessStreamReference,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(factory_iids) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, factory_iids, sizeof(factory_iids) );
-    *iid_count = ARRAY_SIZE(factory_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &stream_ref_factory_type, iid_count, iids );
 }
 
 static HRESULT WINAPI stream_ref_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -3787,7 +3576,7 @@ static struct random_access_stream_reference_statics stream_ref_statics_obj =
 {
     {&stream_ref_factory_vtbl},
     {&stream_ref_statics_vtbl},
-    {&sr_def_v}, 0,
+    {&sr_def_v},
 };
 
 IActivationFactory *random_access_stream_reference_factory = &stream_ref_statics_obj.IActivationFactory_iface;
@@ -3800,7 +3589,22 @@ struct random_access_stream_statics
 {
     IActivationFactory IActivationFactory_iface;
     IInspectable IRandomAccessStreamStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry ras_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct random_access_stream_statics, IActivationFactory_iface ) },
+    { &IID_IRandomAccessStreamStatics_loc, offsetof( struct random_access_stream_statics, IRandomAccessStreamStatics_iface ) },
+};
+static const GUID *const ras_statics_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ras_statics_type =
+{
+    "Windows.Storage.Streams.RandomAccessStream",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    ras_statics_reject_iids, ARRAY_SIZE( ras_statics_reject_iids ),
+    ras_statics_faces, ARRAY_SIZE( ras_statics_faces ),
 };
 
 static inline struct random_access_stream_statics *impl_from_IActivationFactory_ras( IActivationFactory *iface )
@@ -3817,40 +3621,23 @@ static HRESULT WINAPI ras_factory_QueryInterface( IActivationFactory *iface, REF
 {
     struct random_access_stream_statics *impl = impl_from_IActivationFactory_ras( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IRandomAccessStreamStatics_loc ))
-    {
-        *out = &impl->IRandomAccessStreamStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI ras_factory_AddRef( IActivationFactory *iface )
 {
-    return InterlockedIncrement( &impl_from_IActivationFactory_ras( iface )->ref );
+    return winrt_obj_addref( &impl_from_IActivationFactory_ras( iface )->core );
 }
 
 static ULONG WINAPI ras_factory_Release( IActivationFactory *iface )
 {
-    return InterlockedDecrement( &impl_from_IActivationFactory_ras( iface )->ref );
+    return winrt_obj_release( &impl_from_IActivationFactory_ras( iface )->core );
 }
 
 static HRESULT WINAPI ras_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &ras_statics_type, count, iids );
 }
 
 static HRESULT WINAPI ras_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name )
@@ -3889,19 +3676,17 @@ static HRESULT WINAPI ras_statics_QueryInterface( IInspectable *iface, REFIID ii
 
 static ULONG WINAPI ras_statics_AddRef( IInspectable *iface )
 {
-    return InterlockedIncrement( &impl_from_IRandomAccessStreamStatics( iface )->ref );
+    return ras_factory_AddRef( &impl_from_IRandomAccessStreamStatics( iface )->IActivationFactory_iface );
 }
 
 static ULONG WINAPI ras_statics_Release( IInspectable *iface )
 {
-    return InterlockedDecrement( &impl_from_IRandomAccessStreamStatics( iface )->ref );
+    return ras_factory_Release( &impl_from_IRandomAccessStreamStatics( iface )->IActivationFactory_iface );
 }
 
 static HRESULT WINAPI ras_statics_GetIids( IInspectable *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &ras_statics_type, count, iids );
 }
 
 static HRESULT WINAPI ras_statics_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
@@ -4020,7 +3805,23 @@ static struct random_access_stream_statics ras_statics_obj =
 {
     {&ras_factory_vtbl},
     {(const IInspectableVtbl *)ras_statics_vtbl},
-    1,
 };
 
 IActivationFactory *random_access_stream_factory = &ras_statics_obj.IActivationFactory_iface;
+
+void streams_object_init( void )
+{
+    winrt_obj_init_flat_refs( &buffer_statics_obj.core, &buffer_statics_type,
+                              &buffer_statics_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &in_memory_stream_factory_obj.core, &in_memory_stream_factory_type,
+                              &in_memory_stream_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &data_reader_statics_obj.core, &data_reader_statics_type,
+                              &data_reader_statics_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &data_writer_factory_obj.core, &data_writer_factory_type,
+                              &data_writer_factory_obj.IActivationFactory_iface, 1 );
+    /* RandomAccessStreamReference factory starts at visible refcount 0. */
+    winrt_obj_init_flat_refs( &stream_ref_statics_obj.core, &stream_ref_factory_type,
+                              &stream_ref_statics_obj.IActivationFactory_iface, 0 );
+    winrt_obj_init_flat_refs( &ras_statics_obj.core, &ras_statics_type,
+                              &ras_statics_obj.IActivationFactory_iface, 1 );
+}

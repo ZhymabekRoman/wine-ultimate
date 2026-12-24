@@ -43,6 +43,8 @@
 #include "windows.storage.streams.h"
 #include "robuffer.h"
 
+#include "wine/winrt_object.h"
+
 /* Full-path buffer size for StorageFile/StorageFolder/FileIO paths. MAX_PATH (260)
  * truncates deep UWP paths such as
  * %LOCALAPPDATA%\Packages\<FamilyName>\LocalCache\EBWebView\... */
@@ -132,6 +134,17 @@ HRESULT async_operation_progress_uint64_create( UINT64 result, void **out );
 /* catalog.c - Windows.Storage.Provider.WindowsStorageCatalog */
 BOOL is_windows_storage_catalog_clsid( REFCLSID clsid );
 HRESULT windows_storage_catalog_get_class_object( REFCLSID clsid, REFIID riid, void **out );
+void catalog_object_init( void );
+
+/* static-singleton winrt_obj initialisers, called from DllMain */
+void pickers_object_init( void );
+void storage_appdata_object_init( void );
+void storage_file_object_init( void );
+void storage_folder_object_init( void );
+void storage_io_object_init( void );
+void storage_library_object_init( void );
+void storage_search_object_init( void );
+void streams_object_init( void );
 
 /* storage.c / storage_search.c shared helpers */
 HRESULT write_file_bytes( const WCHAR *path, const BYTE *bytes, DWORD size, BOOL append );

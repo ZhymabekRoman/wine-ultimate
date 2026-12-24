@@ -37,6 +37,42 @@
 #include "robuffer.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
+
+static HRESULT vt_qi( void *obj, const GUID *iid, void **out )
+{
+    void *vtbl = *(void **)obj;
+    HRESULT (WINAPI *fn)( void *, const GUID *, void ** ) = ((void **)vtbl)[0];
+    return fn( obj, iid, out );
+}
+static HRESULT vt_get_iids( void *obj, ULONG *count, void **iids )
+{
+    void *vtbl = *(void **)obj;
+    HRESULT (WINAPI *fn)( void *, ULONG *, void ** ) = ((void **)vtbl)[3];
+    return fn( obj, count, iids );
+}
+static HRESULT vt_get_rcn( void *obj, HSTRING *name )
+{
+    void *vtbl = *(void **)obj;
+    HRESULT (WINAPI *fn)( void *, HSTRING * ) = ((void **)vtbl)[4];
+    return fn( obj, name );
+}
+static ULONG vt_release( void *obj )
+{
+    void *vtbl = *(void **)obj;
+    ULONG (WINAPI *fn)( void * ) = ((void **)vtbl)[2];
+    return fn( obj );
+}
+static void check_qi_identity( void *arriving_face, void *expected_primary, const char *tag )
+{
+    void *same = (void *)0x1;
+    HRESULT hr;
+
+    hr = vt_qi( arriving_face, &IID_IUnknown, &same );
+    ok( hr == S_OK && same == expected_primary, "flat: %s QI(IUnknown) hr %#lx out %p want %p\n",
+        tag, hr, same, expected_primary );
+    if (SUCCEEDED( hr ) && same == expected_primary) vt_release( same );
+}
 
 struct wct_abi_vtbl
 {
@@ -698,6 +734,262 @@ static void test_file_open_10k_reads(void)
     DeleteFileW( temp_file );
 }
 
+static void test_stream_flat( void )
+{
+    const GUID expected_buffer_factory[] =
+    {
+        IID_IActivationFactory, IID_IBufferFactory, IID_IBufferStatics, IID_IBuffer,
+    };
+    const GUID expected_inmemory[] =
+    {
+        IID_IRandomAccessStream, IID_IRandomAccessStreamWithContentType,
+        IID_IInputStream, IID_IOutputStream, IID_IContentTypeProvider, IID_IClosable,
+    };
+    IActivationFactory *factory = NULL;
+    IInspectable *inst = NULL;
+    void *face = NULL, *iface = NULL, *iface2 = NULL, *buf = NULL, *reader = NULL, *writer = NULL, *op = NULL;
+    IID *iids = NULL;
+    ULONG count = 0, i;
+    HSTRING cls = NULL, rcn = NULL;
+    TrustLevel tl;
+    HRESULT hr;
+
+    /* Buffer factory + object. */
+    WindowsCreateString( L"Windows.Storage.Streams.Buffer", 30, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(Buffer) hr %#lx\n", hr );
+    if (factory)
+    {
+        check_qi_identity( factory, factory, "buffer factory" );
+        hr = vt_get_iids( factory, &count, (void **)&iids );
+        ok( hr == S_OK && count == ARRAY_SIZE(expected_buffer_factory) && iids,
+            "flat: buffer factory GetIids hr %#lx count %lu\n", hr, count );
+        if (iids)
+        {
+            for (i = 0; i < ARRAY_SIZE(expected_buffer_factory) && i < count; ++i)
+                ok( IsEqualGUID( &iids[i], &expected_buffer_factory[i] ), "flat: buffer factory iid %lu\n", i );
+            CoTaskMemFree( iids );
+        }
+        face = (void *)0x1;
+        hr = vt_qi( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: buffer factory tracker declined hr %#lx\n", hr );
+        hr = vt_qi( factory, &IID_IBufferFactory, &face );
+        ok( hr == S_OK && face && face != factory, "flat: buffer factory QI IBufferFactory hr %#lx\n", hr );
+        if (face)
+        {
+            hr = IBufferFactory_Create( (IBufferFactory *)face, 64, (IBuffer **)&buf );
+            ok( hr == S_OK && buf, "flat: buffer Create hr %#lx\n", hr );
+            vt_release( face );
+            face = NULL;
+        }
+        IActivationFactory_Release( factory );
+        factory = NULL;
+        if (buf)
+        {
+            hr = vt_get_iids( buf, &count, (void **)&iids );
+            ok( hr == S_OK && count == 2 && iids &&
+                IsEqualGUID( &iids[0], &IID_IBuffer ) &&
+                IsEqualGUID( &iids[1], &IID_IBufferByteAccess ),
+                "flat: buffer GetIids hr %#lx count %lu\n", hr, count );
+            if (iids) CoTaskMemFree( iids );
+            hr = vt_qi( buf, &IID_IBufferByteAccess, &iface );
+            ok( hr == S_OK && iface && iface != buf, "flat: buffer QI byte access hr %#lx\n", hr );
+            if (iface) { vt_release( iface ); iface = NULL; }
+            face = (void *)0x1;
+            hr = vt_qi( buf, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && !face, "flat: buffer tracker declined hr %#lx\n", hr );
+        }
+    }
+
+    /* InMemoryRandomAccessStream factory + instance. */
+    WindowsCreateString( L"Windows.Storage.Streams.InMemoryRandomAccessStream", 50, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(InMemoryStream) hr %#lx\n", hr );
+    if (factory)
+    {
+        hr = IActivationFactory_ActivateInstance( factory, &inst );
+        ok( hr == S_OK && inst, "flat: ActivateInstance(InMemoryStream) hr %#lx\n", hr );
+        hr = vt_get_iids( factory, &count, (void **)&iids );
+        ok( hr == S_OK && count == 2 && iids &&
+            IsEqualGUID( &iids[0], &IID_IActivationFactory ) &&
+            IsEqualGUID( &iids[1], &IID_IRandomAccessStream ),
+            "flat: in-memory factory GetIids hr %#lx count %lu\n", hr, count );
+        if (iids) CoTaskMemFree( iids );
+        IActivationFactory_Release( factory );
+        factory = NULL;
+        if (inst)
+        {
+            check_qi_identity( inst, inst, "in-memory stream" );
+            hr = vt_get_iids( inst, &count, (void **)&iids );
+            ok( hr == S_OK && count == 6 && iids,
+                "flat: in-memory stream GetIids hr %#lx count %lu\n", hr, count );
+            if (iids)
+            {
+                for (i = 0; i < ARRAY_SIZE(expected_inmemory) && i < count; ++i)
+                    ok( IsEqualGUID( &iids[i], &expected_inmemory[i] ), "flat: in-memory iid %lu\n", i );
+                CoTaskMemFree( iids );
+            }
+            hr = vt_get_rcn( inst, &rcn );
+            ok( hr == S_OK && rcn && !wcscmp( WindowsGetStringRawBuffer( rcn, NULL ),
+                L"Windows.Storage.Streams.InMemoryRandomAccessStream" ), "flat: in-memory RCN hr %#lx\n", hr );
+            if (rcn) WindowsDeleteString( rcn );
+            tl = PartialTrust;
+            hr = ((HRESULT (WINAPI *)(void *, TrustLevel *))(*(void ***)inst)[5])( inst, &tl );
+            ok( hr == S_OK && tl == BaseTrust, "flat: in-memory TL hr %#lx\n", hr );
+            hr = vt_qi( inst, &IID_IInputStream, &iface );
+            ok( hr == S_OK && iface && iface != inst, "flat: in-memory QI input hr %#lx\n", hr );
+            if (iface) { vt_release( iface ); iface = NULL; }
+            hr = vt_qi( inst, &IID_IOutputStream, &iface );
+            ok( hr == S_OK && iface && iface != inst, "flat: in-memory QI output hr %#lx\n", hr );
+            if (iface) { vt_release( iface ); iface = NULL; }
+            face = (void *)0x1;
+            hr = vt_qi( inst, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && !face, "flat: in-memory tracker declined hr %#lx\n", hr );
+            IInspectable_Release( inst );
+            inst = NULL;
+        }
+    }
+
+    /* RandomAccessStreamReference factory. */
+    WindowsCreateString( L"Windows.Storage.Streams.RandomAccessStreamReference", 51, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(StreamReference) hr %#lx\n", hr );
+    if (factory)
+    {
+        hr = vt_get_iids( factory, &count, (void **)&iids );
+        ok( hr == S_OK && count == 3 && iids &&
+            IsEqualGUID( &iids[0], &IID_IActivationFactory ) &&
+            IsEqualGUID( &iids[1], &IID_IRandomAccessStreamReferenceStatics ) &&
+            IsEqualGUID( &iids[2], &IID_IRandomAccessStreamReference ),
+            "flat: stream ref factory GetIids hr %#lx count %lu\n", hr, count );
+        if (iids) CoTaskMemFree( iids );
+        face = (void *)0x1;
+        hr = vt_qi( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: stream ref factory tracker declined hr %#lx\n", hr );
+        IActivationFactory_Release( factory );
+        factory = NULL;
+    }
+
+    /* DataReader factory + reader + async LoadAsync operation. */
+    WindowsCreateString( L"Windows.Storage.Streams.DataReader", 34, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(DataReader) hr %#lx\n", hr );
+    if (factory)
+    {
+        check_qi_identity( factory, factory, "data reader factory" );
+        hr = vt_get_iids( factory, &count, (void **)&iids );
+        ok( hr == S_OK && count == 4 && iids &&
+            IsEqualGUID( &iids[0], &IID_IActivationFactory ) &&
+            IsEqualGUID( &iids[1], &IID_IDataReaderFactory ) &&
+            IsEqualGUID( &iids[2], &IID_IDataReaderStatics ) &&
+            IsEqualGUID( &iids[3], &IID_IDataReader ),
+            "flat: data reader factory GetIids hr %#lx count %lu\n", hr, count );
+        if (iids) CoTaskMemFree( iids );
+        face = (void *)0x1;
+        hr = vt_qi( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: data reader factory tracker declined hr %#lx\n", hr );
+        hr = vt_qi( factory, &IID_IDataReaderStatics, &face );
+        ok( hr == S_OK && face && face != factory, "flat: data reader factory QI statics hr %#lx\n", hr );
+        if (face)
+        {
+            hr = IDataReaderStatics_FromBuffer( (IDataReaderStatics *)face, (IBuffer *)buf, (IDataReader **)&reader );
+            ok( hr == S_OK && reader, "flat: FromBuffer hr %#lx\n", hr );
+            vt_release( face );
+            face = NULL;
+        }
+        IActivationFactory_Release( factory );
+        factory = NULL;
+        if (reader)
+        {
+            hr = vt_get_iids( reader, &count, (void **)&iids );
+            ok( hr == S_OK && count == 2 && iids &&
+                IsEqualGUID( &iids[0], &IID_IDataReader ) &&
+                IsEqualGUID( &iids[1], &IID_IClosable ),
+                "flat: data reader GetIids hr %#lx count %lu\n", hr, count );
+            if (iids) CoTaskMemFree( iids );
+            hr = vt_qi( reader, &IID_IClosable, &iface );
+            ok( hr == S_OK && iface && iface != reader, "flat: data reader QI closable hr %#lx\n", hr );
+            if (iface) { vt_release( iface ); iface = NULL; }
+            face = (void *)0x1;
+            hr = vt_qi( reader, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && !face, "flat: data reader tracker declined hr %#lx\n", hr );
+
+            hr = IDataReader_LoadAsync( (IDataReader *)reader, 0, (IAsyncOperation_UINT32 **)&op );
+            ok( hr == S_OK && op, "flat: LoadAsync hr %#lx\n", hr );
+            if (op)
+            {
+                hr = vt_qi( op, &IID_IAsyncOperation_UINT32, &iface );
+                ok( hr == S_OK && iface == op, "flat: reader op dynamic IID hr %#lx out %p want %p\n",
+                    hr, iface, op );
+                if (iface && iface != op) vt_release( iface );
+                hr = vt_qi( op, &IID_IAsyncInfo, &iface2 );
+                ok( hr == S_OK && iface2 && iface2 != op, "flat: reader op QI IAsyncInfo hr %#lx\n", hr );
+                if (iface2) { vt_release( iface2 ); iface2 = NULL; }
+                hr = vt_get_iids( op, &count, (void **)&iids );
+                ok( hr == S_OK && count == 2 && iids &&
+                    IsEqualGUID( &iids[0], &IID_IAsyncOperation_UINT32 ) &&
+                    IsEqualGUID( &iids[1], &IID_IAsyncInfo ),
+                    "flat: reader op GetIids hr %#lx count %lu\n", hr, count );
+                if (iids) CoTaskMemFree( iids );
+                face = (void *)0x1;
+                hr = vt_qi( op, &IID_IReferenceTracker_wine, &face );
+                ok( hr == E_NOINTERFACE && !face, "flat: reader op tracker declined hr %#lx\n", hr );
+                vt_release( op );
+                op = NULL;
+            }
+            IDataReader_Release( (IDataReader *)reader );
+            reader = NULL;
+        }
+    }
+
+    /* DataWriter factory + instance. */
+    WindowsCreateString( L"Windows.Storage.Streams.DataWriter", 34, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(DataWriter) hr %#lx\n", hr );
+    if (factory)
+    {
+        check_qi_identity( factory, factory, "data writer factory" );
+        hr = vt_get_iids( factory, &count, (void **)&iids );
+        ok( hr == S_OK && count == 3 && iids &&
+            IsEqualGUID( &iids[0], &IID_IActivationFactory ) &&
+            IsEqualGUID( &iids[1], &IID_IDataWriterFactory ) &&
+            IsEqualGUID( &iids[2], &IID_IDataWriter ),
+            "flat: data writer factory GetIids hr %#lx count %lu\n", hr, count );
+        if (iids) CoTaskMemFree( iids );
+        face = (void *)0x1;
+        hr = vt_qi( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: data writer factory tracker declined hr %#lx\n", hr );
+        hr = IActivationFactory_ActivateInstance( factory, (IInspectable **)&writer );
+        ok( hr == S_OK && writer, "flat: ActivateInstance(DataWriter) hr %#lx\n", hr );
+        IActivationFactory_Release( factory );
+        factory = NULL;
+        if (writer)
+        {
+            hr = vt_get_iids( writer, &count, (void **)&iids );
+            ok( hr == S_OK && count == 2 && iids &&
+                IsEqualGUID( &iids[0], &IID_IDataWriter ) &&
+                IsEqualGUID( &iids[1], &IID_IClosable ),
+                "flat: data writer GetIids hr %#lx count %lu\n", hr, count );
+            if (iids) CoTaskMemFree( iids );
+            hr = vt_qi( writer, &IID_IClosable, &iface );
+            ok( hr == S_OK && iface && iface != writer, "flat: data writer QI closable hr %#lx\n", hr );
+            if (iface) { vt_release( iface ); iface = NULL; }
+            face = (void *)0x1;
+            hr = vt_qi( writer, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && !face, "flat: data writer tracker declined hr %#lx\n", hr );
+            IDataWriter_Release( (IDataWriter *)writer );
+            writer = NULL;
+        }
+    }
+
+    if (buf) IBuffer_Release( (IBuffer *)buf );
+}
+
 START_TEST(stream)
 {
     HRESULT hr;
@@ -708,6 +1000,7 @@ START_TEST(stream)
     test_clone_and_detach();
     test_large_load_async();
     test_file_open_10k_reads();
+    test_stream_flat();
 
     RoUninitialize();
 }

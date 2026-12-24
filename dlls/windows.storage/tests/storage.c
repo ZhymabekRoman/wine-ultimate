@@ -38,6 +38,7 @@
 #include "robuffer.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 #define check_interface( obj, iid, is_broken ) check_interface_( __LINE__, obj, iid, is_broken )
 static void check_interface_( unsigned int line, void *obj, const IID *iid, BOOL is_broken )
@@ -1171,6 +1172,734 @@ static void test_AppDataPaths_and_QueryOptions( void )
     }
 }
 
+static HRESULT vt_qi( void *obj, const GUID *iid, void **out )
+{
+    void *vtbl = *(void **)obj;
+    HRESULT (WINAPI *fn)( void *, const GUID *, void ** ) = ((void **)vtbl)[0];
+    return fn( obj, iid, out );
+}
+static HRESULT vt_get_iids( void *obj, ULONG *count, void **iids )
+{
+    void *vtbl = *(void **)obj;
+    HRESULT (WINAPI *fn)( void *, ULONG *, void ** ) = ((void **)vtbl)[3];
+    return fn( obj, count, iids );
+}
+static HRESULT vt_get_rcn( void *obj, HSTRING *name )
+{
+    void *vtbl = *(void **)obj;
+    HRESULT (WINAPI *fn)( void *, HSTRING * ) = ((void **)vtbl)[4];
+    return fn( obj, name );
+}
+static HRESULT vt_get_tl( void *obj, TrustLevel *level )
+{
+    void *vtbl = *(void **)obj;
+    HRESULT (WINAPI *fn)( void *, TrustLevel * ) = ((void **)vtbl)[5];
+    return fn( obj, level );
+}
+static ULONG vt_release( void *obj )
+{
+    void *vtbl = *(void **)obj;
+    ULONG (WINAPI *fn)( void * ) = ((void **)vtbl)[2];
+    return fn( obj );
+}
+static void check_qi_identity( void *arriving_face, void *expected_primary, BOOL agile, const char *tag )
+{
+    void *same = (void *)0x1;
+    HRESULT hr;
+
+    hr = vt_qi( arriving_face, &IID_IUnknown, &same );
+    ok( hr == S_OK && same == expected_primary, "flat: %s QI(IUnknown) hr %#lx out %p want %p\n",
+        tag, hr, same, expected_primary );
+    if (SUCCEEDED( hr ) && same == expected_primary) vt_release( same );
+
+    same = (void *)0x1;
+    hr = vt_qi( arriving_face, &IID_IAgileObject, &same );
+    if (agile) ok( hr == S_OK && same == expected_primary, "flat: %s QI(IAgileObject) hr %#lx out %p\n",
+                tag, hr, same );
+    else       ok( hr == E_NOINTERFACE && !same, "flat: %s QI(IAgileObject) hr %#lx out %p\n",
+                tag, hr, same );
+    if (SUCCEEDED( hr ) && same == expected_primary) vt_release( same );
+}
+
+static void check_flat_iids( void *obj, const GUID *expected, ULONG expected_count, const char *tag )
+{
+    IID *iids = NULL;
+    ULONG count = 0, i;
+    HRESULT hr;
+
+    hr = vt_get_iids( obj, &count, (void **)&iids );
+    ok( hr == S_OK && count == expected_count && iids, "flat: %s GetIids hr %#lx count %lu want %lu\n",
+        tag, hr, count, expected_count );
+    if (hr == S_OK && iids)
+    {
+        for (i = 0; i < expected_count && i < count; ++i)
+            ok( IsEqualGUID( &iids[i], &expected[i] ), "flat: %s GetIids[%lu] mismatch\n", tag, i );
+        CoTaskMemFree( iids );
+    }
+}
+
+static void check_flat_rcn_tl( void *obj, const WCHAR *expected_rcn, const char *tag )
+{
+    HSTRING name = NULL;
+    const WCHAR *raw;
+    TrustLevel tl = PartialTrust;
+    HRESULT hr;
+
+    hr = vt_get_rcn( obj, &name );
+    ok( hr == S_OK && name, "flat: %s RCN hr %#lx\n", tag, hr );
+    if (name)
+    {
+        raw = WindowsGetStringRawBuffer( name, NULL );
+        ok( raw && !wcscmp( raw, expected_rcn ), "flat: %s RCN %s want %s\n",
+            tag, wine_dbgstr_w( raw ), wine_dbgstr_w( expected_rcn ) );
+        WindowsDeleteString( name );
+    }
+    hr = vt_get_tl( obj, &tl );
+    ok( hr == S_OK && tl == BaseTrust, "flat: %s TL hr %#lx level %d\n", tag, hr, tl );
+}
+
+static void test_flat_objects( void )
+{
+    static const GUID IID_IStorageFolderQueryOperations_local =
+        { 0xcb43ccc9, 0x446b, 0x4a4f, { 0xbe, 0x97, 0x75, 0x77, 0x71, 0xbe, 0x52, 0x03 } };
+    static const GUID IID_IQueryOptions_local =
+        { 0x1e5e46ee, 0x0f45, 0x4838, { 0xa8, 0xe9, 0xd0, 0x47, 0x9d, 0x44, 0x6c, 0x30 } };
+    static const GUID IID_IQueryOptionsWithProviderFilter_local =
+        { 0x5b9d1026, 0x15c4, 0x44dd, { 0xb8, 0x9a, 0x47, 0xa5, 0x9b, 0x7d, 0x7c, 0x4f } };
+    static const GUID IID_IAppDataPathsStatics_Real =
+        { 0xd8eb2afe, 0xa9d9, 0x4b14, { 0xb9, 0x99, 0xe3, 0x92, 0x13, 0x79, 0xd9, 0x03 } };
+    static const GUID IID_IAppDataPaths_Real =
+        { 0x7301d60a, 0x79a2, 0x48c9, { 0x9e, 0xc0, 0x3f, 0xda, 0x09, 0x2f, 0x79, 0xe1 } };
+    static const GUID IID_IStorageItemProperties_loc =
+        { 0x86664478, 0x8029, 0x46fe, { 0xa7, 0x89, 0x1c, 0x2f, 0x3e, 0x2f, 0xfb, 0x5c } };
+    static const GUID IID_IStorageItemProperties_alt =
+        { 0x86664478, 0x8029, 0x464b, { 0xac, 0x98, 0x22, 0xe2, 0x59, 0x09, 0x14, 0x72 } };
+    static const GUID IID_IStorageItemProperties2_loc =
+        { 0x8e86374e, 0x4e00, 0x4ba4, { 0xb4, 0x23, 0x25, 0xd0, 0xf7, 0x50, 0x9d, 0x3c } };
+    static const GUID IID_IStorageItemPropertiesWithProvider_loc =
+        { 0x861bf39b, 0x6368, 0x4dee, { 0xb4, 0x0e, 0x74, 0x68, 0x4a, 0x5c, 0xe7, 0x14 } };
+    static const GUID IID_IStorageItemPropertiesWithProvider_alt =
+        { 0x86141e14, 0x4e09, 0x4ba4, { 0xb4, 0x23, 0x25, 0xd0, 0xf7, 0x50, 0x9d, 0x3c } };
+    static const GUID IID_bogus =
+        { 0x8a2f6f2a, 0x9b0d, 0x4c2e, { 0x9d, 0x13, 0x3e, 0x55, 0x6f, 0x71, 0x81, 0x92 } };
+    static const GUID IID_IStorageLibrary_local =
+        { 0x1edd7103, 0x0e5e, 0x4d6c, { 0xb5, 0xe8, 0x93, 0x18, 0x98, 0x3d, 0x6a, 0x03 } };
+    static const GUID IID_IStorageLibrary2_local =
+        { 0x5b0ce348, 0xfcb3, 0x4031, { 0xaf, 0xb0, 0xa6, 0x8d, 0x7b, 0xd4, 0x45, 0x34 } };
+    static const GUID IID_IStorageLibrary3_local =
+        { 0x8a281291, 0x2154, 0x4201, { 0x81, 0x13, 0xd2, 0xc0, 0x5c, 0xe1, 0xad, 0x23 } };
+    static const GUID IID_IStorageLibraryStatics_local =
+        { 0x4208a6db, 0x684a, 0x49c6, { 0x9e, 0x59, 0x90, 0x12, 0x1e, 0xe0, 0x50, 0xd6 } };
+    static const GUID IID_IStorageLibraryStatics2_local =
+        { 0xffb08ddc, 0xfa75, 0x4695, { 0xb9, 0xd1, 0x7f, 0x81, 0xf9, 0x78, 0x32, 0xe3 } };
+    static const GUID IID_IAsyncOperation_StorageLibrary_local =
+        { 0x2f160a19, 0x99c1, 0x52b9, { 0x8d, 0xca, 0x14, 0xe4, 0xab, 0x79, 0xf2, 0x87 } };
+    static const GUID IID_IObservableVector_StorageFolder_local =
+        { 0x11b95efd, 0x0765, 0x5906, { 0xb0, 0x4c, 0xca, 0x02, 0xa5, 0x30, 0x0b, 0x42 } };
+    static const GUID IID_IVector_StorageFolder_local =
+        { 0x6c26b7be, 0x5f01, 0x5a60, { 0x9d, 0xd7, 0xfd, 0x17, 0xbe, 0x3a, 0x9d, 0xd6 } };
+    static const GUID IID_IIterable_StorageFolder_local =
+        { 0x4669befc, 0xae5c, 0x52b1, { 0x8a, 0x97, 0x54, 0x66, 0xce, 0x61, 0xe9, 0x4e } };
+    const GUID expected_folder_statics[] =
+    {
+        IID_IActivationFactory,
+        IID_IStorageFolderStatics,
+        IID_IStorageFolder,
+    };
+    const GUID expected_folder[] =
+    {
+        IID_IStorageFolder,
+        IID_IStorageItem,
+        IID_IStorageItem2,
+        IID_IStorageFolderQueryOperations_local,
+    };
+    const GUID expected_file_statics[] =
+    {
+        IID_IActivationFactory,
+        IID_IStorageFileStatics,
+        IID_IStorageFile,
+    };
+    const GUID expected_file[] =
+    {
+        IID_IStorageFile,
+        IID_IStorageFile2,
+        IID_IStorageItem,
+        IID_IStorageItem2,
+        IID_IRandomAccessStreamReference,
+        IID_IInputStreamReference,
+        IID_IStorageItemProperties_loc,
+        IID_IStorageItemProperties_alt,
+        IID_IStorageItemProperties2_loc,
+        IID_IStorageItemPropertiesWithProvider_loc,
+        IID_IStorageItemPropertiesWithProvider_alt,
+    };
+    const GUID expected_appdata_paths_statics[] =
+    {
+        IID_IActivationFactory,
+        IID_IAppDataPathsStatics,
+        IID_IAppDataPathsStatics_Real,
+    };
+    const GUID expected_appdata_paths[] =
+    {
+        IID_IAppDataPaths,
+        IID_IAppDataPaths_Real,
+    };
+    const GUID expected_known_folders_statics[] =
+    {
+        IID_IActivationFactory,
+        IID_IKnownFoldersStatics,
+        IID_IKnownFoldersStatics2,
+        IID_IKnownFoldersStatics3,
+        IID_IKnownFoldersStatics4,
+        IID_IKnownFoldersCameraRollStatics,
+        IID_IKnownFoldersPlaylistsStatics,
+        IID_IKnownFoldersSavedPicturesStatics,
+    };
+    const GUID expected_query_options[] =
+    {
+        IID_IQueryOptions_local,
+        IID_IQueryOptionsWithProviderFilter_local,
+    };
+    const GUID expected_buffer_statics[] =
+    {
+        IID_IActivationFactory,
+        IID_IBufferFactory,
+        IID_IBufferStatics,
+        IID_IBuffer,
+    };
+    const GUID expected_buffer[] =
+    {
+        IID_IBuffer,
+        IID_IBufferByteAccess,
+    };
+    const GUID expected_inmemory_factory[] =
+    {
+        IID_IActivationFactory,
+        IID_IRandomAccessStream,
+    };
+    const GUID expected_inmemory_stream[] =
+    {
+        IID_IRandomAccessStream,
+        IID_IRandomAccessStreamWithContentType,
+        IID_IInputStream,
+        IID_IOutputStream,
+        IID_IContentTypeProvider,
+        IID_IClosable,
+    };
+    const GUID expected_async_op[] =
+    {
+        IID_IAsyncOperation_IRandomAccessStream,
+        IID_IAsyncInfo,
+    };
+    const GUID expected_storage_library_statics[] =
+    {
+        IID_IActivationFactory, IID_IStorageLibraryStatics_local, IID_IStorageLibraryStatics2_local,
+    };
+    const GUID expected_storage_library[] =
+    {
+        IID_IStorageLibrary_local, IID_IStorageLibrary2_local, IID_IStorageLibrary3_local,
+    };
+    const GUID expected_library_folders[] =
+    {
+        IID_IObservableVector_StorageFolder_local,
+        IID_IVector_StorageFolder_local,
+        IID_IIterable_StorageFolder_local,
+    };
+    const GUID expected_library_op[] =
+    {
+        IID_IAsyncOperation_StorageLibrary_local, IID_IAsyncInfo,
+    };
+    IActivationFactory *factory = NULL;
+    IStorageFolderStatics *folder_statics = NULL;
+    IStorageFileStatics *file_statics = NULL;
+    IStorageFolder *folder = NULL;
+    IStorageFile *file = NULL;
+    IAsyncOperation_StorageFolder *folder_op = NULL;
+    IAsyncOperation_StorageFile *file_op = NULL;
+    IAsyncOperation_IRandomAccessStream *open_op = NULL;
+    void *statics = NULL, *paths = NULL, *primary = NULL, *inst = NULL, *buf = NULL, *op = NULL;
+    void *stream = NULL, *face = NULL, *face2 = NULL, *iface = NULL, *tracker = NULL, *qops = NULL;
+    HSTRING cls = NULL, hpath = NULL, hfile = NULL;
+    WCHAR dir[MAX_PATH], file_path[MAX_PATH];
+    HRESULT hr;
+
+    /* StorageFolder activation factory + instance. */
+    WindowsCreateString( L"Windows.Storage.StorageFolder", 29, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(StorageFolder) hr %#lx\n", hr );
+    if (factory)
+    {
+        check_qi_identity( factory, factory, TRUE, "folder factory" );
+        check_flat_iids( factory, expected_folder_statics, ARRAY_SIZE(expected_folder_statics), "folder factory" );
+        check_flat_rcn_tl( factory, L"Windows.Storage.StorageFolder", "folder factory" );
+        hr = vt_qi( factory, &IID_IStorageFolderStatics, &statics );
+        ok( hr == S_OK && statics && statics != factory, "flat: folder factory QI statics hr %#lx\n", hr );
+        if (statics)
+        {
+            check_qi_identity( statics, factory, TRUE, "folder statics" );
+            folder_statics = statics;
+        }
+        face = (void *)0x1;
+        hr = vt_qi( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: folder factory tracker declined hr %#lx out %p\n", hr, face );
+        face = (void *)0x1;
+        hr = vt_qi( factory, &IID_bogus, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: folder factory QI bogus hr %#lx out %p\n", hr, face );
+
+        GetTempPathW( ARRAY_SIZE(dir), dir );
+        lstrcatW( dir, L"storage_flat_test_dir" );
+        CreateDirectoryW( dir, NULL );
+        WindowsCreateString( dir, lstrlenW( dir ), &hpath );
+        hr = IStorageFolderStatics_GetFolderFromPathAsync( folder_statics, hpath, &folder_op );
+        WindowsDeleteString( hpath );
+        ok( hr == S_OK && folder_op, "flat: GetFolderFromPathAsync hr %#lx\n", hr );
+        if (folder_op)
+        {
+            hr = IAsyncOperation_StorageFolder_GetResults( folder_op, &folder );
+            IAsyncOperation_StorageFolder_Release( folder_op );
+            folder_op = NULL;
+            ok( hr == S_OK && folder, "flat: folder async GetResults hr %#lx folder %p\n", hr, folder );
+        }
+        if (statics) IStorageFolderStatics_Release( folder_statics );
+        IActivationFactory_Release( factory );
+        factory = NULL;
+        folder_statics = NULL;
+        statics = NULL;
+    }
+
+    if (folder)
+    {
+        check_qi_identity( folder, folder, TRUE, "folder" );
+        check_flat_iids( folder, expected_folder, ARRAY_SIZE(expected_folder), "folder" );
+        check_flat_rcn_tl( folder, L"Windows.Storage.StorageFolder", "folder" );
+
+        hr = vt_qi( folder, &IID_IStorageItem, &face );
+        ok( hr == S_OK && face && face != folder, "flat: folder QI IStorageItem hr %#lx\n", hr );
+        if (face)
+        {
+            check_qi_identity( face, folder, TRUE, "folder item" );
+            vt_release( face );
+            face = NULL;
+        }
+        hr = vt_qi( folder, &IID_IStorageItem2, &face );
+        ok( hr == S_OK && face && face != folder, "flat: folder QI IStorageItem2 hr %#lx\n", hr );
+        if (face) { vt_release( face ); face = NULL; }
+        hr = vt_qi( folder, &IID_IStorageFolderQueryOperations_local, &qops );
+        ok( hr == S_OK && qops && qops != folder, "flat: folder QI query ops hr %#lx\n", hr );
+        if (qops) { vt_release( qops ); qops = NULL; }
+
+        tracker = (void *)0x1;
+        hr = vt_qi( folder, &IID_IReferenceTracker_wine, &tracker );
+        ok( hr == S_OK && tracker && tracker != (void *)0x1,
+            "flat: folder tracker served hr %#lx tracker %p\n", hr, tracker );
+        if (SUCCEEDED( hr ) && tracker && tracker != (void *)0x1) vt_release( tracker );
+
+        face = (void *)0x1;
+        hr = vt_qi( folder, &IID_bogus, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: folder QI bogus hr %#lx out %p\n", hr, face );
+        IStorageFolder_Release( folder );
+        folder = NULL;
+    }
+
+    /* StorageFile activation factory + instance + computed faces + async op IID. */
+    WindowsCreateString( L"Windows.Storage.StorageFile", 27, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(StorageFile) hr %#lx\n", hr );
+    if (factory)
+    {
+        check_qi_identity( factory, factory, TRUE, "file factory" );
+        check_flat_iids( factory, expected_file_statics, ARRAY_SIZE(expected_file_statics), "file factory" );
+        check_flat_rcn_tl( factory, L"Windows.Storage.StorageFile", "file factory" );
+        hr = vt_qi( factory, &IID_IStorageFileStatics, &statics );
+        ok( hr == S_OK && statics && statics != factory, "flat: file factory QI statics hr %#lx\n", hr );
+        if (statics) file_statics = statics;
+        face = (void *)0x1;
+        hr = vt_qi( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: file factory tracker declined hr %#lx out %p\n", hr, face );
+
+        GetTempPathW( ARRAY_SIZE(dir), dir );
+        swprintf( file_path, ARRAY_SIZE(file_path), L"%lsstorage_flat_test.txt", dir );
+        {
+            HANDLE h = CreateFileW( file_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
+            if (h != INVALID_HANDLE_VALUE) CloseHandle( h );
+        }
+        WindowsCreateString( file_path, lstrlenW( file_path ), &hfile );
+        hr = IStorageFileStatics_GetFileFromPathAsync( file_statics, hfile, &file_op );
+        WindowsDeleteString( hfile );
+        ok( hr == S_OK && file_op, "flat: GetFileFromPathAsync hr %#lx\n", hr );
+        if (file_op)
+        {
+            hr = IAsyncOperation_StorageFile_GetResults( file_op, &file );
+            IAsyncOperation_StorageFile_Release( file_op );
+            file_op = NULL;
+            ok( hr == S_OK && file, "flat: file async GetResults hr %#lx file %p\n", hr, file );
+        }
+        if (statics) IStorageFileStatics_Release( file_statics );
+        IActivationFactory_Release( factory );
+        factory = NULL;
+        file_statics = NULL;
+        statics = NULL;
+    }
+
+    if (file)
+    {
+        void *prop_loc = NULL, *prop_alt = NULL;
+
+        check_qi_identity( file, file, TRUE, "file" );
+        check_flat_iids( file, expected_file, ARRAY_SIZE(expected_file), "file" );
+        check_flat_rcn_tl( file, L"Windows.Storage.StorageFile", "file" );
+
+        hr = vt_qi( file, &IID_IStorageItemProperties_loc, &prop_loc );
+        ok( hr == S_OK && prop_loc && prop_loc != file, "flat: file QI properties loc hr %#lx\n", hr );
+        hr = vt_qi( file, &IID_IStorageItemProperties_alt, &prop_alt );
+        ok( hr == S_OK && prop_alt && prop_alt == prop_loc, "flat: file QI properties alt hr %#lx ptr %p\n", hr, prop_alt );
+        if (prop_loc) { check_qi_identity( prop_loc, file, TRUE, "file properties" ); vt_release( prop_loc ); }
+        if (prop_alt && prop_alt != prop_loc) vt_release( prop_alt );
+
+        face = (void *)0x1;
+        hr = vt_qi( file, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: file tracker declined hr %#lx out %p\n", hr, face );
+        face = (void *)0x1;
+        hr = vt_qi( file, &IID_bogus, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: file QI bogus hr %#lx out %p\n", hr, face );
+
+        hr = IStorageFile_OpenAsync( file, FileAccessMode_Read, &open_op );
+        ok( hr == S_OK && open_op, "flat: OpenAsync hr %#lx\n", hr );
+        if (open_op)
+        {
+            check_qi_identity( open_op, open_op, TRUE, "open op" );
+            iface = (void *)0x1;
+            hr = vt_qi( open_op, &IID_IAsyncOperation_IRandomAccessStream, &iface );
+            ok( hr == S_OK && iface == open_op, "flat: async op dynamic IID hr %#lx out %p want %p\n",
+                hr, iface, open_op );
+            if (iface && iface != open_op) vt_release( iface );
+            iface = NULL;
+            hr = vt_qi( open_op, &IID_IAsyncInfo, &iface );
+            ok( hr == S_OK && iface && iface != open_op, "flat: async op QI IAsyncInfo hr %#lx\n", hr );
+            if (iface) { vt_release( iface ); iface = NULL; }
+            check_flat_iids( open_op, expected_async_op, ARRAY_SIZE(expected_async_op), "open op" );
+            hr = vt_get_rcn( open_op, &cls );
+            ok( hr == S_OK && cls && !wcscmp( WindowsGetStringRawBuffer( cls, NULL ),
+                L"Windows.Foundation.IAsyncOperation`1<Windows.Storage.Streams.IRandomAccessStream>" ),
+                "flat: async op RCN hr %#lx\n", hr );
+            if (cls) { WindowsDeleteString( cls ); cls = NULL; }
+            face = (void *)0x1;
+            hr = vt_qi( open_op, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && !face, "flat: async op tracker declined hr %#lx out %p\n", hr, face );
+            face = (void *)0x1;
+            hr = vt_qi( open_op, &IID_bogus, &face );
+            ok( hr == E_NOINTERFACE && !face, "flat: async op QI bogus hr %#lx out %p\n", hr, face );
+            IAsyncOperation_IRandomAccessStream_Release( open_op );
+            open_op = NULL;
+        }
+        IStorageFile_Release( file );
+        file = NULL;
+    }
+    DeleteFileW( file_path );
+    GetTempPathW( ARRAY_SIZE(dir), dir );
+    lstrcatW( dir, L"storage_flat_test_dir" );
+    RemoveDirectoryW( dir );
+
+    /* AppDataPaths statics + real-computed ABI faces. */
+    WindowsCreateString( L"Windows.Storage.AppDataPaths", 28, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(AppDataPaths) hr %#lx\n", hr );
+    if (factory)
+    {
+        check_qi_identity( factory, factory, TRUE, "appdata paths factory" );
+        check_flat_iids( factory, expected_appdata_paths_statics,
+                         ARRAY_SIZE(expected_appdata_paths_statics), "appdata paths factory" );
+        check_flat_rcn_tl( factory, L"Windows.Storage.AppDataPaths", "appdata paths factory" );
+        hr = vt_qi( factory, &IID_IAppDataPathsStatics, &statics );
+        ok( hr == S_OK && statics && statics != factory, "flat: appdata paths factory QI statics hr %#lx\n", hr );
+        face = (void *)0x1;
+        hr = vt_qi( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: appdata paths factory tracker declined hr %#lx\n", hr );
+        IActivationFactory_Release( factory );
+    }
+    if (statics)
+    {
+        check_qi_identity( statics, factory, TRUE, "appdata paths statics" );
+        hr = vt_qi( statics, &IID_IAppDataPathsStatics_Real, &face );
+        ok( hr == S_OK && face && face != statics, "flat: appdata paths QI real statics hr %#lx\n", hr );
+        if (face)
+        {
+            hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)face)[7])( face, &paths );
+            ok( hr == S_OK && paths, "flat: appdata paths GetDefault hr %#lx\n", hr );
+            vt_release( face );
+            face = NULL;
+        }
+        face = (void *)0x1;
+        hr = vt_qi( statics, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: appdata paths statics tracker declined hr %#lx\n", hr );
+        vt_release( statics );
+        statics = NULL;
+        factory = NULL;
+    }
+    if (paths)
+    {
+        hr = vt_qi( paths, &IID_IAppDataPaths, &primary );
+        ok( hr == S_OK && primary && primary != paths, "flat: appdata paths QI primary hr %#lx\n", hr );
+        if (primary)
+        {
+            check_qi_identity( primary, primary, TRUE, "appdata paths" );
+            check_qi_identity( paths, primary, TRUE, "appdata paths real" );
+            hr = vt_qi( primary, &IID_IAppDataPaths_Real, &face );
+            ok( hr == S_OK && face == paths, "flat: appdata paths QI real hr %#lx out %p\n", hr, face );
+            if (face && face != paths) vt_release( face );
+            check_flat_iids( paths, expected_appdata_paths, ARRAY_SIZE(expected_appdata_paths), "appdata paths" );
+            face = (void *)0x1;
+            hr = vt_qi( paths, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && !face, "flat: appdata paths tracker declined hr %#lx\n", hr );
+            vt_release( primary );
+            primary = NULL;
+        }
+        vt_release( paths );
+        paths = NULL;
+    }
+
+    /* KnownFolders statics: eight flat faces, tracker declined. */
+    WindowsCreateString( L"Windows.Storage.KnownFolders", 28, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(KnownFolders) hr %#lx\n", hr );
+    if (factory)
+    {
+        check_qi_identity( factory, factory, TRUE, "known folders factory" );
+        check_flat_iids( factory, expected_known_folders_statics,
+                         ARRAY_SIZE(expected_known_folders_statics), "known folders factory" );
+        check_flat_rcn_tl( factory, L"Windows.Storage.KnownFolders", "known folders factory" );
+        hr = vt_qi( factory, &IID_IKnownFoldersStatics, &statics );
+        ok( hr == S_OK && statics && statics != factory, "flat: known folders QI statics hr %#lx\n", hr );
+        hr = vt_qi( factory, &IID_IKnownFoldersStatics2, &face );
+        ok( hr == S_OK && face && face != factory, "flat: known folders QI statics2 hr %#lx\n", hr );
+        if (face) { check_qi_identity( face, factory, TRUE, "known folders statics2" ); vt_release( face ); face = NULL; }
+        face = (void *)0x1;
+        hr = vt_qi( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: known folders tracker declined hr %#lx\n", hr );
+        if (statics) { vt_release( statics ); statics = NULL; }
+        IActivationFactory_Release( factory );
+        factory = NULL;
+    }
+
+    /* QueryOptions instance: two flat faces + custom GetIids/RCN. */
+    WindowsCreateString( L"Windows.Storage.Search.QueryOptions", 35, &cls );
+    hr = RoActivateInstance( cls, (IInspectable **)&inst );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && inst, "flat: RoActivateInstance(QueryOptions) hr %#lx\n", hr );
+    if (inst)
+    {
+        check_flat_iids( inst, expected_query_options,
+                         ARRAY_SIZE(expected_query_options), "query options" );
+        check_flat_rcn_tl( inst, L"Windows.Storage.Search.QueryOptions", "query options" );
+        hr = vt_qi( inst, &IID_IQueryOptionsWithProviderFilter_local, &face );
+        ok( hr == S_OK && face && face != inst, "flat: query options QI provider filter hr %#lx\n", hr );
+        if (face)
+        {
+            check_qi_identity( face, inst, TRUE, "query options provider filter" );
+            vt_release( face );
+            face = NULL;
+        }
+        face = (void *)0x1;
+        hr = vt_qi( inst, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: query options tracker declined hr %#lx\n", hr );
+        vt_release( inst );
+        inst = NULL;
+    }
+
+    /* Buffer factory + object. */
+    WindowsCreateString( L"Windows.Storage.Streams.Buffer", 30, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(Buffer) hr %#lx\n", hr );
+    if (factory)
+    {
+        check_flat_iids( factory, expected_buffer_statics,
+                         ARRAY_SIZE(expected_buffer_statics), "buffer factory" );
+        check_qi_identity( factory, factory, TRUE, "buffer factory" );
+        check_flat_rcn_tl( factory, L"Windows.Storage.Streams.Buffer", "buffer factory" );
+        hr = vt_qi( factory, &IID_IBufferFactory, &statics );
+        ok( hr == S_OK && statics && statics != factory, "flat: buffer factory QI IBufferFactory hr %#lx\n", hr );
+        face = (void *)0x1;
+        hr = vt_qi( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: buffer factory tracker declined hr %#lx\n", hr );
+        if (statics)
+        {
+            check_qi_identity( statics, factory, TRUE, "buffer factory methods" );
+            hr = IBufferFactory_Create( (IBufferFactory *)statics, 16, (IBuffer **)&buf );
+            ok( hr == S_OK && buf, "flat: buffer Create hr %#lx\n", hr );
+            vt_release( statics );
+            statics = NULL;
+        }
+        IActivationFactory_Release( factory );
+        factory = NULL;
+        if (buf)
+        {
+            check_flat_iids( buf, expected_buffer, ARRAY_SIZE(expected_buffer), "buffer" );
+            hr = vt_qi( buf, &IID_IBufferByteAccess, &face );
+            ok( hr == S_OK && face && face != buf, "flat: buffer QI byte access hr %#lx\n", hr );
+            if (face)
+            {
+                check_qi_identity( face, buf, TRUE, "buffer byte access" );
+                vt_release( face );
+                face = NULL;
+            }
+            face = (void *)0x1;
+            hr = vt_qi( buf, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && !face, "flat: buffer tracker declined hr %#lx\n", hr );
+            IBuffer_Release( (IBuffer *)buf );
+            buf = NULL;
+        }
+    }
+
+    /* InMemoryRandomAccessStream factory + instance: six flat faces. */
+    WindowsCreateString( L"Windows.Storage.Streams.InMemoryRandomAccessStream", 50, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(InMemoryStream) hr %#lx\n", hr );
+    if (factory)
+    {
+        check_qi_identity( factory, factory, TRUE, "in-memory stream factory" );
+        check_flat_iids( factory, expected_inmemory_factory,
+                         ARRAY_SIZE(expected_inmemory_factory), "in-memory stream factory" );
+        check_flat_rcn_tl( factory, L"Windows.Storage.Streams.InMemoryRandomAccessStream", "in-memory stream factory" );
+        hr = IActivationFactory_ActivateInstance( factory, (IInspectable **)&stream );
+        ok( hr == S_OK && stream, "flat: ActivateInstance(InMemoryStream) hr %#lx\n", hr );
+        face = (void *)0x1;
+        hr = vt_qi( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: in-memory stream factory tracker declined hr %#lx\n", hr );
+        IActivationFactory_Release( factory );
+        factory = NULL;
+        if (stream)
+        {
+            check_qi_identity( stream, stream, TRUE, "in-memory stream" );
+            check_flat_iids( stream, expected_inmemory_stream,
+                             ARRAY_SIZE(expected_inmemory_stream), "in-memory stream" );
+            check_flat_rcn_tl( stream, L"Windows.Storage.Streams.InMemoryRandomAccessStream", "in-memory stream" );
+            hr = vt_qi( stream, &IID_IInputStream, &face );
+            ok( hr == S_OK && face && face != stream, "flat: stream QI input hr %#lx\n", hr );
+            if (face)
+            {
+                check_qi_identity( face, stream, TRUE, "stream input" );
+                vt_release( face );
+                face = NULL;
+            }
+            hr = vt_qi( stream, &IID_IOutputStream, &face );
+            ok( hr == S_OK && face && face != stream, "flat: stream QI output hr %#lx\n", hr );
+            if (face) { vt_release( face ); face = NULL; }
+            hr = vt_qi( stream, &IID_IClosable, &face2 );
+            ok( hr == S_OK && face2 && face2 != stream, "flat: stream QI closable hr %#lx\n", hr );
+            if (face2) { vt_release( face2 ); face2 = NULL; }
+            face = (void *)0x1;
+            hr = vt_qi( stream, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && !face, "flat: in-memory stream tracker declined hr %#lx\n", hr );
+            vt_release( stream );
+            stream = NULL;
+        }
+    }
+
+    /* StorageLibrary: fixed-ref statics factory, raw vtbl-slot library and
+     * observable vector faces, parameterized async operation. */
+    WindowsCreateString( L"Windows.Storage.StorageLibrary", 30, &cls );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && factory, "flat: RoGetActivationFactory(StorageLibrary) hr %#lx\n", hr );
+    if (factory)
+    {
+        check_qi_identity( factory, factory, TRUE, "storage library factory" );
+        check_flat_iids( factory, expected_storage_library_statics,
+                         ARRAY_SIZE(expected_storage_library_statics), "storage library factory" );
+        check_flat_rcn_tl( factory, L"Windows.Storage.StorageLibrary", "storage library factory" );
+        hr = vt_qi( factory, &IID_IStorageLibraryStatics_local, &statics );
+        ok( hr == S_OK && statics && statics != factory, "flat: library factory QI statics hr %#lx\n", hr );
+        face = (void *)0x1;
+        hr = vt_qi( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && !face, "flat: library factory tracker declined hr %#lx\n", hr );
+        if (statics)
+        {
+            /* GetLibraryAsync is slot 6 of IStorageLibraryStatics. */
+            hr = ((HRESULT (WINAPI *)(void *, UINT32, void **))(*(void ***)statics)[6])( statics, 0, &op );
+            ok( hr == S_OK && op, "flat: StorageLibrary GetLibraryAsync hr %#lx\n", hr );
+            vt_release( statics );
+            statics = NULL;
+        }
+        IActivationFactory_Release( factory );
+        factory = NULL;
+        if (op)
+        {
+            hr = vt_qi( op, &IID_IAsyncOperation_StorageLibrary_local, &iface );
+            ok( hr == S_OK && iface == op, "flat: library op dynamic IID hr %#lx out %p want %p\n",
+                hr, iface, op );
+            if (iface && iface != op) vt_release( iface );
+            hr = vt_qi( op, &IID_IAsyncInfo, &iface );
+            ok( hr == S_OK && iface && iface != op, "flat: library op QI IAsyncInfo hr %#lx\n", hr );
+            if (iface) { vt_release( iface ); iface = NULL; }
+            check_flat_iids( op, expected_library_op, ARRAY_SIZE(expected_library_op), "library op" );
+            face = (void *)0x1;
+            hr = vt_qi( op, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && !face, "flat: library op tracker declined hr %#lx\n", hr );
+            face = NULL;
+            /* GetResults is slot 8 of the generic operation vtbl. */
+            hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)op)[8])( op, &face );
+            ok( hr == S_OK && face, "flat: library op GetResults hr %#lx\n", hr );
+            if (face)
+            {
+                void *lib = face, *same = NULL;
+
+                check_qi_identity( lib, lib, TRUE, "storage library" );
+                check_flat_iids( lib, expected_storage_library,
+                                 ARRAY_SIZE(expected_storage_library), "storage library" );
+                check_flat_rcn_tl( lib, L"Windows.Storage.StorageLibrary", "storage library" );
+                hr = vt_qi( lib, &IID_IStorageLibrary2_local, &same );
+                ok( hr == S_OK && same && same != lib, "flat: library QI IStorageLibrary2 hr %#lx\n", hr );
+                if (same)
+                {
+                    check_qi_identity( same, lib, TRUE, "storage library 2" );
+                    vt_release( same );
+                    same = NULL;
+                }
+                hr = vt_qi( lib, &IID_IStorageLibrary3_local, &same );
+                ok( hr == S_OK && same && same != lib, "flat: library QI IStorageLibrary3 hr %#lx\n", hr );
+                if (same) { vt_release( same ); same = NULL; }
+                face = (void *)0x1;
+                hr = vt_qi( lib, &IID_IReferenceTracker_wine, &face );
+                ok( hr == E_NOINTERFACE && !face, "flat: library tracker declined hr %#lx\n", hr );
+                face = NULL;
+                /* get_Folders is slot 8 of IStorageLibrary. */
+                hr = ((HRESULT (WINAPI *)(void *, void **))(*(void ***)lib)[8])( lib, &face2 );
+                ok( hr == S_OK && face2, "flat: library get_Folders hr %#lx\n", hr );
+                if (face2)
+                {
+                    void *folders = face2;
+                    check_qi_identity( folders, folders, TRUE, "library folders" );
+                    check_flat_iids( folders, expected_library_folders,
+                                     ARRAY_SIZE(expected_library_folders), "library folders" );
+                    hr = vt_qi( folders, &IID_IVector_StorageFolder_local, &iface );
+                    ok( hr == S_OK && iface && iface != folders, "flat: folders QI IVector hr %#lx\n", hr );
+                    if (iface)
+                    {
+                        check_qi_identity( iface, folders, TRUE, "library folders vector" );
+                        vt_release( iface );
+                        iface = NULL;
+                    }
+                    face = (void *)0x1;
+                    hr = vt_qi( folders, &IID_IReferenceTracker_wine, &face );
+                    ok( hr == E_NOINTERFACE && !face, "flat: folders tracker declined hr %#lx\n", hr );
+                    vt_release( folders );
+                }
+                vt_release( lib );
+                face = NULL;
+            }
+            vt_release( op );
+            op = NULL;
+        }
+    }
+}
+
 START_TEST(storage)
 {
     HRESULT hr;
@@ -1192,6 +1921,7 @@ START_TEST(storage)
     test_FileIO_PathIO();
     test_CollisionOptions_StreamContentType();
     test_AppDataPaths_and_QueryOptions();
+    test_flat_objects();
 
     RoUninitialize();
 }
