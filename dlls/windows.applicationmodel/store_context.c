@@ -96,13 +96,42 @@ static IInspectable *create_uri( const WCHAR *uri_str )
 struct store_price
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     HSTRING base_price;
     HSTRING price;
     boolean is_on_sale;
     INT64 sale_end_date;
     HSTRING currency;
     HSTRING recurrence;
+};
+
+static void WINAPI store_price_destroy( struct winrt_obj *obj )
+{
+    struct store_price *impl = CONTAINING_RECORD( obj, struct store_price, core );
+    WindowsDeleteString( impl->base_price );
+    WindowsDeleteString( impl->price );
+    WindowsDeleteString( impl->currency );
+    WindowsDeleteString( impl->recurrence );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry store_price_faces[] =
+{
+    { &IID_IStorePrice, offsetof( struct store_price, vtbl ) },
+};
+static const GUID *const store_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerManager,
+    &IID_IReferenceTrackerTarget,
+};
+static const struct winrt_type store_price_type =
+{
+    "Windows.Services.Store.StorePrice",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, store_price_destroy,
+    store_reject_iids, ARRAY_SIZE( store_reject_iids ),
+    store_price_faces, ARRAY_SIZE( store_price_faces ),
 };
 
 static inline struct store_price *impl_from_store_price( void *iface )
@@ -113,46 +142,19 @@ static HRESULT WINAPI store_price_QueryInterface( void *iface, REFIID iid, void 
 {
     struct store_price *impl = impl_from_store_price( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IStorePrice ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI store_price_AddRef( void *iface )
 {
-    return InterlockedIncrement( &impl_from_store_price( iface )->ref );
+    return winrt_obj_addref( &impl_from_store_price( iface )->core );
 }
 static ULONG WINAPI store_price_Release( void *iface )
 {
-    struct store_price *impl = impl_from_store_price( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        WindowsDeleteString( impl->base_price );
-        WindowsDeleteString( impl->price );
-        WindowsDeleteString( impl->currency );
-        WindowsDeleteString( impl->recurrence );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_store_price( iface )->core );
 }
 static HRESULT WINAPI store_price_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0; if (iids) *iids = NULL; return S_OK;
+    return winrt_obj_get_iids( &store_price_type, count, iids );
 }
 static HRESULT WINAPI store_price_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -222,7 +224,7 @@ static struct store_price *store_price_create( const WCHAR *base, const WCHAR *p
     struct store_price *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return NULL;
     impl->vtbl = store_price_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &store_price_type, &impl->vtbl );
     if (base) WindowsCreateString( base, wcslen(base), &impl->base_price );
     if (price) WindowsCreateString( price, wcslen(price), &impl->price );
     if (currency) WindowsCreateString( currency, wcslen(currency), &impl->currency );
@@ -233,12 +235,34 @@ static struct store_price *store_price_create( const WCHAR *base, const WCHAR *p
 struct store_image
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     IInspectable *uri;
     HSTRING tag;
     UINT32 width;
     UINT32 height;
     HSTRING caption;
+};
+
+static void WINAPI store_image_destroy( struct winrt_obj *obj )
+{
+    struct store_image *impl = CONTAINING_RECORD( obj, struct store_image, core );
+    if (impl->uri) IInspectable_Release( impl->uri );
+    WindowsDeleteString( impl->tag );
+    WindowsDeleteString( impl->caption );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry store_image_faces[] =
+{
+    { &IID_IStoreImage, offsetof( struct store_image, vtbl ) },
+};
+static const struct winrt_type store_image_type =
+{
+    "Windows.Services.Store.StoreImage",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, store_image_destroy,
+    store_reject_iids, ARRAY_SIZE( store_reject_iids ),
+    store_image_faces, ARRAY_SIZE( store_image_faces ),
 };
 
 static inline struct store_image *impl_from_store_image( void *iface )
@@ -249,45 +273,19 @@ static HRESULT WINAPI store_image_QueryInterface( void *iface, REFIID iid, void 
 {
     struct store_image *impl = impl_from_store_image( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IStoreImage ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI store_image_AddRef( void *iface )
 {
-    return InterlockedIncrement( &impl_from_store_image( iface )->ref );
+    return winrt_obj_addref( &impl_from_store_image( iface )->core );
 }
 static ULONG WINAPI store_image_Release( void *iface )
 {
-    struct store_image *impl = impl_from_store_image( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->uri) IInspectable_Release( impl->uri );
-        WindowsDeleteString( impl->tag );
-        WindowsDeleteString( impl->caption );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_store_image( iface )->core );
 }
 static HRESULT WINAPI store_image_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0; if (iids) *iids = NULL; return S_OK;
+    return winrt_obj_get_iids( &store_image_type, count, iids );
 }
 static HRESULT WINAPI store_image_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -352,7 +350,7 @@ static struct store_image *store_image_create( const WCHAR *uri_str, const WCHAR
     struct store_image *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return NULL;
     impl->vtbl = store_image_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &store_image_type, &impl->vtbl );
     if (uri_str) impl->uri = create_uri( uri_str );
     if (tag) WindowsCreateString( tag, wcslen(tag), &impl->tag );
     impl->width = w;
@@ -364,7 +362,7 @@ static struct store_image *store_image_create( const WCHAR *uri_str, const WCHAR
 struct store_product
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     HSTRING store_id;
     HSTRING language;
     HSTRING title;
@@ -382,6 +380,38 @@ struct store_product
     IInspectable *link_uri;
 };
 
+static void WINAPI store_product_destroy( struct winrt_obj *obj )
+{
+    struct store_product *impl = CONTAINING_RECORD( obj, struct store_product, core );
+    WindowsDeleteString( impl->store_id );
+    WindowsDeleteString( impl->language );
+    WindowsDeleteString( impl->title );
+    WindowsDeleteString( impl->description );
+    WindowsDeleteString( impl->product_kind );
+    WindowsDeleteString( impl->extended_json_data );
+    WindowsDeleteString( impl->in_app_offer_token );
+    if (impl->price) store_price_Release( &impl->price->vtbl );
+    if (impl->images) IInspectable_Release( impl->images );
+    if (impl->keywords) IInspectable_Release( impl->keywords );
+    if (impl->skus) IInspectable_Release( impl->skus );
+    if (impl->videos) IInspectable_Release( impl->videos );
+    if (impl->link_uri) IInspectable_Release( impl->link_uri );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry store_product_faces[] =
+{
+    { &IID_IStoreProduct, offsetof( struct store_product, vtbl ) },
+};
+static const struct winrt_type store_product_type =
+{
+    "Windows.Services.Store.StoreProduct",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, store_product_destroy,
+    store_reject_iids, ARRAY_SIZE( store_reject_iids ),
+    store_product_faces, ARRAY_SIZE( store_product_faces ),
+};
+
 static inline struct store_product *impl_from_store_product( void *iface )
 {
     return (struct store_product *)iface;
@@ -390,55 +420,19 @@ static HRESULT WINAPI store_product_QueryInterface( void *iface, REFIID iid, voi
 {
     struct store_product *impl = impl_from_store_product( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IStoreProduct ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI store_product_AddRef( void *iface )
 {
-    return InterlockedIncrement( &impl_from_store_product( iface )->ref );
+    return winrt_obj_addref( &impl_from_store_product( iface )->core );
 }
 static ULONG WINAPI store_product_Release( void *iface )
 {
-    struct store_product *impl = impl_from_store_product( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        WindowsDeleteString( impl->store_id );
-        WindowsDeleteString( impl->language );
-        WindowsDeleteString( impl->title );
-        WindowsDeleteString( impl->description );
-        WindowsDeleteString( impl->product_kind );
-        WindowsDeleteString( impl->extended_json_data );
-        WindowsDeleteString( impl->in_app_offer_token );
-        if (impl->price) store_price_Release( &impl->price->vtbl );
-        if (impl->images) IInspectable_Release( impl->images );
-        if (impl->keywords) IInspectable_Release( impl->keywords );
-        if (impl->skus) IInspectable_Release( impl->skus );
-        if (impl->videos) IInspectable_Release( impl->videos );
-        if (impl->link_uri) IInspectable_Release( impl->link_uri );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_store_product( iface )->core );
 }
 static HRESULT WINAPI store_product_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0; if (iids) *iids = NULL; return S_OK;
+    return winrt_obj_get_iids( &store_product_type, count, iids );
 }
 static HRESULT WINAPI store_product_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -603,7 +597,7 @@ static struct store_product *store_product_create( const WCHAR *id, const WCHAR 
 
     if (!impl) return NULL;
     impl->vtbl = store_product_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &store_product_type, &impl->vtbl );
 
     if (id) WindowsCreateString( id, wcslen(id), &impl->store_id );
     WindowsCreateString( L"en-us", 5, &impl->language );
@@ -642,10 +636,31 @@ static struct store_product *store_product_create( const WCHAR *id, const WCHAR 
 struct store_product_query_result
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     IInspectable *products;
     HRESULT error_code;
 };
+
+static void WINAPI product_query_result_destroy( struct winrt_obj *obj )
+{
+    struct store_product_query_result *impl = CONTAINING_RECORD( obj, struct store_product_query_result, core );
+    if (impl->products) IInspectable_Release( impl->products );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry product_query_result_faces[] =
+{
+    { &IID_IStoreProductQueryResult, offsetof( struct store_product_query_result, vtbl ) },
+};
+static const struct winrt_type product_query_result_type =
+{
+    "Windows.Services.Store.StoreProductQueryResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, product_query_result_destroy,
+    store_reject_iids, ARRAY_SIZE( store_reject_iids ),
+    product_query_result_faces, ARRAY_SIZE( product_query_result_faces ),
+};
+
 static inline struct store_product_query_result *impl_from_product_query_result( void *iface )
 {
     return (struct store_product_query_result *)iface;
@@ -654,43 +669,19 @@ static HRESULT WINAPI product_query_result_QueryInterface( void *iface, REFIID i
 {
     struct store_product_query_result *impl = impl_from_product_query_result( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IStoreProductQueryResult ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI product_query_result_AddRef( void *iface )
 {
-    return InterlockedIncrement( &impl_from_product_query_result( iface )->ref );
+    return winrt_obj_addref( &impl_from_product_query_result( iface )->core );
 }
 static ULONG WINAPI product_query_result_Release( void *iface )
 {
-    struct store_product_query_result *impl = impl_from_product_query_result( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->products) IInspectable_Release( impl->products );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_product_query_result( iface )->core );
 }
 static HRESULT WINAPI product_query_result_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0; if (iids) *iids = NULL; return S_OK;
+    return winrt_obj_get_iids( &product_query_result_type, count, iids );
 }
 static HRESULT WINAPI product_query_result_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -733,7 +724,7 @@ static struct store_product_query_result *store_product_query_result_create( voi
     struct store_product_query_result *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return NULL;
     impl->vtbl = store_product_query_result_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &product_query_result_type, &impl->vtbl );
     impl->products = map;
     if (impl->products) IInspectable_AddRef( impl->products );
     impl->error_code = S_OK;
@@ -743,11 +734,37 @@ static struct store_product_query_result *store_product_query_result_create( voi
 struct store_product_paged_query_result
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     IInspectable *products;
     boolean has_more_results;
     HRESULT error_code;
 };
+
+static void WINAPI product_paged_query_result_destroy( struct winrt_obj *obj )
+{
+    struct store_product_paged_query_result *impl = CONTAINING_RECORD( obj, struct store_product_paged_query_result, core );
+    if (impl->products) IInspectable_Release( impl->products );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry product_paged_query_result_faces[] =
+{
+    { &IID_IStoreProductPagedQueryResult, offsetof( struct store_product_paged_query_result, vtbl ) },
+};
+static const struct winrt_type product_paged_query_result_type =
+{
+    "Windows.Services.Store.StoreProductPagedQueryResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, product_paged_query_result_destroy,
+    store_reject_iids, ARRAY_SIZE( store_reject_iids ),
+    product_paged_query_result_faces, ARRAY_SIZE( product_paged_query_result_faces ),
+};
+
+static HRESULT WINAPI product_paged_query_result_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    return winrt_obj_get_iids( &product_paged_query_result_type, count, iids );
+}
+
 static inline struct store_product_paged_query_result *impl_from_product_paged_query_result( void *iface )
 {
     return (struct store_product_paged_query_result *)iface;
@@ -756,39 +773,15 @@ static HRESULT WINAPI product_paged_query_result_QueryInterface( void *iface, RE
 {
     struct store_product_paged_query_result *impl = impl_from_product_paged_query_result( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IStoreProductPagedQueryResult ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI product_paged_query_result_AddRef( void *iface )
 {
-    return InterlockedIncrement( &impl_from_product_paged_query_result( iface )->ref );
+    return winrt_obj_addref( &impl_from_product_paged_query_result( iface )->core );
 }
 static ULONG WINAPI product_paged_query_result_Release( void *iface )
 {
-    struct store_product_paged_query_result *impl = impl_from_product_paged_query_result( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->products) IInspectable_Release( impl->products );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_product_paged_query_result( iface )->core );
 }
 static HRESULT WINAPI product_paged_query_result_GetNextAsync( void *iface, void **op )
 {
@@ -807,7 +800,7 @@ static const void *store_product_paged_query_result_vtbl[] =
     product_paged_query_result_QueryInterface,
     product_paged_query_result_AddRef,
     product_paged_query_result_Release,
-    product_query_result_GetIids,
+    product_paged_query_result_GetIids,
     product_query_result_GetRuntimeClassName,
     product_query_result_GetTrustLevel,
     product_query_result_get_Products,
@@ -821,7 +814,7 @@ static struct store_product_paged_query_result *store_product_paged_query_result
     struct store_product_paged_query_result *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return NULL;
     impl->vtbl = store_product_paged_query_result_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &product_paged_query_result_type, &impl->vtbl );
     impl->products = map;
     if (impl->products) IInspectable_AddRef( impl->products );
     impl->has_more_results = FALSE;
@@ -832,10 +825,31 @@ static struct store_product_paged_query_result *store_product_paged_query_result
 struct store_product_result
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     struct store_product *product;
     HRESULT error_code;
 };
+
+static void WINAPI product_result_destroy( struct winrt_obj *obj )
+{
+    struct store_product_result *impl = CONTAINING_RECORD( obj, struct store_product_result, core );
+    if (impl->product) store_product_Release( &impl->product->vtbl );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry product_result_faces[] =
+{
+    { &IID_IStoreProductResult, offsetof( struct store_product_result, vtbl ) },
+};
+static const struct winrt_type product_result_type =
+{
+    "Windows.Services.Store.StoreProductResult",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, product_result_destroy,
+    store_reject_iids, ARRAY_SIZE( store_reject_iids ),
+    product_result_faces, ARRAY_SIZE( product_result_faces ),
+};
+
 static inline struct store_product_result *impl_from_product_result( void *iface )
 {
     return (struct store_product_result *)iface;
@@ -844,43 +858,19 @@ static HRESULT WINAPI product_result_QueryInterface( void *iface, REFIID iid, vo
 {
     struct store_product_result *impl = impl_from_product_result( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IStoreProductResult ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI product_result_AddRef( void *iface )
 {
-    return InterlockedIncrement( &impl_from_product_result( iface )->ref );
+    return winrt_obj_addref( &impl_from_product_result( iface )->core );
 }
 static ULONG WINAPI product_result_Release( void *iface )
 {
-    struct store_product_result *impl = impl_from_product_result( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->product) store_product_Release( &impl->product->vtbl );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_product_result( iface )->core );
 }
 static HRESULT WINAPI product_result_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0; if (iids) *iids = NULL; return S_OK;
+    return winrt_obj_get_iids( &product_result_type, count, iids );
 }
 static HRESULT WINAPI product_result_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -923,7 +913,7 @@ static struct store_product_result *store_product_result_create( struct store_pr
     struct store_product_result *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return NULL;
     impl->vtbl = store_product_result_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &product_result_type, &impl->vtbl );
     impl->product = prod;
     if (impl->product) store_product_AddRef( &impl->product->vtbl );
     impl->error_code = S_OK;
@@ -966,33 +956,32 @@ static const void *store_app_license_vtbl[] =
 };
 static struct winappsdk_class store_app_license_obj =
 {
-    store_app_license_vtbl, L"Windows.Services.Store.StoreAppLicense", 1
+    store_app_license_vtbl, L"Windows.Services.Store.StoreAppLicense",
 };
 
 /* --- StoreContext --- */
+static const struct winrt_flat_face_entry store_context_faces[] =
+{
+    { &IID_IStoreContext, offsetof( struct winappsdk_class, vtbl ) },
+    { &IID_IStoreContext2, offsetof( struct winappsdk_class, vtbl ) },
+};
+static const struct winrt_type store_context_type =
+{
+    "Windows.Services.Store.StoreContext",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    store_reject_iids, ARRAY_SIZE( store_reject_iids ),
+    store_context_faces, ARRAY_SIZE( store_context_faces ),
+};
+
 static HRESULT WINAPI store_context_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    struct winappsdk_class *cls = iface;
+
     TRACE( "StoreContext::QI iid=%s\n", debugstr_guid(iid) );
 
     if (!out) return E_INVALIDARG;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IStoreContext ) ||
-        IsEqualGUID( iid, &IID_IStoreContext2 ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &cls->core, cls->core.base, iid, out );
 }
 
 static HRESULT WINAPI store_ctx_get_User( void *iface, void **value )
@@ -1302,27 +1291,17 @@ static const void *store_context_custom_vtbl[] =
 };
 static struct winappsdk_class store_context_custom_obj =
 {
-    store_context_custom_vtbl, L"Windows.Services.Store.StoreContext", 1
+    store_context_custom_vtbl, L"Windows.Services.Store.StoreContext",
 };
 
 static HRESULT WINAPI store_context_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    struct winappsdk_factory *factory = iface;
+
     TRACE( "StoreContextFactory::QI iid=%s\n", debugstr_guid(iid) );
 
     if (!out) return E_INVALIDARG;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IStoreContextStatics ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = iface;
-    return S_OK;
+    return winrt_obj_qi( &factory->core, factory->core.base, iid, out );
 }
 static HRESULT WINAPI store_context_factory_GetDefault( void *iface, void **context )
 {
@@ -1347,5 +1326,13 @@ static const void *store_context_custom_factory_vtbl[] =
 };
 struct winappsdk_factory store_context_custom_factory =
 {
-    store_context_custom_factory_vtbl, &store_context_custom_obj, 1
+    store_context_custom_factory_vtbl, &store_context_custom_obj
 };
+
+void store_context_object_init( void )
+{
+    winappsdk_class_object_init( &store_app_license_obj );
+    winrt_obj_init_flat_refs( &store_context_custom_obj.core, &store_context_type,
+                              &store_context_custom_obj.vtbl, 1 );
+    winappsdk_factory_object_init( &store_context_custom_factory );
+}

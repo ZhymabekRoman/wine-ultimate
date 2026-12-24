@@ -22,6 +22,9 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(model);
 
+static const GUID IID_IReferenceTrackerManager_local =
+    { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
+
 /* --- AppInstallOptions & AppUpdateOptions --- */
 static const GUID IID_IAppInstallOptions =
     { 0xc9808300, 0x1cb8, 0x4eb6, { 0x8c, 0x9f, 0x6a, 0x30, 0xc6, 0x4a, 0x5b, 0x51 } };
@@ -36,7 +39,7 @@ struct app_install_options_impl
 {
     const void *vtbl1;
     const void *vtbl2;
-    LONG ref;
+    struct winrt_obj core;
     HSTRING catalog_id;
     HSTRING campaign_id;
     HSTRING ext_campaign_id;
@@ -54,6 +57,35 @@ struct app_install_options_impl
     UINT32 progress_toast_mode;
 };
 
+static void WINAPI aio_destroy( struct winrt_obj *obj )
+{
+    struct app_install_options_impl *impl = CONTAINING_RECORD( obj, struct app_install_options_impl, core );
+    if (impl->catalog_id) WindowsDeleteString( impl->catalog_id );
+    if (impl->campaign_id) WindowsDeleteString( impl->campaign_id );
+    if (impl->ext_campaign_id) WindowsDeleteString( impl->ext_campaign_id );
+    if (impl->target_volume) IUnknown_Release( (IUnknown *)impl->target_volume );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry app_install_options_faces[] =
+{
+    { &IID_IAppInstallOptions, offsetof( struct app_install_options_impl, vtbl1 ) },
+    { &IID_IAppInstallOptions2, offsetof( struct app_install_options_impl, vtbl2 ) },
+};
+static const GUID *const app_install_options_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerManager_local,
+};
+static const struct winrt_type app_install_options_type =
+{
+    "Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallOptions",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, aio_destroy,
+    app_install_options_reject_iids, ARRAY_SIZE( app_install_options_reject_iids ),
+    app_install_options_faces, ARRAY_SIZE( app_install_options_faces ),
+};
+
 static inline struct app_install_options_impl *aio_from_vtbl1( void *iface )
 {
     return CONTAINING_RECORD( iface, struct app_install_options_impl, vtbl1 );
@@ -65,50 +97,19 @@ static inline struct app_install_options_impl *aio_from_vtbl2( void *iface )
 
 static HRESULT WINAPI aio_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTrackerManager =
-        { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
     struct app_install_options_impl *impl = aio_from_vtbl1( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) || IsEqualGUID( iid, &IID_IReferenceTrackerManager ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAppInstallOptions ))
-    {
-        *out = &impl->vtbl1;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAppInstallOptions2 ))
-    {
-        *out = &impl->vtbl2;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI aio_AddRef( void *iface ) { return InterlockedIncrement( &aio_from_vtbl1( iface )->ref ); }
-static ULONG WINAPI aio_Release( void *iface )
-{
-    struct app_install_options_impl *impl = aio_from_vtbl1( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->catalog_id) WindowsDeleteString( impl->catalog_id );
-        if (impl->campaign_id) WindowsDeleteString( impl->campaign_id );
-        if (impl->ext_campaign_id) WindowsDeleteString( impl->ext_campaign_id );
-        if (impl->target_volume) IUnknown_Release( (IUnknown *)impl->target_volume );
-        free( impl );
-    }
-    return r;
-}
+static ULONG WINAPI aio_AddRef( void *iface ) { return winrt_obj_addref( &aio_from_vtbl1( iface )->core ); }
+static ULONG WINAPI aio_Release( void *iface ) { return winrt_obj_release( &aio_from_vtbl1( iface )->core ); }
 static HRESULT WINAPI aio2_QI( void *iface, REFIID iid, void **out ) { return aio_QI( &aio_from_vtbl2( iface )->vtbl1, iid, out ); }
 static ULONG WINAPI aio2_AddRef( void *iface ) { return aio_AddRef( &aio_from_vtbl2( iface )->vtbl1 ); }
 static ULONG WINAPI aio2_Release( void *iface ) { return aio_Release( &aio_from_vtbl2( iface )->vtbl1 ); }
-static HRESULT WINAPI aio_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI aio_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &app_install_options_type, c, i );
+}
 static HRESULT WINAPI aio_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallOptions";
@@ -206,7 +207,7 @@ static HRESULT WINAPI aio_factory_ActivateInstance( void *iface, IInspectable **
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl1 = app_install_options_vtbl1;
     impl->vtbl2 = app_install_options_vtbl2;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &app_install_options_type, &impl->vtbl1 );
     *instance = (IInspectable *)&impl->vtbl1;
     return S_OK;
 }
@@ -216,40 +217,50 @@ static const void *app_install_options_factory_vtbl[] =
     winappsdk_GetIids, winappsdk_factory_GetRuntimeClassName, winappsdk_GetTrustLevel,
     aio_factory_ActivateInstance,
 };
-static struct winappsdk_class app_install_options_dummy_cls = { NULL, L"Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallOptions", 1 };
-struct winappsdk_factory app_install_options_factory = { app_install_options_factory_vtbl, &app_install_options_dummy_cls, 1 };
+static struct winappsdk_class app_install_options_dummy_cls = { NULL, L"Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallOptions" };
+struct winappsdk_factory app_install_options_factory = { app_install_options_factory_vtbl, &app_install_options_dummy_cls };
 
 struct app_update_options_impl
 {
     const void *vtbl1;
-    LONG ref;
+    struct winrt_obj core;
     HSTRING catalog_id;
     boolean allow_forced_restart;
+};
+
+static void WINAPI auo_destroy( struct winrt_obj *obj )
+{
+    struct app_update_options_impl *impl = CONTAINING_RECORD( obj, struct app_update_options_impl, core );
+    if (impl->catalog_id) WindowsDeleteString( impl->catalog_id );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry app_update_options_faces[] =
+{
+    { &IID_IAppUpdateOptions, offsetof( struct app_update_options_impl, vtbl1 ) },
+    { &IID_IAppUpdateOptions2, offsetof( struct app_update_options_impl, vtbl1 ) },
+};
+static const GUID *const app_update_options_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type app_update_options_type =
+{
+    "Windows.ApplicationModel.Store.Preview.InstallControl.AppUpdateOptions",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, auo_destroy,
+    app_update_options_reject_iids, ARRAY_SIZE( app_update_options_reject_iids ),
+    app_update_options_faces, ARRAY_SIZE( app_update_options_faces ),
 };
 
 static HRESULT WINAPI auo_QI( void *iface, REFIID iid, void **out )
 {
     struct app_update_options_impl *impl = iface;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine )) { *out = NULL; return E_NOINTERFACE; }
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAppUpdateOptions ) ||
-        IsEqualGUID( iid, &IID_IAppUpdateOptions2 ))
-    {
-        *out = &impl->vtbl1;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI auo_AddRef( void *iface ) { return InterlockedIncrement( &((struct app_update_options_impl *)iface)->ref ); }
-static ULONG WINAPI auo_Release( void *iface )
+static ULONG WINAPI auo_AddRef( void *iface ) { return winrt_obj_addref( &((struct app_update_options_impl *)iface)->core ); }
+static ULONG WINAPI auo_Release( void *iface ) { return winrt_obj_release( &((struct app_update_options_impl *)iface)->core ); }
+static HRESULT WINAPI auo_GetIids( void *iface, ULONG *c, IID **i )
 {
-    struct app_update_options_impl *impl = iface;
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) { if (impl->catalog_id) WindowsDeleteString( impl->catalog_id ); free( impl ); }
-    return r;
+    return winrt_obj_get_iids( &app_update_options_type, c, i );
 }
 static HRESULT WINAPI auo_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -263,7 +274,7 @@ static HRESULT WINAPI auo_put_AllowForcedRestart( void *iface, boolean v ) { ((s
 
 static const void *app_update_options_vtbl[] =
 {
-    auo_QI, auo_AddRef, auo_Release, aio_GetIids, auo_GetRuntimeClassName, aio_GetTrustLevel,
+    auo_QI, auo_AddRef, auo_Release, auo_GetIids, auo_GetRuntimeClassName, aio_GetTrustLevel,
     auo_get_CatalogId, auo_put_CatalogId,
     auo_get_AllowForcedRestart, auo_put_AllowForcedRestart,
 };
@@ -273,7 +284,7 @@ static HRESULT WINAPI auo_factory_ActivateInstance( void *iface, IInspectable **
     if (!instance) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl1 = app_update_options_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &app_update_options_type, &impl->vtbl1 );
     *instance = (IInspectable *)&impl->vtbl1;
     return S_OK;
 }
@@ -283,8 +294,8 @@ static const void *app_update_options_factory_vtbl[] =
     winappsdk_GetIids, winappsdk_factory_GetRuntimeClassName, winappsdk_GetTrustLevel,
     auo_factory_ActivateInstance,
 };
-static struct winappsdk_class app_update_options_dummy_cls = { NULL, L"Windows.ApplicationModel.Store.Preview.InstallControl.AppUpdateOptions", 1 };
-struct winappsdk_factory app_update_options_factory = { app_update_options_factory_vtbl, &app_update_options_dummy_cls, 1 };
+static struct winappsdk_class app_update_options_dummy_cls = { NULL, L"Windows.ApplicationModel.Store.Preview.InstallControl.AppUpdateOptions" };
+struct winappsdk_factory app_update_options_factory = { app_update_options_factory_vtbl, &app_update_options_dummy_cls };
 
 WINAPPSDK_CLASS( store_system_feature, "Windows.ApplicationModel.Store.Preview.StoreSystemFeature" );
 WINAPPSDK_CLASS( web_auth_core_helper, "Windows.ApplicationModel.Store.Preview.WebAuthenticationCoreManagerHelper" );
@@ -334,7 +345,7 @@ static const void *get_entitlement_result_vtbl[] =
 };
 static struct winappsdk_class get_entitlement_result_obj =
 {
-    get_entitlement_result_vtbl, L"Windows.ApplicationModel.Store.Preview.InstallControl.GetEntitlementResult", 1
+    get_entitlement_result_vtbl, L"Windows.ApplicationModel.Store.Preview.InstallControl.GetEntitlementResult",
 };
 
 /* --- AppInstallManager --- */
@@ -347,62 +358,53 @@ struct app_install_manager_impl
     const void *vtbl5; /* IAppInstallManager5 */
     const void *vtbl6; /* IAppInstallManager6 */
     const WCHAR *name;
-    LONG ref;
+    struct winrt_obj core;
 };
 static struct app_install_manager_impl app_install_mgr_instance;
 
+static const struct winrt_flat_face_entry app_install_manager_faces[] =
+{
+    { &IID_IAppInstallManager, offsetof( struct app_install_manager_impl, vtbl1 ) },
+    { &IID_IAppInstallManager2, offsetof( struct app_install_manager_impl, vtbl2 ) },
+    { &IID_IAppInstallManager3, offsetof( struct app_install_manager_impl, vtbl3 ) },
+    { &IID_IAppInstallManager4, offsetof( struct app_install_manager_impl, vtbl4 ) },
+    { &IID_IAppInstallManager5, offsetof( struct app_install_manager_impl, vtbl5 ) },
+    { &IID_IAppInstallManager6, offsetof( struct app_install_manager_impl, vtbl6 ) },
+};
+static const GUID *const app_install_manager_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerManager_local,
+};
+static const struct winrt_type app_install_manager_type =
+{
+    "Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    app_install_manager_reject_iids, ARRAY_SIZE( app_install_manager_reject_iids ),
+    app_install_manager_faces, ARRAY_SIZE( app_install_manager_faces ),
+};
+
 static HRESULT WINAPI app_install_mgr_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTrackerManager =
-        { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
     struct app_install_manager_impl *mgr = &app_install_mgr_instance;
 
     TRACE( "AppInstallManager::QI iid=%s\n", debugstr_guid(iid) );
 
     if (!out) return E_INVALIDARG;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAppInstallManager ))
-        *out = (void *)&mgr->vtbl1;
-    else if (IsEqualGUID( iid, &IID_IAppInstallManager2 ))
-        *out = (void *)&mgr->vtbl2;
-    else if (IsEqualGUID( iid, &IID_IAppInstallManager3 ))
-        *out = (void *)&mgr->vtbl3;
-    else if (IsEqualGUID( iid, &IID_IAppInstallManager4 ))
-        *out = (void *)&mgr->vtbl4;
-    else if (IsEqualGUID( iid, &IID_IAppInstallManager5 ))
-        *out = (void *)&mgr->vtbl5;
-    else if (IsEqualGUID( iid, &IID_IAppInstallManager6 ))
-        *out = (void *)&mgr->vtbl6;
-    else
-    {
-        WARN( "AppInstallManager::QI E_NOINTERFACE iid=%s\n", debugstr_guid(iid) );
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-
-    InterlockedIncrement( &mgr->ref );
-    return S_OK;
+    return winrt_obj_qi( &mgr->core, mgr->core.base, iid, out );
 }
 static ULONG WINAPI app_install_mgr_AddRef( void *iface )
 {
-    return InterlockedIncrement( &app_install_mgr_instance.ref );
+    return winrt_obj_addref( &app_install_mgr_instance.core );
 }
 static ULONG WINAPI app_install_mgr_Release( void *iface )
 {
-    return InterlockedDecrement( &app_install_mgr_instance.ref );
+    return winrt_obj_release( &app_install_mgr_instance.core );
 }
 static HRESULT WINAPI app_install_mgr_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (c) *c = 0; if (i) *i = NULL; return S_OK;
+    return winrt_obj_get_iids( &app_install_manager_type, c, i );
 }
 static HRESULT WINAPI app_install_mgr_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -436,7 +438,7 @@ struct app_install_status_impl
 {
     const void *vtbl1;
     const void *vtbl2;
-    LONG ref;
+    struct winrt_obj core;
     INT32 state;
     UINT64 download_size;
     UINT64 bytes_downloaded;
@@ -445,11 +447,52 @@ struct app_install_status_impl
     boolean ready_for_launch;
 };
 
+static void WINAPI app_install_status_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct app_install_status_impl, core ) );
+}
+
+static const struct winrt_flat_face_entry app_install_status_faces[] =
+{
+    { &IID_IAppInstallStatus, offsetof( struct app_install_status_impl, vtbl1 ) },
+    { &IID_IAppInstallStatus2, offsetof( struct app_install_status_impl, vtbl2 ) },
+};
+static const GUID *const app_install_status_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type app_install_status_type =
+{
+    "Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallStatus",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, app_install_status_destroy,
+    app_install_status_reject_iids, ARRAY_SIZE( app_install_status_reject_iids ),
+    app_install_status_faces, ARRAY_SIZE( app_install_status_faces ),
+};
+
 struct app_install_mgr_item_event_args
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     struct app_install_item_impl *item;
+};
+
+static void WINAPI app_install_event_args_destroy( struct winrt_obj *obj )
+{
+    struct app_install_mgr_item_event_args *impl = CONTAINING_RECORD( obj, struct app_install_mgr_item_event_args, core );
+    if (impl->item) IUnknown_Release( (IUnknown *)&impl->item->vtbl1 );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry app_install_event_args_faces[] =
+{
+    { &IID_IAppInstallManagerItemEventArgs, offsetof( struct app_install_mgr_item_event_args, vtbl ) },
+};
+static const GUID *const app_install_event_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type app_install_event_args_type =
+{
+    "Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallManagerItemEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, app_install_event_args_destroy,
+    app_install_event_args_reject_iids, ARRAY_SIZE( app_install_event_args_reject_iids ),
+    app_install_event_args_faces, ARRAY_SIZE( app_install_event_args_faces ),
 };
 
 CRITICAL_SECTION app_install_cs;
@@ -471,22 +514,7 @@ static HRESULT WINAPI app_install_status_QueryInterface( void *iface, REFIID iid
 {
     struct app_install_status_impl *impl = iface;
     if (!out) return E_INVALIDARG;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAppInstallStatus ))
-    {
-        *out = &impl->vtbl1;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAppInstallStatus2 ))
-    {
-        *out = &impl->vtbl2;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    WARN( "app_install_status_QI E_NOINTERFACE iid=%s\n", debugstr_guid(iid) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static HRESULT WINAPI app_install_status2_QueryInterface( void *iface, REFIID iid, void **out )
 {
@@ -496,19 +524,17 @@ static HRESULT WINAPI app_install_status2_QueryInterface( void *iface, REFIID ii
 static ULONG WINAPI app_install_status_AddRef( void *iface )
 {
     struct app_install_status_impl *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI app_install_status2_AddRef( void *iface )
 {
     struct app_install_status_impl *impl = (struct app_install_status_impl *)((char *)iface - offsetof(struct app_install_status_impl, vtbl2));
-    return InterlockedIncrement( &impl->ref );
+    return app_install_status_AddRef( &impl->vtbl1 );
 }
 static ULONG WINAPI app_install_status_Release( void *iface )
 {
     struct app_install_status_impl *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static ULONG WINAPI app_install_status2_Release( void *iface )
 {
@@ -517,9 +543,7 @@ static ULONG WINAPI app_install_status2_Release( void *iface )
 }
 static HRESULT WINAPI app_install_status_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (c) *c = 0;
-    if (i) *i = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &app_install_status_type, c, i );
 }
 static HRESULT WINAPI app_install_status_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -607,37 +631,21 @@ static HRESULT WINAPI app_install_event_args_QueryInterface( void *iface, REFIID
 {
     struct app_install_mgr_item_event_args *impl = iface;
     if (!out) return E_INVALIDARG;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAppInstallManagerItemEventArgs ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI app_install_event_args_AddRef( void *iface )
 {
     struct app_install_mgr_item_event_args *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI app_install_event_args_Release( void *iface )
 {
     struct app_install_mgr_item_event_args *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->item) IUnknown_Release( (IUnknown *)&impl->item->vtbl1 );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI app_install_event_args_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (c) *c = 0;
-    if (i) *i = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &app_install_event_args_type, c, i );
 }
 static HRESULT WINAPI app_install_event_args_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -674,7 +682,7 @@ static struct app_install_mgr_item_event_args *app_install_event_args_create( st
     struct app_install_mgr_item_event_args *args = calloc( 1, sizeof(*args) );
     if (!args) return NULL;
     args->vtbl = app_install_event_args_vtbl;
-    args->ref = 1;
+    winrt_obj_init_flat( &args->core, &app_install_event_args_type, &args->vtbl );
     args->item = item;
     if (item) IUnknown_AddRef( (IUnknown *)&item->vtbl1 );
     return args;
@@ -789,38 +797,43 @@ void app_install_notify_item_change( struct app_install_item_impl *item, BOOL co
         app_install_remove_active_item( item );
 }
 
+static void WINAPI app_install_item_destroy( struct winrt_obj *obj )
+{
+    struct app_install_item_impl *impl = CONTAINING_RECORD( obj, struct app_install_item_impl, core );
+    int i;
+
+    for (i = 0; i < APP_INSTALL_MAX_HANDLERS; i++)
+    {
+        if (impl->completed_handlers[i].handler) IUnknown_Release( impl->completed_handlers[i].handler );
+        if (impl->status_handlers[i].handler) IUnknown_Release( impl->status_handlers[i].handler );
+    }
+    if (impl->product_id) WindowsDeleteString( impl->product_id );
+    if (impl->package_family_name) WindowsDeleteString( impl->package_family_name );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry app_install_item_faces[] =
+{
+    { &IID_IAppInstallItem, offsetof( struct app_install_item_impl, vtbl1 ) },
+    { &IID_IAppInstallItem2, offsetof( struct app_install_item_impl, vtbl2 ) },
+    { &IID_IAppInstallItem3, offsetof( struct app_install_item_impl, vtbl3 ) },
+    { &IID_IAppInstallItem4, offsetof( struct app_install_item_impl, vtbl4 ) },
+};
+static const GUID *const app_install_item_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type app_install_item_type =
+{
+    "Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallItem",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, app_install_item_destroy,
+    app_install_item_reject_iids, ARRAY_SIZE( app_install_item_reject_iids ),
+    app_install_item_faces, ARRAY_SIZE( app_install_item_faces ),
+};
+
 static HRESULT WINAPI app_install_item_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct app_install_item_impl *impl = iface;
     if (!out) return E_INVALIDARG;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAppInstallItem ))
-    {
-        *out = &impl->vtbl1;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAppInstallItem2 ))
-    {
-        *out = &impl->vtbl2;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAppInstallItem3 ))
-    {
-        *out = &impl->vtbl3;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAppInstallItem4 ))
-    {
-        *out = &impl->vtbl4;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    WARN( "app_install_item_QI E_NOINTERFACE iid=%s\n", debugstr_guid(iid) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static HRESULT WINAPI app_install_item2_QueryInterface( void *iface, REFIID iid, void **out )
 {
@@ -835,35 +848,22 @@ static HRESULT WINAPI app_install_item3_QueryInterface( void *iface, REFIID iid,
 static ULONG WINAPI app_install_item_AddRef( void *iface )
 {
     struct app_install_item_impl *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI app_install_item2_AddRef( void *iface )
 {
     struct app_install_item_impl *impl = (struct app_install_item_impl *)((char *)iface - offsetof(struct app_install_item_impl, vtbl2));
-    return InterlockedIncrement( &impl->ref );
+    return app_install_item_AddRef( &impl->vtbl1 );
 }
 static ULONG WINAPI app_install_item3_AddRef( void *iface )
 {
     struct app_install_item_impl *impl = (struct app_install_item_impl *)((char *)iface - offsetof(struct app_install_item_impl, vtbl3));
-    return InterlockedIncrement( &impl->ref );
+    return app_install_item_AddRef( &impl->vtbl1 );
 }
 static ULONG WINAPI app_install_item_Release( void *iface )
 {
     struct app_install_item_impl *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        int i;
-        for (i = 0; i < APP_INSTALL_MAX_HANDLERS; i++)
-        {
-            if (impl->completed_handlers[i].handler) IUnknown_Release( impl->completed_handlers[i].handler );
-            if (impl->status_handlers[i].handler) IUnknown_Release( impl->status_handlers[i].handler );
-        }
-        if (impl->product_id) WindowsDeleteString( impl->product_id );
-        if (impl->package_family_name) WindowsDeleteString( impl->package_family_name );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static ULONG WINAPI app_install_item2_Release( void *iface )
 {
@@ -877,9 +877,7 @@ static ULONG WINAPI app_install_item3_Release( void *iface )
 }
 static HRESULT WINAPI app_install_item_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (c) *c = 0;
-    if (i) *i = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &app_install_item_type, c, i );
 }
 static HRESULT WINAPI app_install_item_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -957,7 +955,7 @@ static HRESULT WINAPI app_install_item_GetCurrentStatus( void *iface, void **res
     if (!st) return E_OUTOFMEMORY;
     st->vtbl1 = app_install_status_vtbl1;
     st->vtbl2 = app_install_status_vtbl2;
-    st->ref = 1;
+    winrt_obj_init_flat( &st->core, &app_install_status_type, &st->vtbl1 );
     EnterCriticalSection( &app_install_cs );
     st->state = impl->state;
     st->download_size = impl->download_size;
@@ -1140,7 +1138,7 @@ static struct app_install_item_impl *app_install_start_item( HSTRING product_id,
     item->vtbl2 = app_install_item_vtbl2;
     item->vtbl3 = app_install_item_vtbl3;
     item->vtbl4 = app_install_item_vtbl4;
-    item->ref = 1;
+    winrt_obj_init_flat( &item->core, &app_install_item_type, &item->vtbl1 );
     raw = product_id ? WindowsGetStringRawBuffer( product_id, NULL ) : NULL;
     slash = raw ? wcschr( raw, L'/' ) : NULL;
     if (slash)
@@ -1163,14 +1161,14 @@ static struct app_install_item_impl *app_install_start_item( HSTRING product_id,
     if (app_install_active_count < APP_INSTALL_MAX_ITEMS)
     {
         app_install_active_items[app_install_active_count++] = item;
-        InterlockedIncrement( &item->ref );
+        winrt_obj_addref( &item->core );
     }
     LeaveCriticalSection( &app_install_cs );
 
-    InterlockedIncrement( &item->ref );
+    winrt_obj_addref( &item->core );
     thread = CreateThread( NULL, 0, app_install_worker_proc, item, 0, NULL );
     if (thread) CloseHandle( thread );
-    else InterlockedDecrement( &item->ref );
+    else winrt_obj_release( &item->core );
 
     return item;
 }
@@ -1209,7 +1207,7 @@ static struct app_install_item_impl *app_install_find_by_product( HSTRING prod )
         if (cur && (!wcsncmp( cur, target, target_len ) && (!cur[target_len] || cur[target_len] == L'/')))
         {
             found = app_install_active_items[i];
-            InterlockedIncrement( &found->ref );
+            winrt_obj_addref( &found->core );
             break;
         }
     }
@@ -1595,7 +1593,6 @@ static struct app_install_manager_impl app_install_mgr_instance =
     app_install_manager_vtbl5,
     app_install_manager_vtbl6,
     L"Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallManager",
-    1
 };
 
 static HRESULT WINAPI app_install_manager_factory_ActivateInstance( void *iface, IInspectable **instance )
@@ -1615,45 +1612,56 @@ static const void *app_install_manager_custom_factory_vtbl[] =
 };
 struct winappsdk_factory app_install_manager_custom_factory =
 {
-    app_install_manager_custom_factory_vtbl, (struct winappsdk_class *)&app_install_mgr_instance, 1
+    app_install_manager_custom_factory_vtbl, (struct winappsdk_class *)&app_install_mgr_instance
 };
 
 /* --- StoreConfiguration --- */
 struct store_configuration_factory_impl store_cfg_factory_instance;
 
+static const struct winrt_flat_face_entry store_cfg_faces[] =
+{
+    { &IID_IStoreConfigurationStatics, offsetof( struct store_configuration_factory_impl, vtbl1 ) },
+    { &IID_IStoreConfigurationStatics2, offsetof( struct store_configuration_factory_impl, vtbl2 ) },
+    { &IID_IStoreConfigurationStatics3, offsetof( struct store_configuration_factory_impl, vtbl3 ) },
+    { &IID_IStoreConfigurationStatics4, offsetof( struct store_configuration_factory_impl, vtbl4 ) },
+};
+static const GUID *const store_cfg_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerManager_local,
+};
+static const struct winrt_type store_cfg_type =
+{
+    "Windows.ApplicationModel.Store.Preview.StoreConfiguration",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    store_cfg_reject_iids, ARRAY_SIZE( store_cfg_reject_iids ),
+    store_cfg_faces, ARRAY_SIZE( store_cfg_faces ),
+};
+
+static HRESULT WINAPI store_cfg_any_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct store_configuration_factory_impl *cfg = CONTAINING_RECORD( obj, struct store_configuration_factory_impl, core );
+    if (out) *out = (void *)&cfg->vtbl1;
+    winrt_obj_addref( obj );
+    return S_OK;
+}
+
 static HRESULT WINAPI store_cfg_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTrackerManager =
-        { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
     struct store_configuration_factory_impl *cfg = &store_cfg_factory_instance;
 
     TRACE( "StoreConfigurationFactory::QI iid=%s\n", debugstr_guid(iid) );
 
     if (!out) return E_INVALIDARG;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-
-    if (IsEqualGUID( iid, &IID_IStoreConfigurationStatics ))
-        *out = (void *)&cfg->vtbl1;
-    else if (IsEqualGUID( iid, &IID_IStoreConfigurationStatics2 ))
-        *out = (void *)&cfg->vtbl2;
-    else if (IsEqualGUID( iid, &IID_IStoreConfigurationStatics3 ))
-        *out = (void *)&cfg->vtbl3;
-    else if (IsEqualGUID( iid, &IID_IStoreConfigurationStatics4 ))
-        *out = (void *)&cfg->vtbl4;
-    else
-        *out = (void *)&cfg->vtbl1;
-
-    InterlockedIncrement( &cfg->ref );
-    return S_OK;
+    return winrt_obj_qi( &cfg->core, cfg->core.base, iid, out );
 }
-static ULONG WINAPI store_cfg_AddRef( void *iface ) { return InterlockedIncrement( &store_cfg_factory_instance.ref ); }
-static ULONG WINAPI store_cfg_Release( void *iface ) { return InterlockedDecrement( &store_cfg_factory_instance.ref ); }
-static HRESULT WINAPI store_cfg_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI store_cfg_AddRef( void *iface ) { return winrt_obj_addref( &store_cfg_factory_instance.core ); }
+static ULONG WINAPI store_cfg_Release( void *iface ) { return winrt_obj_release( &store_cfg_factory_instance.core ); }
+static HRESULT WINAPI store_cfg_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &store_cfg_type, c, i );
+}
 static HRESULT WINAPI store_cfg_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.ApplicationModel.Store.Preview.StoreConfiguration", 55, n );
@@ -1666,40 +1674,41 @@ static const GUID IID_IStoreHardwareManufacturerInfo =
 
 struct store_hw_info
 {
-    const void **vtbl;
-    LONG ref;
+    const void *vtbl;
+    struct winrt_obj core;
+};
+
+static void WINAPI store_hw_info_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct store_hw_info, core ) );
+}
+
+static const struct winrt_flat_face_entry store_hw_info_faces[] =
+{
+    { &IID_IStoreHardwareManufacturerInfo, offsetof( struct store_hw_info, vtbl ) },
+};
+static const GUID *const store_hw_info_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type store_hw_info_type =
+{
+    "Windows.ApplicationModel.Store.Preview.StoreHardwareManufacturerInfo",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, store_hw_info_destroy,
+    store_hw_info_reject_iids, ARRAY_SIZE( store_hw_info_reject_iids ),
+    store_hw_info_faces, ARRAY_SIZE( store_hw_info_faces ),
 };
 
 static HRESULT WINAPI store_hw_info_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct store_hw_info *impl = iface;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IStoreHardwareManufacturerInfo ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = impl;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI store_hw_info_AddRef( void *iface ) { return InterlockedIncrement( &((struct store_hw_info *)iface)->ref ); }
-static ULONG WINAPI store_hw_info_Release( void *iface )
+static ULONG WINAPI store_hw_info_AddRef( void *iface ) { return winrt_obj_addref( &((struct store_hw_info *)iface)->core ); }
+static ULONG WINAPI store_hw_info_Release( void *iface ) { return winrt_obj_release( &((struct store_hw_info *)iface)->core ); }
+static HRESULT WINAPI store_hw_info_GetIids( void *iface, ULONG *c, IID **i )
 {
-    struct store_hw_info *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_get_iids( &store_hw_info_type, c, i );
 }
-static HRESULT WINAPI store_hw_info_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI store_hw_info_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     static const WCHAR cls[] = L"Windows.ApplicationModel.Store.Preview.StoreHardwareManufacturerInfo";
@@ -1761,7 +1770,7 @@ static HRESULT WINAPI store_cfg1_get_HardwareManufacturerInfo( void *iface, void
     if (!val) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->vtbl = store_hw_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &store_hw_info_type, &impl->vtbl );
     *val = impl;
     return S_OK;
 }
@@ -1894,5 +1903,22 @@ struct store_configuration_factory_impl store_cfg_factory_instance =
     store_cfg_vtbl3,
     store_cfg_vtbl4,
     L"Windows.ApplicationModel.Store.Preview.StoreConfiguration",
-    1
 };
+
+void store_install_object_init( void )
+{
+    winappsdk_class_object_init( &app_install_options_dummy_cls );
+    winappsdk_factory_object_init( &app_install_options_factory );
+    winappsdk_class_object_init( &app_update_options_dummy_cls );
+    winappsdk_factory_object_init( &app_update_options_factory );
+    store_system_feature_object_init();
+    web_auth_core_helper_object_init();
+    license_manager_object_init();
+    winappsdk_class_object_init( &get_entitlement_result_obj );
+    winappsdk_factory_object_init( &app_install_manager_custom_factory );
+    winrt_obj_init_flat_refs( &app_install_mgr_instance.core, &app_install_manager_type,
+                              &app_install_mgr_instance.vtbl1, 1 );
+    winrt_obj_init_flat_refs( &store_cfg_factory_instance.core, &store_cfg_type,
+                              &store_cfg_factory_instance.vtbl1, 1 );
+    store_cfg_factory_instance.core.tracker_face = store_cfg_any_face;
+}

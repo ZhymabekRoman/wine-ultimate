@@ -31,7 +31,21 @@ struct design_mode_statics
     IActivationFactory IActivationFactory_iface;
     IDesignModeStatics IDesignModeStatics_iface;
     IDesignModeStatics2 IDesignModeStatics2_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry design_mode_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct design_mode_statics, IActivationFactory_iface ) },
+    { &IID_IDesignModeStatics, offsetof( struct design_mode_statics, IDesignModeStatics_iface ) },
+    { &IID_IDesignModeStatics2, offsetof( struct design_mode_statics, IDesignModeStatics2_iface ) },
+};
+static const struct winrt_type design_mode_type =
+{
+    "Windows.ApplicationModel.DesignMode",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    design_mode_faces, ARRAY_SIZE( design_mode_faces ),
 };
 
 static inline struct design_mode_statics *impl_from_IActivationFactory(IActivationFactory *iface)
@@ -45,41 +59,14 @@ static HRESULT WINAPI activation_factory_QueryInterface(IActivationFactory *ifac
 
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown) ||
-        IsEqualGUID(iid, &IID_IInspectable) ||
-        IsEqualGUID(iid, &IID_IAgileObject) ||
-        IsEqualGUID(iid, &IID_IActivationFactory))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef(*out);
-        return S_OK;
-    }
-    else if (IsEqualGUID(iid, &IID_IDesignModeStatics))
-    {
-        *out = &impl->IDesignModeStatics_iface;
-        IDesignModeStatics_AddRef(*out);
-        return S_OK;
-    }
-    else if (IsEqualGUID(iid, &IID_IDesignModeStatics2))
-    {
-        *out = &impl->IDesignModeStatics2_iface;
-        IDesignModeStatics2_AddRef(*out);
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI activation_factory_AddRef(IActivationFactory *iface)
 {
     struct design_mode_statics *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref(&impl->core);
     TRACE("iface %p increasing refcount to %lu.\n", iface, ref);
     return ref;
 }
@@ -87,26 +74,14 @@ static ULONG WINAPI activation_factory_AddRef(IActivationFactory *iface)
 static ULONG WINAPI activation_factory_Release(IActivationFactory *iface)
 {
     struct design_mode_statics *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release(&impl->core);
     TRACE("iface %p decreasing refcount to %lu.\n", iface, ref);
     return ref;
 }
 
 static HRESULT WINAPI activation_factory_GetIids(IActivationFactory *iface, ULONG *iid_count, IID **iids)
 {
-    IID iid_array[] =
-    {
-        IID_IActivationFactory,
-        IID_IDesignModeStatics,
-        IID_IDesignModeStatics2,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &design_mode_type, iid_count, iids );
 }
 
 static HRESULT WINAPI activation_factory_GetRuntimeClassName(IActivationFactory *iface, HSTRING *class_name)
@@ -193,7 +168,12 @@ static struct design_mode_statics design_mode_statics =
     {&activation_factory_vtbl},
     {&design_mode_statics_vtbl},
     {&design_mode_statics2_vtbl},
-    1,
 };
+
+void designmode_object_init( void )
+{
+    winrt_obj_init_flat_refs( &design_mode_statics.core, &design_mode_type,
+                              &design_mode_statics.IActivationFactory_iface, 1 );
+}
 
 IActivationFactory *design_mode_factory = &design_mode_statics.IActivationFactory_iface;

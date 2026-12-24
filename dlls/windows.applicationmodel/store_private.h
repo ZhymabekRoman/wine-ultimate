@@ -34,7 +34,7 @@ struct winrt_vector_view
 {
     const void *vtbl_vector;
     const void *vtbl_iterable;
-    LONG ref;
+    struct winrt_obj core;
     GUID vector_iid;
     GUID iterable_iid;
     GUID iterator_iid;
@@ -46,7 +46,7 @@ struct winrt_map_view
 {
     const void *vtbl_map;
     const void *vtbl_iterable;
-    LONG ref;
+    struct winrt_obj core;
     GUID map_iid;
     GUID iterable_iid;
     GUID kv_iid;

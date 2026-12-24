@@ -999,7 +999,7 @@ done:
 struct uri_list
 {
     IIterable_Uri IIterable_Uri_iface;
-    LONG ref;
+    struct winrt_obj core;
     IUriRuntimeClass *items[FE3_MAX_DEPS];
     UINT32 count;
 };
@@ -1007,9 +1007,52 @@ struct uri_list
 struct uri_list_iter
 {
     IIterator_Uri IIterator_Uri_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct uri_list *list;
     UINT32 pos;
+};
+
+static void WINAPI uri_list_destroy( struct winrt_obj *obj )
+{
+    struct uri_list *impl = CONTAINING_RECORD( obj, struct uri_list, core );
+    UINT32 i;
+
+    for (i = 0; i < impl->count; i++) IUriRuntimeClass_Release( impl->items[i] );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry uri_list_faces[] =
+{
+    { &IID_IIterable_Uri, offsetof( struct uri_list, IIterable_Uri_iface ) },
+};
+static const GUID *const uri_list_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type uri_list_type =
+{
+    "Windows.Foundation.Collections.IIterable`1<Windows.Foundation.Uri>",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, uri_list_destroy,
+    uri_list_reject_iids, ARRAY_SIZE( uri_list_reject_iids ),
+    uri_list_faces, ARRAY_SIZE( uri_list_faces ),
+};
+
+static void WINAPI uri_list_iter_destroy( struct winrt_obj *obj )
+{
+    struct uri_list_iter *impl = CONTAINING_RECORD( obj, struct uri_list_iter, core );
+    winrt_obj_release( &impl->list->core );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry uri_list_iter_faces[] =
+{
+    { &IID_IIterator_Uri_local, offsetof( struct uri_list_iter, IIterator_Uri_iface ) },
+};
+static const struct winrt_type uri_list_iter_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<Windows.Foundation.Uri>",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, uri_list_iter_destroy,
+    uri_list_reject_iids, ARRAY_SIZE( uri_list_reject_iids ),
+    uri_list_iter_faces, ARRAY_SIZE( uri_list_iter_faces ),
 };
 
 static inline struct uri_list *uri_list_from_iface( IIterable_Uri *iface )
@@ -1024,39 +1067,25 @@ static inline struct uri_list_iter *uri_iter_from_iface( IIterator_Uri *iface )
 
 static HRESULT WINAPI uri_iter_QueryInterface( IIterator_Uri *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IIterator_Uri_local ))
-    {
-        *out = iface;
-        IIterator_Uri_AddRef( iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uri_list_iter *impl = uri_iter_from_iface( iface );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI uri_iter_AddRef( IIterator_Uri *iface )
 {
-    return InterlockedIncrement( &uri_iter_from_iface( iface )->ref );
+    return winrt_obj_addref( &uri_iter_from_iface( iface )->core );
 }
 
 static ULONG WINAPI uri_iter_Release( IIterator_Uri *iface )
 {
-    struct uri_list_iter *impl = uri_iter_from_iface( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        IIterable_Uri_Release( &impl->list->IIterable_Uri_iface );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &uri_iter_from_iface( iface )->core );
 }
 
 static HRESULT WINAPI uri_iter_GetIids( IIterator_Uri *iface, ULONG *c, IID **iids )
 {
-    *c = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &uri_list_iter_type, c, iids );
 }
 
 static HRESULT WINAPI uri_iter_GetRuntimeClassName( IIterator_Uri *iface, HSTRING *name )
@@ -1124,40 +1153,25 @@ static const struct IIterator_UriVtbl uri_iter_vtbl =
 
 static HRESULT WINAPI uri_list_QueryInterface( IIterable_Uri *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IIterable_Uri ))
-    {
-        *out = iface;
-        IIterable_Uri_AddRef( iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uri_list *impl = uri_list_from_iface( iface );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI uri_list_AddRef( IIterable_Uri *iface )
 {
-    return InterlockedIncrement( &uri_list_from_iface( iface )->ref );
+    return winrt_obj_addref( &uri_list_from_iface( iface )->core );
 }
 
 static ULONG WINAPI uri_list_Release( IIterable_Uri *iface )
 {
-    struct uri_list *impl = uri_list_from_iface( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        UINT32 i;
-        for (i = 0; i < impl->count; i++) IUriRuntimeClass_Release( impl->items[i] );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &uri_list_from_iface( iface )->core );
 }
 
 static HRESULT WINAPI uri_list_GetIids( IIterable_Uri *iface, ULONG *c, IID **iids )
 {
-    *c = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &uri_list_type, c, iids );
 }
 
 static HRESULT WINAPI uri_list_GetRuntimeClassName( IIterable_Uri *iface, HSTRING *name )
@@ -1176,7 +1190,7 @@ static HRESULT WINAPI uri_list_First( IIterable_Uri *iface, IIterator_Uri **out 
     struct uri_list_iter *iter = calloc( 1, sizeof(*iter) );
     if (!iter) return E_OUTOFMEMORY;
     iter->IIterator_Uri_iface.lpVtbl = &uri_iter_vtbl;
-    iter->ref = 1;
+    winrt_obj_init_flat( &iter->core, &uri_list_iter_type, &iter->IIterator_Uri_iface );
     iter->list = uri_list_from_iface( iface );
     IIterable_Uri_AddRef( iface );
     *out = &iter->IIterator_Uri_iface;
@@ -1237,7 +1251,7 @@ static HRESULT app_install_register_package( const WCHAR *main_path, const struc
         dep_list = calloc( 1, sizeof(*dep_list) );
         if (!dep_list) { hr = E_OUTOFMEMORY; goto done; }
         dep_list->IIterable_Uri_iface.lpVtbl = &uri_list_vtbl;
-        dep_list->ref = 1;
+        winrt_obj_init_flat( &dep_list->core, &uri_list_type, &dep_list->IIterable_Uri_iface );
         for (i = 0; i < dep_count && dep_list->count < FE3_MAX_DEPS; i++)
         {
             IUriRuntimeClass *duri = NULL;
@@ -1470,4 +1484,8 @@ canceled:
     RoUninitialize();
     IUnknown_Release( (IUnknown *)&item->vtbl1 );
     return 0;
+}
+
+void store_fe3_object_init( void )
+{
 }

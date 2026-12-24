@@ -57,9 +57,49 @@ struct appsvc_async
 {
     const void *vtbl;          /* IAsyncOperation<AppServiceConnectionStatus> */
     const void *vtbl_info;     /* IAsyncInfo */
-    LONG ref;
+    struct winrt_obj core;
     void *pending_handler;     /* queued by put_Completed, fired at the first getter */
 };
+
+static const struct winrt_flat_face_entry appsvc_async_faces[] =
+{
+    { NULL, offsetof( struct appsvc_async, vtbl ) },
+    { &IID_IAsyncInfo, offsetof( struct appsvc_async, vtbl_info ) },
+};
+static void WINAPI appsvc_async_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct appsvc_async, core ) );
+}
+
+static const struct winrt_type appsvc_async_type =
+{
+    "Windows.Foundation.IAsyncOperation",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, appsvc_async_destroy, NULL, 0,
+    appsvc_async_faces, ARRAY_SIZE( appsvc_async_faces ),
+};
+
+static const GUID IID_IReferenceTrackerTarget_local =
+    { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+
+static HRESULT WINAPI appsvc_async_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    static const GUID IID_IMarshal_local =
+        { 0x00000003, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    struct appsvc_async *impl = CONTAINING_RECORD( obj, struct appsvc_async, core );
+
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_local ))
+        return RoapiGetTrackerFace( obj->base, 20, 0, out );
+    if (IsEqualGUID( iid, &IID_IMarshal_local ))
+    {
+        if (out) *out = NULL;
+        return E_NOINTERFACE;
+    }
+    if (out) *out = (void *)&impl->vtbl;
+    winrt_obj_addref( obj );
+    return S_OK;
+}
 
 static inline struct appsvc_async *appsvc_async_from_info( void *iface )
 {
@@ -68,51 +108,25 @@ static inline struct appsvc_async *appsvc_async_from_info( void *iface )
 
 static HRESULT WINAPI appsvc_async_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTrackerTarget =
-        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
-    static const GUID IID_IMarshal =
-        { 0x00000003, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    struct appsvc_async *impl = iface;
 
     if (!out) return E_POINTER;
     TRACE( "op QI: iid %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-        return RoapiGetTrackerFace( iface, 20, 0, out );
-    if (IsEqualGUID( iid, &IID_IMarshal ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        /* iface is either the primary (&impl->vtbl, from the op vtbl) or the
-         * impl base (forwarded from appsvc_async_info_QueryInterface), so the
-         * struct base is the same pointer.  from_info() here would be a
-         * tautology: it subtracts offsetof(vtbl_info) and ->vtbl_info adds it
-         * back, folding to *out = iface — the primary face again. */
-        *out = &((struct appsvc_async *)iface)->vtbl_info;
-        return S_OK;
-    }
-    *out = iface;
-    return S_OK;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI appsvc_async_AddRef( void *iface )
 {
     struct appsvc_async *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI appsvc_async_Release( void *iface )
 {
     struct appsvc_async *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI appsvc_async_GetIids( void *iface, ULONG *c, IID **iids )
 {
-    if (c) *c = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &appsvc_async_type, c, iids );
 }
 static HRESULT WINAPI appsvc_async_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -179,15 +193,19 @@ static HRESULT WINAPI appsvc_async_GetResults( void *iface, LONG *value )
 /* IAsyncInfo face */
 static HRESULT WINAPI appsvc_async_info_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return appsvc_async_QueryInterface( appsvc_async_from_info( iface ), iid, out );
+    struct appsvc_async *impl = appsvc_async_from_info( iface );
+
+    if (!out) return E_POINTER;
+    TRACE( "op QI: iid %s\n", debugstr_guid( iid ) );
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI appsvc_async_info_AddRef( void *iface )
 {
-    return appsvc_async_AddRef( appsvc_async_from_info( iface ) );
+    return winrt_obj_addref( &appsvc_async_from_info( iface )->core );
 }
 static ULONG WINAPI appsvc_async_info_Release( void *iface )
 {
-    return appsvc_async_Release( appsvc_async_from_info( iface ) );
+    return winrt_obj_release( &appsvc_async_from_info( iface )->core );
 }
 static HRESULT WINAPI appsvc_async_info_GetIids( void *iface, ULONG *c, IID **iids )
 {
@@ -264,10 +282,40 @@ struct app_service_connection
 {
     const void *vtbl;          /* IAppServiceConnection */
     const void *vtbl_closable; /* IClosable */
-    LONG ref;
+    struct winrt_obj core;
     HSTRING app_service_name;
     HSTRING package_family_name;
 };
+
+static void WINAPI app_service_connection_destroy( struct winrt_obj *obj )
+{
+    struct app_service_connection *impl = CONTAINING_RECORD( obj, struct app_service_connection, core );
+    if (impl->app_service_name) WindowsDeleteString( impl->app_service_name );
+    if (impl->package_family_name) WindowsDeleteString( impl->package_family_name );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry app_service_connection_faces[] =
+{
+    { &IID_IAppServiceConnection, offsetof( struct app_service_connection, vtbl ) },
+    { &IID___x_ABI_CWindows_CFoundation_CIClosable, offsetof( struct app_service_connection, vtbl_closable ) },
+};
+static const struct winrt_type app_service_connection_type =
+{
+    "Windows.ApplicationModel.AppService.AppServiceConnection",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, app_service_connection_destroy, NULL, 0,
+    app_service_connection_faces, ARRAY_SIZE( app_service_connection_faces ),
+};
+
+static HRESULT WINAPI app_service_connection_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_local ))
+        return RoapiGetTrackerFace( obj->base, 20, 0, out );
+    if (out) *out = NULL;
+    return E_NOINTERFACE;
+}
 
 static inline struct app_service_connection *appsvc_closable_from_iface( void *iface )
 {
@@ -276,78 +324,75 @@ static inline struct app_service_connection *appsvc_closable_from_iface( void *i
 
 static HRESULT WINAPI appsvc_connection_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTrackerTarget =
-        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    struct app_service_connection *impl = CONTAINING_RECORD( iface, struct app_service_connection, vtbl );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
+}
+
+struct appsvc_factory_obj
+{
+    IActivationFactory IActivationFactory_iface;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry appsvc_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct appsvc_factory_obj, IActivationFactory_iface ) },
+};
+static const struct winrt_type appsvc_factory_type =
+{
+    "Windows.ApplicationModel.AppService.AppServiceConnection",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    appsvc_factory_faces, ARRAY_SIZE( appsvc_factory_faces ),
+};
+
+static HRESULT WINAPI appsvc_factory_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
     if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-        return RoapiGetTrackerFace( iface, 20, 0, out );
-    if (IsEqualGUID( iid, &IID_IAppServiceConnection ) ||
-        IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct app_service_connection *)iface)->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___x_ABI_CWindows_CFoundation_CIClosable ))
-    {
-        *out = &((struct app_service_connection *)iface)->vtbl_closable;
-        InterlockedIncrement( &((struct app_service_connection *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
+        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_local ))
+        return RoapiGetTrackerFace( NULL, 20, 0, out );
+    if (out) *out = NULL;
     return E_NOINTERFACE;
 }
 
 static HRESULT WINAPI appsvc_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTrackerTarget =
-        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    struct appsvc_factory_obj *impl = CONTAINING_RECORD( iface, struct appsvc_factory_obj, IActivationFactory_iface );
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ))
-        return RoapiGetTrackerFace( NULL, 20, 0, out );
-    if (IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI appsvc_factory_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI appsvc_factory_Release( void *iface ) { return 1; }
+static ULONG WINAPI appsvc_factory_AddRef( void *iface )
+{
+    struct appsvc_factory_obj *impl = CONTAINING_RECORD( iface, struct appsvc_factory_obj, IActivationFactory_iface );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI appsvc_factory_Release( void *iface )
+{
+    struct appsvc_factory_obj *impl = CONTAINING_RECORD( iface, struct appsvc_factory_obj, IActivationFactory_iface );
+    return winrt_obj_release( &impl->core );
+}
+static HRESULT WINAPI appsvc_factory_GetIids( void *iface, ULONG *count, IID **iids )
+{
+    return winrt_obj_get_iids( &appsvc_factory_type, count, iids );
+}
 static ULONG WINAPI appsvc_connection_AddRef( void *iface )
 {
-    struct app_service_connection *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    struct app_service_connection *impl = CONTAINING_RECORD( iface, struct app_service_connection, vtbl );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI appsvc_connection_Release( void *iface )
 {
-    struct app_service_connection *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->app_service_name) WindowsDeleteString( impl->app_service_name );
-        if (impl->package_family_name) WindowsDeleteString( impl->package_family_name );
-        free( impl );
-    }
-    return ref;
+    struct app_service_connection *impl = CONTAINING_RECORD( iface, struct app_service_connection, vtbl );
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI appsvc_connection_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &app_service_connection_type, count, iids );
 }
 static HRESULT WINAPI appsvc_connection_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -400,7 +445,8 @@ static HRESULT WINAPI appsvc_connection_OpenAsync( void *iface, void **operation
     if (!(impl = calloc( 1, sizeof( *impl ) ))) return E_OUTOFMEMORY;
     impl->vtbl = appsvc_async_vtbl;
     impl->vtbl_info = appsvc_async_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &appsvc_async_type, &impl->vtbl );
+    impl->core.tracker_face = appsvc_async_tracker_face;
     *operation = impl;
     return S_OK;
 }
@@ -410,40 +456,46 @@ static HRESULT WINAPI appsvc_connection_OpenAsync( void *iface, void **operation
  * The shared LONG-typed operation's GetResults wrote 0 into the
  * AppServiceResponse* pointer slot and the store's deref NRE'd
  * (WinStore.App+0x1c6aa40, cycle-90). */
+/* The Windows contract GUID (the ExclusiveTo IAppServiceResponse,
+ * UniversalApiContract 1.0): the store's projected cast QIs THIS IID —
+ * our former local GUID rejected the cast and the store's deref NRE'd. */
+static const GUID IID_IAppServiceResponse_local =
+    { 0x8d503cec, 0x9aa3, 0x4e68, { 0x95, 0x59, 0x9d, 0xe6, 0x3e, 0x37, 0x2c, 0xe4 } };
+
 struct appsvc_response
 {
-    const void **vtbl;
-    LONG ref;
+    const void *vtbl;
+    struct winrt_obj core;
 };
 static const void *appsvc_response_vtbl[];
 
+static const struct winrt_flat_face_entry appsvc_response_faces[] =
+{
+    { &IID_IAppServiceResponse_local, offsetof( struct appsvc_response, vtbl ) },
+};
+static const GUID *const appsvc_response_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type appsvc_response_type =
+{
+    "Windows.ApplicationModel.AppService.AppServiceResponse",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, NULL, appsvc_response_reject_iids, ARRAY_SIZE( appsvc_response_reject_iids ),
+    appsvc_response_faces, ARRAY_SIZE( appsvc_response_faces ),
+};
+
 static HRESULT WINAPI appsvc_response_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    /* The Windows contract GUID (the ExclusiveTo IAppServiceResponse,
-     * UniversalApiContract 1.0): the store's projected cast QIs THIS IID —
-     * our former local GUID rejected the cast and the store's deref NRE'd. */
-    static const GUID IID_IAppServiceResponse_local =
-        { 0x8d503cec, 0x9aa3, 0x4e68, { 0x95, 0x59, 0x9d, 0xe6, 0x3e, 0x37, 0x2c, 0xe4 } };
+    struct appsvc_response *impl = iface;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAppServiceResponse_local ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct appsvc_response *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI appsvc_response_AddRef( void *iface )
-{ return InterlockedIncrement( &((struct appsvc_response *)iface)->ref ); }
+{ return winrt_obj_addref( &((struct appsvc_response *)iface)->core ); }
 static ULONG WINAPI appsvc_response_Release( void *iface )
-{ return InterlockedDecrement( &((struct appsvc_response *)iface)->ref ); }
+{ return winrt_obj_release( &((struct appsvc_response *)iface)->core ); }
 static HRESULT WINAPI appsvc_response_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (c) *c = 0;
-    if (i) *i = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &appsvc_response_type, c, i );
 }
 static HRESULT WINAPI appsvc_response_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -488,40 +540,45 @@ static const void *appsvc_response_vtbl[] =
     appsvc_response_Close,
 };
 
-static struct appsvc_response appsvc_response_instance = { appsvc_response_vtbl, 1 };
+static struct appsvc_response appsvc_response_instance = { appsvc_response_vtbl };
 
 /* The SendMessageAsync operation: IAsyncOperation<AppServiceResponse*>
  * (the GetResults returns the response OBJECT, not the status long). */
 struct appsvc_send_async
 {
-    const void **vtbl;
-    LONG ref;
+    const void *vtbl;
+    struct winrt_obj core;
     void *pending_handler;
 };
 static const void *appsvc_send_async_vtbl[];
+
+static const struct winrt_flat_face_entry appsvc_send_async_faces[] =
+{
+    { NULL, offsetof( struct appsvc_send_async, vtbl ) },
+};
+static const GUID *const appsvc_send_async_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type appsvc_send_async_type =
+{
+    "Windows.Foundation.IAsyncOperation",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, NULL,
+    appsvc_send_async_reject_iids, ARRAY_SIZE( appsvc_send_async_reject_iids ),
+    appsvc_send_async_faces, ARRAY_SIZE( appsvc_send_async_faces ),
+};
 
 static HRESULT WINAPI appsvc_send_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct appsvc_send_async *impl = iface;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI appsvc_send_AddRef( void *iface )
-{ return InterlockedIncrement( &((struct appsvc_send_async *)iface)->ref ); }
+{ return winrt_obj_addref( &((struct appsvc_send_async *)iface)->core ); }
 static ULONG WINAPI appsvc_send_Release( void *iface )
-{ return InterlockedDecrement( &((struct appsvc_send_async *)iface)->ref ); }
+{ return winrt_obj_release( &((struct appsvc_send_async *)iface)->core ); }
 static HRESULT WINAPI appsvc_send_GetIids( void *iface, ULONG *c, IID **i )
 {
-    if (c) *c = 0;
-    if (i) *i = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &appsvc_send_async_type, c, i );
 }
 static HRESULT WINAPI appsvc_send_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -585,7 +642,7 @@ static const void *appsvc_send_async_vtbl[] =
     appsvc_send_Close,
 };
 
-static struct appsvc_send_async appsvc_send_instance = { appsvc_send_async_vtbl, 1, NULL };
+static struct appsvc_send_async appsvc_send_instance = { appsvc_send_async_vtbl };
 
 static HRESULT WINAPI appsvc_connection_SendMessageAsync( void *iface, void *message, void **operation )
 {
@@ -691,7 +748,8 @@ static HRESULT WINAPI appsvc_factory_ActivateInstance( void *iface, IInspectable
     if (!(impl = calloc( 1, sizeof( *impl ) ))) return E_OUTOFMEMORY;
     impl->vtbl = appsvc_connection_vtbl;
     impl->vtbl_closable = appsvc_closable_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &app_service_connection_type, &impl->vtbl );
+    impl->core.tracker_face = app_service_connection_tracker_face;
     *instance = (IInspectable *)impl;
     return S_OK;
 }
@@ -701,20 +759,34 @@ static const void *appsvc_factory_vtbl[] =
     appsvc_factory_QueryInterface,
     appsvc_factory_AddRef,
     appsvc_factory_Release,
-    appsvc_connection_GetIids,
+    appsvc_factory_GetIids,
     appsvc_connection_GetRuntimeClassName,
     appsvc_connection_GetTrustLevel,
     appsvc_factory_ActivateInstance,
 };
 
-static IActivationFactory app_service_connection_factory = { (const IActivationFactoryVtbl *)appsvc_factory_vtbl };
+static struct appsvc_factory_obj app_service_connection_factory =
+{
+    { (const IActivationFactoryVtbl *)appsvc_factory_vtbl }
+};
+
+void appservice_object_init( void )
+{
+    winrt_obj_init_flat_refs( &appsvc_response_instance.core, &appsvc_response_type,
+                              &appsvc_response_instance.vtbl, 1 );
+    winrt_obj_init_flat_refs( &appsvc_send_instance.core, &appsvc_send_async_type,
+                              &appsvc_send_instance.vtbl, 1 );
+    winrt_obj_init_flat_refs( &app_service_connection_factory.core, &appsvc_factory_type,
+                              &app_service_connection_factory.IActivationFactory_iface, 1 );
+    app_service_connection_factory.core.tracker_face = appsvc_factory_tracker_face;
+}
 
 HRESULT WINAPI appservice_get_activation_factory( const WCHAR *class_name, IActivationFactory **factory )
 {
     if (!wcscmp( class_name, CLASS_NAME ))
     {
-        IActivationFactory_QueryInterface( &app_service_connection_factory, &IID_IActivationFactory,
-                                           (void **)factory );
+        IActivationFactory_QueryInterface( &app_service_connection_factory.IActivationFactory_iface,
+                                           &IID_IActivationFactory, (void **)factory );
         return S_OK;
     }
     return E_NOINTERFACE;

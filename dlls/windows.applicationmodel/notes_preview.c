@@ -32,15 +32,37 @@ static const GUID IID_INotesWindowManagerPreviewShowNoteOptions =
     { 0x886b09d6, 0xa6ae, 0x4007, { 0xa5, 0x6d, 0x1c, 0xa7, 0x0c, 0x84, 0xc0, 0xd2 } };
 static const GUID IID_IAsyncAction_notes =
     { 0x5a648006, 0x843a, 0x4da9, { 0x86, 0x5b, 0x9d, 0x26, 0xe5, 0xdf, 0xad, 0x7b } };
-static const GUID IID_IAsyncInfo_notes =
+static const GUID IID_IAsyncInfo_local =
     { 0x00000036, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
 
 struct notes_async_action
 {
     const void *vtbl;
     const void *vt_info;
-    LONG ref;
+    struct winrt_obj core;
     IUnknown *handler;
+};
+
+static void WINAPI notes_async_action_destroy( struct winrt_obj *obj )
+{
+    struct notes_async_action *impl = CONTAINING_RECORD( obj, struct notes_async_action, core );
+    if (impl->handler) IUnknown_Release( impl->handler );
+    HeapFree( GetProcessHeap(), 0, impl );
+}
+
+static const struct winrt_flat_face_entry notes_async_action_faces[] =
+{
+    { &IID_IAsyncAction_notes, offsetof( struct notes_async_action, vtbl ) },
+    { &IID_IAsyncInfo_local, offsetof( struct notes_async_action, vt_info ) },
+};
+static const GUID *const notes_async_action_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type notes_async_action_type =
+{
+    "Windows.Foundation.IAsyncAction",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, notes_async_action_destroy,
+    notes_async_action_reject_iids, ARRAY_SIZE( notes_async_action_reject_iids ),
+    notes_async_action_faces, ARRAY_SIZE( notes_async_action_faces ),
 };
 
 static inline struct notes_async_action *naa_from_vt( void *iface )
@@ -56,35 +78,14 @@ static HRESULT WINAPI naa_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct notes_async_action *impl = naa_from_vt( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncAction_notes ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo_notes ))
-    {
-        *out = &impl->vt_info;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI naa_AddRef( void *iface ) { return InterlockedIncrement( &naa_from_vt( iface )->ref ); }
-static ULONG WINAPI naa_Release( void *iface )
+static ULONG WINAPI naa_AddRef( void *iface ) { return winrt_obj_addref( &naa_from_vt( iface )->core ); }
+static ULONG WINAPI naa_Release( void *iface ) { return winrt_obj_release( &naa_from_vt( iface )->core ); }
+static HRESULT WINAPI naa_GetIids( void *iface, ULONG *c, IID **i )
 {
-    struct notes_async_action *impl = naa_from_vt( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->handler) IUnknown_Release( impl->handler );
-        HeapFree( GetProcessHeap(), 0, impl );
-    }
-    return ref;
+    return winrt_obj_get_iids( &notes_async_action_type, c, i );
 }
-static HRESULT WINAPI naa_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI naa_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.Foundation.IAsyncAction", 31, n );
@@ -127,10 +128,12 @@ static const void *naa_vtbl[] =
 
 static HRESULT WINAPI naa_info_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return naa_QueryInterface( &naa_from_info( iface )->vtbl, iid, out );
+    struct notes_async_action *impl = naa_from_info( iface );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI naa_info_AddRef( void *iface ) { return naa_AddRef( &naa_from_info( iface )->vtbl ); }
-static ULONG WINAPI naa_info_Release( void *iface ) { return naa_Release( &naa_from_info( iface )->vtbl ); }
+static ULONG WINAPI naa_info_AddRef( void *iface ) { return winrt_obj_addref( &naa_from_info( iface )->core ); }
+static ULONG WINAPI naa_info_Release( void *iface ) { return winrt_obj_release( &naa_from_info( iface )->core ); }
 static HRESULT WINAPI naa_info_get_Id( void *iface, UINT32 *id ) { if (id) *id = 1; return S_OK; }
 static HRESULT WINAPI naa_info_get_Status( void *iface, AsyncStatus *s ) { if (s) *s = Completed; return S_OK; }
 static HRESULT WINAPI naa_info_get_ErrorCode( void *iface, HRESULT *hr ) { if (hr) *hr = S_OK; return S_OK; }
@@ -154,7 +157,7 @@ static HRESULT notes_async_action_create( void **out )
     if (!op) return E_OUTOFMEMORY;
     op->vtbl = naa_vtbl;
     op->vt_info = naa_info_vtbl;
-    op->ref = 1;
+    winrt_obj_init_flat( &op->core, &notes_async_action_type, &op->vtbl );
     *out = &op->vtbl;
     return S_OK;
 }
@@ -163,8 +166,22 @@ struct notes_manager
 {
     const void *vtbl;
     const void *vtbl2;
-    LONG ref;
+    struct winrt_obj core;
     LONG next_token;
+};
+
+static const struct winrt_flat_face_entry notes_manager_faces[] =
+{
+    { &IID_INotesWindowManagerPreview, offsetof( struct notes_manager, vtbl ) },
+    { &IID_INotesWindowManagerPreview2, offsetof( struct notes_manager, vtbl2 ) },
+};
+static const GUID *const notes_manager_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type notes_manager_type =
+{
+    "Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreview",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, notes_manager_reject_iids, ARRAY_SIZE( notes_manager_reject_iids ),
+    notes_manager_faces, ARRAY_SIZE( notes_manager_faces ),
 };
 
 static struct notes_manager notes_manager_singleton;
@@ -172,26 +189,14 @@ static struct notes_manager notes_manager_singleton;
 static HRESULT WINAPI nm_QueryInterface( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_INotesWindowManagerPreview ))
-    {
-        *out = &notes_manager_singleton.vtbl;
-        InterlockedIncrement( &notes_manager_singleton.ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_INotesWindowManagerPreview2 ))
-    {
-        *out = &notes_manager_singleton.vtbl2;
-        InterlockedIncrement( &notes_manager_singleton.ref );
-        return S_OK;
-    }
-    TRACE( "nm_QueryInterface unknown %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &notes_manager_singleton.core, notes_manager_singleton.core.base, iid, out );
 }
-static ULONG WINAPI nm_AddRef( void *iface ) { return InterlockedIncrement( &notes_manager_singleton.ref ); }
-static ULONG WINAPI nm_Release( void *iface ) { return InterlockedDecrement( &notes_manager_singleton.ref ); }
-static HRESULT WINAPI nm_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI nm_AddRef( void *iface ) { return winrt_obj_addref( &notes_manager_singleton.core ); }
+static ULONG WINAPI nm_Release( void *iface ) { return winrt_obj_release( &notes_manager_singleton.core ); }
+static HRESULT WINAPI nm_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &notes_manager_type, c, i );
+}
 static HRESULT WINAPI nm_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreview", 64, n );
@@ -261,15 +266,27 @@ static struct notes_manager notes_manager_singleton =
 {
     nm_vtbl,
     nm2_vtbl,
-    1,
-    1,
 };
 
 struct notes_factory
 {
     IActivationFactory IActivationFactory_iface;
     const void *vt_statics;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry notes_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct notes_factory, IActivationFactory_iface ) },
+    { &IID_INotesWindowManagerPreviewStatics, offsetof( struct notes_factory, vt_statics ) },
+};
+static const GUID *const notes_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type notes_factory_type =
+{
+    "Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreview",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, notes_factory_reject_iids, ARRAY_SIZE( notes_factory_reject_iids ),
+    notes_factory_faces, ARRAY_SIZE( notes_factory_faces ),
 };
 
 static struct notes_factory *nf_from_act( IActivationFactory *iface )
@@ -285,25 +302,14 @@ static HRESULT WINAPI nf_QueryInterface( IActivationFactory *iface, REFIID iid, 
 {
     struct notes_factory *impl = nf_from_act( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IActivationFactory_AddRef( *out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_INotesWindowManagerPreviewStatics ))
-    {
-        *out = &impl->vt_statics;
-        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI nf_AddRef( IActivationFactory *iface ) { return InterlockedIncrement( &nf_from_act( iface )->ref ); }
-static ULONG WINAPI nf_Release( IActivationFactory *iface ) { return InterlockedDecrement( &nf_from_act( iface )->ref ); }
-static HRESULT WINAPI nf_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI nf_AddRef( IActivationFactory *iface ) { return winrt_obj_addref( &nf_from_act( iface )->core ); }
+static ULONG WINAPI nf_Release( IActivationFactory *iface ) { return winrt_obj_release( &nf_from_act( iface )->core ); }
+static HRESULT WINAPI nf_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &notes_factory_type, c, i );
+}
 static HRESULT WINAPI nf_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreview", 64, n );
@@ -328,7 +334,10 @@ static HRESULT WINAPI ns_QueryInterface( void *iface, REFIID iid, void **out )
 }
 static ULONG WINAPI ns_AddRef( void *iface ) { return nf_AddRef( &nf_from_stat( iface )->IActivationFactory_iface ); }
 static ULONG WINAPI ns_Release( void *iface ) { return nf_Release( &nf_from_stat( iface )->IActivationFactory_iface ); }
-static HRESULT WINAPI ns_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static HRESULT WINAPI ns_GetIids( void *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &notes_factory_type, c, i );
+}
 static HRESULT WINAPI ns_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreview", 64, n );
@@ -339,7 +348,7 @@ static HRESULT WINAPI ns_GetForCurrentApp( void *iface, void **out )
 {
     if (!out) return E_POINTER;
     *out = &notes_manager_singleton.vtbl;
-    InterlockedIncrement( &notes_manager_singleton.ref );
+    winrt_obj_addref( &notes_manager_singleton.core );
     return S_OK;
 }
 
@@ -354,7 +363,6 @@ static struct notes_factory notes_factory_inst =
 {
     { &nf_vtbl },
     ns_vtbl,
-    1,
 };
 IActivationFactory *notes_preview_factory = &notes_factory_inst.IActivationFactory_iface;
 
@@ -362,8 +370,27 @@ IActivationFactory *notes_preview_factory = &notes_factory_inst.IActivationFacto
 struct notes_show_options
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     boolean show_with_focus;
+};
+
+static void WINAPI notes_show_options_destroy( struct winrt_obj *obj )
+{
+    HeapFree( GetProcessHeap(), 0, CONTAINING_RECORD( obj, struct notes_show_options, core ) );
+}
+
+static const struct winrt_flat_face_entry notes_show_options_faces[] =
+{
+    { &IID_INotesWindowManagerPreviewShowNoteOptions, offsetof( struct notes_show_options, vtbl ) },
+};
+static const GUID *const notes_show_options_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type notes_show_options_type =
+{
+    "Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreviewShowNoteOptions",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, notes_show_options_destroy,
+    notes_show_options_reject_iids, ARRAY_SIZE( notes_show_options_reject_iids ),
+    notes_show_options_faces, ARRAY_SIZE( notes_show_options_faces ),
 };
 
 static inline struct notes_show_options *nso_from_vt( void *iface )
@@ -375,25 +402,14 @@ static HRESULT WINAPI nso_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct notes_show_options *impl = nso_from_vt( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_INotesWindowManagerPreviewShowNoteOptions ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI nso_AddRef( void *iface ) { return InterlockedIncrement( &nso_from_vt( iface )->ref ); }
-static ULONG WINAPI nso_Release( void *iface )
+static ULONG WINAPI nso_AddRef( void *iface ) { return winrt_obj_addref( &nso_from_vt( iface )->core ); }
+static ULONG WINAPI nso_Release( void *iface ) { return winrt_obj_release( &nso_from_vt( iface )->core ); }
+static HRESULT WINAPI nso_GetIids( void *iface, ULONG *c, IID **i )
 {
-    struct notes_show_options *impl = nso_from_vt( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) HeapFree( GetProcessHeap(), 0, impl );
-    return ref;
+    return winrt_obj_get_iids( &notes_show_options_type, c, i );
 }
-static HRESULT WINAPI nso_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI nso_GetRuntimeClassName( void *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreviewShowNoteOptions", 79, n );
@@ -417,21 +433,42 @@ static const void *nso_vtbl[] =
     nso_get_ShowWithFocus, nso_put_ShowWithFocus,
 };
 
+struct notes_show_options_factory_obj
+{
+    const void *vtbl;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry notes_show_options_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct notes_show_options_factory_obj, vtbl ) },
+};
+static const GUID *const notes_show_options_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type notes_show_options_factory_type =
+{
+    "Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreviewShowNoteOptions",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    notes_show_options_factory_reject_iids, ARRAY_SIZE( notes_show_options_factory_reject_iids ),
+    notes_show_options_factory_faces, ARRAY_SIZE( notes_show_options_factory_faces ),
+};
+
+static struct notes_show_options_factory_obj nsof_obj;
+
 static HRESULT WINAPI nsof_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
+    struct notes_show_options_factory_obj *impl = CONTAINING_RECORD( iface,
+                                                                   struct notes_show_options_factory_obj,
+                                                                   vtbl );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI nsof_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI nsof_Release( IActivationFactory *iface ) { return 1; }
-static HRESULT WINAPI nsof_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI nsof_AddRef( IActivationFactory *iface ) { return winrt_obj_addref( &nsof_obj.core ); }
+static ULONG WINAPI nsof_Release( IActivationFactory *iface ) { return winrt_obj_release( &nsof_obj.core ); }
+static HRESULT WINAPI nsof_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
+{
+    return winrt_obj_get_iids( &notes_show_options_factory_type, c, i );
+}
 static HRESULT WINAPI nsof_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
 {
     return WindowsCreateString( L"Windows.ApplicationModel.Preview.Notes.NotesWindowManagerPreviewShowNoteOptions", 79, n );
@@ -445,7 +482,7 @@ static HRESULT WINAPI nsof_ActivateInstance( IActivationFactory *iface, IInspect
     impl = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->vtbl = nso_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &notes_show_options_type, &impl->vtbl );
     *out = (IInspectable *)&impl->vtbl;
     return S_OK;
 }
@@ -456,5 +493,15 @@ static const struct IActivationFactoryVtbl nsof_vtbl =
     nsof_GetIids, nsof_GetRuntimeClassName, nsof_GetTrustLevel,
     nsof_ActivateInstance,
 };
-static const struct IActivationFactoryVtbl *nsof_obj = &nsof_vtbl;
 IActivationFactory *notes_show_options_factory = (IActivationFactory *)&nsof_obj;
+
+void notes_preview_object_init( void )
+{
+    notes_manager_singleton.next_token = 1;
+    winrt_obj_init_flat_refs( &notes_manager_singleton.core, &notes_manager_type,
+                              &notes_manager_singleton.vtbl, 1 );
+    winrt_obj_init_flat_refs( &notes_factory_inst.core, &notes_factory_type,
+                              &notes_factory_inst.IActivationFactory_iface, 1 );
+    nsof_obj.vtbl = &nsof_vtbl;
+    winrt_obj_init_flat_refs( &nsof_obj.core, &notes_show_options_factory_type, &nsof_obj.vtbl, 1 );
+}

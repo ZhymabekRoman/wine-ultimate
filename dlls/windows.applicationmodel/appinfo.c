@@ -365,8 +365,27 @@ static HRESULT get_application_file_types( const char *text, const char *app_id,
 struct app_display_info
 {
     IAppDisplayInfo IAppDisplayInfo_iface;
+    struct winrt_obj core;
     WCHAR *app_id;
-    LONG ref;
+};
+
+static void WINAPI app_display_info_destroy( struct winrt_obj *obj )
+{
+    struct app_display_info *impl = CONTAINING_RECORD( obj, struct app_display_info, core );
+    free( impl->app_id );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry app_display_info_faces[] =
+{
+    { &IID_IAppDisplayInfo, offsetof( struct app_display_info, IAppDisplayInfo_iface ) },
+};
+static const struct winrt_type app_display_info_type =
+{
+    "Windows.ApplicationModel.AppDisplayInfo",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, app_display_info_destroy, NULL, 0,
+    app_display_info_faces, ARRAY_SIZE( app_display_info_faces ),
 };
 
 static inline struct app_display_info *impl_from_IAppDisplayInfo( IAppDisplayInfo *iface )
@@ -380,58 +399,26 @@ static HRESULT WINAPI app_display_info_QueryInterface( IAppDisplayInfo *iface, R
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAppDisplayInfo ))
-    {
-        *out = &impl->IAppDisplayInfo_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI app_display_info_AddRef( IAppDisplayInfo *iface )
 {
     struct app_display_info *impl = impl_from_IAppDisplayInfo( iface );
 
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI app_display_info_Release( IAppDisplayInfo *iface )
 {
     struct app_display_info *impl = impl_from_IAppDisplayInfo( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref)
-    {
-        free( impl->app_id );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI app_display_info_GetIids( IAppDisplayInfo *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IAppDisplayInfo,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &app_display_info_type, iid_count, iids );
 }
 
 static HRESULT WINAPI app_display_info_GetRuntimeClassName( IAppDisplayInfo *iface, HSTRING *class_name )
@@ -620,9 +607,9 @@ static HRESULT app_display_info_create( const WCHAR *app_id, IAppDisplayInfo **o
     struct app_display_info *impl;
 
     if (!(impl = malloc( sizeof(*impl) ))) return E_OUTOFMEMORY;
-    impl->IAppDisplayInfo_iface.lpVtbl = &app_display_info_vtbl;
     impl->app_id = app_id ? wcsdup( app_id ) : NULL;
-    impl->ref = 1;
+    impl->IAppDisplayInfo_iface.lpVtbl = &app_display_info_vtbl;
+    winrt_obj_init_flat( &impl->core, &app_display_info_type, &impl->IAppDisplayInfo_iface );
     *out = &impl->IAppDisplayInfo_iface;
     return S_OK;
 }
@@ -637,7 +624,27 @@ struct appinfo
     IAppInfo2 IAppInfo2_iface;
     IAppInfo3 IAppInfo3_iface;
     IAppInfo4 IAppInfo4_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI appinfo_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct appinfo, core ) );
+}
+
+static const struct winrt_flat_face_entry appinfo_faces[] =
+{
+    { &IID_IAppInfo, offsetof( struct appinfo, IAppInfo_iface ) },
+    { &IID_IAppInfo2, offsetof( struct appinfo, IAppInfo2_iface ) },
+    { &IID_IAppInfo3, offsetof( struct appinfo, IAppInfo3_iface ) },
+    { &IID_IAppInfo4, offsetof( struct appinfo, IAppInfo4_iface ) },
+};
+static const struct winrt_type appinfo_type =
+{
+    "Windows.ApplicationModel.AppInfo",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, appinfo_destroy, NULL, 0,
+    appinfo_faces, ARRAY_SIZE( appinfo_faces ),
 };
 
 static inline struct appinfo *impl_from_IAppInfo( IAppInfo *iface )
@@ -700,75 +707,26 @@ static HRESULT WINAPI appinfo_QueryInterface( IAppInfo *iface, REFIID iid, void 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAppInfo ))
-    {
-        *out = &impl->IAppInfo_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IAppInfo2 ))
-    {
-        *out = &impl->IAppInfo2_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IAppInfo3 ))
-    {
-        *out = &impl->IAppInfo3_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IAppInfo4 ))
-    {
-        *out = &impl->IAppInfo4_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI appinfo_AddRef( IAppInfo *iface )
 {
     struct appinfo *impl = impl_from_IAppInfo( iface );
 
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI appinfo_Release( IAppInfo *iface )
 {
     struct appinfo *impl = impl_from_IAppInfo( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI appinfo_GetIids( IAppInfo *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IAppInfo,
-        IID_IAppInfo2,
-        IID_IAppInfo3,
-        IID_IAppInfo4,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &appinfo_type, iid_count, iids );
 }
 
 static HRESULT WINAPI appinfo_GetRuntimeClassName( IAppInfo *iface, HSTRING *class_name )
@@ -962,7 +920,7 @@ static HRESULT appinfo_create( IAppInfo **out )
     impl->IAppInfo2_iface.lpVtbl = &appinfo2_vtbl;
     impl->IAppInfo3_iface.lpVtbl = &appinfo3_vtbl;
     impl->IAppInfo4_iface.lpVtbl = &appinfo4_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &appinfo_type, &impl->IAppInfo_iface );
     *out = &impl->IAppInfo_iface;
     return S_OK;
 }
@@ -976,7 +934,21 @@ struct appinfo_statics
     IActivationFactory IActivationFactory_iface;
     IAppInfoStatics IAppInfoStatics_iface;
     IAppInfo IAppInfo_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry appinfo_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct appinfo_statics, IActivationFactory_iface ) },
+    { &IID_IAppInfoStatics, offsetof( struct appinfo_statics, IAppInfoStatics_iface ) },
+    { &IID_IAppInfo, offsetof( struct appinfo_statics, IAppInfo_iface ) },
+};
+static const struct winrt_type appinfo_statics_type =
+{
+    "Windows.ApplicationModel.AppInfo",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    appinfo_statics_faces, ARRAY_SIZE( appinfo_statics_faces ),
 };
 
 static inline struct appinfo_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -990,70 +962,27 @@ static HRESULT WINAPI activation_factory_QueryInterface( IActivationFactory *ifa
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IAppInfoStatics ))
-    {
-        *out = &impl->IAppInfoStatics_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    /* Windows aggregates the class default interface (IAppInfo) on the factory object
-     * (CsWinRT probes the factory for the class interfaces). The factory is not an
-     * instance; instance method calls fail. */
-    if (IsEqualGUID( iid, &IID_IAppInfo ))
-    {
-        *out = &impl->IAppInfo_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI activation_factory_AddRef( IActivationFactory *iface )
 {
     struct appinfo_statics *impl = impl_from_IActivationFactory( iface );
 
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI activation_factory_Release( IActivationFactory *iface )
 {
     struct appinfo_statics *impl = impl_from_IActivationFactory( iface );
 
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI activation_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID factory_iids[] =
-    {
-        IID_IActivationFactory,
-        IID_IAppInfoStatics,
-        IID_IAppInfo,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(factory_iids) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, factory_iids, sizeof(factory_iids) );
-    *iid_count = ARRAY_SIZE(factory_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &appinfo_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI activation_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -1171,7 +1100,13 @@ static struct appinfo_statics appinfo_statics =
 {
     {&activation_factory_vtbl},
     {&appinfo_statics_vtbl},
-    {&factory_def_vtbl}, 1,
+    {&factory_def_vtbl},
 };
+
+void appinfo_object_init( void )
+{
+    winrt_obj_init_flat_refs( &appinfo_statics.core, &appinfo_statics_type,
+                              &appinfo_statics.IActivationFactory_iface, 1 );
+}
 
 IActivationFactory *appinfo_factory = &appinfo_statics.IActivationFactory_iface;

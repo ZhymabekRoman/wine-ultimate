@@ -40,7 +40,21 @@ struct holographic_factory
 {
     IActivationFactory IActivationFactory_iface;
     const void *statics;   /* the statics face object: &this member */
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry holographic_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct holographic_factory, IActivationFactory_iface ) },
+    { &IID_IHolographicApplicationPreviewStatics, offsetof( struct holographic_factory, statics ) },
+};
+static const GUID *const holographic_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type holographic_factory_type =
+{
+    "Windows.ApplicationModel.Preview.Holographic.HolographicApplicationPreview",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, holographic_factory_reject_iids, ARRAY_SIZE( holographic_factory_reject_iids ),
+    holographic_factory_faces, ARRAY_SIZE( holographic_factory_faces ),
 };
 
 static struct holographic_factory hp_factory_inst;
@@ -58,25 +72,11 @@ static HRESULT WINAPI hp_QueryInterface( IActivationFactory *iface, REFIID iid, 
 {
     struct holographic_factory *impl = hp_from_act( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IHolographicApplicationPreviewStatics ))
-    {
-        *out = &impl->statics;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI hp_AddRef( IActivationFactory *iface ) { return InterlockedIncrement( &hp_factory_inst.ref ); }
-static ULONG WINAPI hp_Release( IActivationFactory *iface ) { return InterlockedDecrement( &hp_factory_inst.ref ); }
-static HRESULT WINAPI hp_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
+static ULONG WINAPI hp_AddRef( IActivationFactory *iface ) { return winrt_obj_addref( &hp_factory_inst.core ); }
+static ULONG WINAPI hp_Release( IActivationFactory *iface ) { return winrt_obj_release( &hp_factory_inst.core ); }
+static HRESULT WINAPI hp_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &holographic_factory_type, c, i ); }
 static HRESULT WINAPI hp_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
 {
     return WindowsCreateString( cls_name_w, ARRAY_SIZE( cls_name_w ) - 1, n );
@@ -90,11 +90,13 @@ static HRESULT WINAPI hp_ActivateInstance( IActivationFactory *iface, IInspectab
 
 static HRESULT WINAPI hps_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return hp_QueryInterface( &hp_from_stat( iface )->IActivationFactory_iface, iid, out );
+    struct holographic_factory *impl = hp_from_stat( iface );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI hps_AddRef( void *iface ) { return hp_AddRef( NULL ); }
-static ULONG WINAPI hps_Release( void *iface ) { return hp_Release( NULL ); }
-static HRESULT WINAPI hps_GetIids( void *iface, ULONG *c, IID **i ) { return hp_GetIids( NULL, c, i ); }
+static ULONG WINAPI hps_AddRef( void *iface ) { return winrt_obj_addref( &hp_factory_inst.core ); }
+static ULONG WINAPI hps_Release( void *iface ) { return winrt_obj_release( &hp_factory_inst.core ); }
+static HRESULT WINAPI hps_GetIids( void *iface, ULONG *c, IID **i ) { return winrt_obj_get_iids( &holographic_factory_type, c, i ); }
 static HRESULT WINAPI hps_GetRuntimeClassName( void *iface, HSTRING *n ) { return hp_GetRuntimeClassName( NULL, n ); }
 static HRESULT WINAPI hps_GetTrustLevel( void *iface, TrustLevel *l ) { return hp_GetTrustLevel( NULL, l ); }
 
@@ -125,7 +127,12 @@ static struct holographic_factory hp_factory_inst =
 {
     { &hp_vtbl },
     hp_statics_vtbl,
-    1,
 };
+
+void holographic_object_init( void )
+{
+    winrt_obj_init_flat_refs( &hp_factory_inst.core, &holographic_factory_type,
+                              &hp_factory_inst.IActivationFactory_iface, 1 );
+}
 
 IActivationFactory *holographic_preview_factory = &hp_factory_inst.IActivationFactory_iface;

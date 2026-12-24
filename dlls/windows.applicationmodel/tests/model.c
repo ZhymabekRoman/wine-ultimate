@@ -25,6 +25,7 @@
 #include "winstring.h"
 
 #include "roapi.h"
+#include "objbase.h"
 
 #define WIDL_using_Windows_Foundation
 #define WIDL_using_Windows_Foundation_Collections
@@ -152,6 +153,53 @@ static HRESULT check_interface_( unsigned int line, void *iface, REFIID iid, BOO
     if (SUCCEEDED( hr ))
         IUnknown_Release( out );
     return hr;
+}
+
+/* Flat table-driven object coverage helpers: GetIids table, canonical identity
+ * (every face's QI(IUnknown/IAgileObject) returns the primary face), and the
+ * IReferenceTracker arm / explicit decline. */
+static void check_flat_iids_( int line, void *iface, UINT count, const GUID *const *expected )
+{
+    IID *iids = NULL;
+    ULONG n = 0xdeadbeef;
+    UINT i;
+    HRESULT hr;
+
+    hr = IInspectable_GetIids( (IInspectable *)iface, &n, &iids );
+    ok_(__FILE__, line)( hr == S_OK, "GetIids got hr %#lx.\n", hr );
+    if (FAILED(hr)) return;
+    ok_(__FILE__, line)( n == count, "got %lu GetIids entries, expected %u.\n", n, count );
+    for (i = 0; i < count && i < n; i++)
+        ok_(__FILE__, line)( IsEqualGUID( &iids[i], expected[i] ),
+                             "GetIids[%u] is %s, expected %s.\n", i, debugstr_guid(&iids[i]),
+                             debugstr_guid(expected[i]) );
+    if (iids) CoTaskMemFree( iids );
+}
+
+static void check_identity_( int line, void *iface, REFIID iid, void *expected )
+{
+    IUnknown *out = NULL;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, iid, (void **)&out );
+    ok_(__FILE__, line)( hr == S_OK && out == expected, "QI %s got hr %#lx ptr %p expected %p.\n",
+                         debugstr_guid(iid), hr, out, expected );
+    if (SUCCEEDED(hr) && out) IUnknown_Release( out );
+}
+
+static void check_tracker_arm_( int line, void *iface, BOOL supported )
+{
+    IUnknown *tracker = NULL;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, &IID_IReferenceTracker_wine, (void **)&tracker );
+    if (supported)
+    {
+        ok_(__FILE__, line)( hr == S_OK && tracker, "tracker QI got hr %#lx tracker %p.\n", hr, tracker );
+        if (SUCCEEDED(hr) && tracker) IUnknown_Release( tracker );
+    }
+    else
+        ok_(__FILE__, line)( hr == E_NOINTERFACE && !tracker, "tracker QI got hr %#lx tracker %p, expected decline.\n", hr, tracker );
 }
 
 static void load_resource( const WCHAR *name, const WCHAR *type, const WCHAR *filename )
@@ -901,7 +949,7 @@ static const void *test_appsvc_handler_vtbl[] =
 static void test_AppServiceConnection(void)
 {
     static const WCHAR class_name[] = L"Windows.ApplicationModel.AppService.AppServiceConnection";
-    static const GUID IID_IAppServiceConnection_test =
+    static const GUID IID_IAppServiceConnection_local =
         { 0x9dd474a2, 0x871f, 0x4d52, { 0x89, 0xa9, 0x9e, 0x09, 0x05, 0x31, 0xbd, 0x27 } };
     static const GUID IID_IClosable_test =
         { 0x30d5a829, 0x7fa4, 0x4026, { 0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e } };
@@ -934,7 +982,7 @@ static void test_AppServiceConnection(void)
     ok( hr == S_OK && connection, "instance QI IReferenceTracker got hr %#lx.\n", hr );
     if (SUCCEEDED( hr )) IInspectable_Release( connection );
 
-    hr = IInspectable_QueryInterface( instance, &IID_IAppServiceConnection_test, &connection );
+    hr = IInspectable_QueryInterface( instance, &IID_IAppServiceConnection_local, &connection );
     ok( hr == S_OK && connection, "QI IAppServiceConnection got hr %#lx.\n", hr );
 
     if (SUCCEEDED( hr ))
@@ -1033,7 +1081,7 @@ static void test_AppServiceConnection(void)
 
 static void test_ddlm_virtual_package(void)
 {
-    static const GUID CLSID_aam = { 0x45ba127d, 0x10a8, 0x46ea,
+    static const GUID CLSID_ApplicationActivationManager_local = { 0x45ba127d, 0x10a8, 0x46ea,
         { 0x8a, 0xb7, 0x56, 0xea, 0x90, 0x78, 0x94, 0x3c } };
     IPackageManager *manager = NULL;
     IIterable_Package *packages = NULL;
@@ -1046,7 +1094,7 @@ static void test_ddlm_virtual_package(void)
     /* The virtual DDLM package only materializes when a WindowsAppRuntime
      * framework is installed in the test prefix; without it there is
      * nothing to derive from. */
-    hr = CoCreateInstance( &CLSID_aam, NULL, CLSCTX_INPROC_SERVER,
+    hr = CoCreateInstance( &CLSID_ApplicationActivationManager_local, NULL, CLSCTX_INPROC_SERVER,
                            &IID_IApplicationActivationManager, (void **)&aam );
     if (FAILED(hr))
     {
@@ -1076,7 +1124,7 @@ static void test_ddlm_virtual_package(void)
  * class, method returns FALSE. */
 static void test_HolographicApplicationPreview(void)
 {
-    static const GUID IID_IHolographicApplicationPreviewStatics_test =
+    static const GUID IID_IHolographicApplicationPreviewStatics_local =
         { 0xfe038691, 0x45a9, 0x4a3a, { 0xa2, 0xed, 0x08, 0xa2, 0xf3, 0x19, 0x19, 0x69 } };
     struct test_statics_vtbl
     {
@@ -1094,7 +1142,7 @@ static void test_HolographicApplicationPreview(void)
 
     hr = WindowsCreateString( class_name, wcslen( class_name ), &str );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
-    hr = RoGetActivationFactory( str, &IID_IHolographicApplicationPreviewStatics_test, (void **)&face );
+    hr = RoGetActivationFactory( str, &IID_IHolographicApplicationPreviewStatics_local, (void **)&face );
     WindowsDeleteString( str );
     ok( hr == S_OK, "statics factory QI got hr %#lx.\n", hr );
     if (hr != S_OK) return;
@@ -1103,7 +1151,402 @@ static void test_HolographicApplicationPreview(void)
     hr = vtbl->IsCurrentViewPresentedOnHolographicDisplay( face, &presented );
     ok( hr == S_OK, "IsCurrentViewPresentedOnHolographicDisplay got hr %#lx.\n", hr );
     ok( presented == FALSE, "IsCurrentViewPresentedOnHolographicDisplay returned %d.\n", presented );
+    {
+        const GUID *hol_iids[] = { &IID_IActivationFactory, &IID_IHolographicApplicationPreviewStatics_local };
+        check_flat_iids_( __LINE__, face, 2, hol_iids );
+        check_tracker_arm_( __LINE__, face, FALSE );
+    }
     IUnknown_Release( (IUnknown *)face );
+}
+
+static void test_Package_flat(void)
+{
+    static const GUID IID_IPackage8_t =
+        { 0x2c584f7b, 0xce2a, 0x4be6, { 0xa0, 0x93, 0x77, 0xcf, 0xbb, 0x2a, 0x7e, 0xa1 } };
+    const GUID *factory_iids[] = { &IID_IActivationFactory, &IID_IPackageStatics, &IID_IPackage };
+    const GUID *package_iids[] = { &IID_IPackage, &IID_IPackage2, &IID_IPackage8_t };
+    const GUID *package_id_iids[] = { &IID_IPackageId };
+    IActivationFactory *factory;
+    IPackageStatics *statics;
+    IPackage *package;
+    IPackageId *id;
+    IUnknown *unknown;
+    IPackage2 *package2;
+    HSTRING str;
+    HRESULT hr;
+    LONG ref;
+
+    hr = WindowsCreateString( L"Windows.ApplicationModel.Package", wcslen(L"Windows.ApplicationModel.Package"), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory, "RoGetActivationFactory Package got hr %#lx.\n", hr );
+    if (FAILED( hr )) return;
+
+    check_flat_iids_( __LINE__, factory, 3, factory_iids );
+    check_identity_( __LINE__, factory, &IID_IUnknown, factory );
+    check_identity_( __LINE__, factory, &IID_IAgileObject, factory );
+    check_tracker_arm_( __LINE__, factory, TRUE );
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_IPackageStatics, (void **)&statics );
+    ok( hr == S_OK && statics, "QI IPackageStatics got hr %#lx.\n", hr );
+    if (SUCCEEDED( hr ))
+    {
+        check_identity_( __LINE__, statics, &IID_IUnknown, factory );
+
+        hr = IPackageStatics_get_Current( statics, &package );
+        ok( hr == S_OK && package, "get_Current got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ) && package )
+        {
+            check_flat_iids_( __LINE__, package, 3, package_iids );
+            check_identity_( __LINE__, package, &IID_IUnknown, package );
+            check_identity_( __LINE__, package, &IID_IAgileObject, package );
+            check_tracker_arm_( __LINE__, package, TRUE );
+
+            hr = IPackage_QueryInterface( package, &IID_IPackage2, (void **)&package2 );
+            ok( hr == S_OK && package2, "QI IPackage2 got hr %#lx.\n", hr );
+            if (SUCCEEDED( hr ))
+            {
+                check_identity_( __LINE__, package2, &IID_IUnknown, package );
+                IPackage2_Release( package2 );
+            }
+
+            hr = IPackage_get_Id( package, &id );
+            ok( hr == S_OK && id, "get_Id got hr %#lx.\n", hr );
+            if (SUCCEEDED( hr ))
+            {
+                check_flat_iids_( __LINE__, id, 1, package_id_iids );
+                check_identity_( __LINE__, id, &IID_IUnknown, id );
+                check_tracker_arm_( __LINE__, id, FALSE );
+                unknown = NULL;
+                hr = IUnknown_QueryInterface( (IUnknown *)id, &IID_IAgileObject, (void **)&unknown );
+                ok( hr == E_NOINTERFACE && !unknown, "PackageId IAgileObject got hr %#lx.\n", hr );
+                ref = IPackageId_Release( id );
+                ok( ref == 0, "package_id ref %ld, expected 0.\n", ref );
+            }
+            ref = IPackage_Release( package );
+            ok( ref == 0, "package ref %ld, expected 0.\n", ref );
+        }
+        IUnknown_Release( (IUnknown *)statics );
+    }
+    IActivationFactory_Release( factory );
+}
+
+static void test_DesignMode_flat(void)
+{
+    const GUID *factory_iids[] = { &IID_IActivationFactory, &IID_IDesignModeStatics, &IID_IDesignModeStatics2 };
+    IActivationFactory *factory;
+    void *dm1 = NULL, *dm2 = NULL;
+    HSTRING str;
+    HRESULT hr;
+    LONG ref;
+
+    hr = WindowsCreateString( RuntimeClass_Windows_ApplicationModel_DesignMode,
+                              wcslen( RuntimeClass_Windows_ApplicationModel_DesignMode ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory, "RoGetActivationFactory DesignMode got hr %#lx.\n", hr );
+    if (FAILED( hr )) return;
+
+    check_flat_iids_( __LINE__, factory, 3, factory_iids );
+    check_identity_( __LINE__, factory, &IID_IUnknown, factory );
+    check_identity_( __LINE__, factory, &IID_IAgileObject, factory );
+    check_tracker_arm_( __LINE__, factory, TRUE );
+
+    hr = IUnknown_QueryInterface( (IUnknown *)factory, &IID_IDesignModeStatics, &dm1 );
+    ok( hr == S_OK && dm1, "QI IDesignModeStatics got hr %#lx.\n", hr );
+    if (dm1)
+    {
+        check_identity_( __LINE__, dm1, &IID_IUnknown, factory );
+        check_flat_iids_( __LINE__, dm1, 3, factory_iids );
+        ref = IUnknown_Release( (IUnknown *)dm1 );
+        ok( ref == 2, "statics1 release ref %ld, expected 2.\n", ref );
+    }
+    dm2 = NULL;
+    hr = IUnknown_QueryInterface( (IUnknown *)factory, &IID_IDesignModeStatics2, &dm2 );
+    ok( hr == S_OK && dm2, "QI IDesignModeStatics2 got hr %#lx.\n", hr );
+    if (dm2)
+    {
+        ref = IUnknown_Release( (IUnknown *)dm2 );
+        ok( ref == 2, "statics2 release ref %ld, expected 2.\n", ref );
+    }
+    ref = IActivationFactory_Release( factory );
+    ok( ref == 1, "factory ref %ld, expected resting 1.\n", ref );
+}
+
+static void test_AppInfo_flat(void)
+{
+    const GUID *factory_iids[] = { &IID_IActivationFactory, &IID_IAppInfoStatics, &IID_IAppInfo };
+    const GUID *instance_iids[] = { &IID_IAppInfo, &IID_IAppInfo2, &IID_IAppInfo3, &IID_IAppInfo4 };
+    IActivationFactory *factory;
+    IAppInfoStatics *statics = NULL;
+    IAppInfo *appinfo = NULL, *agg = NULL;
+    void *af2 = NULL;
+    HSTRING str;
+    HRESULT hr;
+    LONG ref;
+
+    hr = WindowsCreateString( RuntimeClass_Windows_ApplicationModel_AppInfo,
+                              wcslen( RuntimeClass_Windows_ApplicationModel_AppInfo ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory, "RoGetActivationFactory AppInfo got hr %#lx.\n", hr );
+    if (FAILED( hr )) return;
+
+    check_flat_iids_( __LINE__, factory, 3, factory_iids );
+    check_identity_( __LINE__, factory, &IID_IUnknown, factory );
+    check_identity_( __LINE__, factory, &IID_IAgileObject, factory );
+    check_tracker_arm_( __LINE__, factory, TRUE );
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_IAppInfo, (void **)&agg );
+    ok( hr == S_OK && agg, "factory QI aggregated IAppInfo got hr %#lx.\n", hr );
+    if (SUCCEEDED( hr ))
+    {
+        check_identity_( __LINE__, agg, &IID_IUnknown, factory );
+        check_flat_iids_( __LINE__, agg, 3, factory_iids );
+        IAppInfo_Release( agg );
+    }
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_IAppInfoStatics, (void **)&statics );
+    ok( hr == S_OK && statics, "QI IAppInfoStatics got hr %#lx.\n", hr );
+    if (SUCCEEDED( hr ))
+    {
+        check_identity_( __LINE__, statics, &IID_IUnknown, factory );
+        hr = IAppInfoStatics_get_Current( statics, &appinfo );
+        ok( hr == S_OK && appinfo, "get_Current got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ) && appinfo )
+        {
+            check_flat_iids_( __LINE__, appinfo, 4, instance_iids );
+            check_identity_( __LINE__, appinfo, &IID_IUnknown, appinfo );
+            check_identity_( __LINE__, appinfo, &IID_IAgileObject, appinfo );
+            check_tracker_arm_( __LINE__, appinfo, TRUE );
+
+            hr = IUnknown_QueryInterface( (IUnknown *)appinfo, &IID_IAppInfo2, &af2 );
+            ok( hr == S_OK && af2, "QI IAppInfo2 got hr %#lx.\n", hr );
+            if (SUCCEEDED( hr ))
+            {
+                check_identity_( __LINE__, af2, &IID_IUnknown, appinfo );
+                IUnknown_Release( (IUnknown *)af2 );
+            }
+            ref = IAppInfo_Release( appinfo );
+            ok( ref == 0, "appinfo ref %ld, expected 0.\n", ref );
+        }
+        IAppInfoStatics_Release( statics );
+    }
+    ref = IActivationFactory_Release( factory );
+    ok( ref == 1, "factory ref %ld, expected resting 1.\n", ref );
+}
+
+static void test_LimitedAccessFeatures_flat(void)
+{
+    static const GUID IID_ILimitedAccessFeaturesStatics_t =
+        { 0x8be612d4, 0x302b, 0x5fbf, { 0xa6, 0x32, 0x1a, 0x99, 0xe4, 0x3e, 0x89, 0x25 } };
+    static const GUID IID_ILimitedAccessFeatureRequestResult_t =
+        { 0xd45156a6, 0x1e24, 0x5ddd, { 0xab, 0xb4, 0x61, 0x88, 0xab, 0xa4, 0xd5, 0xbf } };
+    const GUID *statics_iids[] = { &IID_ILimitedAccessFeaturesStatics_t, &IID_IActivationFactory };
+    const GUID *result_iids[] = { &IID_ILimitedAccessFeatureRequestResult_t };
+    IActivationFactory *factory = NULL;
+    void *statics = NULL, *result = NULL;
+    HSTRING str, feat, tok, att, name = NULL;
+    HRESULT hr, hr2;
+    LONG ref;
+
+    hr = WindowsCreateString( L"Windows.ApplicationModel.LimitedAccessFeatures", wcslen(L"Windows.ApplicationModel.LimitedAccessFeatures"), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory, "RoGetActivationFactory LimitedAccessFeatures got hr %#lx.\n", hr );
+    if (FAILED( hr )) return;
+
+    check_flat_iids_( __LINE__, factory, 2, statics_iids );
+    hr = IUnknown_QueryInterface( (IUnknown *)factory, &IID_ILimitedAccessFeaturesStatics_t, &statics );
+    ok( hr == S_OK && statics, "QI statics got hr %#lx.\n", hr );
+    if (!statics) { IActivationFactory_Release( factory ); return; }
+    ok( statics == (void *)factory, "statics face %p != factory primary %p.\n", statics, factory );
+    check_identity_( __LINE__, statics, &IID_IUnknown, factory );
+    check_identity_( __LINE__, statics, &IID_IAgileObject, factory );
+    check_tracker_arm_( __LINE__, statics, FALSE );
+
+    WindowsCreateString( L"Wine.Test.Feature", wcslen(L"Wine.Test.Feature"), &feat );
+    WindowsCreateString( L"token", wcslen(L"token"), &tok );
+    WindowsCreateString( L"attestation", wcslen(L"attestation"), &att );
+    {
+        HRESULT (WINAPI *unlock)( void *, HSTRING, HSTRING, HSTRING, void ** ) =
+            (void *)(*(void ***)statics)[6];
+        hr = unlock( statics, feat, tok, att, &result );
+    }
+    ok( hr == S_OK && result, "TryUnlockFeature got hr %#lx result %p.\n", hr, result );
+    if (result)
+    {
+        check_flat_iids_( __LINE__, result, 1, result_iids );
+        check_identity_( __LINE__, result, &IID_IUnknown, result );
+        check_identity_( __LINE__, result, &IID_IAgileObject, result );
+        check_identity_( __LINE__, result, &IID_ILimitedAccessFeatureRequestResult_t, result );
+        check_tracker_arm_( __LINE__, result, FALSE );
+
+        hr2 = vtbl_get_hstring( result, 6, &name );
+        ok( hr2 == S_OK && name && !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Wine.Test.Feature" ),
+            "FeatureId hr %#lx name %p.\n", hr2, name );
+        if (name) WindowsDeleteString( name );
+        {
+            HRESULT (WINAPI *get_status)( void *, INT32 * ) = (void *)(*(void ***)result)[7];
+            INT32 status = -1;
+            hr2 = get_status( result, &status );
+            ok( hr2 == S_OK && status == 1, "Status got hr %#lx value %d.\n", hr2, status );
+        }
+        ref = IUnknown_Release( (IUnknown *)result );
+        ok( ref == 0, "result ref %ld, expected 0.\n", ref );
+    }
+    WindowsDeleteString( feat );
+    WindowsDeleteString( tok );
+    WindowsDeleteString( att );
+    IUnknown_Release( (IUnknown *)statics );
+    IActivationFactory_Release( factory );
+}
+
+static void test_AppExtensionCatalog_flat(void)
+{
+    static const GUID IID_IAppExtensionCatalogStatics_t =
+        { 0x3c36668a, 0x5f18, 0x4f0b, { 0x9c, 0xe5, 0xca, 0xb6, 0x1d, 0x19, 0x6f, 0x11 } };
+    static const GUID IID_IAppExtensionCatalog_t =
+        { 0x97872032, 0x8426, 0x4ad1, { 0x93, 0x12, 0xb5, 0x64, 0x64, 0x49, 0xb9, 0x49 } };
+    const GUID *factory_iids[] = { &IID_IActivationFactory, &IID_IAppExtensionCatalogStatics_t };
+    const GUID *catalog_iids[] = { &IID_IAppExtensionCatalog_t };
+    IActivationFactory *factory = NULL;
+    void *statics = NULL, *catalog = NULL;
+    HSTRING str, ext = NULL, name = NULL;
+    HRESULT hr, hr2;
+
+    hr = WindowsCreateString( L"Windows.ApplicationModel.AppExtensions.AppExtensionCatalog", wcslen(L"Windows.ApplicationModel.AppExtensions.AppExtensionCatalog"), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory, "RoGetActivationFactory AppExtensionCatalog got hr %#lx.\n", hr );
+    if (FAILED( hr )) return;
+
+    check_flat_iids_( __LINE__, factory, 2, factory_iids );
+    hr = IUnknown_QueryInterface( (IUnknown *)factory, &IID_IAppExtensionCatalogStatics_t, &statics );
+    ok( hr == S_OK && statics, "QI statics got hr %#lx.\n", hr );
+    if (!statics) { IActivationFactory_Release( factory ); return; }
+    check_identity_( __LINE__, statics, &IID_IUnknown, factory );
+    check_flat_iids_( __LINE__, statics, 2, factory_iids );
+
+    WindowsCreateString( L"Wine.Test.Extension", wcslen(L"Wine.Test.Extension"), &ext );
+    {
+        HRESULT (WINAPI *open)( void *, HSTRING, void ** ) = (void *)(*(void ***)statics)[6];
+        hr = open( statics, ext, &catalog );
+    }
+    WindowsDeleteString( ext );
+    ok( hr == S_OK && catalog, "Open got hr %#lx catalog %p.\n", hr, catalog );
+    if (catalog)
+    {
+        check_flat_iids_( __LINE__, catalog, 1, catalog_iids );
+        check_identity_( __LINE__, catalog, &IID_IUnknown, catalog );
+        check_identity_( __LINE__, catalog, &IID_IAppExtensionCatalog_t, catalog );
+        check_identity_( __LINE__, catalog, &IID_IAgileObject, catalog );
+        check_tracker_arm_( __LINE__, catalog, FALSE );
+        hr2 = vtbl_get_hstring( catalog, 4, &name );
+        ok( hr2 == S_OK && name && !wcscmp( WindowsGetStringRawBuffer( name, NULL ),
+            L"Windows.ApplicationModel.AppExtensions.AppExtensionCatalog" ),
+            "catalog RCN hr %#lx name %p.\n", hr2, name );
+        if (name) WindowsDeleteString( name );
+        IUnknown_Release( (IUnknown *)catalog );
+    }
+    IUnknown_Release( (IUnknown *)statics );
+    IActivationFactory_Release( factory );
+}
+
+static void test_StoreContext_flat(void)
+{
+    static const GUID IID_IStoreContextStatics_t =
+        { 0x9c06ee5f, 0x15c0, 0x4e72, { 0x93, 0x30, 0xd6, 0x19, 0x1c, 0xeb, 0xd1, 0x9c } };
+    static const GUID IID_IStoreContext_t =
+        { 0xac98b6be, 0xf4fd, 0x4912, { 0xba, 0xbd, 0x50, 0x35, 0xe5, 0xe8, 0xbc, 0xab } };
+    static const GUID IID_IStoreContext2_t =
+        { 0x18bc54da, 0x7bd9, 0x452c, { 0x91, 0x16, 0x3b, 0xbd, 0x06, 0xff, 0xc6, 0x3a } };
+    static const GUID IID_IReferenceTrackerManager_t =
+        { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    IActivationFactory *factory = NULL;
+    void *ctx = NULL, *out = NULL;
+    HSTRING str;
+    HRESULT hr, hr2;
+
+    hr = WindowsCreateString( L"Windows.Services.Store.StoreContext", wcslen(L"Windows.Services.Store.StoreContext"), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory, "RoGetActivationFactory StoreContext got hr %#lx.\n", hr );
+    if (FAILED( hr )) return;
+
+    check_flat_iids_( __LINE__, factory, 0, NULL );
+    check_identity_( __LINE__, factory, &IID_IUnknown, factory );
+    check_identity_( __LINE__, factory, &IID_IStoreContextStatics_t, factory );
+    check_tracker_arm_( __LINE__, factory, FALSE );
+    hr2 = IUnknown_QueryInterface( (IUnknown *)factory, &IID_IReferenceTrackerManager_t, &out );
+    ok( hr2 == E_NOINTERFACE && !out, "factory tracker manager QI got hr %#lx.\n", hr2 );
+
+    hr = vtbl_get_iface( factory, 6, &ctx );
+    ok( hr == S_OK && ctx, "StoreContext.GetDefault got hr %#lx.\n", hr );
+    if (ctx)
+    {
+        check_flat_iids_( __LINE__, ctx, 0, NULL );
+        check_identity_( __LINE__, ctx, &IID_IUnknown, ctx );
+        check_identity_( __LINE__, ctx, &IID_IStoreContext_t, ctx );
+        check_identity_( __LINE__, ctx, &IID_IStoreContext2_t, ctx );
+        check_identity_( __LINE__, ctx, &IID_IAgileObject, ctx );
+        check_tracker_arm_( __LINE__, ctx, FALSE );
+        hr2 = IUnknown_QueryInterface( (IUnknown *)ctx, &IID_IReferenceTrackerManager_t,
+                                       &out );
+        ok( hr2 == E_NOINTERFACE && !out, "StoreContext tracker manager QI got hr %#lx.\n", hr2 );
+        out = NULL;
+        hr2 = IUnknown_QueryInterface( (IUnknown *)ctx, &IID_IReferenceTrackerTarget_t, &out );
+        ok( hr2 == E_NOINTERFACE && !out, "StoreContext tracker target QI got hr %#lx.\n", hr2 );
+        IUnknown_Release( (IUnknown *)ctx );
+    }
+    IActivationFactory_Release( factory );
+}
+
+static void test_Winappsdk_flat(void)
+{
+    static const GUID IID_IReferenceTrackerManager_t =
+        { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
+    IActivationFactory *factory = NULL;
+    void *manager = NULL, *out = NULL;
+    HSTRING str;
+    HRESULT hr, hr2;
+
+    hr = WindowsCreateString( L"Microsoft.Windows.ApplicationModel.WindowsAppRuntime.DeploymentManager", wcslen(L"Microsoft.Windows.ApplicationModel.WindowsAppRuntime.DeploymentManager"), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory, "RoGetActivationFactory DeploymentManager got hr %#lx.\n", hr );
+    if (FAILED( hr )) return;
+
+    check_flat_iids_( __LINE__, factory, 0, NULL );
+    check_identity_( __LINE__, factory, &IID_IUnknown, factory );
+    check_identity_( __LINE__, factory, &IID_IActivationFactory, factory );
+    check_identity_( __LINE__, factory, &IID_IAgileObject, factory );
+    check_tracker_arm_( __LINE__, factory, FALSE );
+    hr2 = IUnknown_QueryInterface( (IUnknown *)factory, &IID_IReferenceTrackerManager_t, &out );
+    ok( hr2 == E_NOINTERFACE && !out, "factory tracker manager QI got hr %#lx.\n", hr2 );
+
+    hr = vtbl_get_iface( factory, 6, &manager );
+    ok( hr == S_OK && manager, "ActivateInstance got hr %#lx.\n", hr );
+    if (manager)
+    {
+        check_flat_iids_( __LINE__, manager, 0, NULL );
+        check_identity_( __LINE__, manager, &IID_IUnknown, manager );
+        check_identity_( __LINE__, manager, &IID_IAgileObject, manager );
+        check_tracker_arm_( __LINE__, manager, FALSE );
+        out = NULL;
+        hr2 = IUnknown_QueryInterface( (IUnknown *)manager, &IID_IReferenceTrackerManager_t, &out );
+        ok( hr2 == E_NOINTERFACE && !out, "manager tracker manager QI got hr %#lx.\n", hr2 );
+    }
+    IActivationFactory_Release( factory );
 }
 
 START_TEST(model)
@@ -1122,6 +1565,13 @@ START_TEST(model)
     test_winappsdk_dependency_graph();
     test_AppServiceConnection();
     test_HolographicApplicationPreview();
+    test_Package_flat();
+    test_DesignMode_flat();
+    test_AppInfo_flat();
+    test_LimitedAccessFeatures_flat();
+    test_AppExtensionCatalog_flat();
+    test_StoreContext_flat();
+    test_Winappsdk_flat();
 
     RoUninitialize();
 }

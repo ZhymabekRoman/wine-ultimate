@@ -49,46 +49,52 @@ static const GUID IID_IApplicationActivationManager_local =
 
 struct aam_object
 {
-    const void **vtbl;
-    LONG ref;
+    const void *vtbl;
+    struct winrt_obj core;
 };
 
 static const void *aam_vtbl[];
 
+static const struct winrt_flat_face_entry aam_faces[] =
+{
+    { &IID_IApplicationActivationManager_local, offsetof( struct aam_object, vtbl ) },
+};
+static const GUID *const aam_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type aam_type =
+{
+    "Windows.ApplicationModel.AppActivationManager",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, NULL, aam_reject_iids, ARRAY_SIZE( aam_reject_iids ),
+    aam_faces, ARRAY_SIZE( aam_faces ),
+};
+
 static HRESULT WINAPI aam_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    struct aam_object *impl = (struct aam_object *)iface;
+    struct aam_object *impl = CONTAINING_RECORD( iface, struct aam_object, vtbl );
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IApplicationActivationManager_local ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI aam_AddRef( void *iface )
 {
-    struct aam_object *impl = (struct aam_object *)iface;
-    return InterlockedIncrement( &impl->ref );
+    struct aam_object *impl = CONTAINING_RECORD( iface, struct aam_object, vtbl );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI aam_Release( void *iface )
 {
-    struct aam_object *impl = (struct aam_object *)iface;
-    return InterlockedDecrement( &impl->ref );
+    struct aam_object *impl = CONTAINING_RECORD( iface, struct aam_object, vtbl );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI aam_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (!count || !iids) return E_POINTER;
-    *count = 0;
-    *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &aam_type, count, iids );
 }
 
 static HRESULT WINAPI aam_GetRuntimeClassName( void *iface, HSTRING *name )
@@ -161,23 +167,58 @@ static const void *aam_vtbl[] =
     aam_ActivateForProtocol,
 };
 
-static struct aam_object aam_instance = { aam_vtbl, 1 };
+static struct aam_object aam_instance = { aam_vtbl };
+
+static void aam_object_init( void )
+{
+    winrt_obj_init_flat_refs( &aam_instance.core, &aam_type, &aam_instance.vtbl, 1 );
+}
+
+struct aam_class_factory_obj
+{
+    IClassFactory IClassFactory_iface;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry aam_class_factory_faces[] =
+{
+    { &IID_IClassFactory, offsetof( struct aam_class_factory_obj, IClassFactory_iface ) },
+};
+static const GUID *const aam_class_factory_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type aam_class_factory_type =
+{
+    "Windows.ApplicationModel.AppActivationManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_FIXED,
+    NULL, NULL, aam_class_factory_reject_iids, ARRAY_SIZE( aam_class_factory_reject_iids ),
+    aam_class_factory_faces, ARRAY_SIZE( aam_class_factory_faces ),
+};
 
 static HRESULT WINAPI aam_class_factory_QueryInterface( IClassFactory *iface, REFIID iid, void **out )
 {
+    struct aam_class_factory_obj *impl = CONTAINING_RECORD( iface, struct aam_class_factory_obj,
+                                                            IClassFactory_iface );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IClassFactory ))
-    {
-        *out = iface;
-        InterlockedIncrement( (LONG *)iface + 1 );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
-static ULONG WINAPI aam_class_factory_AddRef( IClassFactory *iface ) { return 2; }
-static ULONG WINAPI aam_class_factory_Release( IClassFactory *iface ) { return 1; }
+static ULONG WINAPI aam_class_factory_AddRef( IClassFactory *iface )
+{
+    struct aam_class_factory_obj *impl = CONTAINING_RECORD( iface, struct aam_class_factory_obj,
+                                                            IClassFactory_iface );
+    return winrt_obj_addref( &impl->core );
+}
+
+static ULONG WINAPI aam_class_factory_Release( IClassFactory *iface )
+{
+    struct aam_class_factory_obj *impl = CONTAINING_RECORD( iface, struct aam_class_factory_obj,
+                                                            IClassFactory_iface );
+    return winrt_obj_release( &impl->core );
+}
 
 static HRESULT WINAPI aam_class_factory_CreateInstance( IClassFactory *iface, IUnknown *outer,
                                                         REFIID iid, void **out )
@@ -198,12 +239,19 @@ static const IClassFactoryVtbl aam_class_factory_vtbl =
     aam_class_factory_LockServer,
 };
 
-static IClassFactory aam_class_factory = { &aam_class_factory_vtbl };
+static struct aam_class_factory_obj aam_class_factory = { { &aam_class_factory_vtbl } };
+
+void appxactivation_object_init( void )
+{
+    aam_object_init();
+    winrt_obj_init_flat_refs( &aam_class_factory.core, &aam_class_factory_type,
+                              &aam_class_factory.IClassFactory_iface, 1 );
+}
 
 HRESULT WINAPI appmodel_DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
 {
     if (!out) return E_POINTER;
     if (IsEqualGUID( clsid, &CLSID_ApplicationActivationManager_local ))
-        return aam_class_factory.lpVtbl->QueryInterface( &aam_class_factory, riid, out );
+        return aam_class_factory_QueryInterface( &aam_class_factory.IClassFactory_iface, riid, out );
     return CLASS_E_CLASSNOTAVAILABLE;
 }

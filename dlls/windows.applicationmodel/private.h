@@ -39,6 +39,24 @@
 #define WIDL_using_Windows_System
 #include "windows.applicationmodel.h"
 
+#include "wine/winrt_object.h"
+
+/* static-singleton winrt_obj initialisers, called from DllMain */
+void designmode_object_init( void );
+void holographic_object_init( void );
+void notes_preview_object_init( void );
+void appxactivation_object_init( void );
+void appservice_object_init( void );
+void main_object_init( void );
+void appinfo_object_init( void );
+void appextensions_object_init( void );
+void package_object_init( void );
+void store_collections_object_init( void );
+void store_context_object_init( void );
+void store_fe3_object_init( void );
+void store_install_object_init( void );
+void winappsdk_dd_object_init( void );
+
 /* appextensions.c */
 extern IActivationFactory *app_extension_catalog_factory;
 
@@ -61,18 +79,23 @@ struct winappsdk_class
 {
     const void *vtbl;
     const WCHAR *name;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 struct winappsdk_factory
 {
     const void *vtbl;
     struct winappsdk_class *obj;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 extern const void *winappsdk_class_vtbl[];
 extern const void *winappsdk_factory_vtbl[];
+
+HRESULT WINAPI winappsdk_class_any_face( struct winrt_obj *obj, REFIID iid, void **out );
+void winappsdk_class_flat_init( struct winappsdk_class *cls, const struct winrt_type *type, LONG refs );
+void winappsdk_class_object_init( struct winappsdk_class *cls );
+void winappsdk_factory_object_init( struct winappsdk_factory *factory );
 
 HRESULT WINAPI winappsdk_class_QueryInterface( void *iface, REFIID iid, void **out );
 HRESULT WINAPI winappsdk_QueryInterface( void *iface, REFIID iid, void **out );
@@ -87,12 +110,16 @@ HRESULT WINAPI winappsdk_factory_ActivateInstance( void *iface, IInspectable **i
 HRESULT WINAPI winappsdk_factory_GetRuntimeClassName( void *iface, HSTRING *name );
 
 #define WINAPPSDK_CLASS( ident, classname ) \
-    struct winappsdk_class ident##_obj = { winappsdk_class_vtbl, L##classname, 1 }; \
-    struct winappsdk_factory ident##_factory = { winappsdk_factory_vtbl, &ident##_obj, 1 }
+    struct winappsdk_class ident##_obj = { winappsdk_class_vtbl, L##classname }; \
+    struct winappsdk_factory ident##_factory = { winappsdk_factory_vtbl, &ident##_obj }; \
+    static void ident##_object_init( void ) \
+    { winappsdk_class_object_init( &ident##_obj ); winappsdk_factory_object_init( &ident##_factory ); }
 
 #define WINAPPSDK_CLASS_V( ident, vtbl, classname ) \
-    struct winappsdk_class ident##_obj = { vtbl, L##classname, 1 }; \
-    struct winappsdk_factory ident##_factory = { winappsdk_factory_vtbl, &ident##_obj, 1 }
+    struct winappsdk_class ident##_obj = { vtbl, L##classname }; \
+    struct winappsdk_factory ident##_factory = { winappsdk_factory_vtbl, &ident##_obj }; \
+    static void ident##_object_init( void ) \
+    { winappsdk_class_object_init( &ident##_obj ); winappsdk_factory_object_init( &ident##_factory ); }
 
 /* ---- winappsdk_dd.c: WinAppSDK Dynamic Dependencies ---------------------- */
 extern struct winappsdk_factory deployment_manager_factory;
@@ -113,7 +140,7 @@ struct store_configuration_factory_impl
     const void *vtbl3;
     const void *vtbl4;
     const WCHAR *name;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 extern struct store_configuration_factory_impl store_cfg_factory_instance;
@@ -154,7 +181,7 @@ struct app_install_item_impl
     const void *vtbl2;
     const void *vtbl3;
     const void *vtbl4;
-    LONG ref;
+    struct winrt_obj core;
     HSTRING product_id;
     HSTRING package_family_name;
     INT32 install_type;

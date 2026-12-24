@@ -29,6 +29,13 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(model);
 
+static const GUID IID_IReferenceTrackerManager_local =
+    { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
+static const GUID IID_IReferenceTrackerTarget_local =
+    { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+static const GUID IID_IWeakReferenceSource_local =
+    { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+
 /* Info faces for the classes the combase roapi suite and the WA bootstrap walk.
  *
  * The roapi suite row asserts RoGetActivationFactory + ActivateInstance +
@@ -55,6 +62,42 @@ struct package_dependency
     struct winappsdk_class cls;
     WCHAR family[128];
 };
+
+static struct package_dependency package_dependency_obj;
+
+static void WINAPI package_dependency_destroy( struct winrt_obj *obj )
+{
+    struct winappsdk_class *cls = CONTAINING_RECORD( obj, struct winappsdk_class, core );
+    struct package_dependency *dep = CONTAINING_RECORD( cls, struct package_dependency, cls );
+
+    if (dep != &package_dependency_obj) HeapFree( GetProcessHeap(), 0, dep );
+}
+
+static const struct winrt_flat_face_entry package_dependency_faces[] =
+{
+    { NULL, offsetof( struct package_dependency, cls ) + offsetof( struct winappsdk_class, vtbl ) },
+};
+static const struct winrt_type package_dependency_type =
+{
+    "Microsoft.Windows.ApplicationModel.DynamicDependency.PackageDependency",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, package_dependency_destroy, NULL, 0,
+    package_dependency_faces, ARRAY_SIZE( package_dependency_faces ),
+};
+
+static HRESULT WINAPI package_dependency_any_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct winappsdk_class *cls = CONTAINING_RECORD( obj, struct winappsdk_class, core );
+    if (out) *out = (void *)&cls->vtbl;
+    winrt_obj_addref( obj );
+    return S_OK;
+}
+
+static void init_package_dependency( struct package_dependency *dep )
+{
+    winrt_obj_init_flat_refs( &dep->cls.core, &package_dependency_type, &dep->cls.vtbl, 1 );
+    dep->cls.core.tracker_face = package_dependency_any_face;
+}
 
 static const void *package_dependency_vtbl[];
 static struct package_dependency package_dependency_obj;
@@ -240,7 +283,7 @@ static const void *deployment_package_vtbl[] =
 };
 
 static struct winappsdk_class deployment_package_obj =
-    { deployment_package_vtbl, L"Microsoft.Windows.ApplicationModel.WindowsAppRuntime.DeploymentPackage", 1 };
+    { deployment_package_vtbl, L"Microsoft.Windows.ApplicationModel.WindowsAppRuntime.DeploymentPackage" };
 
 /* DeploymentResult: Status (stub answers IdenticalPackageAvailable) + package. */
 static HRESULT WINAPI deployment_result_get_DeploymentPackage( void *iface, void **package )
@@ -269,8 +312,38 @@ struct winappsdk_async
 {
     const void *vtbl;
     const void *vtbl_async_info;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static const struct winrt_flat_face_entry winappsdk_async_faces[] =
+{
+    { NULL, offsetof( struct winappsdk_async, vtbl ) },
+    { &IID_IAsyncInfo, offsetof( struct winappsdk_async, vtbl_async_info ) },
+};
+static const GUID *const winappsdk_async_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerManager_local,
+    &IID_IReferenceTrackerTarget_local,
+    &IID_IMarshal,
+    &IID_IWeakReferenceSource_local,
+};
+static const struct winrt_type winappsdk_async_type =
+{
+    "Windows.Foundation.IAsyncOperationWithProgress",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    winappsdk_async_reject_iids, ARRAY_SIZE( winappsdk_async_reject_iids ),
+    winappsdk_async_faces, ARRAY_SIZE( winappsdk_async_faces ),
+};
+
+static HRESULT WINAPI winappsdk_async_any_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct winappsdk_async *async = CONTAINING_RECORD( obj, struct winappsdk_async, core );
+    if (out) *out = (void *)&async->vtbl;
+    winrt_obj_addref( obj );
+    return S_OK;
+}
 
 static inline struct winappsdk_async *winappsdk_async_from_info( void *iface )
 {
@@ -279,31 +352,10 @@ static inline struct winappsdk_async *winappsdk_async_from_info( void *iface )
 
 static HRESULT WINAPI winappsdk_async_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IReferenceTrackerManager =
-        { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x39, 0x35, 0xe2, 0x37, 0xf3 } };
-    static const GUID IID_IReferenceTrackerTarget =
-        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
-    static const GUID IID_IWeakReferenceSource =
-        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
     struct winappsdk_async *async = iface;
 
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerManager ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
-        IsEqualGUID( iid, &IID_IMarshal ) ||
-        IsEqualGUID( iid, &IID_IWeakReferenceSource ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = &async->vtbl_async_info;
-        return S_OK;
-    }
-    *out = &async->vtbl;
-    return S_OK;
+    return winrt_obj_qi( &async->core, async->core.base, iid, out );
 }
 static HRESULT WINAPI winappsdk_async_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -381,7 +433,7 @@ static const void *winappsdk_async_info_vtbl[] =
     winappsdk_async_Close,
 };
 
-static struct winappsdk_async deployment_async_inst = { winappsdk_async_vtbl, winappsdk_async_info_vtbl, 1 };
+static struct winappsdk_async deployment_async_inst = { winappsdk_async_vtbl, winappsdk_async_info_vtbl };
 
 static HRESULT WINAPI deployment_manager_Ensure( void *iface, void **op ) { if (op) *op = &deployment_async_inst; return S_OK; }
 static HRESULT WINAPI deployment_manager_get_CurrentPackages( void *iface, void **op );
@@ -422,11 +474,11 @@ static const void *deployment_manager_factory_vtbl[] =
 
 static struct winappsdk_class deployment_manager_obj =
 {
-    deployment_manager_vtbl, L"Microsoft.Windows.ApplicationModel.WindowsAppRuntime.DeploymentManager", 1
+    deployment_manager_vtbl, L"Microsoft.Windows.ApplicationModel.WindowsAppRuntime.DeploymentManager"
 };
 struct winappsdk_factory deployment_manager_factory =
 {
-    deployment_manager_factory_vtbl, &deployment_manager_obj, 1
+    deployment_manager_factory_vtbl, &deployment_manager_obj
 };
 
 /* DeploymentManager.Current / CurrentPackages --------------------------------
@@ -455,9 +507,34 @@ struct fw_face
 {
     const void *vtbl;
     const WCHAR *name;
-    LONG ref;
+    struct winrt_obj core;
     struct framework_entry fw;
 };
+
+static void WINAPI fw_face_destroy( struct winrt_obj *obj )
+{
+    HeapFree( GetProcessHeap(), 0, CONTAINING_RECORD( obj, struct fw_face, core ) );
+}
+
+static const struct winrt_flat_face_entry fw_face_faces[] =
+{
+    { NULL, offsetof( struct fw_face, vtbl ) },
+};
+static const struct winrt_type fw_face_type =
+{
+    "Windows.ApplicationModel.Package",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, fw_face_destroy, NULL, 0,
+    fw_face_faces, ARRAY_SIZE( fw_face_faces ),
+};
+
+static HRESULT WINAPI fw_face_any_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct fw_face *face = CONTAINING_RECORD( obj, struct fw_face, core );
+    if (out) *out = (void *)&face->vtbl;
+    winrt_obj_addref( obj );
+    return S_OK;
+}
 
 static const void *package_dependency_package_info_vtbl[];
 static const void *dependency_package_info_vtbl[];
@@ -481,17 +558,11 @@ static const WCHAR packages_async_class[] =
 
 static HRESULT WINAPI fw_face_QueryInterface( struct fw_face *iface, REFIID iid, void **out )
 {
-    *out = iface;
-    InterlockedIncrement( &iface->ref );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &iface->core, iface->core.base, iid, out );
 }
-static ULONG WINAPI fw_face_AddRef( struct fw_face *iface ) { return InterlockedIncrement( &iface->ref ); }
-static ULONG WINAPI fw_face_Release( struct fw_face *iface )
-{
-    LONG ref = InterlockedDecrement( &iface->ref );
-    if (!ref) HeapFree( GetProcessHeap(), 0, iface );
-    return ref;
-}
+static ULONG WINAPI fw_face_AddRef( struct fw_face *iface ) { return winrt_obj_addref( &iface->core ); }
+static ULONG WINAPI fw_face_Release( struct fw_face *iface ) { return winrt_obj_release( &iface->core ); }
 static HRESULT WINAPI fw_face_GetRuntimeClassName( struct fw_face *iface, HSTRING *name )
 {
     return WindowsCreateString( iface->name, lstrlenW( iface->name ), name );
@@ -504,7 +575,8 @@ static struct fw_face *fw_face_create( const void *vtbl, const WCHAR *name, cons
     if (!face) return NULL;
     face->vtbl = vtbl;
     face->name = name;
-    face->ref = 1;
+    winrt_obj_init_flat( &face->core, &fw_face_type, &face->vtbl );
+    face->core.tracker_face = fw_face_any_face;
     if (fw) face->fw = *fw;
     return face;
 }
@@ -527,7 +599,7 @@ static HRESULT WINAPI dep_package_info_get_Dependency( struct fw_face *iface, vo
     if (!(d = HeapAlloc( GetProcessHeap(), 0, sizeof(*d) ))) return E_OUTOFMEMORY;
     d->cls.vtbl = package_dependency_vtbl;
     d->cls.name = PACKAGE_DEPENDENCY_CLASS;
-    d->cls.ref = 1;  /* the caller's reference; the row owns none */
+    init_package_dependency( d );  /* the caller's reference; the row owns none */
     family_from_full_name( iface->fw.full_name, d->family, ARRAY_SIZE(d->family) );
     *dep = d;
     return S_OK;
@@ -638,12 +710,42 @@ static HRESULT WINAPI package_info_get_Package( struct fw_face *iface, void **pa
 struct packages_view
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     struct fw_face **items;
     UINT32 count;
 };
 
 static HRESULT packages_view_create( void **out );
+
+static void WINAPI packages_view_destroy( struct winrt_obj *obj )
+{
+    struct packages_view *view = CONTAINING_RECORD( obj, struct packages_view, core );
+    UINT32 i;
+
+    for (i = 0; i < view->count; i++) fw_face_Release( view->items[i] );
+    HeapFree( GetProcessHeap(), 0, view->items );
+    HeapFree( GetProcessHeap(), 0, view );
+}
+
+static const struct winrt_flat_face_entry packages_view_faces[] =
+{
+    { NULL, offsetof( struct packages_view, vtbl ) },
+};
+static const struct winrt_type packages_view_type =
+{
+    "Windows.Foundation.Collections.IVectorView`1<Microsoft.Windows.ApplicationModel.WindowsAppRuntime.PackageDependencyPackageInfo>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, packages_view_destroy, NULL, 0,
+    packages_view_faces, ARRAY_SIZE( packages_view_faces ),
+};
+
+static HRESULT WINAPI packages_view_any_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct packages_view *view = CONTAINING_RECORD( obj, struct packages_view, core );
+    if (out) *out = (void *)&view->vtbl;
+    winrt_obj_addref( obj );
+    return S_OK;
+}
 
 /* The async face is born completed; the view is the snapshot taken at GetResults. */
 static HRESULT WINAPI packages_async_put_Completed( struct fw_face *iface, void *handler )
@@ -672,7 +774,7 @@ static HRESULT WINAPI packages_view_GetAt( struct packages_view *iface, UINT32 i
     if (!item) return E_INVALIDARG;
     if (index >= iface->count) return E_BOUNDS;
     *item = iface->items[index];
-    InterlockedIncrement( &((struct fw_face *)*item)->ref );
+    winrt_obj_addref( &((struct fw_face *)*item)->core );
     return S_OK;
 }
 static HRESULT WINAPI packages_view_get_Size( struct packages_view *iface, UINT32 *size )
@@ -703,32 +805,19 @@ static HRESULT WINAPI packages_view_GetMany( struct packages_view *iface, UINT32
         if (items)
         {
             items[n] = iface->items[start + n];
-            InterlockedIncrement( &((struct fw_face *)items[n])->ref );
+            winrt_obj_addref( &((struct fw_face *)items[n])->core );
         }
         n++;
     }
     *written = n;
     return S_OK;
 }
-static ULONG WINAPI packages_view_AddRef( struct packages_view *iface ) { return InterlockedIncrement( &iface->ref ); }
-static ULONG WINAPI packages_view_Release( struct packages_view *iface )
-{
-    LONG ref = InterlockedDecrement( &iface->ref );
-
-    if (!ref)
-    {
-        UINT32 i;
-        for (i = 0; i < iface->count; i++) fw_face_Release( iface->items[i] );
-        HeapFree( GetProcessHeap(), 0, iface->items );
-        HeapFree( GetProcessHeap(), 0, iface );
-    }
-    return ref;
-}
+static ULONG WINAPI packages_view_AddRef( struct packages_view *iface ) { return winrt_obj_addref( &iface->core ); }
+static ULONG WINAPI packages_view_Release( struct packages_view *iface ) { return winrt_obj_release( &iface->core ); }
 static HRESULT WINAPI packages_view_QueryInterface( struct packages_view *iface, REFIID iid, void **out )
 {
-    *out = iface;
-    InterlockedIncrement( &iface->ref );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &iface->core, iface->core.base, iid, out );
 }
 static HRESULT WINAPI packages_view_GetRuntimeClassName( struct packages_view *iface, HSTRING *name )
 {
@@ -757,7 +846,8 @@ static HRESULT packages_view_create( void **out )
 
     if (!(view = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*view) ))) return E_OUTOFMEMORY;
     view->vtbl = packages_view_vtbl;
-    view->ref = 1;
+    winrt_obj_init_flat( &view->core, &packages_view_type, &view->vtbl );
+    view->core.tracker_face = packages_view_any_face;
 
     n = enum_framework_packages( &entries );
     if (n && !(view->items = HeapAlloc( GetProcessHeap(), 0, n * sizeof(*view->items) )))
@@ -920,7 +1010,7 @@ static HRESULT WINAPI package_graph_iterator_get_Current( void *iface, void **it
 
     if (!item) return E_INVALIDARG;
     dep = iter->index < iter->count ? iter->items[iter->index] : NULL;
-    if (dep) InterlockedIncrement( &dep->cls.ref );
+    if (dep) winrt_obj_addref( &dep->cls.core );
     *item = dep;
     return S_OK;
 }
@@ -951,7 +1041,7 @@ static HRESULT WINAPI package_graph_iterator_GetMany( void *iface, UINT32 size, 
         {
             struct package_dependency **out = items;
             out[n] = iter->items[iter->index];
-            InterlockedIncrement( &out[n]->cls.ref );
+            winrt_obj_addref( &out[n]->cls.core );
         }
         n++, iter->index++;
     }
@@ -963,20 +1053,17 @@ static ULONG WINAPI package_graph_iterator_AddRef( void *iface )
 {
     struct package_graph_iterator *iter = iface;
 
-    return InterlockedIncrement( &iter->cls.ref );
+    return winrt_obj_addref( &iter->cls.core );
 }
 static ULONG WINAPI package_graph_iterator_Release( void *iface )
 {
     struct package_graph_iterator *iter = iface;
-    LONG ref = InterlockedDecrement( &iter->cls.ref );
+    LONG ref = InterlockedDecrement( &iter->cls.core.refs );
 
     if (!ref)
     {
         UINT32 i;
-        for (i = 0; i < iter->count; i++)
-        {
-            if (!InterlockedDecrement( &iter->items[i]->cls.ref )) HeapFree( GetProcessHeap(), 0, iter->items[i] );
-        }
+        for (i = 0; i < iter->count; i++) winrt_obj_release( &iter->items[i]->cls.core );
         HeapFree( GetProcessHeap(), 0, iter->items );
         HeapFree( GetProcessHeap(), 0, iter );
     }
@@ -1010,7 +1097,7 @@ static HRESULT WINAPI package_graph_First( void *iface, void **iterator )
     if (!(iter = HeapAlloc( GetProcessHeap(), 0, sizeof(*iter) ))) return E_OUTOFMEMORY;
     iter->cls.vtbl = package_graph_iterator_vtbl;
     iter->cls.name = package_graph_iterator_class;
-    iter->cls.ref = 1;
+    winappsdk_class_object_init( &iter->cls );
     iter->items = NULL;
     iter->count = iter->index = 0;
 
@@ -1032,7 +1119,7 @@ static HRESULT WINAPI package_graph_First( void *iface, void **iterator )
         }
         dep->cls.vtbl = package_dependency_vtbl;
         dep->cls.name = PACKAGE_DEPENDENCY_CLASS;
-        dep->cls.ref = 1;  /* the iterator's reference; the face hands out its own */
+        init_package_dependency( dep );  /* the iterator's reference; the face hands out its own */
         family_from_full_name( entries[i].full_name, dep->family, ARRAY_SIZE(dep->family) );
         iter->items[iter->count++] = dep;
     }
@@ -1053,7 +1140,7 @@ static const void *package_graph_vtbl[] =
 };
 
 static struct winappsdk_class package_graph_obj =
-    { package_graph_vtbl, L"Windows.Foundation.Collections.IIterable`1<Microsoft.Windows.ApplicationModel.DynamicDependency.PackageDependency>", 1 };
+    { package_graph_vtbl, L"Windows.Foundation.Collections.IIterable`1<Microsoft.Windows.ApplicationModel.DynamicDependency.PackageDependency>" };
 
 /* PackageDependencyContext: ContextToken (one installed dependency = token 1),
  * the PackageDependency it points at, and the PackageGraph iterable. */
@@ -1092,23 +1179,19 @@ static HRESULT WINAPI package_dependency_QueryInterface( void *iface, REFIID iid
 {
     struct package_dependency *dep = iface;
 
-    *out = iface;
-    InterlockedIncrement( &dep->cls.ref );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &dep->cls.core, dep->cls.core.base, iid, out );
 }
 static ULONG WINAPI package_dependency_AddRef( void *iface )
 {
     struct package_dependency *dep = iface;
 
-    return InterlockedIncrement( &dep->cls.ref );
+    return winrt_obj_addref( &dep->cls.core );
 }
 static ULONG WINAPI package_dependency_Release( void *iface )
 {
     struct package_dependency *dep = iface;
-    LONG ref = InterlockedDecrement( &dep->cls.ref );
-
-    if (!ref && dep != &package_dependency_obj) HeapFree( GetProcessHeap(), 0, dep );
-    return ref;
+    return winrt_obj_release( &dep->cls.core );
 }
 static HRESULT WINAPI package_dependency_get_Context( void *iface, void **context )
 {
@@ -1211,9 +1294,29 @@ WINAPPSDK_CLASS_V( add_package_dependency_options, add_package_dependency_option
 
 static struct package_dependency package_dependency_obj =
 {
-    { package_dependency_vtbl, PACKAGE_DEPENDENCY_CLASS, 1 }, L"Microsoft.WinAppSDK.EmojiData"
+    { package_dependency_vtbl, PACKAGE_DEPENDENCY_CLASS }, L"Microsoft.WinAppSDK.EmojiData"
 };
 struct winappsdk_factory package_dependency_factory =
 {
-    package_dependency_factory_vtbl, &package_dependency_obj.cls, 1
+    package_dependency_factory_vtbl, &package_dependency_obj.cls
 };
+
+void winappsdk_dd_object_init( void )
+{
+    winappsdk_class_object_init( &deployment_package_obj );
+    winappsdk_class_object_init( &deployment_manager_obj );
+    winappsdk_factory_object_init( &deployment_manager_factory );
+    winappsdk_class_object_init( &package_graph_obj );
+    init_package_dependency( &package_dependency_obj );
+    winappsdk_factory_object_init( &package_dependency_factory );
+    deployment_init_options_object_init();
+    create_package_dependency_options_object_init();
+    package_dependency_rank_object_init();
+    environment_manager_object_init();
+    deployment_result_object_init();
+    package_dependency_context_object_init();
+    add_package_dependency_options_object_init();
+    winrt_obj_init_flat_refs( &deployment_async_inst.core, &winappsdk_async_type,
+                              &deployment_async_inst.vtbl, 1 );
+    deployment_async_inst.core.tracker_face = winappsdk_async_any_face;
+}
