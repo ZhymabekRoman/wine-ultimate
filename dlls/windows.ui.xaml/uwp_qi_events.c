@@ -23,6 +23,10 @@
 #include <math.h>
 #include <excpt.h>
 #include "wine/exception.h"
+/* objbase.h (pulled by wine/winrt_object.h) conflicts with the local
+ * IUnknown_* declarations this TU uses; keep the kernel header out until the
+ * bridge is validated (see uwp_element_get_iids_impl). */
+#define __WINE_WINDOWS_UI_XAML_NO_WINRT_OBJECT_H
 #include "private.h"
 #include "wine/winrt_tracker_face.h"
 #include "app_private.h"

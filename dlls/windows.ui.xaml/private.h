@@ -62,6 +62,15 @@
 #include <dcomp.h>
 #include "windows.ui.xaml.media.dxinterop.h"
 
+/* Table-driven IID dispatch (wine/winrt_object.h).  Included after the WIDL
+ * interface headers so objbase.h/unknwn.h declarations resolve against the
+ * generated projections.  uwp_qi_events.c deliberately does not pull this in
+ * through private.h: its local IUnknown_* declarations conflict with objbase.h
+ * (see uwp_element_get_iids_impl). */
+#ifndef __WINE_WINDOWS_UI_XAML_NO_WINRT_OBJECT_H
+#include "wine/winrt_object.h"
+#endif
+
 extern IActivationFactory *color_helper_factory;
 extern IActivationFactory *size_helper_factory;
 extern IActivationFactory *frame_factory;
