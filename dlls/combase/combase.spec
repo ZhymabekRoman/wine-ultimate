@@ -357,3 +357,8 @@
 @ stdcall WindowsSubstringWithSpecifiedLength(ptr long long ptr)
 @ stdcall WindowsTrimStringEnd(ptr ptr ptr)
 @ stdcall WindowsTrimStringStart(ptr ptr ptr)
+@ stdcall WINE_roapi_mda_cache_reset()
+@ stdcall WINE_roapi_mda_cache_stats(ptr)
+@ stdcall WINE_roapi_mda_cache_invalidate(ptr)
+@ stdcall WINE_roapi_mda_probe(ptr wstr long ptr)
+@ stdcall WINE_rpc_test_wait_registration(ptr long)

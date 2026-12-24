@@ -855,6 +855,64 @@ static HRESULT create_surrogate_server(REFCLSID rclsid, HANDLE *process)
     return S_OK;
 }
 
+/* Wait up to timeout ms for a server to register its class object.  When a process
+ * handle is available CoWaitForMultipleHandles blocks on it and returns early if the
+ * launched process exits.  Without a process handle (a LocalService or surrogate whose
+ * registration arrives asynchronously) CoWaitForMultipleHandles with handle_count zero
+ * returns RPC_E_NO_SYNC immediately, which made the old loop spin GetTickCount at full
+ * CPU for the whole timeout without pumping messages.  Waiting on a never-signaled
+ * event through the same COM wait keeps STA threads pumping messages for the full
+ * timeout and lets MTA threads sleep, preserving the wait window without polling. */
+static void rpc_wait_for_registration( REFCLSID rclsid, HANDLE process, DWORD timeout )
+{
+    DWORD index, start_ticks;
+
+    if (process)
+    {
+        /* Wait for one second, even if messages arrive. */
+        start_ticks = GetTickCount();
+        do
+        {
+            if (SUCCEEDED(CoWaitForMultipleHandles(0, timeout, 1, &process, &index)) && !index)
+            {
+                DWORD code = 0;
+                GetExitCodeProcess( process, &code );
+                /* The launched process may be a transient launcher that
+                 * hands the activation over to an already running instance
+                 * which registers the class object itself.  Keep polling
+                 * for the registration instead of failing right away. */
+                WARN("Server process for %s exited with code %lu, keep waiting for registration.\n",
+                     debugstr_guid(rclsid), code);
+                break;
+            }
+        } while (GetTickCount() - start_ticks < timeout);
+        return;
+    }
+
+    {
+        HANDLE event = CreateEventW( NULL, TRUE, FALSE, NULL );
+
+        if (!event)
+        {
+            Sleep( timeout );
+            return;
+        }
+        start_ticks = GetTickCount();
+        if (SUCCEEDED( CoWaitForMultipleHandles( 0, timeout, 1, &event, &index ) ) && !index)
+        {
+            DWORD elapsed = GetTickCount() - start_ticks;
+            if (elapsed < timeout) Sleep( timeout - elapsed );
+        }
+        CloseHandle( event );
+    }
+}
+
+void WINAPI WINE_rpc_test_wait_registration( HANDLE process, DWORD timeout )
+{
+    static const GUID test_clsid = {0};
+    rpc_wait_for_registration( &test_clsid, process, timeout );
+}
+
 HRESULT rpc_get_local_class_object(REFCLSID rclsid, REFIID riid, void **obj)
 {
     PMInterfacePointer objref = NULL;
@@ -871,7 +929,6 @@ HRESULT rpc_get_local_class_object(REFCLSID rclsid, REFIID riid, void **obj)
 
     while (tries++ < MAXTRIES)
     {
-        DWORD index, start_ticks;
         HANDLE process = 0;
 
         if (SUCCEEDED(hr = rpcss_get_class_object(rclsid, &objref)))
@@ -887,23 +944,7 @@ HRESULT rpc_get_local_class_object(REFCLSID rclsid, REFIID riid, void **obj)
                 return hr;
         }
 
-        /* Wait for one second, even if messages arrive. */
-        start_ticks = GetTickCount();
-        do
-        {
-            if (SUCCEEDED(CoWaitForMultipleHandles(0, 1000, (process != 0), &process, &index)) && process && !index)
-            {
-                DWORD code = 0;
-                GetExitCodeProcess( process, &code );
-                /* The launched process may be a transient launcher that
-                 * hands the activation over to an already running instance
-                 * which registers the class object itself.  Keep polling
-                 * for the registration instead of failing right away. */
-                WARN("Server process for %s exited with code %lu, keep waiting for registration.\n",
-                     debugstr_guid(rclsid), code);
-                break;
-            }
-        } while (GetTickCount() - start_ticks < 1000);
+        rpc_wait_for_registration( rclsid, process, 1000 );
 
         if (process) CloseHandle(process);
     }

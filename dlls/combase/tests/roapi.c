@@ -2664,6 +2664,303 @@ static void test_provider_failure_not_masked_by_fallback(void)
     WindowsDeleteString(str);
 }
 
+struct mda_cache_stats_fields
+{
+    UINT64 module_misses;
+    UINT64 module_hits;
+    UINT64 module_invalidations;
+    UINT64 negative_module_hits;
+    UINT64 probe_misses;
+    UINT64 probe_hits;
+    UINT64 stream_scans;
+    UINT64 candidate_evals;
+};
+
+struct synthetic_mda_dir
+{
+    UINT32 version;
+    UINT32 count;
+    UINT32 dir[24];
+};
+
+/* Copy the sibling test DLL to a temp path and optionally append a synthetic
+ * version-3/12-stream MDA directory whose blob stream holds one GUID-shaped
+ * GuidAttribute record.  The copy exports DllGetClassObject and can be loaded and
+ * unloaded independently for module-lifetime cache checks. */
+static BOOL build_mda_test_dll( WCHAR *path, DWORD path_size, BOOL with_mda )
+{
+    static const BYTE record[17] =
+    {
+        0x10, /* GuidAttribute prefix byte */
+        0x11, 0x22, 0x33, 0x44, 0x11, 0x10, 0x55, 0x66,
+        0x80, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd
+    };
+    WCHAR exe_path[MAX_PATH], sibling[MAX_PATH], tmpdir[MAX_PATH], base[MAX_PATH];
+    WCHAR *slash;
+    DWORD len, written, pad;
+    HANDLE file;
+    struct synthetic_mda_dir dir;
+    BOOL ok_create = TRUE;
+
+    len = GetModuleFileNameW( NULL, exe_path, ARRAY_SIZE( exe_path ) );
+    ok( len && len < ARRAY_SIZE( exe_path ), "GetModuleFileNameW failed\n" );
+    slash = len ? wcsrchr( exe_path, '\\' ) : NULL;
+    ok( !!slash, "exe path has no directory\n" );
+    if (!len || !slash) return FALSE;
+    lstrcpyW( slash + 1, L"wine.combase.test.dll" );
+    lstrcpyW( sibling, exe_path );
+
+    len = GetTempPathW( ARRAY_SIZE( tmpdir ), tmpdir );
+    if (!len || len >= ARRAY_SIZE( tmpdir )) return FALSE;
+    if (!GetTempFileNameW( tmpdir, L"mda", 0, base )) return FALSE;
+    DeleteFileW( base );
+    lstrcatW( base, L".dll" );
+    swprintf( path, path_size, L"%s", base );
+    DeleteFileW( path );
+    if (!CopyFileW( sibling, path, FALSE )) return FALSE;
+
+    if (!with_mda) return TRUE;
+
+    file = CreateFileW( path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL );
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    {
+        DWORD record_off = GetFileSize( file, NULL );
+        DWORD dir_off = record_off + sizeof(record);
+        DWORD pos;
+
+        pos = SetFilePointer( file, 0, NULL, FILE_END );
+        if (pos == INVALID_SET_FILE_POINTER) ok_create = FALSE;
+        if (ok_create && (!WriteFile( file, record, sizeof(record), &written, NULL )
+                || written != sizeof(record)))
+            ok_create = FALSE;
+        pad = (4 - (dir_off % 4)) % 4;
+        if (ok_create && pad)
+        {
+            static const BYTE zeros[4];
+            if (!WriteFile( file, zeros, pad, &written, NULL ) || written != pad)
+                ok_create = FALSE;
+        }
+        dir_off += pad;
+        memset( &dir, 0, sizeof(dir) );
+        dir.version = 3;
+        dir.count = 12;
+        /* Probe indexes stream i at dir[i*2], dir[i*2+1]; stream 2 is the blob heap. */
+        dir.dir[4] = record_off;
+        dir.dir[5] = sizeof(record);
+        if (ok_create)
+        {
+            if (!WriteFile( file, &dir, sizeof(dir), &written, NULL )
+                    || written != sizeof(dir))
+                ok_create = FALSE;
+            ok( sizeof(dir) == 104, "synthetic directory size %lu\n", (unsigned long)sizeof(dir) );
+        }
+    }
+    CloseHandle( file );
+    if (!ok_create)
+    {
+        DeleteFileW( path );
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static void test_mda_probe_cache(void)
+{
+    void (WINAPI *p_reset)(void) = NULL;
+    void (WINAPI *p_stats)(UINT64 *) = NULL;
+    void (WINAPI *p_invalidate)(HMODULE) = NULL;
+    HRESULT (WINAPI *p_probe)(HMODULE, const WCHAR *, int, GUID *) = NULL;
+    struct mda_cache_stats_fields stats;
+    WCHAR neg_path[MAX_PATH], pos_path[MAX_PATH];
+    HMODULE combase = GetModuleHandleW( L"combase.dll" );
+    HMODULE neg_mod = NULL, pos_mod = NULL;
+    GUID key;
+    HRESULT hr;
+    UINT64 before;
+
+    ok( !!combase, "no combase module\n" );
+    if (!combase) return;
+    p_reset = (void *)GetProcAddress( combase, "WINE_roapi_mda_cache_reset" );
+    p_stats = (void *)GetProcAddress( combase, "WINE_roapi_mda_cache_stats" );
+    p_invalidate = (void *)GetProcAddress( combase, "WINE_roapi_mda_cache_invalidate" );
+    p_probe = (void *)GetProcAddress( combase, "WINE_roapi_mda_probe" );
+    ok( !!p_reset && !!p_stats && !!p_invalidate && !!p_probe,
+        "mda cache hooks missing: %p %p %p %p\n", p_reset, p_stats, p_invalidate, p_probe );
+    if (!p_reset || !p_stats || !p_invalidate || !p_probe) return;
+
+    /* Negative module cache: a module with no MDA directory is scanned once, then
+     * every class (including repeats) is answered without another directory scan. */
+    ok( build_mda_test_dll( neg_path, ARRAY_SIZE( neg_path ), FALSE ),
+        "could not build negative MDA test dll\n" );
+    if (neg_path[0])
+    {
+        neg_mod = LoadLibraryExW( neg_path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH );
+        ok( !!neg_mod, "LoadLibraryExW(%s) failed, error %lu\n", debugstr_w(neg_path), GetLastError() );
+    }
+    if (neg_mod)
+    {
+        p_reset();
+        hr = p_probe( neg_mod, L"Wine.Test.MdaCache.NegA", 1, &key );
+        ok( hr == S_FALSE, "negative module probe returned %#lx\n", hr );
+        p_stats( (UINT64 *)&stats );
+        ok( stats.module_misses == 1 && stats.stream_scans == 1 && stats.negative_module_hits == 0,
+            "neg first probe misses %llu scans %llu neg %llu\n",
+            (unsigned long long)stats.module_misses, (unsigned long long)stats.stream_scans,
+            (unsigned long long)stats.negative_module_hits );
+        hr = p_probe( neg_mod, L"Wine.Test.MdaCache.NegB", 1, &key );
+        ok( hr == S_FALSE, "negative module second class returned %#lx\n", hr );
+        p_stats( (UINT64 *)&stats );
+        ok( stats.module_hits == 1 && stats.stream_scans == 1 && stats.negative_module_hits == 1,
+            "neg second probe hits %llu scans %llu neg %llu\n",
+            (unsigned long long)stats.module_hits, (unsigned long long)stats.stream_scans,
+            (unsigned long long)stats.negative_module_hits );
+
+        p_invalidate( neg_mod );
+        p_stats( (UINT64 *)&stats );
+        ok( stats.module_invalidations == 1, "invalidate count %llu\n",
+            (unsigned long long)stats.module_invalidations );
+        hr = p_probe( neg_mod, L"Wine.Test.MdaCache.NegB", 1, &key );
+        ok( hr == S_FALSE, "probe after invalidate returned %#lx\n", hr );
+        p_stats( (UINT64 *)&stats );
+        ok( stats.stream_scans == 2 && stats.module_misses == 2,
+            "after invalidate scans %llu misses %llu\n",
+            (unsigned long long)stats.stream_scans, (unsigned long long)stats.module_misses );
+
+        /* Module lifetime: unloading drops the cached entry on the next lookup. */
+        FreeLibrary( neg_mod );
+        neg_mod = NULL;
+    }
+    if (neg_path[0])
+    {
+        HMODULE stale;
+        p_reset();
+        stale = LoadLibraryExW( neg_path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH );
+        ok( !!stale, "reload negative module failed\n" );
+        if (stale)
+        {
+            hr = p_probe( stale, L"Wine.Test.MdaCache.StaleA", 1, &key );
+            ok( hr == S_FALSE, "stale setup probe returned %#lx\n", hr );
+            p_stats( (UINT64 *)&stats );
+            before = stats.module_invalidations;
+            FreeLibrary( stale );
+            hr = p_probe( stale, L"Wine.Test.MdaCache.StaleA", 1, &key );
+            ok( FAILED(hr), "probe on unloaded module returned %#lx\n", hr );
+            p_stats( (UINT64 *)&stats );
+            ok( stats.module_invalidations == before + 1,
+                "unload invalidation %llu -> %llu\n",
+                (unsigned long long)before, (unsigned long long)stats.module_invalidations );
+        }
+        DeleteFileW( neg_path );
+    }
+
+    /* Positive MDA stream cache: candidate extraction and binder evaluation happen
+     * once per module; exact/generic classes share the cached evaluation, repeats hit
+     * per-class results, and both miss kinds are cached. */
+    ok( build_mda_test_dll( pos_path, ARRAY_SIZE( pos_path ), TRUE ),
+        "could not build positive MDA test dll\n" );
+    if (pos_path[0])
+    {
+        pos_mod = LoadLibraryExW( pos_path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH );
+        ok( !!pos_mod, "LoadLibraryExW(%s) failed, error %lu\n", debugstr_w(pos_path), GetLastError() );
+    }
+    if (pos_mod)
+    {
+        p_reset();
+        hr = p_probe( pos_mod, L"Wine.Test.MdaCache.PosA", 1, &key );
+        ok( hr == S_FALSE, "positive module first probe returned %#lx\n", hr );
+        p_stats( (UINT64 *)&stats );
+        ok( stats.module_misses == 1 && stats.stream_scans == 1 && stats.probe_misses == 1
+                && stats.candidate_evals == 1,
+            "pos first probe misses %llu scans %llu probe_miss %llu evals %llu\n",
+            (unsigned long long)stats.module_misses, (unsigned long long)stats.stream_scans,
+            (unsigned long long)stats.probe_misses, (unsigned long long)stats.candidate_evals );
+
+        hr = p_probe( pos_mod, L"Wine.Test.MdaCache.PosA", 1, &key );
+        ok( hr == S_FALSE, "positive repeat probe returned %#lx\n", hr );
+        p_stats( (UINT64 *)&stats );
+        ok( stats.probe_hits == 1 && stats.candidate_evals == 1 && stats.stream_scans == 1,
+            "pos repeat hits %llu evals %llu scans %llu\n",
+            (unsigned long long)stats.probe_hits, (unsigned long long)stats.candidate_evals,
+            (unsigned long long)stats.stream_scans );
+
+        hr = p_probe( pos_mod, L"Wine.Test.MdaCache.PosB", 1, &key );
+        ok( hr == S_FALSE, "positive second class returned %#lx\n", hr );
+        p_stats( (UINT64 *)&stats );
+        ok( stats.probe_misses == 2 && stats.candidate_evals == 1
+                && stats.module_hits == 2,
+            "pos second class misses %llu evals %llu module hits %llu\n",
+            (unsigned long long)stats.probe_misses, (unsigned long long)stats.candidate_evals,
+            (unsigned long long)stats.module_hits );
+        hr = p_probe( pos_mod, L"Wine.Test.MdaCache.PosB", 1, &key );
+        ok( hr == S_FALSE, "positive second repeat returned %#lx\n", hr );
+        p_stats( (UINT64 *)&stats );
+        ok( stats.probe_hits == 2 && stats.candidate_evals == 1,
+            "pos second repeat hits %llu evals %llu\n",
+            (unsigned long long)stats.probe_hits, (unsigned long long)stats.candidate_evals );
+
+        /* Generic pass is keyed by strict too: strict=0 probes separately. */
+        hr = p_probe( pos_mod, L"Wine.Test.MdaCache.PosB", 0, &key );
+        ok( hr == S_FALSE, "positive generic probe returned %#lx\n", hr );
+        p_stats( (UINT64 *)&stats );
+        ok( stats.probe_misses == 3 && stats.candidate_evals == 1,
+            "pos generic miss %llu evals %llu\n",
+            (unsigned long long)stats.probe_misses, (unsigned long long)stats.candidate_evals );
+        hr = p_probe( pos_mod, L"Wine.Test.MdaCache.PosB", 0, &key );
+        ok( hr == S_FALSE, "positive generic repeat returned %#lx\n", hr );
+        p_stats( (UINT64 *)&stats );
+        ok( stats.probe_hits == 3, "pos generic repeat hits %llu\n",
+            (unsigned long long)stats.probe_hits );
+
+        p_invalidate( pos_mod );
+        hr = p_probe( pos_mod, L"Wine.Test.MdaCache.PosA", 1, &key );
+        ok( hr == S_FALSE, "positive after invalidate returned %#lx\n", hr );
+        p_stats( (UINT64 *)&stats );
+        ok( stats.stream_scans == 2 && stats.candidate_evals == 2,
+            "pos after invalidate scans %llu evals %llu\n",
+            (unsigned long long)stats.stream_scans, (unsigned long long)stats.candidate_evals );
+        FreeLibrary( pos_mod );
+        pos_mod = NULL;
+    }
+    if (pos_path[0]) DeleteFileW( pos_path );
+    p_reset();
+}
+
+static void test_rpc_wait_registration(void)
+{
+    void (WINAPI *p_wait)(HANDLE, DWORD) = NULL;
+    HMODULE combase = GetModuleHandleW( L"combase.dll" );
+    ULONGLONG t0, elapsed;
+    HANDLE event;
+
+    ok( !!combase, "no combase module\n" );
+    if (!combase) return;
+    p_wait = (void *)GetProcAddress( combase, "WINE_rpc_test_wait_registration" );
+    ok( !!p_wait, "WINE_rpc_test_wait_registration not exported\n" );
+    if (!p_wait) return;
+
+    /* Without a server handle the wait must still hold the full timeout window
+     * without polling GetTickCount in a tight loop. */
+    t0 = GetTickCount64();
+    p_wait( NULL, 120 );
+    elapsed = GetTickCount64() - t0;
+    ok( elapsed >= 100, "no-handle wait returned after %llu ms\n", (unsigned long long)elapsed );
+    ok( elapsed < 1500, "no-handle wait overshot to %llu ms\n", (unsigned long long)elapsed );
+
+    /* With a process-like handle that signals early, the wait returns promptly
+     * (the launched-server exit branch). */
+    event = CreateEventW( NULL, TRUE, FALSE, NULL );
+    ok( !!event, "CreateEventW failed, error %lu\n", GetLastError() );
+    if (event)
+    {
+        SetEvent( event );
+        t0 = GetTickCount64();
+        p_wait( event, 1000 );
+        elapsed = GetTickCount64() - t0;
+        ok( elapsed < 500, "signaled-handle wait took %llu ms\n", (unsigned long long)elapsed );
+        CloseHandle( event );
+    }
+}
+
 START_TEST(roapi)
 {
     BOOL ret;
@@ -2709,6 +3006,8 @@ START_TEST(roapi)
     test_RoGetErrorReportingFlags();
     test_factory_cache_never_caches_pointer();
     test_provider_failure_not_masked_by_fallback();
+    test_mda_probe_cache();
+    test_rpc_wait_registration();
 
     SetLastError(0xdeadbeef);
     {

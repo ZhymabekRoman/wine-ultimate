@@ -255,38 +255,153 @@ static void seed_interop_projection( const WCHAR *class_name )
     RegCloseKey( hkey );
 }
 
-/* Scan a GUID-bearing MDA stream (Guid heap raw records, or blob heap 16-byte
- * GuidAttribute blobs) and hand every GUID-shaped record to the RHBinder class-object
- * map.  The record whose instantiated factory reports this runtime-class name through
- * IInspectable::GetRuntimeClassName is the binder key.  In strict mode only that
- * name-matching record is accepted (the binder's class-specific factory, whose
- * instantiated RCW carries the projection class-info/RID that .NET Native's
- * WinRTInitNativeClass requires); the generic no-name factory is accepted only in the
- * fallback pass. */
-static HRESULT probe_guid_region( const uint8_t *region, DWORD len, int is_blob, int strict,
-                                  const WCHAR *class_name,
-                                  HRESULT (WINAPI *pGetClassObject)(REFCLSID, REFIID, void **),
-                                  const void *not_vtbl, GUID *key )
+/* Records one GUID-shaped MDA candidate and its cached binder evaluation.  Each
+ * candidate is handed to the RHBinder class-object map once; the record whose
+ * instantiated factory reports a runtime-class name through
+ * IInspectable::GetRuntimeClassName is matched against every requested class from
+ * the cached outcome instead of re-probing the image for each activation. */
+struct mda_candidate
 {
-    static WCHAR cached[64];
-    GUID fallback = guid_zero;
-    int have_fallback = 0;
-    DWORD i;
+    GUID guid;
+    UINT8 evaluated;
+    UINT8 accepted;
+    UINT8 has_name;
+    UINT8 reserved;
+    void *vtbl;
+    WCHAR *runtime_name;
+};
+
+struct mda_stream_cache
+{
+    uint32_t off, sz;
+    int is_blob;
+    struct mda_candidate *candidates;
+    DWORD candidate_count;
+};
+
+struct mda_result_entry
+{
+    struct mda_result_entry *next;
+    WCHAR *class_name;
+    int strict;
+    HRESULT hr;
+    GUID key;
+};
+
+struct mda_module_entry
+{
+    struct mda_module_entry *next;
+    HMODULE module;
+    WCHAR path[MAX_PATH];
+    ULARGE_INTEGER file_size;
+    FILETIME write_time;
+    int stream_count;
+    struct mda_stream_cache streams[2];
+    struct mda_result_entry *results;
+};
+
+struct mda_cache_stats
+{
+    UINT64 module_misses;
+    UINT64 module_hits;
+    UINT64 module_invalidations;
+    UINT64 negative_module_hits;
+    UINT64 probe_misses;
+    UINT64 probe_hits;
+    UINT64 stream_scans;
+    UINT64 candidate_evals;
+};
+
+static CRITICAL_SECTION mda_cache_cs = { NULL, -1, 0, 0, 0, 0 };
+static struct mda_module_entry *mda_modules;
+static struct mda_cache_stats mda_stats;
+
+static void mda_free_module_entry( struct mda_module_entry *entry )
+{
+    struct mda_result_entry *res, *next_res;
+    int i;
+
+    for (i = 0; i < entry->stream_count; i++)
+    {
+        DWORD j;
+        for (j = 0; j < entry->streams[i].candidate_count; j++)
+            free( entry->streams[i].candidates[j].runtime_name );
+        free( entry->streams[i].candidates );
+    }
+    for (res = entry->results; res; res = next_res)
+    {
+        next_res = res->next;
+        free( res->class_name );
+        free( res );
+    }
+    free( entry );
+}
+
+static BOOL mda_module_identity( HMODULE module, WCHAR *path, ULARGE_INTEGER *file_size,
+                                 FILETIME *write_time )
+{
+    WIN32_FILE_ATTRIBUTE_DATA attrs;
+    DWORD len;
+
+    len = GetModuleFileNameW( module, path, MAX_PATH );
+    if (!len || len >= MAX_PATH) return FALSE;
+    if (!GetFileAttributesExW( path, GetFileExInfoStandard, &attrs )) return FALSE;
+    file_size->LowPart = attrs.nFileSizeLow;
+    file_size->HighPart = attrs.nFileSizeHigh;
+    *write_time = attrs.ftLastWriteTime;
+    return TRUE;
+}
+
+/* Find the module cache entry, evicting it when the handle no longer names the same
+ * loaded image (unload, reuse of the handle value, or an on-disk replacement). */
+static struct mda_module_entry *mda_cache_find_module_locked( HMODULE module )
+{
+    WCHAR path[MAX_PATH];
+    ULARGE_INTEGER file_size;
+    FILETIME write_time;
+    BOOL identity_ok = mda_module_identity( module, path, &file_size, &write_time );
+    struct mda_module_entry **link = &mda_modules;
+    struct mda_module_entry *entry;
+
+    while ((entry = *link))
+    {
+        if (entry->module == module)
+        {
+            if (!identity_ok || wcsicmp( path, entry->path )
+                    || entry->file_size.QuadPart != file_size.QuadPart
+                    || CompareFileTime( &write_time, &entry->write_time ))
+            {
+                *link = entry->next;
+                mda_free_module_entry( entry );
+                mda_stats.module_invalidations++;
+                return NULL;
+            }
+            return entry;
+        }
+        link = &entry->next;
+    }
+    return NULL;
+}
+
+/* Collect the GUID-shaped records of one MDA stream once: a blob heap GuidAttribute
+ * carries a 0x10 prefix byte and a raw Guid heap record advances 4 bytes per slot.
+ * The record shape and zero-key filter are identical to the per-probe scan. */
+static HRESULT mda_collect_stream_candidates( const uint8_t *region, DWORD len, int is_blob,
+                                              struct mda_candidate **out, DWORD *count )
+{
+    struct mda_candidate *arr;
+    DWORD i, n = 0, k = 0;
 
     for (i = is_blob ? 1 : 0; i + 16 <= len; i += is_blob ? 1 : 4)
     {
         const uint8_t *g = region + i;
-        uint16_t dver = *(const uint16_t *)(g + 4);
+        uint16_t dver;
         GUID guid;
-        IClassFactory *factory = NULL;
-        IInspectable *inspectable = NULL;
-        HSTRING class_hstr = NULL;
-        void *vtbl = NULL;
 
         if (is_blob && region[i - 1] != 0x10) continue;
+        memcpy( &dver, g + 4, sizeof(dver) );
         if ((dver >> 12) < 1 || (dver >> 12) > 15) continue;
         if ((g[8] & 0xc0) != 0x80) continue;
-
         memcpy( &guid, g, sizeof(guid) );
         /* The all-zero key is the binder's generic factory: it accepts the key and
          * its instances report the class name the caller last asked for, so it
@@ -296,48 +411,292 @@ static HRESULT probe_guid_region( const uint8_t *region, DWORD len, int is_blob,
             TRACE( "MDA probe: skipping the zero generic key\n" );
             continue;
         }
-        if (SUCCEEDED( pGetClassObject( &guid, &IID_IClassFactory, (void **)&factory ) ) && factory)
-            TRACE("MDA probe: binder accepted raw guid %s\n", debugstr_guid( &guid ) );
-        else
+        n++;
+    }
+    if (!n)
+    {
+        *out = NULL;
+        *count = 0;
+        return S_OK;
+    }
+    if (!(arr = calloc( n, sizeof(*arr) ))) return E_OUTOFMEMORY;
+    for (i = is_blob ? 1 : 0; i + 16 <= len; i += is_blob ? 1 : 4)
+    {
+        const uint8_t *g = region + i;
+        uint16_t dver;
+        GUID guid;
+
+        if (is_blob && region[i - 1] != 0x10) continue;
+        memcpy( &dver, g + 4, sizeof(dver) );
+        if ((dver >> 12) < 1 || (dver >> 12) > 15) continue;
+        if ((g[8] & 0xc0) != 0x80) continue;
+        memcpy( &guid, g, sizeof(guid) );
+        if (!memcmp( &guid, &guid_zero, sizeof(guid) )) continue;
+        arr[k++].guid = guid;
+    }
+    *out = arr;
+    *count = n;
+    return S_OK;
+}
+
+/* Parse the MDA directory and its two binder-key streams one time per loaded module.
+ * The mapping is released immediately: later probes iterate cached candidate GUIDs
+ * instead of re-mapping and re-scanning the 1.3-1.7 MB image for every class.  A
+ * module with no version-3/12-stream directory caches stream_count == 0 (negative). */
+static HRESULT mda_cache_add_module_locked( HMODULE module, struct mda_module_entry **out )
+{
+    HRESULT (WINAPI *pGetClassObject)(REFCLSID, REFIID, void **);
+    WCHAR path[MAX_PATH];
+    ULARGE_INTEGER file_size;
+    FILETIME write_time;
+    struct mda_module_entry *entry;
+    DWORD size, r;
+    HANDLE file, mapping;
+    uint8_t *view;
+    uint32_t version, count;
+    HRESULT hr = S_FALSE;
+
+    if (!mda_module_identity( module, path, &file_size, &write_time )) return E_FAIL;
+    if ((file = CreateFileW( path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                             OPEN_EXISTING, 0, NULL )) == INVALID_HANDLE_VALUE)
+        return HRESULT_FROM_WIN32( GetLastError() );
+    size = GetFileSize( file, NULL );
+    mapping = CreateFileMappingW( file, NULL, PAGE_WRITECOPY, 0, 0, NULL );
+    CloseHandle( file );
+    if (!mapping) return E_OUTOFMEMORY;
+    view = MapViewOfFile( mapping, FILE_MAP_READ, 0, 0, 0 );
+    CloseHandle( mapping );
+    if (!view) return E_OUTOFMEMORY;
+    if (size < 0x700) { UnmapViewOfFile( view ); return E_UNEXPECTED; }
+
+    pGetClassObject = (void *)GetProcAddress( module, "DllGetClassObject" );
+    if (!pGetClassObject) { UnmapViewOfFile( view ); return E_FAIL; }
+
+    if (!(entry = calloc( 1, sizeof(*entry) )))
+    {
+        UnmapViewOfFile( view );
+        return E_OUTOFMEMORY;
+    }
+    entry->module = module;
+    wcscpy( entry->path, path );
+    entry->file_size = file_size;
+    entry->write_time = write_time;
+
+    for (r = 0; r + 8 + 12 * 8 <= size; r += 4)
+    {
+        const uint32_t *dir;
+        DWORD i;
+
+        memcpy( &version, view + r, sizeof(version) );
+        memcpy( &count, view + r + 4, sizeof(count) );
+        if (version != 3 || count != 12) continue;
+        TRACE("MDA probe: directory at %lu in %s\n", r, debugstr_w( path ) );
+        dir = (const uint32_t *)(view + r + 8);
+        for (i = 0; i < 12; i++)
         {
-            factory = NULL;
-            if (FAILED( StringFromGUID2( &guid, cached, ARRAY_SIZE( cached ) ) )) continue;
-            if (FAILED( pGetClassObject( (REFCLSID)cached, &IID_IClassFactory, (void **)&factory ) ) || !factory)
-                continue;
-            TRACE("MDA probe: binder accepted string form %s\n", debugstr_w( cached ) );
+            uint32_t off = dir[i * 2], sz = dir[i * 2 + 1];
+            struct mda_stream_cache *stream;
+            struct mda_candidate *candidates = NULL;
+            DWORD candidate_count = 0;
+
+            if (off + (uint64_t)sz > size || sz < 16) continue;
+            /* Only the Guid heap (stream 3) and the blob heap (stream 2,
+             * which carries the 16-byte GuidAttribute blobs) hold binder
+             * class keys.  The type/method/string heaps are tens of MB of
+             * guid-shaped noise; probing them walks ~100 MB per activation
+             * (19 s per class on a 52 MB .NET Native image) while the
+             * binder's generic factory false-accepts any guid found there,
+             * so restricting the probe both bounds the cost and removes
+             * the noise. */
+            if (i != 2 && i != 3) continue;
+            if (entry->stream_count >= ARRAY_SIZE(entry->streams)) continue;
+            hr = mda_collect_stream_candidates( view + off, sz, i == 2,
+                                                &candidates, &candidate_count );
+            if (FAILED(hr)) break;
+            stream = &entry->streams[entry->stream_count++];
+            stream->off = off;
+            stream->sz = sz;
+            stream->is_blob = i == 2;
+            stream->candidates = candidates;
+            stream->candidate_count = candidate_count;
         }
-        if (SUCCEEDED( IClassFactory_CreateInstance( factory, NULL, &IID_IInspectable, (void **)&inspectable ) )
-            && inspectable)
+        break;
+    }
+    UnmapViewOfFile( view );
+    if (FAILED(hr))
+    {
+        mda_free_module_entry( entry );
+        return hr;
+    }
+    if (entry->stream_count)
+    {
+        entry->next = mda_modules;
+        mda_modules = entry;
+        mda_stats.module_misses++;
+        mda_stats.stream_scans++;
+        *out = entry;
+        return S_OK;
+    }
+    mda_free_module_entry( entry );
+    /* Module without an MDA directory: cache a negative entry so repeated class
+     * probes skip the full-image directory scan entirely. */
+    if (!(entry = calloc( 1, sizeof(*entry) ))) return E_OUTOFMEMORY;
+    entry->module = module;
+    wcscpy( entry->path, path );
+    entry->file_size = file_size;
+    entry->write_time = write_time;
+    entry->next = mda_modules;
+    mda_modules = entry;
+    mda_stats.module_misses++;
+    mda_stats.stream_scans++;
+    *out = entry;
+    return S_OK;
+}
+
+static struct mda_result_entry *mda_cache_find_result_locked( struct mda_module_entry *entry,
+                                                              const WCHAR *class_name, int strict )
+{
+    struct mda_result_entry *res;
+
+    for (res = entry->results; res; res = res->next)
+        if (res->strict == strict && !wcscmp( res->class_name, class_name ))
+            return res;
+    return NULL;
+}
+
+static void mda_cache_store_result_locked( struct mda_module_entry *entry, const WCHAR *class_name,
+                                           int strict, HRESULT hr, const GUID *key )
+{
+    struct mda_result_entry *res;
+    size_t len = wcslen( class_name );
+
+    if (!(res = calloc( 1, sizeof(*res) ))) return;
+    if (!(res->class_name = malloc( (len + 1) * sizeof(WCHAR) )))
+    {
+        free( res );
+        return;
+    }
+    memcpy( res->class_name, class_name, (len + 1) * sizeof(WCHAR) );
+    res->strict = strict;
+    res->hr = hr;
+    res->key = *key;
+    res->next = entry->results;
+    entry->results = res;
+}
+
+/* Hand one GUID-shaped record to the RHBinder class-object map once and cache what
+ * its factory reports.  The raw GUID and its string form are both tried, mirroring
+ * the per-probe walk this replaces. */
+static void mda_candidate_eval( struct mda_candidate *cand,
+                                HRESULT (WINAPI *pGetClassObject)(REFCLSID, REFIID, void **) )
+{
+    WCHAR cached[64];
+    IClassFactory *factory = NULL;
+    IInspectable *inspectable = NULL;
+    HSTRING class_hstr = NULL;
+    void *vtbl = NULL;
+    const WCHAR *raw;
+    WCHAR *name;
+    size_t len;
+
+    if (cand->evaluated) return;
+    mda_stats.candidate_evals++;
+
+    if (SUCCEEDED( pGetClassObject( &cand->guid, &IID_IClassFactory, (void **)&factory ) ) && factory)
+        TRACE("MDA probe: binder accepted raw guid %s\n", debugstr_guid( &cand->guid ) );
+    else
+    {
+        factory = NULL;
+        if (FAILED( StringFromGUID2( &cand->guid, cached, ARRAY_SIZE( cached ) ) ))
         {
-            vtbl = *(void **)inspectable;
-            IInspectable_GetRuntimeClassName( inspectable, &class_hstr );
-            IInspectable_Release( inspectable );
+            cand->evaluated = 1;
+            cand->accepted = 0;
+            return;
         }
-        IClassFactory_Release( factory );
-        if (class_hstr)
+        if (FAILED( pGetClassObject( (REFCLSID)cached, &IID_IClassFactory, (void **)&factory ) ) || !factory)
         {
-            TRACE("MDA probe: factory %s reports class %s\n", debugstr_guid( &guid ),
-                  debugstr_w( WindowsGetStringRawBuffer( class_hstr, NULL ) ) );
-            if (wcsicmp( WindowsGetStringRawBuffer( class_hstr, NULL ), class_name ) == 0)
+            cand->evaluated = 1;
+            cand->accepted = 0;
+            return;
+        }
+        TRACE("MDA probe: binder accepted string form %s\n", debugstr_w( cached ) );
+    }
+    cand->accepted = 1;
+
+    if (SUCCEEDED( IClassFactory_CreateInstance( factory, NULL, &IID_IInspectable, (void **)&inspectable ) )
+        && inspectable)
+    {
+        vtbl = *(void **)inspectable;
+        IInspectable_GetRuntimeClassName( inspectable, &class_hstr );
+        IInspectable_Release( inspectable );
+    }
+    IClassFactory_Release( factory );
+
+    if (class_hstr)
+    {
+        raw = WindowsGetStringRawBuffer( class_hstr, NULL );
+        TRACE("MDA probe: factory %s reports class %s\n", debugstr_guid( &cand->guid ),
+              debugstr_w( raw ) );
+        len = raw ? wcslen( raw ) : 0;
+        if (!(name = malloc( (len + 1) * sizeof(WCHAR) )))
+        {
+            WindowsDeleteString( class_hstr );
+            cand->has_name = 1;
+            cand->runtime_name = NULL;
+            cand->vtbl = vtbl;
+            cand->evaluated = 1;
+            return;
+        }
+        if (raw) memcpy( name, raw, len * sizeof(WCHAR) );
+        name[len] = 0;
+        WindowsDeleteString( class_hstr );
+        cand->has_name = 1;
+        cand->runtime_name = name;
+    }
+    else
+    {
+        cand->has_name = 0;
+        cand->runtime_name = NULL;
+    }
+    cand->vtbl = vtbl;
+    cand->evaluated = 1;
+}
+
+static HRESULT mda_match_stream_cache( struct mda_stream_cache *stream, int strict_pass,
+                                       const WCHAR *class_name, const void *not_vtbl,
+                                       HRESULT (WINAPI *pGetClassObject)(REFCLSID, REFIID, void **),
+                                       GUID *key )
+{
+    GUID fallback = guid_zero;
+    int have_fallback = 0;
+    DWORD i;
+
+    for (i = 0; i < stream->candidate_count; i++)
+    {
+        struct mda_candidate *cand = &stream->candidates[i];
+
+        mda_candidate_eval( cand, pGetClassObject );
+        if (!cand->evaluated || !cand->accepted) continue;
+        if (cand->has_name)
+        {
+            if (cand->runtime_name && wcsicmp( cand->runtime_name, class_name ) == 0)
             {
-                WindowsDeleteString( class_hstr );
-                if (!not_vtbl || (vtbl && vtbl != not_vtbl))
+                if (!not_vtbl || (cand->vtbl && cand->vtbl != not_vtbl))
                 {
-                    *key = guid;
+                    *key = cand->guid;
                     return S_OK;
                 }
                 /* A key the binder serves from its generic in-proc factory keeps the
                  * shared stub projection vtable; keep it as fallback, a key whose
                  * instance carries a class-specific vtable is preferred. */
-                if (!have_fallback) { fallback = guid; have_fallback = 1; }
+                if (!have_fallback) { fallback = cand->guid; have_fallback = 1; }
             }
-            WindowsDeleteString( class_hstr );
         }
-        else if (!strict)
+        else if (!strict_pass)
         {
             /* A factory the binder accepts but that reports no runtime class name is
              * the binder's generic in-proc factory; it serves this module's classes. */
-            *key = guid;
+            *key = cand->guid;
             return S_OK;
         }
     }
@@ -356,90 +715,163 @@ static HRESULT mda_guid_probe( HMODULE module, const WCHAR *class_name, int stri
  * index 3) and as 16-byte GuidAttribute blobs in the blob heap (stream index 2).  When
  * the registry CLSID and the type-GUID chain both miss, probe both streams and keep
  * the key whose factory instance reports this class name; seed it into the AppModel
- * registry (ActivatableClassId\\<class>\\CLSID) so later activations skip the scan. */
+ * registry (ActivatableClassId\\<class>\\CLSID) so later activations skip the scan.
+ * The parsed directory, candidate records and per-(module, class, strict) outcome are
+ * cached for the module's lifetime and dropped when the loaded image changes. */
 static HRESULT mda_guid_probe( HMODULE module, const WCHAR *class_name, int strict,
                                 const void *not_vtbl, GUID *key )
 {
     HRESULT (WINAPI *pGetClassObject)(REFCLSID, REFIID, void **);
-    WCHAR path[MAX_PATH];
-    DWORD size, i, r;
-    HANDLE file, mapping;
-    uint8_t *view;
-    uint32_t version, count;
+    struct mda_module_entry *entry;
+    struct mda_result_entry *res;
+    HRESULT hr;
+    int pass, sidx;
+    BOOL cache_hit = FALSE;
 
     *key = guid_zero;
 
-    if (!GetModuleFileNameW( module, path, ARRAY_SIZE( path ) )) return E_FAIL;
-    if ((file = CreateFileW( path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                             OPEN_EXISTING, 0, NULL )) == INVALID_HANDLE_VALUE)
-        return HRESULT_FROM_WIN32( GetLastError() );
-    size = GetFileSize( file, NULL );
-    mapping = CreateFileMappingW( file, NULL, PAGE_WRITECOPY, 0, 0, NULL );
-    CloseHandle( file );
-    if (!mapping) return E_OUTOFMEMORY;
-    view = MapViewOfFile( mapping, FILE_MAP_READ, 0, 0, 0 );
-    CloseHandle( mapping );
-    if (!view) return E_OUTOFMEMORY;
-    if (size < 0x700) { UnmapViewOfFile( view ); return E_UNEXPECTED; }
+    EnterCriticalSection( &mda_cache_cs );
+
+    if (!(entry = mda_cache_find_module_locked( module )))
+    {
+        hr = mda_cache_add_module_locked( module, &entry );
+        if (FAILED( hr ))
+        {
+            LeaveCriticalSection( &mda_cache_cs );
+            return hr;
+        }
+    }
+    else
+    {
+        cache_hit = TRUE;
+        mda_stats.module_hits++;
+    }
+
+    if (!entry->stream_count)
+    {
+        if (cache_hit) mda_stats.negative_module_hits++;
+        TRACE("MDA probe: negative module cache %s (%s)\n", debugstr_w( class_name ),
+              cache_hit ? "cached" : "scan" );
+        LeaveCriticalSection( &mda_cache_cs );
+        return S_FALSE;
+    }
+
+    if ((res = mda_cache_find_result_locked( entry, class_name, strict )))
+    {
+        mda_stats.probe_hits++;
+        *key = res->key;
+        hr = res->hr;
+        if (hr == S_OK && memcmp( key, &guid_zero, sizeof(*key) ))
+        {
+            WCHAR cached[64];
+            if (SUCCEEDED( StringFromGUID2( key, cached, ARRAY_SIZE( cached ) ) ))
+                seed_inproc_clsid( class_name, cached );
+        }
+        TRACE("MDA probe: result cache hit for %s (%s)\n", debugstr_w( class_name ),
+              debugstr_guid( key ) );
+        LeaveCriticalSection( &mda_cache_cs );
+        return hr;
+    }
+    mda_stats.probe_misses++;
+    TRACE("MDA probe: probe cache miss for %s strict %d\n", debugstr_w( class_name ), strict);
 
     pGetClassObject = (void *)GetProcAddress( module, "DllGetClassObject" );
-    if (!pGetClassObject) { UnmapViewOfFile( view ); return E_FAIL; }
-
-    version = 0;
-    count = 0;
-    for (r = 0; r + 8 + 12 * 8 <= size; r += 4)
+    if (!pGetClassObject)
     {
-        const uint32_t *dir;
-        version = *(const uint32_t *)(view + r);
-        count = *(const uint32_t *)(view + r + 4);
-        if (version != 3 || count != 12) continue;
-        TRACE("MDA probe: directory at %lu in %s\n", r, debugstr_w( path ) );
-        dir = (const uint32_t *)(view + r + 8);
-        for (r = 0; r < (strict ? 1 : 2); r++)
-        {
-            int strict_pass = !r;
-            for (i = 0; i < 12; i++)
-            {
-                HRESULT hr;
-                uint32_t off = dir[i * 2], sz = dir[i * 2 + 1];
-                if (off + (uint64_t)sz > size || sz < 16) continue;
-                /* Only the Guid heap (stream 3) and the blob heap (stream 2,
-                 * which carries the 16-byte GuidAttribute blobs) hold binder
-                 * class keys.  The type/method/string heaps are tens of MB of
-                 * guid-shaped noise; probing them walks ~100 MB per activation
-                 * (19 s per class on a 52 MB .NET Native image) while the
-                 * binder's generic factory false-accepts any guid found there,
-                 * so restricting the probe both bounds the cost and removes
-                 * the noise. */
-                if (i != 2 && i != 3) continue;
-                hr = probe_guid_region( view + off, sz, i == 2, strict_pass,
-                                        class_name, pGetClassObject, not_vtbl, key );
-                if (hr != S_OK) continue;
-                /* A zero key is a false match: the binder's generic factory answers
-                 * any key and its instances report whatever class name was last
-                 * asked for.  Treat the whole probe as a miss — seeding or returning
-                 * it would write a zero CLSID, and scanning on would only repeat the
-                 * false match across the module's remaining streams. */
-                if (!memcmp( key, &guid_zero, sizeof(*key) ))
-                {
-                    UnmapViewOfFile( view );
-                    return S_FALSE;
-                }
-                {
-                    WCHAR cached[64];
-                    if (SUCCEEDED( StringFromGUID2( key, cached, ARRAY_SIZE( cached ) ) ))
-                        seed_inproc_clsid( class_name, cached );
-                    TRACE("MDA probe: matched %s -> %s (%s)\n", debugstr_w( class_name ),
-                          debugstr_guid( key ), strict_pass ? "exact" : "generic" );
-                    UnmapViewOfFile( view );
-                    return S_OK;
-                }
-            }
-        }
-        break;
+        LeaveCriticalSection( &mda_cache_cs );
+        return E_FAIL;
     }
-    UnmapViewOfFile( view );
-    return S_FALSE;
+
+    hr = S_FALSE;
+    for (pass = 0; pass < (strict ? 1 : 2); pass++)
+    {
+        int strict_pass = !pass;
+        for (sidx = 0; sidx < entry->stream_count; sidx++)
+        {
+            hr = mda_match_stream_cache( &entry->streams[sidx], strict_pass,
+                                         class_name, not_vtbl, pGetClassObject, key );
+            if (hr != S_OK) continue;
+            /* A zero key is a false match: the binder's generic factory answers
+             * any key and its instances report whatever class name was last
+             * asked for.  Treat the whole probe as a miss — seeding or returning
+             * it would write a zero CLSID, and scanning on would only repeat the
+             * false match across the module's remaining streams. */
+            if (!memcmp( key, &guid_zero, sizeof(*key) ))
+            {
+                hr = S_FALSE;
+                break;
+            }
+            {
+                WCHAR cached[64];
+                if (SUCCEEDED( StringFromGUID2( key, cached, ARRAY_SIZE( cached ) ) ))
+                    seed_inproc_clsid( class_name, cached );
+                TRACE("MDA probe: matched %s -> %s (%s)\n", debugstr_w( class_name ),
+                      debugstr_guid( key ), strict_pass ? "exact" : "generic" );
+            }
+            mda_cache_store_result_locked( entry, class_name, strict, S_OK, key );
+            LeaveCriticalSection( &mda_cache_cs );
+            return S_OK;
+        }
+        if (hr != S_FALSE) break;
+    }
+    if (hr != S_OK)
+    {
+        hr = S_FALSE;
+        mda_cache_store_result_locked( entry, class_name, strict, hr, &guid_zero );
+    }
+    LeaveCriticalSection( &mda_cache_cs );
+    return hr;
+}
+
+/* Test hooks: reset/clear cache, read counters, invalidate one module entry (the
+ * lifetime invalidation path also runs automatically when validation fails), and
+ * drive mda_guid_probe directly on a module/class pair. */
+void WINAPI WINE_roapi_mda_cache_reset(void)
+{
+    struct mda_module_entry *entry, *next;
+
+    EnterCriticalSection( &mda_cache_cs );
+    for (entry = mda_modules; entry; entry = next)
+    {
+        next = entry->next;
+        mda_free_module_entry( entry );
+    }
+    mda_modules = NULL;
+    memset( &mda_stats, 0, sizeof(mda_stats) );
+    LeaveCriticalSection( &mda_cache_cs );
+}
+
+void WINAPI WINE_roapi_mda_cache_stats( UINT64 *out )
+{
+    if (!out) return;
+    EnterCriticalSection( &mda_cache_cs );
+    memcpy( out, &mda_stats, sizeof(mda_stats) );
+    LeaveCriticalSection( &mda_cache_cs );
+}
+
+void WINAPI WINE_roapi_mda_cache_invalidate( HMODULE module )
+{
+    struct mda_module_entry **link = &mda_modules;
+    struct mda_module_entry *entry;
+
+    EnterCriticalSection( &mda_cache_cs );
+    while ((entry = *link))
+    {
+        if (entry->module == module)
+        {
+            *link = entry->next;
+            mda_free_module_entry( entry );
+            mda_stats.module_invalidations++;
+            continue;
+        }
+        link = &entry->next;
+    }
+    LeaveCriticalSection( &mda_cache_cs );
+}
+
+HRESULT WINAPI WINE_roapi_mda_probe( HMODULE module, const WCHAR *class_name, int strict, GUID *key )
+{
+    return mda_guid_probe( module, class_name, strict, NULL, key );
 }
 
 /* RHBinder images carry their class-object map as a CLSID array (parallel to the
