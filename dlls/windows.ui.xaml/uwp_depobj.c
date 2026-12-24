@@ -64,6 +64,111 @@ struct uwp_accel_entry *g_accel_entries = NULL;
 int g_accel_cnt = 0;
 static int g_accel_cap = 0;
 
+#define UWP_DP_NAME_LIST(X) \
+    X(AddTabButtonCommand) \
+    X(AddTabButtonCommandParameter) \
+    X(AutomationId) \
+    X(Background) \
+    X(BorderBrush) \
+    X(BorderThickness) \
+    X(CloseButtonOverlayMode) \
+    X(CloseButtonText) \
+    X(ColumnSpacing) \
+    X(Command) \
+    X(CommandParameter) \
+    X(CompactModeThresholdWidth) \
+    X(CompactPaneLength) \
+    X(Content) \
+    X(CornerRadius) \
+    X(DataContext) \
+    X(Date) \
+    X(DefaultButton) \
+    X(DisplayMemberPath) \
+    X(DisplayMode) \
+    X(ExpandedModeThresholdWidth) \
+    X(Flyout) \
+    X(FontFamily) \
+    X(FontSize) \
+    X(Foreground) \
+    X(FullDescription) \
+    X(Glyph) \
+    X(Header) \
+    X(HeaderPresenter) \
+    X(Height) \
+    X(HelpText) \
+    X(HorizontalAlignment) \
+    X(HorizontalContentAlignment) \
+    X(HorizontalOffset) \
+    X(Icon) \
+    X(ImageSource) \
+    X(IsActive) \
+    X(IsCalendarOpen) \
+    X(IsChecked) \
+    X(IsDropDownOpen) \
+    X(IsEnabled) \
+    X(IsExpanded) \
+    X(IsLightDismissEnabled) \
+    X(IsOn) \
+    X(IsOpen) \
+    X(IsPaneOpen) \
+    X(IsPaneToggleButtonVisible) \
+    X(IsSelected) \
+    X(IsSettingsVisible) \
+    X(IslandContent) \
+    X(IslandHeaderContent) \
+    X(IslandHeaderPresenter) \
+    X(IslandPresenter) \
+    X(ItemStatus) \
+    X(ItemTemplate) \
+    X(ItemTemplateSelector) \
+    X(ItemsSource) \
+    X(LocalizedControlType) \
+    X(Maximum) \
+    X(Minimum) \
+    X(Name) \
+    X(OpenPaneLength) \
+    X(Padding) \
+    X(PaneDisplayMode) \
+    X(PlaceholderText) \
+    X(PrimaryButtonText) \
+    X(RowSpacing) \
+    X(SecondaryButtonText) \
+    X(SelectedIndex) \
+    X(SelectedItem) \
+    X(Source) \
+    X(Style) \
+    X(Symbol) \
+    X(TabItemTemplate) \
+    X(TabItems) \
+    X(TabItemsSource) \
+    X(Tag) \
+    X(Text) \
+    X(Title) \
+    X(UriSource) \
+    X(Value) \
+    X(VerticalAlignment) \
+    X(VerticalContentAlignment) \
+    X(VerticalOffset) \
+    X(Visibility) \
+    X(Width)
+
+enum uwp_dp_name_id
+{
+    UWP_DPID_NONE = 0,
+#define UWP_DP_ENUM(n) UWP_DPID_##n,
+    UWP_DP_NAME_LIST(UWP_DP_ENUM)
+#undef UWP_DP_ENUM
+    UWP_DPID_COUNT
+};
+
+static inline BOOL uwp_prop_name_equal( const WCHAR *a, const WCHAR *b )
+{
+    for (; *a && *a == *b; a++, b++) ;
+    return *a == *b;
+}
+
+int uwp_dp_name_id( const WCHAR *name );
+
 struct uwp_element *uwp_find_owning_page( struct uwp_element *el )
 {
     struct uwp_element *cur = el;
@@ -275,8 +380,8 @@ HRESULT WINAPI uwp_do_GetValue( void *iface, void *dp, IInspectable **out )
         WARN( "TAP GetValue on %s (%s) dp=%p\n", debugstr_w(impl->class_name), debugstr_w(impl->name), dp );
 
     {
-        const WCHAR *dpn = xaml_dp_get_name( dp );
-        if (dpn[0] && !wcscmp( dpn, L"DataContext" ))
+        int dp_id = uwp_dp_name_id( xaml_dp_get_name( dp ) );
+        if (dp_id == UWP_DPID_DataContext)
         {
             struct uwp_element *cur;
             for (cur = impl; cur; cur = cur->parent)
@@ -289,34 +394,34 @@ HRESULT WINAPI uwp_do_GetValue( void *iface, void *dp, IInspectable **out )
                 }
             }
         }
-        if (dpn[0] && !wcscmp( dpn, L"Text" ) && uwp_has_text( impl ) &&
+        if (dp_id == UWP_DPID_Text && uwp_has_text( impl ) &&
             uwp_is_text_input( impl ))
         {
             *out = box_string_value( uwp_elem_text( impl ) );
             if (*out) return S_OK;
         }
-        if (dpn[0] && !wcscmp( dpn, L"Flyout" ) && impl->flyout)
+        if (dp_id == UWP_DPID_Flyout && impl->flyout)
         {
             *out = impl->flyout;
             IInspectable_AddRef( *out );
             return S_OK;
         }
-        if (dpn[0] && (!wcscmp( dpn, L"IsChecked" ) || !wcscmp( dpn, L"IsSelected" )))
+        if (dp_id == UWP_DPID_IsChecked || dp_id == UWP_DPID_IsSelected)
         {
             *out = box_bool_value( impl->is_checked == 1 ? TRUE : FALSE );
             if (*out) return S_OK;
         }
-        if (dpn[0] && !wcscmp( dpn, L"IsEnabled" ))
+        if (dp_id == UWP_DPID_IsEnabled)
         {
             *out = box_bool_value( impl->is_enabled ? TRUE : FALSE );
             if (*out) return S_OK;
         }
-        if (dpn[0] && !wcscmp( dpn, L"IsActive" ))
+        if (dp_id == UWP_DPID_IsActive)
         {
             *out = box_bool_value( impl->is_active ? TRUE : FALSE );
             if (*out) return S_OK;
         }
-        if (dpn[0] && !wcscmp( dpn, L"Visibility" ))
+        if (dp_id == UWP_DPID_Visibility)
         {
             *out = box_int32_value( impl->visibility );
             if (*out) return S_OK;
@@ -348,7 +453,7 @@ HRESULT WINAPI uwp_do_GetValue( void *iface, void *dp, IInspectable **out )
 static struct uwp_element *uwp_find_named_descendant( struct uwp_element *el, const WCHAR *name, int depth )
 {
     if (!el || !name || !name[0] || depth > 8) return NULL;
-    if (el->name[0] && !wcscmp( el->name, name )) return el;
+    if (el->name[0] && uwp_prop_name_equal( el->name, name )) return el;
     if (el->content)
     {
         struct uwp_element *ch = uwp_elem_from_any( el->content );
@@ -378,35 +483,116 @@ BOOL uwp_replace_iface( IInspectable **slot, IInspectable *val )
     return TRUE;
 }
 
-static BOOL uwp_wcs_in_table( const WCHAR *s, const WCHAR *const *table, size_t count )
+/* Property-name dispatch: the SetValue/sync paths compare the current property
+ * name against dozens of literals with wcscmp.  Map every name handled by the
+ * dependency-object dispatchers to a stable small id once (FNV-64 open-addressed
+ * table built at DLL attach), then compare ids (O(1)) instead of walking
+ * literal chains.  Names are case-sensitive and unknown names resolve to
+ * UWP_DPID_NONE, so matches are exactly the old wcscmp==0 set. */
+static const WCHAR *const g_dp_names[] =
 {
-    size_t i;
-    for (i = 0; i < count; i++)
-        if (!wcscmp( s, table[i] )) return TRUE;
-    return FALSE;
+#define UWP_DP_NAME(n) L"" #n,
+    UWP_DP_NAME_LIST(UWP_DP_NAME)
+#undef UWP_DP_NAME
+};
+
+#define UWP_DP_SLOTS 1024
+struct uwp_dp_slot
+{
+    ULONGLONG hash;
+    int id;
+};
+static struct uwp_dp_slot g_dp_slots[UWP_DP_SLOTS];
+static SRWLOCK g_dp_dispatch_lock = SRWLOCK_INIT;
+static BOOL g_dp_slots_ready = FALSE;
+
+static inline ULONGLONG uwp_dp_hash64( const WCHAR *s )
+{
+    ULONGLONG h = 14695981039346656037ULL;
+    for (; *s; s++)
+    {
+        h ^= (ULONGLONG)(UINT16)*s;
+        h *= 1099511628211ULL;
+    }
+    return h;
 }
 
-static BOOL uwp_substr_in_table( const WCHAR *s, const WCHAR *const *table, size_t count )
+void uwp_dp_dispatch_init( void )
 {
-    size_t i;
-    for (i = 0; i < count; i++)
-        if (wcsstr( s, table[i] )) return TRUE;
-    return FALSE;
+    unsigned int i;
+    AcquireSRWLockExclusive( &g_dp_dispatch_lock );
+    if (!g_dp_slots_ready)
+    {
+        for (i = 0; i < ARRAY_SIZE(g_dp_names); i++)
+        {
+            ULONGLONG h = uwp_dp_hash64( g_dp_names[i] );
+            UINT32 idx = (UINT32)(h & (UWP_DP_SLOTS - 1));
+            while (g_dp_slots[idx].id) idx = (idx + 1) & (UWP_DP_SLOTS - 1);
+            g_dp_slots[idx].hash = h;
+            g_dp_slots[idx].id = (int)i + 1;
+        }
+        g_dp_slots_ready = TRUE;
+    }
+    ReleaseSRWLockExclusive( &g_dp_dispatch_lock );
+}
+
+int uwp_dp_name_id( const WCHAR *name )
+{
+    ULONGLONG h;
+    UINT32 idx;
+
+    if (!name || !name[0]) return UWP_DPID_NONE;
+    if (!g_dp_slots_ready) uwp_dp_dispatch_init();
+    h = uwp_dp_hash64( name );
+    xaml_dispatch_stats.dp_name_calls++;
+    idx = (UINT32)(h & (UWP_DP_SLOTS - 1));
+    while (g_dp_slots[idx].id)
+    {
+        if (g_dp_slots[idx].hash == h &&
+            uwp_prop_name_equal( name, g_dp_names[g_dp_slots[idx].id - 1] ))
+        {
+            xaml_dispatch_stats.dp_name_hits++;
+            return g_dp_slots[idx].id;
+        }
+        idx = (idx + 1) & (UWP_DP_SLOTS - 1);
+    }
+    xaml_dispatch_stats.dp_name_misses++;
+    return UWP_DPID_NONE;
+}
+
+/* Test hooks: expose the property-name interning map and counters. */
+int uwp_test_dp_name_id( const WCHAR *name )
+{
+    return uwp_dp_name_id( name );
+}
+
+void uwp_test_dp_name_stats( UINT64 *out )
+{
+    if (!out) return;
+    out[0] = xaml_dispatch_stats.dp_name_calls;
+    out[1] = xaml_dispatch_stats.dp_name_hits;
+    out[2] = xaml_dispatch_stats.dp_name_misses;
 }
 
 void uwp_sa_add_tpl_binding( struct uwp_element *target_el, WORD pid, const WCHAR *src_prop, const WCHAR *target_prop )
 {
     struct uwp_style_anim_ext *tsa;
-    int i;
+    int sid, i;
     if (!target_el || !src_prop || !src_prop[0]) return;
     tsa = uwp_elem_ensure_style_anim( target_el );
     if (!tsa) return;
+    sid = uwp_dp_name_id( src_prop );
     for (i = 0; i < tsa->tpl_bind_cnt; i++)
     {
-        if (tsa->tpl_bindings[i].target_pid == pid && !wcscmp( tsa->tpl_bindings[i].src_prop, src_prop ))
+        if (tsa->tpl_bindings[i].target_pid == pid &&
+            (tsa->tpl_bindings[i].src_id ? tsa->tpl_bindings[i].src_id == sid
+                                         : uwp_prop_name_equal( tsa->tpl_bindings[i].src_prop, src_prop )))
         {
             if (target_prop && target_prop[0] && !tsa->tpl_bindings[i].target_prop[0])
+            {
                 lstrcpynW( tsa->tpl_bindings[i].target_prop, target_prop, ARRAY_SIZE(tsa->tpl_bindings[i].target_prop) );
+                tsa->tpl_bindings[i].target_id = uwp_dp_name_id( target_prop );
+            }
             return;
         }
     }
@@ -414,6 +600,8 @@ void uwp_sa_add_tpl_binding( struct uwp_element *target_el, WORD pid, const WCHA
                         tsa->tpl_bind_cnt + 1, sizeof(*tsa->tpl_bindings), 4 ))
         return;
     tsa->tpl_bindings[tsa->tpl_bind_cnt].target_pid = pid;
+    tsa->tpl_bindings[tsa->tpl_bind_cnt].src_id = sid;
+    tsa->tpl_bindings[tsa->tpl_bind_cnt].target_id = target_prop ? uwp_dp_name_id( target_prop ) : UWP_DPID_NONE;
     lstrcpynW( tsa->tpl_bindings[tsa->tpl_bind_cnt].src_prop, src_prop,
                ARRAY_SIZE(tsa->tpl_bindings[tsa->tpl_bind_cnt].src_prop) );
     lstrcpynW( tsa->tpl_bindings[tsa->tpl_bind_cnt].target_prop, target_prop ? target_prop : L"",
@@ -438,8 +626,10 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
 {
     WORD tpid = tb->target_pid;
     const WCHAR *tprop = tb->target_prop;
-    BOOL is_header = !wcscmp( tprop, L"Header" );
+    int tprop_id = tb->target_id;
+    BOOL is_header = (tprop_id == UWP_DPID_Header);
     BOOL node_vis = uwp_is_effectively_visible( node );
+    BOOL node_cp = (node->class_flags2 & UWP_CF2_CONTENT_PRESENTER) != 0;
     if (uwp_is_expander( node ) && is_header)
     {
         struct uwp_element *ve = val ? uwp_elem_from_any( val ) : NULL;
@@ -474,11 +664,11 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
     if (tpid == XBF_PROP_TEXTBLOCK_TEXT ||
         tpid == XBF_PROP_CONTENT ||
         tpid == XBF_PROP_FONTICON_GLYPH ||
-        !wcscmp( tprop, L"Content" ) || !wcscmp( tprop, L"Text" ) ||
-        (!wcscmp( node->class_name, L"Windows.UI.Xaml.Controls.ContentPresenter" ) && !tprop[0]))
+        tprop_id == UWP_DPID_Content || tprop_id == UWP_DPID_Text ||
+        (node_cp && !tprop[0]))
     {
-        struct uwp_element *ve = ((tpid == XBF_PROP_CONTENT || !wcscmp( tprop, L"Content" ) ||
-                                   !wcscmp( node->class_name, L"Windows.UI.Xaml.Controls.ContentPresenter" )) && val)
+        struct uwp_element *ve = ((tpid == XBF_PROP_CONTENT || tprop_id == UWP_DPID_Content ||
+                                   node_cp) && val)
                                  ? uwp_elem_from_any( val ) : NULL;
         if (ve && ve != node && ve != owner && ve != owner->template_root)
         {
@@ -502,7 +692,7 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
             }
         }
         else if (tpid == XBF_PROP_TEXTBLOCK_TEXT || tpid == XBF_PROP_CONTENT || tpid == XBF_PROP_FONTICON_GLYPH ||
-                 !wcscmp( tprop, L"Text" ) || !wcscmp( tprop, L"Content" ))
+                 tprop_id == UWP_DPID_Text || tprop_id == UWP_DPID_Content)
         {
             WCHAR sbuf[256] = {0};
             if (val && uwp_unbox_string( val, sbuf, ARRAY_SIZE(sbuf) ))
@@ -515,7 +705,7 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
         return;
     }
     if (tpid == XBF_PROP_UIELEMENT_VISIBILITY || tpid == XBF_PROP_UIELEMENT_VISIBILITY_V2 ||
-        !wcscmp( tprop, L"Visibility" ))
+        tprop_id == UWP_DPID_Visibility)
     {
         INT32 ev = 0;
         if (val && uwp_unbox_enum_int32( val, &ev, TRUE ))
@@ -532,7 +722,7 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
     }
     if (tpid == XBF_PROP_CONTROL_FONTSIZE || tpid == XBF_PROP_TEXTBLOCK_FONTSIZE ||
         tpid == XBF_PROP_TEXTELEMENT_FONTSIZE || tpid == XBF_PROP_FONTICON_FONTSIZE ||
-        !wcscmp( tprop, L"FontSize" ))
+        tprop_id == UWP_DPID_FontSize)
     {
         double dv = 0.0;
         if (val && uwp_unbox_double( val, &dv ) && !isnan( dv ) && dv > 0.0)
@@ -545,7 +735,7 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
         return;
     }
     if (node->kind == UWP_KIND_GRID && (tpid == XBF_PROP_GRID_COLUMN_SPACING || tpid == XBF_PROP_GRID_ROW_SPACING ||
-                                        !wcscmp( tprop, L"ColumnSpacing" ) || !wcscmp( tprop, L"RowSpacing" )))
+                                        tprop_id == UWP_DPID_ColumnSpacing || tprop_id == UWP_DPID_RowSpacing))
     {
         double dv = 0.0;
         if (val && uwp_unbox_double( val, &dv ) && !isnan( dv ) && dv >= 0.0)
@@ -553,7 +743,7 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
             struct uwp_style_anim_ext *nsa = uwp_elem_ensure_style_anim( node );
             if (nsa)
             {
-                if (tpid == XBF_PROP_GRID_COLUMN_SPACING || !wcscmp( tprop, L"ColumnSpacing" ))
+                if (tpid == XBF_PROP_GRID_COLUMN_SPACING || tprop_id == UWP_DPID_ColumnSpacing)
                     nsa->grid_col_spacing = dv;
                 else
                     nsa->grid_row_spacing = dv;
@@ -563,7 +753,7 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
         }
         return;
     }
-    if (tpid == XBF_PROP_WIDTH || !wcscmp( tprop, L"Width" ))
+    if (tpid == XBF_PROP_WIDTH || tprop_id == UWP_DPID_Width)
     {
         double dv = 0.0;
         if (val && uwp_unbox_double( val, &dv ) && !isnan( dv ) && dv >= 0.0)
@@ -574,7 +764,7 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
         }
         return;
     }
-    if (tpid == XBF_PROP_FRAMEWORKELEMENT_HEIGHT || !wcscmp( tprop, L"Height" ))
+    if (tpid == XBF_PROP_FRAMEWORKELEMENT_HEIGHT || tprop_id == UWP_DPID_Height)
     {
         double dv = 0.0;
         if (val && uwp_unbox_double( val, &dv ) && !isnan( dv ) && dv >= 0.0)
@@ -585,7 +775,7 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
         }
         return;
     }
-    if (tpid == XBF_PROP_HORIZONTAL_ALIGNMENT || !wcscmp( tprop, L"HorizontalAlignment" ))
+    if (tpid == XBF_PROP_HORIZONTAL_ALIGNMENT || tprop_id == UWP_DPID_HorizontalAlignment)
     {
         INT32 ev = 0;
         if (val && uwp_unbox_enum_int32( val, &ev, TRUE ))
@@ -595,7 +785,7 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
         }
         return;
     }
-    if (tpid == XBF_PROP_VERTICAL_ALIGNMENT || !wcscmp( tprop, L"VerticalAlignment" ))
+    if (tpid == XBF_PROP_VERTICAL_ALIGNMENT || tprop_id == UWP_DPID_VerticalAlignment)
     {
         INT32 ev = 0;
         if (val && uwp_unbox_enum_int32( val, &ev, TRUE ))
@@ -606,7 +796,7 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
         return;
     }
     if (tpid == XBF_PROP_PANEL_BACKGROUND || tpid == XBF_PROP_BORDER_BACKGROUND ||
-        tpid == XBF_PROP_CONTROL_BACKGROUND || !wcscmp( tprop, L"Background" ))
+        tpid == XBF_PROP_CONTROL_BACKGROUND || tprop_id == UWP_DPID_Background)
     {
         struct uwp_element *be = val ? uwp_elem_from_any( val ) : NULL;
         if (be && uwp_elem_has_brush_argb( be ))
@@ -617,7 +807,7 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
         return;
     }
     if (tpid == XBF_PROP_BORDER_BRUSH || tpid == XBF_PROP_CONTROL_BORDER_BRUSH ||
-        tpid == XBF_PROP_GRID_BORDER_BRUSH || !wcscmp( tprop, L"BorderBrush" ))
+        tpid == XBF_PROP_GRID_BORDER_BRUSH || tprop_id == UWP_DPID_BorderBrush)
     {
         struct uwp_element *be = val ? uwp_elem_from_any( val ) : NULL;
         if (be && uwp_elem_has_brush_argb( be ))
@@ -629,7 +819,7 @@ static void uwp_apply_one_tpl_binding( struct uwp_element *owner, struct uwp_ele
 }
 
 static void uwp_sync_template_binding_tree( struct uwp_element *owner, struct uwp_element *node,
-                                             const WCHAR *dpname, IInspectable *val, int depth )
+                                             const WCHAR *dpname, int dp_id, IInspectable *val, int depth )
 {
     if (!owner || !node || !dpname || !dpname[0] || depth > 16) return;
     if (node->templated_parent == owner && node->style_anim && node->style_anim->tpl_bind_cnt > 0)
@@ -638,14 +828,14 @@ static void uwp_sync_template_binding_tree( struct uwp_element *owner, struct uw
         for (bi = 0; bi < node->style_anim->tpl_bind_cnt; bi++)
         {
             const struct uwp_tpl_binding_entry *tb = &node->style_anim->tpl_bindings[bi];
-            if (!wcscmp( tb->src_prop, dpname ))
+            if (tb->src_id ? tb->src_id == dp_id : uwp_prop_name_equal( tb->src_prop, dpname ))
                 uwp_apply_one_tpl_binding( owner, node, tb, val );
         }
     }
     if (node->content)
     {
         struct uwp_element *ch = uwp_elem_from_any( node->content );
-        if (ch && ch != node) uwp_sync_template_binding_tree( owner, ch, dpname, val, depth + 1 );
+        if (ch && ch != node) uwp_sync_template_binding_tree( owner, ch, dpname, dp_id, val, depth + 1 );
     }
     if (node->children_coll)
     {
@@ -654,34 +844,36 @@ static void uwp_sync_template_binding_tree( struct uwp_element *owner, struct uw
         for (k = 0; k < v->count; k++)
         {
             struct uwp_element *ch = uwp_elem_from_any( v->items[k] );
-            if (ch && ch != node) uwp_sync_template_binding_tree( owner, ch, dpname, val, depth + 1 );
+            if (ch && ch != node) uwp_sync_template_binding_tree( owner, ch, dpname, dp_id, val, depth + 1 );
         }
     }
 }
 
 void uwp_sync_template_presenter( struct uwp_element *impl, const WCHAR *dpname, IInspectable *val )
 {
-    static const struct { const WCHAR *dp; const WCHAR *target; } repeater_forwards[] = {
-        { L"ItemsSource",          L"ItemsSource"  },
-        { L"ItemTemplate",         L"ItemTemplate" },
-        { L"ItemTemplateSelector", L"ItemTemplate" },
+    static const struct { int dpid; const WCHAR *dp; const WCHAR *target; int target_id; } repeater_forwards[] = {
+        { UWP_DPID_ItemsSource,          L"ItemsSource",          L"ItemsSource",  UWP_DPID_ItemsSource  },
+        { UWP_DPID_ItemTemplate,         L"ItemTemplate",         L"ItemTemplate", UWP_DPID_ItemTemplate },
+        { UWP_DPID_ItemTemplateSelector, L"ItemTemplateSelector", L"ItemTemplate", UWP_DPID_ItemTemplate },
     };
-    static const struct { const WCHAR *dp; const WCHAR *part; } presenter_forwards[] = {
-        { L"Header",              L"HeaderPresenter"       },
-        { L"IslandHeaderContent", L"IslandHeaderPresenter" },
-        { L"IslandContent",       L"IslandPresenter"       },
+    static const struct { int dpid; const WCHAR *dp; const WCHAR *part; } presenter_forwards[] = {
+        { UWP_DPID_Header,              L"Header",              L"HeaderPresenter"       },
+        { UWP_DPID_IslandHeaderContent, L"IslandHeaderContent", L"IslandHeaderPresenter" },
+        { UWP_DPID_IslandContent,       L"IslandContent",       L"IslandPresenter"       },
     };
     struct uwp_element *pres;
+    int dp_id;
     size_t k;
 
     if (!impl || !dpname || !dpname[0]) return;
+    dp_id = uwp_dp_name_id( dpname );
     if (impl->template_root)
-        uwp_sync_template_binding_tree( impl, impl->template_root, dpname, val, 0 );
+        uwp_sync_template_binding_tree( impl, impl->template_root, dpname, dp_id, val, 0 );
     for (k = 0; k < ARRAY_SIZE(repeater_forwards); k++)
     {
         struct uwp_element *rep;
         int j;
-        if (wcscmp( dpname, repeater_forwards[k].dp )) continue;
+        if (dp_id != repeater_forwards[k].dpid) continue;
         if (!val || (impl->class_flags & UWP_CF_RESP_ITEMS_REPEATER_LIST)) return;
         rep = uwp_find_named_descendant( impl, L"Repeater", 0 );
         if (!rep || rep == impl || !uwp_is_items_repeater( rep )) return;
@@ -691,7 +883,9 @@ void uwp_sync_template_presenter( struct uwp_element *impl, const WCHAR *dpname,
             for (j = 0; j < rep->dp_cnt; j++)
             {
                 const WCHAR *rdpn = xaml_dp_get_name( rep->dp_store[j].dp );
-                if (rdpn[0] && !wcscmp( rdpn, repeater_forwards[k].target ))
+                int rdp_id = rdpn[0] ? uwp_dp_name_id( rdpn ) : UWP_DPID_NONE;
+                if (rdpn[0] && (rdp_id ? rdp_id == repeater_forwards[k].target_id
+                                       : uwp_prop_name_equal( rdpn, repeater_forwards[k].target )))
                 {
                     if (rep->dp_store[j].value != val)
                     {
@@ -714,7 +908,7 @@ void uwp_sync_template_presenter( struct uwp_element *impl, const WCHAR *dpname,
     }
     for (k = 0; k < ARRAY_SIZE(presenter_forwards); k++)
     {
-        if (wcscmp( dpname, presenter_forwards[k].dp )) continue;
+        if (dp_id != presenter_forwards[k].dpid) continue;
         pres = uwp_find_named_descendant( impl, presenter_forwards[k].part, 0 );
         if (pres && uwp_replace_iface( &pres->content, val ))
             uwp_invalidate_window();
@@ -722,33 +916,24 @@ void uwp_sync_template_presenter( struct uwp_element *impl, const WCHAR *dpname,
     }
 }
 
-static BOOL uwp_should_sync_display_text( const struct uwp_element *impl, const WCHAR *dpn )
+static BOOL uwp_should_sync_display_text( const struct uwp_element *impl, int dp_id )
 {
-    static const WCHAR *const meta_dps[] = {
-        L"AutomationId", L"Name", L"HelpText", L"ItemStatus", L"LocalizedControlType", L"FullDescription",
-    };
-    static const WCHAR *const text_class_substrs[] = {
-        L"OverflowTextBlock", L"TabsBarItem", L"TabViewItem", L"MenuBarItem",
-    };
-    static const WCHAR *const text_class_exact[] = {
-        L"Windows.UI.Xaml.Controls.Control", L"Windows.UI.Xaml.Controls.ListViewItem",
-    };
-
-    if (uwp_wcs_in_table( dpn, meta_dps, ARRAY_SIZE(meta_dps) ))
+    if (dp_id == UWP_DPID_AutomationId || dp_id == UWP_DPID_Name ||
+        dp_id == UWP_DPID_HelpText || dp_id == UWP_DPID_ItemStatus ||
+        dp_id == UWP_DPID_LocalizedControlType || dp_id == UWP_DPID_FullDescription)
         return FALSE;
     if (uwp_is_tooltip( impl ) || uwp_is_nav_settings_item( impl ))
         return FALSE;
-    return uwp_substr_in_table( impl->class_name, text_class_substrs, ARRAY_SIZE(text_class_substrs) ) ||
-           uwp_wcs_in_table( impl->class_name, text_class_exact, ARRAY_SIZE(text_class_exact) ) ||
-           (impl->kind == UWP_KIND_TEXT_BLOCK && !wcscmp( dpn, L"Text" ));
+    return (impl->class_flags2 & UWP_CF2_DISPLAY_TEXT_CLASS) ||
+           (impl->kind == UWP_KIND_TEXT_BLOCK && dp_id == UWP_DPID_Text);
 }
 
-static void uwp_tabview_handle_dp( struct uwp_element *impl, const WCHAR *dpname, IInspectable *val )
+static void uwp_tabview_handle_dp( struct uwp_element *impl, const WCHAR *dpname, int dp_id, IInspectable *val )
 {
-    static const struct { const WCHAR *dp; size_t off; BOOL invalidate; } tab_dps[] = {
-        { L"TabItemsSource",              offsetof(struct uwp_nav_ext, tab_items_source),  TRUE  },
-        { L"AddTabButtonCommand",         offsetof(struct uwp_nav_ext, tab_add_cmd),       FALSE },
-        { L"AddTabButtonCommandParameter",offsetof(struct uwp_nav_ext, tab_add_cmd_param), FALSE },
+    static const struct { int dpid; const WCHAR *dp; size_t off; BOOL invalidate; } tab_dps[] = {
+        { UWP_DPID_TabItemsSource,       L"TabItemsSource",              offsetof(struct uwp_nav_ext, tab_items_source),  TRUE  },
+        { UWP_DPID_AddTabButtonCommand,  L"AddTabButtonCommand",         offsetof(struct uwp_nav_ext, tab_add_cmd),       FALSE },
+        { UWP_DPID_AddTabButtonCommandParameter, L"AddTabButtonCommandParameter",offsetof(struct uwp_nav_ext, tab_add_cmd_param), FALSE },
     };
     struct uwp_nav_ext *nav = uwp_elem_ensure_nav( impl );
     INT32 ev = 0;
@@ -756,31 +941,31 @@ static void uwp_tabview_handle_dp( struct uwp_element *impl, const WCHAR *dpname
 
     if (!nav) return;
     TRACE( "TabView SetValue dp=%s val=%p\n", debugstr_w(dpname), val );
-    if (!wcscmp( dpname, L"CloseButtonOverlayMode" ) && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
+    if (dp_id == UWP_DPID_CloseButtonOverlayMode && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
     {
         nav->tab_close_overlay_mode = ev;
         uwp_invalidate_window();
         return;
     }
-    if (!wcscmp( dpname, L"TabItemTemplate" ))
+    if (dp_id == UWP_DPID_TabItemTemplate)
     {
         uwp_replace_iface( &impl->item_template, val );
         uwp_tabview_sync_containers( impl );
         uwp_invalidate_window();
         return;
     }
-    if (!wcscmp( dpname, L"TabItems" ))
+    if (dp_id == UWP_DPID_TabItems)
     {
         uwp_tabview_set_items( impl, val );
         return;
     }
     for (k = 0; k < ARRAY_SIZE(tab_dps); k++)
     {
-        if (!wcscmp( dpname, tab_dps[k].dp ))
+        if (dp_id == tab_dps[k].dpid)
         {
             IInspectable **slot = (IInspectable **)((char *)nav + tab_dps[k].off);
             BOOL changed = uwp_replace_iface( slot, val );
-            if (!wcscmp( dpname, L"TabItemsSource" ))
+            if (dp_id == UWP_DPID_TabItemsSource)
                 uwp_tabview_sync_containers( impl );
             if (changed && tab_dps[k].invalidate)
                 uwp_invalidate_window();
@@ -805,56 +990,56 @@ static void uwp_sync_struct_tpl_props( struct uwp_element *owner, struct uwp_ele
     if (node->templated_parent == owner && node->style_anim && node->style_anim->tpl_bind_cnt > 0)
     {
         int bi;
+        BOOL node_cp = (node->class_flags2 & UWP_CF2_CONTENT_PRESENTER) != 0;
         for (bi = 0; bi < node->style_anim->tpl_bind_cnt; bi++)
         {
             const struct uwp_tpl_binding_entry *tb = &node->style_anim->tpl_bindings[bi];
-            const WCHAR *sp = tb->src_prop;
-            if (!wcscmp( sp, L"Content" ) &&
-                (!wcscmp( tb->target_prop, L"Content" ) || tb->target_pid == XBF_PROP_CONTENT ||
-                 !wcscmp( node->class_name, L"Windows.UI.Xaml.Controls.ContentPresenter" )))
+            int sid = tb->src_id, tid = tb->target_id;
+            if (sid == UWP_DPID_Content &&
+                (tid == UWP_DPID_Content || tb->target_pid == XBF_PROP_CONTENT || node_cp))
             {
                 if (owner->content)
                     uwp_apply_one_tpl_binding( owner, node, tb, owner->content );
                 else if (uwp_has_text( owner ))
                     uwp_elem_set_text( node, uwp_elem_text( owner ) );
             }
-            else if (!wcscmp( sp, L"Tag" ) && owner->tag)
+            else if (sid == UWP_DPID_Tag && owner->tag)
                 uwp_apply_one_tpl_binding( owner, node, tb, owner->tag );
-            else if (!wcscmp( sp, L"Foreground" ) && owner->has_fg)
+            else if (sid == UWP_DPID_Foreground && owner->has_fg)
                 uwp_el_set_fg_argb( node, owner->fg_argb );
-            else if (!wcscmp( sp, L"FontFamily" ) && uwp_elem_font_family( owner )[0])
+            else if (sid == UWP_DPID_FontFamily && uwp_elem_font_family( owner )[0])
                 uwp_elem_set_font_family( node, uwp_elem_font_family( owner ) );
-            else if (!wcscmp( sp, L"Header" ) && owner->pane)
+            else if (sid == UWP_DPID_Header && owner->pane)
                 uwp_apply_one_tpl_binding( owner, node, tb, owner->pane );
-            else if (!wcscmp( sp, L"Padding" ) &&
-                     (!wcscmp( tb->target_prop, L"Padding" ) || tb->target_pid == XBF_PROP_CONTROL_PADDING ||
+            else if (sid == UWP_DPID_Padding &&
+                     (tid == UWP_DPID_Padding || tb->target_pid == XBF_PROP_CONTROL_PADDING ||
                       tb->target_pid == XBF_PROP_BORDER_PADDING))
             {
                 node->padding_l = owner->padding_l; node->padding_t = owner->padding_t;
                 node->padding_r = owner->padding_r; node->padding_b = owner->padding_b;
             }
-            else if (!wcscmp( sp, L"Background" ) && owner->has_bg)
+            else if (sid == UWP_DPID_Background && owner->has_bg)
                 uwp_el_set_bg_argb( node, owner->bg_argb );
-            else if (!wcscmp( sp, L"BorderBrush" ) && owner->has_border)
+            else if (sid == UWP_DPID_BorderBrush && owner->has_border)
                 uwp_el_set_border_argb( node, owner->border_argb );
-            else if (!wcscmp( sp, L"BorderThickness" ))
+            else if (sid == UWP_DPID_BorderThickness)
             {
                 node->border_thick_l = owner->border_thick_l; node->border_thick_t = owner->border_thick_t;
                 node->border_thick_r = owner->border_thick_r; node->border_thick_b = owner->border_thick_b;
             }
-            else if (!wcscmp( sp, L"CornerRadius" ) && owner->corner_radius > 0.0)
+            else if (sid == UWP_DPID_CornerRadius && owner->corner_radius > 0.0)
                 node->corner_radius = owner->corner_radius;
-            else if (!wcscmp( sp, L"FontSize" ) && owner->has_font_size && owner->font_size > 0.0)
+            else if (sid == UWP_DPID_FontSize && owner->has_font_size && owner->font_size > 0.0)
             {
                 node->font_size = owner->font_size; node->has_font_size = TRUE;
             }
-            else if (!wcscmp( sp, L"HorizontalAlignment" ))
+            else if (sid == UWP_DPID_HorizontalAlignment)
                 node->h_align = owner->h_align;
-            else if (!wcscmp( sp, L"VerticalAlignment" ))
+            else if (sid == UWP_DPID_VerticalAlignment)
                 node->v_align = owner->v_align;
-            else if (!wcscmp( sp, L"HorizontalContentAlignment" ) && owner->has_h_content_align)
+            else if (sid == UWP_DPID_HorizontalContentAlignment && owner->has_h_content_align)
                 node->h_align = owner->h_content_align;
-            else if (!wcscmp( sp, L"VerticalContentAlignment" ) && owner->has_v_content_align)
+            else if (sid == UWP_DPID_VerticalContentAlignment && owner->has_v_content_align)
                 node->v_align = owner->v_content_align;
         }
     }
@@ -959,10 +1144,10 @@ void uwp_nav_select_item( struct uwp_element *nav, struct uwp_element *nvi )
     uwp_invalidate_window();
 }
 
-static void uwp_setval_sync_display_text( struct uwp_element *impl, const WCHAR *dpn, IInspectable *val )
+static void uwp_setval_sync_display_text( struct uwp_element *impl, const WCHAR *dpn, int dp_id, IInspectable *val )
 {
     WCHAR str_val[2048];
-    if (!val || !uwp_should_sync_display_text( impl, dpn )) return;
+    if (!val || !uwp_should_sync_display_text( impl, dp_id )) return;
     str_val[0] = 0;
     if (uwp_unbox_string( val, str_val, ARRAY_SIZE(str_val) ) && str_val[0])
     {
@@ -973,7 +1158,7 @@ static void uwp_setval_sync_display_text( struct uwp_element *impl, const WCHAR 
     }
 }
 
-static void uwp_setval_apply_nav_dp( struct uwp_element *impl, const WCHAR *dpname, IInspectable *val )
+static void uwp_setval_apply_nav_dp( struct uwp_element *impl, const WCHAR *dpname, int dp_id, IInspectable *val )
 {
     if (uwp_is_nav_view( impl ))
     {
@@ -982,7 +1167,7 @@ static void uwp_setval_apply_nav_dp( struct uwp_element *impl, const WCHAR *dpna
         boolean bv = FALSE;
         double dv = 0.0;
         if (!ne) return;
-        if (!wcscmp( dpname, L"PaneDisplayMode" ) && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
+        if (dp_id == UWP_DPID_PaneDisplayMode && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
         {
             ne->nav_pane_display_mode = ev;
             ne->nav_pane_display_mode_set = TRUE;
@@ -990,19 +1175,19 @@ static void uwp_setval_apply_nav_dp( struct uwp_element *impl, const WCHAR *dpna
             g_layout_dirty = TRUE;
             uwp_invalidate_window();
         }
-        else if (!wcscmp( dpname, L"DisplayMode" ) && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
+        else if (dp_id == UWP_DPID_DisplayMode && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
         {
             ne->nav_display_mode = ev;
             ne->nav_display_mode_set = TRUE;
             TRACE( "NavView(%s) SetValue DisplayMode=%d\n", debugstr_w(impl->name), ev );
         }
-        else if (!wcscmp( dpname, L"IsPaneOpen" ) && val && uwp_unbox_bool( val, &bv ))
+        else if (dp_id == UWP_DPID_IsPaneOpen && val && uwp_unbox_bool( val, &bv ))
         {
             int ni;
             ne->nav_is_pane_open = (bv != 0);
             for (ni = 0; ni < impl->named_cnt; ni++)
             {
-                if (impl->named_elems[ni] && !wcscmp( impl->named_elems[ni]->name, L"RootSplitView" ))
+                if (impl->named_elems[ni] && uwp_prop_name_equal( impl->named_elems[ni]->name, L"RootSplitView" ))
                 {
                     uwp_sv_set_pane_open( impl->named_elems[ni], ne->nav_is_pane_open );
                     break;
@@ -1014,35 +1199,35 @@ static void uwp_setval_apply_nav_dp( struct uwp_element *impl, const WCHAR *dpna
             g_layout_dirty = TRUE;
             uwp_invalidate_window();
         }
-        else if (!wcscmp( dpname, L"OpenPaneLength" ) && val && uwp_unbox_double( val, &dv ) && dv > 0.0)
+        else if (dp_id == UWP_DPID_OpenPaneLength && val && uwp_unbox_double( val, &dv ) && dv > 0.0)
         {
             ne->nav_open_pane_length = dv;
             g_layout_dirty = TRUE;
             uwp_invalidate_window();
         }
-        else if (!wcscmp( dpname, L"CompactPaneLength" ) && val && uwp_unbox_double( val, &dv ) && dv > 0.0)
+        else if (dp_id == UWP_DPID_CompactPaneLength && val && uwp_unbox_double( val, &dv ) && dv > 0.0)
         {
             ne->nav_compact_pane_length = dv;
             g_layout_dirty = TRUE;
             uwp_invalidate_window();
         }
-        else if (!wcscmp( dpname, L"CompactModeThresholdWidth" ) && val && uwp_unbox_double( val, &dv ) && dv > 0.0)
+        else if (dp_id == UWP_DPID_CompactModeThresholdWidth && val && uwp_unbox_double( val, &dv ) && dv > 0.0)
             ne->nav_compact_threshold = dv;
-        else if (!wcscmp( dpname, L"ExpandedModeThresholdWidth" ) && val && uwp_unbox_double( val, &dv ) && dv > 0.0)
+        else if (dp_id == UWP_DPID_ExpandedModeThresholdWidth && val && uwp_unbox_double( val, &dv ) && dv > 0.0)
             ne->nav_expanded_threshold = dv;
-        else if (!wcscmp( dpname, L"IsSettingsVisible" ) && val && uwp_unbox_bool( val, &bv ))
+        else if (dp_id == UWP_DPID_IsSettingsVisible && val && uwp_unbox_bool( val, &bv ))
         {
             ne->nav_is_settings_visible = (bv != 0);
             g_layout_dirty = TRUE;
             uwp_invalidate_window();
         }
-        else if (!wcscmp( dpname, L"IsPaneToggleButtonVisible" ) && val && uwp_unbox_bool( val, &bv ))
+        else if (dp_id == UWP_DPID_IsPaneToggleButtonVisible && val && uwp_unbox_bool( val, &bv ))
         {
             ne->nav_is_pane_toggle_visible = (bv != 0);
             g_layout_dirty = TRUE;
             uwp_invalidate_window();
         }
-        else if (!wcscmp( dpname, L"SelectedItem" ))
+        else if (dp_id == UWP_DPID_SelectedItem)
         {
             uwp_replace_iface( &ne->selected_item, val );
             if (val) uwp_nav_sync_selection_tree( impl, NULL, val, 0 );
@@ -1053,21 +1238,22 @@ static void uwp_setval_apply_nav_dp( struct uwp_element *impl, const WCHAR *dpna
     if (uwp_is_nav_item( impl ))
     {
         boolean bv = FALSE;
-        if (!wcscmp( dpname, L"Icon" ))
+        if (dp_id == UWP_DPID_Icon)
         {
             struct uwp_nav_ext *ne = uwp_elem_ensure_nav( impl );
             if (ne && uwp_replace_iface( &ne->nav_icon, val ))
                 uwp_invalidate_window();
         }
-        else if (!wcscmp( dpname, L"IsSelected" ) && val && uwp_unbox_bool( val, &bv ))
+        else if (dp_id == UWP_DPID_IsSelected && val && uwp_unbox_bool( val, &bv ))
         {
             if (bv) uwp_nav_select_item( NULL, impl );
             else { impl->is_checked = 0; uwp_invalidate_window(); }
         }
     }
+    (void)dpname;
 }
 
-static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *dpname, IInspectable *val )
+static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *dpname, int dp_id, IInspectable *val )
 {
     double dv = 0.0;
     INT32 ev = 0;
@@ -1079,7 +1265,7 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
         struct uwp_dialog_ext *d = uwp_elem_ensure_dialog( impl );
         if (d)
         {
-            if (!wcscmp( dpname, L"Title" ))
+            if (dp_id == UWP_DPID_Title)
             {
                 if (val) IInspectable_AddRef( val );
                 if (d->dialog_title_obj) IInspectable_Release( d->dialog_title_obj );
@@ -1091,45 +1277,45 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
                     if (tel) uwp_paint_first_subtree_text( tel, d->dialog_title, ARRAY_SIZE(d->dialog_title), 0 );
                 }
             }
-            else if (!wcscmp( dpname, L"PrimaryButtonText" ))
+            else if (dp_id == UWP_DPID_PrimaryButtonText)
             {
                 if (val && uwp_unbox_string( val, sbuf, ARRAY_SIZE(sbuf) ))
                     lstrcpynW( d->dialog_primary_text, sbuf, ARRAY_SIZE(d->dialog_primary_text) );
                 else
                     d->dialog_primary_text[0] = 0;
             }
-            else if (!wcscmp( dpname, L"SecondaryButtonText" ))
+            else if (dp_id == UWP_DPID_SecondaryButtonText)
             {
                 if (val && uwp_unbox_string( val, sbuf, ARRAY_SIZE(sbuf) ))
                     lstrcpynW( d->dialog_secondary_text, sbuf, ARRAY_SIZE(d->dialog_secondary_text) );
                 else
                     d->dialog_secondary_text[0] = 0;
             }
-            else if (!wcscmp( dpname, L"CloseButtonText" ))
+            else if (dp_id == UWP_DPID_CloseButtonText)
             {
                 if (val && uwp_unbox_string( val, sbuf, ARRAY_SIZE(sbuf) ))
                     lstrcpynW( d->dialog_close_text, sbuf, ARRAY_SIZE(d->dialog_close_text) );
                 else
                     d->dialog_close_text[0] = 0;
             }
-            else if (!wcscmp( dpname, L"DefaultButton" ) && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
+            else if (dp_id == UWP_DPID_DefaultButton && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
             {
                 d->dialog_default_btn = ev;
             }
-            else if (!wcscmp( dpname, L"Content" ) && impl->content != val)
+            else if (dp_id == UWP_DPID_Content && impl->content != val)
             {
                 uwp_cc_put_Content( &impl->IContentControl_iface, val );
             }
         }
     }
     if (uwp_is_nav_view( impl ) || uwp_is_nav_item( impl ))
-        uwp_setval_apply_nav_dp( impl, dpname, val );
+        uwp_setval_apply_nav_dp( impl, dpname, dp_id, val );
     else if (impl->class_flags & UWP_CF_RADIO_BUTTON)
     {
         INT32 iv = -1;
-        if (!wcscmp( dpname, L"SelectedIndex" ) && val && uwp_unbox_int32( val, &iv ))
+        if (dp_id == UWP_DPID_SelectedIndex && val && uwp_unbox_int32( val, &iv ))
             uwp_selector_set_selection( impl, iv, NULL, TRUE, FALSE );
-        else if (!wcscmp( dpname, L"SelectedItem" ))
+        else if (dp_id == UWP_DPID_SelectedItem)
             uwp_selector_set_selection( impl, -1, val, FALSE, FALSE );
     }
     else if (uwp_is_combobox( impl ))
@@ -1137,13 +1323,13 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
         INT32 iv = -1;
         boolean bv = FALSE;
         WCHAR sbuf[64] = {0};
-        if (!wcscmp( dpname, L"SelectedIndex" ) && val && uwp_unbox_int32( val, &iv ))
+        if (dp_id == UWP_DPID_SelectedIndex && val && uwp_unbox_int32( val, &iv ))
             uwp_selector_set_selection( impl, iv, NULL, TRUE, FALSE );
-        else if (!wcscmp( dpname, L"SelectedItem" ))
+        else if (dp_id == UWP_DPID_SelectedItem)
             uwp_selector_set_selection( impl, -1, val, FALSE, FALSE );
-        else if (!wcscmp( dpname, L"IsDropDownOpen" ) && val && uwp_unbox_bool( val, &bv ))
+        else if (dp_id == UWP_DPID_IsDropDownOpen && val && uwp_unbox_bool( val, &bv ))
             uwp_combobox_set_open( impl, bv != 0 );
-        else if (!wcscmp( dpname, L"DisplayMemberPath" ) && val && uwp_unbox_string( val, sbuf, ARRAY_SIZE(sbuf) ))
+        else if (dp_id == UWP_DPID_DisplayMemberPath && val && uwp_unbox_string( val, sbuf, ARRAY_SIZE(sbuf) ))
         {
             struct uwp_nav_ext *ne = uwp_elem_ensure_nav( impl );
             if (ne) lstrcpynW( ne->display_member_path, sbuf, ARRAY_SIZE(ne->display_member_path) );
@@ -1154,14 +1340,14 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
     {
         boolean bv = FALSE;
         WCHAR sbuf[128] = {0};
-        if (!wcscmp( dpname, L"IsCalendarOpen" ) && val && uwp_unbox_bool( val, &bv ))
+        if (dp_id == UWP_DPID_IsCalendarOpen && val && uwp_unbox_bool( val, &bv ))
             uwp_cdp_set_open( impl, bv != 0 );
-        else if (!wcscmp( dpname, L"Header" ) && val && uwp_unbox_string( val, sbuf, ARRAY_SIZE(sbuf) ))
+        else if (dp_id == UWP_DPID_Header && val && uwp_unbox_string( val, sbuf, ARRAY_SIZE(sbuf) ))
         {
             struct uwp_nav_ext *ne = uwp_elem_ensure_nav( impl );
             if (ne) { lstrcpynW( ne->cdp_header, sbuf, ARRAY_SIZE(ne->cdp_header) ); g_layout_dirty = TRUE; uwp_invalidate_window(); }
         }
-        else if (!wcscmp( dpname, L"PlaceholderText" ) && val && uwp_unbox_string( val, sbuf, ARRAY_SIZE(sbuf) ))
+        else if (dp_id == UWP_DPID_PlaceholderText && val && uwp_unbox_string( val, sbuf, ARRAY_SIZE(sbuf) ))
         {
             struct uwp_nav_ext *ne = uwp_elem_ensure_nav( impl );
             if (ne)
@@ -1171,7 +1357,7 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
                 uwp_invalidate_window();
             }
         }
-        else if (!wcscmp( dpname, L"Date" ))
+        else if (dp_id == UWP_DPID_Date)
         {
             if (!val)
                 uwp_cdp_set_date( impl, 0, FALSE, FALSE );
@@ -1189,7 +1375,7 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
             }
         }
     }
-    else if (!wcscmp( dpname, L"Header" ) && !uwp_is_calendar_date_picker( impl ))
+    else if (dp_id == UWP_DPID_Header && !uwp_is_calendar_date_picker( impl ))
     {
         uwp_replace_iface( &impl->header, val );
         if (val)
@@ -1220,7 +1406,7 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
     if (uwp_is_expander( impl ))
     {
         boolean bv = FALSE;
-        if (!wcscmp( dpname, L"IsExpanded" ) && val && uwp_unbox_bool( val, &bv ))
+        if (dp_id == UWP_DPID_IsExpanded && val && uwp_unbox_bool( val, &bv ))
         {
             impl->is_open = (bv != 0);
             g_layout_dirty = TRUE;
@@ -1230,42 +1416,42 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
     else if (uwp_is_pivot( impl ))
     {
         INT32 iv = -1;
-        if (!wcscmp( dpname, L"SelectedIndex" ) && val && uwp_unbox_int32( val, &iv ))
+        if (dp_id == UWP_DPID_SelectedIndex && val && uwp_unbox_int32( val, &iv ))
         {
             uwp_selector_set_selection( impl, iv, NULL, TRUE, FALSE );
             g_layout_dirty = TRUE;
         }
-        else if (!wcscmp( dpname, L"SelectedItem" ))
+        else if (dp_id == UWP_DPID_SelectedItem)
         {
             uwp_selector_set_selection( impl, -1, val, FALSE, FALSE );
             g_layout_dirty = TRUE;
         }
     }
-    else if (wcsstr( impl->class_name, L"SplitView" ))
+    else if (impl->class_flags2 & UWP_CF2_SPLITVIEW)
     {
         boolean bv = FALSE;
-        if (!wcscmp( dpname, L"IsPaneOpen" ) && val && uwp_unbox_bool( val, &bv ))
+        if (dp_id == UWP_DPID_IsPaneOpen && val && uwp_unbox_bool( val, &bv ))
             impl->is_open = (bv != 0);
-        else if (!wcscmp( dpname, L"DisplayMode" ) && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
+        else if (dp_id == UWP_DPID_DisplayMode && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
             impl->orientation = ev;
     }
     else if (uwp_is_toggle_switch( impl ))
     {
         boolean bv = FALSE;
-        if (!wcscmp( dpname, L"IsOn" ) && val && uwp_unbox_bool( val, &bv ))
+        if (dp_id == UWP_DPID_IsOn && val && uwp_unbox_bool( val, &bv ))
         {
             impl->is_checked = bv ? 1 : 0;
             uwp_invalidate_window();
         }
     }
-    else if (impl->kind == UWP_KIND_GRID && (!wcscmp( dpname, L"ColumnSpacing" ) || !wcscmp( dpname, L"RowSpacing" )))
+    else if (impl->kind == UWP_KIND_GRID && (dp_id == UWP_DPID_ColumnSpacing || dp_id == UWP_DPID_RowSpacing))
     {
         if (val && uwp_unbox_double( val, &dv ) && !isnan( dv ) && dv >= 0.0)
         {
             struct uwp_style_anim_ext *sa = uwp_elem_ensure_style_anim( impl );
             if (sa)
             {
-                if (!wcscmp( dpname, L"ColumnSpacing" )) sa->grid_col_spacing = dv;
+                if (dp_id == UWP_DPID_ColumnSpacing) sa->grid_col_spacing = dv;
                 else sa->grid_row_spacing = dv;
                 g_layout_dirty = TRUE;
                 uwp_invalidate_window();
@@ -1273,17 +1459,17 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
         }
     }
 
-    if (!wcscmp( dpname, L"Command" ))
+    if (dp_id == UWP_DPID_Command)
     {
         uwp_replace_iface( &impl->command, val );
         uwp_sync_command_can_execute( impl );
     }
-    else if (!wcscmp( dpname, L"CommandParameter" ))
+    else if (dp_id == UWP_DPID_CommandParameter)
     {
         uwp_replace_iface( &impl->command_param, val );
         uwp_sync_command_can_execute( impl );
     }
-    else if (!wcscmp( dpname, L"Visibility" ))
+    else if (dp_id == UWP_DPID_Visibility)
     {
         INT32 ev_vis = 0;
         if (val && uwp_unbox_enum_int32( val, &ev_vis, TRUE ))
@@ -1297,7 +1483,7 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
             }
         }
     }
-    else if (!wcscmp( dpname, L"IsEnabled" ))
+    else if (dp_id == UWP_DPID_IsEnabled)
     {
         boolean bv = TRUE;
         if (val && uwp_unbox_bool( val, &bv ))
@@ -1310,7 +1496,7 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
             }
         }
     }
-    else if (!wcscmp( dpname, L"IsActive" ))
+    else if (dp_id == UWP_DPID_IsActive)
     {
         boolean bv = FALSE;
         impl->local_prop_mask |= UWP_LP_IS_ACTIVE;
@@ -1324,39 +1510,39 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
             }
         }
     }
-    else if (!wcscmp( dpname, L"Value" ) && val && uwp_unbox_double( val, &dv ) && !isnan( dv ))
+    else if (dp_id == UWP_DPID_Value && val && uwp_unbox_double( val, &dv ) && !isnan( dv ))
     {
         impl->range_val = dv;
         uwp_invalidate_window();
     }
-    else if (!wcscmp( dpname, L"Minimum" ) && val && uwp_unbox_double( val, &dv ) && !isnan( dv ))
+    else if (dp_id == UWP_DPID_Minimum && val && uwp_unbox_double( val, &dv ) && !isnan( dv ))
     {
         impl->range_min = dv;
         uwp_invalidate_window();
     }
-    else if (!wcscmp( dpname, L"Maximum" ) && val && uwp_unbox_double( val, &dv ) && !isnan( dv ))
+    else if (dp_id == UWP_DPID_Maximum && val && uwp_unbox_double( val, &dv ) && !isnan( dv ))
     {
         impl->range_max = dv;
         uwp_invalidate_window();
     }
-    else if (!wcscmp( dpname, L"HorizontalContentAlignment" ) && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
+    else if (dp_id == UWP_DPID_HorizontalContentAlignment && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
     {
         impl->h_content_align = ev;
         impl->has_h_content_align = TRUE;
         uwp_invalidate_window();
     }
-    else if (!wcscmp( dpname, L"VerticalContentAlignment" ) && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
+    else if (dp_id == UWP_DPID_VerticalContentAlignment && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
     {
         impl->v_content_align = ev;
         impl->has_v_content_align = TRUE;
         uwp_invalidate_window();
     }
-    else if (!wcscmp( dpname, L"Flyout" ))
+    else if (dp_id == UWP_DPID_Flyout)
     {
         uwp_replace_iface( &impl->flyout, val );
         uwp_invalidate_window();
     }
-    else if (!wcscmp( dpname, L"Glyph" ) && val)
+    else if (dp_id == UWP_DPID_Glyph && val)
     {
         WCHAR gbuf[32] = {0};
         if (uwp_unbox_string( val, gbuf, ARRAY_SIZE(gbuf) ) && gbuf[0])
@@ -1365,7 +1551,7 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
             uwp_invalidate_window();
         }
     }
-    else if (!wcscmp( dpname, L"Symbol" ) && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
+    else if (dp_id == UWP_DPID_Symbol && val && uwp_unbox_enum_int32( val, &ev, TRUE ))
     {
         WCHAR gbuf[2] = { (WCHAR)ev, 0 };
         if (ev > 0)
@@ -1376,13 +1562,13 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
             uwp_invalidate_window();
         }
     }
-    else if (!wcscmp( dpname, L"FontSize" ) && val && uwp_unbox_double( val, &dv ) && dv > 0.0)
+    else if (dp_id == UWP_DPID_FontSize && val && uwp_unbox_double( val, &dv ) && dv > 0.0)
     {
         impl->font_size = dv;
         impl->has_font_size = TRUE;
         uwp_invalidate_window();
     }
-    else if (!wcscmp( dpname, L"FontFamily" ) && val)
+    else if (dp_id == UWP_DPID_FontFamily && val)
     {
         struct uwp_element *ff = uwp_elem_from_any( val );
         const WCHAR *ffs = uwp_elem_font_family( ff );
@@ -1396,7 +1582,7 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
         }
         uwp_invalidate_window();
     }
-    else if (!wcscmp( dpname, L"Foreground" ))
+    else if (dp_id == UWP_DPID_Foreground)
     {
         if (!val)
         {
@@ -1423,7 +1609,7 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
         }
         uwp_invalidate_window();
     }
-    else if (!wcscmp( dpname, L"IsChecked" ) || !wcscmp( dpname, L"IsSelected" ))
+    else if (dp_id == UWP_DPID_IsChecked || dp_id == UWP_DPID_IsSelected)
     {
         boolean bv = FALSE;
         if (!val) impl->is_checked = 0;
@@ -1433,23 +1619,24 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
     else if (impl->kind == UWP_KIND_POPUP)
     {
         boolean bv = FALSE;
-        if (!wcscmp( dpname, L"IsOpen" ) && val && uwp_unbox_bool( val, &bv ))
+        if (dp_id == UWP_DPID_IsOpen && val && uwp_unbox_bool( val, &bv ))
             uwp_popup_set_open( impl, bv != 0 );
-        else if (!wcscmp( dpname, L"HorizontalOffset" ) && val && uwp_unbox_double( val, &dv ) && !isnan( dv ))
+        else if (dp_id == UWP_DPID_HorizontalOffset && val && uwp_unbox_double( val, &dv ) && !isnan( dv ))
         {
             impl->popup_h_offset = dv;
             g_layout_dirty = TRUE;
             uwp_invalidate_window();
         }
-        else if (!wcscmp( dpname, L"VerticalOffset" ) && val && uwp_unbox_double( val, &dv ) && !isnan( dv ))
+        else if (dp_id == UWP_DPID_VerticalOffset && val && uwp_unbox_double( val, &dv ) && !isnan( dv ))
         {
             impl->popup_v_offset = dv;
             g_layout_dirty = TRUE;
             uwp_invalidate_window();
         }
-        else if (!wcscmp( dpname, L"IsLightDismissEnabled" ) && val && uwp_unbox_bool( val, &bv ))
+        else if (dp_id == UWP_DPID_IsLightDismissEnabled && val && uwp_unbox_bool( val, &bv ))
             impl->popup_light_dismiss = (bv != 0);
     }
+    (void)dpname;
 }
 
 static void uwp_setval_apply_media_source_dp( struct uwp_element *impl, IInspectable *val )
@@ -1577,7 +1764,7 @@ static void uwp_setval_fire_dp_callbacks( struct uwp_element *impl, void *dp )
     }
 }
 
-static void uwp_setval_post_commit( struct uwp_element *impl, const WCHAR *dpn, IInspectable *val )
+static void uwp_setval_post_commit( struct uwp_element *impl, const WCHAR *dpn, int dp_id, IInspectable *val )
 {
     if (uwp_is_items_repeater( impl ))
     {
@@ -1596,23 +1783,23 @@ static void uwp_setval_post_commit( struct uwp_element *impl, const WCHAR *dpn, 
         uwp_invalidate_window();
         return;
     }
-    if (!dpn[0]) return;
-    if (!wcscmp( dpn, L"ItemsSource" ) || !wcscmp( dpn, L"Content" ) || !wcscmp( dpn, L"Header" ) ||
-        !wcscmp( dpn, L"DataContext" ) || !wcscmp( dpn, L"Text" ) || !wcscmp( dpn, L"Visibility" ) ||
-        !wcscmp( dpn, L"IsEnabled" ) || !wcscmp( dpn, L"IsActive" ))
+    if (!dp_id) return;
+    if (dp_id == UWP_DPID_ItemsSource || dp_id == UWP_DPID_Content || dp_id == UWP_DPID_Header ||
+        dp_id == UWP_DPID_DataContext || dp_id == UWP_DPID_Text || dp_id == UWP_DPID_Visibility ||
+        dp_id == UWP_DPID_IsEnabled || dp_id == UWP_DPID_IsActive)
     {
-        if (!wcscmp( dpn, L"Header" ) && val && !uwp_is_calendar_date_picker( impl ) && impl->loaded_fired)
+        if (dp_id == UWP_DPID_Header && val && !uwp_is_calendar_date_picker( impl ) && impl->loaded_fired)
         {
             struct uwp_element *ch = uwp_elem_from_any( val );
             if (ch && ch != impl && !ch->loaded_fired)
                 uwp_fire_loaded_tree( ch );
         }
-        if (!wcscmp( dpn, L"Content" ) || !wcscmp( dpn, L"DataContext" ))
+        if (dp_id == UWP_DPID_Content || dp_id == UWP_DPID_DataContext)
         {
             impl->probe_flags = 0;
             if (!uwp_is_text_input( impl )) uwp_elem_set_placeholder( impl, NULL );
         }
-        if (!wcscmp( dpn, L"ItemsSource" ))
+        if (dp_id == UWP_DPID_ItemsSource)
         {
             uwp_replace_iface( &impl->items_source, val );
             if (val && !uwp_is_combobox( impl ))
@@ -1625,6 +1812,7 @@ static void uwp_setval_post_commit( struct uwp_element *impl, const WCHAR *dpn, 
         }
         uwp_invalidate_window();
     }
+    (void)dpn;
 }
 
 HRESULT WINAPI uwp_do_SetValue( void *iface, void *dp, IInspectable *val )
@@ -1636,7 +1824,7 @@ HRESULT WINAPI uwp_do_SetValue( void *iface, void *dp, IInspectable *val )
     const WCHAR *dpn;
     IPropertyMetadata *meta;
     BOOL found_existing = FALSE, same_val = FALSE, pushed_setval = FALSE;
-    int i, si;
+    int dp_id, i, si;
 
     if (!impl || !dp) return S_OK;
     for (si = 0; si < setval_depth; si++)
@@ -1650,14 +1838,15 @@ HRESULT WINAPI uwp_do_SetValue( void *iface, void *dp, IInspectable *val )
 
     xaml_dp_addref( dp );
     dpn = xaml_dp_get_name( dp );
+    dp_id = uwp_dp_name_id( dpn );
 
-    uwp_setval_sync_display_text( impl, dpn, val );
-    if (!wcscmp( dpn, L"DataContext" ))
+    uwp_setval_sync_display_text( impl, dpn, dp_id, val );
+    if (dp_id == UWP_DPID_DataContext)
         uwp_propagate_data_context( impl, val );
     if (uwp_is_tabview( impl ))
-        uwp_tabview_handle_dp( impl, dpn, val );
+        uwp_tabview_handle_dp( impl, dpn, dp_id, val );
     else
-        uwp_setval_apply_control_dp( impl, dpn, val );
+        uwp_setval_apply_control_dp( impl, dpn, dp_id, val );
 
     AcquireSRWLockExclusive( &impl->dp_lock );
     for (i = 0; i < impl->dp_cnt; i++)
@@ -1706,9 +1895,9 @@ HRESULT WINAPI uwp_do_SetValue( void *iface, void *dp, IInspectable *val )
     meta = xaml_dp_get_metadata( dp );
     if (dpn[0])
         uwp_sync_template_presenter( impl, dpn, val );
-    if (!wcscmp( dpn, L"Style" ))
+    if (dp_id == UWP_DPID_Style)
         uwp_fe_put_Style( &impl->IInspectable_iface, val );
-    if (!wcscmp( dpn, L"Source" ) || !wcscmp( dpn, L"UriSource" ) || !wcscmp( dpn, L"ImageSource" ))
+    if (dp_id == UWP_DPID_Source || dp_id == UWP_DPID_UriSource || dp_id == UWP_DPID_ImageSource)
         uwp_setval_apply_media_source_dp( impl, val );
     if (meta)
         uwp_setval_fire_metadata_cb( impl, dp, meta, &old_val, val );
@@ -1728,7 +1917,7 @@ HRESULT WINAPI uwp_do_SetValue( void *iface, void *dp, IInspectable *val )
         }
     }
 
-    uwp_setval_post_commit( impl, dpn, val );
+    uwp_setval_post_commit( impl, dpn, dp_id, val );
 
     if (old_val) IInspectable_Release( old_val );
     xaml_dp_release( dp );
@@ -1741,16 +1930,17 @@ HRESULT WINAPI uwp_do_ClearValue( void *iface, void *dp )
     const WCHAR *dpn = xaml_dp_get_name( dp );
     IInspectable *old_val = NULL;
     void *old_dp = NULL;
-    int i;
+    int dp_id, i;
     if (!impl || !dp) return S_OK;
-    if (dpn[0])
+    dp_id = dpn[0] ? uwp_dp_name_id( dpn ) : UWP_DPID_NONE;
+    if (dp_id)
     {
-        if (!wcscmp( dpn, L"IsSelected" ) || !wcscmp( dpn, L"IsChecked" ))
+        if (dp_id == UWP_DPID_IsSelected || dp_id == UWP_DPID_IsChecked)
         {
             impl->is_checked = 0;
             uwp_invalidate_window();
         }
-        else if (!wcscmp( dpn, L"SelectedItem" ) && uwp_is_nav_view( impl ))
+        else if (dp_id == UWP_DPID_SelectedItem && uwp_is_nav_view( impl ))
         {
             if (impl->nav) uwp_replace_iface( &impl->nav->selected_item, NULL );
             uwp_invalidate_window();

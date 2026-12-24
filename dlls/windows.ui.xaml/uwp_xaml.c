@@ -301,6 +301,14 @@ static void uwp_class_flags_compute( const WCHAR *cls, const WCHAR *dsk,
         flags2 |= UWP_CF2_TOGGLE_SWITCH;
     if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.HyperlinkButton" ))
         flags2 |= UWP_CF2_HYPERLINK_BTN;
+    if (wcsstr( cls, L"SplitView" )) flags2 |= UWP_CF2_SPLITVIEW;
+    if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.ContentPresenter" ))
+        flags2 |= UWP_CF2_CONTENT_PRESENTER;
+    if (wcsstr( cls, L"OverflowTextBlock" ) || wcsstr( cls, L"TabsBarItem" ) ||
+        wcsstr( cls, L"TabViewItem" ) || wcsstr( cls, L"MenuBarItem" ) ||
+        !wcscmp( cls, L"Windows.UI.Xaml.Controls.Control" ) ||
+        !wcscmp( cls, L"Windows.UI.Xaml.Controls.ListViewItem" ))
+        flags2 |= UWP_CF2_DISPLAY_TEXT_CLASS;
 
     *out_flags = flags;
     *out_flags2 = flags2;

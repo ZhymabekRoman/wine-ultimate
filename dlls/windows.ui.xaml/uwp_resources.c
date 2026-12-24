@@ -629,15 +629,21 @@ static inline UINT32 rd_hash_ptr( const void *p )
     return (UINT32)(v * 2654435761u);
 }
 
-static inline UINT32 rd_hash_wstr( const WCHAR *s )
+static inline ULONGLONG rd_hash_wstr( const WCHAR *s )
 {
-    UINT32 h = 2166136261u;
+    ULONGLONG h = 14695981039346656037ULL;
     for (; *s; s++)
     {
-        h ^= (UINT32)*s;
-        h *= 16777619u;
+        h ^= (ULONGLONG)(UINT16)*s;
+        h *= 1099511628211ULL;
     }
     return h;
+}
+
+static inline BOOL rd_key_equal( const WCHAR *a, const WCHAR *b )
+{
+    for (; *a && *a == *b; a++, b++) ;
+    return *a == *b;
 }
 
 static void rd_bmap_grow( void )
@@ -726,7 +732,7 @@ static void rd_bucket_rehash( struct uwp_rd_bucket *b, int new_size )
     if (!ns) return;
     for (i = 0; i < b->count; i++)
     {
-        UINT32 idx = rd_hash_wstr( b->entries[i].key ) & (UINT32)mask;
+        UINT32 idx = (UINT32)(b->entries[i].key_hash & (ULONGLONG)(UINT32)mask);
         while (ns[idx]) idx = (idx + 1) & (UINT32)mask;
         ns[idx] = i + 1;
     }
@@ -737,16 +743,29 @@ static void rd_bucket_rehash( struct uwp_rd_bucket *b, int new_size )
 
 static struct uwp_rd_entry *rd_bucket_find_local( struct uwp_rd_bucket *b, const WCHAR *key )
 {
+    ULONGLONG h;
     if (!b || b->count <= 0) return NULL;
+    h = rd_hash_wstr( key );
+    xaml_dispatch_stats.rd_bucket_find_calls++;
     if (b->hash_slots)
     {
         UINT32 mask = (UINT32)b->hash_mask;
-        UINT32 idx = rd_hash_wstr( key ) & mask;
+        UINT32 idx = (UINT32)(h & (ULONGLONG)mask);
         int slot;
         while ((slot = b->hash_slots[idx]) != 0)
         {
-            if (!wcscmp( b->entries[slot - 1].key, key ))
-                return &b->entries[slot - 1];
+            struct uwp_rd_entry *e = &b->entries[slot - 1];
+            if (e->key_hash == h)
+            {
+                xaml_dispatch_stats.rd_bucket_hash_matches++;
+                if (rd_key_equal( e->key, key ))
+                {
+                    xaml_dispatch_stats.rd_bucket_str_eqs++;
+                    return e;
+                }
+            }
+            else
+                xaml_dispatch_stats.rd_bucket_hash_skips++;
             idx = (idx + 1) & mask;
         }
         return NULL;
@@ -754,8 +773,20 @@ static struct uwp_rd_entry *rd_bucket_find_local( struct uwp_rd_bucket *b, const
     {
         int i;
         for (i = 0; i < b->count; i++)
-            if (!wcscmp( b->entries[i].key, key ))
-                return &b->entries[i];
+        {
+            struct uwp_rd_entry *e = &b->entries[i];
+            if (e->key_hash == h)
+            {
+                xaml_dispatch_stats.rd_bucket_hash_matches++;
+                if (rd_key_equal( e->key, key ))
+                {
+                    xaml_dispatch_stats.rd_bucket_str_eqs++;
+                    return e;
+                }
+            }
+            else
+                xaml_dispatch_stats.rd_bucket_hash_skips++;
+        }
     }
     return NULL;
 }
@@ -778,6 +809,7 @@ struct uwp_rd_entry *rd_bucket_upsert( struct uwp_rd_bucket *b, const WCHAR *key
     }
     memset( &b->entries[b->count], 0, sizeof(b->entries[0]) );
     lstrcpynW( b->entries[b->count].key, kbuf, 96 );
+    b->entries[b->count].key_hash = rd_hash_wstr( b->entries[b->count].key );
     b->entries[b->count].opacity = 1.0;
     b->count++;
     if (!b->hash_slots || b->count * 10 >= (b->hash_mask + 1) * 6)
@@ -789,7 +821,7 @@ struct uwp_rd_entry *rd_bucket_upsert( struct uwp_rd_bucket *b, const WCHAR *key
     else
     {
         UINT32 mask = (UINT32)b->hash_mask;
-        UINT32 idx = rd_hash_wstr( kbuf ) & mask;
+        UINT32 idx = (UINT32)(b->entries[b->count - 1].key_hash & (ULONGLONG)mask);
         while (b->hash_slots[idx]) idx = (idx + 1) & mask;
         b->hash_slots[idx] = b->count;
     }
@@ -1846,6 +1878,33 @@ int uwp_rd_probe_key( const WCHAR *raw_key, int light, UINT32 *out_argb )
         return 1;
     }
     return 0;
+}
+
+/* Test hooks: drive the resource-dictionary bucket insert/find directly and
+ * expose the TRACE counters so hash filtering behavior is pinned. */
+struct uwp_rd_entry *uwp_test_rd_bucket_upsert( void *bucket_key, const WCHAR *key )
+{
+    struct uwp_rd_bucket *b;
+    if (!bucket_key || !key || !key[0]) return NULL;
+    b = get_rd_bucket( bucket_key, TRUE );
+    if (!b) return NULL;
+    return rd_bucket_upsert( b, key );
+}
+
+struct uwp_rd_entry *uwp_test_rd_bucket_find( void *bucket_key, const WCHAR *key )
+{
+    struct uwp_rd_bucket *b = get_rd_bucket( bucket_key, FALSE );
+    if (!b) return NULL;
+    return rd_bucket_find_local( b, key );
+}
+
+void uwp_test_rd_bucket_stats( UINT64 *out )
+{
+    if (!out) return;
+    out[0] = xaml_dispatch_stats.rd_bucket_find_calls;
+    out[1] = xaml_dispatch_stats.rd_bucket_hash_matches;
+    out[2] = xaml_dispatch_stats.rd_bucket_hash_skips;
+    out[3] = xaml_dispatch_stats.rd_bucket_str_eqs;
 }
 
 static void uwp_refresh_theme_tree_depth( struct uwp_element *el, int depth )

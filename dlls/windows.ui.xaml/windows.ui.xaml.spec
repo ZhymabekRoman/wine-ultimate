@@ -49,3 +49,10 @@
 @ stdcall uwp_test_elem_create_plan_eval(wstr ptr)
 @ stdcall uwp_test_elem_create_plan_reset()
 @ stdcall uwp_test_xaml_name_cache_stats(ptr)
+# test hooks: resource-dictionary bucket insert/find and hash-filter counters
+@ stdcall uwp_test_rd_bucket_upsert(ptr wstr)
+@ stdcall uwp_test_rd_bucket_find(ptr wstr)
+@ stdcall uwp_test_rd_bucket_stats(ptr)
+# test hooks: property-name dispatch id map and lookup counters
+@ stdcall uwp_test_dp_name_id(wstr)
+@ stdcall uwp_test_dp_name_stats(ptr)

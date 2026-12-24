@@ -209,6 +209,9 @@ enum uwp_elem_kind
 #define UWP_CF2_EXPANDER                (1ULL << 43)
 #define UWP_CF2_TOGGLE_SWITCH           (1ULL << 44)
 #define UWP_CF2_HYPERLINK_BTN           (1ULL << 45)
+#define UWP_CF2_SPLITVIEW               (1ULL << 46)
+#define UWP_CF2_CONTENT_PRESENTER       (1ULL << 47)
+#define UWP_CF2_DISPLAY_TEXT_CLASS      (1ULL << 48)
 
 enum uwp_rd_kind
 {
@@ -532,6 +535,8 @@ struct uwp_style_anim_ext
     struct uwp_tpl_binding_entry
     {
         WORD target_pid;
+        int src_id;
+        int target_id;
         WCHAR src_prop[64];
         WCHAR target_prop[64];
     } *tpl_bindings;

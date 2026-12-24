@@ -1992,6 +1992,8 @@ static void xaml_dispatch_stats_dump_impl( void )
     TRACE( "xaml dispatch stats: set_member=%llu set_member_obj=%llu getmember=%llu ok=%llu "
            "key_lookups=%llu key_unique=%llu plan_hit=%llu plan_miss=%llu qi=%llu qi_inline=%llu qi_generic=%llu qi_miss=%llu "
            "xbf_push=%llu xbf_set=%llu xbf_pop=%llu xbf_meta=%llu rd_lookup=%llu rd_hit=%llu rd_miss=%llu "
+           "rd_bucket_calls=%llu rd_hash_match=%llu rd_hash_skip=%llu rd_str_eq=%llu "
+           "dp_name_calls=%llu dp_name_hit=%llu dp_name_miss=%llu "
            "class_flags_hit=%llu class_flags_miss=%llu classify_hit=%llu classify_miss=%llu "
            "elem_plan_hit=%llu elem_plan_miss=%llu\n",
            (unsigned long long)xaml_dispatch_stats.set_member_calls,
@@ -2013,6 +2015,13 @@ static void xaml_dispatch_stats_dump_impl( void )
            (unsigned long long)xaml_dispatch_stats.rd_lookup_calls,
            (unsigned long long)xaml_dispatch_stats.rd_lookup_hits,
            (unsigned long long)xaml_dispatch_stats.rd_lookup_misses,
+           (unsigned long long)xaml_dispatch_stats.rd_bucket_find_calls,
+           (unsigned long long)xaml_dispatch_stats.rd_bucket_hash_matches,
+           (unsigned long long)xaml_dispatch_stats.rd_bucket_hash_skips,
+           (unsigned long long)xaml_dispatch_stats.rd_bucket_str_eqs,
+           (unsigned long long)xaml_dispatch_stats.dp_name_calls,
+           (unsigned long long)xaml_dispatch_stats.dp_name_hits,
+           (unsigned long long)xaml_dispatch_stats.dp_name_misses,
            (unsigned long long)xaml_dispatch_stats.class_flags_plan_hits,
            (unsigned long long)xaml_dispatch_stats.class_flags_plan_misses,
            (unsigned long long)xaml_dispatch_stats.classify_plan_hits,
@@ -2039,6 +2048,7 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
          * registry value) before the first CoreWindow is created, so windows.ui
          * names the window class (and WM_CLASS) with the package short name. */
         xaml_package_warm();
+        uwp_dp_dispatch_init();
     }
     else if (reason == DLL_PROCESS_DETACH)
         xaml_dispatch_stats_dump();

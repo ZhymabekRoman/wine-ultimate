@@ -5545,6 +5545,39 @@ static void test_ClassFlagsPlanCache(void)
         "NavigationView flags %llx flags2 %llx\n",
         (unsigned long long)out[0], (unsigned long long)out[1] );
 
+    /* Dependency-object dispatch predicates are cached class bits too:
+     * ContentPresenter, SplitView substring, and the display-text class set
+     * (OverflowTextBlock/TabsBarItem/TabViewItem/MenuBarItem substrings plus
+     * exact Control/ListViewItem). */
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.ContentPresenter", L"", out ) &&
+        (out[1] & (1ULL << 47)) && !(out[1] & (1ULL << 46)),
+        "ContentPresenter flags2 %llx\n", (unsigned long long)out[1] );
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Microsoft.UI.Xaml.Controls.SplitView", L"", out ) &&
+        (out[1] & (1ULL << 46)),
+        "SplitView flags2 %llx\n", (unsigned long long)out[1] );
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.Control", L"", out ) &&
+        (out[1] & (1ULL << 48)),
+        "Control display-text flags2 %llx\n", (unsigned long long)out[1] );
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.ListViewItem", L"", out ) &&
+        (out[1] & (1ULL << 48)),
+        "ListViewItem display-text flags2 %llx\n", (unsigned long long)out[1] );
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.OverflowTextBlock", L"", out ) &&
+        (out[1] & (1ULL << 48)),
+        "OverflowTextBlock display-text flags2 %llx\n", (unsigned long long)out[1] );
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.TabViewItem", L"", out ) &&
+        (out[1] & (1ULL << 48)) && !(out[1] & (1ULL << 46)),
+        "TabViewItem display-text flags2 %llx\n", (unsigned long long)out[1] );
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.Button", L"", out ) &&
+        !(out[1] & (1ULL << 46)) && !(out[1] & (1ULL << 47)) && !(out[1] & (1ULL << 48)),
+        "Button dispatch flags2 %llx\n", (unsigned long long)out[1] );
+
     /* Real element path: element sync applies the cached masks to class_flags. */
     if (FAILED( p_create( L"Windows.UI.Xaml.Controls.TextBox", (void **)&tb ) ) || !tb)
     {
@@ -5556,6 +5589,126 @@ static void test_ClassFlagsPlanCache(void)
         "element TextBox class_flags %llx flags2 %llx\n",
         (unsigned long long)out[0], (unsigned long long)out[1] );
     IInspectable_Release( tb );
+}
+
+static void test_RdBucketHashFind(void)
+{
+    void * (CDECL *p_up)( void *, const WCHAR * ) = NULL;
+    void * (CDECL *p_find)( void *, const WCHAR * ) = NULL;
+    void (CDECL *p_stats)( UINT64 * ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    static int sentinel, sentinel2;
+    void *ea, *eb, *e2, *found;
+    UINT64 before[4], after[4];
+    WCHAR name[32];
+    int i;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_up = (void *)GetProcAddress( hmod, "uwp_test_rd_bucket_upsert" );
+    p_find = (void *)GetProcAddress( hmod, "uwp_test_rd_bucket_find" );
+    p_stats = (void *)GetProcAddress( hmod, "uwp_test_rd_bucket_stats" );
+    ok( !!p_up, "uwp_test_rd_bucket_upsert not exported\n" );
+    ok( !!p_find, "uwp_test_rd_bucket_find not exported\n" );
+    ok( !!p_stats, "uwp_test_rd_bucket_stats not exported\n" );
+    if (!p_up || !p_find || !p_stats) return;
+
+    /* HashCollideA and HashCollideB9 have equal low-6-bit FNV-64 bucket
+     * indices but different full hashes (slot capacity starts at 64). */
+    ea = p_up( &sentinel, L"HashCollideA" );
+    eb = p_up( &sentinel, L"HashCollideB9" );
+    ok( ea && eb && ea != eb, "upsert colliders %p %p\n", ea, eb );
+    ok( p_up( &sentinel, L"HashCollideA" ) == ea, "duplicate upsert did not return same entry\n" );
+    ok( p_find( &sentinel, L"HashCollideA" ) == ea, "find HashCollideA mismatch\n" );
+    ok( p_find( &sentinel, L"HashCollideB9" ) == eb, "find HashCollideB9 mismatch\n" );
+    ok( !p_find( &sentinel, L"hashcollidea" ), "case-different lookup unexpectedly matched\n" );
+    ok( !p_find( &sentinel, L"HashCollideB" ), "prefix lookup unexpectedly matched\n" );
+    ok( !p_find( &sentinel, L"NoSuchResourceKeyXYZ" ), "unknown key unexpectedly matched\n" );
+    ok( !p_find( &sentinel2, L"HashCollideA" ), "lookup in uncreated bucket matched\n" );
+
+    memset( before, 0, sizeof(before) );
+    p_stats( before );
+    found = p_find( &sentinel, L"HashCollideB9" );
+    memset( after, 0, sizeof(after) );
+    p_stats( after );
+    ok( found == eb, "colliding lookup returned %p\n", found );
+    ok( after[0] == before[0] + 1 && after[1] == before[1] + 1 &&
+        after[2] == before[2] + 1 && after[3] == before[3] + 1,
+        "hash filter counters calls %llu matches %llu skips %llu str_eqs %llu\n",
+        (unsigned long long)(after[0] - before[0]),
+        (unsigned long long)(after[1] - before[1]),
+        (unsigned long long)(after[2] - before[2]),
+        (unsigned long long)(after[3] - before[3]) );
+
+    /* Rehash path: insert enough keys to grow the slot table and verify every
+     * stored key still resolves to its own entry. */
+    for (i = 0; i < 48; i++)
+    {
+        lstrcpyW( name, L"RehashKey" );
+        name[9] = L'A' + i / 26;
+        name[10] = L'a' + i % 26;
+        name[11] = 0;
+        e2 = p_up( &sentinel, name );
+        ok( e2 != NULL, "upsert %d failed\n", i );
+        found = p_find( &sentinel, name );
+        ok( found != NULL, "find %s after rehash returned NULL\n", debugstr_w(name) );
+    }
+    ok( p_find( &sentinel, L"HashCollideA" ) == ea && p_find( &sentinel, L"HashCollideB9" ) == eb,
+        "collider entries lost across rehash\n" );
+}
+
+static void test_DpNameDispatchMap(void)
+{
+    int (CDECL *p_id)( const WCHAR * ) = NULL;
+    void (CDECL *p_stats)( UINT64 * ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    UINT64 before[3], after[3];
+    int id_text, id_content, id_header, id_item, id_sel, id_pane, id_dc, id_title, id_meta;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_id = (void *)GetProcAddress( hmod, "uwp_test_dp_name_id" );
+    p_stats = (void *)GetProcAddress( hmod, "uwp_test_dp_name_stats" );
+    ok( !!p_id, "uwp_test_dp_name_id not exported\n" );
+    ok( !!p_stats, "uwp_test_dp_name_stats not exported\n" );
+    if (!p_id || !p_stats) return;
+
+    id_text    = p_id( L"Text" );
+    id_content = p_id( L"Content" );
+    id_header  = p_id( L"Header" );
+    id_item    = p_id( L"ItemsSource" );
+    id_sel     = p_id( L"SelectedItem" );
+    id_pane    = p_id( L"IsPaneOpen" );
+    id_dc      = p_id( L"DataContext" );
+    id_title   = p_id( L"Title" );
+    id_meta    = p_id( L"LocalizedControlType" );
+    ok( id_text && id_content && id_header && id_item && id_sel && id_pane && id_dc && id_title && id_meta,
+        "known ids %d %d %d %d %d %d %d %d %d\n",
+        id_text, id_content, id_header, id_item, id_sel, id_pane, id_dc, id_title, id_meta );
+    ok( id_text != id_content && id_content != id_header && id_header != id_item &&
+        id_item != id_sel && id_sel != id_pane && id_pane != id_dc && id_dc != id_title &&
+        id_title != id_meta, "known property ids must be distinct\n" );
+    ok( p_id( L"Text" ) == id_text && p_id( L"Content" ) == id_content,
+        "repeat lookups must return stable ids\n" );
+
+    /* Case-sensitive and unknown names resolve to the miss id; empty does not
+     * count as a lookup. */
+    ok( p_id( L"text" ) == 0 && p_id( L"CONTENT" ) == 0 && p_id( L"IsPaneOpenX" ) == 0,
+        "case-different/unknown names must miss\n" );
+
+    memset( before, 0, sizeof(before) );
+    p_stats( before );
+    ok( p_id( L"Text" ) == id_text && p_id( L"Header" ) == id_header &&
+        p_id( L"NoSuchPropertyXYZ" ) == 0 && p_id( L"Text" ) == id_text &&
+        p_id( L"" ) == 0,
+        "lookup sequence returned unexpected ids\n" );
+    memset( after, 0, sizeof(after) );
+    p_stats( after );
+    ok( after[0] == before[0] + 4 && after[1] == before[1] + 3 && after[2] == before[2] + 1,
+        "dispatch map counters calls %llu hits %llu misses %llu\n",
+        (unsigned long long)(after[0] - before[0]),
+        (unsigned long long)(after[1] - before[1]),
+        (unsigned long long)(after[2] - before[2]) );
 }
 
 START_TEST(xaml)
@@ -5594,6 +5747,8 @@ START_TEST(xaml)
     test_SizeChangedFiresOnArrangedRoot();
     test_TwoPaneViewPaneSlots();
     test_RdThemeFallbackProbe();
+    test_RdBucketHashFind();
+    test_DpNameDispatchMap();
     test_DispatcherTimerProjectionLayout();
     test_ElementFaceRuntimeClassName();
     test_ViewboxFacePutChild();

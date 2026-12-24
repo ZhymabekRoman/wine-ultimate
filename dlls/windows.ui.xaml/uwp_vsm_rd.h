@@ -116,6 +116,7 @@ struct uwp_dc_args
 struct uwp_rd_entry
 {
     WCHAR key[96];
+    ULONGLONG key_hash;
     enum uwp_rd_kind kind;
     WORD tid;
     IInspectable *value;
