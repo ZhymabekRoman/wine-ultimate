@@ -2446,6 +2446,7 @@ struct resource_loader_impl
     LONG ref;
     WCHAR scope[256];      /* normalized loader scope, '\' separators */
     WCHAR primary[256];    /* part before '/': secondary .pri name */
+    const WCHAR *map;      /* scope after the first '\' (cached from creation) */
     pri_index *scope_pri_index; /* resources of the secondary .pri, if any */
 };
 
@@ -2527,10 +2528,7 @@ static HRESULT pri_lookup_key( const struct resource_loader_impl *impl, const WC
         /* Split-package pri files key candidates under the resource-map name
          * alone ("AppResources\\Key"), the primary package name is only the
          * .pri file selector.  Try <map>\<key> first, then the raw scope. */
-        const WCHAR *map = impl->scope;
-        WCHAR *slash = wcschr( map, L'\\' );
-        if (slash) map = slash + 1;
-        if (swprintf( full, ARRAY_SIZE( full ), L"%ls\\%ls", map, key ) > 0)
+        if (swprintf( full, ARRAY_SIZE( full ), L"%ls\\%ls", impl->map, key ) > 0)
         {
             if (impl->scope_pri_index
                 && pri_lookup( impl->scope_pri_index, full, NULL, 0, namebuf, ARRAY_SIZE( namebuf ), &val, NULL, NULL ))
@@ -2920,12 +2918,15 @@ static HRESULT create_resource_loader( const WCHAR *raw_scope, void **out )
     impl->vtbl_loader = resource_loader_vtbl;
     impl->vtbl_loader2 = resource_loader2_vtbl;
     impl->ref = 1;
+    impl->map = impl->scope;
 
     if (raw_scope && raw_scope[0])
     {
         lstrcpynW( impl->scope, raw_scope, ARRAY_SIZE( impl->scope ) );
         for (p = impl->scope; *p; p++) if (*p == L'/') *p = L'\\';
-        if ((slash = wcschr( impl->scope, L'\\' )) && slash != impl->scope)
+        slash = wcschr( impl->scope, L'\\' );
+        impl->map = slash ? slash + 1 : impl->scope;
+        if (slash && slash != impl->scope)
         {
             lstrcpynW( impl->primary, impl->scope, (INT)(slash - impl->scope) + 1 );
             impl->scope_pri_index = load_named_pri( impl->primary );
