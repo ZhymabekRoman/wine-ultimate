@@ -79,17 +79,81 @@ void * __cdecl memchr( const void *ptr, int c, size_t n )
 }
 
 
+typedef uint64_t DECLSPEC_ALIGN(1) ntdll_unaligned_ui64;
+
+/* Forward copy in 16/8-byte chunks; safe for overlapping ranges when dst <= src. */
+static inline void ntdll_copy_fwd( unsigned char *d, const unsigned char *s, size_t n )
+{
+    while (n >= 16)
+    {
+        uint64_t a = *(const ntdll_unaligned_ui64 *)s;
+        uint64_t b = *(const ntdll_unaligned_ui64 *)(s + 8);
+        *(ntdll_unaligned_ui64 *)d = a;
+        *(ntdll_unaligned_ui64 *)(d + 8) = b;
+        d += 16; s += 16; n -= 16;
+    }
+    if (n >= 8)
+    {
+        *(ntdll_unaligned_ui64 *)d = *(const ntdll_unaligned_ui64 *)s;
+        d += 8; s += 8; n -= 8;
+    }
+    while (n--) *d++ = *s++;
+}
+
+/* Backward copy in 16/8-byte chunks; safe for overlapping ranges when dst > src. */
+static inline void ntdll_copy_bwd( unsigned char *d, const unsigned char *s, size_t n )
+{
+    unsigned char *de = d + n;
+    const unsigned char *se = s + n;
+
+    while (n >= 16)
+    {
+        uint64_t a, b;
+        de -= 16; se -= 16;
+        a = *(const ntdll_unaligned_ui64 *)se;
+        b = *(const ntdll_unaligned_ui64 *)(se + 8);
+        *(ntdll_unaligned_ui64 *)(de + 8) = b;
+        *(ntdll_unaligned_ui64 *)de = a;
+        n -= 16;
+    }
+    if (n >= 8)
+    {
+        de -= 8; se -= 8;
+        *(ntdll_unaligned_ui64 *)de = *(const ntdll_unaligned_ui64 *)se;
+        n -= 8;
+    }
+    while (n--) *--de = *--se;
+}
+
+
 /*********************************************************************
  *                  memcmp   (NTDLL.@)
  */
 int __cdecl memcmp( const void *ptr1, const void *ptr2, size_t n )
 {
-    const unsigned char *p1, *p2;
+    const unsigned char *p1 = ptr1, *p2 = ptr2;
 
-    for (p1 = ptr1, p2 = ptr2; n; n--, p1++, p2++)
+    while (n >= 8)
+    {
+        uint64_t a = *(const ntdll_unaligned_ui64 *)p1;
+        uint64_t b = *(const ntdll_unaligned_ui64 *)p2;
+
+        if (a != b)
+        {
+            size_t i;
+            for (i = 0; i < 8; i++)
+            {
+                if (p1[i] < p2[i]) return -1;
+                if (p1[i] > p2[i]) return 1;
+            }
+        }
+        p1 += 8; p2 += 8; n -= 8;
+    }
+    while (n--)
     {
         if (*p1 < *p2) return -1;
         if (*p1 > *p2) return 1;
+        p1++; p2++;
     }
     return 0;
 }
@@ -103,19 +167,10 @@ int __cdecl memcmp( const void *ptr1, const void *ptr2, size_t n )
  */
 void * __cdecl memcpy( void *dst, const void *src, size_t n )
 {
-    unsigned char *d = dst;
-    const unsigned char *s = src;
-
     if ((size_t)dst - (size_t)src >= n)
-    {
-        while (n--) *d++ = *s++;
-    }
+        ntdll_copy_fwd( dst, src, n );
     else
-    {
-        d += n - 1;
-        s += n - 1;
-        while (n--) *d-- = *s--;
-    }
+        ntdll_copy_bwd( dst, src, n );
     return dst;
 }
 
@@ -125,19 +180,10 @@ void * __cdecl memcpy( void *dst, const void *src, size_t n )
  */
 void * __cdecl memmove( void *dst, const void *src, size_t n )
 {
-    unsigned char *d = dst;
-    const unsigned char *s = src;
-
     if ((size_t)dst - (size_t)src >= n)
-    {
-        while (n--) *d++ = *s++;
-    }
+        ntdll_copy_fwd( dst, src, n );
     else
-    {
-        d += n - 1;
-        s += n - 1;
-        while (n--) *d-- = *s--;
-    }
+        ntdll_copy_bwd( dst, src, n );
     return dst;
 }
 

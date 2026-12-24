@@ -338,8 +338,9 @@ static BOOL MSSTYLES_ParseIniSectionName(LPCWSTR lpSection, DWORD dwLen, LPWSTR 
     WCHAR sec[255];
     WCHAR part[60] = {'\0'};
     WCHAR state[60] = {'\0'};
-    LPWSTR tmp;
-    LPWSTR comp;
+    LPWSTR comp, colon = NULL, dot = NULL, open = NULL;
+    LPWSTR open_after_dot = NULL, close_after_dot_open = NULL, close_after_open = NULL;
+    LPWSTR p, end;
     lstrcpynW(sec, lpSection, min(dwLen+1, ARRAY_SIZE(sec)));
 
     *szAppName = 0;
@@ -347,56 +348,113 @@ static BOOL MSSTYLES_ParseIniSectionName(LPCWSTR lpSection, DWORD dwLen, LPWSTR 
     *iPartId = 0;
     *iStateId = 0;
     comp = sec;
-    /* Get the application name */
-    tmp = wcschr(comp, ':');
-    if(tmp) {
-        *tmp++ = 0;
-        tmp++;
-        lstrcpynW(szAppName, comp, MAX_THEME_APP_NAME);
-        comp = tmp;
+    end = sec + wcslen(sec);
+
+    /* Single pass over the section name: find the first ':' (and remember the
+     * first '.' / '(' / ')' positions when there is no application prefix). */
+    for (p = sec; p < end; p++)
+    {
+        WCHAR ch = *p;
+
+        if (ch == L':')
+        {
+            colon = p;
+            break;
+        }
+        if (!dot && ch == L'.') dot = p;
+        if (ch == L'(')
+        {
+            if (!dot)
+            {
+                if (!open) open = p;
+            }
+            else if (!open_after_dot) open_after_dot = p;
+        }
+        else if (ch == L')')
+        {
+            if (!dot && open && !close_after_open) close_after_open = p;
+            if (open_after_dot && !close_after_dot_open) close_after_dot_open = p;
+        }
     }
 
-    tmp = wcschr(comp, '.');
-    if(tmp) {
-        *tmp++ = 0;
+    /* Get the application name */
+    if (colon)
+    {
+        *colon = 0;
+        lstrcpynW(szAppName, comp, MAX_THEME_APP_NAME);
+        /* Original parser skips the separator and the following character
+         * (the second ':' of the documented "application::classname"). */
+        comp = colon + 2;
+        if (comp > end) comp = end;
+        dot = open = open_after_dot = close_after_dot_open = close_after_open = NULL;
+        for (p = comp; p < end; p++)
+        {
+            WCHAR ch = *p;
+
+            if (!dot && ch == L'.') dot = p;
+            if (ch == L'(')
+            {
+                if (!dot)
+                {
+                    if (!open) open = p;
+                }
+                else if (!open_after_dot) open_after_dot = p;
+            }
+            else if (ch == L')')
+            {
+                if (!dot && open && !close_after_open) close_after_open = p;
+                if (open_after_dot && !close_after_dot_open) close_after_dot_open = p;
+            }
+        }
+    }
+
+    if (dot)
+    {
+        *dot = 0;
         lstrcpynW(szClassName, comp, MAX_THEME_CLASS_NAME);
-        comp = tmp;
+        comp = dot + 1;
         /* now get the part & state */
-        tmp = wcschr(comp, '(');
-        if(tmp) {
-            *tmp++ = 0;
+        if (open_after_dot)
+        {
+            *open_after_dot = 0;
             lstrcpynW(part, comp, ARRAY_SIZE(part));
-            comp = tmp;
+            comp = open_after_dot + 1;
             /* now get the state */
-            tmp = wcschr(comp, ')');
-            if (!tmp)
+            if (!close_after_dot_open)
                 return FALSE;
-            *tmp = 0;
+            *close_after_dot_open = 0;
             lstrcpynW(state, comp, ARRAY_SIZE(state));
         }
-        else {
+        else
+        {
             lstrcpynW(part, comp, ARRAY_SIZE(part));
         }
     }
-    else {
-        tmp = wcschr(comp, '(');
-        if(tmp) {
-            *tmp++ = 0;
+    else
+    {
+        if (open)
+        {
+            *open = 0;
             lstrcpynW(szClassName, comp, MAX_THEME_CLASS_NAME);
-            comp = tmp;
+            comp = open + 1;
             /* now get the state */
-            tmp = wcschr(comp, ')');
-            if (!tmp)
+            if (!close_after_open)
                 return FALSE;
-            *tmp = 0;
+            *close_after_open = 0;
             lstrcpynW(state, comp, ARRAY_SIZE(state));
         }
-        else {
+        else
+        {
             lstrcpynW(szClassName, comp, MAX_THEME_CLASS_NAME);
         }
     }
     if(!*szClassName) return FALSE;
     return MSSTYLES_LookupPartState(szClassName, part[0]?part:NULL, state[0]?state:NULL, iPartId, iStateId);
+}
+
+BOOL WINAPI WINE_uxtheme_test_parse_section(const WCHAR *sec, UINT32 len, WCHAR *app, WCHAR *cls, INT *part, INT *state)
+{
+    return MSSTYLES_ParseIniSectionName(sec, len, app, cls, part, state);
 }
 
 /***********************************************************************

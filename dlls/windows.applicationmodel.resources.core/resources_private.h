@@ -255,6 +255,8 @@ struct builtin_value
 struct builtin_entry
 {
     const WCHAR *key;
+    const WCHAR *tail;
+    const WCHAR *scope;
     const struct builtin_value *values;
     UINT32 count;
 };

@@ -369,18 +369,9 @@ wchar_t* CDECL _wcsdup( const wchar_t* str )
   return ret;
 }
 
-/*********************************************************************
- *              _towlower_l (MSVCRT.@)
- */
-wint_t CDECL _towlower_l(wint_t c, _locale_t locale)
+static inline wint_t towlower_locinfo( pthreadlocinfo locinfo, wint_t c )
 {
-    pthreadlocinfo locinfo;
     wchar_t ret;
-
-    if(!locale)
-        locinfo = get_locinfo();
-    else
-        locinfo = locale->locinfo;
 
     if(!locinfo->lc_handle[LC_CTYPE]) {
         if(c >= 'A' && c <= 'Z')
@@ -394,6 +385,16 @@ wint_t CDECL _towlower_l(wint_t c, _locale_t locale)
 }
 
 /*********************************************************************
+ *              _towlower_l (MSVCRT.@)
+ */
+wint_t CDECL _towlower_l(wint_t c, _locale_t locale)
+{
+    pthreadlocinfo locinfo = locale ? locale->locinfo : get_locinfo();
+
+    return towlower_locinfo( locinfo, c );
+}
+
+/*********************************************************************
  *              towlower (MSVCRT.@)
  */
 wint_t CDECL towlower(wint_t c)
@@ -403,22 +404,32 @@ wint_t CDECL towlower(wint_t c)
 
 INT CDECL _wcsicmp_l(const wchar_t *str1, const wchar_t *str2, _locale_t locale)
 {
-    _locale_tstruct tmp = {0};
+    pthreadlocinfo locinfo;
     wchar_t c1, c2;
 
     if(!MSVCRT_CHECK_PMT(str1 != NULL) || !MSVCRT_CHECK_PMT(str2 != NULL))
         return _NLSCMPERROR;
 
-    if(!locale)
-        locale = get_current_locale_noalloc(&tmp);
+    locinfo = locale ? locale->locinfo : get_locinfo();
 
-    do
+    if(!locinfo->lc_handle[LC_CTYPE])
     {
-        c1 = _towlower_l(*str1++, locale);
-        c2 = _towlower_l(*str2++, locale);
-    } while(c1 && (c1 == c2));
-
-    free_locale_noalloc(&tmp);
+        do
+        {
+            c1 = *str1++;
+            if(c1 >= 'A' && c1 <= 'Z') c1 += 'a' - 'A';
+            c2 = *str2++;
+            if(c2 >= 'A' && c2 <= 'Z') c2 += 'a' - 'A';
+        } while(c1 && (c1 == c2));
+    }
+    else
+    {
+        do
+        {
+            c1 = towlower_locinfo(locinfo, *str1++);
+            c2 = towlower_locinfo(locinfo, *str2++);
+        } while(c1 && (c1 == c2));
+    }
     return c1 - c2;
 }
 
@@ -446,7 +457,7 @@ INT CDECL _wcsicmp( const wchar_t* str1, const wchar_t* str2 )
 INT CDECL _wcsnicmp_l(const wchar_t *str1, const wchar_t *str2,
         size_t n, _locale_t locale)
 {
-    _locale_tstruct tmp = {0};
+    pthreadlocinfo locinfo;
     wchar_t c1, c2;
 
     if (!n)
@@ -455,16 +466,26 @@ INT CDECL _wcsnicmp_l(const wchar_t *str1, const wchar_t *str2,
     if(!MSVCRT_CHECK_PMT(str1 != NULL) || !MSVCRT_CHECK_PMT(str2 != NULL))
         return _NLSCMPERROR;
 
-    if(!locale)
-        locale = get_current_locale_noalloc(&tmp);
+    locinfo = locale ? locale->locinfo : get_locinfo();
 
-    do
+    if(!locinfo->lc_handle[LC_CTYPE])
     {
-        c1 = _towlower_l(*str1++, locale);
-        c2 = _towlower_l(*str2++, locale);
-    } while(--n && c1 && (c1 == c2));
-
-    free_locale_noalloc(&tmp);
+        do
+        {
+            c1 = *str1++;
+            if(c1 >= 'A' && c1 <= 'Z') c1 += 'a' - 'A';
+            c2 = *str2++;
+            if(c2 >= 'A' && c2 <= 'Z') c2 += 'a' - 'A';
+        } while(--n && c1 && (c1 == c2));
+    }
+    else
+    {
+        do
+        {
+            c1 = towlower_locinfo(locinfo, *str1++);
+            c2 = towlower_locinfo(locinfo, *str2++);
+        } while(--n && c1 && (c1 == c2));
+    }
     return c1 - c2;
 }
 

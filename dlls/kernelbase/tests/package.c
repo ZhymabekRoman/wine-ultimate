@@ -789,8 +789,82 @@ static void test_get_package_application_ids( void )
     ok( f( FAMILY_NAME, type, NULL, NULL ) == E_INVALIDARG, "null count not rejected\n" );
 }
 
+static void test_package_name_parsers(void)
+{
+    typedef LONG (WINAPI *id_from_full_fn)( const WCHAR *full_name, UINT32 flags, UINT32 *buffer_length, BYTE *buffer );
+    id_from_full_fn id_from_full = (void *)kb_export( "PackageIdFromFullName" );
+    family_from_full_fn family_from_full = (void *)kb_export( "PackageFamilyNameFromFullName" );
+    static const WCHAR res_full[] = L"WineResTest_1.2.10.0_x64_resid_8wekyb3d8bbwe";
+    static const WCHAR no_dot[] = L"WineWpTest_1.2.3_x64__8wekyb3d8bbwe";
+    static const WCHAR short_pub[] = L"WineWpTest_1.2.3.4_x64__short";
+    static const WCHAR few_sep[] = L"WineWpTest_1.2.3.4_x64_8wekyb3d8bbwe";
+    BYTE buf[1024];
+    PACKAGE_ID *id = (PACKAGE_ID *)buf;
+    WCHAR fam[128], small[4];
+    UINT32 len, flen;
+    LONG ret;
+
+    ok( id_from_full != NULL, "PackageIdFromFullName unavailable\n" );
+    ok( family_from_full != NULL, "PackageFamilyNameFromFullName unavailable\n" );
+    if (!id_from_full || !family_from_full) return;
+
+    memset( buf, 0xCC, sizeof(buf) );
+    len = sizeof(buf);
+    ret = id_from_full( FULL_NAME, 0, &len, buf );
+    ok( ret == ERROR_SUCCESS, "PackageIdFromFullName ret %ld\n", ret );
+    if (ret == ERROR_SUCCESS)
+    {
+        ok( id->version.Major == 1 && id->version.Minor == 2 && id->version.Build == 3 && id->version.Revision == 4,
+            "version %u.%u.%u.%u\n", id->version.Major, id->version.Minor, id->version.Build, id->version.Revision );
+        ok( id->processorArchitecture == PROCESSOR_ARCHITECTURE_AMD64, "arch %#x\n", id->processorArchitecture );
+        ok( id->name && !wcscmp( id->name, L"WineWpTest" ), "name %s\n", debugstr_w( id->name ) );
+        ok( id->resourceId && !id->resourceId[0], "resourceId %s\n", debugstr_w( id->resourceId ) );
+        ok( id->publisherId && !wcscmp( id->publisherId, L"8wekyb3d8bbwe" ), "publisherId %s\n", debugstr_w( id->publisherId ) );
+    }
+
+    memset( buf, 0xCC, sizeof(buf) );
+    len = sizeof(buf);
+    ret = id_from_full( res_full, 0, &len, buf );
+    ok( ret == ERROR_SUCCESS, "PackageIdFromFullName(resource) ret %ld\n", ret );
+    if (ret == ERROR_SUCCESS)
+    {
+        ok( id->version.Build == 10, "resource version build %u\n", id->version.Build );
+        ok( id->name && !wcscmp( id->name, L"WineResTest" ), "name %s\n", debugstr_w( id->name ) );
+        ok( id->resourceId && !wcscmp( id->resourceId, L"resid" ), "resourceId %s\n", debugstr_w( id->resourceId ) );
+    }
+
+    len = ARRAY_SIZE(fam);
+    ret = family_from_full( FULL_NAME, &len, fam );
+    ok( ret == ERROR_SUCCESS && !wcscmp( fam, FAMILY_NAME ), "family ret %ld fam %s\n", ret, debugstr_w( fam ) );
+    ok( len == lstrlenW( FAMILY_NAME ) + 1, "family len %u\n", len );
+
+    len = ARRAY_SIZE(fam);
+    ret = family_from_full( res_full, &len, fam );
+    ok( ret == ERROR_SUCCESS && !wcscmp( fam, L"WineResTest_8wekyb3d8bbwe" ),
+        "resource family ret %ld fam %s\n", ret, debugstr_w( fam ) );
+
+    len = 0;
+    ret = id_from_full( FULL_NAME, 0, &len, NULL );
+    ok( ret == ERROR_INSUFFICIENT_BUFFER && len > sizeof(*id), "id size query ret %ld len %u\n", ret, len );
+
+    flen = ARRAY_SIZE(small);
+    ret = family_from_full( FULL_NAME, &flen, small );
+    ok( ret == ERROR_INSUFFICIENT_BUFFER && flen == lstrlenW( FAMILY_NAME ) + 1,
+        "family size query ret %ld len %u\n", ret, flen );
+
+    len = sizeof(buf);
+    ok( id_from_full( L"WineWpTest", 0, &len, buf ) == ERROR_INVALID_PARAMETER, "missing separators accepted\n" );
+    len = sizeof(buf);
+    ok( id_from_full( no_dot, 0, &len, buf ) == ERROR_INVALID_PARAMETER, "missing version dot accepted\n" );
+    len = sizeof(buf);
+    ok( id_from_full( short_pub, 0, &len, buf ) == ERROR_INVALID_PARAMETER, "short publisher accepted\n" );
+    len = sizeof(fam);
+    ok( family_from_full( few_sep, &len, fam ) == ERROR_INVALID_PARAMETER, "short family name accepted\n" );
+}
+
 START_TEST( package )
 {
+    test_package_name_parsers();
     if (set_test_exe_reg( PKG_PATH ))
     {
         test_v1_baseline();

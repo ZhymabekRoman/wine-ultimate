@@ -2188,31 +2188,48 @@ static const struct builtin_value bv_standard[] =
 
 static const struct builtin_entry builtin_entries[] =
 {
-    { L"App",                  bv_app,        ARRAYSIZE( bv_app ) },
-    { L"Resources",            bv_resources,  ARRAYSIZE( bv_resources ) },
-    { L"Standard",             bv_standard,   ARRAYSIZE( bv_standard ) },
-    { L"Title",                bv_app,        ARRAYSIZE( bv_app ) },
-    { L"Resources/App",        bv_app,        ARRAYSIZE( bv_app ) },
-    { L"Resources/Standard",   bv_standard,   ARRAYSIZE( bv_standard ) },
-    { L"Resources/Title",      bv_app,        ARRAYSIZE( bv_app ) },
+    { L"App",                  L"App",      L"",          bv_app,        ARRAYSIZE( bv_app ) },
+    { L"Resources",            L"Resources", L"",         bv_resources,  ARRAYSIZE( bv_resources ) },
+    { L"Standard",             L"Standard", L"",          bv_standard,   ARRAYSIZE( bv_standard ) },
+    { L"Title",                L"Title",    L"",          bv_app,        ARRAYSIZE( bv_app ) },
+    { L"Resources/App",        L"App",      L"Resources", bv_app,        ARRAYSIZE( bv_app ) },
+    { L"Resources/Standard",   L"Standard", L"Resources", bv_standard,   ARRAYSIZE( bv_standard ) },
+    { L"Resources/Title",      L"Title",    L"Resources", bv_app,        ARRAYSIZE( bv_app ) },
 };
+
+/* First '/', else the earliest '\\', else NULL: matches the original two-pass
+ * wcschr lookup with a single scan of the key. */
+static const WCHAR *builtin_sep( const WCHAR *key )
+{
+    const WCHAR *p = key, *backslash = NULL;
+
+    while (*p)
+    {
+        if (*p == L'/') return p;
+        if (!backslash && *p == L'\\') backslash = p;
+        p++;
+    }
+    return backslash;
+}
 
 static const WCHAR *builtin_tail( const WCHAR *key )
 {
-    const WCHAR *sep = wcschr( key, L'/' );
-    if (!sep) sep = wcschr( key, L'\\' );
+    const WCHAR *sep = builtin_sep( key );
+
     return sep ? sep + 1 : key;
 }
 
 const struct builtin_entry *builtin_find( const WCHAR *key )
 {
+    const WCHAR *tail;
     UINT32 i;
 
     if (!key || !key[0]) return NULL;
     for (i = 0; i < ARRAYSIZE( builtin_entries ); i++)
         if (!lstrcmpiW( builtin_entries[i].key, key )) return &builtin_entries[i];
+    tail = builtin_tail( key );
     for (i = 0; i < ARRAYSIZE( builtin_entries ); i++)
-        if (!lstrcmpiW( builtin_tail( builtin_entries[i].key ), builtin_tail( key ) ))
+        if (!lstrcmpiW( builtin_entries[i].tail, tail ))
             return &builtin_entries[i];
     return NULL;
 }
@@ -2257,9 +2274,8 @@ const struct builtin_value *builtin_pick( const struct builtin_entry *entry, con
 
 static void builtin_scope( const WCHAR *key, WCHAR *buf, DWORD len )
 {
-    const WCHAR *sep = wcschr( key, L'/' );
+    const WCHAR *sep = builtin_sep( key );
 
-    if (!sep) sep = wcschr( key, L'\\' );
     if (!sep) { buf[0] = 0; return; }
     lstrcpynW( buf, key, (DWORD)(sep - key) + 1 );
 }
@@ -2272,12 +2288,9 @@ const struct builtin_entry *builtin_at( const WCHAR *prefix, UINT32 index, WCHAR
     builtin_scope( prefix ? prefix : L"", scope, ARRAYSIZE( scope ));
     for (i = 0; i < ARRAYSIZE( builtin_entries ); i++)
     {
-        WCHAR entry_scope[256];
-
-        builtin_scope( builtin_entries[i].key, entry_scope, ARRAYSIZE( entry_scope ));
-        if (lstrcmpiW( entry_scope, scope )) continue;
+        if (lstrcmpiW( builtin_entries[i].scope, scope )) continue;
         if (n++ != index) continue;
-        if (name_buf && name_len) lstrcpynW( name_buf, builtin_tail( builtin_entries[i].key ), name_len );
+        if (name_buf && name_len) lstrcpynW( name_buf, builtin_entries[i].tail, name_len );
         return &builtin_entries[i];
     }
     return NULL;

@@ -3015,6 +3015,57 @@ static void test_DrawThemeTextEx(void)
     DestroyWindow(hwnd);
 }
 
+static void test_parse_section(void)
+{
+    BOOL (WINAPI *pParseSection)(const WCHAR *, UINT32, WCHAR *, WCHAR *, INT *, INT *);
+    HMODULE module = GetModuleHandleW(L"uxtheme.dll");
+    static const struct
+    {
+        const WCHAR *sec;
+        const WCHAR *app;
+        const WCHAR *cls;
+        INT part;
+        INT state;
+        BOOL ret;
+    } tests[] =
+    {
+        { L"Window",                   L"",         L"Window",   0, 0, TRUE },
+        { L"explorer::treeview",       L"explorer", L"treeview", 0, 0, TRUE },
+        { L"Button.PushButton(Hot)",   L"",         L"Button",   BP_PUSHBUTTON, PBS_HOT, TRUE },
+        { L"Button.PushButton",        L"",         L"Button",   BP_PUSHBUTTON, 0, TRUE },
+        { L"Button(Hot)",              L"",         L"Button",   0, PBS_HOT, TRUE },
+        { L"app:cls",                  L"app",      L"ls",       0, 0, TRUE },
+        { L"Button.PushButton(Hot",    L"",         L"Button",   0, 0, FALSE },
+        { L"Button.PushButton(Bogus)", L"",         L"Button",   BP_PUSHBUTTON, 0, FALSE },
+        { L".",                        L"",         L"",         0, 0, FALSE },
+    };
+    UINT32 i;
+
+    if (!module) module = LoadLibraryW(L"uxtheme.dll");
+    ok(!!module, "uxtheme module unavailable\n");
+    if (!module) return;
+
+    pParseSection = (void *)GetProcAddress(module, "WINE_uxtheme_test_parse_section");
+    ok(!!pParseSection, "parse-section test hook missing\n");
+    if (!pParseSection) return;
+
+    for (i = 0; i < ARRAY_SIZE(tests); i++)
+    {
+        WCHAR app[64] = L"<unset>", cls[64] = L"<unset>";
+        INT part = -1, state = -1;
+        BOOL ret;
+
+        ret = pParseSection(tests[i].sec, lstrlenW(tests[i].sec), app, cls, &part, &state);
+        ok(ret == tests[i].ret, "%s: ret %d expected %d\n", debugstr_w(tests[i].sec), ret, tests[i].ret);
+        ok(!wcscmp(app, tests[i].app), "%s: app '%s' expected '%s'\n",
+           debugstr_w(tests[i].sec), debugstr_w(app), debugstr_w(tests[i].app));
+        ok(!wcscmp(cls, tests[i].cls), "%s: class '%s' expected '%s'\n",
+           debugstr_w(tests[i].sec), debugstr_w(cls), debugstr_w(tests[i].cls));
+        ok(part == tests[i].part, "%s: part %d expected %d\n", debugstr_w(tests[i].sec), part, tests[i].part);
+        ok(state == tests[i].state, "%s: state %d expected %d\n", debugstr_w(tests[i].sec), state, tests[i].state);
+    }
+}
+
 START_TEST(system)
 {
     ULONG_PTR ctx_cookie;
@@ -3023,6 +3074,7 @@ START_TEST(system)
     init_funcs();
     init_msg_sequences(sequences, NUM_MSG_SEQUENCES);
 
+    test_parse_section();
     test_IsThemed();
     test_IsThemePartDefined();
     test_GetWindowTheme();

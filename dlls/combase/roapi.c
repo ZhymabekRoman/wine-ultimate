@@ -1975,17 +1975,38 @@ void WINAPI RoUninitialize(void)
  * module, so a caller whose next step (a QueryInterface, say) fails can unload it.
  */
 static CRITICAL_SECTION path_append_cs = { NULL, -1, 0, 0, 0, 0 };
+#define DLL_DIR_CACHE_MAX 64
+static WCHAR dll_dir_cache[DLL_DIR_CACHE_MAX][MAX_PATH];
+static UINT dll_dir_cache_count;
+static UINT64 dll_dir_cache_lookups, dll_dir_cache_hits;
 
-static void ensure_dll_dir_in_path(const WCHAR *dll_path)
+static BOOL dll_dir_cache_has_locked(const WCHAR *dir, size_t dir_len)
 {
-    const WCHAR *slash;
+    UINT i;
+
+    for (i = 0; i < dll_dir_cache_count; i++)
+        if (dir_len == wcslen(dll_dir_cache[i]) && !_wcsnicmp(dll_dir_cache[i], dir, dir_len))
+            return TRUE;
+    return FALSE;
+}
+
+static void dll_dir_cache_add_locked(const WCHAR *dir, size_t dir_len)
+{
+    if (dll_dir_cache_count < DLL_DIR_CACHE_MAX && dir_len < MAX_PATH)
+    {
+        memcpy(dll_dir_cache[dll_dir_cache_count], dir, (dir_len + 1) * sizeof(WCHAR));
+        dll_dir_cache_count++;
+    }
+}
+
+/* dll_path slash is the last backslash in the path, or NULL if none. */
+static void ensure_dll_dir_in_path(const WCHAR *dll_path, const WCHAR *slash)
+{
     size_t dir_len;
     WCHAR dir[MAX_PATH], *cur_path, *new_path;
     DWORD cur_len;
 
-    if (!dll_path) return;
-    slash = wcsrchr(dll_path, '\\');
-    if (!slash || slash == dll_path) return;
+    if (!dll_path || !slash || slash == dll_path) return;
     dir_len = slash - dll_path;
     if (dir_len >= MAX_PATH) return;
     memcpy(dir, dll_path, dir_len * sizeof(WCHAR));
@@ -1995,11 +2016,19 @@ static void ensure_dll_dir_in_path(const WCHAR *dll_path)
         return;
 
     EnterCriticalSection(&path_append_cs);
+    dll_dir_cache_lookups++;
+    if (dll_dir_cache_has_locked(dir, dir_len))
+    {
+        dll_dir_cache_hits++;
+        LeaveCriticalSection(&path_append_cs);
+        return;
+    }
     cur_len = GetEnvironmentVariableW(L"PATH", NULL, 0);
     cur_path = malloc((cur_len + 1) * sizeof(WCHAR));
     if (cur_path)
     {
         DWORD got = cur_len ? GetEnvironmentVariableW(L"PATH", cur_path, cur_len) : 0;
+        BOOL ensured = FALSE;
         cur_path[got] = 0;
         {
             BOOL found = FALSE;
@@ -2016,7 +2045,11 @@ static void ensure_dll_dir_in_path(const WCHAR *dll_path)
                 if (!semi) break;
                 p = semi + 1;
             }
-            if (!found)
+            if (found)
+            {
+                ensured = TRUE;
+            }
+            else
             {
                 size_t new_len = got + 1 + dir_len + 1;
                 new_path = malloc(new_len * sizeof(WCHAR));
@@ -2026,14 +2059,44 @@ static void ensure_dll_dir_in_path(const WCHAR *dll_path)
                         swprintf(new_path, new_len, L"%s;%s", cur_path, dir);
                     else
                         wcscpy(new_path, dir);
-                    SetEnvironmentVariableW(L"PATH", new_path);
+                    ensured = SetEnvironmentVariableW(L"PATH", new_path) != 0;
                     free(new_path);
                 }
             }
         }
+        if (ensured)
+            dll_dir_cache_add_locked(dir, dir_len);
         free(cur_path);
     }
     LeaveCriticalSection(&path_append_cs);
+}
+
+void WINAPI WINE_roapi_dll_dir_cache_reset(void)
+{
+    EnterCriticalSection(&path_append_cs);
+    dll_dir_cache_count = 0;
+    dll_dir_cache_lookups = 0;
+    dll_dir_cache_hits = 0;
+    LeaveCriticalSection(&path_append_cs);
+}
+
+void WINAPI WINE_roapi_dll_dir_cache_stats(UINT64 *out)
+{
+    if (!out) return;
+    EnterCriticalSection(&path_append_cs);
+    out[0] = dll_dir_cache_lookups;
+    out[1] = dll_dir_cache_hits;
+    out[2] = dll_dir_cache_count;
+    LeaveCriticalSection(&path_append_cs);
+}
+
+void WINAPI WINE_roapi_ensure_dll_dir(const WCHAR *dll_path)
+{
+    const WCHAR *slash;
+
+    if (!dll_path) return;
+    slash = wcsrchr(dll_path, '\\');
+    ensure_dll_dir_in_path(dll_path, slash);
 }
 
 /* A binder class object (the RHBinder DllGetClassObject answer) that is not itself an
@@ -2365,6 +2428,7 @@ static BOOL act_route_library( struct activation_route_ctx *ctx )
     const WCHAR *raw = ctx->raw;
     HSTRING classid = ctx->classid;
     PFNGETACTIVATIONFACTORY pDllGetActivationFactory;
+    const WCHAR *library_slash;
     WCHAR *library;
     HRESULT hr;
 
@@ -2441,15 +2505,15 @@ static BOOL act_route_library( struct activation_route_ctx *ctx )
         return TRUE;
     }
 
-    if (!(*ctx->module = LoadLibraryExW(library, NULL, wcschr(library, '\\') ? LOAD_WITH_ALTERED_SEARCH_PATH : 0)))
+    library_slash = wcsrchr(library, '\\');
+    if (!(*ctx->module = LoadLibraryExW(library, NULL, library_slash ? LOAD_WITH_ALTERED_SEARCH_PATH : 0)))
     {
-        const WCHAR *base = wcsrchr(library, '\\');
-        if (base && base[1])
-            *ctx->module = LoadLibraryW(base + 1);
+        if (library_slash && library_slash[1])
+            *ctx->module = LoadLibraryW(library_slash + 1);
     }
-    else if (wcschr(library, '\\'))
+    else if (library_slash)
     {
-        ensure_dll_dir_in_path(library);
+        ensure_dll_dir_in_path(library, library_slash);
     }
     if (!*ctx->module)
     {

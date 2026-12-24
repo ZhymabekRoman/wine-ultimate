@@ -79,6 +79,9 @@ static int      (__cdecl *pwcsncmp)(LPCWSTR, LPCWSTR, size_t);
 static LPWSTR   (__cdecl *pwcscpy)(LPWSTR, LPCWSTR);
 static LPWSTR   (__cdecl *pwcscat)(LPWSTR, LPCWSTR);
 static void*    (__cdecl *pmemchr)(const void*, int, size_t);
+static void*    (__cdecl *pmemcpy)(void*, const void*, size_t);
+static void*    (__cdecl *pmemmove)(void*, const void*, size_t);
+static int      (__cdecl *pmemcmp)(const void*, const void*, size_t);
 
 static void     (__cdecl *pqsort)(void *,size_t,size_t, int(__cdecl *compar)(const void *, const void *) );
 static void*    (__cdecl *pbsearch)(void *,void*,size_t,size_t, int(__cdecl *compar)(const void *, const void *) );
@@ -156,6 +159,9 @@ static void InitFunctionPtrs(void)
     X(wcscpy);
     X(wcscat);
     X(memchr);
+    X(memcpy);
+    X(memmove);
+    X(memcmp);
     X(qsort);
     X(bsearch);
     X(_snprintf);
@@ -2379,6 +2385,104 @@ static void test_simd_wcstring(void)
     ok(pwcscmp(dst, L"Hello World!") == 0, "wcscat content 2 failed\n");
 }
 
+static void test_memory_ops_simd(void)
+{
+    unsigned char a[512], b[521], dst[520], buf[320], orig[260];
+    static const size_t lens[] = { 0, 1, 2, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64, 127 };
+    static const size_t aligns[] = { 0, 3, 8, 13 };
+    static const size_t deltas[] = { 1, 7, 8, 15, 16 };
+    static const size_t ov_lens[] = { 17, 32, 64, 120 };
+    size_t i, j, k, al, bl, len, delta;
+
+    if (!pmemcpy || !pmemmove || !pmemcmp)
+    {
+        win_skip("ntdll memory functions unavailable\n");
+        return;
+    }
+
+    for (i = 0; i < sizeof(dst); i++) dst[i] = 0xCC;
+
+    for (al = 0; al < ARRAY_SIZE(aligns); al++)
+    {
+        for (bl = 0; bl < ARRAY_SIZE(aligns); bl++)
+        {
+            for (j = 0; j < ARRAY_SIZE(lens); j++)
+            {
+                unsigned char *sa = a + aligns[al], *sb = b + aligns[bl];
+                len = lens[j];
+
+                memset(dst, 0xCC, sizeof(dst));
+                for (i = 0; i < len; i++)
+                {
+                    sa[i] = (unsigned char)(i * 7 + 3);
+                    sb[i] = sa[i];
+                }
+                ok(pmemcpy(dst + aligns[bl], sa, len) == dst + aligns[bl],
+                   "memcpy ret failed: len %lu\n", (ULONG)len);
+                ok(pmemcmp(dst + aligns[bl], sa, len) == 0,
+                   "memcpy content failed: len %lu\n", (ULONG)len);
+                if (aligns[bl] + len + 1 < sizeof(dst))
+                    ok(dst[aligns[bl] + len] == 0xCC,
+                       "memcpy overflowed: len %lu\n", (ULONG)len);
+
+                if (len)
+                {
+                    int sign;
+                    size_t pos = len / 2;
+
+                    sb[pos] = sa[pos] ^ 0x80;
+                    sign = (sa[pos] < sb[pos]) ? -1 : 1;
+                    ok((sign < 0 ? pmemcmp(sa, sb, len) < 0 : pmemcmp(sa, sb, len) > 0),
+                       "memcmp mismatch sign failed: align %lu len %lu pos %lu\n",
+                       (ULONG)aligns[al], (ULONG)len, (ULONG)pos);
+                    ok(pmemcmp(sa, sb, pos) == 0,
+                       "memcmp prefix failed: align %lu len %lu pos %lu\n",
+                       (ULONG)aligns[al], (ULONG)len, (ULONG)pos);
+                    sb[pos] = sa[pos];
+                }
+            }
+        }
+    }
+
+    for (k = 0; k < ARRAY_SIZE(deltas); k++)
+    {
+        delta = deltas[k];
+        for (j = 0; j < ARRAY_SIZE(ov_lens); j++)
+        {
+            len = ov_lens[j];
+            for (i = 0; i < len; i++) orig[i] = (unsigned char)(i * 11 + 5);
+
+            /* forward overlap: destination below source */
+            memset(buf, 0xDD, sizeof(buf));
+            for (i = 0; i < len; i++) buf[64 + i] = orig[i];
+            pmemmove(buf + 64 - delta, buf + 64, len);
+            ok(pmemcmp(buf + 64 - delta, orig, len) == 0,
+               "memmove forward overlap failed: delta %lu len %lu\n", (ULONG)delta, (ULONG)len);
+            ok(buf[64 - delta - 1] == 0xDD, "memmove forward overlap touched preceding byte\n");
+
+            memset(buf, 0xDD, sizeof(buf));
+            for (i = 0; i < len; i++) buf[64 + i] = orig[i];
+            pmemcpy(buf + 64 - delta, buf + 64, len);
+            ok(pmemcmp(buf + 64 - delta, orig, len) == 0,
+               "memcpy forward overlap failed: delta %lu len %lu\n", (ULONG)delta, (ULONG)len);
+
+            /* backward overlap: destination above source */
+            memset(buf, 0xDD, sizeof(buf));
+            for (i = 0; i < len; i++) buf[64 + i] = orig[i];
+            pmemmove(buf + 64 + delta, buf + 64, len);
+            ok(pmemcmp(buf + 64 + delta, orig, len) == 0,
+               "memmove backward overlap failed: delta %lu len %lu\n", (ULONG)delta, (ULONG)len);
+            ok(buf[64 + delta + len] == 0xDD, "memmove backward overlap touched trailing byte\n");
+
+            memset(buf, 0xDD, sizeof(buf));
+            for (i = 0; i < len; i++) buf[64 + i] = orig[i];
+            pmemcpy(buf + 64 + delta, buf + 64, len);
+            ok(pmemcmp(buf + 64 + delta, orig, len) == 0,
+               "memcpy backward overlap failed: delta %lu len %lu\n", (ULONG)delta, (ULONG)len);
+        }
+    }
+}
+
 START_TEST(string)
 {
     InitFunctionPtrs();
@@ -2412,6 +2516,7 @@ START_TEST(string)
     test_wctype();
     test_ctype();
     test_memchr();
+    test_memory_ops_simd();
     test_wcsncpy();
     test_simd_wcstring();
 }

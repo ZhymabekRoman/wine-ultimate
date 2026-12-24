@@ -324,6 +324,54 @@ static void test_resourcemanager_lookup(void)
         CALL(cand, 2, (ULONG*)&hr);
     }
     WindowsDeleteString(hkey);
+    {
+        static const struct { UINT32 len; const WCHAR *key; const WCHAR *exp; } builtin_cases[] =
+        {
+            { 3,  L"App",              L"App" },
+            { 9,  L"Resources",        L"App resources" },
+            { 18, L"Resources\\Standard", L"Standard" },
+            { 15, L"Resources\\Title",    L"App" },
+            { 15, L"Resources/Title",     L"App" },
+        };
+        UINT32 i;
+
+        for (i = 0; i < ARRAY_SIZE(builtin_cases); i++)
+        {
+            HSTRING_HEADER hdr;
+            HSTRING key;
+            void *bcand = NULL;
+
+            WindowsCreateStringReference(builtin_cases[i].key, builtin_cases[i].len, &hdr, &key);
+            hr = CALL(map, 7, key, &bcand);
+            ok(SUCCEEDED(hr) && bcand, "builtin GetValue(%s) hr=%08x\n",
+               debugstr_w(builtin_cases[i].key), hr);
+            if (SUCCEEDED(hr) && bcand)
+            {
+                void *bcand2 = NULL;
+                HSTRING bval = NULL;
+
+                hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const IID *, void **))VT(bcand, 0))
+                     (bcand, &IID_IResourceCandidate_loc, &bcand2);
+                ok(hr == S_OK && bcand2, "builtin QI IResourceCandidate hr=%08x\n", hr);
+                if (SUCCEEDED(hr) && bcand2)
+                {
+                    hr = CALL(bcand2, 10, &bval);
+                    ok(SUCCEEDED(hr) && bval, "builtin ValueAsString hr=%08x\n", hr);
+                    if (SUCCEEDED(hr) && bval)
+                    {
+                        ok(!wcscmp(WindowsGetStringRawBuffer(bval, NULL), builtin_cases[i].exp),
+                           "builtin key %s value %s, expected %s\n",
+                           debugstr_w(builtin_cases[i].key),
+                           debugstr_w(WindowsGetStringRawBuffer(bval, NULL)),
+                           debugstr_w(builtin_cases[i].exp));
+                        WindowsDeleteString(bval);
+                    }
+                    CALL(bcand2, 2, (ULONG*)&hr);
+                }
+                CALL(bcand, 2, (ULONG*)&hr);
+            }
+        }
+    }
     CALL(map, 2, (ULONG*)&hr);
 done_rm:
     CALL(rm, 2, (ULONG*)&hr);

@@ -513,6 +513,8 @@ static void test_wcsnicmp(void)
 {
     static const wchar_t str1[] = L"TEST";
     static const wchar_t str2[] = L"test";
+    static const wchar_t str3[] = L"teSt";
+    static const wchar_t str4[] = L"teXt";
     int ret;
 
     errno = 0xdeadbeef;
@@ -521,6 +523,16 @@ static void test_wcsnicmp(void)
 
     ret = wcsnicmp(str1, str2, 0x7fffffff);
     ok(!ret, "got %d.\n", ret);
+
+    ok(!wcsicmp(str1, str2), "wcsicmp L\"TEST\" vs L\"test\" got %d.\n", wcsicmp(str1, str2));
+    ok(!wcsicmp(L"AbCd", L"aBcD"), "wcsicmp mixed case failed.\n");
+    ok(wcsicmp(L"AbCd", L"aBcX") < 0, "wcsicmp mismatch sign failed.\n");
+    ok(wcsicmp(L"aBcX", L"AbCd") > 0, "wcsicmp reverse mismatch sign failed.\n");
+    ok(wcsicmp(L"Abc", L"abd") < 0, "wcsicmp short mismatch sign failed.\n");
+    ok(!wcsnicmp(str1, str2, 4), "wcsnicmp equal failed.\n");
+    ok(!wcsnicmp(str1, str3, 3), "wcsnicmp prefix failed.\n");
+    ok(wcsnicmp(str1, str4, 3) < 0, "wcsnicmp prefix mismatch failed.\n");
+    ok(!wcsnicmp(str1, str4, 0), "wcsnicmp zero length failed.\n");
 }
 
 static void test_SpecialCasing(void)

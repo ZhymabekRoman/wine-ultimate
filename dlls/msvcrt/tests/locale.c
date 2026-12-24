@@ -31,6 +31,8 @@ static int *(__cdecl *p__p___mb_cur_max)(void);
 static _locale_t(__cdecl *p_create_locale)(int, const char*);
 static void(__cdecl *p_free_locale)(_locale_t);
 static int (__cdecl *p_wcsicmp_l)(const wchar_t*, const wchar_t*, _locale_t);
+static int (__cdecl *p_wcsicmp)(const wchar_t*, const wchar_t*);
+static int (__cdecl *p_wcsnicmp)(const wchar_t*, const wchar_t*, size_t);
 
 static void init(void)
 {
@@ -43,6 +45,8 @@ static void init(void)
     p_create_locale = (void*)GetProcAddress(hmod, "_create_locale");
     p_free_locale = (void*)GetProcAddress(hmod, "_free_locale");
     p_wcsicmp_l = (void*)GetProcAddress(hmod, "_wcsicmp_l");
+    p_wcsicmp = (void*)GetProcAddress(hmod, "_wcsicmp");
+    p_wcsnicmp = (void*)GetProcAddress(hmod, "_wcsnicmp");
 }
 
 static void test_setlocale(void)
@@ -842,6 +846,16 @@ static void test__wcsicmp_l(void)
 
         if(loc)
             p_free_locale(loc);
+    }
+
+    if(p_wcsicmp && p_wcsnicmp) {
+        ok(!p_wcsicmp(L"TEST", L"test"), "null-locale _wcsicmp failed\n");
+        ok(!p_wcsicmp(L"AbCd", L"aBcD"), "null-locale _wcsicmp mixed case failed\n");
+        ok(p_wcsicmp(L"AbCd", L"aBcX") < 0, "null-locale _wcsicmp mismatch sign failed\n");
+        ok(p_wcsicmp(L"aBcX", L"AbCd") > 0, "null-locale _wcsicmp reverse mismatch failed\n");
+        ok(!p_wcsnicmp(L"TEST", L"teSt", 4), "null-locale _wcsnicmp equal failed\n");
+        ok(p_wcsnicmp(L"TEST", L"teXt", 3) < 0, "null-locale _wcsnicmp mismatch failed\n");
+        ok(!p_wcsnicmp(L"TEST", L"teXt", 0), "null-locale _wcsnicmp zero length failed\n");
     }
 }
 

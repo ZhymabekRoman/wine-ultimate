@@ -2961,6 +2961,91 @@ static void test_rpc_wait_registration(void)
     }
 }
 
+static void test_dll_dir_path_cache(void)
+{
+    HMODULE combase = GetModuleHandleW(L"combase.dll");
+    void (WINAPI *p_reset)(void) = NULL;
+    void (WINAPI *p_stats)(UINT64 *) = NULL;
+    void (WINAPI *p_ensure)(const WCHAR *) = NULL;
+    static const WCHAR path_a[]  = L"C:\\ProgramData\\CombasePathCacheProbeUnique\\dir_one\\a.dll";
+    static const WCHAR path_a2[] = L"C:\\ProgramData\\CombasePathCacheProbeUnique\\dir_one\\b.dll";
+    static const WCHAR path_b[]  = L"C:\\ProgramData\\CombasePathCacheProbeUnique\\dir_two\\c.dll";
+    static const WCHAR dir_one[] = L"CombasePathCacheProbeUnique\\dir_one";
+    UINT64 stats[3];
+    DWORD old_len, len, got;
+    WCHAR *oldpath = NULL, *pathbuf = NULL;
+    const WCHAR *p;
+    int count = 0;
+    BOOL have_old = FALSE;
+
+    ok(!!combase, "no combase module\n");
+    if (!combase) return;
+    p_reset = (void *)GetProcAddress(combase, "WINE_roapi_dll_dir_cache_reset");
+    p_stats = (void *)GetProcAddress(combase, "WINE_roapi_dll_dir_cache_stats");
+    p_ensure = (void *)GetProcAddress(combase, "WINE_roapi_ensure_dll_dir");
+    ok(!!p_reset && !!p_stats && !!p_ensure,
+       "dll dir cache hooks missing: %p %p %p\n", p_reset, p_stats, p_ensure);
+    if (!p_reset || !p_stats || !p_ensure) return;
+
+    old_len = GetEnvironmentVariableW(L"PATH", NULL, 0);
+    if (old_len)
+    {
+        if ((oldpath = HeapAlloc(GetProcessHeap(), 0, old_len * sizeof(WCHAR))))
+        {
+            got = GetEnvironmentVariableW(L"PATH", oldpath, old_len);
+            if (got < old_len)
+            {
+                oldpath[got] = 0;
+                have_old = TRUE;
+            }
+        }
+    }
+
+    p_reset();
+    p_stats(stats);
+    ok(!stats[0] && !stats[1] && !stats[2], "cache reset failed: %llu %llu %llu\n",
+       (unsigned long long)stats[0], (unsigned long long)stats[1], (unsigned long long)stats[2]);
+
+    p_ensure(path_a);
+    p_stats(stats);
+    ok(stats[0] == 1 && stats[1] == 0 && stats[2] == 1, "first lookup stats %llu %llu %llu\n",
+       (unsigned long long)stats[0], (unsigned long long)stats[1], (unsigned long long)stats[2]);
+
+    len = GetEnvironmentVariableW(L"PATH", NULL, 0);
+    if (len && (pathbuf = HeapAlloc(GetProcessHeap(), 0, len * sizeof(WCHAR))))
+    {
+        got = GetEnvironmentVariableW(L"PATH", pathbuf, len);
+        if (got < len) pathbuf[got] = 0;
+        for (p = wcsstr(pathbuf, dir_one); p; p = wcsstr(p + 1, dir_one)) count++;
+        ok(count == 1, "dir_one occurrences in PATH: %d\n", count);
+    }
+
+    p_ensure(path_a2);
+    p_stats(stats);
+    ok(stats[0] == 2 && stats[1] == 1 && stats[2] == 1, "cached dir stats %llu %llu %llu\n",
+       (unsigned long long)stats[0], (unsigned long long)stats[1], (unsigned long long)stats[2]);
+
+    if (pathbuf)
+    {
+        len = GetEnvironmentVariableW(L"PATH", NULL, 0);
+        got = len ? GetEnvironmentVariableW(L"PATH", pathbuf, len) : 0;
+        if (got < len) pathbuf[got] = 0;
+        count = 0;
+        for (p = wcsstr(pathbuf, dir_one); p; p = wcsstr(p + 1, dir_one)) count++;
+        ok(count == 1, "cached ensure duplicated PATH entry: %d\n", count);
+    }
+
+    p_ensure(path_b);
+    p_stats(stats);
+    ok(stats[0] == 3 && stats[1] == 1 && stats[2] == 2, "second dir stats %llu %llu %llu\n",
+       (unsigned long long)stats[0], (unsigned long long)stats[1], (unsigned long long)stats[2]);
+
+    if (have_old) SetEnvironmentVariableW(L"PATH", oldpath);
+    else SetEnvironmentVariableW(L"PATH", NULL);
+    if (oldpath) HeapFree(GetProcessHeap(), 0, oldpath);
+    if (pathbuf) HeapFree(GetProcessHeap(), 0, pathbuf);
+}
+
 START_TEST(roapi)
 {
     BOOL ret;
@@ -2981,6 +3066,7 @@ START_TEST(roapi)
 
     load_resource(L"wine.combase.test.dll");
 
+    test_dll_dir_path_cache();
     test_implicit_mta();
     test_ActivationFactories();
     /* Before test_resources_core_activation_route: that test crashes the

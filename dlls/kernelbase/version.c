@@ -3575,6 +3575,9 @@ static const WCHAR *processor_arch_from_code(UINT32 code)
 LONG WINAPI PackageIdFromFullName(const WCHAR *full_name, UINT32 flags, UINT32 *buffer_length, BYTE *buffer)
 {
     const WCHAR *name, *version_str, *arch_str, *resource_id, *publisher_id, *s;
+    const WCHAR *u1 = NULL, *u2 = NULL, *u3 = NULL, *u4 = NULL;
+    const WCHAR *dot1 = NULL, *dot2 = NULL, *dot3 = NULL;
+    const WCHAR *p;
     PACKAGE_ID *id = (PACKAGE_ID *)buffer;
     UINT32 size, buffer_size, len;
 
@@ -3590,22 +3593,31 @@ LONG WINAPI PackageIdFromFullName(const WCHAR *full_name, UINT32 flags, UINT32 *
     if (!buffer && *buffer_length)
         return ERROR_INVALID_PARAMETER;
 
+    /* Single pass: locate the first four '_' separators and the first three
+     * '.' separators after the first '_' (the version field). */
     name = full_name;
-    if (!(version_str = wcschr(name, L'_')))
+    for (p = full_name; *p; p++)
+    {
+        if (*p == L'_')
+        {
+            if (!u1) u1 = p;
+            else if (!u2) u2 = p;
+            else if (!u3) u3 = p;
+            else if (!u4) u4 = p;
+        }
+        else if (u1 && *p == L'.')
+        {
+            if (!dot1) dot1 = p;
+            else if (!dot2) dot2 = p;
+            else if (!dot3) dot3 = p;
+        }
+    }
+    if (!u1 || !u2 || !u3 || !u4)
         return ERROR_INVALID_PARAMETER;
-    ++version_str;
-
-    if (!(arch_str = wcschr(version_str, L'_')))
-        return ERROR_INVALID_PARAMETER;
-    ++arch_str;
-
-    if (!(resource_id = wcschr(arch_str, L'_')))
-        return ERROR_INVALID_PARAMETER;
-    ++resource_id;
-
-    if (!(publisher_id = wcschr(resource_id, L'_')))
-        return ERROR_INVALID_PARAMETER;
-    ++publisher_id;
+    version_str = u1 + 1;
+    arch_str = u2 + 1;
+    resource_id = u3 + 1;
+    publisher_id = u4 + 1;
 
     /* Publisher id length should be 13. */
     size = sizeof(*id) + sizeof(WCHAR) * ((version_str - name) + (publisher_id - resource_id) + 13 + 1);
@@ -3623,17 +3635,14 @@ LONG WINAPI PackageIdFromFullName(const WCHAR *full_name, UINT32 flags, UINT32 *
     buffer += sizeof(*id);
 
     id->version.Major = wcstol(version_str, NULL, 10);
-    if (!(s = wcschr(version_str, L'.')))
-        return ERROR_INVALID_PARAMETER;
-    ++s;
+    if (!dot1) return ERROR_INVALID_PARAMETER;
+    s = dot1 + 1;
     id->version.Minor = wcstol(s, NULL, 10);
-    if (!(s = wcschr(s, L'.')))
-        return ERROR_INVALID_PARAMETER;
-    ++s;
+    if (!dot2) return ERROR_INVALID_PARAMETER;
+    s = dot2 + 1;
     id->version.Build = wcstol(s, NULL, 10);
-    if (!(s = wcschr(s, L'.')))
-        return ERROR_INVALID_PARAMETER;
-    ++s;
+    if (!dot3) return ERROR_INVALID_PARAMETER;
+    s = dot3 + 1;
     id->version.Revision = wcstol(s, NULL, 10);
 
     id->name = (WCHAR *)buffer;
@@ -3663,7 +3672,7 @@ LONG WINAPI PackageIdFromFullName(const WCHAR *full_name, UINT32 flags, UINT32 *
  */
 LONG WINAPI PackageFamilyNameFromFullName(const WCHAR *full_name, UINT32 *length, WCHAR *family_name)
 {
-    const WCHAR *name, *version_str, *arch_str, *resource_id, *publisher_id;
+    const WCHAR *name, *version_str, *arch_str, *resource_id, *publisher_id, *p;
     UINT32 name_len, pub_len, needed;
 
     TRACE("full_name %s, length %p, family_name %p.\n", debugstr_w(full_name), length, family_name);
@@ -3672,21 +3681,20 @@ LONG WINAPI PackageFamilyNameFromFullName(const WCHAR *full_name, UINT32 *length
         return ERROR_INVALID_PARAMETER;
 
     name = full_name;
-    if (!(version_str = wcschr(name, L'_')))
+    version_str = arch_str = resource_id = publisher_id = NULL;
+    for (p = full_name; *p; p++)
+    {
+        if (*p != L'_') continue;
+        if (!version_str) version_str = p;
+        else if (!arch_str) arch_str = p;
+        else if (!resource_id) resource_id = p;
+        else if (!publisher_id) publisher_id = p;
+    }
+    if (!version_str || !arch_str || !resource_id || !publisher_id)
         return ERROR_INVALID_PARAMETER;
-
-    if (!(arch_str = wcschr(version_str + 1, L'_')))
-        return ERROR_INVALID_PARAMETER;
-
-    if (!(resource_id = wcschr(arch_str + 1, L'_')))
-        return ERROR_INVALID_PARAMETER;
-
-    if (!(publisher_id = wcschr(resource_id + 1, L'_')))
-        return ERROR_INVALID_PARAMETER;
-    ++publisher_id;
-
+    publisher_id++;
     name_len = version_str - name;
-    pub_len = wcslen(publisher_id);
+    pub_len = p - publisher_id;
     needed = name_len + 1 + pub_len + 1;
 
     if (!family_name || *length < needed)
