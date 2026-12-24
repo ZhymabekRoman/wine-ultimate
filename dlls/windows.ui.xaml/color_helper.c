@@ -30,7 +30,35 @@ struct color_helper_statics
 {
     IActivationFactory IActivationFactory_iface;
     IColorHelperStatics IColorHelperStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+/* Table-driven IID dispatch (wine/winrt_object.h).  Both faces are raw
+ * leading vtbl slots; the combase tracker face is declined explicitly to
+ * keep the historical E_NOINTERFACE answer. */
+static const struct winrt_flat_face_entry color_helper_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct color_helper_statics, IActivationFactory_iface ) },
+    { &IID_IColorHelperStatics, offsetof( struct color_helper_statics, IColorHelperStatics_iface ) },
+    { &IID_IColorHelperStatics_WinUI, offsetof( struct color_helper_statics, IColorHelperStatics_iface ) },
+    { &IID_IColorHelperStatics_WinUI2, offsetof( struct color_helper_statics, IColorHelperStatics_iface ) },
+};
+static const GUID *const color_helper_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type color_helper_type =
+{
+    "Windows.UI.Xaml.ColorHelper",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton stays allocated */
+    color_helper_reject_iids,
+    ARRAY_SIZE( color_helper_reject_iids ),
+    color_helper_faces,
+    ARRAY_SIZE( color_helper_faces ),
 };
 
 static inline struct color_helper_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -44,34 +72,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IColorHelperStatics ) ||
-        IsEqualGUID( iid, &IID_IColorHelperStatics_WinUI ) ||
-        IsEqualGUID( iid, &IID_IColorHelperStatics_WinUI2 ))
-    {
-        *out = &impl->IColorHelperStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct color_helper_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -79,7 +87,7 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct color_helper_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -157,7 +165,6 @@ static struct color_helper_statics color_helper_statics =
 {
     {&factory_vtbl},
     {&color_helper_statics_vtbl},
-    1,
 };
 
 IActivationFactory *color_helper_factory = &color_helper_statics.IActivationFactory_iface;
@@ -191,7 +198,26 @@ struct size_helper_statics
 {
     IActivationFactory IActivationFactory_iface;
     ISizeHelperStatics ISizeHelperStatics_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry size_helper_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct size_helper_statics, IActivationFactory_iface ) },
+    { &IID_ISizeHelperStatics, offsetof( struct size_helper_statics, ISizeHelperStatics_iface ) },
+};
+static const struct winrt_type size_helper_type =
+{
+    "Windows.UI.Xaml.SizeHelper",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate: ActivateInstance stays E_NOTIMPL */
+    NULL,   /* destroy: static singleton stays allocated */
+    color_helper_reject_iids,
+    ARRAY_SIZE( color_helper_reject_iids ),
+    size_helper_faces,
+    ARRAY_SIZE( size_helper_faces ),
 };
 
 static inline struct size_helper_statics *impl_from_size_IActivationFactory( IActivationFactory *iface )
@@ -205,38 +231,20 @@ static HRESULT WINAPI size_factory_QueryInterface( IActivationFactory *iface, RE
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_ISizeHelperStatics ))
-    {
-        *out = &impl->ISizeHelperStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI size_factory_AddRef( IActivationFactory *iface )
 {
     struct size_helper_statics *impl = impl_from_size_IActivationFactory( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI size_factory_Release( IActivationFactory *iface )
 {
     struct size_helper_statics *impl = impl_from_size_IActivationFactory( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI size_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
@@ -363,7 +371,14 @@ static struct size_helper_statics size_helper_statics =
 {
     {&size_factory_vtbl},
     {&size_helper_statics_vtbl},
-    1,
 };
 
 IActivationFactory *size_helper_factory = &size_helper_statics.IActivationFactory_iface;
+
+void color_helper_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &color_helper_statics.core, &color_helper_type,
+                              &color_helper_statics.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &size_helper_statics.core, &size_helper_type,
+                              &size_helper_statics.IActivationFactory_iface, 1 );
+}

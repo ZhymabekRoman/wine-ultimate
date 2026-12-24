@@ -44,6 +44,7 @@
 #include "windows.applicationmodel.core.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 #define check_interface( obj, iid, is_broken ) check_interface_( __LINE__, obj, iid, is_broken )
 static void check_interface_( unsigned int line, void *obj, const IID *iid, BOOL is_broken )
@@ -166,14 +167,217 @@ static void test_ColorHelper(void)
     IActivationFactory_Release( factory );
 }
 
+/* Phase A1: ColorHelper/SizeHelper statics factories moved to winrt_object.h
+ * flat leading slots.  Pins face sets, aliases, canonical identity, refcount
+ * transitions, tracker decline and the preserved GetIids/RCN/TL behavior. */
+static void test_WinrtCoreColorHelperQIs(void)
+{
+    static const GUID IID_IColorHelperStatics_WinUI_t =
+        { 0x1d1d85a1, 0xeb63, 0x538a, { 0x84, 0xf0, 0x01, 0x92, 0x10, 0xbc, 0x40, 0x6b } };
+    static const GUID IID_IColorHelperStatics_WinUI2_t =
+        { 0x982a2d93, 0x0ec4, 0x56b7, { 0x9c, 0x20, 0x0b, 0x5c, 0x77, 0x94, 0x90, 0x66 } };
+    static const GUID IID_ISizeHelperStatics_t =
+        { 0x6286c5b2, 0xcf78, 0x4915, { 0xaa, 0x40, 0x76, 0x00, 0x4a, 0x16, 0x5f, 0x5e } };
+    static const GUID bogus_iid =
+        { 0x3a6d90c4, 0x51b2, 0x4f77, { 0x9c, 0x13, 0x62, 0x7e, 0x0a, 0xbd, 0x44, 0x85 } };
+    static const WCHAR *color_cls = L"Windows.UI.ColorHelper";
+    static const WCHAR *size_cls = L"Windows.UI.Xaml.SizeHelper";
+    /* the pre-migration stub passes length 25 for the 26-character literal,
+     * so the preserved RCN HSTRING is the 25-character prefix */
+    static const WCHAR *size_rcn = L"Windows.UI.Xaml.SizeHelpe";
+    IActivationFactory *factory = (void *)0xdeadbeef;
+    IColorHelperStatics *statics = (void *)0xdeadbeef;
+    IInspectable *inst = (void *)0xdeadbeef;
+    void *face = (void *)0xdeadbeef;
+    HSTRING str, name;
+    const WCHAR *raw;
+    ULONG count, added1, added2, rel1, rel2;
+    ULONG s_added, s_released;
+    IID *iids;
+    TrustLevel level;
+    HRESULT hr;
+
+    /* ---- Windows.UI.ColorHelper ---- */
+    hr = WindowsCreateString( color_cls, wcslen( color_cls ), &str );
+    ok( hr == S_OK, "ColorHelper create string hr %#lx.\n", hr );
+    factory = (void *)0xdeadbeef;
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory != (void *)0xdeadbeef, "ColorHelper factory hr %#lx.\n", hr );
+    if (FAILED( hr ) || factory == (void *)0xdeadbeef) return;
+
+    for (count = 0; count < 3; count++)
+    {
+        static const GUID *arms[3] = { &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject };
+        face = (void *)0xdeadbeef;
+        hr = IActivationFactory_QueryInterface( factory, arms[count], &face );
+        ok( hr == S_OK && face == (void *)factory,
+            "ColorHelper arm %lu QI hr %#lx face %p factory %p.\n",
+            (unsigned long)count, hr, face, factory );
+        if (SUCCEEDED( hr )) IUnknown_Release( (IUnknown *)face );
+    }
+
+    statics = (void *)0xdeadbeef;
+    hr = IActivationFactory_QueryInterface( factory, &IID_IColorHelperStatics, (void **)&statics );
+    ok( hr == S_OK && statics != (void *)0xdeadbeef, "ColorHelper statics QI hr %#lx.\n", hr );
+    if (FAILED( hr ) || statics == (void *)0xdeadbeef)
+    {
+        IActivationFactory_Release( factory );
+        return;
+    }
+
+    face = (void *)0xdeadbeef;
+    hr = IActivationFactory_QueryInterface( factory, &IID_IColorHelperStatics_WinUI_t, &face );
+    ok( hr == S_OK && face == (void *)statics, "ColorHelper WinUI alias QI hr %#lx face %p.\n", hr, face );
+    if (SUCCEEDED( hr )) IUnknown_Release( (IUnknown *)face );
+
+    face = (void *)0xdeadbeef;
+    hr = IActivationFactory_QueryInterface( factory, &IID_IColorHelperStatics_WinUI2_t, &face );
+    ok( hr == S_OK && face == (void *)statics, "ColorHelper WinUI2 alias QI hr %#lx face %p.\n", hr, face );
+    if (SUCCEEDED( hr )) IUnknown_Release( (IUnknown *)face );
+
+    /* canonical identity from the secondary statics face */
+    face = (void *)0xdeadbeef;
+    hr = IInspectable_QueryInterface( (IInspectable *)statics, &IID_IUnknown, &face );
+    ok( hr == S_OK && face == (void *)factory, "ColorHelper statics->IUnknown hr %#lx face %p.\n", hr, face );
+    if (SUCCEEDED( hr )) IUnknown_Release( (IUnknown *)face );
+
+    /* unknown IID and the combase tracker face are declined, *out cleared */
+    face = (void *)0xdeadbeef;
+    hr = IActivationFactory_QueryInterface( factory, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "ColorHelper unknown QI hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = IActivationFactory_QueryInterface( factory, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "ColorHelper factory tracker QI hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = IInspectable_QueryInterface( (IInspectable *)statics, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "ColorHelper statics tracker QI hr %#lx face %p.\n", hr, face );
+
+    /* dynamic shared refcount on both faces (AddRef increments, Release decrements) */
+    added1 = IActivationFactory_AddRef( factory );
+    added2 = IActivationFactory_AddRef( factory );
+    rel1 = IActivationFactory_Release( factory );
+    rel2 = IActivationFactory_Release( factory );
+    ok( added2 == added1 + 1 && rel1 == added2 - 1 && rel2 == rel1 - 1 && rel2 == added1 - 1,
+        "ColorHelper ref transitions AddRef %lu/%lu Release %lu/%lu.\n",
+        added1, added2, rel1, rel2 );
+    s_added = IColorHelperStatics_AddRef( statics );
+    s_released = IColorHelperStatics_Release( statics );
+    ok( s_added == s_released + 1, "ColorHelper statics ref AddRef %lu Release %lu.\n",
+        s_added, s_released );
+
+    /* preserved GetIids/RCN/TL/ActivateInstance stubs */
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = IActivationFactory_GetIids( factory, &count, &iids );
+    ok( hr == E_NOTIMPL, "ColorHelper factory GetIids hr %#lx.\n", hr );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = IInspectable_GetIids( (IInspectable *)statics, &count, &iids );
+    ok( hr == E_NOTIMPL, "ColorHelper statics GetIids hr %#lx.\n", hr );
+    name = NULL;
+    hr = IActivationFactory_GetRuntimeClassName( factory, &name );
+    ok( hr == E_NOTIMPL, "ColorHelper factory RCN hr %#lx.\n", hr );
+    level = 0xdeadbeef;
+    hr = IActivationFactory_GetTrustLevel( factory, &level );
+    ok( hr == E_NOTIMPL, "ColorHelper factory TL hr %#lx.\n", hr );
+    inst = (void *)0xdeadbeef;
+    hr = IActivationFactory_ActivateInstance( factory, &inst );
+    ok( hr == E_NOTIMPL, "ColorHelper ActivateInstance hr %#lx.\n", hr );
+
+    IColorHelperStatics_Release( statics );
+    IActivationFactory_Release( factory );
+
+    /* ---- Windows.UI.Xaml.SizeHelper ---- */
+    hr = WindowsCreateString( size_cls, wcslen( size_cls ), &str );
+    ok( hr == S_OK, "SizeHelper create string hr %#lx.\n", hr );
+    factory = (void *)0xdeadbeef;
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory != (void *)0xdeadbeef, "SizeHelper factory hr %#lx.\n", hr );
+    if (FAILED( hr ) || factory == (void *)0xdeadbeef) goto size_helper_out;
+
+    for (count = 0; count < 3; count++)
+    {
+        static const GUID *arms[3] = { &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject };
+        face = (void *)0xdeadbeef;
+        hr = IActivationFactory_QueryInterface( factory, arms[count], &face );
+        ok( hr == S_OK && face == (void *)factory,
+            "SizeHelper arm %lu QI hr %#lx face %p factory %p.\n",
+            (unsigned long)count, hr, face, factory );
+        if (SUCCEEDED( hr )) IUnknown_Release( (IUnknown *)face );
+    }
+
+    face = (void *)0xdeadbeef;
+    hr = IActivationFactory_QueryInterface( factory, &IID_ISizeHelperStatics_t, &face );
+    ok( hr == S_OK && face != (void *)0xdeadbeef && face != (void *)factory,
+        "SizeHelper statics QI hr %#lx face %p.\n", hr, face );
+    if (SUCCEEDED( hr ))
+    {
+        void *statics_face = face;
+        void *unk = (void *)0xdeadbeef;
+
+        hr = IInspectable_QueryInterface( (IInspectable *)statics_face, &IID_IUnknown, &unk );
+        ok( hr == S_OK && unk == (void *)factory, "SizeHelper statics->IUnknown hr %#lx unk %p.\n", hr, unk );
+        if (SUCCEEDED( hr )) IUnknown_Release( (IUnknown *)unk );
+
+        face = (void *)0xdeadbeef;
+        hr = IInspectable_QueryInterface( (IInspectable *)statics_face, &bogus_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "SizeHelper unknown QI hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = IInspectable_QueryInterface( (IInspectable *)statics_face, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "SizeHelper statics tracker QI hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = IActivationFactory_QueryInterface( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "SizeHelper factory tracker QI hr %#lx face %p.\n", hr, face );
+
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = IActivationFactory_GetIids( factory, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL,
+            "SizeHelper factory GetIids hr %#lx count %lu iids %p.\n", hr, count, (void *)iids );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = IInspectable_GetIids( (IInspectable *)statics_face, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL,
+            "SizeHelper statics GetIids hr %#lx count %lu iids %p.\n", hr, count, (void *)iids );
+
+        name = NULL;
+        hr = IActivationFactory_GetRuntimeClassName( factory, &name );
+        ok( hr == S_OK && name != NULL, "SizeHelper factory RCN hr %#lx name %p.\n", hr, name );
+        raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+        ok( raw && !lstrcmpW( raw, size_rcn ), "SizeHelper factory RCN text %s.\n", debugstr_w( raw ) );
+        if (name) WindowsDeleteString( name );
+        name = NULL;
+        hr = IInspectable_GetRuntimeClassName( (IInspectable *)statics_face, &name );
+        ok( hr == S_OK && name != NULL, "SizeHelper statics RCN hr %#lx.\n", hr );
+        if (name) WindowsDeleteString( name );
+
+        level = 0xdeadbeef;
+        hr = IActivationFactory_GetTrustLevel( factory, &level );
+        ok( hr == S_OK && level == BaseTrust, "SizeHelper factory TL hr %#lx level %d.\n", hr, level );
+        level = 0xdeadbeef;
+        hr = IInspectable_GetTrustLevel( (IInspectable *)statics_face, &level );
+        ok( hr == S_OK && level == BaseTrust, "SizeHelper statics TL hr %#lx level %d.\n", hr, level );
+
+        inst = (void *)0xdeadbeef;
+        hr = IActivationFactory_ActivateInstance( factory, &inst );
+        ok( hr == E_NOTIMPL, "SizeHelper ActivateInstance hr %#lx.\n", hr );
+
+        s_added = IActivationFactory_AddRef( factory );
+        s_released = IActivationFactory_Release( factory );
+        ok( s_added == s_released + 1, "SizeHelper ref AddRef %lu Release %lu.\n", s_added, s_released );
+
+        IUnknown_Release( (IUnknown *)statics_face );
+    }
+    IActivationFactory_Release( factory );
+
+size_helper_out:
+    (void)0;
+}
+
 /* Phase-0 baseline lock for the windows.ui.xaml winrt_object.h migration:
  * pins the perf-critical struct uwp_element offsets/size and dispatch QI
  * counters, plus the fixed-singleton and tracker-decline behaviors that
  * migration steps must not disturb. */
 static void test_WinrtCoreBaselineLock(void)
 {
-    static const GUID IID_IReferenceTracker_wine_baseline =
-        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
     static const GUID bogus_iid =
         { 0x8f4b1c2d, 0x7a63, 0x4e91, { 0xb5, 0xd2, 0x09, 0x36, 0xce, 0x74, 0xa1, 0x55 } };
     void (WINAPI *p_baseline)( UINT64 * ) = NULL;
@@ -235,7 +439,7 @@ static void test_WinrtCoreBaselineLock(void)
         if (SUCCEEDED( hr ) && inst)
         {
             out = (void *)0xdeadbeef;
-            hr = IInspectable_QueryInterface( inst, &IID_IReferenceTracker_wine_baseline, (void **)&out );
+            hr = IInspectable_QueryInterface( inst, &IID_IReferenceTracker_wine, (void **)&out );
             ok( hr == E_NOINTERFACE && out == NULL,
                 "RD tracker QI hr %#lx out %p.\n", hr, out );
             IUnknown_Release( (IUnknown *)inst );
@@ -6340,6 +6544,7 @@ START_TEST(xaml)
     test_BitmapImage_factory_agile();
     test_BitmapSource_composable_factory();
     test_ColorHelper();
+    test_WinrtCoreColorHelperQIs();
     test_WinrtCoreBaselineLock();
     test_FontFamily();
     test_Application();

@@ -2283,6 +2283,7 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
          * names the window class (and WM_CLASS) with the package short name. */
         xaml_package_warm();
         uwp_dp_dispatch_init();
+        color_helper_objects_init();
     }
     else if (reason == DLL_PROCESS_DETACH)
         xaml_dispatch_stats_dump();
