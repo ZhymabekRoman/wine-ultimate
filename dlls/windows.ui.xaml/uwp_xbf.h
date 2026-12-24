@@ -165,6 +165,7 @@ struct xaml_meta_cache_entry
 {
     struct xaml_meta_cache_entry *next;
     WCHAR *full_name;
+    UINT32 full_name_hash;
     WORD xbf_type_id;
     struct xaml_cached_type *builtin_type;
     struct xaml_type *provider_type;

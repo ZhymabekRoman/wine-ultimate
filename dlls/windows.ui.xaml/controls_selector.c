@@ -65,7 +65,7 @@ static BOOL uwp_items_equal( IInspectable *a, IInspectable *b )
         if (same_unk) return TRUE;
     }
     if (uwp_unbox_string( a, sa, ARRAY_SIZE(sa) ) && uwp_unbox_string( b, sb, ARRAY_SIZE(sb) ))
-        return !wcscmp( sa, sb );
+        return uwp_wstr_equal( sa, sb );
     if (uwp_unbox_int32( a, &ia ) && uwp_unbox_int32( b, &ib ))
         return ia == ib;
     if (uwp_unbox_bool( a, &ba ) && uwp_unbox_bool( b, &bb ))
@@ -115,8 +115,9 @@ void uwp_combobox_get_item_label( struct uwp_element *cb, IInspectable *item, WC
                 AcquireSRWLockShared( &iel->dp_lock );
                 for (di = 0; di < iel->dp_cnt && !buf[0]; di++)
                 {
-                    const WCHAR *dpn = xaml_dp_get_name( iel->dp_store[di].dp );
-                    if (iel->dp_store[di].value && (!wcscmp( dpn, L"Content" ) || !wcscmp( dpn, L"Text" )))
+                    int dp_id = xaml_dp_get_id( iel->dp_store[di].dp );
+                    if (iel->dp_store[di].value &&
+                        (dp_id == UWP_DPID_Content || dp_id == UWP_DPID_Text))
                     {
                         if (!uwp_unbox_string( iel->dp_store[di].value, buf, buf_len ))
                         {
@@ -356,14 +357,14 @@ void uwp_selector_set_selection( struct uwp_element *impl, INT32 new_idx, IInspe
         AcquireSRWLockShared( &impl->dp_lock );
         for (i = 0; i < impl->dp_cnt; i++)
         {
-            const WCHAR *dpn = xaml_dp_get_name( impl->dp_store[i].dp );
-            if (!dpn[0]) continue;
-            if (!wcscmp( dpn, L"SelectedItem" ) && item_dp_cnt < (int)ARRAY_SIZE(item_dps))
+            int dp_id = xaml_dp_get_id( impl->dp_store[i].dp );
+            if (!dp_id) continue;
+            if (dp_id == UWP_DPID_SelectedItem && item_dp_cnt < (int)ARRAY_SIZE(item_dps))
             {
                 for (k = 0; k < item_dp_cnt; k++) if (item_dps[k] == impl->dp_store[i].dp) break;
                 if (k == item_dp_cnt) item_dps[item_dp_cnt++] = impl->dp_store[i].dp;
             }
-            else if (!wcscmp( dpn, L"SelectedIndex" ) && idx_dp_cnt < (int)ARRAY_SIZE(idx_dps))
+            else if (dp_id == UWP_DPID_SelectedIndex && idx_dp_cnt < (int)ARRAY_SIZE(idx_dps))
             {
                 for (k = 0; k < idx_dp_cnt; k++) if (idx_dps[k] == impl->dp_store[i].dp) break;
                 if (k == idx_dp_cnt) idx_dps[idx_dp_cnt++] = impl->dp_store[i].dp;
@@ -371,14 +372,14 @@ void uwp_selector_set_selection( struct uwp_element *impl, INT32 new_idx, IInspe
         }
         for (i = 0; i < impl->dp_cb_cnt; i++)
         {
-            const WCHAR *dpn = xaml_dp_get_name( impl->dp_cbs[i].dp );
-            if (!dpn[0]) continue;
-            if (!wcscmp( dpn, L"SelectedItem" ) && item_dp_cnt < (int)ARRAY_SIZE(item_dps))
+            int dp_id = xaml_dp_get_id( impl->dp_cbs[i].dp );
+            if (!dp_id) continue;
+            if (dp_id == UWP_DPID_SelectedItem && item_dp_cnt < (int)ARRAY_SIZE(item_dps))
             {
                 for (k = 0; k < item_dp_cnt; k++) if (item_dps[k] == impl->dp_cbs[i].dp) break;
                 if (k == item_dp_cnt) item_dps[item_dp_cnt++] = impl->dp_cbs[i].dp;
             }
-            else if (!wcscmp( dpn, L"SelectedIndex" ) && idx_dp_cnt < (int)ARRAY_SIZE(idx_dps))
+            else if (dp_id == UWP_DPID_SelectedIndex && idx_dp_cnt < (int)ARRAY_SIZE(idx_dps))
             {
                 for (k = 0; k < idx_dp_cnt; k++) if (idx_dps[k] == impl->dp_cbs[i].dp) break;
                 if (k == idx_dp_cnt) idx_dps[idx_dp_cnt++] = impl->dp_cbs[i].dp;
@@ -407,9 +408,9 @@ void uwp_selector_set_selection( struct uwp_element *impl, INT32 new_idx, IInspe
             /* Update any TwoWay classic binding on SelectedItem / SelectedIndex */
             for (i = 0; i < impl->dc_bound_dp_cnt; i++)
             {
-                const WCHAR *dpn = xaml_dp_get_name( impl->dc_bound_dps[i].dp );
+                int dp_id = xaml_dp_get_id( impl->dc_bound_dps[i].dp );
                 struct uwp_element *bel = impl->dc_bound_dps[i].binding;
-                if (!wcscmp( dpn, L"SelectedItem" ) || !wcscmp( dpn, L"SelectedIndex" ))
+                if (dp_id == UWP_DPID_SelectedItem || dp_id == UWP_DPID_SelectedIndex)
                 {
                     IInspectable *src = (bel && bel->data_context) ? bel->data_context : impl->data_context;
                     HSTRING h_path = NULL;
@@ -429,7 +430,7 @@ void uwp_selector_set_selection( struct uwp_element *impl, INT32 new_idx, IInspe
                         path_str = uwp_elem_text( bel );
                     if (src && path_str && path_str[0])
                     {
-                        if (!wcscmp( dpn, L"SelectedItem" ))
+                        if (dp_id == UWP_DPID_SelectedItem)
                             uwp_update_binding_source( src, path_str, nav->selected_item );
                         else
                         {
@@ -450,9 +451,9 @@ void uwp_selector_set_selection( struct uwp_element *impl, INT32 new_idx, IInspe
             AcquireSRWLockExclusive( &impl->dp_lock );
             for (i = 0; i < impl->dp_cnt; i++)
             {
-                const WCHAR *dpn = xaml_dp_get_name( impl->dp_store[i].dp );
-                if (!dpn[0]) continue;
-                if (!wcscmp( dpn, L"SelectedItem" ))
+                int dp_id = xaml_dp_get_id( impl->dp_store[i].dp );
+                if (!dp_id) continue;
+                if (dp_id == UWP_DPID_SelectedItem)
                 {
                     if (impl->dp_store[i].value != nav->selected_item)
                     {
@@ -461,7 +462,7 @@ void uwp_selector_set_selection( struct uwp_element *impl, INT32 new_idx, IInspe
                         if (impl->dp_store[i].value) IInspectable_AddRef( impl->dp_store[i].value );
                     }
                 }
-                else if (!wcscmp( dpn, L"SelectedIndex" ))
+                else if (dp_id == UWP_DPID_SelectedIndex)
                 {
                     IInspectable *bi = box_int32_value( nav->selected_index );
                     if (bi)
@@ -1613,7 +1614,7 @@ static void uwp_items_ctrl_append_item( struct uwp_element *impl, void *item )
                     {
                         uwp_inspectable_to_string( (IInspectable *)item, tmp_txt, ARRAY_SIZE(tmp_txt) );
                     }
-                    if ((!tmp_txt[0] || wcschr( tmp_txt, L'.' )) && impl->min_width >= 120.0)
+                    if ((!tmp_txt[0] || uwp_wstr_chr( tmp_txt, L'.' )) && impl->min_width >= 120.0)
                         lstrcpynW( tmp_txt, L"Get", ARRAY_SIZE(tmp_txt) );
                     uwp_elem_set_text( bel, tmp_txt );
                 }

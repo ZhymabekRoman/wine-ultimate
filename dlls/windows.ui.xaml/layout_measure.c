@@ -475,7 +475,7 @@ static double uwp_estimate_text_height( struct uwp_element *el )
                 const WCHAR *seg = txt;
                 while (*seg)
                 {
-                    const WCHAR *nl = wcschr( seg, L'\n' );
+                    const WCHAR *nl = uwp_wstr_chr( seg, L'\n' );
                     size_t slen = nl ? (size_t)(nl - seg) : wcslen( seg );
                     if (slen > 0 && slen * fs * 0.58 > max_w)
                         total_wrapped += (int)ceil( ((double)slen * fs * 0.58) / max_w );
@@ -578,7 +578,7 @@ static double uwp_estimate_auto_height_uncached( struct uwp_element *el, int dep
     if (el->min_height > 0.0 && !isnan( el->min_height ))
         best = el->min_height;
     if (uwp_is_items_repeater( el ) &&
-        !wcsstr( el->name, L"MenuItems" ) && !wcsstr( el->name, L"FooterMenuItems" ))
+        !(el->name_flags & (UWP_NF_MENUITEMS_SUB | UWP_NF_FOOTER_MENUITEMS_SUB)))
         return uwp_estimate_repeater_height( el );
     if (el->kind == UWP_KIND_TEXT_BLOCK)
     {
@@ -947,8 +947,9 @@ static double uwp_measure_natural_width_uncached( const struct uwp_element *el, 
         best = uwp_measure_text_natural_width( el );
     else if (uwp_is_toggle_switch( el ))
         best = 44.0 * g_layout_scale;
-    else if (wcsstr( el->class_name, L"TabView" ) && !wcsstr( el->class_name, L"TabViewItem" ) &&
-             !wcsstr( el->class_name, L"TabViewListView" ))
+    else if ((el->class_flags2 & UWP_CF2_TABVIEW_ANY_SUB) &&
+             !(el->class_flags2 & UWP_CF2_TABVIEW_ITEM_SUB) &&
+             !(el->class_flags2 & UWP_CF2_TABVIEW_LISTVIEW_SUB))
     {
         IInspectable *items[64];
         int n = uwp_tabview_get_items( (struct uwp_element *)el, items, (int)ARRAY_SIZE(items) ), k;
@@ -1054,8 +1055,8 @@ static double uwp_measure_natural_width_uncached( const struct uwp_element *el, 
         best = el->min_width;
     if (el->max_width > 0.0 && !isnan( el->max_width ) && best > el->max_width)
         best = el->max_width;
-    if (!wcscmp( el->name, L"ContentRoot" ) || !wcscmp( el->name, L"TabRow" ) ||
-        !wcscmp( el->class_name, L"TerminalApp.TabRowControl" ))
+    if ((el->name_flags & (UWP_NF_CONTENT_ROOT | UWP_NF_TAB_ROW)) ||
+        uwp_wstr_equal( el->class_name, L"TerminalApp.TabRowControl" ))
         {
             int q;
             TRACE( "natw %s (%s) best=%g content=%p tpl=%p kids=%p depth=%d\n",
@@ -1177,8 +1178,9 @@ static double uwp_measure_natural_height_uncached( const struct uwp_element *el,
         struct uwp_element *de = uwp_elem_from_any( el->content );
         if (de && de != el) return uwp_measure_natural_height( de, avail_w, depth + 1 );
     }
-    if (wcsstr( el->class_name, L"TabView" ) && !wcsstr( el->class_name, L"TabViewItem" ) &&
-        !wcsstr( el->class_name, L"TabViewListView" ))
+    if ((el->class_flags2 & UWP_CF2_TABVIEW_ANY_SUB) &&
+        !(el->class_flags2 & UWP_CF2_TABVIEW_ITEM_SUB) &&
+        !(el->class_flags2 & UWP_CF2_TABVIEW_LISTVIEW_SUB))
     {
         double nh = 40.0 * g_layout_scale;
         if (el->children_coll && depth < 28)
@@ -1231,7 +1233,7 @@ static double uwp_measure_natural_height_uncached( const struct uwp_element *el,
     if ((el->class_flags & UWP_CF_CONSTRAINED_BOX) && avail_w > 0 && avail_w <= 320)
         return (double)avail_w;
     if (uwp_is_items_repeater( el ) &&
-        !wcsstr( el->name, L"MenuItems" ) && !wcsstr( el->name, L"FooterMenuItems" ))
+        !(el->name_flags & (UWP_NF_MENUITEMS_SUB | UWP_NF_FOOTER_MENUITEMS_SUB)))
     {
         if (!el->children_coll && avail_w >= 400)
         {
@@ -1295,7 +1297,7 @@ static double uwp_measure_natural_height_uncached( const struct uwp_element *el,
                     const WCHAR *seg = txt;
                     while (*seg)
                     {
-                        const WCHAR *nl = wcschr( seg, L'\n' );
+                        const WCHAR *nl = uwp_wstr_chr( seg, L'\n' );
                         size_t slen = nl ? (size_t)(nl - seg) : wcslen( seg );
                         if (slen > 0 && slen * fs * 0.58 > max_w)
                             total_wrapped += (int)ceil( ((double)slen * fs * 0.58) / max_w );
@@ -1380,7 +1382,7 @@ static double uwp_measure_natural_height_uncached( const struct uwp_element *el,
         if (el->media && el->media->img_h > 0) best = (double)el->media->img_h;
     }
     else if ((el->kind == UWP_KIND_STACK_PANEL ||
-              (el->kind == UWP_KIND_GENERIC && wcsstr( el->class_name, L"Panel" )) ||
+              (el->kind == UWP_KIND_GENERIC && (el->class_flags2 & UWP_CF2_PANEL_SUB)) ||
               ((el->class_flags & UWP_CF_RADIO_BUTTON) && el->kind != UWP_KIND_TOGGLE_BUTTON)) && el->children_coll)
     {
         struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );

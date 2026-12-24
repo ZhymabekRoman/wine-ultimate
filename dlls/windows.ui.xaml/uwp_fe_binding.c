@@ -45,7 +45,7 @@ static IInspectable *uwp_resolve_binding_path( IInspectable *src, const WCHAR *p
     {
         while (cur && p && *p)
         {
-            const WCHAR *dot = wcschr( p, L'.' );
+            const WCHAR *dot = uwp_wstr_chr( p, L'.' );
             size_t seg_len = dot ? (size_t)(dot - p) : wcslen( p );
             HSTRING h_cls = NULL, h_prop = NULL;
             IInspectable *next = NULL;
@@ -100,7 +100,7 @@ static IInspectable *uwp_resolve_binding_path( IInspectable *src, const WCHAR *p
                             WCHAR *comma;
                             const WCHAR *raw = WindowsGetStringRawBuffer( tn.Name, NULL );
                             if (raw) lstrcpynW( tcls, raw, ARRAY_SIZE(tcls) );
-                            comma = wcschr( tcls, ',' );
+                            comma = uwp_wstr_chr( tcls, ',' );
                             if (comma) *comma = 0;
                             if (tcls[0])
                             {
@@ -232,7 +232,7 @@ void uwp_update_binding_source( IInspectable *src, const WCHAR *path, IInspectab
                             WCHAR *comma;
                             const WCHAR *raw = WindowsGetStringRawBuffer( tn.Name, NULL );
                             if (raw) lstrcpynW( tcls, raw, ARRAY_SIZE(tcls) );
-                            comma = wcschr( tcls, ',' );
+                            comma = uwp_wstr_chr( tcls, ',' );
                             if (comma) *comma = 0;
                             if (tcls[0])
                             {
@@ -415,11 +415,23 @@ IInspectable *uwp_invoke_value_converter( struct uwp_element *bel, IInspectable 
     }
     if (dp_name && dp_name[0])
     {
-        if (!wcscmp( dp_name, L"Visibility" )) { tname = L"Windows.UI.Xaml.Visibility"; tkind = 1; }
-        else if (!wcscmp( dp_name, L"IsEnabled" ) || !wcscmp( dp_name, L"IsChecked" ) ||
-                 !wcscmp( dp_name, L"IsActive" ) || !wcscmp( dp_name, L"IsSelected" ))
-        { tname = L"Boolean"; tkind = 0; }
-        else if (!wcscmp( dp_name, L"Text" )) { tname = L"String"; tkind = 0; }
+        switch (uwp_dp_name_id( dp_name ))
+        {
+        case UWP_DPID_Visibility:
+            tname = L"Windows.UI.Xaml.Visibility"; tkind = 1;
+            break;
+        case UWP_DPID_IsEnabled:
+        case UWP_DPID_IsChecked:
+        case UWP_DPID_IsActive:
+        case UWP_DPID_IsSelected:
+            tname = L"Boolean"; tkind = 0;
+            break;
+        case UWP_DPID_Text:
+            tname = L"String"; tkind = 0;
+            break;
+        default:
+            break;
+        }
     }
     WindowsCreateString( tname, (UINT32)wcslen( tname ), &h_type );
     tn.Name = h_type;
@@ -604,7 +616,7 @@ static HRESULT WINAPI binding_npc_Invoke( void *iface, void *sender, void *args 
     {
         struct uwp_binding_sub *s = &g_binding_subs[i];
         if (s->src_unk != sender_unk) continue;
-        if (pname[0] && wcscmp( s->path, pname ) != 0 && !wcsstr( s->path, pname )) continue;
+        if (pname[0] && !uwp_wstr_equal( s->path, pname ) && !uwp_wstr_substr( s->path, pname )) continue;
         hits[hit_cnt].tel = s->tel;
         hits[hit_cnt].dp = s->dp;
         hits[hit_cnt].src = s->src;
@@ -849,7 +861,7 @@ void uwp_binding_notify_dp( struct uwp_element *src_el, const WCHAR *dpn )
     for (i = 0; i < g_binding_sub_cnt && n < (int)ARRAY_SIZE(tels); i++)
     {
         struct uwp_binding_sub *s = &g_binding_subs[i];
-        if (s->src_unk == src_unk && s->tel && s->dp && !wcscmp( s->path, dpn ))
+        if (s->src_unk == src_unk && s->tel && s->dp && uwp_wstr_equal( s->path, dpn ))
         {
             int j;
             tels[n] = s->tel;

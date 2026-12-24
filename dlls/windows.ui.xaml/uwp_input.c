@@ -546,7 +546,7 @@ void uwp_invoke_button( struct uwp_element *btn )
     }
     else if (btn->kind == UWP_KIND_TOGGLE_BUTTON)
     {
-        BOOL is_radio = !wcscmp( btn->class_name, L"Windows.UI.Xaml.Controls.RadioButton" );
+        BOOL is_radio = (btn->class_flags2 & UWP_CF2_RADIO_BUTTON_EXACT) != 0;
         int target_chk = is_radio ? 1 : ((btn->is_checked == 1) ? 0 : 1);
         uwp_toggle_button_set_checked( btn, target_chk, TRUE );
         if (btn->parent &&
@@ -669,7 +669,7 @@ void uwp_invoke_button( struct uwp_element *btn )
         uwp_fire_tapped_bubble( btn, btn->bounds.left + 8, btn->bounds.top + 8 );
 
     /* 3. If CloseButton inside an open Popup was clicked and Popup is still open, close it */
-    if (!wcscmp( btn->name, L"CloseButton" ))
+    if (btn->name_flags & UWP_NF_CLOSE_BTN)
     {
         struct uwp_element *pops[16];
         int pcnt = uwp_get_open_popups( pops, ARRAY_SIZE(pops) ), pi;
@@ -739,7 +739,7 @@ static struct uwp_element *uwp_hit_test_nav_item( struct uwp_element *nav, int x
         {
             struct uwp_element *host = uwp_elem_from_any( children->items[k] );
             if (!host || !host->children_coll) continue;
-            if (wcscmp( host->name, L"MenuItemsHost" ) && wcscmp( host->name, L"FooterMenuItemsHost" ))
+            if (!(host->name_flags & (UWP_NF_MENU_ITEMS_HOST | UWP_NF_FOOTER_MENU_ITEMS_HOST)))
                 continue;
             {
                 struct uwp_vec_view *items = CONTAINING_RECORD( host->children_coll, struct uwp_vec_view, IInspectable_iface );
@@ -1038,7 +1038,7 @@ static BOOL uwp_overlay_handle_open_popups( HWND hwnd, UINT msg, int x, int y, i
                 info.is_in_window = TRUE;
                 uwp_fire_element_pointer( btn, XAML_PTR_RELEASED, &info, TRUE );
                 uwp_invoke_button( btn );
-                if (!wcscmp( btn->name, L"CloseButton" ) && pop->is_open)
+                if ((btn->name_flags & UWP_NF_CLOSE_BTN) && pop->is_open)
                     uwp_popup_set_open( pop, FALSE );
             }
             if (hwnd) InvalidateRect( hwnd, NULL, FALSE );
@@ -1371,7 +1371,7 @@ static BOOL uwp_handle_lbutton_down( HWND hwnd, struct uwp_element *root_el, int
         if (x >= prc.left && x < prc.right && y >= prc.top && y < prc.bottom)
         {
             struct uwp_element *pane_btn = uwp_find_button_in_tree( ov_nav, x, y );
-            if (pane_btn && !wcscmp( pane_btn->name, L"TogglePaneButton" ))
+            if (pane_btn && (pane_btn->name_flags & UWP_NF_TOGGLE_PANE_BTN))
             {
                 struct xaml_pointer_info info = {0};
                 g_pressed_btn = pane_btn;
@@ -1652,7 +1652,7 @@ static BOOL uwp_handle_lbutton_up( HWND hwnd, struct uwp_element *root_el, int x
             exp->is_open = next_open;
             for (di = 0; di < exp->dp_cnt; di++)
             {
-                if (!wcscmp( xaml_dp_get_name( exp->dp_store[di].dp ), L"IsExpanded" ))
+                if (xaml_dp_get_id( exp->dp_store[di].dp ) == UWP_DPID_IsExpanded)
                 {
                     IInspectable *bv = box_bool_value( (boolean)next_open );
                     if (bv)
@@ -1679,7 +1679,7 @@ static BOOL uwp_handle_lbutton_up( HWND hwnd, struct uwp_element *root_el, int x
               x, y, btn, debugstr_w(btn->class_name), hit, hit ? debugstr_w(hit->class_name) : "(null)" );
         if (has_path && uwp_path_contains( &path, btn ))
         {
-            struct uwp_element *nav = (!wcscmp( btn->name, L"TogglePaneButton" ) && btn->parent && uwp_is_nav_view( btn->parent ))
+            struct uwp_element *nav = ((btn->name_flags & UWP_NF_TOGGLE_PANE_BTN) && btn->parent && uwp_is_nav_view( btn->parent ))
                 ? btn->parent : NULL;
             BOOL prev_open = uwp_elem_nav_is_pane_open( nav );
             struct xaml_pointer_info info = {0};

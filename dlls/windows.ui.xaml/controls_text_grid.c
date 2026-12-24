@@ -486,7 +486,7 @@ struct uwp_element *uwp_nav_find_item( struct uwp_element *el, int depth )
     if (!el || depth > 6) return NULL;
     if (el->class_flags2 & UWP_CF2_NAV_VIEW_ITEM_CTRL)
         return el;
-    if (!wcscmp( el->name, L"MenuItemsHost" ) && el->children_coll)
+    if ((el->name_flags & UWP_NF_MENU_ITEMS_HOST) && el->children_coll)
     {
         struct uwp_vec_view *v = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
         if (v->count > 0)

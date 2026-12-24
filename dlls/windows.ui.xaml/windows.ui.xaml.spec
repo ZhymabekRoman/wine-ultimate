@@ -63,3 +63,7 @@
 @ stdcall uwp_test_name_intern_reset()
 @ stdcall uwp_test_findname_eval(ptr wstr ptr)
 @ stdcall uwp_test_setup_named_child(ptr ptr wstr)
+# test hooks: cached element name predicate bitmask, raw name refresh, predicate probe
+@ stdcall uwp_test_elem_name_flags(ptr ptr)
+@ stdcall uwp_test_elem_set_name_raw(ptr wstr)
+@ stdcall uwp_test_elem_predicates(ptr ptr)

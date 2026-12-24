@@ -311,7 +311,7 @@ static void uwp_apply_runtime_style_setters( struct uwp_element *target_el, cons
             continue;
         }
         if (!st->prop_name[0] || !st->owner_cls[0]) continue;
-        if (!wcsncmp( st->owner_cls, L"Windows.UI.Xaml.", 16 ))
+        if (uwp_wstr_prefix_equal( st->owner_cls, L"Windows.UI.Xaml.", 16 ))
         {
             xbf_apply_property( NULL, target_el, NULL, st->pid, st->vt, st->num, st->str, st->vec4, st->is_res_ref );
             continue;
@@ -811,12 +811,48 @@ static UINT32 uwp_name_intern_core( const WCHAR *name, BOOL insert )
     return id;
 }
 
+UINT64 uwp_name_flags_for( const WCHAR *name )
+{
+    UINT32 flags = 0;
+
+    if (name && name[0])
+    {
+        if (uwp_wstr_equal( name, L"SettingsItem" )) flags |= UWP_NF_SETTINGS_ITEM;
+        if (uwp_wstr_substr( name, L"SearchBox" )) flags |= UWP_NF_SEARCHBOX;
+        if (uwp_wstr_substr( name, L"SuggestBox" )) flags |= UWP_NF_SUGGESTBOX;
+        if (uwp_wstr_equal( name, L"TogglePaneButton" )) flags |= UWP_NF_TOGGLE_PANE_BTN;
+        if (uwp_wstr_equal( name, L"CloseButton" )) flags |= UWP_NF_CLOSE_BTN;
+        if (uwp_wstr_equal( name, L"MenuItemsHost" )) flags |= UWP_NF_MENU_ITEMS_HOST;
+        if (uwp_wstr_equal( name, L"FooterMenuItemsHost" )) flags |= UWP_NF_FOOTER_MENU_ITEMS_HOST;
+        if (uwp_wstr_substr( name, L"MenuItems" )) flags |= UWP_NF_MENUITEMS_SUB;
+        if (uwp_wstr_substr( name, L"FooterMenuItems" )) flags |= UWP_NF_FOOTER_MENUITEMS_SUB;
+        if (uwp_wstr_equal( name, L"ContentRoot" )) flags |= UWP_NF_CONTENT_ROOT;
+        if (uwp_wstr_equal( name, L"TabRow" )) flags |= UWP_NF_TAB_ROW;
+        if (uwp_wstr_equal( name, L"InitialsTextBlock" )) flags |= UWP_NF_INITIALS_TEXT_BLOCK;
+        if (uwp_wstr_equal( name, L"RootSplitView" )) flags |= UWP_NF_ROOT_SPLITVIEW;
+        if (uwp_wstr_equal( name, L"ContentRootGrid" )) flags |= UWP_NF_CONTENT_ROOT_GRID;
+        if (uwp_wstr_equal( name, L"RootGrid" )) flags |= UWP_NF_ROOT_GRID;
+        if (uwp_wstr_equal( name, L"DialogSpace" )) flags |= UWP_NF_DIALOG_SPACE;
+        if (uwp_wstr_equal( name, L"CommandSpace" )) flags |= UWP_NF_COMMAND_SPACE;
+        if (uwp_wstr_equal( name, L"PrimaryButton" )) flags |= UWP_NF_PRIMARY_BUTTON;
+        if (uwp_wstr_equal( name, L"SecondaryButton" )) flags |= UWP_NF_SECONDARY_BUTTON;
+        if (uwp_wstr_equal( name, L"TabListView" )) flags |= UWP_NF_TAB_LIST_VIEW;
+    }
+    return flags;
+}
+
 void uwp_elem_set_name( struct uwp_element *el, const WCHAR *name )
 {
     if (!el) return;
     if (!name) name = L"";
     lstrcpynW( el->name, name, ARRAY_SIZE(el->name) );
     el->name_id = el->name[0] ? uwp_name_intern_core( el->name, TRUE ) : 0;
+    el->name_flags = (UINT32)uwp_name_flags_for( el->name );
+}
+
+UINT32 uwp_name_lookup_id( const WCHAR *name )
+{
+    return uwp_name_intern_core( name, FALSE );
 }
 
 static inline BOOL uwp_findname_name_match( struct uwp_element *nel,
@@ -1010,6 +1046,39 @@ BOOL uwp_test_findname_eval( void *raw, const WCHAR *want, void **out )
     hr = uwp_fe_FindName( &el->IFrameworkElement_iface, h, out );
     WindowsDeleteString( h );
     return SUCCEEDED(hr) && *out != NULL;
+}
+
+BOOL uwp_test_elem_name_flags( void *raw, UINT64 *out )
+{
+    struct uwp_element *el = uwp_elem_from_any( raw );
+
+    if (!el || !out) return FALSE;
+    out[0] = el->name_id;
+    out[1] = el->name_flags;
+    return TRUE;
+}
+
+BOOL uwp_test_elem_set_name_raw( void *raw, const WCHAR *name )
+{
+    struct uwp_element *el = uwp_elem_from_any( raw );
+
+    if (!el || !name) return FALSE;
+    uwp_elem_set_name( el, name );
+    return TRUE;
+}
+
+BOOL uwp_test_elem_predicates( void *raw, UINT64 *out )
+{
+    struct uwp_element *el = uwp_elem_from_any( raw );
+
+    if (!el || !out) return FALSE;
+    out[0] = uwp_is_two_pane_view( el ) ? 1 : 0;
+    out[1] = uwp_is_text_input( el ) ? 1 : 0;
+    out[2] = uwp_is_animated_icon( el ) ? 1 : 0;
+    out[3] = uwp_is_nav_settings_item( el ) ? 1 : 0;
+    out[4] = (el->class_flags & UWP_CF_TABVIEW) ? 1 : 0;
+    out[5] = el->name_flags;
+    return TRUE;
 }
 
 BOOL uwp_test_setup_named_child( void *owner_raw, void *child_raw, const WCHAR *name )
@@ -1306,7 +1375,7 @@ HRESULT WINAPI uwp_ctrl_prot_put_DefaultStyleKey( void *iface, IInspectable *val
             }
             /* Strip assembly-qualified suffix (e.g. "Ns.Type, Assembly, Version=...") */
             {
-                WCHAR *comma = wcschr( dsk_buf, L',' );
+                WCHAR *comma = (WCHAR *)uwp_wstr_chr( dsk_buf, L',' );
                 if (comma) *comma = 0;
             }
         }
@@ -1409,7 +1478,7 @@ BOOL uwp_inflate_control_template( struct uwp_element *el )
                 if (dot && dot[1])
                     uwp_rd_find_entry( NULL, el, dot + 1, 0, &se, &sb );
             }
-            if ((!se || se->kind != UWP_RD_STYLE) && el->class_name[0] && wcscmp( key, el->class_name ) != 0)
+            if ((!se || se->kind != UWP_RD_STYLE) && el->class_name[0] && !uwp_wstr_equal( key, el->class_name ))
             {
                 se = NULL; sb = NULL;
                 if (!uwp_rd_find_entry( NULL, el, el->class_name, 0, &se, &sb ) || !se || se->kind != UWP_RD_STYLE)
@@ -1557,7 +1626,7 @@ const WCHAR *uwp_tpl_part_class( const WCHAR *nm )
     };
     size_t i;
     for (i = 0; i < ARRAY_SIZE(map); i++)
-        if (!wcscmp( nm, map[i].name )) return map[i].cls;
+        if (uwp_wstr_equal( nm, map[i].name )) return map[i].cls;
     return NULL;
 }
 
@@ -1574,7 +1643,7 @@ BOOL uwp_tpl_part_collapsed( const WCHAR *nm )
     };
     size_t i;
     for (i = 0; i < ARRAY_SIZE(cols); i++)
-        if (!wcscmp( nm, cols[i] )) return TRUE;
+        if (uwp_wstr_equal( nm, cols[i] )) return TRUE;
     return FALSE;
 }
 

@@ -40,10 +40,14 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
     struct uwp_element *impl = uwp_elem_from_any( iface );
     const WCHAR *nm = WindowsGetStringRawBuffer( child_name, NULL );
     struct uwp_element *child = NULL;
+    UINT32 want_id = 0;
+    UINT64 nm_flags = 0;
 
     if (!out) return E_POINTER;
     *out = NULL;
     if (!impl || !nm) return S_OK;
+    want_id = uwp_name_lookup_id( nm );
+    nm_flags = uwp_name_flags_for( nm );
 
     TRACE( "GetTemplateChild(%s) on %s (%s)\n",
            debugstr_w(nm), debugstr_w(impl->class_name), debugstr_w(impl->name) );
@@ -55,7 +59,7 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
         int i;
         for (i = 0; i < impl->named_cnt; i++)
         {
-            if (impl->named_elems[i] && !wcscmp( impl->named_elems[i]->name, nm ))
+            if (impl->named_elems[i] && uwp_elem_name_matches( impl->named_elems[i], nm, want_id ))
             {
                 child = impl->named_elems[i];
                 break;
@@ -67,8 +71,8 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
     {
         /* Found in inflated ControlTemplate */
     }
-    else if (!wcscmp( nm, L"ContentRootGrid" ) || !wcscmp( nm, L"RootGrid" ) ||
-             !wcscmp( nm, L"DialogSpace" ) || !wcscmp( nm, L"CommandSpace" ))
+    else if (nm_flags & (UWP_NF_CONTENT_ROOT_GRID | UWP_NF_ROOT_GRID |
+                         UWP_NF_DIALOG_SPACE | UWP_NF_COMMAND_SPACE))
     {
         IInspectable *raw = NULL;
         if (SUCCEEDED(uwp_element_create( L"Windows.UI.Xaml.Controls.Grid", NULL, NULL, (void **)&raw )) && raw)
@@ -85,12 +89,11 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
             IInspectable_Release( raw );
         }
     }
-    else if (!wcscmp( nm, L"PrimaryButton" ) || !wcscmp( nm, L"SecondaryButton" ) ||
-             !wcscmp( nm, L"CloseButton" ))
+    else if (nm_flags & (UWP_NF_PRIMARY_BUTTON | UWP_NF_SECONDARY_BUTTON | UWP_NF_CLOSE_BTN))
     {
         int i;
         for (i = 0; i < impl->named_cnt; i++)
-            if (impl->named_elems[i] && !wcscmp( impl->named_elems[i]->name, nm ))
+            if (impl->named_elems[i] && uwp_elem_name_matches( impl->named_elems[i], nm, want_id ))
                 { child = impl->named_elems[i]; break; }
         if (!child)
         {
@@ -109,11 +112,11 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
             }
         }
     }
-    else if (!wcscmp( nm, L"TabListView" ))
+    else if (nm_flags & UWP_NF_TAB_LIST_VIEW)
     {
         int i;
         for (i = 0; i < impl->named_cnt; i++)
-            if (impl->named_elems[i] && !wcscmp( impl->named_elems[i]->name, nm ))
+            if (impl->named_elems[i] && uwp_elem_name_matches( impl->named_elems[i], nm, want_id ))
                 { child = impl->named_elems[i]; break; }
         if (!child)
         {
@@ -153,7 +156,7 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
         int i;
         for (i = 0; i < impl->named_cnt; i++)
         {
-            if (impl->named_elems[i] && !wcscmp( impl->named_elems[i]->name, nm ))
+            if (impl->named_elems[i] && uwp_elem_name_matches( impl->named_elems[i], nm, want_id ))
             {
                 child = impl->named_elems[i];
                 break;
@@ -164,8 +167,8 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
             const WCHAR *part_cls = uwp_tpl_part_class( nm );
             IInspectable *raw = NULL;
             IInspectable *hold_raw = NULL;
-            if (!wcscmp( part_cls, L"Microsoft.UI.Xaml.Controls.ItemsRepeater" ) &&
-                (!wcscmp( nm, L"MenuItemsHost" ) || !wcscmp( nm, L"FooterMenuItemsHost" )))
+            if (uwp_wstr_equal( part_cls, L"Microsoft.UI.Xaml.Controls.ItemsRepeater" ) &&
+                (nm_flags & (UWP_NF_MENU_ITEMS_HOST | UWP_NF_FOOTER_MENU_ITEMS_HOST)))
             {
                 if (SUCCEEDED(uwp_create_instance_from_provider( part_cls, (void **)&raw )) && raw)
                 {
@@ -194,7 +197,7 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
                 uwp_elem_set_name( child, nm );
                 uwp_element_add_named( impl, child );
                 if (child->outer && !child->template_applied &&
-                    !wcscmp( part_cls, L"Microsoft.UI.Xaml.Controls.ItemsRepeater" ))
+                    uwp_wstr_equal( part_cls, L"Microsoft.UI.Xaml.Controls.ItemsRepeater" ))
                     uwp_apply_template_force( child );
             }
             if (hold_raw) IInspectable_Release( hold_raw );
@@ -210,12 +213,11 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
     }
 
     if (child && (impl->class_flags & UWP_CF_NAV_VIEW_ANY) &&
-        (!wcscmp( nm, L"TogglePaneButton" ) || !wcscmp( nm, L"MenuItemsHost" ) ||
-         !wcscmp( nm, L"FooterMenuItemsHost" )))
+        (nm_flags & (UWP_NF_TOGGLE_PANE_BTN | UWP_NF_MENU_ITEMS_HOST | UWP_NF_FOOTER_MENU_ITEMS_HOST)))
     {
         BOOL already_attached = FALSE;
         child->parent = impl;
-        if (!wcscmp( nm, L"TogglePaneButton" ))
+        if (nm_flags & UWP_NF_TOGGLE_PANE_BTN)
         {
             child->width = 40.0;
             child->height = 36.0;
@@ -384,7 +386,7 @@ static HRESULT WINAPI uwp_ui_AddHandler( void *iface, void *routed_event, void *
             const WCHAR *cls = NULL;
             if (SUCCEEDED(IInspectable_GetRuntimeClassName( (IInspectable *)handler, &hcls )) && hcls)
                 cls = WindowsGetStringRawBuffer( hcls, NULL );
-            if (cls && wcsstr( cls, L"IReference" ))
+            if (cls && uwp_wstr_substr( cls, L"IReference" ))
             {
                 const struct abi_iref_ptr *air = (const struct abi_iref_ptr *)handler;
                 void *unwrapped = NULL;

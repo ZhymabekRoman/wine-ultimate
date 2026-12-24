@@ -99,7 +99,7 @@ BOOL uwp_get_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
     {
         unsigned int slot = (idx + probe) & 2047u;
         if (!g_member_cache[slot].resolved) break;
-        if (!wcscmp( g_member_cache[slot].key, key ))
+        if (uwp_wstr_equal( g_member_cache[slot].key, key ))
         {
             found_entry = TRUE;
             no_getter = g_member_cache[slot].no_getter;
@@ -139,7 +139,7 @@ BOOL uwp_get_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
         for (probe = 0; probe < 32; probe++)
         {
             unsigned int slot = (idx + probe) & 2047u;
-            if (!g_member_cache[slot].resolved || !wcscmp( g_member_cache[slot].key, key ))
+            if (!g_member_cache[slot].resolved || uwp_wstr_equal( g_member_cache[slot].key, key ))
             {
                 if (!g_member_cache[slot].resolved)
                 {
@@ -175,7 +175,7 @@ BOOL uwp_get_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
                 {
                     unsigned int slot = (idx + probe) & 2047u;
                     if (!g_member_cache[slot].resolved) break;
-                    if (!wcscmp( g_member_cache[slot].key, key ))
+                    if (uwp_wstr_equal( g_member_cache[slot].key, key ))
                     {
                         g_member_cache[slot].no_getter = TRUE;
                         break;
@@ -201,17 +201,33 @@ BOOL uwp_get_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
  * collections (Clock/Calculator wall #2). */
 static BOOL uwp_type_name_is_collection( const WCHAR *name )
 {
-    static const WCHAR *const coll_marks[] =
-    {
-        L"IVector`1", L"IVectorView`1", L"IMap`2", L"IMapView`2",
-        L"IBindableVector", L"IBindableIterable", L"ICollection`1", L"IList`1",
-        L"IObservableVector`1", L"List`1", L"Dictionary`2",
-    };
-    unsigned int i;
+#define UWP_COLL_MARK(lit) uwp_wstr_prefix_equal( p, lit, ARRAY_SIZE(lit) - 1 )
+    const WCHAR *p;
 
     if (!name) return FALSE;
-    for (i = 0; i < ARRAY_SIZE(coll_marks); i++)
-        if (wcsstr( name, coll_marks[i] )) return TRUE;
+    for (p = name; *p; p++)
+    {
+        switch (*p)
+        {
+        case 'I':
+            if (UWP_COLL_MARK( L"IVector`1" ) || UWP_COLL_MARK( L"IVectorView`1" ) ||
+                UWP_COLL_MARK( L"IMap`2" ) || UWP_COLL_MARK( L"IMapView`2" ) ||
+                UWP_COLL_MARK( L"IBindableVector" ) || UWP_COLL_MARK( L"IBindableIterable" ) ||
+                UWP_COLL_MARK( L"ICollection`1" ) || UWP_COLL_MARK( L"IList`1" ) ||
+                UWP_COLL_MARK( L"IObservableVector`1" ))
+                return TRUE;
+            break;
+        case 'L':
+            if (UWP_COLL_MARK( L"List`1" )) return TRUE;
+            break;
+        case 'D':
+            if (UWP_COLL_MARK( L"Dictionary`2" )) return TRUE;
+            break;
+        default:
+            break;
+        }
+    }
+#undef UWP_COLL_MARK
     return FALSE;
 }
 
@@ -235,13 +251,13 @@ static BOOL uwp_xaml_member_type_is_collection( struct xaml_type *mt )
 
 static BOOL uwp_member_type_name_is_primitive_element( const WCHAR *mtn )
 {
-    return mtn && (!wcscmp( mtn, L"Double" ) || !wcscmp( mtn, L"Single" ) ||
-                   !wcscmp( mtn, L"Int32" ) || !wcscmp( mtn, L"UInt32" ) ||
-                   !wcscmp( mtn, L"Int64" ) || !wcscmp( mtn, L"UInt64" ) ||
-                   !wcscmp( mtn, L"Boolean" ) || !wcscmp( mtn, L"String" ) ||
-                   !wcscmp( mtn, L"Windows.UI.Xaml.GridLength" ) ||
-                   !wcscmp( mtn, L"Windows.UI.Xaml.Thickness" ) ||
-                   !wcscmp( mtn, L"Windows.UI.Xaml.CornerRadius" ));
+    return mtn && (uwp_wstr_equal( mtn, L"Double" ) || uwp_wstr_equal( mtn, L"Single" ) ||
+                   uwp_wstr_equal( mtn, L"Int32" ) || uwp_wstr_equal( mtn, L"UInt32" ) ||
+                   uwp_wstr_equal( mtn, L"Int64" ) || uwp_wstr_equal( mtn, L"UInt64" ) ||
+                   uwp_wstr_equal( mtn, L"Boolean" ) || uwp_wstr_equal( mtn, L"String" ) ||
+                   uwp_wstr_equal( mtn, L"Windows.UI.Xaml.GridLength" ) ||
+                   uwp_wstr_equal( mtn, L"Windows.UI.Xaml.Thickness" ) ||
+                   uwp_wstr_equal( mtn, L"Windows.UI.Xaml.CornerRadius" ));
 }
 
 enum uwp_member_plan_kind
@@ -312,19 +328,19 @@ static unsigned int uwp_member_type_classify( const WCHAR *mtn )
          * clock's Toolkit Animation Duration="0:0:0.2"
          * threw exactly that (16 E_INVALIDARGs per
          * gate). */
-        const WCHAR *nb = wcsstr( mtn, nullable_bracket );
+        const WCHAR *nb = uwp_wstr_substr( mtn, nullable_bracket );
         if (nb)
         {
             inner = nb + lstrlenW( nullable_bracket );
-            end = wcschr( inner, L',' );
+            end = uwp_wstr_chr( inner, L',' );
         }
         else
         {
-            nb = wcsstr( mtn, nullable_short );
+            nb = uwp_wstr_substr( mtn, nullable_short );
             if (nb)
             {
                 inner = nb + lstrlenW( nullable_short );
-                end = wcschr( inner, L'>' );
+                end = uwp_wstr_chr( inner, L'>' );
             }
         }
     }
@@ -339,16 +355,16 @@ static unsigned int uwp_member_type_classify( const WCHAR *mtn )
     }
     TRACE( "uwp_set_custom_xaml_member member type tn=%s\n", debugstr_w( tn ) );
 
-    if (tn && (!wcscmp( tn, L"Boolean" ) || !wcscmp( tn, L"System.Boolean" )))
+    if (tn && (uwp_wstr_equal( tn, L"Boolean" ) || uwp_wstr_equal( tn, L"System.Boolean" )))
         return UWP_MEMBER_PLAN_BOOL;
-    if (tn && (!wcscmp( tn, L"Int32" ) || !wcscmp( tn, L"System.Int32" )))
+    if (tn && (uwp_wstr_equal( tn, L"Int32" ) || uwp_wstr_equal( tn, L"System.Int32" )))
         return UWP_MEMBER_PLAN_INT32;
-    if (tn && (!wcscmp( tn, L"Double" ) || !wcscmp( tn, L"System.Double" )))
+    if (tn && (uwp_wstr_equal( tn, L"Double" ) || uwp_wstr_equal( tn, L"System.Double" )))
         return UWP_MEMBER_PLAN_DOUBLE;
-    if (tn && (!wcscmp( tn, L"String" ) || !wcscmp( tn, L"System.String" )))
+    if (tn && (uwp_wstr_equal( tn, L"String" ) || uwp_wstr_equal( tn, L"System.String" )))
         return UWP_MEMBER_PLAN_STRING;
-    if (tn && (!wcscmp( tn, L"TimeSpan" ) || !wcscmp( tn, L"System.TimeSpan" ) ||
-               !wcscmp( tn, L"Windows.Foundation.TimeSpan" )))
+    if (tn && (uwp_wstr_equal( tn, L"TimeSpan" ) || uwp_wstr_equal( tn, L"System.TimeSpan" ) ||
+               uwp_wstr_equal( tn, L"Windows.Foundation.TimeSpan" )))
         return UWP_MEMBER_PLAN_TIMESPAN;
     return UWP_MEMBER_PLAN_FROM_STRING;
 }
@@ -421,8 +437,11 @@ static struct uwp_member_plan *uwp_member_plan_resolve( struct xaml_type *xt, co
         }
     }
 
-    if (!wcscmp( prop_name, L"Pane1" )) tmp.pane_slot = 1;
-    else if (!wcscmp( prop_name, L"Pane2" )) tmp.pane_slot = 2;
+    {
+        int prop_id = uwp_dp_name_id( prop_name );
+        if (prop_id == UWP_DPID_Pane1) tmp.pane_slot = 1;
+        else if (prop_id == UWP_DPID_Pane2) tmp.pane_slot = 2;
+    }
 
     if (!(name_copy = calloc( name_len + 1, sizeof(WCHAR) )))
     {
@@ -436,7 +455,7 @@ static struct uwp_member_plan *uwp_member_plan_resolve( struct xaml_type *xt, co
     for (entry = g_member_plans[bucket]; entry; entry = entry->next)
     {
         if (entry->xaml_type == xt && entry->name_hash == hash &&
-            !wcscmp( entry->name, prop_name ))
+            uwp_wstr_equal( entry->name, prop_name ))
         {
             existing = entry;
             break;
@@ -481,7 +500,7 @@ static struct uwp_member_plan *uwp_member_plan_get( struct xaml_type *xt, const 
     for (entry = g_member_plans[bucket]; entry; entry = entry->next)
     {
         if (entry->xaml_type == xt && entry->name_hash == hash &&
-            !wcscmp( entry->name, prop_name ))
+            uwp_wstr_equal( entry->name, prop_name ))
         {
             xaml_dispatch_stats.set_member_plan_hits++;
             ReleaseSRWLockShared( &g_member_plan_lock );
@@ -627,10 +646,10 @@ void uwp_set_custom_xaml_member( void *app_outer, const WCHAR *owner_type_name,
             case UWP_MEMBER_PLAN_TIMESPAN:
             {
                 TimeSpan ts = { 0 };
-                const WCHAR *c1 = wcschr( str_val, L':' );
+                const WCHAR *c1 = uwp_wstr_chr( str_val, L':' );
                 if (c1)
                 {
-                    const WCHAR *c2 = wcschr( c1 + 1, L':' );
+                    const WCHAR *c2 = uwp_wstr_chr( c1 + 1, L':' );
                     double h = wcstod( str_val, NULL );
                     double m = c2 ? wcstod( c1 + 1, NULL ) : 0.0;
                     double s = c2 ? wcstod( c2 + 1, NULL ) : wcstod( c1 + 1, NULL );
@@ -807,8 +826,8 @@ BOOL uwp_xbf_route_known_prop( void *app_outer, const WCHAR *owner_cls,
     const WCHAR *effective_cls = owner_cls;
 
     if (!owner_cls || !owner_cls[0] || !target_obj || !val_obj) return FALSE;
-    if (!wcsncmp( owner_cls, L"Windows.UI.Xaml.", 16 ) ||
-        !wcsncmp( owner_cls, L"Microsoft.UI.Xaml.", 18 ))
+    if (uwp_wstr_prefix_equal( owner_cls, L"Windows.UI.Xaml.", 16 ) ||
+        uwp_wstr_prefix_equal( owner_cls, L"Microsoft.UI.Xaml.", 18 ))
     {
         /* Builtin-named element wrapping an app-provided component root
          * (the page/control class derives from a builtin base, so the wine
@@ -823,7 +842,7 @@ BOOL uwp_xbf_route_known_prop( void *app_outer, const WCHAR *owner_cls,
     }
     if (!(pid & 0x8000)) return FALSE;
     name = xbf_bprop_to_name( pid );
-    if (!name || !name[0] || !wcscmp( name, L"Name" )) return FALSE;
+    if (!name || !name[0] || uwp_dp_name_id( name ) == UWP_DPID_Name) return FALSE;
     return uwp_set_custom_xaml_member_obj( app_outer ? app_outer : uwp_get_app_outer(),
                                            effective_cls, name, target_obj, val_obj );
 }
@@ -836,8 +855,8 @@ BOOL uwp_xbf_record_app_class( void *raw, const WCHAR *app_cls )
     struct uwp_element *el;
 
     if (!raw || !app_cls || !app_cls[0]) return FALSE;
-    if (!wcsncmp( app_cls, L"Windows.UI.Xaml.", 16 ) ||
-        !wcsncmp( app_cls, L"Microsoft.UI.Xaml.", 18 ))
+    if (uwp_wstr_prefix_equal( app_cls, L"Windows.UI.Xaml.", 16 ) ||
+        uwp_wstr_prefix_equal( app_cls, L"Microsoft.UI.Xaml.", 18 ))
         return FALSE;
     el = uwp_elem_from_any( raw );
     if (!el) return FALSE;
@@ -925,8 +944,8 @@ BOOL uwp_add_custom_xaml_collection_item( void *app_outer, const WCHAR *owner_ty
                         {
                             const WCHAR *mtn = WindowsGetStringRawBuffer( h_mt, NULL );
                             const WCHAR *tcn = WindowsGetStringRawBuffer( h_tc, NULL );
-                            if (mtn && tcn && (!wcscmp( mtn, tcn ) ||
-                                               wcsstr( tcn, L"Collection" ) || wcsstr( tcn, L"AnimationSet" )))
+                            if (mtn && tcn && (uwp_wstr_equal( mtn, tcn ) ||
+                                               uwp_wstr_substr( tcn, L"Collection" ) || uwp_wstr_substr( tcn, L"AnimationSet" )))
                                 target_is_coll = TRUE;
                         }
                         if (h_mt) WindowsDeleteString( h_mt );
@@ -964,7 +983,7 @@ BOOL uwp_add_custom_xaml_collection_item( void *app_outer, const WCHAR *owner_ty
                             }
                             __EXCEPT_ALL { hr = E_FAIL; }
                             __ENDTRY;
-                            if (SUCCEEDED(hr) && cel && !wcscmp( cel->class_name, L"Windows.UI.Xaml.DependencyObjectCollection" ))
+                            if (SUCCEEDED(hr) && cel && uwp_wstr_equal( cel->class_name, L"Windows.UI.Xaml.DependencyObjectCollection" ))
                             {
                                 unsigned int after_cnt = 0;
                                 if (cel->children_coll)
@@ -1140,7 +1159,7 @@ BOOL uwp_vm_query_string_prop_depth( IInspectable *vm, const WCHAR *const *props
                 WCHAR *comma;
                 const WCHAR *raw = WindowsGetStringRawBuffer( tn.Name, NULL );
                 if (raw) lstrcpynW( tcls, raw, ARRAY_SIZE(tcls) );
-                comma = wcschr( tcls, ',' );
+                comma = uwp_wstr_chr( tcls, ',' );
                 if (comma) *comma = 0;
                 uwp_vm_probe_xaml_members( vm, tcls, props, count, out, out_len, depth );
                 WindowsDeleteString( tn.Name );
@@ -1667,12 +1686,13 @@ static struct xaml_cached_type *xaml_cached_type_create( const WCHAR *full_name,
 
 struct xaml_meta_cache_entry *xaml_meta_insert_locked( const WCHAR *full_name, WORD xbf_id )
 {
-    UINT32 bucket = xaml_meta_hash( full_name ) & (XAML_META_CACHE_SIZE - 1);
+    UINT32 hash = xaml_meta_hash( full_name );
+    UINT32 bucket = hash & (XAML_META_CACHE_SIZE - 1);
     struct xaml_meta_cache_entry *e;
 
     for (e = xaml_meta_cache[bucket]; e; e = e->next)
     {
-        if (!wcscmp( e->full_name, full_name ))
+        if (e->full_name_hash == hash && uwp_wstr_equal( e->full_name, full_name ))
         {
             if (xbf_id && !e->xbf_type_id) e->xbf_type_id = xbf_id;
             return e;
@@ -1683,6 +1703,7 @@ struct xaml_meta_cache_entry *xaml_meta_insert_locked( const WCHAR *full_name, W
     if (!e) return NULL;
     e->full_name = wcsdup( full_name );
     if (!e->full_name) { free( e ); return NULL; }
+    e->full_name_hash = hash;
     e->xbf_type_id = xbf_id;
     e->next = xaml_meta_cache[bucket];
     xaml_meta_cache[bucket] = e;
@@ -1693,19 +1714,20 @@ static HRESULT xaml_metadata_cache_get_type( const WCHAR *full_name, void **out 
 {
     struct xaml_meta_cache_entry *e;
     struct xaml_cached_type *ct = NULL;
-    UINT32 bucket;
+    UINT32 hash, bucket;
 
     if (!out) return E_POINTER;
     *out = NULL;
     if (!full_name || !full_name[0]) return E_INVALIDARG;
 
     InitOnceExecuteOnce( &xaml_meta_cache_once, init_xaml_meta_cache, NULL, NULL );
-    bucket = xaml_meta_hash( full_name ) & (XAML_META_CACHE_SIZE - 1);
+    hash = xaml_meta_hash( full_name );
+    bucket = hash & (XAML_META_CACHE_SIZE - 1);
 
     AcquireSRWLockShared( &xaml_meta_cache_lock );
     for (e = xaml_meta_cache[bucket]; e; e = e->next)
     {
-        if (!wcscmp( e->full_name, full_name ) && e->builtin_type)
+        if (e->full_name_hash == hash && uwp_wstr_equal( e->full_name, full_name ) && e->builtin_type)
         {
             ct = e->builtin_type;
             InterlockedIncrement( &ct->ref );
@@ -1750,16 +1772,17 @@ struct xaml_type *uwp_provider_get_xaml_type_cached( struct xaml_metadata_provid
     struct xaml_meta_cache_entry *e;
     struct xaml_type *xt = NULL;
     HSTRING h_owner = NULL;
-    UINT32 bucket;
+    UINT32 hash, bucket;
 
     if (!mp || !owner_type_name || !owner_type_name[0]) return NULL;
     InitOnceExecuteOnce( &xaml_meta_cache_once, init_xaml_meta_cache, NULL, NULL );
-    bucket = xaml_meta_hash( owner_type_name ) & (XAML_META_CACHE_SIZE - 1);
+    hash = xaml_meta_hash( owner_type_name );
+    bucket = hash & (XAML_META_CACHE_SIZE - 1);
 
     AcquireSRWLockShared( &xaml_meta_cache_lock );
     for (e = xaml_meta_cache[bucket]; e; e = e->next)
     {
-        if (!wcscmp( e->full_name, owner_type_name ) && e->provider_key == mp && e->provider_type)
+        if (e->full_name_hash == hash && uwp_wstr_equal( e->full_name, owner_type_name ) && e->provider_key == mp && e->provider_type)
         {
             xt = e->provider_type;
             IInspectable_AddRef( (IInspectable *)xt );

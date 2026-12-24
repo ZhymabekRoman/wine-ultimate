@@ -659,15 +659,15 @@ HRESULT element_create_typed( const WCHAR *class_name, void **instance )
     if (SUCCEEDED(hr) && impl)
     {
         impl->class_name = class_name;
-        if (class_name && (wcsstr(class_name, L"Grid") || wcsstr(class_name, L"Panel") || wcsstr(class_name, L"Canvas")))
+        if (class_name && (uwp_wstr_substr(class_name, L"Grid") || uwp_wstr_substr(class_name, L"Panel") || uwp_wstr_substr(class_name, L"Canvas")))
             impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)grid_vtbl;
-        else if (class_name && (wcsstr(class_name, L"ContentControl") || wcsstr(class_name, L"Border") || wcsstr(class_name, L"Button") || wcsstr(class_name, L"UserControl")))
+        else if (class_name && (uwp_wstr_substr(class_name, L"ContentControl") || uwp_wstr_substr(class_name, L"Border") || uwp_wstr_substr(class_name, L"Button") || uwp_wstr_substr(class_name, L"UserControl")))
             impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)content_control_vtbl;
-        else if (class_name && wcsstr(class_name, L"RowDefinition"))
+        else if (class_name && uwp_wstr_substr(class_name, L"RowDefinition"))
             impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)row_def_vtbl;
-        else if (class_name && wcsstr(class_name, L"ColumnDefinition"))
+        else if (class_name && uwp_wstr_substr(class_name, L"ColumnDefinition"))
             impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)col_def_vtbl;
-        else if (class_name && wcsstr(class_name, L"WebView"))
+        else if (class_name && uwp_wstr_substr(class_name, L"WebView"))
         {
             impl->is_webview = TRUE;
             impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)element_vtbl;

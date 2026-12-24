@@ -36,7 +36,7 @@ BOOL uwp_is_nav_settings_item( const struct uwp_element *el )
     const struct uwp_element *cur;
     int hop;
     for (cur = el, hop = 0; cur && hop < 4; cur = cur->parent, hop++)
-        if (!wcscmp( cur->name, L"SettingsItem" ))
+        if (cur->name_flags & UWP_NF_SETTINGS_ITEM)
             return TRUE;
     return FALSE;
 }
@@ -137,7 +137,7 @@ BOOL uwp_paint_is_invisible_shortcut_button( const struct uwp_element *el )
     if (el->opacity <= 0.005) return TRUE;
     if (el->margin_l < -10.0 || el->margin_t < -10.0)
         return TRUE;
-    if (!wcscmp( el->name, L"TogglePaneButton" ) || !wcscmp( el->name, L"CloseButton" ))
+    if (el->name_flags & (UWP_NF_TOGGLE_PANE_BTN | UWP_NF_CLOSE_BTN))
         return FALSE;
     if (el->class_flags & (UWP_CF_RADIO_BUTTON | UWP_CF_NAV_ITEM | UWP_CF_DROP_DOWN_BUTTON))
         return FALSE;
@@ -158,8 +158,7 @@ BOOL uwp_paint_is_nav_toggle_item( const struct uwp_element *el )
     if (!el) return FALSE;
     if (el->class_flags & UWP_CF_NAV_ITEM) return TRUE;
     if (el->parent &&
-        (!wcscmp( el->parent->name, L"MenuItemsHost" ) ||
-         !wcscmp( el->parent->name, L"FooterMenuItemsHost" ) ||
+        ((el->parent->name_flags & (UWP_NF_MENU_ITEMS_HOST | UWP_NF_FOOTER_MENU_ITEMS_HOST)) != 0 ||
          uwp_is_nav_view( el->parent )))
         return TRUE;
     return FALSE;
@@ -610,7 +609,7 @@ void uwp_resolve_and_load_image( struct uwp_element *el )
                         uwp_extract_uri_string( dv, tmp, ARRAY_SIZE(tmp) );
                     if (!tmp[0])
                         uwp_vm_query_string_prop_depth( dv, img_props, ARRAY_SIZE(img_props), tmp, ARRAY_SIZE(tmp), 2 );
-                    if (tmp[0] && (wcsstr( tmp, L"http://" ) || wcsstr( tmp, L"https://" ) || wcsstr( tmp, L"ms-appx://" )))
+                    if (tmp[0] && (uwp_wstr_substr( tmp, L"http://" ) || uwp_wstr_substr( tmp, L"https://" ) || uwp_wstr_substr( tmp, L"ms-appx://" )))
                     {
                         m = uwp_elem_ensure_media( el );
                         if (m) lstrcpynW( m->image_src, tmp, ARRAY_SIZE(m->image_src) );
@@ -731,7 +730,7 @@ BOOL uwp_paint_nav_is_first_selectable_item( const struct uwp_element *el )
 {
     struct uwp_vec_view *v;
     unsigned int k;
-    if (!el || !el->parent || wcscmp( el->parent->name, L"MenuItemsHost" ) || !el->parent->children_coll)
+    if (!el || !el->parent || !(el->parent->name_flags & UWP_NF_MENU_ITEMS_HOST) || !el->parent->children_coll)
         return FALSE;
     v = CONTAINING_RECORD( el->parent->children_coll, struct uwp_vec_view, IInspectable_iface );
     for (k = 0; k < v->count; k++)
@@ -807,7 +806,7 @@ IInspectable *uwp_paint_vm_unwrap_one( IInspectable *vm, const WCHAR *const *pro
                 WCHAR tcls[256] = {0}, *comma;
                 const WCHAR *raw = WindowsGetStringRawBuffer( tn.Name, NULL );
                 if (raw) lstrcpynW( tcls, raw, ARRAY_SIZE(tcls) );
-                comma = wcschr( tcls, ',' );
+                comma = (WCHAR *)uwp_wstr_chr( tcls, ',' );
                 if (comma) *comma = 0;
                 for (ni = 0; ni < count && !nv; ni++)
                 {

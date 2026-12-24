@@ -122,7 +122,7 @@ void vsm_split_setter_target( const WCHAR *spec, WCHAR *out_target, size_t max_t
     if (out_target && max_target) out_target[0] = 0;
     if (out_prop && max_prop) out_prop[0] = 0;
     if (!spec || !spec[0]) return;
-    dot = wcschr( spec, L'.' );
+    dot = uwp_wstr_chr( spec, L'.' );
     if (!dot) return;
     tlen = (size_t)(dot - spec);
     if (out_target && max_target)
@@ -146,7 +146,7 @@ void uwp_apply_style_by_name( struct xbf_ctx *ctx, struct uwp_element *el, const
         el->is_accent_style = TRUE;
     uwp_ensure_app_resources_loaded();
     if (ctx && ctx->res_cache_valid && ctx->res_cache_scope_el == el &&
-        ctx->res_cache_key && !wcscmp( ctx->res_cache_key, style_key ))
+        ctx->res_cache_key && uwp_wstr_equal( ctx->res_cache_key, style_key ))
     {
         if (ctx->res_cache_entry && ctx->res_cache_entry->kind == UWP_RD_STYLE)
         {
@@ -160,49 +160,57 @@ void uwp_apply_style_by_name( struct xbf_ctx *ctx, struct uwp_element *el, const
         return;
     }
     /* Standard UWP generic.xaml TextBlock typography styles */
-    if (!wcscmp( key, L"HeaderTextBlockStyle" ))
+    if (uwp_wstr_equal( key, L"HeaderTextBlockStyle" ))
     {
         if (!el->has_font_size) el->font_size = 46.0;
         if (!el->font_weight) el->font_weight = FW_LIGHT;
     }
-    else if (!wcscmp( key, L"SubheaderTextBlockStyle" ))
+    else if (uwp_wstr_equal( key, L"SubheaderTextBlockStyle" ))
     {
         if (!el->has_font_size) el->font_size = 34.0;
         if (!el->font_weight) el->font_weight = FW_LIGHT;
     }
-    else if (!wcscmp( key, L"TitleTextBlockStyle" ))
+    else if (uwp_wstr_equal( key, L"TitleTextBlockStyle" ))
     {
         if (!el->has_font_size) el->font_size = 24.0;
         if (!el->font_weight) el->font_weight = FW_LIGHT;
     }
-    else if (!wcscmp( key, L"SubtitleTextBlockStyle" ))
+    else if (uwp_wstr_equal( key, L"SubtitleTextBlockStyle" ))
     {
         if (!el->has_font_size) el->font_size = 20.0;
         if (!el->font_weight) el->font_weight = FW_NORMAL;
     }
-    else if (!wcscmp( key, L"BaseTextBlockStyle" ))
+    else if (uwp_wstr_equal( key, L"BaseTextBlockStyle" ))
     {
         if (!el->has_font_size) el->font_size = 14.0;
         if (!el->font_weight) el->font_weight = FW_SEMIBOLD;
     }
-    else if (!wcscmp( key, L"BodyTextBlockStyle" ))
+    else if (uwp_wstr_equal( key, L"BodyTextBlockStyle" ))
     {
         if (!el->has_font_size) el->font_size = 14.0;
         if (!el->font_weight) el->font_weight = FW_NORMAL;
     }
-    else if (!wcscmp( key, L"CaptionTextBlockStyle" ))
+    else if (uwp_wstr_equal( key, L"CaptionTextBlockStyle" ))
     {
         if (!el->has_font_size) el->font_size = 12.0;
         if (!el->font_weight) el->font_weight = FW_NORMAL;
     }
 }
 
-static struct uwp_element *uwp_vsm_find_target_in_tree( struct uwp_element *root, const WCHAR *name )
+static inline BOOL vsm_elem_name_matches( const struct uwp_element *el, const WCHAR *name, UINT32 want_id )
+{
+    if (!el || !el->name[0]) return FALSE;
+    if (el->name_id && want_id) return el->name_id == want_id;
+    return uwp_wstr_equal( el->name, name );
+}
+
+static struct uwp_element *uwp_vsm_find_target_in_tree( struct uwp_element *root, const WCHAR *name,
+                                                        UINT32 want_id )
 {
     unsigned int k;
     struct uwp_element *hit;
     if (!root || !name || !name[0]) return NULL;
-    if (!wcscmp( root->name, name )) return root;
+    if (vsm_elem_name_matches( root, name, want_id )) return root;
 
     if (root->row_defs_coll)
     {
@@ -210,7 +218,7 @@ static struct uwp_element *uwp_vsm_find_target_in_tree( struct uwp_element *root
         for (k = 0; k < rows->count; k++)
         {
             struct uwp_element *rd = uwp_elem_from_any( rows->items[k] );
-            if (rd && !wcscmp( rd->name, name )) return rd;
+            if (rd && vsm_elem_name_matches( rd, name, want_id )) return rd;
         }
     }
     if (root->col_defs_coll)
@@ -219,13 +227,13 @@ static struct uwp_element *uwp_vsm_find_target_in_tree( struct uwp_element *root
         for (k = 0; k < cols->count; k++)
         {
             struct uwp_element *cd = uwp_elem_from_any( cols->items[k] );
-            if (cd && !wcscmp( cd->name, name )) return cd;
+            if (cd && vsm_elem_name_matches( cd, name, want_id )) return cd;
         }
     }
     if (root->content)
     {
         struct uwp_element *ch = uwp_elem_from_any( root->content );
-        if (ch && ch != root && (hit = uwp_vsm_find_target_in_tree( ch, name )) != NULL)
+        if (ch && ch != root && (hit = uwp_vsm_find_target_in_tree( ch, name, want_id )) != NULL)
             return hit;
     }
     if (root->children_coll)
@@ -234,7 +242,7 @@ static struct uwp_element *uwp_vsm_find_target_in_tree( struct uwp_element *root
         for (k = 0; k < children->count; k++)
         {
             struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
-            if (ch && ch != root && (hit = uwp_vsm_find_target_in_tree( ch, name )) != NULL)
+            if (ch && ch != root && (hit = uwp_vsm_find_target_in_tree( ch, name, want_id )) != NULL)
                 return hit;
         }
     }
@@ -245,10 +253,12 @@ struct uwp_element *uwp_vsm_find_target( struct uwp_element *scope, const WCHAR 
 {
     int i;
     struct uwp_element *hit;
+    UINT32 want_id;
     if (!scope || !name || !name[0]) return NULL;
+    want_id = uwp_name_lookup_id( name );
     for (i = 0; i < scope->named_cnt; i++)
     {
-        if (scope->named_elems[i] && !wcscmp( scope->named_elems[i]->name, name ))
+        if (scope->named_elems[i] && vsm_elem_name_matches( scope->named_elems[i], name, want_id ))
             return scope->named_elems[i];
     }
     if (scope->owner_component && scope->owner_component != scope)
@@ -256,14 +266,14 @@ struct uwp_element *uwp_vsm_find_target( struct uwp_element *scope, const WCHAR 
         struct uwp_element *own = scope->owner_component;
         for (i = 0; i < own->named_cnt; i++)
         {
-            if (own->named_elems[i] && !wcscmp( own->named_elems[i]->name, name ))
+            if (own->named_elems[i] && vsm_elem_name_matches( own->named_elems[i], name, want_id ))
                 return own->named_elems[i];
         }
     }
-    hit = uwp_vsm_find_target_in_tree( scope, name );
+    hit = uwp_vsm_find_target_in_tree( scope, name, want_id );
     if (hit) return hit;
     if (scope->owner_component && scope->owner_component != scope)
-        return uwp_vsm_find_target_in_tree( scope->owner_component, name );
+        return uwp_vsm_find_target_in_tree( scope->owner_component, name, want_id );
     return NULL;
 }
 
@@ -273,7 +283,7 @@ static void uwp_vsm_parse_grid_length( struct uwp_element *scope, const struct u
     if (s->val_str[0])
     {
         const WCHAR *str = s->val_str;
-        const WCHAR *star = wcschr( str, L'*' );
+        const WCHAR *star = uwp_wstr_chr( str, L'*' );
         if (!wcsicmp( str, L"Auto" ))
         {
             *out_type = 0;
@@ -510,9 +520,11 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
 {
     struct uwp_element *target = uwp_vsm_find_target( scope, s->target );
     const WCHAR *prop = s->property;
+    int prop_id;
     if (!target || !prop[0]) return;
+    prop_id = uwp_dp_name_id( prop );
 
-    if (!wcscmp( prop, L"Width" ) || wcsstr( prop, L".Width" ))
+    if (prop_id == UWP_DPID_Width || uwp_wstr_substr( prop, L".Width" ))
     {
         if (target->kind == UWP_KIND_COL_DEF || target->kind == UWP_KIND_ROW_DEF)
         {
@@ -525,7 +537,7 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
             target->width = uwp_vsm_parse_double( scope, s );
         }
     }
-    else if (!wcscmp( prop, L"Height" ) || wcsstr( prop, L".Height" ))
+    else if (prop_id == UWP_DPID_Height || uwp_wstr_substr( prop, L".Height" ))
     {
         if (target->kind == UWP_KIND_ROW_DEF || target->kind == UWP_KIND_COL_DEF)
         {
@@ -538,33 +550,33 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
             target->height = uwp_vsm_parse_double( scope, s );
         }
     }
-    else if (!wcscmp( prop, L"MinWidth" ) || wcsstr( prop, L".MinWidth" ))
+    else if (prop_id == UWP_DPID_MinWidth || uwp_wstr_substr( prop, L".MinWidth" ))
     {
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_MIN_WIDTH );
         target->min_width = uwp_vsm_parse_double( scope, s );
     }
-    else if (!wcscmp( prop, L"MaxWidth" ) || wcsstr( prop, L".MaxWidth" ))
+    else if (prop_id == UWP_DPID_MaxWidth || uwp_wstr_substr( prop, L".MaxWidth" ))
     {
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_MAX_WIDTH );
         target->max_width = uwp_vsm_parse_double( scope, s );
     }
-    else if (!wcscmp( prop, L"MinHeight" ) || wcsstr( prop, L".MinHeight" ))
+    else if (prop_id == UWP_DPID_MinHeight || uwp_wstr_substr( prop, L".MinHeight" ))
     {
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_MIN_HEIGHT );
         target->min_height = uwp_vsm_parse_double( scope, s );
     }
-    else if (!wcscmp( prop, L"MaxHeight" ) || wcsstr( prop, L".MaxHeight" ))
+    else if (prop_id == UWP_DPID_MaxHeight || uwp_wstr_substr( prop, L".MaxHeight" ))
     {
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_MAX_HEIGHT );
         target->max_height = uwp_vsm_parse_double( scope, s );
     }
-    else if (wcsstr( prop, L"Visibility" ))
+    else if (prop_id == UWP_DPID_Visibility || uwp_wstr_substr( prop, L"Visibility" ))
     {
         int vis = target->visibility;
         if (s->val_str[0])
         {
-            if (!wcsicmp( s->val_str, L"Collapsed" ) || !wcscmp( s->val_str, L"1" )) vis = 1;
-            else if (!wcsicmp( s->val_str, L"Visible" ) || !wcscmp( s->val_str, L"0" )) vis = 0;
+            if (!wcsicmp( s->val_str, L"Collapsed" ) || uwp_wstr_equal( s->val_str, L"1" )) vis = 1;
+            else if (!wcsicmp( s->val_str, L"Visible" ) || uwp_wstr_equal( s->val_str, L"0" )) vis = 0;
         }
         else
         {
@@ -573,35 +585,35 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_VISIBILITY );
         target->visibility = vis;
     }
-    else if (wcsstr( prop, L"IsEnabled" ))
+    else if (prop_id == UWP_DPID_IsEnabled || uwp_wstr_substr( prop, L"IsEnabled" ))
     {
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_IS_ENABLED );
         if (s->val_str[0])
-            target->is_enabled = (!wcsicmp( s->val_str, L"True" ) || !wcscmp( s->val_str, L"1" )) ? TRUE : FALSE;
+            target->is_enabled = (!wcsicmp( s->val_str, L"True" ) || uwp_wstr_equal( s->val_str, L"1" )) ? TRUE : FALSE;
         else
             target->is_enabled = ((int)s->num != 0) ? TRUE : FALSE;
     }
-    else if (wcsstr( prop, L"Grid.RowSpan" ))
+    else if (uwp_wstr_substr( prop, L"Grid.RowSpan" ))
     {
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_GRID_ROW_SPAN );
         target->grid_row_span = max( 1, (int)uwp_vsm_parse_double( scope, s ) );
     }
-    else if (wcsstr( prop, L"Grid.Row" ))
+    else if (uwp_wstr_substr( prop, L"Grid.Row" ))
     {
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_GRID_ROW );
         target->grid_row = (int)uwp_vsm_parse_double( scope, s );
     }
-    else if (wcsstr( prop, L"Grid.ColumnSpan" ))
+    else if (uwp_wstr_substr( prop, L"Grid.ColumnSpan" ))
     {
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_GRID_COL_SPAN );
         target->grid_col_span = max( 1, (int)uwp_vsm_parse_double( scope, s ) );
     }
-    else if (wcsstr( prop, L"Grid.Column" ))
+    else if (uwp_wstr_substr( prop, L"Grid.Column" ))
     {
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_GRID_COL );
         target->grid_col = (int)uwp_vsm_parse_double( scope, s );
     }
-    else if (wcsstr( prop, L"FontSize" ))
+    else if (prop_id == UWP_DPID_FontSize || uwp_wstr_substr( prop, L"FontSize" ))
     {
         double fs = uwp_vsm_parse_double( scope, s );
         if (fs > 0.0)
@@ -609,7 +621,7 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
             uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_FONT_SIZE );
             target->font_size = fs;
             target->has_font_size = TRUE;
-            if (wcscmp( prop, L"FontSize" ) != 0 && target->class_name[0] &&
+            if (prop_id != UWP_DPID_FontSize && target->class_name[0] &&
                 !(target->class_flags & (UWP_CF_UWP_PREFIX | UWP_CF_WINUI_PREFIX)) &&
                 uwp_get_app_outer())
             {
@@ -620,7 +632,7 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
             }
         }
     }
-    else if (wcsstr( prop, L"FontWeight" ))
+    else if (prop_id == UWP_DPID_FontWeight || uwp_wstr_substr( prop, L"FontWeight" ))
     {
         int fw = 0;
         if (s->val_str[0])
@@ -640,12 +652,12 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
             fw = (int)s->num;
         if (fw > 0) target->font_weight = fw;
     }
-    else if (wcsstr( prop, L"Opacity" ))
+    else if (prop_id == UWP_DPID_Opacity || uwp_wstr_substr( prop, L"Opacity" ))
     {
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_OPACITY );
         target->opacity = uwp_vsm_parse_double( scope, s );
     }
-    else if (wcsstr( prop, L"Margin" ))
+    else if (uwp_wstr_substr( prop, L"Margin" ))
     {
         double v[4];
         if (uwp_vsm_parse_thickness( scope, s, v ))
@@ -655,7 +667,7 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
             target->margin_r = v[2]; target->margin_b = v[3];
         }
     }
-    else if (wcsstr( prop, L"Padding" ))
+    else if (prop_id == UWP_DPID_Padding || uwp_wstr_substr( prop, L"Padding" ))
     {
         double v[4];
         if (uwp_vsm_parse_thickness( scope, s, v ))
@@ -665,7 +677,7 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
             target->padding_r = v[2]; target->padding_b = v[3];
         }
     }
-    else if (wcsstr( prop, L"HorizontalAlignment" ))
+    else if (prop_id == UWP_DPID_HorizontalAlignment || uwp_wstr_substr( prop, L"HorizontalAlignment" ))
     {
         int ha = target->h_align;
         if (s->val_str[0])
@@ -679,7 +691,7 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_H_ALIGN );
         target->h_align = ha;
     }
-    else if (wcsstr( prop, L"VerticalAlignment" ))
+    else if (prop_id == UWP_DPID_VerticalAlignment || uwp_wstr_substr( prop, L"VerticalAlignment" ))
     {
         int va = target->v_align;
         if (s->val_str[0])
@@ -693,7 +705,8 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_V_ALIGN );
         target->v_align = va;
     }
-    else if (wcsstr( prop, L"TextAlignment" ) || wcsstr( prop, L"HorizontalTextAlignment" ))
+    else if (prop_id == UWP_DPID_TextAlignment || uwp_wstr_substr( prop, L"TextAlignment" ) ||
+             uwp_wstr_substr( prop, L"HorizontalTextAlignment" ))
     {
         int ta = target->text_align;
         if (s->val_str[0])
@@ -708,12 +721,12 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
         target->text_align = ta;
         target->has_text_align = TRUE;
     }
-    else if (wcsstr( prop, L"MaxLines" ))
+    else if (prop_id == UWP_DPID_MaxLines || uwp_wstr_substr( prop, L"MaxLines" ))
     {
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_MAX_LINES );
         target->max_lines = max( 0, (int)uwp_vsm_parse_double( scope, s ) );
     }
-    else if (wcsstr( prop, L"Orientation" ))
+    else if (uwp_wstr_substr( prop, L"Orientation" ))
     {
         int ori = target->orientation;
         if (s->val_str[0])
@@ -725,10 +738,11 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
         uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_ORIENTATION );
         target->orientation = ori;
     }
-    else if (wcsstr( prop, L"Background" ) || wcsstr( prop, L"Foreground" ))
+    else if (prop_id == UWP_DPID_Background || prop_id == UWP_DPID_Foreground ||
+             uwp_wstr_substr( prop, L"Background" ) || uwp_wstr_substr( prop, L"Foreground" ))
     {
         UINT32 argb = 0;
-        BOOL is_bg = wcsstr( prop, L"Background" ) != NULL;
+        BOOL is_bg = prop_id == UWP_DPID_Background || uwp_wstr_substr( prop, L"Background" ) != NULL;
         if (s->val_str[0] && uwp_resolve_brush_or_color( scope ? scope->rd_bucket : NULL, target, s->val_str, 0, &argb ))
         {
             uwp_vsm_record_snapshot( grp, target, is_bg ? UWP_VSM_PROP_BG : UWP_VSM_PROP_FG );
@@ -748,12 +762,13 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
             }
         }
     }
-    else if (wcsstr( prop, L"Style" ) && s->val_str[0])
+    else if ((prop_id == UWP_DPID_Style || uwp_wstr_substr( prop, L"Style" )) && s->val_str[0])
     {
         uwp_apply_style_by_name( NULL, target, s->val_str );
     }
-    else if ((wcsstr( prop, L"ItemTemplateSelector" ) || wcsstr( prop, L"ItemTemplate" ) || wcsstr( prop, L"ItemsPanel" )) &&
-             s->val_str[0])
+    else if ((prop_id == UWP_DPID_ItemTemplateSelector || prop_id == UWP_DPID_ItemTemplate ||
+              uwp_wstr_substr( prop, L"ItemTemplateSelector" ) || uwp_wstr_substr( prop, L"ItemTemplate" ) ||
+              uwp_wstr_substr( prop, L"ItemsPanel" )) && s->val_str[0])
     {
         struct uwp_rd_entry *re = NULL;
         struct uwp_rd_bucket *fb = NULL;
@@ -762,14 +777,14 @@ static void uwp_vsm_apply_setter( struct uwp_element *scope, struct uwp_vsm_grou
             IInspectable *res_val = uwp_rd_materialize_entry( fb, re );
             if (res_val)
             {
-                if (wcsstr( prop, L"ItemTemplateSelector" ))
+                if (prop_id == UWP_DPID_ItemTemplateSelector || uwp_wstr_substr( prop, L"ItemTemplateSelector" ))
                 {
                     uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_ITEM_TPL_SEL );
                     if (target->item_template_selector) IInspectable_Release( target->item_template_selector );
                     target->item_template_selector = res_val;
                     IInspectable_AddRef( res_val );
                 }
-                else if (wcsstr( prop, L"ItemTemplate" ))
+                else if (prop_id == UWP_DPID_ItemTemplate || uwp_wstr_substr( prop, L"ItemTemplate" ))
                 {
                     uwp_vsm_record_snapshot( grp, target, UWP_VSM_PROP_ITEM_TPL );
                     if (target->item_template) IInspectable_Release( target->item_template );
@@ -905,7 +920,7 @@ BOOL uwp_vsm_leave_state_on_tree( struct uwp_element *el, const WCHAR *state_nam
         struct uwp_vsm_group *grp = &el->vsm_groups[g];
         for (s = 0; s < grp->state_cnt; s++)
         {
-            if (!wcscmp( grp->states[s].name, state_name ))
+            if (uwp_wstr_equal( grp->states[s].name, state_name ))
             {
                 if (grp->active_state_idx == s)
                     uwp_vsm_transition_group( el, grp, -1 );
@@ -945,7 +960,7 @@ BOOL uwp_vsm_goto_state_on_tree( struct uwp_element *el, const WCHAR *state_name
         struct uwp_vsm_group *grp = &el->vsm_groups[g];
         for (s = 0; s < grp->state_cnt; s++)
         {
-            if (!wcscmp( grp->states[s].name, state_name ))
+            if (uwp_wstr_equal( grp->states[s].name, state_name ))
             {
                 uwp_vsm_transition_group( el, grp, s );
                 found = TRUE;

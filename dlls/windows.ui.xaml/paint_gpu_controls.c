@@ -191,7 +191,7 @@ static BOOL uwp_gpu_paint_brush_fill( ID3D11DeviceContext *ctx, struct uwp_eleme
         if (uri[0])
         {
             struct uwp_media_ext *bm = uwp_elem_ensure_media( b_el );
-            if (bm && wcscmp( bm->image_src, uri ))
+            if (bm && !uwp_wstr_equal( bm->image_src, uri ))
             {
                 lstrcpynW( bm->image_src, uri, ARRAY_SIZE(bm->image_src) );
                 bm->img_loaded = FALSE;
@@ -333,9 +333,10 @@ void paint_gpu_combobox( ID3D11DeviceContext *ctx, struct uwp_element *el, COLOR
         AcquireSRWLockShared( &el->dp_lock );
         for (di = 0; di < el->dp_cnt && !label[0]; di++)
         {
-            const WCHAR *dpn = xaml_dp_get_name( el->dp_store[di].dp );
+            int dp_id = xaml_dp_get_id( el->dp_store[di].dp );
             if (el->dp_store[di].value &&
-                (!wcscmp( dpn, L"SelectionBoxItem" ) || !wcscmp( dpn, L"PlaceholderText" ) || !wcscmp( dpn, L"Header" )))
+                (dp_id == UWP_DPID_SelectionBoxItem || dp_id == UWP_DPID_PlaceholderText ||
+                 dp_id == UWP_DPID_Header))
                 uwp_combobox_get_item_label( el, el->dp_store[di].value, label, ARRAY_SIZE(label) );
         }
         ReleaseSRWLockShared( &el->dp_lock );
@@ -432,7 +433,7 @@ void paint_gpu_shape( ID3D11DeviceContext *ctx, struct uwp_element *el )
     }
     if (!brush_painted && !resolved_uri[0] && el->ecp_visual)
         uwp_extract_visual_image_src( el->ecp_visual, resolved_uri, ARRAY_SIZE(resolved_uri) );
-    if (!brush_painted && resolved_uri[0] && wcscmp( uwp_elem_image_src( el ), resolved_uri ))
+    if (!brush_painted && resolved_uri[0] && !uwp_wstr_equal( uwp_elem_image_src( el ), resolved_uri ))
     {
         struct uwp_media_ext *m = uwp_elem_ensure_media( el );
         if (m)
@@ -579,7 +580,7 @@ void paint_gpu_searchbox( ID3D11DeviceContext *ctx, struct uwp_element *el, COLO
 
 BOOL uwp_is_animated_icon( const struct uwp_element *el )
 {
-    return el && wcsstr( el->class_name, L"AnimatedIcon" ) && !wcsstr( el->class_name, L"Source" );
+    return el && (el->class_flags2 & UWP_CF2_ANIMATED_ICON_PRED) != 0;
 }
 
 void paint_gpu_animated_icon( ID3D11DeviceContext *ctx, struct uwp_element *el, COLORREF surface_bg )
@@ -597,8 +598,8 @@ void paint_gpu_animated_icon( ID3D11DeviceContext *ctx, struct uwp_element *el, 
         AcquireSRWLockShared( &el->dp_lock );
         for (di = 0; di < el->dp_cnt; di++)
         {
-            const WCHAR *dpn = xaml_dp_get_name( el->dp_store[di].dp );
-            if (!wcscmp( dpn, L"FallbackIconSource" ) && el->dp_store[di].value)
+            int dp_id = xaml_dp_get_id( el->dp_store[di].dp );
+            if (dp_id == UWP_DPID_FallbackIconSource && el->dp_store[di].value)
             {
                 fb_src = el->dp_store[di].value;
                 IInspectable_AddRef( fb_src );
@@ -623,13 +624,13 @@ void paint_gpu_animated_icon( ID3D11DeviceContext *ctx, struct uwp_element *el, 
                 AcquireSRWLockShared( &src_el->dp_lock );
                 for (di = 0; di < src_el->dp_cnt && !glyph[0]; di++)
                 {
-                    const WCHAR *sdpn = xaml_dp_get_name( src_el->dp_store[di].dp );
+                    int dp_id = xaml_dp_get_id( src_el->dp_store[di].dp );
                     IInspectable *sv = src_el->dp_store[di].value;
                     INT32 sym = 0;
                     if (!sv) continue;
-                    if (!wcscmp( sdpn, L"Glyph" ))
+                    if (dp_id == UWP_DPID_Glyph)
                         uwp_unbox_string( sv, glyph, ARRAY_SIZE(glyph) );
-                    else if (!wcscmp( sdpn, L"Symbol" ) && uwp_unbox_enum_int32( sv, &sym, TRUE ) && sym > 0)
+                    else if (dp_id == UWP_DPID_Symbol && uwp_unbox_enum_int32( sv, &sym, TRUE ) && sym > 0)
                     {
                         glyph[0] = (WCHAR)sym;
                         glyph[1] = 0;
@@ -1008,10 +1009,10 @@ void paint_gpu_button( ID3D11DeviceContext *ctx, struct uwp_element *el, COLORRE
         }
     }
 
-    if (label[0] && wcschr( label, '\n' ) &&
+    if (label[0] && uwp_wstr_chr( label, L'\n' ) &&
         (brc.right - brc.left) >= 160 && (brc.bottom - brc.top) >= 60)
     {
-        const WCHAR *nl = wcschr( label, '\n' );
+        const WCHAR *nl = uwp_wstr_chr( label, L'\n' );
         WCHAR tline[128] = {0};
         RECT trc, src;
         size_t tlen = nl ? (size_t)(nl - label) : wcslen( label );
@@ -1044,7 +1045,7 @@ void paint_gpu_button( ID3D11DeviceContext *ctx, struct uwp_element *el, COLORRE
     if (uwp_paint_is_invisible_shortcut_button( el ))
         return;
 
-    if (el->kind == UWP_KIND_TOGGLE_BUTTON && !wcscmp( el->class_name, L"Windows.UI.Xaml.Controls.RadioButton" ))
+    if (el->kind == UWP_KIND_TOGGLE_BUTTON && (el->class_flags2 & UWP_CF2_RADIO_BUTTON_EXACT))
     {
         float sc = (g_layout_scale > 0.25f) ? g_layout_scale : 1.0f;
         BOOL light = uwp_is_light_theme( el );
@@ -1103,7 +1104,7 @@ void paint_gpu_button( ID3D11DeviceContext *ctx, struct uwp_element *el, COLORRE
         return;
     }
 
-    if (!wcscmp( el->name, L"TogglePaneButton" ))
+    if (el->name_flags & UWP_NF_TOGGLE_PANE_BTN)
     {
         BOOL light = uwp_is_light_theme( el );
         RECT trc = el->bounds;
@@ -1123,7 +1124,7 @@ void paint_gpu_button( ID3D11DeviceContext *ctx, struct uwp_element *el, COLORRE
     }
 
     if (el->template_root && el->template_root != el && !(el->class_flags & UWP_CF_UWP_PREFIX) &&
-        (wcscmp( el->template_root->class_name, L"Windows.UI.Xaml.Controls.ContentPresenter" ) ||
+        (!(el->template_root->class_flags2 & UWP_CF2_CONTENT_PRESENTER_CURRENT) ||
          el->template_root->children_coll || el->template_root->content || el->template_root->has_bg))
     {
         if (el->has_bg && el->bg_alpha > 0 && !el->template_root->has_bg)
@@ -1208,7 +1209,7 @@ void paint_gpu_button( ID3D11DeviceContext *ctx, struct uwp_element *el, COLORRE
             xaml_gpu_push_text_font( ctx, label, uwp_resolve_elem_font_family( el, ff_buf, ARRAY_SIZE(ff_buf) ),
                                      fh, fw, dt_flags, &trc, NULL, fg, 1.0f );
         }
-        else if (!wcscmp( el->name, L"CloseButton" ))
+        else if (el->name_flags & UWP_NF_CLOSE_BTN)
         {
             WCHAR cff_buf[64];
             RECT trc = brc;
@@ -1238,7 +1239,7 @@ BOOL paint_gpu_text( ID3D11DeviceContext *ctx, struct uwp_element *el, COLORREF 
             is_rich = TRUE;
         }
     }
-    if (!draw_txt[0] && !wcscmp( el->name, L"InitialsTextBlock" ))
+    if (!draw_txt[0] && (el->name_flags & UWP_NF_INITIALS_TEXT_BLOCK))
     {
         RECT trc = el->bounds;
         COLORREF tfg = (el->has_fg && el->fg_alpha > 0)
@@ -1400,7 +1401,7 @@ BOOL paint_gpu_text( ID3D11DeviceContext *ctx, struct uwp_element *el, COLORREF 
                 else if (hflag == DT_RIGHT) hflag = DT_LEFT;
             }
 
-            if (!parent_btn && (el->text_wrapping >= 2 || wcschr( draw_txt, L'\n' ) != NULL))
+            if (!parent_btn && (el->text_wrapping >= 2 || uwp_wstr_chr( draw_txt, L'\n' ) != NULL))
             {
                 dt = hflag | DT_TOP | DT_WORDBREAK | DT_EDITCONTROL;
                 if (el->max_lines > 0)
@@ -1523,7 +1524,7 @@ void paint_gpu_nav_item( ID3D11DeviceContext *ctx, struct uwp_element *el )
             int di;
             for (di = 0; di < el->dp_cnt; di++)
             {
-                if (!wcscmp( xaml_dp_get_name( el->dp_store[di].dp ), L"Icon" ) && el->dp_store[di].value)
+                if (xaml_dp_get_id( el->dp_store[di].dp ) == UWP_DPID_Icon && el->dp_store[di].value)
                 {
                     struct uwp_element *iel = uwp_elem_from_any( el->dp_store[di].value );
                     if (uwp_has_text( iel ))
@@ -1545,14 +1546,14 @@ void paint_gpu_nav_item( ID3D11DeviceContext *ctx, struct uwp_element *el )
         }
         if (!glyph[0])
         {
-            if (!wcscmp( el->name, L"SettingsItem" ) || !wcscmp( label, L"Settings" ))
+            if ((el->name_flags & UWP_NF_SETTINGS_ITEM) || uwp_wstr_equal( label, L"Settings" ))
                 lstrcpynW( glyph, L"\x2699", ARRAY_SIZE(glyph) );
-            else if (!wcscmp( label, L"Home" )) lstrcpynW( glyph, L"\x2302", ARRAY_SIZE(glyph) );
-            else if (!wcscmp( label, L"Apps" )) lstrcpynW( glyph, L"\x25A6", ARRAY_SIZE(glyph) );
-            else if (!wcscmp( label, L"Gaming" )) lstrcpynW( glyph, L"\x2726", ARRAY_SIZE(glyph) );
-            else if (!wcscmp( label, L"Themes" )) lstrcpynW( glyph, L"\x25C8", ARRAY_SIZE(glyph) );
-            else if (!wcscmp( label, L"Library" )) lstrcpynW( glyph, L"\x25A4", ARRAY_SIZE(glyph) );
-            else if (!wcscmp( label, L"Help" )) lstrcpynW( glyph, L"?", ARRAY_SIZE(glyph) );
+            else if (uwp_wstr_equal( label, L"Home" )) lstrcpynW( glyph, L"\x2302", ARRAY_SIZE(glyph) );
+            else if (uwp_wstr_equal( label, L"Apps" )) lstrcpynW( glyph, L"\x25A6", ARRAY_SIZE(glyph) );
+            else if (uwp_wstr_equal( label, L"Gaming" )) lstrcpynW( glyph, L"\x2726", ARRAY_SIZE(glyph) );
+            else if (uwp_wstr_equal( label, L"Themes" )) lstrcpynW( glyph, L"\x25C8", ARRAY_SIZE(glyph) );
+            else if (uwp_wstr_equal( label, L"Library" )) lstrcpynW( glyph, L"\x25A4", ARRAY_SIZE(glyph) );
+            else if (uwp_wstr_equal( label, L"Help" )) lstrcpynW( glyph, L"?", ARRAY_SIZE(glyph) );
             else lstrcpynW( glyph, L"\x2022", ARRAY_SIZE(glyph) );
         }
         if (!gfont[0])
@@ -1703,7 +1704,7 @@ void paint_gpu_content_control_vm( ID3D11DeviceContext *ctx, struct uwp_element 
     {
         RECT brc = el->bounds;
         BOOL is_nav_rail = el->parent &&
-            (!wcscmp( el->parent->name, L"MenuItemsHost" ) || !wcscmp( el->parent->name, L"FooterMenuItemsHost" ));
+            (el->parent->name_flags & (UWP_NF_MENU_ITEMS_HOST | UWP_NF_FOOTER_MENU_ITEMS_HOST));
         if (is_nav_rail)
         {
             paint_gpu_nav_item( ctx, el );
@@ -1730,7 +1731,7 @@ void paint_gpu_vm_card( ID3D11DeviceContext *ctx, struct uwp_element *el )
 {
     DWORD now_tick = GetTickCount();
     const WCHAR *cur_txt = uwp_elem_text( el );
-    BOOL incomplete = !cur_txt[0] || (!wcschr( cur_txt, L'\n' ) && !uwp_elem_image_src( el )[0]);
+    BOOL incomplete = !cur_txt[0] || (!uwp_wstr_chr( cur_txt, L'\n' ) && !uwp_elem_image_src( el )[0]);
     BOOL needs_hydrate = !cur_txt[0] ||
         (incomplete && el->hovered_dropdown_idx < 4 &&
          (el->dropdown_scroll_offset == 0 || (int)(now_tick - (DWORD)el->dropdown_scroll_offset) >= 900));
@@ -1761,7 +1762,7 @@ void paint_gpu_vm_card( ID3D11DeviceContext *ctx, struct uwp_element *el )
         el->dropdown_scroll_offset = (int)now_tick;
         el->hovered_dropdown_idx++;
 
-        if (cur_txt[0] && !wcschr( cur_txt, L'\n' ))
+        if (cur_txt[0] && !uwp_wstr_chr( cur_txt, L'\n' ))
             lstrcpynW( title_buf, cur_txt, ARRAY_SIZE(title_buf) );
         for (vi = 0; vi < ARRAY_SIZE(vms) && !title_buf[0]; vi++)
             if (vms[vi]) uwp_vm_query_string_prop_depth( vms[vi], title_props, ARRAY_SIZE(title_props), title_buf, ARRAY_SIZE(title_buf), 2 );
@@ -1832,7 +1833,7 @@ void paint_gpu_vm_card( ID3D11DeviceContext *ctx, struct uwp_element *el )
         int text_left;
         BOOL light = uwp_is_light_theme( el );
         const WCHAR *etext = uwp_elem_text( el );
-        const WCHAR *nl = wcschr( etext, '\n' );
+        const WCHAR *nl = uwp_wstr_chr( etext, L'\n' );
         WCHAR tline[128] = {0}, cat_str[80] = {0}, rating_str[24] = {0}, price_str[48] = {0};
         size_t tlen = nl ? (size_t)(nl - etext) : wcslen( etext );
         if (tlen >= ARRAY_SIZE(tline)) tlen = ARRAY_SIZE(tline) - 1;
@@ -1841,11 +1842,11 @@ void paint_gpu_vm_card( ID3D11DeviceContext *ctx, struct uwp_element *el )
         if (nl)
         {
             const WCHAR *s1 = nl + 1;
-            const WCHAR *tab1 = wcschr( s1, '\t' );
+            const WCHAR *tab1 = uwp_wstr_chr( s1, L'\t' );
             if (tab1)
             {
                 const WCHAR *s2 = tab1 + 1;
-                const WCHAR *tab2 = wcschr( s2, '\t' );
+                const WCHAR *tab2 = uwp_wstr_chr( s2, L'\t' );
                 size_t l1 = min( (size_t)(tab1 - s1), ARRAY_SIZE(cat_str) - 1 );
                 memcpy( cat_str, s1, l1 * sizeof(WCHAR) );
                 cat_str[l1] = 0;

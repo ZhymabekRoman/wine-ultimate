@@ -449,7 +449,7 @@ static void arrange_stack_panel( struct uwp_element *el, RECT rc, int w, int h )
      * it a zero-height rect and leaves Orientation at the default.  Give it
      * the 40px strip band and lay containers side-by-side. */
     strip_band = !el->orientation && rc.bottom - rc.top <= 1 && rc.top >= 36 && rc.top <= 48 &&
-                 (wcsstr( el->class_name, L"StackPanel" ) || wcsstr( el->class_name, L"Panel" ));
+                 (el->class_flags2 & UWP_CF2_PANEL_SUB);
     if (strip_band)
     {
         float sc = (g_layout_scale > 0.25f) ? g_layout_scale : 1.0f;
@@ -735,7 +735,7 @@ static void arrange_nav_view( struct uwp_element *el, RECT rc )
         for (k = 0; k < children->count; k++)
         {
             struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
-            if (ch && !wcscmp( ch->name, L"FooterMenuItemsHost" ))
+            if (ch && (ch->name_flags & UWP_NF_FOOTER_MENU_ITEMS_HOST))
             {
                 has_footer_host = TRUE;
                 if (ch->children_coll)
@@ -771,7 +771,7 @@ static void arrange_nav_view( struct uwp_element *el, RECT rc )
             struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
             RECT crc;
             if (!ch) continue;
-            if (!wcscmp( ch->name, L"TogglePaneButton" ))
+            if (ch->name_flags & UWP_NF_TOGGLE_PANE_BTN)
             {
                 if (!show_toggle || ch->visibility != 0) { uwp_clear_bounds_tree( ch ); continue; }
                 SetRect( &crc, rc.left + (int)(6 * sc + 0.5f), rc.top + (int)(6 * sc + 0.5f),
@@ -782,7 +782,7 @@ static void arrange_nav_view( struct uwp_element *el, RECT rc )
                 ch->actual_h = (double)(crc.bottom - crc.top);
                 continue;
             }
-            if (!wcscmp( ch->name, L"MenuItemsHost" ))
+            if (ch->name_flags & UWP_NF_MENU_ITEMS_HOST)
             {
                 if (!pane_visible || pane_w <= 0 || ch->visibility != 0)
                 {
@@ -806,7 +806,7 @@ static void arrange_nav_view( struct uwp_element *el, RECT rc )
                 uwp_arrange_element( ch, crc );
                 continue;
             }
-            if (!wcscmp( ch->name, L"FooterMenuItemsHost" ))
+            if (ch->name_flags & UWP_NF_FOOTER_MENU_ITEMS_HOST)
             {
                 if (!pane_visible || pane_w <= 0 || footer_h <= 0 || ch->visibility != 0)
                 {
@@ -849,7 +849,7 @@ static void arrange_items_repeater( struct uwp_element *el, RECT rc )
 {
     struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
     unsigned int k;
-    BOOL is_nav_rail = (!wcscmp( el->name, L"MenuItemsHost" ) || !wcscmp( el->name, L"FooterMenuItemsHost" ));
+    BOOL is_nav_rail = (el->name_flags & (UWP_NF_MENU_ITEMS_HOST | UWP_NF_FOOTER_MENU_ITEMS_HOST)) != 0;
     int avail_w = rc.right - rc.left;
     float sc = (g_layout_scale > 0.25f) ? g_layout_scale : 1.0f;
 
@@ -890,14 +890,14 @@ static void arrange_items_repeater( struct uwp_element *el, RECT rc )
     if (is_nav_rail && avail_w >= (int)(130 * sc))
     {
         struct uwp_element *nav = el->parent;
-        BOOL is_footer = !wcscmp( el->name, L"FooterMenuItemsHost" );
+        BOOL is_footer = (el->name_flags & UWP_NF_FOOTER_MENU_ITEMS_HOST) != 0;
         int scroll_y = (!is_footer && nav && uwp_is_nav_view( nav ) && nav->nav) ? nav->nav->nav_scroll_y : 0;
         int cur_y = rc.top - scroll_y;
         BOOL rev = FALSE;
         if (!is_footer && children->count > 1)
         {
             struct uwp_element *last_ch = uwp_elem_from_any( children->items[children->count - 1] );
-            if (last_ch && !wcscmp( uwp_elem_text( last_ch ), L"Home" )) rev = TRUE;
+            if (last_ch && uwp_wstr_equal( uwp_elem_text( last_ch ), L"Home" )) rev = TRUE;
         }
         for (k = 0; k < children->count; k++)
         {
@@ -937,7 +937,7 @@ static void arrange_items_repeater( struct uwp_element *el, RECT rc )
         if (is_nav_rail && children->count > 1)
         {
             struct uwp_element *last_ch = uwp_elem_from_any( children->items[children->count - 1] );
-            if (last_ch && !wcscmp( uwp_elem_text( last_ch ), L"Home" )) rev = TRUE;
+            if (last_ch && uwp_wstr_equal( uwp_elem_text( last_ch ), L"Home" )) rev = TRUE;
         }
         for (k = 0; k < children->count; k++)
         {
@@ -960,20 +960,23 @@ static void arrange_items_repeater( struct uwp_element *el, RECT rc )
 static struct uwp_element *uwp_two_pane_get_pane( struct uwp_element *el, const WCHAR *dp_name )
 {
     int i;
+    int want_id;
     if (!el || !dp_name) return NULL;
+    want_id = uwp_dp_name_id( dp_name );
     for (i = 0; i < el->dp_cnt; i++)
     {
-        const WCHAR *dpn = xaml_dp_get_name( el->dp_store[i].dp );
-        if (dpn && !wcscmp( dpn, dp_name ) && el->dp_store[i].value)
+        if (el->dp_store[i].value &&
+            (want_id ? xaml_dp_get_id( el->dp_store[i].dp ) == want_id
+                     : uwp_wstr_equal( xaml_dp_get_name( el->dp_store[i].dp ), dp_name )))
             return uwp_elem_from_any( el->dp_store[i].value );
     }
     /* Fallback to the element slots the XBF obj-member dispatch fills when
      * the app binder's SetValue owns the member (framework DPs like
      * TwoPaneView.Pane1/Pane2 never reach dp_store): Pane1 mirrors the
      * content slot, Pane2 the pane slot, matching arrange_two_pane_view. */
-    if (!wcscmp( dp_name, L"Pane1" ))
+    if (want_id == UWP_DPID_Pane1)
         return uwp_elem_from_any( el->content );
-    if (!wcscmp( dp_name, L"Pane2" ))
+    if (want_id == UWP_DPID_Pane2)
         return uwp_elem_from_any( el->pane );
     return NULL;
 }
@@ -987,9 +990,12 @@ HRESULT WINAPI uwp_two_pane_slot( void *el_raw, const WCHAR *name, void **out )
 
     if (!el || !name || !out) return E_POINTER;
     *out = NULL;
-    if (!wcscmp( name, L"Pane1" )) raw = el->content;
-    else if (!wcscmp( name, L"Pane2" )) raw = el->pane;
-    else return E_INVALIDARG;
+    {
+        int name_id = uwp_dp_name_id( name );
+        if (name_id == UWP_DPID_Pane1) raw = el->content;
+        else if (name_id == UWP_DPID_Pane2) raw = el->pane;
+        else return E_INVALIDARG;
+    }
     if (!raw) return S_FALSE;
     *out = raw;
     IInspectable_AddRef( raw );
@@ -1007,12 +1013,12 @@ static void arrange_two_pane_view( struct uwp_element *el, RECT rc )
 
     for (i = 0; i < el->dp_cnt; i++)
     {
-        const WCHAR *dpn = xaml_dp_get_name( el->dp_store[i].dp );
+        int dp_id = xaml_dp_get_id( el->dp_store[i].dp );
         double v;
-        if (!dpn || !el->dp_store[i].value) continue;
-        if (!wcscmp( dpn, L"MinWideModeWidth" ) && uwp_unbox_double( el->dp_store[i].value, &v ))
+        if (!dp_id || !el->dp_store[i].value) continue;
+        if (dp_id == UWP_DPID_MinWideModeWidth && uwp_unbox_double( el->dp_store[i].value, &v ))
             min_wide = v;
-        else if (!wcscmp( dpn, L"MinTallModeHeight" ) && uwp_unbox_double( el->dp_store[i].value, &v ))
+        else if (dp_id == UWP_DPID_MinTallModeHeight && uwp_unbox_double( el->dp_store[i].value, &v ))
             min_tall = v;
     }
 
@@ -1219,7 +1225,7 @@ static struct uwp_element *uwp_tab_strip_find( struct uwp_element *el, int depth
 
     if (!el || depth > 3) return NULL;
     if (el->kind == UWP_KIND_STACK_PANEL || el->kind == UWP_KIND_WRAP_PANEL ||
-        (depth > 0 && wcsstr( el->class_name, L"ListView" )))
+        (depth > 0 && (el->class_flags2 & UWP_CF2_LISTVIEW_SUB)))
         return el;
     if (!el->children_coll) return NULL;
     children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
@@ -1331,7 +1337,7 @@ static void arrange_tab_view( struct uwp_element *el, RECT rc, int h )
             in_strip = TRUE;
         }
         if (in_strip) continue;
-        if (ch->kind == UWP_KIND_DEFERRED || wcsstr( ch->class_name, L"TabViewItem" ))
+        if (ch->kind == UWP_KIND_DEFERRED || (ch->class_flags2 & UWP_CF2_TABVIEW_ITEM_SUB))
         {
             /* Realized tab container: place it side-by-side in the strip band. */
             RECT band = rc;
@@ -1409,7 +1415,7 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
          el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON ||
          el->kind == UWP_KIND_GENERIC || el->kind == UWP_KIND_WRAP_PANEL ||
          el->kind == UWP_KIND_DEFERRED || uwp_is_combobox( el ) ||
-         wcsstr( el->class_name, L"TabView" )))
+         (el->class_flags2 & UWP_CF2_TABVIEW_ANY_SUB)))
     {
         double nw = uwp_measure_natural_width( el, 0 );
         if (nw > 0.0) eff_w = nw;
@@ -1451,7 +1457,7 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
         uwp_fire_size_and_layout_changed( el );
 
     uwp_invoke_winui_measure_arrange( el, w, h );
-    if (wcsstr( el->class_name, L"TabViewListView" ) && el->children_coll)
+    if ((el->class_flags2 & UWP_CF2_TABVIEW_LISTVIEW_SUB) && el->children_coll)
         uwp_tab_strip_relayout( el, 0 );
     uwp_fire_evc_if_needed( el );
     if (el->kind == UWP_KIND_IMAGE) uwp_resolve_and_load_image( el );
@@ -1476,7 +1482,8 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
     else if (el->kind == UWP_KIND_STACK_PANEL && el->children_coll) arrange_stack_panel( el, rc, w, h );
     else if (uwp_is_menubar( el )) { arrange_menu_bar( el, rc ); return; }
     else if (uwp_is_pivot( el ) && el->children_coll) { arrange_pivot( el, rc, h ); return; }
-    else if (wcsstr( el->class_name, L"TabView" ) && !wcsstr( el->class_name, L"TabViewListView" ) &&
+    else if ((el->class_flags2 & UWP_CF2_TABVIEW_ANY_SUB) &&
+             !(el->class_flags2 & UWP_CF2_TABVIEW_LISTVIEW_SUB) &&
               (el->children_coll || el->content || el->template_root)) { arrange_tab_view( el, rc, h ); return; }
 
     if (uwp_is_nav_view( el )) { arrange_nav_view( el, rc ); return; }
@@ -1536,7 +1543,7 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
         if (ch && ch != el) uwp_arrange_element( ch, rc );
     }
     if (el->kind == UWP_KIND_WRAP_PANEL && el->children_coll) { arrange_wrap_panel( el, rc ); return; }
-    if (el->kind == UWP_KIND_GENERIC && wcsstr( el->class_name, L"Panel" ) && el->children_coll)
+    if (el->kind == UWP_KIND_GENERIC && (el->class_flags2 & UWP_CF2_PANEL_SUB) && el->children_coll)
     {
         arrange_stack_panel( el, rc, w, h );
         return;

@@ -27,6 +27,25 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
+static inline BOOL main_wstr_equal( const WCHAR *a, const WCHAR *b )
+{
+    if (!a || !b) return a == b;
+    while (*a && *a == *b) { a++; b++; }
+    return *a == *b;
+}
+
+static inline BOOL main_wstr_prefix_equal( const WCHAR *s, const WCHAR *lit, UINT32 len )
+{
+    if (!s) return FALSE;
+    while (len--)
+    {
+        if (!*s || *s != *lit) return FALSE;
+        s++;
+        lit++;
+    }
+    return TRUE;
+}
+
 /* Windows.UI.Xaml.PropertyMetadata */
 static const GUID IID_IPropertyMetadata_WinUI =
     { 0xb3644425, 0x9464, 0x5434, { 0xb0, 0xae, 0xaf, 0xf8, 0xd3, 0x15, 0x9f, 0xe1 } };
@@ -448,6 +467,7 @@ struct dependency_property
     IDependencyProperty IDependencyProperty_iface;
     LONG ref;
     IPropertyMetadata *metadata;
+    int dp_id;
     WCHAR name[64];
 };
 
@@ -573,6 +593,12 @@ const WCHAR *xaml_dp_get_name( const void *dp )
     return impl_from_IDependencyProperty( (IDependencyProperty *)dp )->name;
 }
 
+int xaml_dp_get_id( const void *dp )
+{
+    if (!xaml_is_builtin_dp( dp )) return 0;
+    return impl_from_IDependencyProperty( (IDependencyProperty *)dp )->dp_id;
+}
+
 void xaml_dp_addref( void *dp )
 {
     if (xaml_is_builtin_dp( dp ))
@@ -591,6 +617,7 @@ void xaml_dp_set_name( void *dp, const WCHAR *name )
     if (!xaml_is_builtin_dp( dp ) || !name) return;
     impl = impl_from_IDependencyProperty( (IDependencyProperty *)dp );
     lstrcpynW( impl->name, name, ARRAY_SIZE(impl->name) );
+    impl->dp_id = uwp_dp_name_id( impl->name );
 }
 
 IPropertyMetadata *xaml_dp_get_metadata( const void *dp )
@@ -715,11 +742,52 @@ static HRESULT WINAPI dp_statics_get_UnsetValue( IDependencyPropertyStatics *ifa
     return S_OK;
 }
 
+enum dp_primitive_kind
+{
+    DP_PRIM_NONE = 0,
+    DP_PRIM_BOOL,
+    DP_PRIM_INT32,
+    DP_PRIM_UINT32,
+    DP_PRIM_INT64,
+    DP_PRIM_UINT64,
+    DP_PRIM_SINGLE,
+    DP_PRIM_DOUBLE,
+};
+
+static enum dp_primitive_kind dp_primitive_kind_lookup( const WCHAR *tname )
+{
+    if (!tname || !tname[0]) return DP_PRIM_NONE;
+    switch (tname[0])
+    {
+    case L'B':
+        if (main_wstr_equal( tname, L"Boolean" )) return DP_PRIM_BOOL;
+        break;
+    case L'I':
+        if (main_wstr_equal( tname, L"Int32" )) return DP_PRIM_INT32;
+        if (main_wstr_equal( tname, L"Int64" )) return DP_PRIM_INT64;
+        break;
+    case L'U':
+        if (main_wstr_equal( tname, L"UInt32" )) return DP_PRIM_UINT32;
+        if (main_wstr_equal( tname, L"UInt64" )) return DP_PRIM_UINT64;
+        break;
+    case L'S':
+        if (main_wstr_equal( tname, L"Single" )) return DP_PRIM_SINGLE;
+        break;
+    case L'D':
+        if (main_wstr_equal( tname, L"Double" )) return DP_PRIM_DOUBLE;
+        break;
+    default:
+        break;
+    }
+    return DP_PRIM_NONE;
+}
+
 static IInspectable *dp_create_primitive_default( HSTRING type_name )
 {
     static const GUID IID_IPropertyValueStatics_local =
         { 0x629bdbc8, 0xd932, 0x4ff4, { 0x96, 0xb9, 0x8d, 0x96, 0xc5, 0xc1, 0xe8, 0x58 } };
     const WCHAR *tname;
+    enum dp_primitive_kind kind;
     HSTRING hcls = NULL;
     void *pvs = NULL;
     IInspectable *ret = NULL;
@@ -727,31 +795,25 @@ static IInspectable *dp_create_primitive_default( HSTRING type_name )
     if ((ULONG_PTR)type_name < 0x10000) return NULL;
     tname = WindowsGetStringRawBuffer( type_name, NULL );
     if (!tname || !tname[0]) return NULL;
-
-    if (wcscmp( tname, L"Boolean" ) && wcscmp( tname, L"Int32" ) && wcscmp( tname, L"UInt32" ) &&
-        wcscmp( tname, L"Int64" ) && wcscmp( tname, L"UInt64" ) &&
-        wcscmp( tname, L"Single" ) && wcscmp( tname, L"Double" ))
-        return NULL;
+    kind = dp_primitive_kind_lookup( tname );
+    if (kind == DP_PRIM_NONE) return NULL;
 
     if (SUCCEEDED(WindowsCreateString( L"Windows.Foundation.PropertyValue", 32, &hcls )) && hcls)
     {
         if (SUCCEEDED(RoGetActivationFactory( hcls, &IID_IPropertyValueStatics_local, &pvs )) && pvs)
         {
             const struct abi_property_value_statics *apv = (const struct abi_property_value_statics *)pvs;
-            if (!wcscmp( tname, L"Boolean" ))
-                apv->lpVtbl->CreateBoolean( pvs, FALSE, &ret );
-            else if (!wcscmp( tname, L"Int32" ))
-                apv->lpVtbl->CreateInt32( pvs, 0, &ret );
-            else if (!wcscmp( tname, L"UInt32" ))
-                apv->lpVtbl->CreateUInt32( pvs, 0, &ret );
-            else if (!wcscmp( tname, L"Int64" ))
-                apv->lpVtbl->CreateInt64( pvs, 0, &ret );
-            else if (!wcscmp( tname, L"UInt64" ))
-                apv->lpVtbl->CreateUInt64( pvs, 0, &ret );
-            else if (!wcscmp( tname, L"Single" ))
-                apv->lpVtbl->CreateSingle( pvs, 0.0f, &ret );
-            else if (!wcscmp( tname, L"Double" ))
-                apv->lpVtbl->CreateDouble( pvs, 0.0, &ret );
+            switch (kind)
+            {
+            case DP_PRIM_BOOL:   apv->lpVtbl->CreateBoolean( pvs, FALSE, &ret ); break;
+            case DP_PRIM_INT32:  apv->lpVtbl->CreateInt32( pvs, 0, &ret ); break;
+            case DP_PRIM_UINT32: apv->lpVtbl->CreateUInt32( pvs, 0, &ret ); break;
+            case DP_PRIM_INT64:  apv->lpVtbl->CreateInt64( pvs, 0, &ret ); break;
+            case DP_PRIM_UINT64: apv->lpVtbl->CreateUInt64( pvs, 0, &ret ); break;
+            case DP_PRIM_SINGLE: apv->lpVtbl->CreateSingle( pvs, 0.0f, &ret ); break;
+            case DP_PRIM_DOUBLE: apv->lpVtbl->CreateDouble( pvs, 0.0, &ret ); break;
+            default: break;
+            }
             IUnknown_Release( (IUnknown *)pvs );
         }
         WindowsDeleteString( hcls );
@@ -1048,7 +1110,8 @@ static BOOL meta_provider_owns_type( HSTRING name )
     if (!name) return FALSE;
     raw = WindowsGetStringRawBuffer( name, NULL );
     if (!raw || !raw[0]) return FALSE;
-    return !wcsncmp( raw, L"Microsoft.UI.Xaml.", 18 ) || !wcsncmp( raw, L"Windows.UI.Xaml.", 16 );
+    return main_wstr_prefix_equal( raw, L"Microsoft.UI.Xaml.", 18 ) ||
+           main_wstr_prefix_equal( raw, L"Windows.UI.Xaml.", 16 );
 }
 static HRESULT WINAPI meta_provider_GetXamlType( void *iface, TypeName type_name, void **out )
 {
@@ -1835,146 +1898,298 @@ static struct nccea_factory_impl notify_collection_changed_factory_inst =
 };
 static IActivationFactory *notify_collection_changed_factory = (IActivationFactory *)&notify_collection_changed_factory_inst.vtbl_activation;
 
+enum xaml_activation_token
+{
+    XAT_NONE = 0,
+    XAT_NOTIFY_ARGS,
+    XAT_PROP_METADATA,
+    XAT_DEP_PROPERTY,
+    XAT_COLOR_HELPER,
+    XAT_SWAPCHAIN_PANEL,
+    XAT_APPLICATION,
+    XAT_WINDOW,
+    XAT_COLLECTION_VIEW_SOURCE,
+    XAT_RESOURCE_DICTIONARY,
+    XAT_PROPERTY_CHANGED_ARGS,
+    XAT_PROPERTY_PATH,
+    XAT_SIZE_HELPER,
+    XAT_FRAME,
+    XAT_PAGE_WINDOWS,
+    XAT_PAGE_MICROSOFT,
+    XAT_DEF_COLLECTION,
+    XAT_ROW_DEFINITION,
+    XAT_COL_DEFINITION,
+    XAT_WEBVIEW2,
+    XAT_CORE_WEBVIEW2,
+    XAT_USER_CONTROL,
+    XAT_META_PROVIDER,
+    XAT_CANVAS,
+    XAT_GRID_FAMILY,
+    XAT_CONTENT_CONTROL_FAMILY,
+    XAT_ELEMENT_FAMILY,
+    XAT_ECP_PREVIEW,
+    XAT_COMPOSITION_TARGET,
+    XAT_CONTENT_EXTERNAL_OUTPUT_LINK,
+    XAT_XAML_READER,
+    XAT_ROUTED_ARGS,
+};
+
+struct xaml_activation_entry
+{
+    const WCHAR *name;
+    int token;
+};
+
+static const struct xaml_activation_entry xaml_activation_entries[] =
+{
+#define ACT(n, t) { L##n, t }
+    ACT("Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs", XAT_NOTIFY_ARGS),
+    ACT("Microsoft.UI.Xaml.Interop.NotifyCollectionChangedEventArgs", XAT_NOTIFY_ARGS),
+    ACT("Windows.UI.Xaml.PropertyMetadata", XAT_PROP_METADATA),
+    ACT("Microsoft.UI.Xaml.PropertyMetadata", XAT_PROP_METADATA),
+    ACT("Windows.UI.Xaml.DependencyProperty", XAT_DEP_PROPERTY),
+    ACT("Microsoft.UI.Xaml.DependencyProperty", XAT_DEP_PROPERTY),
+    ACT("Windows.UI.ColorHelper", XAT_COLOR_HELPER),
+    ACT("Microsoft.UI.ColorHelper", XAT_COLOR_HELPER),
+    ACT("Windows.UI.Xaml.Controls.SwapChainPanel", XAT_SWAPCHAIN_PANEL),
+    ACT("Microsoft.UI.Xaml.Controls.SwapChainPanel", XAT_SWAPCHAIN_PANEL),
+    ACT("Windows.UI.Xaml.Application", XAT_APPLICATION),
+    ACT("Microsoft.UI.Xaml.Application", XAT_APPLICATION),
+    ACT("Windows.UI.Xaml.Window", XAT_WINDOW),
+    ACT("Microsoft.UI.Xaml.Window", XAT_WINDOW),
+    ACT("Windows.UI.Xaml.Data.CollectionViewSource", XAT_COLLECTION_VIEW_SOURCE),
+    ACT("Microsoft.UI.Xaml.Data.CollectionViewSource", XAT_COLLECTION_VIEW_SOURCE),
+    ACT("Windows.UI.Xaml.ResourceDictionary", XAT_RESOURCE_DICTIONARY),
+    ACT("Microsoft.UI.Xaml.ResourceDictionary", XAT_RESOURCE_DICTIONARY),
+    ACT("Windows.UI.Xaml.Data.PropertyChangedEventArgs", XAT_PROPERTY_CHANGED_ARGS),
+    ACT("Microsoft.UI.Xaml.Data.PropertyChangedEventArgs", XAT_PROPERTY_CHANGED_ARGS),
+    ACT("Windows.UI.Xaml.PropertyPath", XAT_PROPERTY_PATH),
+    ACT("Microsoft.UI.Xaml.PropertyPath", XAT_PROPERTY_PATH),
+    ACT("Windows.UI.Xaml.SizeHelper", XAT_SIZE_HELPER),
+    ACT("Microsoft.UI.Xaml.SizeHelper", XAT_SIZE_HELPER),
+    ACT("Windows.UI.Xaml.Controls.Frame", XAT_FRAME),
+    ACT("Microsoft.UI.Xaml.Controls.Frame", XAT_FRAME),
+    ACT("Windows.UI.Xaml.Controls.Page", XAT_PAGE_WINDOWS),
+    ACT("Microsoft.UI.Xaml.Controls.Page", XAT_PAGE_MICROSOFT),
+    ACT("Windows.UI.Xaml.Controls.RowDefinitionCollection", XAT_DEF_COLLECTION),
+    ACT("Microsoft.UI.Xaml.Controls.RowDefinitionCollection", XAT_DEF_COLLECTION),
+    ACT("Windows.UI.Xaml.Controls.ColumnDefinitionCollection", XAT_DEF_COLLECTION),
+    ACT("Microsoft.UI.Xaml.Controls.ColumnDefinitionCollection", XAT_DEF_COLLECTION),
+    ACT("Windows.UI.Xaml.Controls.RowDefinition", XAT_ROW_DEFINITION),
+    ACT("Microsoft.UI.Xaml.Controls.RowDefinition", XAT_ROW_DEFINITION),
+    ACT("Windows.UI.Xaml.Controls.ColumnDefinition", XAT_COL_DEFINITION),
+    ACT("Microsoft.UI.Xaml.Controls.ColumnDefinition", XAT_COL_DEFINITION),
+    ACT("Windows.UI.Xaml.Controls.WebView2", XAT_WEBVIEW2),
+    ACT("Microsoft.UI.Xaml.Controls.WebView2", XAT_WEBVIEW2),
+    ACT("Microsoft.Web.WebView2.Core.CoreWebView2Environment", XAT_CORE_WEBVIEW2),
+    ACT("Windows.UI.Xaml.Controls.UserControl", XAT_USER_CONTROL),
+    ACT("Microsoft.UI.Xaml.Controls.UserControl", XAT_USER_CONTROL),
+    ACT("Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider", XAT_META_PROVIDER),
+    ACT("Windows.UI.Xaml.Controls.Canvas", XAT_CANVAS),
+    ACT("Microsoft.UI.Xaml.Controls.Canvas", XAT_CANVAS),
+    ACT("Windows.UI.Xaml.Controls.Grid", XAT_GRID_FAMILY),
+    ACT("Microsoft.UI.Xaml.Controls.Grid", XAT_GRID_FAMILY),
+    ACT("Windows.UI.Xaml.Controls.Panel", XAT_GRID_FAMILY),
+    ACT("Microsoft.UI.Xaml.Controls.Panel", XAT_GRID_FAMILY),
+    ACT("Windows.UI.Xaml.Controls.StackPanel", XAT_GRID_FAMILY),
+    ACT("Microsoft.UI.Xaml.Controls.StackPanel", XAT_GRID_FAMILY),
+    ACT("Windows.UI.Xaml.Controls.ContentControl", XAT_CONTENT_CONTROL_FAMILY),
+    ACT("Microsoft.UI.Xaml.Controls.ContentControl", XAT_CONTENT_CONTROL_FAMILY),
+    ACT("Windows.UI.Xaml.Controls.Control", XAT_CONTENT_CONTROL_FAMILY),
+    ACT("Microsoft.UI.Xaml.Controls.Control", XAT_CONTENT_CONTROL_FAMILY),
+    ACT("Windows.UI.Xaml.FrameworkElement", XAT_CONTENT_CONTROL_FAMILY),
+    ACT("Microsoft.UI.Xaml.FrameworkElement", XAT_CONTENT_CONTROL_FAMILY),
+    ACT("Windows.UI.Xaml.UIElement", XAT_CONTENT_CONTROL_FAMILY),
+    ACT("Microsoft.UI.Xaml.UIElement", XAT_CONTENT_CONTROL_FAMILY),
+    ACT("Windows.UI.Xaml.Controls.Button", XAT_CONTENT_CONTROL_FAMILY),
+    ACT("Microsoft.UI.Xaml.Controls.Button", XAT_CONTENT_CONTROL_FAMILY),
+    ACT("Windows.UI.Xaml.Controls.Border", XAT_CONTENT_CONTROL_FAMILY),
+    ACT("Microsoft.UI.Xaml.Controls.Border", XAT_CONTENT_CONTROL_FAMILY),
+    ACT("Windows.UI.Xaml.Controls.TextBlock", XAT_ELEMENT_FAMILY),
+    ACT("Microsoft.UI.Xaml.Controls.TextBlock", XAT_ELEMENT_FAMILY),
+    ACT("Windows.UI.Xaml.Shapes.Rectangle", XAT_ELEMENT_FAMILY),
+    ACT("Microsoft.UI.Xaml.Shapes.Rectangle", XAT_ELEMENT_FAMILY),
+    ACT("Windows.UI.Xaml.Controls.Image", XAT_ELEMENT_FAMILY),
+    ACT("Microsoft.UI.Xaml.Controls.Image", XAT_ELEMENT_FAMILY),
+    ACT("Windows.UI.Xaml.Controls.Viewbox", XAT_ELEMENT_FAMILY),
+    ACT("Microsoft.UI.Xaml.Controls.Viewbox", XAT_ELEMENT_FAMILY),
+    ACT("Windows.UI.Xaml.Style", XAT_ELEMENT_FAMILY),
+    ACT("Microsoft.UI.Xaml.Style", XAT_ELEMENT_FAMILY),
+    ACT("Windows.UI.Xaml.DataTemplate", XAT_ELEMENT_FAMILY),
+    ACT("Windows.UI.Xaml.FrameworkTemplate", XAT_ELEMENT_FAMILY),
+    ACT("Microsoft.UI.Xaml.FrameworkTemplate", XAT_ELEMENT_FAMILY),
+    ACT("Windows.UI.Xaml.Controls.ProgressRing", XAT_ELEMENT_FAMILY),
+    ACT("Microsoft.UI.Xaml.Controls.ProgressRing", XAT_ELEMENT_FAMILY),
+    ACT("Windows.UI.Xaml.Media.SolidColorBrush", XAT_ELEMENT_FAMILY),
+    ACT("Microsoft.UI.Xaml.Media.SolidColorBrush", XAT_ELEMENT_FAMILY),
+    ACT("Windows.UI.Xaml.Hosting.ElementCompositionPreview", XAT_ECP_PREVIEW),
+    ACT("Microsoft.UI.Xaml.Hosting.ElementCompositionPreview", XAT_ECP_PREVIEW),
+    ACT("Windows.UI.Xaml.Media.CompositionTarget", XAT_COMPOSITION_TARGET),
+    ACT("Microsoft.UI.Xaml.Media.CompositionTarget", XAT_COMPOSITION_TARGET),
+    ACT("Microsoft.UI.Content.ContentExternalOutputLink", XAT_CONTENT_EXTERNAL_OUTPUT_LINK),
+    ACT("Windows.UI.Xaml.Markup.XamlReader", XAT_XAML_READER),
+    ACT("Microsoft.UI.Xaml.Markup.XamlReader", XAT_XAML_READER),
+    ACT("Windows.UI.Xaml.RoutedEventArgs", XAT_ROUTED_ARGS),
+    ACT("Microsoft.UI.Xaml.RoutedEventArgs", XAT_ROUTED_ARGS),
+#undef ACT
+};
+
+#define XAML_ACT_HASH_SIZE 256
+static UINT32 g_xaml_act_hash[XAML_ACT_HASH_SIZE];
+static INIT_ONCE g_xaml_act_once = INIT_ONCE_STATIC_INIT;
+
+static UINT32 main_act_fnv( const WCHAR *s )
+{
+    UINT32 h = 2166136261u;
+    for (; s && *s; s++) { h ^= (UINT32)*s; h *= 16777619u; }
+    return h;
+}
+
+static BOOL WINAPI init_xaml_act_hash( INIT_ONCE *once, void *param, void **ctx )
+{
+    size_t i;
+
+    for (i = 0; i < ARRAY_SIZE(xaml_activation_entries); i++)
+    {
+        UINT32 h = main_act_fnv( xaml_activation_entries[i].name ) & (XAML_ACT_HASH_SIZE - 1);
+        while (g_xaml_act_hash[h])
+            h = (h + 1) & (XAML_ACT_HASH_SIZE - 1);
+        g_xaml_act_hash[h] = (UINT32)i + 1;
+    }
+    return TRUE;
+}
+
+static int xaml_activation_token_lookup( const WCHAR *name )
+{
+    const struct xaml_activation_entry *e;
+    UINT32 h;
+
+    if (!name || !name[0]) return XAT_NONE;
+    InitOnceExecuteOnce( &g_xaml_act_once, init_xaml_act_hash, NULL, NULL );
+    h = main_act_fnv( name ) & (XAML_ACT_HASH_SIZE - 1);
+    while (g_xaml_act_hash[h])
+    {
+        e = &xaml_activation_entries[g_xaml_act_hash[h] - 1];
+        if (main_wstr_equal( e->name, name )) return e->token;
+        h = (h + 1) & (XAML_ACT_HASH_SIZE - 1);
+    }
+    return XAT_NONE;
+}
+
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
 {
     const WCHAR *buffer = WindowsGetStringRawBuffer( classid, NULL );
+    int token;
 
     TRACE( "class %s, factory %p.\n", debugstr_hstring(classid), factory );
 
     *factory = NULL;
+    token = xaml_activation_token_lookup( buffer );
 
-    if (!wcscmp( buffer, L"Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs" ) ||
-        !wcscmp( buffer, L"Microsoft.UI.Xaml.Interop.NotifyCollectionChangedEventArgs" ))
+    switch (token)
+    {
+    case XAT_NOTIFY_ARGS:
         return IActivationFactory_QueryInterface( notify_collection_changed_factory, &IID_IActivationFactory, (void **)factory );
-    if (!wcscmp( buffer, L"Windows.UI.Xaml.PropertyMetadata" ) ||
-        !wcscmp( buffer, L"Microsoft.UI.Xaml.PropertyMetadata" ))
+    case XAT_PROP_METADATA:
         return IActivationFactory_QueryInterface( property_metadata_factory, &IID_IActivationFactory, (void **)factory );
-    if (!wcscmp( buffer, L"Windows.UI.Xaml.DependencyProperty" ) ||
-        !wcscmp( buffer, L"Microsoft.UI.Xaml.DependencyProperty" ))
+    case XAT_DEP_PROPERTY:
         return IActivationFactory_QueryInterface( dependency_property_factory, &IID_IActivationFactory, (void **)factory );
+    default:
+        break;
+    }
 
     if (SUCCEEDED(uwp_get_activation_factory( classid, factory )) && *factory)
         return S_OK;
 
-    if (!wcscmp( buffer, RuntimeClass_Windows_UI_ColorHelper ) ||
-        !wcscmp( buffer, L"Microsoft.UI.ColorHelper" ))
+    switch (token)
+    {
+    case XAT_COLOR_HELPER:
         IActivationFactory_QueryInterface( color_helper_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.SwapChainPanel" ))
+        break;
+    case XAT_SWAPCHAIN_PANEL:
         IActivationFactory_QueryInterface( swapchain_panel_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Application" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Application" ))
+        break;
+    case XAT_APPLICATION:
         IActivationFactory_QueryInterface( application_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Window" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Window" ))
+        break;
+    case XAT_WINDOW:
         IActivationFactory_QueryInterface( window_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.PropertyMetadata" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.PropertyMetadata" ))
-        IActivationFactory_QueryInterface( property_metadata_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.DependencyProperty" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.DependencyProperty" ))
-        IActivationFactory_QueryInterface( dependency_property_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Data.CollectionViewSource" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Data.CollectionViewSource" ))
+        break;
+    case XAT_COLLECTION_VIEW_SOURCE:
         IActivationFactory_QueryInterface( collection_view_source_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.ResourceDictionary" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.ResourceDictionary" ))
+        break;
+    case XAT_RESOURCE_DICTIONARY:
         IActivationFactory_QueryInterface( resource_dictionary_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Data.PropertyChangedEventArgs" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Data.PropertyChangedEventArgs" ))
+        break;
+    case XAT_PROPERTY_CHANGED_ARGS:
         IActivationFactory_QueryInterface( property_changed_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Interop.NotifyCollectionChangedEventArgs" ))
-        IActivationFactory_QueryInterface( notify_collection_changed_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.PropertyPath" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.PropertyPath" ))
+        break;
+    case XAT_PROPERTY_PATH:
         IActivationFactory_QueryInterface( property_path_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.SizeHelper" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.SizeHelper" ))
+        break;
+    case XAT_SIZE_HELPER:
         IActivationFactory_QueryInterface( size_helper_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.Frame" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Frame" ))
+        break;
+    case XAT_FRAME:
         IActivationFactory_QueryInterface( frame_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.Page" ) ||
-             (!xaml_get_app_caps()->winui3 && !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Page" )))
+        break;
+    case XAT_PAGE_WINDOWS:
         IActivationFactory_QueryInterface( page_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.RowDefinitionCollection" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.RowDefinitionCollection" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Controls.ColumnDefinitionCollection" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.ColumnDefinitionCollection" ))
+        break;
+    case XAT_PAGE_MICROSOFT:
+        if (!xaml_get_app_caps()->winui3)
+            IActivationFactory_QueryInterface( page_factory, &IID_IActivationFactory, (void **)factory );
+        break;
+    case XAT_DEF_COLLECTION:
         IActivationFactory_QueryInterface( coll_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.RowDefinition" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.RowDefinition" ))
+        break;
+    case XAT_ROW_DEFINITION:
         IActivationFactory_QueryInterface( row_def_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.ColumnDefinition" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.ColumnDefinition" ))
+        break;
+    case XAT_COL_DEFINITION:
         IActivationFactory_QueryInterface( col_def_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.WebView2" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.WebView2" ))
+        break;
+    case XAT_WEBVIEW2:
         IActivationFactory_QueryInterface( webview2_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Microsoft.Web.WebView2.Core.CoreWebView2Environment" ))
+        break;
+    case XAT_CORE_WEBVIEW2:
         IActivationFactory_QueryInterface( cwv2_env_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.UserControl" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.UserControl" ))
+        break;
+    case XAT_USER_CONTROL:
         IActivationFactory_QueryInterface( user_control_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider" ))
+        break;
+    case XAT_META_PROVIDER:
         IActivationFactory_QueryInterface( meta_provider_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.Canvas" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Canvas" ))
+        break;
+    case XAT_CANVAS:
         IActivationFactory_QueryInterface( canvas_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.Grid" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Grid" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Controls.Panel" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Panel" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Controls.StackPanel" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.StackPanel" ))
+        break;
+    case XAT_GRID_FAMILY:
         IActivationFactory_QueryInterface( grid_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.ContentControl" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.ContentControl" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Controls.Control" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Control" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.FrameworkElement" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.FrameworkElement" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.UIElement" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.UIElement" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Controls.Button" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Button" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Controls.Border" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Border" ))
+        break;
+    case XAT_CONTENT_CONTROL_FAMILY:
         IActivationFactory_QueryInterface( content_control_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Controls.TextBlock" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.TextBlock" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Shapes.Rectangle" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Shapes.Rectangle" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Controls.Image" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Image" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Controls.Viewbox" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.Viewbox" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Controls.SwapChainPanel" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.SwapChainPanel" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Style" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Style" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.DataTemplate" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.FrameworkTemplate" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.FrameworkTemplate" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Controls.ProgressRing" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Controls.ProgressRing" ) ||
-             !wcscmp( buffer, L"Windows.UI.Xaml.Media.SolidColorBrush" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Media.SolidColorBrush" ))
+        break;
+    case XAT_ELEMENT_FAMILY:
         IActivationFactory_QueryInterface( element_factory, &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Hosting.ElementCompositionPreview" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Hosting.ElementCompositionPreview" ))
+        break;
+    case XAT_ECP_PREVIEW:
         IActivationFactory_QueryInterface( xaml_get_ecp_factory(), &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Media.CompositionTarget" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Media.CompositionTarget" ))
+        break;
+    case XAT_COMPOSITION_TARGET:
         IActivationFactory_QueryInterface( xaml_get_comp_target_factory(), &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Microsoft.UI.Content.ContentExternalOutputLink" ))
+        break;
+    case XAT_CONTENT_EXTERNAL_OUTPUT_LINK:
         IActivationFactory_QueryInterface( xaml_get_ceol_factory(), &IID_IActivationFactory, (void **)factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.Markup.XamlReader" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.Markup.XamlReader" ))
+        break;
+    case XAT_XAML_READER:
         return uwp_get_activation_factory( classid, factory );
-    else if (!wcscmp( buffer, L"Windows.UI.Xaml.RoutedEventArgs" ) ||
-             !wcscmp( buffer, L"Microsoft.UI.Xaml.RoutedEventArgs" ))
+    case XAT_ROUTED_ARGS:
         IActivationFactory_QueryInterface( element_factory, &IID_IActivationFactory, (void **)factory );
+        break;
+    default:
+        break;
+    }
 
     if (!*factory && SUCCEEDED(uwp_get_dynamic_activation_factory( buffer, factory )) && *factory)
         return S_OK;

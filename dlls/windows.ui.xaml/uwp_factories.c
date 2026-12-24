@@ -58,10 +58,68 @@ static IActivationFactory *xaml_lookup_static_factory( const WCHAR *name )
     h = xaml_factory_hash_fnv( name ) & (XAML_FACTORY_HASH_SIZE - 1);
     while ((e = xaml_factory_hash[h]))
     {
-        if (!wcscmp( e->name, name )) return e->factory;
+        if (uwp_wstr_equal( e->name, name )) return e->factory;
         h = (h + 1) & (XAML_FACTORY_HASH_SIZE - 1);
     }
     return NULL;
+}
+
+/* Hash index for the class names excluded from dynamic per-class factories
+ * (served by dedicated static factories instead).  One hash probe replaces
+ * the 17-way wcscmp chain that ran on every dynamic factory request. */
+static const WCHAR *const xaml_dyn_excluded_names[] =
+{
+    L"Windows.UI.Xaml.Application",
+    L"Microsoft.UI.Xaml.Application",
+    L"Windows.UI.Xaml.Window",
+    L"Microsoft.UI.Xaml.Window",
+    L"Windows.UI.Xaml.PropertyMetadata",
+    L"Windows.UI.Xaml.DependencyProperty",
+    L"Windows.UI.Xaml.ResourceDictionary",
+    L"Microsoft.UI.Xaml.ResourceDictionary",
+    L"Windows.UI.Xaml.SizeHelper",
+    L"Windows.UI.Xaml.Data.PropertyChangedEventArgs",
+    L"Microsoft.UI.Xaml.Data.PropertyChangedEventArgs",
+    L"Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs",
+    L"Microsoft.UI.Xaml.Interop.NotifyCollectionChangedEventArgs",
+    L"Windows.UI.Xaml.Data.CollectionViewSource",
+    L"Windows.UI.Xaml.PropertyPath",
+    L"Microsoft.UI.Xaml.PropertyPath",
+    L"Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider",
+};
+
+#define XAML_DYN_EXCL_HASH_SIZE 64
+static UINT32 g_xaml_dyn_excl_hash[XAML_DYN_EXCL_HASH_SIZE];
+static INIT_ONCE g_xaml_dyn_excl_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL WINAPI init_xaml_dyn_excl_hash( INIT_ONCE *once, void *param, void **ctx )
+{
+    size_t i;
+
+    for (i = 0; i < ARRAY_SIZE(xaml_dyn_excluded_names); i++)
+    {
+        UINT32 h = xaml_factory_hash_fnv( xaml_dyn_excluded_names[i] ) & (XAML_DYN_EXCL_HASH_SIZE - 1);
+        while (g_xaml_dyn_excl_hash[h])
+            h = (h + 1) & (XAML_DYN_EXCL_HASH_SIZE - 1);
+        g_xaml_dyn_excl_hash[h] = (UINT32)i + 1;
+    }
+    return TRUE;
+}
+
+static BOOL xaml_dynamic_factory_excluded( const WCHAR *name )
+{
+    const WCHAR *e;
+    UINT32 h;
+
+    InitOnceExecuteOnce( &g_xaml_dyn_excl_once, init_xaml_dyn_excl_hash, NULL, NULL );
+    h = xaml_factory_hash_fnv( name ) & (XAML_DYN_EXCL_HASH_SIZE - 1);
+    while (g_xaml_dyn_excl_hash[h])
+    {
+        e = xaml_dyn_excluded_names[g_xaml_dyn_excl_hash[h] - 1];
+        if (uwp_wstr_equal( e, name )) return TRUE;
+        h = (h + 1) & (XAML_DYN_EXCL_HASH_SIZE - 1);
+    }
+    return FALSE;
 }
 
 HRESULT uwp_get_dynamic_activation_factory( const WCHAR *buf, IActivationFactory **factory )
@@ -70,24 +128,9 @@ HRESULT uwp_get_dynamic_activation_factory( const WCHAR *buf, IActivationFactory
 
     if (!buf || !factory) return E_NOINTERFACE;
 
-    if ((!wcsncmp( buf, L"Windows.UI.Xaml.", 16 ) || !wcsncmp( buf, L"Microsoft.UI.Xaml.", 18 )) &&
-        wcscmp( buf, L"Windows.UI.Xaml.Application" ) != 0 &&
-        wcscmp( buf, L"Microsoft.UI.Xaml.Application" ) != 0 &&
-        wcscmp( buf, L"Windows.UI.Xaml.Window" ) != 0 &&
-        wcscmp( buf, L"Microsoft.UI.Xaml.Window" ) != 0 &&
-        wcscmp( buf, L"Windows.UI.Xaml.PropertyMetadata" ) != 0 &&
-        wcscmp( buf, L"Windows.UI.Xaml.DependencyProperty" ) != 0 &&
-        wcscmp( buf, L"Windows.UI.Xaml.ResourceDictionary" ) != 0 &&
-        wcscmp( buf, L"Microsoft.UI.Xaml.ResourceDictionary" ) != 0 &&
-        wcscmp( buf, L"Windows.UI.Xaml.SizeHelper" ) != 0 &&
-        wcscmp( buf, L"Windows.UI.Xaml.Data.PropertyChangedEventArgs" ) != 0 &&
-        wcscmp( buf, L"Microsoft.UI.Xaml.Data.PropertyChangedEventArgs" ) != 0 &&
-        wcscmp( buf, L"Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs" ) != 0 &&
-        wcscmp( buf, L"Microsoft.UI.Xaml.Interop.NotifyCollectionChangedEventArgs" ) != 0 &&
-        wcscmp( buf, L"Windows.UI.Xaml.Data.CollectionViewSource" ) != 0 &&
-        wcscmp( buf, L"Windows.UI.Xaml.PropertyPath" ) != 0 &&
-        wcscmp( buf, L"Microsoft.UI.Xaml.PropertyPath" ) != 0 &&
-        wcscmp( buf, L"Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider" ) != 0)
+    if ((uwp_wstr_prefix_equal( buf, L"Windows.UI.Xaml.", 16 ) ||
+         uwp_wstr_prefix_equal( buf, L"Microsoft.UI.Xaml.", 18 )) &&
+        !xaml_dynamic_factory_excluded( buf ))
     {
         static int *g_dyn_hash_next = NULL;
         static int g_dyn_hash_head[512];
@@ -99,7 +142,7 @@ HRESULT uwp_get_dynamic_activation_factory( const WCHAR *buf, IActivationFactory
         {
             for (i = g_dyn_hash_head[bucket]; i >= 0; i = g_dyn_hash_next[i])
             {
-                if (!wcscmp( g_dyn_factory_names[i], buf ))
+                if (uwp_wstr_equal( g_dyn_factory_names[i], buf ))
                 {
                     *factory = &g_dyn_factories[i]->IActivationFactory_iface;
                     ReleaseSRWLockShared( &g_dyn_factories_lock );
@@ -123,7 +166,7 @@ HRESULT uwp_get_dynamic_activation_factory( const WCHAR *buf, IActivationFactory
         }
         for (i = g_dyn_hash_head[bucket]; i >= 0; i = g_dyn_hash_next[i])
         {
-            if (!wcscmp( g_dyn_factory_names[i], buf ))
+            if (uwp_wstr_equal( g_dyn_factory_names[i], buf ))
             {
                 *factory = &g_dyn_factories[i]->IActivationFactory_iface;
                 ReleaseSRWLockExclusive( &g_dyn_factories_lock );
@@ -210,29 +253,29 @@ HRESULT uwp_get_activation_factory( HSTRING classid, IActivationFactory **factor
     /* For UWP apps, serve all Windows.UI.Xaml.* and Microsoft.UI.Xaml.* runtime classes with our UWP multi-iface element factory;
      * also serve core Windows.UI.Xaml.Controls panels/buttons so UWP controls use the layout/pointer engine. */
     if (!xaml_get_app_caps()->winui3 ||
-        (!wcscmp( buf, L"Windows.UI.Xaml.Controls.Grid" ) ||
-          !wcscmp( buf, L"Windows.UI.Xaml.Controls.StackPanel" ) ||
-          !wcscmp( buf, L"Windows.UI.Xaml.Controls.Panel" ) ||
-          !wcscmp( buf, L"Windows.UI.Xaml.Controls.Border" ) ||
-          !wcscmp( buf, L"Windows.UI.Xaml.Controls.Canvas" ) ||
-          !wcscmp( buf, L"Windows.UI.Xaml.Controls.Button" ) ||
-          !wcscmp( buf, L"Windows.UI.Xaml.Controls.TextBlock" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.Primitives.Popup" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.ProgressBar" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.ProgressRing" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.Primitives.RangeBase" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.DispatcherTimer" ) ||
-          !wcscmp( buf, L"Windows.UI.Xaml.DispatcherTimer" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Data.Binding" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Media.Imaging.BitmapImage" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.ContentDialog" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.DataTemplateSelector" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.Page" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.Grid" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.StackPanel" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.Panel" ) ||
-          !wcscmp( buf, L"Microsoft.UI.Xaml.Controls.SwapChainPanel" ) ||
-          !wcsncmp( buf, L"Microsoft.UI.Xaml.Automation.", 29 )))
+        (uwp_wstr_equal( buf, L"Windows.UI.Xaml.Controls.Grid" ) ||
+         uwp_wstr_equal( buf, L"Windows.UI.Xaml.Controls.StackPanel" ) ||
+         uwp_wstr_equal( buf, L"Windows.UI.Xaml.Controls.Panel" ) ||
+         uwp_wstr_equal( buf, L"Windows.UI.Xaml.Controls.Border" ) ||
+         uwp_wstr_equal( buf, L"Windows.UI.Xaml.Controls.Canvas" ) ||
+         uwp_wstr_equal( buf, L"Windows.UI.Xaml.Controls.Button" ) ||
+         uwp_wstr_equal( buf, L"Windows.UI.Xaml.Controls.TextBlock" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Controls.Primitives.Popup" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Controls.ProgressBar" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Controls.ProgressRing" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Controls.Primitives.RangeBase" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.DispatcherTimer" ) ||
+         uwp_wstr_equal( buf, L"Windows.UI.Xaml.DispatcherTimer" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Data.Binding" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Media.Imaging.BitmapImage" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Controls.ContentDialog" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Controls.DataTemplateSelector" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Controls.Page" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Controls.Grid" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Controls.StackPanel" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Controls.Panel" ) ||
+         uwp_wstr_equal( buf, L"Microsoft.UI.Xaml.Controls.SwapChainPanel" ) ||
+         uwp_wstr_prefix_equal( buf, L"Microsoft.UI.Xaml.Automation.", 29 )))
         return uwp_get_dynamic_activation_factory( buf, factory );
 
     return E_NOINTERFACE;

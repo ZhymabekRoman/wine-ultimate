@@ -36,6 +36,45 @@
 #include "app_private.h"
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
+static inline int xbf_ctx_prop_name_id( const struct xbf_ctx *ctx, WORD pid )
+{
+    if (!ctx || (pid & 0x8000) || pid >= ctx->prop_cnt) return 0;
+    return uwp_dp_name_id( ctx->props[pid].name );
+}
+
+static inline BOOL xbf_id_is_provided_text( int id )
+{
+    switch (id)
+    {
+    case UWP_DPID_Text:
+    case UWP_DPID_Content:
+    case UWP_DPID_Header:
+    case UWP_DPID_PlaceholderText:
+    case UWP_DPID_Glyph:
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
+static inline BOOL xbf_id_is_resource_text( int id )
+{
+    switch (id)
+    {
+    case UWP_DPID_Text:
+    case UWP_DPID_Content:
+    case UWP_DPID_Glyph:
+    case UWP_DPID_Label:
+    case UWP_DPID_Header:
+    case UWP_DPID_Title:
+    case UWP_DPID_Description:
+    case UWP_DPID_PlaceholderText:
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
 #define XBF_HDR_CACHE_SLOTS 512
 
 static SRWLOCK g_xbf_hdr_lock = SRWLOCK_INIT;
@@ -254,7 +293,7 @@ static BOOL xbf_parse_header_tables( const BYTE *xbf, DWORD xbf_sz, BOOL is_uwp_
                         ns = h->strs[x_sids[xid]];
                     lstrcpynW( h->types[i].xmlns, ns, ARRAY_SIZE(h->types[i].xmlns) );
                     lstrcpynW( h->types[i].short_name, sname, 64 );
-                    if (ns[0] && !wcsncmp( ns, L"using:", 6 ))
+                    if (ns[0] && uwp_wstr_prefix_equal( ns, L"using:", 6 ))
                         swprintf( h->types[i].full_name, 128, L"%s.%s", ns + 6, sname );
                     else
                         swprintf( h->types[i].full_name, 128, L"%s.Controls.%s",
@@ -337,7 +376,7 @@ static void xbf_hdr_scan_refs( struct xbf_parsed_hdr *h )
 
     for (i = 0; i < h->type_cnt; i++)
     {
-        if (!wcsncmp( h->types[i].xmlns, L"using:", 6 ) && h->types[i].short_name[0] &&
+        if (uwp_wstr_prefix_equal( h->types[i].xmlns, L"using:", 6 ) && h->types[i].short_name[0] &&
             uwp_pri_find_xbf( h->types[i].short_name, &rx, &rsz ))
         {
             if (xaml_vec_grow( (void **)&refs, &ref_cap, ref_cnt + 1, sizeof(*refs), 16 ))
@@ -613,13 +652,13 @@ static void xbf_exec_load_custom_rd_xbf( struct xbf_exec_ctx *ec, WORD tid, stru
     BOOL loaded = FALSE;
 
     if (!sub_rd || (tid & 0x8000) || tid >= ec->ctx.type_cnt) return;
-    if (wcsncmp( ec->ctx.types[tid].xmlns, L"using:", 6 ) != 0) return;
+    if (!uwp_wstr_prefix_equal( ec->ctx.types[tid].xmlns, L"using:", 6 )) return;
     if (!ec->ctx.types[tid].short_name[0] ||
-        !wcscmp( ec->ctx.types[tid].short_name, L"XamlControlsResources" ))
+        uwp_wstr_equal( ec->ctx.types[tid].short_name, L"XamlControlsResources" ))
         return;
 
     ns = ec->ctx.types[tid].xmlns + 6;
-    dot = wcschr( ns, L'.' );
+    dot = uwp_wstr_chr( ns, L'.' );
     if (dot && dot[1])
     {
         WCHAR rel_ns[128];
@@ -697,7 +736,7 @@ static void xbf_exec_create_app_node( struct xbf_exec_ctx *ec, const WCHAR *cls_
         else if (!inst) inst = el->outer ? el->outer : &el->IInspectable_iface;
         {
             UINT64 base_cf = el->class_flags & ~(UWP_CF_WINUI_PREFIX | UWP_CF_UWP_PREFIX);
-            UINT64 base_cf2 = el->class_flags2;
+            UINT64 base_cf2 = el->class_flags2 & ~UWP_CF2_CLASS_NAME_PRED_MASK;
             enum uwp_elem_kind new_kind;
             lstrcpynW( el->class_name, cls_name, ARRAY_SIZE(el->class_name) );
             new_kind = classify_uwp_class( el->class_name );
@@ -870,7 +909,7 @@ BOOL xbf_exec_push_object( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off 
     if (tid & 0x8000)
     {
         cls_name = uwp_btype_to_class_name( tid );
-        if (!ctx->is_uwp_conn && !wcsncmp( cls_name, L"Windows.UI.Xaml.", 16 ))
+        if (!ctx->is_uwp_conn && uwp_wstr_prefix_equal( cls_name, L"Windows.UI.Xaml.", 16 ))
         {
             swprintf( winui_buf, ARRAY_SIZE(winui_buf), L"Microsoft.UI.Xaml.%s", cls_name + 16 );
             cls_name = winui_buf;
@@ -882,7 +921,7 @@ BOOL xbf_exec_push_object( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off 
         cls_name = ctx->types[tid].full_name;
         short_n = ctx->types[tid].short_name;
         is_app_type = TRUE;
-        if (!wcsncmp( ctx->types[tid].xmlns, L"using:", 6 )) using_ns = TRUE;
+        if (uwp_wstr_prefix_equal( ctx->types[tid].xmlns, L"using:", 6 )) using_ns = TRUE;
         if (is_rd_type) no_provider = TRUE;
     }
 
@@ -944,9 +983,9 @@ BOOL xbf_exec_push_object( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off 
          * carries the base class name); remember the XBF-declared app class
          * so the app-binder routing attributes framework DPs (Content et al.)
          * to the real owner type. */
-        if (el && is_app_type && wcscmp( cls_name, el->class_name ) &&
-            wcsncmp( cls_name, L"Windows.UI.Xaml.", 16 ) &&
-            wcsncmp( cls_name, L"Microsoft.UI.Xaml.", 18 ))
+        if (el && is_app_type && !uwp_wstr_equal( cls_name, el->class_name ) &&
+            !uwp_wstr_prefix_equal( cls_name, L"Windows.UI.Xaml.", 16 ) &&
+            !uwp_wstr_prefix_equal( cls_name, L"Microsoft.UI.Xaml.", 18 ))
         {
             uwp_elem_set_app_class_name( el, cls_name );
             TRACE( "xbf_exec root app class %s recorded on %s\n",
@@ -1402,22 +1441,25 @@ static void xbf_exec_add_child( struct xbf_sub_state *st )
     }
     else if (!(pid & 0x8000) && pid < ctx->prop_cnt &&
              ctx->props[pid].owner_tid < ctx->type_cnt &&
-             ctx->props[pid].name[0] &&
-             wcscmp( ctx->props[pid].name, L"Children" ) &&
-             (wcscmp( ctx->props[pid].name, L"Items" ) ||
-              (parent_el && (parent_el->class_flags & UWP_CF_RADIO_BUTTON))) &&
-             wcscmp( ctx->props[pid].name, L"MergedDictionaries" ) &&
-             wcscmp( ctx->props[pid].name, L"RowDefinitions" ) &&
-             wcscmp( ctx->props[pid].name, L"ColumnDefinitions" ) &&
-             wcscmp( ctx->props[pid].name, L"KeyboardAccelerators" ))
+             ctx->props[pid].name[0])
     {
         const struct xbf_prop_info *pi = &ctx->props[pid];
-        const WCHAR *owner_cls = ctx->types[pi->owner_tid].full_name;
-        IInspectable *target = parent_raw ? parent_raw : (parent_el ? (parent_el->outer ? parent_el->outer : &parent_el->IInspectable_iface) : NULL);
-        if (owner_cls[0] && target)
-            handled_custom = uwp_add_custom_xaml_collection_item( ao, owner_cls, pi->name, target, child_raw );
-        if (parent_el && (parent_el->class_flags & UWP_CF_RADIO_BUTTON) && !wcscmp( pi->name, L"Items" ))
-            handled_custom = FALSE;
+        int pinfo_id = uwp_dp_name_id( pi->name );
+        if (pinfo_id != UWP_DPID_Children &&
+            (pinfo_id != UWP_DPID_Items ||
+             (parent_el && (parent_el->class_flags & UWP_CF_RADIO_BUTTON))) &&
+            pinfo_id != UWP_DPID_MergedDictionaries &&
+            pinfo_id != UWP_DPID_RowDefinitions &&
+            pinfo_id != UWP_DPID_ColumnDefinitions &&
+            pinfo_id != UWP_DPID_KeyboardAccelerators)
+        {
+            const WCHAR *owner_cls = ctx->types[pi->owner_tid].full_name;
+            IInspectable *target = parent_raw ? parent_raw : (parent_el ? (parent_el->outer ? parent_el->outer : &parent_el->IInspectable_iface) : NULL);
+            if (owner_cls[0] && target)
+                handled_custom = uwp_add_custom_xaml_collection_item( ao, owner_cls, pi->name, target, child_raw );
+            if (parent_el && (parent_el->class_flags & UWP_CF_RADIO_BUTTON) && pinfo_id == UWP_DPID_Items)
+                handled_custom = FALSE;
+        }
     }
 
     if (!handled_custom && parent_el &&
@@ -1535,14 +1577,15 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
         const struct xbf_prop_info *pi = &ctx->props[pid];
         const WCHAR *owner_cls = ctx->types[pi->owner_tid].full_name;
         IInspectable *target = parent_raw ? parent_raw : (parent_el ? (parent_el->outer ? parent_el->outer : &parent_el->IInspectable_iface) : NULL);
-        BOOL is_uwp_ui_owner = !wcsncmp( owner_cls, L"Windows.UI.Xaml.", 16 );
+        BOOL is_uwp_ui_owner = uwp_wstr_prefix_equal( owner_cls, L"Windows.UI.Xaml.", 16 );
+        int pi_id = uwp_dp_name_id( pi->name );
         if (owner_cls[0] && target &&
-            wcscmp( pi->name, L"Style" ) && wcscmp( pi->name, L"Resources" ) &&
-            wcscmp( pi->name, L"MergedDictionaries" ) && wcscmp( pi->name, L"ThemeDictionaries" ) &&
-            wcscmp( pi->name, L"ContextFlyout" ) &&
+            pi_id != UWP_DPID_Style && pi_id != UWP_DPID_Resources &&
+            pi_id != UWP_DPID_MergedDictionaries && pi_id != UWP_DPID_ThemeDictionaries &&
+            pi_id != UWP_DPID_ContextFlyout &&
             (!is_uwp_ui_owner ||
-             (wcscmp( pi->name, L"Background" ) && wcscmp( pi->name, L"Foreground" ) &&
-              wcscmp( pi->name, L"BorderBrush" ))))
+             (pi_id != UWP_DPID_Background && pi_id != UWP_DPID_Foreground &&
+              pi_id != UWP_DPID_BorderBrush)))
         {
             if (parent_el && child_el && (child_el->class_flags2 & UWP_CF2_BINDING))
             {
@@ -1550,14 +1593,14 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
                 handled_custom_obj = TRUE;
             }
             else if (parent_el && (parent_el->class_flags2 & UWP_CF2_BINDING) &&
-                     !wcscmp( pi->name, L"Converter" ))
+                     pi_id == UWP_DPID_Converter)
             {
                 struct uwp_style_anim_ext *bsa = uwp_elem_ensure_style_anim( parent_el );
                 if (bsa) uwp_replace_iface( &bsa->converter, child_raw );
                 handled_custom_obj = TRUE;
             }
             else if (parent_el && (parent_el->class_flags2 & UWP_CF2_BINDING) &&
-                     !wcscmp( pi->name, L"ConverterParameter" ))
+                     pi_id == UWP_DPID_ConverterParameter)
             {
                 struct uwp_style_anim_ext *bsa = uwp_elem_ensure_style_anim( parent_el );
                 if (bsa) uwp_replace_iface( &bsa->converter_param, child_raw );
@@ -1587,7 +1630,7 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
                 }
                 if (uwp_set_custom_xaml_member_obj( ctx->app_outer ? ctx->app_outer : uwp_get_app_outer(), owner_cls, pi->name, target, set_val ))
                 {
-                    if (parent_el && !wcscmp( pi->name, L"Icon" ))
+                    if (parent_el && pi_id == UWP_DPID_Icon)
                     {
                         struct uwp_nav_ext *pne = uwp_elem_ensure_nav( parent_el );
                         if (pne && pne->nav_icon != set_val)
@@ -1597,7 +1640,7 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
                             IInspectable_AddRef( set_val );
                         }
                     }
-                    else if (parent_el && !wcscmp( pi->name, L"Header" ) &&
+                    else if (parent_el && pi_id == UWP_DPID_Header &&
                              child_el && child_el != parent_el)
                     {
                         if (parent_el->pane != set_val)
@@ -1609,7 +1652,7 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
                         child_el->parent = parent_el;
                         child_el->in_visual_tree = TRUE;
                     }
-                    if (wcscmp( pi->name, L"Content" ) && wcscmp( pi->name, L"Child" ))
+                    if (pi_id != UWP_DPID_Content && pi_id != UWP_DPID_Child)
                         handled_custom_obj = TRUE;
                 }
                 if (provided) IInspectable_Release( provided );
@@ -1628,7 +1671,7 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
                                   pid, parent_raw, child_raw );
     if (!parent_el && !handled_custom_obj && parent_raw && child_raw &&
         (pid == XBF_PROP_CONTENT || pid == XBF_PROP_WINDOW_CONTENT ||
-         (!(pid & 0x8000) && pid < ctx->prop_cnt && !wcscmp( ctx->props[pid].name, L"Content" ))))
+         (xbf_ctx_prop_name_id( ctx, pid ) == UWP_DPID_Content)))
     {
         static const GUID IID_IWindow_WinUI_local =
             { 0x61f0ec79, 0x5d52, 0x56b5, { 0x86, 0xfb, 0x40, 0xfa, 0x4a, 0xf2, 0x88, 0xb0 } };
@@ -1724,12 +1767,12 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
         if (!uwp_has_text( parent_el )) uwp_elem_set_text( parent_el, uwp_elem_text( child_el ) );
     }
     else if (child_raw && (pid == XBF_PROP_DATACONTEXT ||
-             (!(pid & 0x8000) && pid < ctx->prop_cnt && !wcscmp( ctx->props[pid].name, L"DataContext" ))))
+             xbf_ctx_prop_name_id( ctx, pid ) == UWP_DPID_DataContext))
     {
         uwp_fe_put_DataContext( &parent_el->IInspectable_iface, child_raw );
     }
     else if (child_raw && (pid == XBF_PROP_CONTEXT_FLYOUT ||
-             (!(pid & 0x8000) && pid < ctx->prop_cnt && !wcscmp( ctx->props[pid].name, L"ContextFlyout" ))))
+             xbf_ctx_prop_name_id( ctx, pid ) == UWP_DPID_ContextFlyout))
     {
         if (parent_el->context_flyout) IInspectable_Release( parent_el->context_flyout );
         parent_el->context_flyout = child_raw;
@@ -1737,7 +1780,7 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
         if (child_el) child_el->parent = parent_el;
     }
     else if (child_raw && (pid == XBF_PROP_BUTTON_FLYOUT ||
-             (!(pid & 0x8000) && pid < ctx->prop_cnt && !wcscmp( ctx->props[pid].name, L"Flyout" )) ||
+             xbf_ctx_prop_name_id( ctx, pid ) == UWP_DPID_Flyout ||
              (child_el && child_el->kind == UWP_KIND_FLYOUT)))
     {
         if (parent_el->flyout) IInspectable_Release( parent_el->flyout );
@@ -1746,9 +1789,8 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
         if (child_el) child_el->parent = parent_el;
     }
     else if (child_raw && child_sv->kind == UWP_RD_OBJ &&
-             ((!(pid & 0x8000) && pid < ctx->prop_cnt &&
-               !wcscmp( ctx->props[pid].name, L"Pane" )) ||
-              (pid == XBF_PROP_SPLITVIEW_PANE)))
+             (xbf_ctx_prop_name_id( ctx, pid ) == UWP_DPID_Pane ||
+              pid == XBF_PROP_SPLITVIEW_PANE))
     {
         if (parent_el->pane) IInspectable_Release( parent_el->pane );
         parent_el->pane = child_raw;
@@ -1757,9 +1799,8 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
     }
     else if (child_raw && child_sv->kind == UWP_RD_OBJ &&
              (pid == XBF_PROP_IMAGE_SOURCE ||
-              (!(pid & 0x8000) && pid < ctx->prop_cnt &&
-               (!wcscmp( ctx->props[pid].name, L"Source" ) ||
-                !wcscmp( ctx->props[pid].name, L"ImageSource" )))))
+              xbf_ctx_prop_name_id( ctx, pid ) == UWP_DPID_Source ||
+              xbf_ctx_prop_name_id( ctx, pid ) == UWP_DPID_ImageSource))
     {
         struct uwp_media_ext *pm = uwp_elem_ensure_media( parent_el );
         if (pm && pm->img_source != child_raw)
@@ -1868,6 +1909,7 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
                 if (SUCCEEDED(phr) && provided)
                 {
                     const WCHAR *pname = (!(pid & 0x8000) && pid < ctx->prop_cnt) ? ctx->props[pid].name : xbf_bprop_to_name( pid );
+                    int pname_id = uwp_dp_name_id( pname );
                     if (pname[0] && !(pid & 0x8000) && ctx->props[pid].owner_tid < ctx->type_cnt)
                     {
                         const WCHAR *owner_cls = ctx->types[ctx->props[pid].owner_tid].full_name;
@@ -1885,13 +1927,11 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
                                 pid == XBF_PROP_FLYOUT_CONTENT ||
                                 pid == XBF_PROP_TEXTBLOCK_TEXT || pid == XBF_PROP_RUN_TEXT ||
                                 pid == XBF_PROP_FONTICON_GLYPH ||
-                                !wcscmp( pname, L"Text" ) || !wcscmp( pname, L"Content" ) ||
-                                !wcscmp( pname, L"Header" ) || !wcscmp( pname, L"PlaceholderText" ) ||
-                                !wcscmp( pname, L"Glyph" ))
+                                xbf_id_is_provided_text( pname_id ))
                             {
                                 uwp_elem_set_text( target_el, pv_str );
                                 if ((pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
-                                     pid == XBF_PROP_FLYOUT_CONTENT || !wcscmp( pname, L"Content" )) &&
+                                     pid == XBF_PROP_FLYOUT_CONTENT || pname_id == UWP_DPID_Content) &&
                                     !target_el->content)
                                 {
                                     target_el->content = provided;
@@ -1901,7 +1941,7 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
                             }
                         }
                         else if ((pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
-                                  pid == XBF_PROP_FLYOUT_CONTENT || !wcscmp( pname, L"Content" )) &&
+                                  pid == XBF_PROP_FLYOUT_CONTENT || pname_id == UWP_DPID_Content) &&
                                  !target_el->content)
                         {
                             struct uwp_element *cel = uwp_elem_from_any( provided );
@@ -1918,7 +1958,7 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
         }
     }
     if (!target_el) return;
-    if (val_el && !wcscmp( val_el->class_name, L"Windows.UI.Xaml.Data.Binding" ))
+    if (val_el && (val_el->class_flags2 & UWP_CF2_UWP_BINDING_EXACT))
     {
         const WCHAR *dp_name = NULL, *owner_cls = NULL;
         switch (pid)
@@ -1950,7 +1990,7 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
         if (!dp_name || !dp_name[0]) return;
         if (!(pid & 0x8000) && pid < ctx->prop_cnt && ctx->props[pid].owner_tid < ctx->type_cnt)
             owner_cls = ctx->types[ctx->props[pid].owner_tid].full_name;
-        if (owner_cls && owner_cls[0] && wcsncmp( owner_cls, L"Windows.UI.Xaml.", 16 ))
+        if (owner_cls && owner_cls[0] && !uwp_wstr_prefix_equal( owner_cls, L"Windows.UI.Xaml.", 16 ))
             uwp_add_xaml_binding( target_el, owner_cls, dp_name, val_el );
         else
         {
@@ -1995,7 +2035,7 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
         }
         if ((target_el->class_flags2 & UWP_CF2_BINDING) &&
             (pid == XBF_PROP_BINDING_CONVERTER ||
-             (!(pid & 0x8000) && pid < ctx->prop_cnt && !wcscmp( ctx->props[pid].name, L"Converter" ))))
+             xbf_ctx_prop_name_id( ctx, pid ) == UWP_DPID_Converter))
         {
             struct uwp_rd_entry *ce = NULL;
             if (uwp_rd_find_entry( ctx ? ctx->target_rd : NULL, target_el, res_key, 0, &ce, NULL ) &&
@@ -2009,11 +2049,8 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
         if (uwp_pri_lookup_string( res_key, resolved, ARRAY_SIZE(resolved) ) && resolved[0])
         {
             const WCHAR *pname = (!(pid & 0x8000) && pid < ctx->prop_cnt) ? ctx->props[pid].name : L"";
-            BOOL is_text_prop = (!wcscmp( pname, L"Text" ) || !wcscmp( pname, L"Content" ) ||
-                                 !wcscmp( pname, L"Glyph" ) || !wcscmp( pname, L"Label" ) ||
-                                 !wcscmp( pname, L"Header" ) || !wcscmp( pname, L"Title" ) ||
-                                 !wcscmp( pname, L"Description" ) ||
-                                 !wcscmp( pname, L"PlaceholderText" ));
+            int pname_id = uwp_dp_name_id( pname );
+            BOOL is_text_prop = xbf_id_is_resource_text( pname_id );
             if (pid == XBF_PROP_AUTOMATION_NAME)
                 uwp_elem_set_automation_name( target_el, resolved );
             else if (pid == XBF_PROP_FRAMEWORKELEMENT_TAG)
@@ -2026,12 +2063,12 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
                     uwp_sync_all_template_presenters( target_el );
                 }
             }
-            else if (uwp_is_calendar_date_picker( target_el ) && !wcscmp( pname, L"Header" ))
+            else if (uwp_is_calendar_date_picker( target_el ) && pname_id == UWP_DPID_Header)
             {
                 struct uwp_nav_ext *ne = uwp_elem_ensure_nav( target_el );
                 if (ne) lstrcpynW( ne->cdp_header, resolved, ARRAY_SIZE(ne->cdp_header) );
             }
-            else if (uwp_is_calendar_date_picker( target_el ) && !wcscmp( pname, L"PlaceholderText" ))
+            else if (uwp_is_calendar_date_picker( target_el ) && pname_id == UWP_DPID_PlaceholderText)
             {
                 struct uwp_nav_ext *ne = uwp_elem_ensure_nav( target_el );
                 if (ne) lstrcpynW( ne->cdp_placeholder, resolved, ARRAY_SIZE(ne->cdp_placeholder) );
@@ -2046,7 +2083,7 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
             if (pname[0] && !(pid & 0x8000) && pid < ctx->prop_cnt && ctx->props[pid].owner_tid < ctx->type_cnt)
             {
                 const WCHAR *owner_cls = ctx->types[ctx->props[pid].owner_tid].full_name;
-                if (owner_cls[0] && wcsncmp( owner_cls, L"Windows.UI.Xaml.", 16 ))
+                if (owner_cls[0] && !uwp_wstr_prefix_equal( owner_cls, L"Windows.UI.Xaml.", 16 ))
                 {
                     IInspectable *target = target_raw
                         ? target_raw

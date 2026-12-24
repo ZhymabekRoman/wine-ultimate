@@ -201,7 +201,7 @@ static unsigned int uwp_sv_descendant_repeater_items_count( struct uwp_element *
     int i;
     if (!el || depth > 14) return 0;
     if (uwp_is_items_repeater( el ) &&
-        !wcsstr( el->name, L"MenuItems" ) && !wcsstr( el->name, L"FooterMenuItems" ))
+        !(el->name_flags & (UWP_NF_MENUITEMS_SUB | UWP_NF_FOOTER_MENUITEMS_SUB)))
     {
         for (i = 0; i < el->dp_cnt; i++)
         {
@@ -348,42 +348,42 @@ static struct uwp_classify_plan *g_classify_plans[UWP_CLASSIFY_BUCKETS];
 static enum uwp_elem_kind classify_uwp_class_compute( const WCHAR *cls )
 {
     if (!cls) return UWP_KIND_GENERIC;
-    if (wcsstr( cls, L"Frame" ) && !wcsstr( cls, L"Framework" )) return UWP_KIND_FRAME;
-    if (wcsstr( cls, L"Page" )) return UWP_KIND_PAGE;
-    if (wcsstr( cls, L"RowDefinition" )) return UWP_KIND_ROW_DEF;
-    if (wcsstr( cls, L"ColumnDefinition" )) return UWP_KIND_COL_DEF;
-    if (wcsstr( cls, L"StackPanel" )) return UWP_KIND_STACK_PANEL;
-    if (wcsstr( cls, L"WrapPanel" )) return UWP_KIND_WRAP_PANEL;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.Image" ) || !wcscmp( cls, L"Image" )) return UWP_KIND_IMAGE;
-    if (wcsstr( cls, L"ProgressRing" )) return UWP_KIND_PROGRESS_RING;
-    if (wcsstr( cls, L"Grid" ) || wcsstr( cls, L"Panel" ) || wcsstr( cls, L"Canvas" )) return UWP_KIND_GRID;
-    if (wcsstr( cls, L"Border" )) return UWP_KIND_BORDER;
-    if (wcsstr( cls, L"RadioButtons" )) return UWP_KIND_CONTENT_CONTROL;
-    if (wcsstr( cls, L"RadioButton" )) return UWP_KIND_TOGGLE_BUTTON;
-    if (wcsstr( cls, L"ToggleButton" )) return UWP_KIND_TOGGLE_BUTTON;
-    if (wcsstr( cls, L"Button" )) return UWP_KIND_BUTTON;
-    if (wcsstr( cls, L"TextBlock" )) return UWP_KIND_TEXT_BLOCK;
-    if (wcsstr( cls, L"ScrollViewer" )) return UWP_KIND_SCROLL_VIEWER;
-    if (wcsstr( cls, L"UserControl" )) return UWP_KIND_USER_CONTROL;
-    if (wcsstr( cls, L"ContentControl" ) || wcsstr( cls, L"NavigationView" ) ||
-        wcsstr( cls, L"Pivot" ) || wcsstr( cls, L"Viewbox" ) ||
-        wcsstr( cls, L"DesktopWindowXamlSource" )) return UWP_KIND_CONTENT_CONTROL;
-    if (wcsstr( cls, L"ResourceDictionary" ) || !wcscmp( cls, L"Microsoft.UI.Xaml.Controls.XamlControlsResources" ))
+    if (uwp_wstr_substr( cls, L"Frame" ) && !uwp_wstr_substr( cls, L"Framework" )) return UWP_KIND_FRAME;
+    if (uwp_wstr_substr( cls, L"Page" )) return UWP_KIND_PAGE;
+    if (uwp_wstr_substr( cls, L"RowDefinition" )) return UWP_KIND_ROW_DEF;
+    if (uwp_wstr_substr( cls, L"ColumnDefinition" )) return UWP_KIND_COL_DEF;
+    if (uwp_wstr_substr( cls, L"StackPanel" )) return UWP_KIND_STACK_PANEL;
+    if (uwp_wstr_substr( cls, L"WrapPanel" )) return UWP_KIND_WRAP_PANEL;
+    if (uwp_wstr_equal( cls, L"Windows.UI.Xaml.Controls.Image" ) || uwp_wstr_equal( cls, L"Image" )) return UWP_KIND_IMAGE;
+    if (uwp_wstr_substr( cls, L"ProgressRing" )) return UWP_KIND_PROGRESS_RING;
+    if (uwp_wstr_substr( cls, L"Grid" ) || uwp_wstr_substr( cls, L"Panel" ) || uwp_wstr_substr( cls, L"Canvas" )) return UWP_KIND_GRID;
+    if (uwp_wstr_substr( cls, L"Border" )) return UWP_KIND_BORDER;
+    if (uwp_wstr_substr( cls, L"RadioButtons" )) return UWP_KIND_CONTENT_CONTROL;
+    if (uwp_wstr_substr( cls, L"RadioButton" )) return UWP_KIND_TOGGLE_BUTTON;
+    if (uwp_wstr_substr( cls, L"ToggleButton" )) return UWP_KIND_TOGGLE_BUTTON;
+    if (uwp_wstr_substr( cls, L"Button" )) return UWP_KIND_BUTTON;
+    if (uwp_wstr_substr( cls, L"TextBlock" )) return UWP_KIND_TEXT_BLOCK;
+    if (uwp_wstr_substr( cls, L"ScrollViewer" )) return UWP_KIND_SCROLL_VIEWER;
+    if (uwp_wstr_substr( cls, L"UserControl" )) return UWP_KIND_USER_CONTROL;
+    if (uwp_wstr_substr( cls, L"ContentControl" ) || uwp_wstr_substr( cls, L"NavigationView" ) ||
+        uwp_wstr_substr( cls, L"Pivot" ) || uwp_wstr_substr( cls, L"Viewbox" ) ||
+        uwp_wstr_substr( cls, L"DesktopWindowXamlSource" )) return UWP_KIND_CONTENT_CONTROL;
+    if (uwp_wstr_substr( cls, L"ResourceDictionary" ) || uwp_wstr_equal( cls, L"Microsoft.UI.Xaml.Controls.XamlControlsResources" ))
         return UWP_KIND_RESOURCE_DICT;
-    if (!wcscmp( cls, L"Windows.UI.Color" )) return UWP_KIND_COLOR;
-    if (wcsstr( cls, L"Style" ) || wcsstr( cls, L"Setter" ) || wcsstr( cls, L"VisualState" )) return UWP_KIND_STYLE;
-    if (wcsstr( cls, L"Brush" )) return UWP_KIND_BRUSH;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.Flyout" ) ||
-        !wcscmp( cls, L"Windows.UI.Xaml.Controls.MenuFlyout" ) ||
-        !wcscmp( cls, L"Microsoft.UI.Xaml.Controls.CommandBarFlyout" ) ||
-        !wcscmp( cls, L"Windows.UI.Xaml.Controls.Primitives.FlyoutBase" ) ||
-        !wcscmp( cls, L"Flyout" ) || !wcscmp( cls, L"MenuFlyout" ))
+    if (uwp_wstr_equal( cls, L"Windows.UI.Color" )) return UWP_KIND_COLOR;
+    if (uwp_wstr_substr( cls, L"Style" ) || uwp_wstr_substr( cls, L"Setter" ) || uwp_wstr_substr( cls, L"VisualState" )) return UWP_KIND_STYLE;
+    if (uwp_wstr_substr( cls, L"Brush" )) return UWP_KIND_BRUSH;
+    if (uwp_wstr_equal( cls, L"Windows.UI.Xaml.Controls.Flyout" ) ||
+        uwp_wstr_equal( cls, L"Windows.UI.Xaml.Controls.MenuFlyout" ) ||
+        uwp_wstr_equal( cls, L"Microsoft.UI.Xaml.Controls.CommandBarFlyout" ) ||
+        uwp_wstr_equal( cls, L"Windows.UI.Xaml.Controls.Primitives.FlyoutBase" ) ||
+        uwp_wstr_equal( cls, L"Flyout" ) || uwp_wstr_equal( cls, L"MenuFlyout" ))
         return UWP_KIND_FLYOUT;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.Primitives.Popup" ) ||
-        !wcscmp( cls, L"Microsoft.UI.Xaml.Controls.Primitives.Popup" ))
+    if (uwp_wstr_equal( cls, L"Windows.UI.Xaml.Controls.Primitives.Popup" ) ||
+        uwp_wstr_equal( cls, L"Microsoft.UI.Xaml.Controls.Primitives.Popup" ))
         return UWP_KIND_POPUP;
-    if (wcsstr( cls, L"Accelerator" )) return UWP_KIND_ACCELERATOR;
-    if (wcsstr( cls, L"XamlUICommand" )) return UWP_KIND_XAML_COMMAND;
+    if (uwp_wstr_substr( cls, L"Accelerator" )) return UWP_KIND_ACCELERATOR;
+    if (uwp_wstr_substr( cls, L"XamlUICommand" )) return UWP_KIND_XAML_COMMAND;
     return UWP_KIND_GENERIC;
 }
 
@@ -405,7 +405,7 @@ static enum uwp_elem_kind classify_uwp_class_cached( const WCHAR *cls, BOOL *cac
 
     AcquireSRWLockShared( &g_classify_lock );
     for (entry = g_classify_plans[bucket]; entry; entry = entry->next)
-        if (entry->hash == hash && !wcscmp( entry->cls, cls ))
+        if (entry->hash == hash && uwp_wstr_equal( entry->cls, cls ))
         {
             xaml_dispatch_stats.classify_plan_hits++;
             ReleaseSRWLockShared( &g_classify_lock );
@@ -432,7 +432,7 @@ static enum uwp_elem_kind classify_uwp_class_cached( const WCHAR *cls, BOOL *cac
 
     AcquireSRWLockExclusive( &g_classify_lock );
     for (entry = g_classify_plans[bucket]; entry; entry = entry->next)
-        if (entry->hash == hash && !wcscmp( entry->cls, cls ))
+        if (entry->hash == hash && uwp_wstr_equal( entry->cls, cls ))
             break;
     if (!entry)
     {
@@ -876,7 +876,7 @@ void uwp_mark_xbf_ref_instantiated( struct uwp_element *root, const WCHAR *cls_n
     if (!root || !cls_name || !cls_name[0]) return;
     for (i = 0; i < root->xbf_ref_cnt; i++)
     {
-        if (!wcscmp( root->xbf_refs[i].full_name, cls_name ))
+        if (uwp_wstr_equal( root->xbf_refs[i].full_name, cls_name ))
             root->xbf_refs[i].instantiated = TRUE;
     }
 }
@@ -887,11 +887,11 @@ static BOOL uwp_tree_has_class( struct uwp_element *el, const WCHAR *full_name )
     unsigned int k;
     const WCHAR *dot;
     if (!el || !full_name) return FALSE;
-    if (el->class_name[0] && !wcscmp( el->class_name, full_name )) return TRUE;
-    if (uwp_elem_default_style_key_name( el )[0] && !wcscmp( uwp_elem_default_style_key_name( el ), full_name )) return TRUE;
+    if (el->class_name[0] && uwp_wstr_equal( el->class_name, full_name )) return TRUE;
+    if (uwp_elem_default_style_key_name( el )[0] && uwp_wstr_equal( uwp_elem_default_style_key_name( el ), full_name )) return TRUE;
     dot = wcsrchr( full_name, L'.' );
     if ((el->kind == UWP_KIND_USER_CONTROL || el->kind == UWP_KIND_PAGE) &&
-        el->name[0] && !wcscmp( el->name, dot ? dot + 1 : full_name ))
+        el->name[0] && uwp_wstr_equal( el->name, dot ? dot + 1 : full_name ))
         return TRUE;
     if (el->outer && (el->kind == UWP_KIND_USER_CONTROL || el->kind == UWP_KIND_PAGE))
     {
@@ -899,7 +899,7 @@ static BOOL uwp_tree_has_class( struct uwp_element *el, const WCHAR *full_name )
         if (SUCCEEDED(IInspectable_GetRuntimeClassName( el->outer, &hcls )) && hcls)
         {
             const WCHAR *rcls = WindowsGetStringRawBuffer( hcls, NULL );
-            BOOL match = (rcls && !wcscmp( rcls, full_name ));
+            BOOL match = (rcls && uwp_wstr_equal( rcls, full_name ));
             WindowsDeleteString( hcls );
             if (match) return TRUE;
         }
@@ -936,7 +936,7 @@ static struct uwp_element *uwp_find_empty_holder_border( struct uwp_element *el,
             if (plen >= 3)
             {
                 lstrcpynW( pfx, match_prefix, plen + 1 );
-                if (wcsstr( el->name, pfx )) return el;
+                if (uwp_wstr_substr( el->name, pfx )) return el;
             }
         }
     }
@@ -993,7 +993,7 @@ static BOOL uwp_instantiate_xbf_control_into( struct uwp_element *holder, const 
     }
     {
         UINT64 base_cf = el->class_flags & ~(UWP_CF_WINUI_PREFIX | UWP_CF_UWP_PREFIX);
-        UINT64 base_cf2 = el->class_flags2;
+        UINT64 base_cf2 = el->class_flags2 & ~UWP_CF2_CLASS_NAME_PRED_MASK;
         lstrcpynW( el->class_name, full_name, ARRAY_SIZE(el->class_name) );
         uwp_elem_sync_class_flags( el );
         el->class_flags |= base_cf;

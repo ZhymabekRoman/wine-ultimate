@@ -391,28 +391,34 @@ static inline void xbf_prop_mark_local( const struct xbf_ctx *ctx, struct uwp_el
 }
 
 static BOOL xbf_apply_nav_prop_name( struct xbf_ctx *ctx, struct uwp_element *el,
-                                     const WCHAR *prop_name, int vt, double num,
+                                     const WCHAR *prop_name, int prop_id, int vt, double num,
                                      const WCHAR *sval, BOOL is_res_ref,
                                      double *out_resolved_d, BOOL *out_has_resolved_d )
 {
-    if (!wcscmp( prop_name, L"DisplayMemberPath" ) && sval && sval[0])
+    if (prop_id == UWP_DPID_DisplayMemberPath)
     {
-        struct uwp_nav_ext *ne = uwp_elem_ensure_nav( el );
-        if (ne) lstrcpynW( ne->display_member_path, sval, ARRAY_SIZE(ne->display_member_path) );
-        return TRUE;
+        if (sval && sval[0])
+        {
+            struct uwp_nav_ext *ne = uwp_elem_ensure_nav( el );
+            if (ne) lstrcpynW( ne->display_member_path, sval, ARRAY_SIZE(ne->display_member_path) );
+            return TRUE;
+        }
+        return FALSE;
     }
     if (!uwp_is_nav_view( el )) return FALSE;
-    if (!wcscmp( prop_name, L"PaneDisplayMode" ))
+    switch (prop_id)
+    {
+    case UWP_DPID_PaneDisplayMode:
     {
         int mode = -1;
         if (vt == 0x04 || vt == 0x0b) mode = (int)num;
         else if (sval && sval[0])
         {
-            if (!wcscmp( sval, L"Auto" )) mode = 0;
-            else if (!wcscmp( sval, L"Left" )) mode = 1;
-            else if (!wcscmp( sval, L"Top" )) mode = 2;
-            else if (!wcscmp( sval, L"LeftCompact" )) mode = 3;
-            else if (!wcscmp( sval, L"LeftMinimal" )) mode = 4;
+            if (uwp_wstr_equal( sval, L"Auto" )) mode = 0;
+            else if (uwp_wstr_equal( sval, L"Left" )) mode = 1;
+            else if (uwp_wstr_equal( sval, L"Top" )) mode = 2;
+            else if (uwp_wstr_equal( sval, L"LeftCompact" )) mode = 3;
+            else if (uwp_wstr_equal( sval, L"LeftMinimal" )) mode = 4;
         }
         if (mode >= 0 && mode <= 4)
         {
@@ -423,7 +429,7 @@ static BOOL xbf_apply_nav_prop_name( struct xbf_ctx *ctx, struct uwp_element *el
         }
         return TRUE;
     }
-    if (!wcscmp( prop_name, L"IsPaneOpen" ))
+    case UWP_DPID_IsPaneOpen:
     {
         struct uwp_nav_ext *ne = uwp_elem_ensure_nav( el );
         if (ne)
@@ -434,8 +440,10 @@ static BOOL xbf_apply_nav_prop_name( struct xbf_ctx *ctx, struct uwp_element *el
         uwp_nav_track_open_state( el );
         return TRUE;
     }
-    if (!wcscmp( prop_name, L"OpenPaneLength" ) || !wcscmp( prop_name, L"CompactPaneLength" ) ||
-        !wcscmp( prop_name, L"CompactModeThresholdWidth" ) || !wcscmp( prop_name, L"ExpandedModeThresholdWidth" ))
+    case UWP_DPID_OpenPaneLength:
+    case UWP_DPID_CompactPaneLength:
+    case UWP_DPID_CompactModeThresholdWidth:
+    case UWP_DPID_ExpandedModeThresholdWidth:
     {
         double d = 0.0;
         if (xbf_resolve_double_prop( ctx, el, vt, num, sval, is_res_ref, &d ) && d > 0.0)
@@ -443,9 +451,9 @@ static BOOL xbf_apply_nav_prop_name( struct xbf_ctx *ctx, struct uwp_element *el
             struct uwp_nav_ext *ne = uwp_elem_ensure_nav( el );
             if (ne)
             {
-                if (!wcscmp( prop_name, L"OpenPaneLength" )) ne->nav_open_pane_length = d;
-                else if (!wcscmp( prop_name, L"CompactPaneLength" )) ne->nav_compact_pane_length = d;
-                else if (!wcscmp( prop_name, L"CompactModeThresholdWidth" )) ne->nav_compact_threshold = d;
+                if (prop_id == UWP_DPID_OpenPaneLength) ne->nav_open_pane_length = d;
+                else if (prop_id == UWP_DPID_CompactPaneLength) ne->nav_compact_pane_length = d;
+                else if (prop_id == UWP_DPID_CompactModeThresholdWidth) ne->nav_compact_threshold = d;
                 else ne->nav_expanded_threshold = d;
             }
             if (out_resolved_d) *out_resolved_d = d;
@@ -453,7 +461,8 @@ static BOOL xbf_apply_nav_prop_name( struct xbf_ctx *ctx, struct uwp_element *el
         }
         return TRUE;
     }
-    if (!wcscmp( prop_name, L"IsSettingsVisible" ) || !wcscmp( prop_name, L"IsPaneToggleButtonVisible" ))
+    case UWP_DPID_IsSettingsVisible:
+    case UWP_DPID_IsPaneToggleButtonVisible:
     {
         struct uwp_nav_ext *ne = uwp_elem_ensure_nav( el );
         BOOL flag;
@@ -461,11 +470,13 @@ static BOOL xbf_apply_nav_prop_name( struct xbf_ctx *ctx, struct uwp_element *el
         if (vt == 0x01 || vt == 0x02) flag = (vt == 0x02);
         else if (sval && sval[0]) flag = !wcsicmp( sval, L"True" );
         else return TRUE;
-        if (!wcscmp( prop_name, L"IsSettingsVisible" )) ne->nav_is_settings_visible = flag;
+        if (prop_id == UWP_DPID_IsSettingsVisible) ne->nav_is_settings_visible = flag;
         else ne->nav_is_pane_toggle_visible = flag;
         return TRUE;
     }
-    return FALSE;
+    default:
+        return FALSE;
+    }
 }
 
 static int xbf_parse_h_align( int vt, double num, const WCHAR *sval )
@@ -510,9 +521,14 @@ static void xbf_apply_named_property( struct xbf_ctx *ctx, struct uwp_element *e
 {
     double resolved_d = 0.0;
     BOOL has_resolved_d = FALSE;
+    BOOL nav_owner = FALSE, nav_prop = FALSE;
+    int prop_id;
+
     if (!el || !prop_name || !prop_name[0]) return;
-    if (!wcscmp( prop_name, L"Visibility" ))
+    prop_id = uwp_dp_name_id( prop_name );
+    switch (prop_id)
     {
+    case UWP_DPID_Visibility:
         if (xbf_prop_blocked_by_local( ctx, el, UWP_LP_VISIBILITY )) return;
         if ((vt == 0x05 || vt == 0x09) && sval && sval[0])
             el->visibility = !wcsicmp( sval, L"Collapsed" ) ? 1 : 0;
@@ -520,9 +536,7 @@ static void xbf_apply_named_property( struct xbf_ctx *ctx, struct uwp_element *e
             el->visibility = (int)num;
         xbf_prop_mark_local( ctx, el, UWP_LP_VISIBILITY );
         return;
-    }
-    if (!wcscmp( prop_name, L"Opacity" ))
-    {
+    case UWP_DPID_Opacity:
         if (xbf_prop_blocked_by_local( ctx, el, UWP_LP_OPACITY )) return;
         if (xbf_resolve_double_prop( ctx, el, vt, num, sval, is_res_ref, &resolved_d ))
         {
@@ -530,15 +544,11 @@ static void xbf_apply_named_property( struct xbf_ctx *ctx, struct uwp_element *e
             xbf_prop_mark_local( ctx, el, UWP_LP_OPACITY );
         }
         return;
-    }
-    if (!wcscmp( prop_name, L"MaxLines" ))
-    {
+    case UWP_DPID_MaxLines:
         if (xbf_resolve_double_prop( ctx, el, vt, num, sval, is_res_ref, &resolved_d ))
             el->max_lines = max( 0, (int)resolved_d );
         return;
-    }
-    if (!wcscmp( prop_name, L"TextWrapping" ))
-    {
+    case UWP_DPID_TextWrapping:
         if (sval && sval[0])
         {
             if (!wcsicmp( sval, L"NoWrap" )) el->text_wrapping = 1;
@@ -547,9 +557,7 @@ static void xbf_apply_named_property( struct xbf_ctx *ctx, struct uwp_element *e
         }
         else el->text_wrapping = (int)num;
         return;
-    }
-    if (!wcscmp( prop_name, L"FontSize" ))
-    {
+    case UWP_DPID_FontSize:
         if (xbf_prop_blocked_by_local( ctx, el, UWP_LP_FONT_SIZE )) return;
         if (xbf_resolve_double_prop( ctx, el, vt, num, sval, is_res_ref, &resolved_d ) && resolved_d > 0.0)
         {
@@ -558,8 +566,7 @@ static void xbf_apply_named_property( struct xbf_ctx *ctx, struct uwp_element *e
             xbf_prop_mark_local( ctx, el, UWP_LP_FONT_SIZE );
         }
         return;
-    }
-    if (!wcscmp( prop_name, L"FontWeight" ))
+    case UWP_DPID_FontWeight:
     {
         int fw;
         if (xbf_prop_blocked_by_local( ctx, el, UWP_LP_FONT_WEIGHT )) return;
@@ -571,54 +578,61 @@ static void xbf_apply_named_property( struct xbf_ctx *ctx, struct uwp_element *e
         }
         return;
     }
-    if (!wcscmp( prop_name, L"HorizontalAlignment" ))
-    {
+    case UWP_DPID_HorizontalAlignment:
         if (xbf_prop_blocked_by_local( ctx, el, UWP_LP_H_ALIGN )) return;
         el->h_align = xbf_parse_h_align( vt, num, sval );
         xbf_prop_mark_local( ctx, el, UWP_LP_H_ALIGN );
         return;
-    }
-    if (!wcscmp( prop_name, L"HorizontalContentAlignment" ))
-    {
+    case UWP_DPID_HorizontalContentAlignment:
         el->h_content_align = xbf_parse_h_align( vt, num, sval );
         el->has_h_content_align = TRUE;
         return;
-    }
-    if (!wcscmp( prop_name, L"TextAlignment" ))
-    {
+    case UWP_DPID_TextAlignment:
         el->text_align = xbf_parse_text_align( vt, num, sval );
         el->has_text_align = TRUE;
         return;
-    }
-    if (!wcscmp( prop_name, L"FlowDirection" ))
-    {
+    case UWP_DPID_FlowDirection:
         if ((vt == 0x05 || vt == 0x09) && sval && sval[0])
             el->flow_direction = !wcsicmp( sval, L"RightToLeft" ) ? 2 : 1;
         else
             el->flow_direction = ((int)num == 1) ? 2 : 1;
         return;
-    }
-    if (!wcscmp( prop_name, L"IsActive" ))
-    {
+    case UWP_DPID_IsActive:
         if (xbf_prop_blocked_by_local( ctx, el, UWP_LP_IS_ACTIVE )) return;
         if (vt == 0x01 || vt == 0x02) el->is_active = (vt == 0x02) ? 1 : 0;
         else if (sval && sval[0]) el->is_active = !wcsicmp( sval, L"True" ) ? 1 : 0;
         else el->is_active = (num != 0.0) ? 1 : 0;
         xbf_prop_mark_local( ctx, el, UWP_LP_IS_ACTIVE );
         return;
+    default:
+        break;
     }
-    xbf_apply_nav_prop_name( ctx, el, prop_name, vt, num, sval, is_res_ref, &resolved_d, &has_resolved_d );
+    xbf_apply_nav_prop_name( ctx, el, prop_name, prop_id, vt, num, sval, is_res_ref,
+                             &resolved_d, &has_resolved_d );
 
-    if (((owner_cls && owner_cls[0] &&
-          !wcscmp( owner_cls, L"Microsoft.UI.Xaml.Controls.NavigationView" ) &&
-          (!wcscmp( prop_name, L"PaneDisplayMode" ) || !wcscmp( prop_name, L"IsPaneOpen" ) ||
-           !wcscmp( prop_name, L"OpenPaneLength" ) || !wcscmp( prop_name, L"CompactPaneLength" ) ||
-           !wcscmp( prop_name, L"IsSettingsVisible" ) || !wcscmp( prop_name, L"IsPaneToggleButtonVisible" ) ||
-           !wcscmp( prop_name, L"CompactModeThresholdWidth" ) || !wcscmp( prop_name, L"ExpandedModeThresholdWidth" ))) ||
-         (el->class_name[0] && !(el->class_flags & (UWP_CF_UWP_PREFIX | UWP_CF_WINUI_PREFIX)) &&
-          (!owner_cls || !owner_cls[0] ||
-           (wcsncmp( owner_cls, L"Windows.UI.Xaml.", 16 ) != 0 &&
-            wcsncmp( owner_cls, L"Microsoft.UI.Xaml.", 18 ) != 0)))))
+    switch (prop_id)
+    {
+    case UWP_DPID_PaneDisplayMode:
+    case UWP_DPID_IsPaneOpen:
+    case UWP_DPID_OpenPaneLength:
+    case UWP_DPID_CompactPaneLength:
+    case UWP_DPID_IsSettingsVisible:
+    case UWP_DPID_IsPaneToggleButtonVisible:
+    case UWP_DPID_CompactModeThresholdWidth:
+    case UWP_DPID_ExpandedModeThresholdWidth:
+        nav_prop = TRUE;
+        break;
+    default:
+        break;
+    }
+    nav_owner = owner_cls && owner_cls[0] == L'M' &&
+                uwp_wstr_equal( owner_cls, L"Microsoft.UI.Xaml.Controls.NavigationView" );
+
+    if ((nav_owner && nav_prop) ||
+        (el->class_name[0] && !(el->class_flags & (UWP_CF_UWP_PREFIX | UWP_CF_WINUI_PREFIX)) &&
+         (!owner_cls || !owner_cls[0] ||
+          (!uwp_wstr_prefix_equal( owner_cls, L"Windows.UI.Xaml.", 16 ) &&
+           !uwp_wstr_prefix_equal( owner_cls, L"Microsoft.UI.Xaml.", 18 )))))
     {
         const WCHAR *set_cls = (owner_cls && owner_cls[0]) ? owner_cls : el->class_name;
         void *ao = (ctx && ctx->app_outer) ? ctx->app_outer : uwp_get_app_outer();
@@ -640,7 +654,7 @@ static void xbf_apply_named_property( struct xbf_ctx *ctx, struct uwp_element *e
                 uwp_set_custom_xaml_member( ao, set_cls, prop_name, target, sval );
             else if (vt == 0x03 || vt == 0x04 || vt == 0x0b)
             {
-                if (!wcscmp( prop_name, L"PaneDisplayMode" ))
+                if (prop_id == UWP_DPID_PaneDisplayMode)
                 {
                     static const WCHAR *const modes[] = { L"Auto", L"Left", L"Top", L"LeftCompact", L"LeftMinimal" };
                     int m = (int)num;
@@ -1176,25 +1190,37 @@ struct uid_pri_apply_ctx
     IInspectable *target;
 };
 
-static BOOL uid_prop_is_display_text( const WCHAR *prop )
+static BOOL uid_prop_id_is_display_text( int prop_id )
 {
-    return !wcscmp( prop, L"Content" ) || !wcscmp( prop, L"Text" ) ||
-           !wcscmp( prop, L"Title" ) || !wcscmp( prop, L"Header" ) ||
-           !wcscmp( prop, L"Label" ) || !wcscmp( prop, L"PlaceholderText" ) ||
-           !wcscmp( prop, L"ButtonText" ) || !wcscmp( prop, L"Glyph" );
+    switch (prop_id)
+    {
+    case UWP_DPID_Content:
+    case UWP_DPID_Text:
+    case UWP_DPID_Title:
+    case UWP_DPID_Header:
+    case UWP_DPID_Label:
+    case UWP_DPID_PlaceholderText:
+    case UWP_DPID_ButtonText:
+    case UWP_DPID_Glyph:
+        return TRUE;
+    default:
+        return FALSE;
+    }
 }
 
 static void xbf_uid_pri_prop_cb( const WCHAR *prop_rel, const WCHAR *val, void *user )
 {
     struct uid_pri_apply_ctx *ac = user;
     struct uwp_element *el = ac->el;
+    int prop_id;
 
     if (!prop_rel || !prop_rel[0] || !val || !val[0]) return;
+    prop_id = uwp_dp_name_id( prop_rel );
 
-    if (!wcsncmp( prop_rel, L"[using:", 7 ))
+    if (uwp_wstr_prefix_equal( prop_rel, L"[using:", 7 ))
     {
-        const WCHAR *rb = wcschr( prop_rel + 7, L']' );
-        const WCHAR *sl = rb ? wcschr( rb + 1, L'/' ) : NULL;
+        const WCHAR *rb = uwp_wstr_chr( prop_rel + 7, L']' );
+        const WCHAR *sl = rb ? uwp_wstr_chr( rb + 1, L'/' ) : NULL;
         if (rb && sl && rb > prop_rel + 7 && sl > rb + 1 && sl[1])
         {
             WCHAR owner_cls[256];
@@ -1209,20 +1235,20 @@ static void xbf_uid_pri_prop_cb( const WCHAR *prop_rel, const WCHAR *val, void *
                 memcpy( owner_cls + ns_len + 1, rb + 1, ty_len * sizeof(WCHAR) );
                 owner_cls[ns_len + 1 + ty_len] = 0;
 
-                if (!wcscmp( owner_cls, L"Windows.UI.Xaml.Automation.AutomationProperties" ))
+                if (uwp_wstr_equal( owner_cls, L"Windows.UI.Xaml.Automation.AutomationProperties" ))
                 {
-                    if (!wcscmp( prop_name, L"Name" ))
+                    if (uwp_wstr_equal( prop_name, L"Name" ))
                         uwp_elem_set_automation_name( el, val );
                 }
-                else if (!wcscmp( owner_cls, L"Windows.UI.Xaml.Controls.ToolTipService" ))
+                else if (uwp_wstr_equal( owner_cls, L"Windows.UI.Xaml.Controls.ToolTipService" ))
                 {
                     /* ToolTip text should not replace visible control content */
                 }
-                else if (wcsncmp( owner_cls, L"Windows.UI.Xaml.", 16 ) != 0)
+                else if (!uwp_wstr_prefix_equal( owner_cls, L"Windows.UI.Xaml.", 16 ))
                 {
                     if (ac->ao)
                         uwp_set_custom_xaml_member( ac->ao, owner_cls, prop_name, ac->target, val );
-                    if (uid_prop_is_display_text( prop_name ) && !uwp_has_text( el ) &&
+                    if (uid_prop_id_is_display_text( uwp_dp_name_id( prop_name ) ) && !uwp_has_text( el ) &&
                         (!el->content || el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TEXT_BLOCK))
                         uwp_elem_set_text( el, val );
                 }
@@ -1231,12 +1257,9 @@ static void xbf_uid_pri_prop_cb( const WCHAR *prop_rel, const WCHAR *val, void *
         return;
     }
 
-    if (!wcscmp( prop_rel, L"AutomationProperties.Name" ))
+    switch (prop_id)
     {
-        uwp_elem_set_automation_name( el, val );
-        return;
-    }
-    if (!wcscmp( prop_rel, L"Tag" ))
+    case UWP_DPID_Tag:
     {
         IInspectable *boxed = box_string_value( val );
         if (boxed)
@@ -1247,32 +1270,42 @@ static void xbf_uid_pri_prop_cb( const WCHAR *prop_rel, const WCHAR *val, void *
         }
         return;
     }
-    if (!wcscmp( prop_rel, L"ToolTipService.ToolTip" ))
-        return;
-    if (!wcscmp( prop_rel, L"FontFamily" ))
-    {
+    case UWP_DPID_FontFamily:
         uwp_elem_set_font_family( el, val );
         return;
+    case UWP_DPID_Header:
+        if (uwp_is_calendar_date_picker( el ))
+        {
+            struct uwp_nav_ext *ne = uwp_elem_ensure_nav( el );
+            if (ne) lstrcpynW( ne->cdp_header, val, ARRAY_SIZE(ne->cdp_header) );
+            return;
+        }
+        break;
+    case UWP_DPID_PlaceholderText:
+        if (uwp_is_calendar_date_picker( el ))
+        {
+            struct uwp_nav_ext *ne = uwp_elem_ensure_nav( el );
+            if (ne) lstrcpynW( ne->cdp_placeholder, val, ARRAY_SIZE(ne->cdp_placeholder) );
+            if (!ne || !ne->cdp_has_date) uwp_elem_set_text( el, val );
+            return;
+        }
+        break;
+    default:
+        break;
     }
-    if (uwp_is_calendar_date_picker( el ) && !wcscmp( prop_rel, L"Header" ))
+    if (uwp_wstr_equal( prop_rel, L"AutomationProperties.Name" ))
     {
-        struct uwp_nav_ext *ne = uwp_elem_ensure_nav( el );
-        if (ne) lstrcpynW( ne->cdp_header, val, ARRAY_SIZE(ne->cdp_header) );
+        uwp_elem_set_automation_name( el, val );
         return;
     }
-    if (uwp_is_calendar_date_picker( el ) && !wcscmp( prop_rel, L"PlaceholderText" ))
-    {
-        struct uwp_nav_ext *ne = uwp_elem_ensure_nav( el );
-        if (ne) lstrcpynW( ne->cdp_placeholder, val, ARRAY_SIZE(ne->cdp_placeholder) );
-        if (!ne || !ne->cdp_has_date) uwp_elem_set_text( el, val );
+    if (uwp_wstr_equal( prop_rel, L"ToolTipService.ToolTip" ))
         return;
-    }
-    if (uid_prop_is_display_text( prop_rel ))
+    if (uid_prop_id_is_display_text( prop_id ))
     {
         if (!uwp_has_text( el ) && (!el->content || el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TEXT_BLOCK))
             uwp_elem_set_text( el, val );
     }
-    if (el->outer && ac->ao && !(el->class_flags & UWP_CF_UWP_PREFIX) && !wcschr( prop_rel, L'/' ))
+    if (el->outer && ac->ao && !(el->class_flags & UWP_CF_UWP_PREFIX) && !uwp_wstr_chr( prop_rel, L'/' ))
         uwp_set_custom_xaml_member( ac->ao, el->class_name, prop_rel, ac->target, val );
 }
 
@@ -1436,7 +1469,7 @@ static void xbf_apply_known_text_and_control_prop( struct xbf_ctx *ctx, struct u
         {
             WCHAR face[64] = {0};
             const WCHAR *ff_spec = sval;
-            if (is_res_ref || !wcschr( sval, L'#' ))
+            if (is_res_ref || !uwp_wstr_chr( sval, L'#' ))
             {
                 struct uwp_rd_entry *fe = NULL;
                 if (xbf_rd_find_cached( ctx, ctx ? ctx->target_rd : NULL, el, sval, &fe, NULL ) &&
@@ -1579,7 +1612,7 @@ static void xbf_apply_custom_prop( struct xbf_ctx *ctx, struct uwp_element *el,
         else if (sval && sval[0]) el->is_checked = !wcsicmp( sval, L"True" ) ? 1 : 0;
         else el->is_checked = (num != 0.0) ? 1 : 0;
     }
-    xbf_apply_nav_prop_name( ctx, el, pi->name, vt, num, sval, is_res_ref, NULL, NULL );
+    xbf_apply_nav_prop_name( ctx, el, pi->name, uwp_dp_name_id( pi->name ), vt, num, sval, is_res_ref, NULL, NULL );
 
     if (uwp_wstr_equal( pi->name, L"Name" ) && sval && sval[0] && !el->name[0])
     {

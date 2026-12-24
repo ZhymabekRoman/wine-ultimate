@@ -5984,6 +5984,215 @@ static void test_NameInternFindName(void)
     IInspectable_Release( root );
 }
 
+static void test_ElementPredicateCacheBits(void)
+{
+    BOOL (WINAPI *p_set_name)( void *, const WCHAR * ) = NULL;
+    BOOL (WINAPI *p_name_flags)( void *, UINT64 * ) = NULL;
+    BOOL (WINAPI *p_predicates)( void *, UINT64 * ) = NULL;
+    BOOL (WINAPI *p_cls_flags)( void *, UINT64 * ) = NULL;
+    BOOL (WINAPI *p_setup)( void *, void *, const WCHAR * ) = NULL;
+    HRESULT (WINAPI *p_create)( const WCHAR *, void ** ) = NULL;
+    int (WINAPI *p_dp_id)( const WCHAR * ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void *el = NULL, *parent = NULL, *child = NULL;
+    UINT64 f[2], pred[6], cf[2];
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_set_name = (void *)GetProcAddress( hmod, "uwp_test_elem_set_name_raw" );
+    p_name_flags = (void *)GetProcAddress( hmod, "uwp_test_elem_name_flags" );
+    p_predicates = (void *)GetProcAddress( hmod, "uwp_test_elem_predicates" );
+    p_cls_flags = (void *)GetProcAddress( hmod, "uwp_test_element_class_flags" );
+    p_setup = (void *)GetProcAddress( hmod, "uwp_test_setup_named_child" );
+    p_create = (void *)GetProcAddress( hmod, "uwp_element_create_typed" );
+    p_dp_id = (void *)GetProcAddress( hmod, "uwp_test_dp_name_id" );
+    ok( !!p_set_name && !!p_name_flags && !!p_predicates && !!p_cls_flags &&
+        !!p_setup && !!p_create && !!p_dp_id, "element predicate cache hooks missing\n" );
+    if (!p_set_name || !p_name_flags || !p_predicates || !p_cls_flags ||
+        !p_setup || !p_create || !p_dp_id) return;
+
+    hr = p_create( L"Windows.UI.Xaml.Controls.Grid", (void **)&el );
+    ok( hr == S_OK && el != NULL, "create Grid hr %#lx\n", hr );
+    if (!el) return;
+
+    ok( p_set_name( el, L"SettingsItem" ) && p_name_flags( el, f ) &&
+        (f[1] & (1ULL << 0)), "SettingsItem name flag missing (%#llx)\n", (unsigned long long)f[1] );
+    ok( p_set_name( el, L"MainSearchBox" ) && p_name_flags( el, f ) &&
+        (f[1] & (1ULL << 1)) && !(f[1] & (1ULL << 0)),
+        "SearchBox rename flags stale/missing (%#llx)\n", (unsigned long long)f[1] );
+    ok( p_set_name( el, L"InputSuggestBox" ) && p_name_flags( el, f ) &&
+        (f[1] & (1ULL << 2)) && !(f[1] & (1ULL << 1)),
+        "SuggestBox name flag wrong (%#llx)\n", (unsigned long long)f[1] );
+    ok( p_set_name( el, L"FooterMenuItemsHost" ) && p_name_flags( el, f ) &&
+        (f[1] & (1ULL << 6)) && (f[1] & (1ULL << 8)) && !(f[1] & (1ULL << 5)),
+        "FooterMenuItemsHost flags wrong (%#llx)\n", (unsigned long long)f[1] );
+    ok( p_set_name( el, L"MenuItemsHost" ) && p_name_flags( el, f ) &&
+        (f[1] & (1ULL << 5)) && (f[1] & (1ULL << 7)) && !(f[1] & (1ULL << 8)),
+        "MenuItemsHost flags wrong (%#llx)\n", (unsigned long long)f[1] );
+    ok( p_set_name( el, L"TogglePaneButton" ) && p_name_flags( el, f ) &&
+        (f[1] & (1ULL << 3)), "TogglePaneButton flag missing (%#llx)\n", (unsigned long long)f[1] );
+    ok( p_set_name( el, L"CloseButton" ) && p_name_flags( el, f ) &&
+        (f[1] & (1ULL << 4)) && !(f[1] & (1ULL << 3)),
+        "CloseButton flag wrong (%#llx)\n", (unsigned long long)f[1] );
+    ok( p_set_name( el, L"ContentRoot" ) && p_name_flags( el, f ) && (f[1] & (1ULL << 9)) &&
+        p_set_name( el, L"TabRow" ) && p_name_flags( el, f ) && (f[1] & (1ULL << 10)) &&
+        p_set_name( el, L"InitialsTextBlock" ) && p_name_flags( el, f ) && (f[1] & (1ULL << 11)) &&
+        p_set_name( el, L"RootSplitView" ) && p_name_flags( el, f ) && (f[1] & (1ULL << 12)) &&
+        p_set_name( el, L"ContentRootGrid" ) && p_name_flags( el, f ) && (f[1] & (1ULL << 13)) &&
+        p_set_name( el, L"RootGrid" ) && p_name_flags( el, f ) && (f[1] & (1ULL << 14)) &&
+        p_set_name( el, L"DialogSpace" ) && p_name_flags( el, f ) && (f[1] & (1ULL << 15)) &&
+        p_set_name( el, L"CommandSpace" ) && p_name_flags( el, f ) && (f[1] & (1ULL << 16)) &&
+        p_set_name( el, L"PrimaryButton" ) && p_name_flags( el, f ) && (f[1] & (1ULL << 17)) &&
+        p_set_name( el, L"SecondaryButton" ) && p_name_flags( el, f ) && (f[1] & (1ULL << 18)) &&
+        p_set_name( el, L"TabListView" ) && p_name_flags( el, f ) && (f[1] & (1ULL << 19)),
+        "template part name flags missing\n" );
+    ok( p_set_name( el, L"PlainName" ) && p_name_flags( el, f ) && !f[1] && f[0],
+        "unknown name must have no flags but keep intern id (%#llx %#llx)\n",
+        (unsigned long long)f[0], (unsigned long long)f[1] );
+    ok( p_set_name( el, L"" ) && p_name_flags( el, f ) && !f[0] && !f[1],
+        "empty name must clear id and flags (%#llx %#llx)\n",
+        (unsigned long long)f[0], (unsigned long long)f[1] );
+    ok( p_predicates( el, pred ) && pred[0] == 0 && pred[1] == 0 && pred[2] == 0 &&
+        pred[3] == 0 && pred[4] == 0 && pred[5] == 0,
+        "plain Grid predicates must be false (%llu %llu %llu %llu %llu)\n",
+        (unsigned long long)pred[0], (unsigned long long)pred[1], (unsigned long long)pred[2],
+        (unsigned long long)pred[3], (unsigned long long)pred[4] );
+
+    ok( p_set_name( el, L"HeaderSearchBox" ) && p_predicates( el, pred ) &&
+        pred[1] == 1 && (pred[5] & (1ULL << 1)),
+        "SearchBox name must drive uwp_is_text_input (pred=%llu flags=%#llx)\n",
+        (unsigned long long)pred[1], (unsigned long long)pred[5] );
+    ok( p_set_name( el, L"SuggestBox" ) && p_predicates( el, pred ) && pred[1] == 1,
+        "SuggestBox name must drive uwp_is_text_input\n" );
+    IInspectable_Release( (IInspectable *)el );
+    el = NULL;
+
+#define TST_CREATE_CLS(cls) do { \
+        hr = p_create( (cls), (void **)&el ); \
+        ok( hr == S_OK && el != NULL, "create %s hr %#lx\n", debugstr_w(cls), hr ); \
+        if (!el) return; \
+        ok( p_cls_flags( el, cf ), "class flag sync failed for %s\n", debugstr_w(cls) ); \
+    } while (0)
+
+    TST_CREATE_CLS( L"Microsoft.UI.Xaml.Controls.TwoPaneView" );
+    ok( (cf[1] & (1ULL << 24)) && (cf[1] & (1ULL << 62)) &&
+        p_predicates( el, pred ) && pred[0] == 1,
+        "TwoPaneView class bit/predicate missing (%#llx)\n", (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Microsoft.UI.Xaml.Controls.AnimatedIcon" );
+    ok( (cf[1] & (1ULL << 25)) && (cf[1] & (1ULL << 57)) &&
+        p_predicates( el, pred ) && pred[2] == 1,
+        "AnimatedIcon class bit/predicate missing (%#llx)\n", (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Windows.UI.Xaml.Controls.AnimatedIconSource" );
+    ok( !(cf[1] & (1ULL << 57)) && p_predicates( el, pred ) && pred[2] == 0,
+        "AnimatedIconSource must not match animated icon predicate (%#llx)\n", (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Windows.UI.Xaml.Controls.AnimatedIcon" );
+    ok( (cf[1] & (1ULL << 57)) && !(cf[1] & (1ULL << 25)) &&
+        p_predicates( el, pred ) && pred[2] == 1,
+        "substring AnimatedIcon predicate mismatch (%#llx)\n", (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Windows.UI.Xaml.DeferredElement" );
+    ok( (cf[1] & (1ULL << 49)) != 0, "DeferredElement exact bit missing (%#llx)\n", (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Windows.UI.Xaml.Media.ThemeShadow" );
+    ok( (cf[1] & (1ULL << 50)) != 0, "ThemeShadow exact bit missing (%#llx)\n", (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Microsoft.UI.Xaml.Controls.TabView" );
+    ok( (cf[1] & (1ULL << 51)) && !(cf[1] & (1ULL << 52)) && !(cf[1] & (1ULL << 53)) &&
+        (cf[0] & (1ULL << 36)) && p_predicates( el, pred ) && pred[4] == 1,
+        "TabView bits mismatch (%#llx %#llx)\n",
+        (unsigned long long)cf[0], (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Microsoft.UI.Xaml.Controls.TabViewItem" );
+    ok( (cf[1] & (1ULL << 51)) && (cf[1] & (1ULL << 52)) && !(cf[0] & (1ULL << 36)) &&
+        p_predicates( el, pred ) && pred[4] == 0,
+        "TabViewItem bits mismatch (%#llx %#llx)\n",
+        (unsigned long long)cf[0], (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Microsoft.UI.Xaml.Controls.TabViewListView" );
+    ok( (cf[1] & (1ULL << 51)) && (cf[1] & (1ULL << 53)) && !(cf[0] & (1ULL << 36)),
+        "TabViewListView bits mismatch (%#llx %#llx)\n",
+        (unsigned long long)cf[0], (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Windows.UI.Xaml.Controls.StackPanel" );
+    ok( (cf[1] & (1ULL << 54)) && (cf[1] & (1ULL << 55)),
+        "Panel/StackPanel substring bits missing (%#llx)\n", (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Windows.UI.Xaml.Controls.RadioButton" );
+    ok( (cf[1] & (1ULL << 58)) != 0, "RadioButton exact bit missing (%#llx)\n", (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Windows.UI.Xaml.Controls.Viewbox" );
+    ok( (cf[1] & (1ULL << 59)) != 0, "Viewbox substring bit missing (%#llx)\n", (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Windows.UI.Xaml.Data.Binding" );
+    ok( (cf[1] & (1ULL << 61)) != 0, "UWP Binding exact bit missing (%#llx)\n", (unsigned long long)cf[1] );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+
+    TST_CREATE_CLS( L"Windows.UI.Xaml.Controls.TextBox" );
+    ok( p_predicates( el, pred ) && pred[1] == 1, "TextBox class flag must satisfy text input predicate\n" );
+    IInspectable_Release( (IInspectable *)el ); el = NULL;
+#undef TST_CREATE_CLS
+
+    hr = p_create( L"Windows.UI.Xaml.Controls.Grid", (void **)&parent );
+    hr = p_create( L"Windows.UI.Xaml.Controls.Button", (void **)&child );
+    ok( hr == S_OK && parent && child, "create parent/child hr %#lx\n", hr );
+    if (parent && child)
+    {
+        ok( p_set_name( parent, L"SettingsItem" ) && p_setup( parent, child, L"ChildName" ),
+            "SettingsItem parent setup failed\n" );
+        ok( p_predicates( child, pred ) && pred[3] == 1,
+            "child must see SettingsItem ancestor predicate\n" );
+        ok( p_set_name( parent, L"RenamedParent" ) && p_predicates( child, pred ) && pred[3] == 0,
+            "renamed parent must clear SettingsItem ancestor predicate\n" );
+    }
+    if (child) IInspectable_Release( (IInspectable *)child );
+    if (parent) IInspectable_Release( (IInspectable *)parent );
+
+    {
+        static const WCHAR *const ids[] =
+        {
+            L"Opacity", L"MaxLines", L"TextWrapping", L"FontWeight", L"TextAlignment",
+            L"FlowDirection", L"MinWidth", L"MaxWidth", L"MinHeight", L"MaxHeight",
+            L"Label", L"ButtonText", L"Description", L"Converter", L"ConverterParameter",
+            L"SelectionBoxItem", L"FallbackIconSource", L"Child", L"Children", L"Items",
+            L"MergedDictionaries", L"ThemeDictionaries", L"RowDefinitions",
+            L"ColumnDefinitions", L"KeyboardAccelerators", L"Resources", L"ContextFlyout",
+            L"Pane", L"MinWideModeWidth", L"MinTallModeHeight", L"Pane1", L"Pane2",
+        };
+        size_t i;
+        int prev = p_dp_id( L"Width" );
+
+        ok( prev != 0 && p_dp_id( L"Opacity" ) != 0 &&
+            p_dp_id( L"Pane1" ) != 0 && p_dp_id( L"Pane2" ) != 0 &&
+            p_dp_id( L"Pane1" ) != p_dp_id( L"Pane2" ) &&
+            p_dp_id( L"NoSuchPropertyXYZ" ) == 0,
+            "extended DP ids missing or unstable\n" );
+        for (i = 0; i < ARRAY_SIZE(ids); i++)
+        {
+            int id = p_dp_id( ids[i] );
+            if (!id || id == prev) break;
+            prev = id;
+        }
+        ok( i == ARRAY_SIZE(ids), "extended DP id %s missing/duplicate\n",
+            i < ARRAY_SIZE(ids) ? debugstr_w( ids[i] ) : "" );
+    }
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -6024,6 +6233,7 @@ START_TEST(xaml)
     test_DpNameDispatchMap();
     test_ClassFlagsPlanHashFilter();
     test_NameInternFindName();
+    test_ElementPredicateCacheBits();
     test_DispatcherTimerProjectionLayout();
     test_ElementFaceRuntimeClassName();
     test_ViewboxFacePutChild();

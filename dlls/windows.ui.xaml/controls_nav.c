@@ -159,7 +159,7 @@ void uwp_nav_set_pane_open( struct uwp_element *nav, BOOL open )
     AcquireSRWLockShared( &nav->dp_lock );
     for (i = 0; i < nav->dp_cnt; i++)
     {
-        if (!wcscmp( xaml_dp_get_name( nav->dp_store[i].dp ), L"IsPaneOpen" ))
+        if (xaml_dp_get_id( nav->dp_store[i].dp ) == UWP_DPID_IsPaneOpen)
         {
             is_open_dp = nav->dp_store[i].dp;
             IUnknown_AddRef( (IUnknown *)is_open_dp );
@@ -867,11 +867,13 @@ void uwp_tabview_compute_rects( const RECT *trc, int count, int idx, RECT *pill_
 
 static struct uwp_element *uwp_find_named_child( struct uwp_element *owner, const WCHAR *name )
 {
+    UINT32 want_id;
     int i;
     if (!owner || !name) return NULL;
+    want_id = uwp_name_lookup_id( name );
     for (i = 0; i < owner->named_cnt; i++)
     {
-        if (owner->named_elems[i] && !wcscmp( owner->named_elems[i]->name, name ))
+        if (owner->named_elems[i] && uwp_elem_name_matches( owner->named_elems[i], name, want_id ))
             return owner->named_elems[i];
     }
     return NULL;

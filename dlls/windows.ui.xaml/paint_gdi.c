@@ -341,7 +341,7 @@ static void uwp_paint_element( HDC hdc, struct uwp_element *el )
         }
     }
 
-    if (wcsstr( el->class_name, L"AnimatedIcon" ) && !wcsstr( el->class_name, L"Source" ) && !el->content && !el->children_coll)
+    if ((el->class_flags2 & UWP_CF2_ANIMATED_ICON_PRED) && !el->content && !el->children_coll)
     {
         IInspectable *fb_src = NULL;
         struct uwp_element *src_el = NULL;
@@ -353,7 +353,7 @@ static void uwp_paint_element( HDC hdc, struct uwp_element *el )
             AcquireSRWLockShared( &el->dp_lock );
             for (di = 0; di < el->dp_cnt; di++)
             {
-                if (!wcscmp( xaml_dp_get_name( el->dp_store[di].dp ), L"FallbackIconSource" ) && el->dp_store[di].value)
+                if (xaml_dp_get_id( el->dp_store[di].dp ) == UWP_DPID_FallbackIconSource && el->dp_store[di].value)
                 {
                     fb_src = el->dp_store[di].value;
                     IInspectable_AddRef( fb_src );
@@ -492,7 +492,7 @@ static void uwp_paint_element( HDC hdc, struct uwp_element *el )
         }
 
         if (el->template_root && el->template_root != el && !(el->class_flags & UWP_CF_UWP_PREFIX) &&
-            (wcscmp( el->template_root->class_name, L"Windows.UI.Xaml.Controls.ContentPresenter" ) ||
+            (!(el->template_root->class_flags2 & UWP_CF2_CONTENT_PRESENTER_CURRENT) ||
              el->template_root->children_coll || el->template_root->content || el->template_root->has_bg))
         {
             uwp_paint_element( hdc, el->template_root );

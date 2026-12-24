@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "private.h"
+#include "uwp_types.h"
 #include "app_private.h"
 #include "wine/winrt_tracker_face.h"
 
@@ -81,7 +82,7 @@ static int rd_find_entry( struct xaml_resource_dictionary *impl, void *key )
     int i, found = -1;
     for (i = 0; i < impl->entry_count; i++)
     {
-        if (ks && impl->entries[i].key_str && !wcscmp( ks, impl->entries[i].key_str ))
+        if (ks && impl->entries[i].key_str && uwp_wstr_equal( ks, impl->entries[i].key_str ))
         {
             found = i;
             break;

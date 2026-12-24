@@ -110,7 +110,7 @@ HRESULT WINAPI uwp_cc_put_Content( void *iface, void *val )
         if (uwp_is_nav_settings_item( impl ))
         {
             uwp_elem_clear_text( impl );
-            if (!wcscmp( impl->name, L"SettingsItem" ))
+            if (impl->name_flags & UWP_NF_SETTINGS_ITEM)
                 impl->visibility = 1;
             return S_OK;
         }
@@ -324,8 +324,9 @@ void uwp_toggle_button_set_checked( struct uwp_element *btn, int checked, BOOL f
         for (i = 0; i < btn->dc_bound_dp_cnt; i++)
         {
             const WCHAR *dpn = xaml_dp_get_name( btn->dc_bound_dps[i].dp );
+            int dp_id = xaml_dp_get_id( btn->dc_bound_dps[i].dp );
             struct uwp_element *bel = btn->dc_bound_dps[i].binding;
-            if (!wcscmp( dpn, L"IsChecked" ) || !wcscmp( dpn, L"IsSelected" ))
+            if (dp_id == UWP_DPID_IsChecked || dp_id == UWP_DPID_IsSelected)
             {
                 IInspectable *src = (bel && bel->data_context) ? bel->data_context : btn->data_context;
                 HSTRING h_path = NULL;
@@ -367,9 +368,9 @@ void uwp_toggle_button_set_checked( struct uwp_element *btn, int checked, BOOL f
             AcquireSRWLockShared( &btn->dp_lock );
             for (i = 0; i < btn->dp_cb_cnt && cb_cnt < (int)ARRAY_SIZE(cbs); i++)
             {
-                const WCHAR *dpn = xaml_dp_get_name( btn->dp_cbs[i].dp );
+                int dp_id = xaml_dp_get_id( btn->dp_cbs[i].dp );
                 if (btn->dp_cbs[i].callback &&
-                    (!wcscmp( dpn, L"IsChecked" ) || !wcscmp( dpn, L"IsSelected" )))
+                    (dp_id == UWP_DPID_IsChecked || dp_id == UWP_DPID_IsSelected))
                 {
                     cbs[cb_cnt] = (struct xaml_event_handler *)btn->dp_cbs[i].callback;
                     cb_dps[cb_cnt] = btn->dp_cbs[i].dp;

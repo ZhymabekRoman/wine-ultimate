@@ -189,7 +189,7 @@ static void uwp_register_bundled_font_file( const WCHAR *rel_or_uri, const WCHAR
     if (!wcsnicmp( p, L"ms-appx:///", 11 )) p += 11;
     else if (!wcsnicmp( p, L"ms-appx://", 10 ))
     {
-        const WCHAR *s = wcschr( p + 10, L'/' );
+        const WCHAR *s = uwp_wstr_chr( p + 10, L'/' );
         p = s ? (s + 1) : (p + 10);
     }
     while (*p == L'/' || *p == L'\\') p++;
@@ -292,7 +292,7 @@ void uwp_resolve_font_family_for_text( const WCHAR *raw_spec, const WCHAR *text,
     while (*p)
     {
         WCHAR seg[256] = {0}, cand[64] = {0};
-        const WCHAR *comma = wcschr( p, L',' );
+        const WCHAR *comma = uwp_wstr_chr( p, L',' );
         const WCHAR *hash;
         size_t len = comma ? (size_t)(comma - p) : wcslen( p );
 
@@ -325,7 +325,7 @@ void uwp_resolve_font_family_for_text( const WCHAR *raw_spec, const WCHAR *text,
             continue;
         }
 
-        hash = wcschr( seg, L'#' );
+        hash = uwp_wstr_chr( seg, L'#' );
         if (hash)
         {
             WCHAR font_path[256] = {0};

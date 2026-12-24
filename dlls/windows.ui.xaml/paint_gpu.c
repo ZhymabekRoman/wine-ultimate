@@ -46,7 +46,7 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
            (void *)(el ? el->children_coll : NULL), (void *)(el ? el->content : NULL) );
     if (!el || !el->has_bounds || el->visibility != 0 || el->opacity <= 0.005) return;
     if (el->kind == UWP_KIND_POPUP) return;
-    if (!wcscmp( el->class_name, L"Windows.UI.Xaml.DeferredElement" ) && !el->content && !el->children_coll)
+    if ((el->class_flags2 & UWP_CF2_DEFERRED_EXACT) && !el->content && !el->children_coll)
     {
         /* Tab container mirror: the native TabView virtualizes tab headers as
          * DeferredElement placeholders with no mirrored subtree.  Paint the
@@ -56,7 +56,7 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
         struct uwp_element *tv = NULL;
         int idx = -1, i2;
         if (strip && strip->children_coll &&
-            (wcsstr( strip->class_name, L"Panel" ) || wcsstr( strip->class_name, L"View" )))
+            (strip->class_flags2 & (UWP_CF2_PANEL_SUB | UWP_CF2_VIEW_SUB)))
         {
             struct uwp_vec_view *sv = CONTAINING_RECORD( strip->children_coll, struct uwp_vec_view, IInspectable_iface );
             unsigned int kk;
@@ -74,8 +74,9 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
                 for (q = 0; q < scope->named_cnt; q++)
                 {
                     struct uwp_element *ne = scope->named_elems[q];
-                    if (ne && wcsstr( ne->class_name, L"TabView" ) &&
-                        !wcsstr( ne->class_name, L"TabViewItem" ) && !wcsstr( ne->class_name, L"TabViewListView" ))
+                    if (ne && (ne->class_flags2 & UWP_CF2_TABVIEW_ANY_SUB) &&
+                        !(ne->class_flags2 & UWP_CF2_TABVIEW_ITEM_SUB) &&
+                        !(ne->class_flags2 & UWP_CF2_TABVIEW_LISTVIEW_SUB))
                     {
                         tv = ne;
                         break;
@@ -436,7 +437,7 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
     }
 
     if (el->parent &&
-        (!wcscmp( el->parent->name, L"MenuItemsHost" ) || !wcscmp( el->parent->name, L"FooterMenuItemsHost" )))
+        (el->parent->name_flags & (UWP_NF_MENU_ITEMS_HOST | UWP_NF_FOOTER_MENU_ITEMS_HOST)))
     {
         paint_gpu_nav_item( ctx, el );
         return;
@@ -951,7 +952,7 @@ static void uwp_gpu_paint_flyout_popup( ID3D11DeviceContext *ctx, int width, int
     {
         struct uwp_element *ch = uwp_elem_from_any( children->items[i] );
         if (!ch || ch->visibility != 0 || uwp_is_accelerator( ch )) continue;
-        if (!wcscmp( ch->class_name, L"Windows.UI.Xaml.DeferredElement" )) continue;
+        if (ch->class_flags2 & UWP_CF2_DEFERRED_EXACT) continue;
         if (uwp_is_separator( ch ))
         {
             if (item_cnt == 0 || uwp_is_separator( items[item_cnt - 1] )) continue;

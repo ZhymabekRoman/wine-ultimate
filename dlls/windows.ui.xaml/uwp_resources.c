@@ -514,7 +514,7 @@ BOOL uwp_unbox_enum_int32( IInspectable *obj, INT32 *out_val, BOOL allow_plain_i
         if (SUCCEEDED(IInspectable_GetRuntimeClassName( obj, &hcls )) && hcls)
         {
             cls = WindowsGetStringRawBuffer( hcls, NULL );
-            if (cls && wcsstr( cls, L"IReference`1<" ) &&
+            if (cls && uwp_wstr_substr( cls, L"IReference`1<" ) &&
                 SUCCEEDED(IInspectable_GetIids( obj, &cnt, &iids )) && iids)
             {
                 for (k = 0; k < cnt; k++)
@@ -1683,11 +1683,11 @@ BOOL uwp_resolve_brush_or_color( struct uwp_rd_bucket *start_bucket, struct uwp_
     /* Fall back for standard Button / DropDownButton theme brush keys only on miss */
     if (!scope_el || !scope_el->is_accent_style)
     {
-        if (!wcscmp( key, L"ButtonBackground" ) || !wcscmp( key, L"DropDownButtonBackground" ))
+        if (uwp_wstr_equal( key, L"ButtonBackground" ) || uwp_wstr_equal( key, L"DropDownButtonBackground" ))
             fallback_key = L"ControlFillColorDefaultBrush";
-        else if (!wcscmp( key, L"ButtonForeground" ) || !wcscmp( key, L"DropDownButtonForeground" ))
+        else if (uwp_wstr_equal( key, L"ButtonForeground" ) || uwp_wstr_equal( key, L"DropDownButtonForeground" ))
             fallback_key = L"TextFillColorPrimaryBrush";
-        else if (!wcscmp( key, L"ButtonBorderBrush" ) || !wcscmp( key, L"DropDownButtonBorderBrush" ))
+        else if (uwp_wstr_equal( key, L"ButtonBorderBrush" ) || uwp_wstr_equal( key, L"DropDownButtonBorderBrush" ))
             fallback_key = L"ControlStrokeColorDefaultBrush";
         if (fallback_key &&
             uwp_rd_find_entry( start_bucket, scope_el, fallback_key, depth + 1, &e, &found_b ) && e)

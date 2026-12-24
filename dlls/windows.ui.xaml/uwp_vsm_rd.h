@@ -229,22 +229,22 @@ static inline UINT64 uwp_cf_compute_flags( const WCHAR *cls )
 {
     UINT64 f = 0;
     if (!cls || !cls[0]) return 0;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Media.CompositionTarget" ) ||
-        !wcscmp( cls, L"Microsoft.UI.Xaml.Media.CompositionTarget" )) f |= UWP_FF_COMP_TARGET;
-    if (wcsstr( cls, L"Control" ) || wcsstr( cls, L"Source" ) || wcsstr( cls, L"Box" ) ||
-        wcsstr( cls, L"Item" ) || wcsstr( cls, L"View" ) || wcsstr( cls, L"Panel" ) ||
-        wcsstr( cls, L"Button" ) || wcsstr( cls, L"Selector" ) || wcsstr( cls, L"Flyout" ) ||
-        wcsstr( cls, L"Separator" ) || wcsstr( cls, L"Trigger" ) || wcsstr( cls, L"Transition" ) ||
-        wcsstr( cls, L"Extension" ) || wcsstr( cls, L"BitmapSource" ) || wcsstr( cls, L"Accelerator" ) ||
-        wcsstr( cls, L"Command" ) || wcsstr( cls, L"Timer" ) || wcsstr( cls, L"Configuration" ) ||
-        wcsstr( cls, L"Collection" ) || wcsstr( cls, L"Shadow" ))
+    if (uwp_wstr_equal( cls, L"Windows.UI.Xaml.Media.CompositionTarget" ) ||
+        uwp_wstr_equal( cls, L"Microsoft.UI.Xaml.Media.CompositionTarget" )) f |= UWP_FF_COMP_TARGET;
+    if (uwp_wstr_substr( cls, L"Control" ) || uwp_wstr_substr( cls, L"Source" ) || uwp_wstr_substr( cls, L"Box" ) ||
+        uwp_wstr_substr( cls, L"Item" ) || uwp_wstr_substr( cls, L"View" ) || uwp_wstr_substr( cls, L"Panel" ) ||
+        uwp_wstr_substr( cls, L"Button" ) || uwp_wstr_substr( cls, L"Selector" ) || uwp_wstr_substr( cls, L"Flyout" ) ||
+        uwp_wstr_substr( cls, L"Separator" ) || uwp_wstr_substr( cls, L"Trigger" ) || uwp_wstr_substr( cls, L"Transition" ) ||
+        uwp_wstr_substr( cls, L"Extension" ) || uwp_wstr_substr( cls, L"BitmapSource" ) || uwp_wstr_substr( cls, L"Accelerator" ) ||
+        uwp_wstr_substr( cls, L"Command" ) || uwp_wstr_substr( cls, L"Timer" ) || uwp_wstr_substr( cls, L"Configuration" ) ||
+        uwp_wstr_substr( cls, L"Collection" ) || uwp_wstr_substr( cls, L"Shadow" ))
         f |= UWP_FF_COMPOSABLE_FALLBACK;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.PropertyPath" )) f |= UWP_FF_PROP_PATH;
-    else if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.SymbolIcon" )) f |= UWP_FF_SYMBOL_ICON;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.UIElement" )) f |= UWP_FF_UIELEMENT;
-    else if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.Button" )) f |= UWP_FF_BUTTON;
-    else if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.ToggleMenuFlyoutItem" ) ||
-             !wcscmp( cls, L"Windows.UI.Xaml.Controls.Primitives.ToggleButton" ))
+    if (uwp_wstr_equal( cls, L"Windows.UI.Xaml.PropertyPath" )) f |= UWP_FF_PROP_PATH;
+    else if (uwp_wstr_equal( cls, L"Windows.UI.Xaml.Controls.SymbolIcon" )) f |= UWP_FF_SYMBOL_ICON;
+    if (uwp_wstr_equal( cls, L"Windows.UI.Xaml.UIElement" )) f |= UWP_FF_UIELEMENT;
+    else if (uwp_wstr_equal( cls, L"Windows.UI.Xaml.Controls.Button" )) f |= UWP_FF_BUTTON;
+    else if (uwp_wstr_equal( cls, L"Windows.UI.Xaml.Controls.ToggleMenuFlyoutItem" ) ||
+             uwp_wstr_equal( cls, L"Windows.UI.Xaml.Controls.Primitives.ToggleButton" ))
         f |= UWP_FF_TOGGLE_BTN_OR_MENU;
     return f;
 }

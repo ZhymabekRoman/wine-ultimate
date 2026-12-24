@@ -259,6 +259,184 @@ enum uwp_elem_kind
 #define UWP_CF2_SPLITVIEW               (1ULL << 46)
 #define UWP_CF2_CONTENT_PRESENTER       (1ULL << 47)
 #define UWP_CF2_DISPLAY_TEXT_CLASS      (1ULL << 48)
+#define UWP_CF2_DEFERRED_EXACT          (1ULL << 49)
+#define UWP_CF2_THEME_SHADOW_EXACT      (1ULL << 50)
+#define UWP_CF2_TABVIEW_ANY_SUB         (1ULL << 51)
+#define UWP_CF2_TABVIEW_ITEM_SUB        (1ULL << 52)
+#define UWP_CF2_TABVIEW_LISTVIEW_SUB    (1ULL << 53)
+#define UWP_CF2_PANEL_SUB               (1ULL << 54)
+#define UWP_CF2_STACKPANEL_SUB          (1ULL << 55)
+#define UWP_CF2_LISTVIEW_SUB            (1ULL << 56)
+#define UWP_CF2_ANIMATED_ICON_PRED      (1ULL << 57)
+#define UWP_CF2_RADIO_BUTTON_EXACT      (1ULL << 58)
+#define UWP_CF2_VIEWBOX_SUB             (1ULL << 59)
+#define UWP_CF2_VIEW_SUB                (1ULL << 60)
+#define UWP_CF2_UWP_BINDING_EXACT       (1ULL << 61)
+#define UWP_CF2_TWOPANEVIEW_CURRENT     (1ULL << 62)
+#define UWP_CF2_CONTENT_PRESENTER_CURRENT (1ULL << 63)
+/* Class-name predicate bits recomputed from the element's current class_name;
+ * never inherited from a provider base class when an app class name replaces it. */
+#define UWP_CF2_CLASS_NAME_PRED_MASK \
+    (UWP_CF2_DEFERRED_EXACT | UWP_CF2_THEME_SHADOW_EXACT | \
+     UWP_CF2_TABVIEW_ANY_SUB | UWP_CF2_TABVIEW_ITEM_SUB | UWP_CF2_TABVIEW_LISTVIEW_SUB | \
+     UWP_CF2_PANEL_SUB | UWP_CF2_STACKPANEL_SUB | UWP_CF2_LISTVIEW_SUB | \
+     UWP_CF2_ANIMATED_ICON_PRED | UWP_CF2_RADIO_BUTTON_EXACT | \
+     UWP_CF2_VIEWBOX_SUB | UWP_CF2_VIEW_SUB | UWP_CF2_UWP_BINDING_EXACT | \
+     UWP_CF2_TWOPANEVIEW_CURRENT | UWP_CF2_CONTENT_PRESENTER_CURRENT)
+
+/* Cached element-name predicate bits on struct uwp_element::name_flags,
+ * refreshed by uwp_elem_set_name() alongside the interned name_id. */
+#define UWP_NF_SETTINGS_ITEM            (1u << 0)
+#define UWP_NF_SEARCHBOX                (1u << 1)
+#define UWP_NF_SUGGESTBOX               (1u << 2)
+#define UWP_NF_TOGGLE_PANE_BTN          (1u << 3)
+#define UWP_NF_CLOSE_BTN                (1u << 4)
+#define UWP_NF_MENU_ITEMS_HOST          (1u << 5)
+#define UWP_NF_FOOTER_MENU_ITEMS_HOST   (1u << 6)
+#define UWP_NF_MENUITEMS_SUB            (1u << 7)
+#define UWP_NF_FOOTER_MENUITEMS_SUB     (1u << 8)
+#define UWP_NF_CONTENT_ROOT             (1u << 9)
+#define UWP_NF_TAB_ROW                  (1u << 10)
+#define UWP_NF_INITIALS_TEXT_BLOCK      (1u << 11)
+#define UWP_NF_ROOT_SPLITVIEW           (1u << 12)
+#define UWP_NF_CONTENT_ROOT_GRID        (1u << 13)
+#define UWP_NF_ROOT_GRID                (1u << 14)
+#define UWP_NF_DIALOG_SPACE             (1u << 15)
+#define UWP_NF_COMMAND_SPACE            (1u << 16)
+#define UWP_NF_PRIMARY_BUTTON           (1u << 17)
+#define UWP_NF_SECONDARY_BUTTON         (1u << 18)
+#define UWP_NF_TAB_LIST_VIEW            (1u << 19)
+
+#define UWP_DP_NAME_LIST(X) \
+    X(AddTabButtonCommand) \
+    X(AddTabButtonCommandParameter) \
+    X(AutomationId) \
+    X(Background) \
+    X(BorderBrush) \
+    X(BorderThickness) \
+    X(CloseButtonOverlayMode) \
+    X(CloseButtonText) \
+    X(ColumnSpacing) \
+    X(Command) \
+    X(CommandParameter) \
+    X(CompactModeThresholdWidth) \
+    X(CompactPaneLength) \
+    X(Content) \
+    X(CornerRadius) \
+    X(DataContext) \
+    X(Date) \
+    X(DefaultButton) \
+    X(DisplayMemberPath) \
+    X(DisplayMode) \
+    X(ExpandedModeThresholdWidth) \
+    X(Flyout) \
+    X(FontFamily) \
+    X(FontSize) \
+    X(Foreground) \
+    X(FullDescription) \
+    X(Glyph) \
+    X(Header) \
+    X(HeaderPresenter) \
+    X(Height) \
+    X(HelpText) \
+    X(HorizontalAlignment) \
+    X(HorizontalContentAlignment) \
+    X(HorizontalOffset) \
+    X(Icon) \
+    X(ImageSource) \
+    X(IsActive) \
+    X(IsCalendarOpen) \
+    X(IsChecked) \
+    X(IsDropDownOpen) \
+    X(IsEnabled) \
+    X(IsExpanded) \
+    X(IsLightDismissEnabled) \
+    X(IsOn) \
+    X(IsOpen) \
+    X(IsPaneOpen) \
+    X(IsPaneToggleButtonVisible) \
+    X(IsSelected) \
+    X(IsSettingsVisible) \
+    X(IslandContent) \
+    X(IslandHeaderContent) \
+    X(IslandHeaderPresenter) \
+    X(IslandPresenter) \
+    X(ItemStatus) \
+    X(ItemTemplate) \
+    X(ItemTemplateSelector) \
+    X(ItemsSource) \
+    X(LocalizedControlType) \
+    X(Maximum) \
+    X(Minimum) \
+    X(Name) \
+    X(OpenPaneLength) \
+    X(Padding) \
+    X(PaneDisplayMode) \
+    X(PlaceholderText) \
+    X(PrimaryButtonText) \
+    X(RowSpacing) \
+    X(SecondaryButtonText) \
+    X(SelectedIndex) \
+    X(SelectedItem) \
+    X(Source) \
+    X(Style) \
+    X(Symbol) \
+    X(TabItemTemplate) \
+    X(TabItems) \
+    X(TabItemsSource) \
+    X(Tag) \
+    X(Text) \
+    X(Title) \
+    X(UriSource) \
+    X(Value) \
+    X(VerticalAlignment) \
+    X(VerticalContentAlignment) \
+    X(VerticalOffset) \
+    X(Visibility) \
+    X(Width) \
+    /* Extended named-property dispatch entries for hot XBF/layout/VSM paths. \
+     * Appended after Width so existing ids stay stable. */ \
+    X(Opacity) \
+    X(MaxLines) \
+    X(TextWrapping) \
+    X(FontWeight) \
+    X(TextAlignment) \
+    X(FlowDirection) \
+    X(MinWidth) \
+    X(MaxWidth) \
+    X(MinHeight) \
+    X(MaxHeight) \
+    X(Label) \
+    X(ButtonText) \
+    X(Description) \
+    X(Converter) \
+    X(ConverterParameter) \
+    X(SelectionBoxItem) \
+    X(FallbackIconSource) \
+    X(Child) \
+    X(Children) \
+    X(Items) \
+    X(MergedDictionaries) \
+    X(ThemeDictionaries) \
+    X(RowDefinitions) \
+    X(ColumnDefinitions) \
+    X(KeyboardAccelerators) \
+    X(Resources) \
+    X(ContextFlyout) \
+    X(Pane) \
+    X(MinWideModeWidth) \
+    X(MinTallModeHeight) \
+    X(Pane1) \
+    X(Pane2)
+
+enum uwp_dp_name_id
+{
+    UWP_DPID_NONE = 0,
+#define UWP_DP_ENUM(n) UWP_DPID_##n,
+    UWP_DP_NAME_LIST(UWP_DP_ENUM)
+#undef UWP_DP_ENUM
+    UWP_DPID_COUNT
+};
 
 enum uwp_rd_kind
 {
@@ -785,6 +963,7 @@ struct uwp_element
     INT16 conn_id;
     UINT16 probe_flags;          /* UWP_PF_* negative-probe cache bits (cleared on DataContext/Content change) */
     UINT32 name_id;              /* interned name id (0 = unnamed or not interned; fill the padding before parent) */
+    UINT32 name_flags;           /* cached UWP_NF_* name predicate bits, refreshed with name_id */
     struct uwp_element *parent;
     struct uwp_element *owner_component;
     IInspectable *content;       /* ContentControl/UserControl/Page/Border/ScrollViewer child */
@@ -1378,6 +1557,13 @@ static inline UINT32 uwp_elem_brush_argb( const struct uwp_element *el )
     return (el && el->style_anim) ? el->style_anim->brush_argb : 0;
 }
 
+static inline BOOL uwp_elem_name_matches( const struct uwp_element *el, const WCHAR *name, UINT32 want_id )
+{
+    if (!el || !name) return FALSE;
+    if (el->name_id && want_id) return el->name_id == want_id;
+    return uwp_wstr_equal( el->name, name );
+}
+
 static inline BOOL uwp_is_exact_autosuggest( const struct uwp_element *el )
 {
     return el && (el->class_flags & UWP_CF_AUTO_SUGGEST_BOX_EXACT) != 0;
@@ -1396,8 +1582,7 @@ static inline BOOL uwp_is_textbox( const struct uwp_element *el )
 static inline BOOL uwp_is_text_input( const struct uwp_element *el )
 {
     return el && ((el->class_flags & (UWP_CF_AUTO_SUGGEST_BOX | UWP_CF_TEXT_BOX)) != 0 ||
-                  wcsstr( el->name, L"SearchBox" ) != NULL ||
-                  wcsstr( el->name, L"SuggestBox" ) != NULL);
+                  (el->name_flags & (UWP_NF_SEARCHBOX | UWP_NF_SUGGESTBOX)) != 0);
 }
 
 static inline BOOL uwp_is_combobox( const struct uwp_element *el )
@@ -1482,7 +1667,7 @@ static inline BOOL uwp_is_expander( const struct uwp_element *el )
 
 static inline BOOL uwp_is_two_pane_view( const struct uwp_element *el )
 {
-    return el && !wcscmp( el->class_name, L"Microsoft.UI.Xaml.Controls.TwoPaneView" );
+    return el && (el->class_flags2 & UWP_CF2_TWOPANEVIEW_CURRENT) != 0;
 }
 
 static inline BOOL uwp_is_toggle_switch( const struct uwp_element *el )
@@ -1571,6 +1756,8 @@ HRESULT WINAPI uwp_disp_Invoke( IDispatch *iface, DISPID id, REFIID riid, LCID l
 
 /* FrameworkElement / FrameworkElement2 / FrameworkElement3 core methods */
 void uwp_elem_set_name( struct uwp_element *el, const WCHAR *name );
+UINT32 uwp_name_lookup_id( const WCHAR *name );
+UINT64 uwp_name_flags_for( const WCHAR *name );
 HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out );
 HRESULT WINAPI uwp_fe_add_Loaded( void *iface, void *handler, EventRegistrationToken *tok );
 HRESULT WINAPI uwp_fe_remove_Loaded( void *iface, EventRegistrationToken tok );

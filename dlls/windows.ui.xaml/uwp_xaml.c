@@ -391,6 +391,21 @@ static void uwp_class_flags_compute( const WCHAR *cls, const WCHAR *dsk,
     if (C_SUB(L"SplitView")) flags2 |= UWP_CF2_SPLITVIEW;
     if (C_EXACT(L"Windows.UI.Xaml.Controls.ContentPresenter"))
         flags2 |= UWP_CF2_CONTENT_PRESENTER;
+    if (C_SUB(L"AnimatedIcon") && !C_SUB(L"Source")) flags2 |= UWP_CF2_ANIMATED_ICON_PRED;
+    if (C_EXACT(L"Windows.UI.Xaml.DeferredElement")) flags2 |= UWP_CF2_DEFERRED_EXACT;
+    if (C_EXACT(L"Windows.UI.Xaml.Media.ThemeShadow")) flags2 |= UWP_CF2_THEME_SHADOW_EXACT;
+    if (C_SUB(L"TabView")) flags2 |= UWP_CF2_TABVIEW_ANY_SUB;
+    if (C_SUB(L"TabViewItem")) flags2 |= UWP_CF2_TABVIEW_ITEM_SUB;
+    if (C_SUB(L"TabViewListView")) flags2 |= UWP_CF2_TABVIEW_LISTVIEW_SUB;
+    if (C_SUB(L"Panel")) flags2 |= UWP_CF2_PANEL_SUB;
+    if (C_SUB(L"StackPanel")) flags2 |= UWP_CF2_STACKPANEL_SUB;
+    if (C_SUB(L"ListView")) flags2 |= UWP_CF2_LISTVIEW_SUB;
+    if (C_EXACT(L"Windows.UI.Xaml.Controls.RadioButton")) flags2 |= UWP_CF2_RADIO_BUTTON_EXACT;
+    if (C_SUB(L"Viewbox")) flags2 |= UWP_CF2_VIEWBOX_SUB;
+    if (C_SUB(L"View")) flags2 |= UWP_CF2_VIEW_SUB;
+    if (C_EXACT(L"Windows.UI.Xaml.Data.Binding")) flags2 |= UWP_CF2_UWP_BINDING_EXACT;
+    if (C_EXACT(L"Microsoft.UI.Xaml.Controls.TwoPaneView")) flags2 |= UWP_CF2_TWOPANEVIEW_CURRENT;
+    if (C_EXACT(L"Windows.UI.Xaml.Controls.ContentPresenter")) flags2 |= UWP_CF2_CONTENT_PRESENTER_CURRENT;
     if (C_SUB(L"OverflowTextBlock") || C_SUB(L"TabsBarItem") ||
         C_SUB(L"TabViewItem") || C_SUB(L"MenuBarItem") ||
         C_EXACT(L"Windows.UI.Xaml.Controls.Control") ||
@@ -561,28 +576,28 @@ static void uwp_elem_create_plan_compute( const WCHAR *cls, enum uwp_elem_kind *
     lstrcpynW( trunc, cls, ARRAY_SIZE(trunc) );
     post = trunc;
 
-    if (!wcscmp( cls, L"Windows.UI.Xaml.DispatcherTimer" ) ||
-        !wcscmp( cls, L"Microsoft.UI.Xaml.DispatcherTimer" ))
+    if (uwp_wstr_equal( cls, L"Windows.UI.Xaml.DispatcherTimer" ) ||
+        uwp_wstr_equal( cls, L"Microsoft.UI.Xaml.DispatcherTimer" ))
         bits |= UWP_ECP_DISPATCHER_TIMER_EXACT;
-    if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.NavigationView" ))
+    if (uwp_wstr_equal( cls, L"Microsoft.UI.Xaml.Controls.NavigationView" ))
         bits |= UWP_ECP_WINUI_NAVVIEW_EXACT;
-    if (wcsstr( cls, L"RichEditBox" )) bits |= UWP_ECP_RICH_EDIT_BOX;
-    if (wcsstr( cls, L"InkCanvas" )) bits |= UWP_ECP_INK_CANVAS;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.VisualState" ) ||
-        !wcscmp( cls, L"Windows.UI.Xaml.VisualStateGroup" ) ||
-        !wcscmp( cls, L"Microsoft.UI.Xaml.VisualState" ) ||
-        !wcscmp( cls, L"Microsoft.UI.Xaml.VisualStateGroup" ))
+    if (uwp_wstr_substr( cls, L"RichEditBox" )) bits |= UWP_ECP_RICH_EDIT_BOX;
+    if (uwp_wstr_substr( cls, L"InkCanvas" )) bits |= UWP_ECP_INK_CANVAS;
+    if (uwp_wstr_equal( cls, L"Windows.UI.Xaml.VisualState" ) ||
+        uwp_wstr_equal( cls, L"Windows.UI.Xaml.VisualStateGroup" ) ||
+        uwp_wstr_equal( cls, L"Microsoft.UI.Xaml.VisualState" ) ||
+        uwp_wstr_equal( cls, L"Microsoft.UI.Xaml.VisualStateGroup" ))
         bits |= UWP_ECP_VISUAL_STATE_EXACT;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Media.ThemeShadow" ))
+    if (uwp_wstr_equal( cls, L"Windows.UI.Xaml.Media.ThemeShadow" ))
         bits |= UWP_ECP_THEME_SHADOW_EXACT;
-    if (wcsstr( post, L"TransformGroup" )) bits |= UWP_ECP_TRANSFORM_GROUP;
-    if (wcsstr( post, L"MatrixTransform" )) bits |= UWP_ECP_MATRIX_TRANSFORM;
-    if (wcsstr( post, L"LoadedImageSurface" )) bits |= UWP_ECP_LOADED_IMAGE_SURFACE;
-    if (!wcscmp( post, L"Windows.UI.Xaml.Controls.MenuFlyout" ) ||
-        !wcscmp( post, L"Microsoft.UI.Xaml.Controls.MenuFlyout" ))
+    if (uwp_wstr_substr( post, L"TransformGroup" )) bits |= UWP_ECP_TRANSFORM_GROUP;
+    if (uwp_wstr_substr( post, L"MatrixTransform" )) bits |= UWP_ECP_MATRIX_TRANSFORM;
+    if (uwp_wstr_substr( post, L"LoadedImageSurface" )) bits |= UWP_ECP_LOADED_IMAGE_SURFACE;
+    if (uwp_wstr_equal( post, L"Windows.UI.Xaml.Controls.MenuFlyout" ) ||
+        uwp_wstr_equal( post, L"Microsoft.UI.Xaml.Controls.MenuFlyout" ))
         bits |= UWP_ECP_MENU_FLYOUT_CLASS;
-    if (wcsstr( post, L"BitmapIconSource" )) bits |= UWP_ECP_BITMAP_ICON_SOURCE;
-    if (wcsstr( post, L"IconSourceElement" )) bits |= UWP_ECP_ICON_SOURCE_ELEMENT;
+    if (uwp_wstr_substr( post, L"BitmapIconSource" )) bits |= UWP_ECP_BITMAP_ICON_SOURCE;
+    if (uwp_wstr_substr( post, L"IconSourceElement" )) bits |= UWP_ECP_ICON_SOURCE_ELEMENT;
 
     *out_kind = classify_uwp_class( post );
     *out_bits = bits;
@@ -599,7 +614,7 @@ static void uwp_elem_create_plan_get( const WCHAR *class_name, enum uwp_elem_kin
 
     AcquireSRWLockShared( &g_elem_create_lock );
     for (entry = g_elem_create_plans[bucket]; entry; entry = entry->next)
-        if (entry->hash == hash && !wcscmp( entry->cls, cls ))
+        if (entry->hash == hash && uwp_wstr_equal( entry->cls, cls ))
         {
             xaml_dispatch_stats.elem_create_plan_hits++;
             ReleaseSRWLockShared( &g_elem_create_lock );
@@ -629,7 +644,7 @@ static void uwp_elem_create_plan_get( const WCHAR *class_name, enum uwp_elem_kin
 
     AcquireSRWLockExclusive( &g_elem_create_lock );
     for (entry = g_elem_create_plans[bucket]; entry; entry = entry->next)
-        if (entry->hash == hash && !wcscmp( entry->cls, cls ))
+        if (entry->hash == hash && uwp_wstr_equal( entry->cls, cls ))
             break;
     if (!entry)
     {
@@ -807,7 +822,7 @@ void uwp_elem_set_cold_str( WCHAR **dst, const WCHAR *src, size_t max_chars )
         *dst = NULL;
         return;
     }
-    if (*dst && !wcsncmp( *dst, src, len ) && (*dst)[len] == 0)
+    if (*dst && uwp_wstr_prefix_equal( *dst, src, len ) && (*dst)[len] == 0)
         return;
     nbuf = malloc( (len + 1) * sizeof(WCHAR) );
     if (!nbuf) return;
@@ -1646,7 +1661,7 @@ HRESULT WINAPI uwp_sub_GetIids( IInspectable *iface, ULONG *count, IID **iids )
 
 static HRESULT uwp_create_runtime_class_hstring( const WCHAR *cls, HSTRING *name )
 {
-    if (xaml_get_app_caps()->winui3 && cls && !wcsncmp( cls, L"Windows.UI.Xaml.", 16 ))
+    if (xaml_get_app_caps()->winui3 && cls && uwp_wstr_prefix_equal( cls, L"Windows.UI.Xaml.", 16 ))
     {
         WCHAR buf[160];
         lstrcpynW( buf, L"Microsoft.UI.Xaml.", ARRAY_SIZE(buf) );

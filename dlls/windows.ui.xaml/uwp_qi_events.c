@@ -956,7 +956,7 @@ static BOOL uwp_qi_slot_serves( const struct uwp_qi_slot *s, struct uwp_element 
         ok = uwp_is_tabview( impl );
         break;
     case QI_GUARD_NOT_LOADED_SURFACE:
-        ok = !wcsstr( impl->class_name, L"LoadedImageSurface" );
+        ok = !uwp_wstr_substr( impl->class_name, L"LoadedImageSurface" );
         break;
     case QI_GUARD_TOGGLE_SWITCH:
         ok = uwp_is_toggle_switch( impl );
@@ -1020,8 +1020,8 @@ HRESULT uwp_element_get_iids_impl( struct uwp_element *impl, ULONG *count, IID *
         if (!(s->flags & UWP_QI_FLAG_OCCUPIED)) continue;
         if (uwp_qi_slot_serves( s, impl, &chosen_off )) total++;
     }
-    if (impl->class_name && !wcscmp( impl->class_name, L"Windows.UI.Xaml.Media.ThemeShadow" )) total++;
-    if (impl->class_name && wcsstr( impl->class_name, L"Viewbox" )) total++;
+    if (impl->class_flags2 & UWP_CF2_THEME_SHADOW_EXACT) total++;
+    if (impl->class_flags2 & UWP_CF2_VIEWBOX_SUB) total++;
     if (impl->visual) total += 2; /* IDCompositionVisual + IDCompositionVisual2 */
 
     arr = CoTaskMemAlloc( sizeof(IID) * total );
@@ -1046,7 +1046,7 @@ HRESULT uwp_element_get_iids_impl( struct uwp_element *impl, ULONG *count, IID *
             if (IsEqualGUID( &arr[j], &s->iid )) { dup = TRUE; break; }
         if (!dup) arr[filled++] = s->iid;
     }
-    if (impl->class_name && !wcscmp( impl->class_name, L"Windows.UI.Xaml.Media.ThemeShadow" ))
+    if (impl->class_flags2 & UWP_CF2_THEME_SHADOW_EXACT)
     {
         static const GUID IID_IThemeShadow_local =
             { 0x3eccad09, 0x7985, 0x5f39, { 0x8b, 0x62, 0x6c, 0x10, 0x69, 0x6d, 0xca, 0x6f } };
@@ -1055,7 +1055,7 @@ HRESULT uwp_element_get_iids_impl( struct uwp_element *impl, ULONG *count, IID *
             if (IsEqualGUID( &arr[j], &IID_IThemeShadow_local )) { dup = TRUE; break; }
         if (!dup) arr[filled++] = IID_IThemeShadow_local;
     }
-    if (impl->class_name && wcsstr( impl->class_name, L"Viewbox" ))
+    if (impl->class_flags2 & UWP_CF2_VIEWBOX_SUB)
     {
         static const GUID IID_IViewbox_local =
             { 0x510683e8, 0xd0fe, 0x5ef4, { 0x85, 0xbd, 0xe1, 0x13, 0x10, 0x76, 0xac, 0x22 } };
@@ -1098,8 +1098,8 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
      * GetStrongValue) and AVs inside ComWrappers.TryGetOrCreateObjectForComInstanceInternal
      * at Microsoft.UI.Xaml.Controls.Grid..ctor (WhatsApp MainWindow); leaving
      * it rejected keeps the fallback wrapper path the runtime handles fine. */
-    if (IsEqualGUID( iid, &IID_IViewbox_local ) && impl->class_name &&
-        wcsstr( impl->class_name, L"Viewbox" ))
+    if (IsEqualGUID( iid, &IID_IViewbox_local ) &&
+        (impl->class_flags2 & UWP_CF2_VIEWBOX_SUB))
     {
         *out = &impl->IViewbox_iface;
         InterlockedIncrement( &impl->ref );
@@ -1195,7 +1195,7 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
             *out = &impl->IControl_iface;
         else if (IsEqualGUID( iid, &IID_IUIElementProtected_WinUI3 ))
             *out = &impl->IUIElementProtected_iface;
-        else if (!wcscmp( impl->class_name, L"Windows.UI.Xaml.Media.ThemeShadow" ))
+        else if (impl->class_flags2 & UWP_CF2_THEME_SHADOW_EXACT)
         {
             static const GUID IID_IThemeShadow_local =
                 { 0x3eccad09, 0x7985, 0x5f39, { 0x8b, 0x62, 0x6c, 0x10, 0x69, 0x6d, 0xca, 0x6f } };
@@ -2043,7 +2043,7 @@ BOOL uwp_route_pointer_event( HWND hwnd, enum xaml_pointer_event_kind kind, cons
         for (cur = target; cur; cur = cur->parent)
         {
             if (cur->parent &&
-                (!wcscmp( cur->parent->name, L"MenuItemsHost" ) || !wcscmp( cur->parent->name, L"FooterMenuItemsHost" )) &&
+                (cur->parent->name_flags & (UWP_NF_MENU_ITEMS_HOST | UWP_NF_FOOTER_MENU_ITEMS_HOST)) &&
                 !uwp_is_nav_header( cur ) && !uwp_is_nav_separator( cur ))
             {
                 nvi = cur;
