@@ -2284,6 +2284,8 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
         xaml_package_warm();
         uwp_dp_dispatch_init();
         color_helper_objects_init();
+        xbh_objects_init();
+        fe_binding_objects_init();
     }
     else if (reason == DLL_PROCESS_DETACH)
         xaml_dispatch_stats_dump();

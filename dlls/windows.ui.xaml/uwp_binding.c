@@ -236,8 +236,72 @@ static HRESULT WINAPI xbh_GetDataTemplateComponent( void *iface, void *el, void 
     return S_OK;
 }
 static HRESULT WINAPI xbh_QI( void *iface, REFIID iid, void **out );
-static ULONG WINAPI xbh_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI xbh_Release( void *iface ) { return 1; }
+
+struct xbh_factory_obj_s
+{
+    const void *vtbl;
+    struct winrt_obj core;
+};
+
+static const GUID IID_IXamlReaderStatics_WinUI3 =
+    { 0x82a4cd9e, 0x435e, 0x5aeb, { 0x8c, 0x4f, 0x30, 0x0c, 0xec, 0xe4, 0x5c, 0xae } };
+
+/* Table-driven IID dispatch (wine/winrt_object.h).  Both singleton vtbls
+ * share the historical QI mapping: IXamlBindingHelperStatics answers the
+ * statics object, every other arm answers the factory object.  Fixed refs
+ * stay AddRef 2 / Release 1; the combase tracker face is declined. */
+static const struct winrt_flat_face_entry xbh_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct xbh_factory_obj_s, vtbl ) },
+    { &IID_IXamlReaderStatics_UWP, offsetof( struct xbh_factory_obj_s, vtbl ) },
+    { &IID_IXamlReaderStatics_WinUI3, offsetof( struct xbh_factory_obj_s, vtbl ) },
+};
+static const struct winrt_flat_face_entry xbh_statics_faces[] =
+{
+    { &IID_IXamlBindingHelperStatics_UWP, offsetof( struct xbh_factory_obj_s, vtbl ) },
+};
+static const GUID *const xbh_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type xbh_factory_type =
+{
+    "Windows.UI.Xaml.Markup.XamlReader",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton stays allocated */
+    xbh_reject_iids,
+    ARRAY_SIZE( xbh_reject_iids ),
+    xbh_factory_faces,
+    ARRAY_SIZE( xbh_factory_faces ),
+};
+static const struct winrt_type xbh_statics_type =
+{
+    "Windows.UI.Xaml.Markup.XamlBindingHelper",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton stays allocated */
+    xbh_reject_iids,
+    ARRAY_SIZE( xbh_reject_iids ),
+    xbh_statics_faces,
+    ARRAY_SIZE( xbh_statics_faces ),
+};
+
+static ULONG WINAPI xbh_AddRef( void *iface )
+{
+    struct xbh_factory_obj_s *impl = CONTAINING_RECORD( iface, struct xbh_factory_obj_s, vtbl );
+    return winrt_obj_addref( &impl->core );
+}
+
+static ULONG WINAPI xbh_Release( void *iface )
+{
+    struct xbh_factory_obj_s *impl = CONTAINING_RECORD( iface, struct xbh_factory_obj_s, vtbl );
+    return winrt_obj_release( &impl->core );
+}
 
 static const void *xbh_statics_vtbl[32] =
 {
@@ -253,7 +317,7 @@ static const void *xbh_statics_vtbl[32] =
     [11] = xbh_ConvertValue, /* slot 11: ConvertValue(TypeName, object, object**) */
     [12 ... 31] = uwp_generic_noop,
 };
-static struct xbh_statics_obj_s { const void *vtbl; } xbh_statics_obj = { xbh_statics_vtbl };
+static struct xbh_factory_obj_s xbh_statics_obj = { xbh_statics_vtbl };
 
 static const void *xbh_vtbl[32] =
 {
@@ -269,30 +333,22 @@ static const void *xbh_vtbl[32] =
     [11] = xbh_ConvertValue, /* slot 11: ConvertValue(TypeName, object, object**) */
     [12 ... 31] = uwp_generic_noop,
 };
-struct xbh_factory_obj_s { const void *vtbl; } xbh_factory_obj = { xbh_vtbl };
+struct xbh_factory_obj_s xbh_factory_obj = { xbh_vtbl };
 
 static HRESULT WINAPI xbh_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IXamlReaderStatics_WinUI3 =
-        { 0x82a4cd9e, 0x435e, 0x5aeb, { 0x8c, 0x4f, 0x30, 0x0c, 0xec, 0xe4, 0x5c, 0xae } };
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IXamlBindingHelperStatics_UWP ))
-    {
-        *out = &xbh_statics_obj;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IXamlReaderStatics_UWP ) ||
-        IsEqualGUID( iid, &IID_IXamlReaderStatics_WinUI3 ))
-    {
-        *out = &xbh_factory_obj;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+        return winrt_obj_qi( &xbh_statics_obj.core, &xbh_statics_obj.vtbl, iid, out );
+    return winrt_obj_qi( &xbh_factory_obj.core, &xbh_factory_obj.vtbl, iid, out );
+}
+
+void xbh_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &xbh_statics_obj.core, &xbh_statics_type,
+                              &xbh_statics_obj.vtbl, 1 );
+    winrt_obj_init_flat_refs( &xbh_factory_obj.core, &xbh_factory_type,
+                              &xbh_factory_obj.vtbl, 1 );
 }
 
 /* Universal UWP Composable / Statics Factory for stock XAML classes */

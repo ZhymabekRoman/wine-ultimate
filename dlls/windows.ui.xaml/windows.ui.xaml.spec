@@ -69,3 +69,4 @@
 @ stdcall uwp_test_xaml_baseline(ptr)
 @ stdcall uwp_test_elem_set_name_raw(ptr wstr)
 @ stdcall uwp_test_elem_predicates(ptr ptr)
+@ stdcall uwp_test_binding_npc_handler()

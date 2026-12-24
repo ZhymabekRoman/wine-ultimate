@@ -571,22 +571,53 @@ void uwp_sync_command_can_execute( struct uwp_element *btn )
     IUnknown_Release( (IUnknown *)cmd_iface );
 }
 
+/* Table-driven IID dispatch (wine/winrt_object.h).  The fixed singleton
+ * handler historically declined IInspectable and the combase tracker face;
+ * both stay in reject_iids.  Fixed refs keep AddRef 2 / Release 1. */
+struct binding_npc_handler_obj
+{
+    const void *vtbl;
+    struct winrt_obj core;
+};
+static const struct winrt_flat_face_entry binding_npc_faces[] =
+{
+    { &IID_IPropertyChangedEventHandler_UWP, offsetof( struct binding_npc_handler_obj, vtbl ) },
+    { &IID_IPropertyChangedEventHandler_WinUI, offsetof( struct binding_npc_handler_obj, vtbl ) },
+};
+static const GUID *const binding_npc_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type binding_npc_type =
+{
+    "Windows.UI.Xaml.Data.PropertyChangedEventHandler",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton stays allocated */
+    binding_npc_reject_iids,
+    ARRAY_SIZE( binding_npc_reject_iids ),
+    binding_npc_faces,
+    ARRAY_SIZE( binding_npc_faces ),
+};
+
 static HRESULT WINAPI binding_npc_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IPropertyChangedEventHandler_UWP ) ||
-        IsEqualGUID( iid, &IID_IPropertyChangedEventHandler_WinUI ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct binding_npc_handler_obj *impl = CONTAINING_RECORD( iface, struct binding_npc_handler_obj, vtbl );
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI binding_npc_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI binding_npc_Release( void *iface ) { return 1; }
+static ULONG WINAPI binding_npc_AddRef( void *iface )
+{
+    struct binding_npc_handler_obj *impl = CONTAINING_RECORD( iface, struct binding_npc_handler_obj, vtbl );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI binding_npc_Release( void *iface )
+{
+    struct binding_npc_handler_obj *impl = CONTAINING_RECORD( iface, struct binding_npc_handler_obj, vtbl );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI binding_npc_Invoke( void *iface, void *sender, void *args )
 {
     static int reenter = 0;
@@ -663,7 +694,18 @@ static const void *g_binding_npc_vtbl[] =
     binding_npc_Release,
     binding_npc_Invoke,
 };
-static struct { const void *vtbl; } g_binding_npc_handler = { g_binding_npc_vtbl };
+static struct binding_npc_handler_obj g_binding_npc_handler = { g_binding_npc_vtbl };
+
+void fe_binding_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &g_binding_npc_handler.core, &binding_npc_type,
+                              &g_binding_npc_handler.vtbl, 1 );
+}
+
+void * WINAPI uwp_test_binding_npc_handler( void )
+{
+    return &g_binding_npc_handler;
+}
 
 static void uwp_binding_register_npc( struct uwp_element *tel, void *dp, IInspectable *src, const WCHAR *path )
 {

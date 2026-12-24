@@ -46,19 +46,39 @@ static HRESULT WINAPI app_meta_GetXamlTypeByFullName( void *iface, HSTRING name,
 static HRESULT WINAPI app_meta_GetXmlnsDefinitions( void *iface, ULONG *count, void ***out )
 { if (count) *count = 0; if (out) *out = NULL; return S_OK; }
 
+/* Table-driven IID dispatch (wine/winrt_object.h).  The provider face lives
+ * in arbitrary host objects (application's static app_meta_provider_obj and
+ * embedded metadata_provider_iface), so the fixed singleton control block is
+ * stack-local with slot 0 at the arriving interface pointer. */
+static const struct winrt_flat_face_entry app_meta_faces[] =
+{
+    { &IID_IXamlMetadataProvider_UWP, 0 },
+    { &IID_IXamlMetadataProvider_WinUI, 0 },
+};
+static const GUID *const app_meta_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type app_meta_type =
+{
+    "Windows.UI.Xaml.Markup.IXamlMetadataProvider",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: fixed provider face, never freed */
+    app_meta_reject_iids,
+    ARRAY_SIZE( app_meta_reject_iids ),
+    app_meta_faces,
+    ARRAY_SIZE( app_meta_faces ),
+};
+
 static HRESULT WINAPI app_meta_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IXamlMetadataProvider_WinUI ) ||
-        IsEqualGUID( iid, &IID_IXamlMetadataProvider_UWP ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct winrt_obj core;
+
+    winrt_obj_init_flat_refs( &core, &app_meta_type, iface, 1 );
+    return winrt_obj_qi( &core, iface, iid, out );
 }
 static ULONG WINAPI app_meta_AddRef( void *iface ) { return 2; }
 static ULONG WINAPI app_meta_Release( void *iface ) { return 1; }

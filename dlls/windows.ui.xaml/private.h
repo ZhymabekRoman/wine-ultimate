@@ -74,6 +74,8 @@
 extern IActivationFactory *color_helper_factory;
 extern IActivationFactory *size_helper_factory;
 void color_helper_objects_init( void );
+void xbh_objects_init( void );
+void fe_binding_objects_init( void );
 extern IActivationFactory *frame_factory;
 extern IActivationFactory *page_factory;
 extern IActivationFactory *grid_factory;
