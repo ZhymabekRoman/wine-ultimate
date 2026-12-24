@@ -960,22 +960,56 @@ const void *uwp_xcbb_prot_vtbl[16] =
     [8 ... 15] = uwp_generic_noop,
 };
 
+/* Table-driven IID dispatch (wine/winrt_object.h).  The fixed singleton
+ * LoadCompleted event args object keeps AddRef 2 / Release 1, its single
+ * IID face at slot 0, the empty GetIids stub and declined tracker face. */
+static const GUID IID_ILoadedImageSourceLoadCompletedEventArgs_UWP =
+    { 0x1ac60b1e, 0x7837, 0x4489, { 0xb3, 0xe5, 0xd0, 0xd5, 0xad, 0x0a, 0x56, 0xc4 } };
+
+struct uwp_lis_args_obj_s
+{
+    const void *vtbl;
+    struct winrt_obj core;
+};
+static const struct winrt_flat_face_entry uwp_lis_args_faces[] =
+{
+    { &IID_ILoadedImageSourceLoadCompletedEventArgs_UWP,
+      offsetof( struct uwp_lis_args_obj_s, vtbl ) },
+};
+static const GUID *const uwp_lis_args_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type uwp_lis_args_type =
+{
+    "Windows.UI.Xaml.Media.LoadedImageSourceLoadCompletedEventArgs",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton stays allocated */
+    uwp_lis_args_reject_iids,
+    ARRAY_SIZE( uwp_lis_args_reject_iids ),
+    uwp_lis_args_faces,
+    ARRAY_SIZE( uwp_lis_args_faces ),
+};
+
 static HRESULT WINAPI uwp_lis_args_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_ILoadedImageSourceLoadCompletedEventArgs_UWP =
-        { 0x1ac60b1e, 0x7837, 0x4489, { 0xb3, 0xe5, 0xd0, 0xd5, 0xad, 0x0a, 0x56, 0xc4 } };
+    struct uwp_lis_args_obj_s *impl = CONTAINING_RECORD( iface, struct uwp_lis_args_obj_s, vtbl );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ILoadedImageSourceLoadCompletedEventArgs_UWP ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI uwp_lis_args_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI uwp_lis_args_Release( void *iface ) { return 1; }
+static ULONG WINAPI uwp_lis_args_AddRef( void *iface )
+{
+    struct uwp_lis_args_obj_s *impl = CONTAINING_RECORD( iface, struct uwp_lis_args_obj_s, vtbl );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI uwp_lis_args_Release( void *iface )
+{
+    struct uwp_lis_args_obj_s *impl = CONTAINING_RECORD( iface, struct uwp_lis_args_obj_s, vtbl );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI uwp_lis_args_GetIids( void *iface, ULONG *cnt, IID **iids )
 {
     if (cnt) *cnt = 0;
@@ -1002,7 +1036,18 @@ static const void *uwp_lis_args_vtbl[] =
     uwp_lis_args_GetIids, uwp_lis_args_GetRuntimeClassName, uwp_lis_args_GetTrustLevel,
     uwp_lis_args_get_Status,
 };
-static const void *uwp_lis_args_obj = uwp_lis_args_vtbl;
+static struct uwp_lis_args_obj_s uwp_lis_args_obj = { uwp_lis_args_vtbl };
+
+void uwp_brush_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &uwp_lis_args_obj.core, &uwp_lis_args_type,
+                              &uwp_lis_args_obj.vtbl, 1 );
+}
+
+void * WINAPI uwp_test_lis_args_object( void )
+{
+    return &uwp_lis_args_obj.vtbl;
+}
 
 static HRESULT WINAPI uwp_lis_add_LoadCompleted( void *iface, IInspectable *handler, EventRegistrationToken *tok )
 {
@@ -1012,7 +1057,7 @@ static HRESULT WINAPI uwp_lis_add_LoadCompleted( void *iface, IInspectable *hand
     {
         const struct abi_typed_event_handler *eh = (const struct abi_typed_event_handler *)handler;
         if (eh->lpVtbl && eh->lpVtbl->Invoke)
-            eh->lpVtbl->Invoke( handler, iface, (void *)&uwp_lis_args_obj );
+            eh->lpVtbl->Invoke( handler, iface, (void *)&uwp_lis_args_obj.vtbl );
     }
     return S_OK;
 }

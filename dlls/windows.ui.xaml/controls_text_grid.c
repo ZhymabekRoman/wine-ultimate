@@ -1069,25 +1069,56 @@ void uwp_show_flyout_popup( struct uwp_element *flyout, HWND owner_hwnd, int scr
 const GUID IID_IXamlReaderStatics_UWP =
     { 0x9891c6bd, 0x534f, 0x4955, { 0xb8, 0x5a, 0x8a, 0x8d, 0xc0, 0xdc, 0xa6, 0x02 } };
 
+/* Table-driven IID dispatch (wine/winrt_object.h).  The fixed singleton
+ * RichEdit text document keeps AddRef 2 / Release 1, its single ITextDocument
+ * face at slot 0, the empty GetIids stub and declined tracker face. */
+static const GUID IID_ITextDocument_tdoc =
+    { 0xbbee4e34, 0xbe4b, 0x4b6b, { 0x8a, 0x3b, 0x20, 0x37, 0x05, 0x2f, 0x3c, 0x77 } };
+
+struct uwp_tdoc_obj_s
+{
+    const void *vtbl;
+    struct winrt_obj core;
+};
+static const struct winrt_flat_face_entry uwp_tdoc_faces[] =
+{
+    { &IID_ITextDocument_tdoc, offsetof( struct uwp_tdoc_obj_s, vtbl ) },
+};
+static const GUID *const uwp_tdoc_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type uwp_tdoc_type =
+{
+    "Windows.UI.Text.RichEditTextDocument",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton stays allocated */
+    uwp_tdoc_reject_iids,
+    ARRAY_SIZE( uwp_tdoc_reject_iids ),
+    uwp_tdoc_faces,
+    ARRAY_SIZE( uwp_tdoc_faces ),
+};
+
 static HRESULT WINAPI uwp_tdoc_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IAgileObject_tdoc =
-        { 0x94ea2b94, 0xe9cc, 0x49e0, { 0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90 } };
-    static const GUID IID_ITextDocument_tdoc =
-        { 0xbbee4e34, 0xbe4b, 0x4b6b, { 0x8a, 0x3b, 0x20, 0x37, 0x05, 0x2f, 0x3c, 0x77 } };
+    struct uwp_tdoc_obj_s *impl = CONTAINING_RECORD( iface, struct uwp_tdoc_obj_s, vtbl );
     if (!out) return E_POINTER;
     TRACE( "uwp_tdoc_QI %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject_tdoc ) || IsEqualGUID( iid, &IID_ITextDocument_tdoc ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI uwp_tdoc_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI uwp_tdoc_Release( void *iface ) { return 1; }
+static ULONG WINAPI uwp_tdoc_AddRef( void *iface )
+{
+    struct uwp_tdoc_obj_s *impl = CONTAINING_RECORD( iface, struct uwp_tdoc_obj_s, vtbl );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI uwp_tdoc_Release( void *iface )
+{
+    struct uwp_tdoc_obj_s *impl = CONTAINING_RECORD( iface, struct uwp_tdoc_obj_s, vtbl );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI uwp_tdoc_GetIids( void *iface, ULONG *c, IID **i )
 {
     if (c) *c = 0;
@@ -1131,7 +1162,18 @@ static const void *uwp_tdoc_vtbl[64] =
     [22] = uwp_tdoc_GetRange,
     [23 ... 63] = uwp_tdoc_noop,
 };
-static const void *uwp_tdoc_obj = uwp_tdoc_vtbl;
+static struct uwp_tdoc_obj_s uwp_tdoc_obj = { uwp_tdoc_vtbl };
+
+void text_grid_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &uwp_tdoc_obj.core, &uwp_tdoc_type,
+                              &uwp_tdoc_obj.vtbl, 1 );
+}
+
+void * WINAPI uwp_test_uwp_tdoc_object( void )
+{
+    return &uwp_tdoc_obj.vtbl;
+}
 
 static HRESULT WINAPI uwp_reb_get_zero_ptr( void *iface, void **out )
 {
@@ -1151,7 +1193,7 @@ static HRESULT WINAPI uwp_reb_get_Document( void *iface, void **out )
 {
     TRACE( "uwp_reb_get_Document iface %p out %p\n", iface, out );
     if (!out || (ULONG_PTR)out < 0x10000) return S_OK;
-    *out = (void *)&uwp_tdoc_obj;
+    *out = (void *)&uwp_tdoc_obj.vtbl;
     return S_OK;
 }
 

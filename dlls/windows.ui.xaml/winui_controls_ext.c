@@ -900,42 +900,49 @@ struct canvas_factory_s
     IActivationFactory IActivationFactory_iface;
     IInspectable IComposableFactory_iface;
     IInspectable ICanvasStatics_iface;
+    struct winrt_obj core;
 };
 
 static struct canvas_factory_s canvas_factory_obj;
 
-static ULONG WINAPI canvas_factory_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI canvas_factory_Release( void *iface ) { return 1; }
+/* Table-driven IID dispatch (wine/winrt_object.h).  The fixed singleton
+ * Canvas factory keeps AddRef 2 / Release 1, slot-0 IActivationFactory
+ * identity, the ICanvasStatics/ICanvasFactory faces, its 1-IID GetIids stub
+ * and its historical combase tracker arm (default resolver). */
+static const struct winrt_flat_face_entry canvas_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct canvas_factory_s, IActivationFactory_iface ) },
+    { &IID_ICanvasStatics_UWP, offsetof( struct canvas_factory_s, ICanvasStatics_iface ) },
+    { &IID_ICanvasFactory, offsetof( struct canvas_factory_s, IComposableFactory_iface ) },
+};
+static const struct winrt_type canvas_factory_type =
+{
+    "Windows.UI.Xaml.Controls.Canvas",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate: ActivateInstance stays element_create_typed */
+    NULL,   /* destroy: static singleton stays allocated */
+    NULL,   /* reject_iids: historical tracker arm preserved */
+    0,
+    canvas_factory_faces,
+    ARRAY_SIZE( canvas_factory_faces ),
+};
+
+static ULONG WINAPI canvas_factory_AddRef( void *iface )
+{
+    return winrt_obj_addref( &canvas_factory_obj.core );
+}
+static ULONG WINAPI canvas_factory_Release( void *iface )
+{
+    return winrt_obj_release( &canvas_factory_obj.core );
+}
 
 static HRESULT WINAPI canvas_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
     TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &canvas_factory_obj.IActivationFactory_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICanvasStatics_UWP ))
-    {
-        *out = &canvas_factory_obj.ICanvasStatics_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICanvasFactory ))
-    {
-        *out = &canvas_factory_obj.IComposableFactory_iface;
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &canvas_factory_obj.core, iface, iid, out );
 }
 
 static HRESULT WINAPI canvas_factory_GetIids( void *iface, ULONG *count, IID **iids )
@@ -1042,6 +1049,17 @@ static struct canvas_factory_s canvas_factory_obj =
     {(const struct IInspectableVtbl *)canvas_statics_vtbl},
 };
 IActivationFactory *canvas_factory = &canvas_factory_obj.IActivationFactory_iface;
+
+void winui_controls_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &canvas_factory_obj.core, &canvas_factory_type,
+                              &canvas_factory_obj.IActivationFactory_iface, 1 );
+}
+
+void * WINAPI uwp_test_canvas_factory( void )
+{
+    return canvas_factory;
+}
 
 static HRESULT WINAPI content_control_factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
 {

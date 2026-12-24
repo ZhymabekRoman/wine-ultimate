@@ -101,16 +101,86 @@ static ULONG WINAPI xaml_dp_token_Release( IInspectable *iface ) { return 1; }
 static HRESULT WINAPI xaml_dp_token_GetIids( IInspectable *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI xaml_dp_token_GetName( IInspectable *iface, HSTRING *n ) { return WindowsCreateString( L"Microsoft.UI.Xaml.DependencyProperty", 36, n ); }
 static HRESULT WINAPI xaml_dp_token_GetTrust( IInspectable *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
+
+/* The legacy catch-all QI/AddRef/Release above stay shared by the untouched
+ * UIElement-statics and SolidColorBrush-factory stub vtbls; the fixed
+ * singleton dependency-property token gets its own winrt_object core. */
+struct xaml_dp_token_obj_s
+{
+    IInspectable IInspectable_iface;
+    struct winrt_obj core;
+};
+static const struct winrt_flat_face_entry xaml_dp_token_faces[] =
+{
+    { &IID_IInspectable, offsetof( struct xaml_dp_token_obj_s, IInspectable_iface ) },
+};
+static const GUID *const xaml_dp_token_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type xaml_dp_token_type =
+{
+    "Microsoft.UI.Xaml.DependencyProperty",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton stays allocated */
+    xaml_dp_token_reject_iids,
+    ARRAY_SIZE( xaml_dp_token_reject_iids ),
+    xaml_dp_token_faces,
+    ARRAY_SIZE( xaml_dp_token_faces ),
+};
+
+static HRESULT WINAPI xaml_dp_token_obj_QI( IInspectable *iface, REFIID iid, void **out )
+{
+    struct xaml_dp_token_obj_s *impl = CONTAINING_RECORD( iface, struct xaml_dp_token_obj_s, IInspectable_iface );
+    HRESULT hr;
+
+    if (!out) return E_POINTER;
+    hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE && !IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+    {
+        /* Preserved historical catch-all: the stub accepted any other IID and
+         * echoed the interface pointer. */
+        *out = iface;
+        return S_OK;
+    }
+    return hr;
+}
+static ULONG WINAPI xaml_dp_token_obj_AddRef( IInspectable *iface )
+{
+    struct xaml_dp_token_obj_s *impl = CONTAINING_RECORD( iface, struct xaml_dp_token_obj_s, IInspectable_iface );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI xaml_dp_token_obj_Release( IInspectable *iface )
+{
+    struct xaml_dp_token_obj_s *impl = CONTAINING_RECORD( iface, struct xaml_dp_token_obj_s, IInspectable_iface );
+    return winrt_obj_release( &impl->core );
+}
+
 static const void *xaml_dp_token_vtbl[] =
 {
-    xaml_dp_token_QI, xaml_dp_token_AddRef, xaml_dp_token_Release,
+    xaml_dp_token_obj_QI, xaml_dp_token_obj_AddRef, xaml_dp_token_obj_Release,
     xaml_dp_token_GetIids, xaml_dp_token_GetName, xaml_dp_token_GetTrust,
 };
-static IInspectable xaml_dp_token_obj = { (const IInspectableVtbl *)xaml_dp_token_vtbl };
+static struct xaml_dp_token_obj_s xaml_dp_token_obj =
+    { { (const IInspectableVtbl *)xaml_dp_token_vtbl } };
+
+void frame_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &xaml_dp_token_obj.core, &xaml_dp_token_type,
+                              &xaml_dp_token_obj.IInspectable_iface, 1 );
+}
+
+void * WINAPI uwp_test_xaml_dp_token( void )
+{
+    return &xaml_dp_token_obj.IInspectable_iface;
+}
 
 static HRESULT WINAPI xaml_uielem_statics_getter( void *iface, void **out )
 {
-    if (out) *out = &xaml_dp_token_obj;
+    if (out) *out = &xaml_dp_token_obj.IInspectable_iface;
     return S_OK;
 }
 static HRESULT WINAPI xaml_uielem_statics_noop( void *iface, void *arg )

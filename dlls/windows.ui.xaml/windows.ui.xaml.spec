@@ -70,3 +70,8 @@
 @ stdcall uwp_test_elem_set_name_raw(ptr wstr)
 @ stdcall uwp_test_elem_predicates(ptr ptr)
 @ stdcall uwp_test_binding_npc_handler()
+@ stdcall uwp_test_lis_args_object()
+@ stdcall uwp_test_mouse_pointer_device()
+@ stdcall uwp_test_uwp_tdoc_object()
+@ stdcall uwp_test_xaml_dp_token()
+@ stdcall uwp_test_canvas_factory()

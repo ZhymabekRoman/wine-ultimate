@@ -273,22 +273,53 @@ void xaml_event_registry_clear( struct xaml_event_registry *reg )
 }
 
 /* ---- Mouse PointerDevice + PointerPoint + PointerPointProperties + Core PointerEventArgs ---- */
+/* Table-driven IID dispatch (wine/winrt_object.h).  The fixed singleton mouse
+ * PointerDevice keeps AddRef 2 / Release 1, its single IPointerDevice face at
+ * slot 0, the empty GetIids stub and declined tracker face. */
+struct mouse_dev_obj_s
+{
+    IPointerDevice IPointerDevice_iface;
+    struct winrt_obj core;
+};
+static const struct winrt_flat_face_entry mouse_dev_faces[] =
+{
+    { &IID___x_ABI_CWindows_CDevices_CInput_CIPointerDevice,
+      offsetof( struct mouse_dev_obj_s, IPointerDevice_iface ) },
+};
+static const GUID *const mouse_dev_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type mouse_dev_type =
+{
+    "Windows.Devices.Input.PointerDevice",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton stays allocated */
+    mouse_dev_reject_iids,
+    ARRAY_SIZE( mouse_dev_reject_iids ),
+    mouse_dev_faces,
+    ARRAY_SIZE( mouse_dev_faces ),
+};
+
 static HRESULT WINAPI mouse_dev_QueryInterface( IPointerDevice *iface, REFIID iid, void **out )
 {
+    struct mouse_dev_obj_s *impl = CONTAINING_RECORD( iface, struct mouse_dev_obj_s, IPointerDevice_iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___x_ABI_CWindows_CDevices_CInput_CIPointerDevice ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI mouse_dev_AddRef( IPointerDevice *iface ) { return 2; }
-static ULONG WINAPI mouse_dev_Release( IPointerDevice *iface ) { return 1; }
+static ULONG WINAPI mouse_dev_AddRef( IPointerDevice *iface )
+{
+    struct mouse_dev_obj_s *impl = CONTAINING_RECORD( iface, struct mouse_dev_obj_s, IPointerDevice_iface );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI mouse_dev_Release( IPointerDevice *iface )
+{
+    struct mouse_dev_obj_s *impl = CONTAINING_RECORD( iface, struct mouse_dev_obj_s, IPointerDevice_iface );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI mouse_dev_GetIids( IPointerDevice *iface, ULONG *count, IID **iids )
 {
     if (count) *count = 0;
@@ -356,7 +387,18 @@ static const IPointerDeviceVtbl mouse_dev_vtbl =
     mouse_dev_get_ScreenRect,
     mouse_dev_get_SupportedUsages,
 };
-static IPointerDevice mouse_pointer_device = { &mouse_dev_vtbl };
+static struct mouse_dev_obj_s mouse_pointer_device = { { &mouse_dev_vtbl } };
+
+void core_input_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &mouse_pointer_device.core, &mouse_dev_type,
+                              &mouse_pointer_device.IPointerDevice_iface, 1 );
+}
+
+void * WINAPI uwp_test_mouse_pointer_device( void )
+{
+    return &mouse_pointer_device.IPointerDevice_iface;
+}
 
 struct xaml_pointer_point
 {
@@ -439,7 +481,7 @@ static HRESULT WINAPI ptr_point_GetTrustLevel( IPointerPoint *iface, TrustLevel 
 static HRESULT WINAPI ptr_point_get_PointerDevice( IPointerPoint *iface, IPointerDevice **value )
 {
     if (!value) return E_POINTER;
-    *value = &mouse_pointer_device;
+    *value = &mouse_pointer_device.IPointerDevice_iface;
     return S_OK;
 }
 static HRESULT WINAPI ptr_point_get_Position( IPointerPoint *iface, Point *value )
