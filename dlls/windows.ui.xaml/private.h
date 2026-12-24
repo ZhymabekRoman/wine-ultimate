@@ -110,8 +110,13 @@ struct xaml_dispatch_stats
     UINT64 rd_lookup_misses;
     UINT64 class_flags_plan_hits;
     UINT64 class_flags_plan_misses;
+    UINT64 classify_plan_hits;
+    UINT64 classify_plan_misses;
+    UINT64 elem_create_plan_hits;
+    UINT64 elem_create_plan_misses;
 };
 extern struct xaml_dispatch_stats xaml_dispatch_stats;
+ULONGLONG uwp_class_name_hash64( const WCHAR *cls );
 void xaml_dispatch_stats_note_set_key( const WCHAR *owner, const WCHAR *prop );
 void xaml_dispatch_stats_dump( void );
 HRESULT dependency_property_create( IPropertyMetadata *metadata, IDependencyProperty **out );

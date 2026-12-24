@@ -329,7 +329,23 @@ const void *uwp_sv_vtbl[72] =
     [58 ... 71] = uwp_generic_noop,
 };
 
-enum uwp_elem_kind classify_uwp_class( const WCHAR *cls )
+/* classify_uwp_class runs a chain of up to ~40 wcsstr/wcscmp probes on every
+ * element create.  The result depends only on the class name, so memoize it
+ * per class name using the same SRWLOCK/bucketed FNV-64 layout as the
+ * class-flags plan cache in uwp_xaml.c. */
+struct uwp_classify_plan
+{
+    struct uwp_classify_plan *next;
+    ULONGLONG hash;
+    WCHAR *cls;
+    enum uwp_elem_kind kind;
+};
+
+#define UWP_CLASSIFY_BUCKETS 256
+static SRWLOCK g_classify_lock = SRWLOCK_INIT;
+static struct uwp_classify_plan *g_classify_plans[UWP_CLASSIFY_BUCKETS];
+
+static enum uwp_elem_kind classify_uwp_class_compute( const WCHAR *cls )
 {
     if (!cls) return UWP_KIND_GENERIC;
     if (wcsstr( cls, L"Frame" ) && !wcsstr( cls, L"Framework" )) return UWP_KIND_FRAME;
@@ -370,6 +386,108 @@ enum uwp_elem_kind classify_uwp_class( const WCHAR *cls )
     if (wcsstr( cls, L"XamlUICommand" )) return UWP_KIND_XAML_COMMAND;
     return UWP_KIND_GENERIC;
 }
+
+static enum uwp_elem_kind classify_uwp_class_cached( const WCHAR *cls, BOOL *cached )
+{
+    ULONGLONG hash;
+    unsigned int bucket;
+    struct uwp_classify_plan *entry, *new_entry;
+    WCHAR *cls_copy;
+    enum uwp_elem_kind kind;
+
+    if (!cls)
+    {
+        if (cached) *cached = FALSE;
+        return UWP_KIND_GENERIC;
+    }
+    hash = uwp_class_name_hash64( cls );
+    bucket = (unsigned int)(hash & (UWP_CLASSIFY_BUCKETS - 1));
+
+    AcquireSRWLockShared( &g_classify_lock );
+    for (entry = g_classify_plans[bucket]; entry; entry = entry->next)
+        if (entry->hash == hash && !wcscmp( entry->cls, cls ))
+        {
+            xaml_dispatch_stats.classify_plan_hits++;
+            ReleaseSRWLockShared( &g_classify_lock );
+            if (cached) *cached = TRUE;
+            return entry->kind;
+        }
+    ReleaseSRWLockShared( &g_classify_lock );
+
+    xaml_dispatch_stats.classify_plan_misses++;
+    kind = classify_uwp_class_compute( cls );
+    if (cached) *cached = FALSE;
+
+    /* A failed allocation just skips caching: the computed kind is still
+     * returned and behavior is unchanged. */
+    if (!(cls_copy = wcsdup( cls ))) return kind;
+    if (!(new_entry = malloc( sizeof(*new_entry) )))
+    {
+        free( cls_copy );
+        return kind;
+    }
+    new_entry->hash = hash;
+    new_entry->cls = cls_copy;
+    new_entry->kind = kind;
+
+    AcquireSRWLockExclusive( &g_classify_lock );
+    for (entry = g_classify_plans[bucket]; entry; entry = entry->next)
+        if (entry->hash == hash && !wcscmp( entry->cls, cls ))
+            break;
+    if (!entry)
+    {
+        new_entry->next = g_classify_plans[bucket];
+        g_classify_plans[bucket] = new_entry;
+    }
+    else
+    {
+        /* Another thread filled the slot after our shared miss. */
+        kind = entry->kind;
+        free( cls_copy );
+        free( new_entry );
+    }
+    ReleaseSRWLockExclusive( &g_classify_lock );
+    return kind;
+}
+
+enum uwp_elem_kind classify_uwp_class( const WCHAR *cls )
+{
+    return classify_uwp_class_cached( cls, NULL );
+}
+
+BOOL uwp_test_classify_cache_eval( const WCHAR *cls, UINT64 *out )
+{
+    BOOL cached = FALSE;
+    enum uwp_elem_kind kind;
+
+    if (!cls || !out) return FALSE;
+    kind = classify_uwp_class_cached( cls, &cached );
+    out[0] = (UINT64)kind;
+    out[1] = cached ? 1 : 0;
+    return TRUE;
+}
+
+void uwp_test_classify_cache_reset( void )
+{
+    struct uwp_classify_plan *entry, *next;
+    unsigned int i;
+
+    AcquireSRWLockExclusive( &g_classify_lock );
+    for (i = 0; i < UWP_CLASSIFY_BUCKETS; i++)
+    {
+        for (entry = g_classify_plans[i]; entry; entry = next)
+        {
+            next = entry->next;
+            free( entry->cls );
+            free( entry );
+        }
+        g_classify_plans[i] = NULL;
+    }
+    xaml_dispatch_stats.classify_plan_hits = 0;
+    xaml_dispatch_stats.classify_plan_misses = 0;
+    ReleaseSRWLockExclusive( &g_classify_lock );
+}
+
 const struct IDispatchVtbl uwp_disp_vtbl =
 {
     uwp_disp_QueryInterface,

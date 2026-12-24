@@ -43,3 +43,9 @@
 @ stdcall uwp_test_class_flags_eval(wstr wstr ptr)
 @ stdcall uwp_test_element_class_flags(ptr ptr)
 @ stdcall uwp_test_class_flags_cache_reset()
+# test hooks: class-name classify cache and element-create plan cache evaluation/reset
+@ stdcall uwp_test_classify_cache_eval(wstr ptr)
+@ stdcall uwp_test_classify_cache_reset()
+@ stdcall uwp_test_elem_create_plan_eval(wstr ptr)
+@ stdcall uwp_test_elem_create_plan_reset()
+@ stdcall uwp_test_xaml_name_cache_stats(ptr)

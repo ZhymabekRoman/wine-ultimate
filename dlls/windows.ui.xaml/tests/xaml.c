@@ -5093,6 +5093,365 @@ static void test_OpenglBulkPixelFormatHelpers(void)
     FreeLibrary( gl );
 }
 
+static void test_ElemCreateClassifyCache(void)
+{
+    BOOL (CDECL *p_cls_eval)( const WCHAR *, UINT64 * ) = NULL;
+    void (CDECL *p_cls_reset)( void ) = NULL;
+    BOOL (CDECL *p_ecp_eval)( const WCHAR *, UINT64 * ) = NULL;
+    void (CDECL *p_ecp_reset)( void ) = NULL;
+    void (CDECL *p_stats)( UINT64 * ) = NULL;
+    HRESULT (WINAPI *p_create)( const WCHAR *, void ** ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    UINT64 cout[2], cout2[2], eout[3], eout2[3], st[4];
+    UINT64 kind_textbox, kind_combobox, kind_piv, kind_nav, kind_tab, kind_frame, kind_fw;
+    IInspectable *inst1 = NULL, *inst2 = NULL;
+    HRESULT hr;
+
+#define TST_ECP_TIMER       (1ULL << 0)
+#define TST_ECP_WINUI_NAV   (1ULL << 1)
+#define TST_ECP_RICH_EDIT   (1ULL << 2)
+#define TST_ECP_INK_CANVAS  (1ULL << 3)
+#define TST_ECP_VISSTATE    (1ULL << 4)
+#define TST_ECP_THEMESHADOW (1ULL << 5)
+#define TST_ECP_TRANSFORM   (1ULL << 6)
+#define TST_ECP_MATRIX      (1ULL << 7)
+#define TST_ECP_LOADED_IMG  (1ULL << 8)
+#define TST_ECP_MENUFLYOUT  (1ULL << 9)
+#define TST_ECP_BITMAP_ICON (1ULL << 10)
+#define TST_ECP_ICON_ELEM   (1ULL << 11)
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_cls_eval = (void *)GetProcAddress( hmod, "uwp_test_classify_cache_eval" );
+    p_cls_reset = (void *)GetProcAddress( hmod, "uwp_test_classify_cache_reset" );
+    p_ecp_eval = (void *)GetProcAddress( hmod, "uwp_test_elem_create_plan_eval" );
+    p_ecp_reset = (void *)GetProcAddress( hmod, "uwp_test_elem_create_plan_reset" );
+    p_stats = (void *)GetProcAddress( hmod, "uwp_test_xaml_name_cache_stats" );
+    p_create = (void *)GetProcAddress( hmod, "uwp_element_create_typed" );
+    ok( !!p_cls_eval, "uwp_test_classify_cache_eval not exported\n" );
+    ok( !!p_cls_reset, "uwp_test_classify_cache_reset not exported\n" );
+    ok( !!p_ecp_eval, "uwp_test_elem_create_plan_eval not exported\n" );
+    ok( !!p_ecp_reset, "uwp_test_elem_create_plan_reset not exported\n" );
+    ok( !!p_stats, "uwp_test_xaml_name_cache_stats not exported\n" );
+    ok( !!p_create, "uwp_element_create_typed not exported\n" );
+    if (!p_cls_eval || !p_cls_reset || !p_ecp_eval || !p_ecp_reset || !p_stats || !p_create)
+        return;
+
+    p_cls_reset();
+    p_ecp_reset();
+
+    /* classify cache: first call computes (miss), repeat hits with identical kind. */
+    memset( cout, 0, sizeof(cout) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.TextBox", cout ) && !cout[1],
+        "TextBox classify first cached %llu\n", (unsigned long long)cout[1] );
+    kind_textbox = cout[0];
+    memset( cout2, 0, sizeof(cout2) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.TextBox", cout2 ) &&
+        cout2[1] && cout2[0] == kind_textbox,
+        "TextBox classify repeat cached %llu kind %llu/%llu\n",
+        (unsigned long long)cout2[1], (unsigned long long)cout2[0],
+        (unsigned long long)kind_textbox );
+    memset( st, 0, sizeof(st) );
+    p_stats( st );
+    ok( st[0] == 1 && st[1] == 1, "classify stats hit=%llu miss=%llu\n",
+        (unsigned long long)st[0], (unsigned long long)st[1] );
+
+    /* Different class names must miss and occupy separate entries: ComboBoxItem
+     * vs ComboBox are both generic-kind but must not alias each other. */
+    memset( cout, 0, sizeof(cout) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.ComboBox", cout ) && !cout[1],
+        "ComboBox classify first cached %llu\n", (unsigned long long)cout[1] );
+    kind_combobox = cout[0];
+    memset( cout2, 0, sizeof(cout2) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.ComboBoxItem", cout2 ) && !cout2[1],
+        "ComboBoxItem classify first cached %llu\n", (unsigned long long)cout2[1] );
+    ok( cout2[0] == kind_combobox, "ComboBoxItem kind %llu != ComboBox kind %llu\n",
+        (unsigned long long)cout2[0], (unsigned long long)kind_combobox );
+    {
+        UINT64 a[2], b[2];
+        memset( a, 0, sizeof(a) );
+        ok( p_cls_eval( L"Windows.UI.Xaml.Controls.ComboBox", a ) && a[1] && a[0] == kind_combobox,
+            "ComboBox repeat cached %llu\n", (unsigned long long)a[1] );
+        memset( b, 0, sizeof(b) );
+        ok( p_cls_eval( L"Windows.UI.Xaml.Controls.ComboBoxItem", b ) && b[1] && b[0] == kind_combobox,
+            "ComboBoxItem repeat cached %llu\n", (unsigned long long)b[1] );
+    }
+
+    /* Inherited suffix names stay distinct from their base types in classify:
+     * Frame vs FrameworkElement, InkCanvas (Canvas -> Grid) vs TextBox, plus
+     * NavigationViewItem/Pivot/PivotItem/TabView/TabViewItem kind semantics. */
+    memset( cout, 0, sizeof(cout) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.Frame", cout ) && !cout[1],
+        "Frame classify cached %llu\n", (unsigned long long)cout[1] );
+    kind_frame = cout[0];
+    memset( cout2, 0, sizeof(cout2) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.FrameworkElement", cout2 ) && !cout2[1],
+        "FrameworkElement classify cached %llu\n", (unsigned long long)cout2[1] );
+    kind_fw = cout2[0];
+    ok( kind_frame != kind_fw, "Frame kind %llu == FrameworkElement kind %llu\n",
+        (unsigned long long)kind_frame, (unsigned long long)kind_fw );
+
+    memset( cout, 0, sizeof(cout) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.NavigationViewItem", cout ) && !cout[1],
+        "NavigationViewItem classify cached %llu\n", (unsigned long long)cout[1] );
+    kind_nav = cout[0];
+    memset( cout2, 0, sizeof(cout2) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.NavigationViewItem", cout2 ) &&
+        cout2[1] && cout2[0] == kind_nav,
+        "NavigationViewItem classify repeat cached %llu\n", (unsigned long long)cout2[1] );
+
+    memset( cout, 0, sizeof(cout) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.Pivot", cout ) && !cout[1],
+        "Pivot classify cached %llu\n", (unsigned long long)cout[1] );
+    kind_piv = cout[0];
+    memset( cout2, 0, sizeof(cout2) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.PivotItem", cout2 ) && !cout2[1],
+        "PivotItem classify cached %llu\n", (unsigned long long)cout2[1] );
+    ok( cout2[0] == kind_piv && kind_piv == kind_nav,
+        "Pivot/PivotItem/NavigationViewItem kinds %llu/%llu/%llu\n",
+        (unsigned long long)kind_piv, (unsigned long long)cout2[0],
+        (unsigned long long)kind_nav );
+    memset( cout, 0, sizeof(cout) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.PivotItem", cout ) && cout[1],
+        "PivotItem classify repeat cached %llu\n", (unsigned long long)cout[1] );
+
+    memset( cout, 0, sizeof(cout) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.TabView", cout ) && !cout[1],
+        "TabView classify cached %llu\n", (unsigned long long)cout[1] );
+    kind_tab = cout[0];
+    memset( cout2, 0, sizeof(cout2) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.TabViewItem", cout2 ) && !cout2[1],
+        "TabViewItem classify cached %llu\n", (unsigned long long)cout2[1] );
+    ok( cout2[0] == kind_tab, "TabViewItem kind %llu != TabView kind %llu\n",
+        (unsigned long long)cout2[0], (unsigned long long)kind_tab );
+    memset( cout, 0, sizeof(cout) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.TabViewItem", cout ) && cout[1],
+        "TabViewItem classify repeat cached %llu\n", (unsigned long long)cout[1] );
+
+    memset( cout, 0, sizeof(cout) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.InkCanvas", cout ) && !cout[1],
+        "InkCanvas classify cached %llu\n", (unsigned long long)cout[1] );
+    ok( cout[0] != kind_textbox, "InkCanvas kind %llu == TextBox kind %llu\n",
+        (unsigned long long)cout[0], (unsigned long long)kind_textbox );
+
+    /* Element-create plan cache: TextBox first miss, repeat hit with same
+     * kind + predicate bits (no RichEditBox/Canvas/Transform etc. bits). */
+    p_ecp_reset();
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.TextBox", eout ) &&
+        !eout[2] && eout[0] == kind_textbox && eout[1] == 0,
+        "TextBox create plan first kind=%llu bits=%llx cached=%llu\n",
+        (unsigned long long)eout[0], (unsigned long long)eout[1],
+        (unsigned long long)eout[2] );
+    {
+        UINT64 prev_kind = eout[0], prev_bits = eout[1];
+        memset( eout2, 0, sizeof(eout2) );
+        ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.TextBox", eout2 ) &&
+            eout2[2] && eout2[0] == prev_kind && eout2[1] == prev_bits,
+            "TextBox create plan repeat kind=%llu bits=%llx cached=%llu\n",
+            (unsigned long long)eout2[0], (unsigned long long)eout2[1],
+            (unsigned long long)eout2[2] );
+    }
+    memset( st, 0, sizeof(st) );
+    p_stats( st );
+    ok( st[2] == 1 && st[3] == 1, "create plan stats hit=%llu miss=%llu\n",
+        (unsigned long long)st[2], (unsigned long long)st[3] );
+
+    /* Edge classes: ComboBoxItem vs ComboBox, NavigationViewItem, TabViewItem,
+     * PivotItem and TextBox keep separate cache entries and predicate bits. */
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.ComboBox", eout ) && !eout[2] && eout[1] == 0,
+        "ComboBox create plan bits=%llx cached=%llu\n",
+        (unsigned long long)eout[1], (unsigned long long)eout[2] );
+    memset( eout2, 0, sizeof(eout2) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.ComboBoxItem", eout2 ) &&
+        !eout2[2] && eout2[1] == 0,
+        "ComboBoxItem create plan bits=%llx cached=%llu\n",
+        (unsigned long long)eout2[1], (unsigned long long)eout2[2] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.ComboBox", eout ) && eout[2] && eout[1] == 0,
+        "ComboBox create plan repeat cached=%llu\n", (unsigned long long)eout[2] );
+    memset( eout2, 0, sizeof(eout2) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.ComboBoxItem", eout2 ) && eout2[2] &&
+        eout2[1] == 0,
+        "ComboBoxItem create plan repeat cached=%llu\n", (unsigned long long)eout2[2] );
+
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.NavigationViewItem", eout ) &&
+        !eout[2] && eout[1] == 0 && eout[0] == kind_nav,
+        "NavigationViewItem create plan kind=%llu bits=%llx\n",
+        (unsigned long long)eout[0], (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.PivotItem", eout ) &&
+        !eout[2] && eout[1] == 0,
+        "PivotItem create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.TabViewItem", eout ) &&
+        !eout[2] && eout[1] == 0,
+        "TabViewItem create plan bits=%llx\n", (unsigned long long)eout[1] );
+
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.NavigationView", eout ) &&
+        !eout[2] && !(eout[1] & TST_ECP_WINUI_NAV) && eout[0] == kind_nav,
+        "UWP NavigationView create plan kind=%llu bits=%llx\n",
+        (unsigned long long)eout[0], (unsigned long long)eout[1] );
+    memset( eout2, 0, sizeof(eout2) );
+    ok( p_ecp_eval( L"Microsoft.UI.Xaml.Controls.NavigationView", eout2 ) &&
+        !eout2[2] && (eout2[1] & TST_ECP_WINUI_NAV) && eout2[0] == kind_nav,
+        "WinUI NavigationView create plan kind=%llu bits=%llx\n",
+        (unsigned long long)eout2[0], (unsigned long long)eout2[1] );
+
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.Frame", eout ) &&
+        !eout[2] && eout[0] == kind_frame && eout[1] == 0,
+        "Frame create plan kind=%llu bits=%llx\n",
+        (unsigned long long)eout[0], (unsigned long long)eout[1] );
+    memset( eout2, 0, sizeof(eout2) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.FrameworkElement", eout2 ) &&
+        !eout2[2] && eout2[0] == kind_fw && eout2[1] == 0,
+        "FrameworkElement create plan kind=%llu bits=%llx\n",
+        (unsigned long long)eout2[0], (unsigned long long)eout2[1] );
+
+    /* RichEditBox / InkCanvas / TransformGroup / MatrixTransform /
+     * LoadedImageSurface / BitmapIconSource / IconSourceElement / MenuFlyout
+     * predicate bits and exact-name edges. */
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.RichEditBox", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_RICH_EDIT) && !(eout[1] & TST_ECP_INK_CANVAS),
+        "RichEditBox create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout2, 0, sizeof(eout2) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.RichEditBox", eout2 ) &&
+        eout2[2] && eout2[1] == eout[1],
+        "RichEditBox create plan repeat cached=%llu bits=%llx\n",
+        (unsigned long long)eout2[2], (unsigned long long)eout2[1] );
+
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.InkCanvas", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_INK_CANVAS) && !(eout[1] & TST_ECP_RICH_EDIT),
+        "InkCanvas create plan bits=%llx\n", (unsigned long long)eout[1] );
+
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.TransformGroup", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_TRANSFORM) && !(eout[1] & TST_ECP_MATRIX),
+        "TransformGroup create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.MatrixTransform", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_MATRIX) && !(eout[1] & TST_ECP_TRANSFORM),
+        "MatrixTransform create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.Image", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_LOADED_IMG) == 0,
+        "Image create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Media.LoadedImageSurface", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_LOADED_IMG),
+        "LoadedImageSurface create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Media.Imaging.BitmapIconSource", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_BITMAP_ICON) && !(eout[1] & TST_ECP_ICON_ELEM),
+        "BitmapIconSource create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.IconSourceElement", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_ICON_ELEM) && !(eout[1] & TST_ECP_BITMAP_ICON),
+        "IconSourceElement create plan bits=%llx\n", (unsigned long long)eout[1] );
+
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.MenuFlyout", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_MENUFLYOUT),
+        "MenuFlyout create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Microsoft.UI.Xaml.Controls.MenuFlyout", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_MENUFLYOUT),
+        "WinUI MenuFlyout create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.MenuFlyoutItem", eout ) &&
+        !eout[2] && !(eout[1] & TST_ECP_MENUFLYOUT),
+        "MenuFlyoutItem create plan bits=%llx\n", (unsigned long long)eout[1] );
+
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.VisualState", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_VISSTATE),
+        "VisualState create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.VisualStateGroup", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_VISSTATE),
+        "VisualStateGroup create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.VisualStateManager", eout ) &&
+        !eout[2] && !(eout[1] & TST_ECP_VISSTATE),
+        "VisualStateManager create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Media.ThemeShadow", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_THEMESHADOW),
+        "ThemeShadow create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.DispatcherTimer", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_TIMER),
+        "DispatcherTimer create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Microsoft.UI.Xaml.DispatcherTimer", eout ) &&
+        !eout[2] && (eout[1] & TST_ECP_TIMER),
+        "WinUI DispatcherTimer create plan bits=%llx\n", (unsigned long long)eout[1] );
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"DispatcherTimer", eout ) &&
+        !eout[2] && !(eout[1] & TST_ECP_TIMER),
+        "bare DispatcherTimer create plan bits=%llx\n", (unsigned long long)eout[1] );
+
+    /* Real element-create path: two creations of the same class hit the plan
+     * cache (first create computes classify once), and a fresh class misses. */
+    p_ecp_reset();
+    p_cls_reset();
+    p_stats( st );
+    ok( st[0] == 0 && st[1] == 0 && st[2] == 0 && st[3] == 0,
+        "reset stats classify %llu/%llu create %llu/%llu\n",
+        (unsigned long long)st[0], (unsigned long long)st[1],
+        (unsigned long long)st[2], (unsigned long long)st[3] );
+
+    hr = p_create( L"Windows.UI.Xaml.Controls.RichEditBox", (void **)&inst1 );
+    ok( SUCCEEDED(hr) && inst1, "element_create_typed(RichEditBox) hr %#lx inst %p\n", hr, inst1 );
+    hr = p_create( L"Windows.UI.Xaml.Controls.RichEditBox", (void **)&inst2 );
+    ok( SUCCEEDED(hr) && inst2, "element_create_typed(RichEditBox x2) hr %#lx inst %p\n", hr, inst2 );
+    if (inst1) IInspectable_Release( inst1 );
+    if (inst2) IInspectable_Release( inst2 );
+
+    memset( st, 0, sizeof(st) );
+    p_stats( st );
+    ok( st[2] == 1 && st[3] == 1 && st[0] == 0 && st[1] == 1,
+        "element_create plan stats classify %llu/%llu create %llu/%llu\n",
+        (unsigned long long)st[0], (unsigned long long)st[1],
+        (unsigned long long)st[2], (unsigned long long)st[3] );
+
+    memset( eout, 0, sizeof(eout) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.RichEditBox", eout ) &&
+        eout[2] && (eout[1] & TST_ECP_RICH_EDIT),
+        "RichEditBox cached after create bits=%llx cached=%llu\n",
+        (unsigned long long)eout[1], (unsigned long long)eout[2] );
+    memset( cout, 0, sizeof(cout) );
+    ok( p_cls_eval( L"Windows.UI.Xaml.Controls.RichEditBox", cout ) &&
+        cout[1] && cout[0] == eout[0],
+        "RichEditBox classify cached after create kind=%llu cached=%llu\n",
+        (unsigned long long)cout[0], (unsigned long long)cout[1] );
+
+    memset( eout2, 0, sizeof(eout2) );
+    ok( p_ecp_eval( L"Windows.UI.Xaml.Controls.InkCanvas", eout2 ) &&
+        !eout2[2] && (eout2[1] & TST_ECP_INK_CANVAS),
+        "fresh InkCanvas create plan miss bits=%llx cached=%llu\n",
+        (unsigned long long)eout2[1], (unsigned long long)eout2[2] );
+
+#undef TST_ECP_TIMER
+#undef TST_ECP_WINUI_NAV
+#undef TST_ECP_RICH_EDIT
+#undef TST_ECP_INK_CANVAS
+#undef TST_ECP_VISSTATE
+#undef TST_ECP_THEMESHADOW
+#undef TST_ECP_TRANSFORM
+#undef TST_ECP_MATRIX
+#undef TST_ECP_LOADED_IMG
+#undef TST_ECP_MENUFLYOUT
+#undef TST_ECP_BITMAP_ICON
+#undef TST_ECP_ICON_ELEM
+}
+
 static void test_ClassFlagsPlanCache(void)
 {
     BOOL (CDECL *p_eval)( const WCHAR *, const WCHAR *, UINT64 * ) = NULL;
@@ -5229,6 +5588,7 @@ START_TEST(xaml)
     test_CustomMemberNullableTimeSpan();
     test_CustomMemberPlanCache();
     test_ClassFlagsPlanCache();
+    test_ElemCreateClassifyCache();
     test_KnownPropObjRoutesToSetValue();
     test_AppClassRootRoutesKnownProp();
     test_SizeChangedFiresOnArrangedRoot();

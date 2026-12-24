@@ -69,6 +69,7 @@ struct uwp_class_flag_plan
     WCHAR *dsk;
     UINT64 flags;
     UINT64 flags2;
+    BOOL adaptive_trigger;
 };
 
 #define UWP_CLASS_FLAG_BUCKETS 256
@@ -76,26 +77,36 @@ static SRWLOCK g_class_flag_lock = SRWLOCK_INIT;
 static struct uwp_class_flag_plan *g_class_flag_plans[UWP_CLASS_FLAG_BUCKETS];
 
 static void uwp_class_flags_compute( const WCHAR *cls, const WCHAR *dsk,
-                                     UINT64 *out_flags, UINT64 *out_flags2 );
+                                     UINT64 *out_flags, UINT64 *out_flags2, BOOL *out_adaptive );
 
-static ULONGLONG uwp_class_flag_hash( const WCHAR *cls, const WCHAR *dsk )
+ULONGLONG uwp_class_name_hash64( const WCHAR *cls )
 {
     const WCHAR *p;
     ULONGLONG h = 1469598103934665603ull;
 
     for (p = cls; p && *p; p++) h = (h ^ (UINT16)*p) * 1099511628211ull;
+    return h;
+}
+
+static ULONGLONG uwp_class_flag_hash( const WCHAR *cls, const WCHAR *dsk )
+{
+    const WCHAR *p;
+    ULONGLONG h = uwp_class_name_hash64( cls );
+
     h = (h ^ 0xffff) * 1099511628211ull;
     for (p = dsk; p && *p; p++) h = (h ^ (UINT16)*p) * 1099511628211ull;
     return h;
 }
 
 static void uwp_class_flag_plan_get( const WCHAR *cls, const WCHAR *dsk,
-                                     UINT64 *out_flags, UINT64 *out_flags2, BOOL *cached )
+                                     UINT64 *out_flags, UINT64 *out_flags2,
+                                     BOOL *out_adaptive, BOOL *cached )
 {
     ULONGLONG hash = uwp_class_flag_hash( cls, dsk );
     unsigned int bucket = (unsigned int)(hash & (UWP_CLASS_FLAG_BUCKETS - 1));
     struct uwp_class_flag_plan *entry, *new_entry;
     WCHAR *cls_copy, *dsk_copy;
+    BOOL adaptive;
 
     AcquireSRWLockShared( &g_class_flag_lock );
     for (entry = g_class_flag_plans[bucket]; entry; entry = entry->next)
@@ -105,13 +116,15 @@ static void uwp_class_flag_plan_get( const WCHAR *cls, const WCHAR *dsk,
             ReleaseSRWLockShared( &g_class_flag_lock );
             *out_flags = entry->flags;
             *out_flags2 = entry->flags2;
+            if (out_adaptive) *out_adaptive = entry->adaptive_trigger;
             if (cached) *cached = TRUE;
             return;
         }
     ReleaseSRWLockShared( &g_class_flag_lock );
 
     xaml_dispatch_stats.class_flags_plan_misses++;
-    uwp_class_flags_compute( cls, dsk, out_flags, out_flags2 );
+    uwp_class_flags_compute( cls, dsk, out_flags, out_flags2, &adaptive );
+    if (out_adaptive) *out_adaptive = adaptive;
     if (cached) *cached = FALSE;
 
     /* A failed allocation just skips caching: the computed masks are still
@@ -129,6 +142,7 @@ static void uwp_class_flag_plan_get( const WCHAR *cls, const WCHAR *dsk,
     new_entry->dsk = dsk_copy;
     new_entry->flags = *out_flags;
     new_entry->flags2 = *out_flags2;
+    new_entry->adaptive_trigger = adaptive;
 
     AcquireSRWLockExclusive( &g_class_flag_lock );
     for (entry = g_class_flag_plans[bucket]; entry; entry = entry->next)
@@ -144,6 +158,7 @@ static void uwp_class_flag_plan_get( const WCHAR *cls, const WCHAR *dsk,
         /* Another thread filled the slot after our shared miss. */
         *out_flags = entry->flags;
         *out_flags2 = entry->flags2;
+        if (out_adaptive) *out_adaptive = entry->adaptive_trigger;
         free( cls_copy );
         free( dsk_copy );
         free( new_entry );
@@ -152,7 +167,7 @@ static void uwp_class_flag_plan_get( const WCHAR *cls, const WCHAR *dsk,
 }
 
 static void uwp_class_flags_compute( const WCHAR *cls, const WCHAR *dsk,
-                                     UINT64 *out_flags, UINT64 *out_flags2 )
+                                     UINT64 *out_flags, UINT64 *out_flags2, BOOL *out_adaptive )
 {
     UINT64 flags = 0;
     UINT64 flags2 = 0;
@@ -289,6 +304,7 @@ static void uwp_class_flags_compute( const WCHAR *cls, const WCHAR *dsk,
 
     *out_flags = flags;
     *out_flags2 = flags2;
+    if (out_adaptive) *out_adaptive = wcsstr( cls, L"AdaptiveTrigger" ) != NULL;
 }
 
 void uwp_elem_sync_class_flags( struct uwp_element *el )
@@ -296,11 +312,12 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
     const WCHAR *cls, *dsk;
     UINT64 flags = 0;
     UINT64 flags2 = 0;
+    BOOL adaptive = FALSE;
 
     if (!el) return;
     cls = el->class_name;
     dsk = uwp_elem_default_style_key_name( el );
-    uwp_class_flag_plan_get( cls, dsk, &flags, &flags2, NULL );
+    uwp_class_flag_plan_get( cls, dsk, &flags, &flags2, &adaptive, NULL );
 
     el->class_flags = flags | (el->class_flags & (UWP_CF_FONT_ICON | UWP_CF_SYMBOL_ICON | UWP_CF_COMBOBOX |
                                                   UWP_CF_LISTVIEW | UWP_CF_GRIDVIEW | UWP_CF_ITEMS_CONTROL |
@@ -326,7 +343,7 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
     else
         el->IComboBox_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_combobox_vtbl;
 
-    if (wcsstr( cls, L"AdaptiveTrigger" ))
+    if (adaptive)
         el->IStateTriggerPub_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_adaptive_trigger_vtbl;
     else
         el->IStateTriggerPub_iface.lpVtbl = (const struct IInspectableVtbl *)&uwp_state_trigger_pub_vtbl;
@@ -341,7 +358,7 @@ BOOL uwp_test_class_flags_eval( const WCHAR *cls, const WCHAR *dsk, UINT64 *out 
     BOOL cached = FALSE;
 
     if (!cls || !dsk || !out) return FALSE;
-    uwp_class_flag_plan_get( cls, dsk, &out[0], &out[1], &cached );
+    uwp_class_flag_plan_get( cls, dsk, &out[0], &out[1], NULL, &cached );
     out[2] = cached ? 1 : 0;
     return TRUE;
 }
@@ -378,6 +395,182 @@ void uwp_test_class_flags_cache_reset( void )
     xaml_dispatch_stats.class_flags_plan_hits = 0;
     xaml_dispatch_stats.class_flags_plan_misses = 0;
     ReleaseSRWLockExclusive( &g_class_flag_lock );
+}
+
+/* uwp_element_create probes the class name with ~30 wcsstr/wcscmp calls per
+ * element: the classify chain plus RichEditBox/InkCanvas/VisualState/
+ * ThemeShadow/TransformGroup/MatrixTransform/LoadedImageSurface/MenuFlyout/
+ * BitmapIconSource/IconSourceElement/DispatcherTimer/NavigationView.  All
+ * predicates depend only on the class name, so memoize kind + predicate bits
+ * per class name with the same SRWLOCK/bucket layout as the class-flags plan. */
+struct uwp_elem_create_plan
+{
+    struct uwp_elem_create_plan *next;
+    ULONGLONG hash;
+    WCHAR *cls;
+    enum uwp_elem_kind kind;
+    UINT32 bits;
+};
+
+#define UWP_ELEM_CREATE_BUCKETS 256
+#define UWP_ECP_DISPATCHER_TIMER_EXACT (1u << 0)
+#define UWP_ECP_WINUI_NAVVIEW_EXACT    (1u << 1)
+#define UWP_ECP_RICH_EDIT_BOX          (1u << 2)
+#define UWP_ECP_INK_CANVAS             (1u << 3)
+#define UWP_ECP_VISUAL_STATE_EXACT     (1u << 4)
+#define UWP_ECP_THEME_SHADOW_EXACT     (1u << 5)
+#define UWP_ECP_TRANSFORM_GROUP        (1u << 6)
+#define UWP_ECP_MATRIX_TRANSFORM       (1u << 7)
+#define UWP_ECP_LOADED_IMAGE_SURFACE   (1u << 8)
+#define UWP_ECP_MENU_FLYOUT_CLASS      (1u << 9)
+#define UWP_ECP_BITMAP_ICON_SOURCE     (1u << 10)
+#define UWP_ECP_ICON_SOURCE_ELEMENT    (1u << 11)
+
+static SRWLOCK g_elem_create_lock = SRWLOCK_INIT;
+static struct uwp_elem_create_plan *g_elem_create_plans[UWP_ELEM_CREATE_BUCKETS];
+
+static void uwp_elem_create_plan_compute( const WCHAR *cls, enum uwp_elem_kind *out_kind,
+                                          UINT32 *out_bits )
+{
+    WCHAR trunc[96];
+    const WCHAR *post;
+    UINT32 bits = 0;
+
+    /* impl->class_name is filled with lstrcpynW into a 96-WCHAR buffer before
+     * classify_uwp_class and the later probes run; the earlier probes read the
+     * caller's string directly.  Reproduce both views so overlong names keep
+     * the original truncation semantics. */
+    lstrcpynW( trunc, cls, ARRAY_SIZE(trunc) );
+    post = trunc;
+
+    if (!wcscmp( cls, L"Windows.UI.Xaml.DispatcherTimer" ) ||
+        !wcscmp( cls, L"Microsoft.UI.Xaml.DispatcherTimer" ))
+        bits |= UWP_ECP_DISPATCHER_TIMER_EXACT;
+    if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.NavigationView" ))
+        bits |= UWP_ECP_WINUI_NAVVIEW_EXACT;
+    if (wcsstr( cls, L"RichEditBox" )) bits |= UWP_ECP_RICH_EDIT_BOX;
+    if (wcsstr( cls, L"InkCanvas" )) bits |= UWP_ECP_INK_CANVAS;
+    if (!wcscmp( cls, L"Windows.UI.Xaml.VisualState" ) ||
+        !wcscmp( cls, L"Windows.UI.Xaml.VisualStateGroup" ) ||
+        !wcscmp( cls, L"Microsoft.UI.Xaml.VisualState" ) ||
+        !wcscmp( cls, L"Microsoft.UI.Xaml.VisualStateGroup" ))
+        bits |= UWP_ECP_VISUAL_STATE_EXACT;
+    if (!wcscmp( cls, L"Windows.UI.Xaml.Media.ThemeShadow" ))
+        bits |= UWP_ECP_THEME_SHADOW_EXACT;
+    if (wcsstr( post, L"TransformGroup" )) bits |= UWP_ECP_TRANSFORM_GROUP;
+    if (wcsstr( post, L"MatrixTransform" )) bits |= UWP_ECP_MATRIX_TRANSFORM;
+    if (wcsstr( post, L"LoadedImageSurface" )) bits |= UWP_ECP_LOADED_IMAGE_SURFACE;
+    if (!wcscmp( post, L"Windows.UI.Xaml.Controls.MenuFlyout" ) ||
+        !wcscmp( post, L"Microsoft.UI.Xaml.Controls.MenuFlyout" ))
+        bits |= UWP_ECP_MENU_FLYOUT_CLASS;
+    if (wcsstr( post, L"BitmapIconSource" )) bits |= UWP_ECP_BITMAP_ICON_SOURCE;
+    if (wcsstr( post, L"IconSourceElement" )) bits |= UWP_ECP_ICON_SOURCE_ELEMENT;
+
+    *out_kind = classify_uwp_class( post );
+    *out_bits = bits;
+}
+
+static void uwp_elem_create_plan_get( const WCHAR *class_name, enum uwp_elem_kind *out_kind,
+                                      UINT32 *out_bits, BOOL *cached )
+{
+    const WCHAR *cls = class_name ? class_name : L"Windows.UI.Xaml.FrameworkElement";
+    ULONGLONG hash = uwp_class_name_hash64( cls );
+    unsigned int bucket = (unsigned int)(hash & (UWP_ELEM_CREATE_BUCKETS - 1));
+    struct uwp_elem_create_plan *entry, *new_entry;
+    WCHAR *cls_copy;
+
+    AcquireSRWLockShared( &g_elem_create_lock );
+    for (entry = g_elem_create_plans[bucket]; entry; entry = entry->next)
+        if (entry->hash == hash && !wcscmp( entry->cls, cls ))
+        {
+            xaml_dispatch_stats.elem_create_plan_hits++;
+            ReleaseSRWLockShared( &g_elem_create_lock );
+            *out_kind = entry->kind;
+            *out_bits = entry->bits;
+            if (cached) *cached = TRUE;
+            return;
+        }
+    ReleaseSRWLockShared( &g_elem_create_lock );
+
+    xaml_dispatch_stats.elem_create_plan_misses++;
+    uwp_elem_create_plan_compute( cls, out_kind, out_bits );
+    if (cached) *cached = FALSE;
+
+    /* A failed allocation just skips caching: the computed plan is still
+     * returned and behavior is unchanged. */
+    if (!(cls_copy = wcsdup( cls ))) return;
+    if (!(new_entry = malloc( sizeof(*new_entry) )))
+    {
+        free( cls_copy );
+        return;
+    }
+    new_entry->hash = hash;
+    new_entry->cls = cls_copy;
+    new_entry->kind = *out_kind;
+    new_entry->bits = *out_bits;
+
+    AcquireSRWLockExclusive( &g_elem_create_lock );
+    for (entry = g_elem_create_plans[bucket]; entry; entry = entry->next)
+        if (entry->hash == hash && !wcscmp( entry->cls, cls ))
+            break;
+    if (!entry)
+    {
+        new_entry->next = g_elem_create_plans[bucket];
+        g_elem_create_plans[bucket] = new_entry;
+    }
+    else
+    {
+        /* Another thread filled the slot after our shared miss. */
+        *out_kind = entry->kind;
+        *out_bits = entry->bits;
+        free( cls_copy );
+        free( new_entry );
+    }
+    ReleaseSRWLockExclusive( &g_elem_create_lock );
+}
+
+BOOL uwp_test_elem_create_plan_eval( const WCHAR *cls, UINT64 *out )
+{
+    BOOL cached = FALSE;
+    enum uwp_elem_kind kind;
+    UINT32 bits;
+
+    if (!cls || !out) return FALSE;
+    uwp_elem_create_plan_get( cls, &kind, &bits, &cached );
+    out[0] = (UINT64)kind;
+    out[1] = (UINT64)bits;
+    out[2] = cached ? 1 : 0;
+    return TRUE;
+}
+
+void uwp_test_elem_create_plan_reset( void )
+{
+    struct uwp_elem_create_plan *entry, *next;
+    unsigned int i;
+
+    AcquireSRWLockExclusive( &g_elem_create_lock );
+    for (i = 0; i < UWP_ELEM_CREATE_BUCKETS; i++)
+    {
+        for (entry = g_elem_create_plans[i]; entry; entry = next)
+        {
+            next = entry->next;
+            free( entry->cls );
+            free( entry );
+        }
+        g_elem_create_plans[i] = NULL;
+    }
+    xaml_dispatch_stats.elem_create_plan_hits = 0;
+    xaml_dispatch_stats.elem_create_plan_misses = 0;
+    ReleaseSRWLockExclusive( &g_elem_create_lock );
+}
+
+void uwp_test_xaml_name_cache_stats( UINT64 *out )
+{
+    if (!out) return;
+    out[0] = xaml_dispatch_stats.classify_plan_hits;
+    out[1] = xaml_dispatch_stats.classify_plan_misses;
+    out[2] = xaml_dispatch_stats.elem_create_plan_hits;
+    out[3] = xaml_dispatch_stats.elem_create_plan_misses;
 }
 
 void uwp_elem_clear_text( struct uwp_element *el )
@@ -2098,16 +2291,18 @@ static struct uwp_element *uwp_elem_from_vtbl_fast( void *ptr )
 HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspectable **inner, void **instance )
 {
     struct uwp_element *impl;
+    enum uwp_elem_kind plan_kind;
+    UINT32 plan_bits;
     TRACE( "uwp_element_create(%s) enter outer=%p inner=%p instance=%p\n", debugstr_w(class_name), outer, inner, instance );
     if (!instance) return E_POINTER;
     impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
+    uwp_elem_create_plan_get( class_name, &plan_kind, &plan_bits, NULL );
 
     impl->nondelegating_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_nondelegating_vtbl;
-    impl->IInspectable_iface.lpVtbl = (class_name && (!wcscmp( class_name, L"Windows.UI.Xaml.DispatcherTimer" ) ||
-                                                      !wcscmp( class_name, L"Microsoft.UI.Xaml.DispatcherTimer" )))
+    impl->IInspectable_iface.lpVtbl = (plan_bits & UWP_ECP_DISPATCHER_TIMER_EXACT)
         ? (const struct IInspectableVtbl *)uwp_timer_vtbl
-        : (class_name && !wcscmp( class_name, L"Microsoft.UI.Xaml.Controls.NavigationView" ))
+        : (plan_bits & UWP_ECP_WINUI_NAVVIEW_EXACT)
         ? (const struct IInspectableVtbl *)uwp_navview_vtbl
         : (const struct IInspectableVtbl *)uwp_fe_vtbl;
     impl->IDependencyObject_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_do_vtbl;
@@ -2136,15 +2331,11 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IToggleButton_iface.lpVtbl = (const struct IInspectableVtbl *)(uwp_is_toggle_switch( impl )
         ? uwp_toggle_switch_vtbl : uwp_tbtn_vtbl);
     impl->IPanel_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_panel_vtbl;
-    if (wcsstr( impl->class_name, L"BitmapIconSource" ) || wcsstr( impl->class_name, L"IconSourceElement" ))
-        impl->IStyle_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_bis_vtbl;
-    else if (impl->class_flags2 & UWP_CF2_SYMBOL_ICON_EXACT)
-        impl->IStyle_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_symbol_icon_vtbl;
     impl->IGrid_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_grid_vtbl;
     impl->IGrid3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_grid3_vtbl;
-    impl->IBorder_iface.lpVtbl = (class_name && wcsstr( class_name, L"RichEditBox" ))
+    impl->IBorder_iface.lpVtbl = (plan_bits & UWP_ECP_RICH_EDIT_BOX)
         ? (const struct IInspectableVtbl *)uwp_richedit2_vtbl
-        : (class_name && wcsstr( class_name, L"InkCanvas" ))
+        : (plan_bits & UWP_ECP_INK_CANVAS)
         ? (const struct IInspectableVtbl *)uwp_inkcanvas_vtbl
         : (const struct IInspectableVtbl *)uwp_border_vtbl;
     impl->ITextBlock_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_tb_vtbl;
@@ -2154,18 +2345,15 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->IPropertyPath_iface.lpVtbl = (const struct IInspectableVtbl *)&uwp_pp_vtbl;
     impl->IRowDefinition_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_rowcol_vtbl;
     impl->IColumnDefinition_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_rowcol_vtbl;
-    impl->IStyle_iface.lpVtbl = (!wcscmp( class_name, L"Windows.UI.Xaml.VisualState" ) ||
-                                 !wcscmp( class_name, L"Windows.UI.Xaml.VisualStateGroup" ) ||
-                                 !wcscmp( class_name, L"Microsoft.UI.Xaml.VisualState" ) ||
-                                 !wcscmp( class_name, L"Microsoft.UI.Xaml.VisualStateGroup" ))
+    impl->IStyle_iface.lpVtbl = (plan_bits & UWP_ECP_VISUAL_STATE_EXACT)
         ? (const struct IInspectableVtbl *)uwp_visual_state_vtbl
-        : (!wcscmp( class_name, L"Windows.UI.Xaml.Media.ThemeShadow" ))
+        : (plan_bits & UWP_ECP_THEME_SHADOW_EXACT)
         ? (const struct IInspectableVtbl *)uwp_theme_shadow_vtbl
         : (impl->class_flags2 & UWP_CF2_NAVVIEW_WINUI)
         ? (const struct IInspectableVtbl *)uwp_winui_navview_vtbl
         : (impl->class_flags & UWP_CF_RECTANGLE)
         ? (const struct IInspectableVtbl *)uwp_rect_vtbl
-        : (wcsstr( class_name, L"RichEditBox" ))
+        : (plan_bits & UWP_ECP_RICH_EDIT_BOX)
         ? (const struct IInspectableVtbl *)uwp_richedit_vtbl
         : (const struct IInspectableVtbl *)uwp_noop_vtbl;
     impl->IDataTemplate_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_data_template_vtbl;
@@ -2194,10 +2382,6 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         impl->IComboBox_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_combobox_vtbl;
     impl->IItemsControl_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_items_ctrl_vtbl;
     impl->IStateTrigger_iface.lpVtbl = (const struct IInspectableVtbl *)&uwp_state_trigger_vtbl;
-    if (wcsstr( impl->class_name, L"AdaptiveTrigger" ))
-        impl->IStateTriggerPub_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_adaptive_trigger_vtbl;
-    else
-        impl->IStateTriggerPub_iface.lpVtbl = (const struct IInspectableVtbl *)&uwp_state_trigger_pub_vtbl;
     impl->IObservableVector_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_el_obsvec_vtbl;
     impl->IVector_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_el_vec_vtbl;
     impl->IIterable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_el_iterable_vtbl;
@@ -2268,14 +2452,14 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     impl->outer = outer;
     impl->accel_enabled = TRUE;
     lstrcpynW( impl->class_name, class_name ? class_name : L"Windows.UI.Xaml.FrameworkElement", ARRAY_SIZE(impl->class_name) );
-    impl->kind = classify_uwp_class( impl->class_name );
+    impl->kind = plan_kind;
     uwp_elem_sync_class_flags( impl );
     if (!(impl->class_flags2 & UWP_CF2_FRAME))
     {
         impl->IFrame2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_icm_vtbl;
-        if (wcsstr( impl->class_name, L"TransformGroup" ))
+        if (plan_bits & UWP_ECP_TRANSFORM_GROUP)
             impl->IFrame3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_transform_group_vtbl;
-        else if (wcsstr( impl->class_name, L"MatrixTransform" ))
+        else if (plan_bits & UWP_ECP_MATRIX_TRANSFORM)
             impl->IFrame3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_matrix_transform_vtbl;
         else
             impl->IFrame3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_scale_transform_vtbl;
@@ -2284,7 +2468,7 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     {
         impl->IFrame3_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_frame_winui_vtbl;
     }
-    if (wcsstr( impl->class_name, L"LoadedImageSurface" ))
+    if (plan_bits & UWP_ECP_LOADED_IMAGE_SURFACE)
         impl->ILoadedImageSurface_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_lis_vtbl;
     if (impl->kind == UWP_KIND_PAGE) __atomic_store_n( &g_last_created_page, impl, __ATOMIC_RELEASE );
     impl->grid_row_span = 1;
@@ -2374,11 +2558,9 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
         *instance = &impl->IContentDialog_iface;
     else if (impl->class_flags2 & UWP_CF2_DISPATCHER_TIMER)
         *instance = &impl->IInspectable_iface;
-    else if (!wcscmp( impl->class_name, L"Windows.UI.Xaml.Controls.MenuFlyout" ) ||
-             !wcscmp( impl->class_name, L"Microsoft.UI.Xaml.Controls.MenuFlyout" ))
+    else if (plan_bits & UWP_ECP_MENU_FLYOUT_CLASS)
         *instance = &impl->IMenuFlyout_iface;
-    else if (wcsstr( impl->class_name, L"BitmapIconSource" ) ||
-             wcsstr( impl->class_name, L"IconSourceElement" ) ||
+    else if ((plan_bits & (UWP_ECP_BITMAP_ICON_SOURCE | UWP_ECP_ICON_SOURCE_ELEMENT)) ||
              (impl->class_flags2 & (UWP_CF2_BINDING | UWP_CF2_REL_SOURCE | UWP_CF2_SYMBOL_ICON_EXACT)))
         *instance = &impl->IStyle_iface;
     else
