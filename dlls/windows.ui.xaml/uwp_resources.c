@@ -1748,7 +1748,7 @@ IInspectable *uwp_rd_materialize_entry( struct uwp_rd_bucket *b, struct uwp_rd_e
             if (st_el)
             {
                 struct uwp_style_anim_ext *sa = uwp_elem_ensure_style_anim( st_el );
-                lstrcpynW( st_el->name, e->key, ARRAY_SIZE(st_el->name) );
+                uwp_elem_set_name( st_el, e->key );
                 if (sa) lstrcpynW( sa->style_based_on, e->str_val, ARRAY_SIZE(sa->style_based_on) );
                 st_el->template_xbf_data = e->template_xbf_data;
                 st_el->template_xbf_size = e->template_xbf_size;

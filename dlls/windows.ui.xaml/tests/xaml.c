@@ -5711,6 +5711,279 @@ static void test_DpNameDispatchMap(void)
         (unsigned long long)(after[2] - before[2]) );
 }
 
+static void test_ClassFlagsPlanHashFilter(void)
+{
+    BOOL (CDECL *p_eval)( const WCHAR *, const WCHAR *, UINT64 * ) = NULL;
+    void (CDECL *p_reset)( void ) = NULL;
+    void (CDECL *p_stats)( UINT64 * ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    UINT64 out[3], st0[8], st1[8], st2[8], st3[8], st4[8];
+    UINT64 flags_a, flags2_a;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_eval  = (void *)GetProcAddress( hmod, "uwp_test_class_flags_eval" );
+    p_reset = (void *)GetProcAddress( hmod, "uwp_test_class_flags_cache_reset" );
+    p_stats = (void *)GetProcAddress( hmod, "uwp_test_class_flags_stats" );
+    ok( !!p_eval && !!p_reset && !!p_stats, "class flags hooks missing\n" );
+    if (!p_eval || !p_reset || !p_stats) return;
+
+    /* Collider pair: same low-8-bit FNV-64 bucket (0x91) but different full
+     * hashes.  The second miss must hash-skip the stored entry without any
+     * string compare; the third call hits with one key compare. */
+    p_reset();
+    memset( out, 0, sizeof(out) );
+    st0[0] = st0[1] = st0[2] = st0[3] = st0[4] = st0[5] = st0[6] = st0[7] = 0;
+    p_stats( st0 );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.CollideTest26", L"", out ) && !out[2],
+        "collider A eval flags %llx cached %llu\n",
+        (unsigned long long)out[0], (unsigned long long)out[2] );
+    flags_a = out[0];
+    flags2_a = out[1];
+
+    memset( st1, 0, sizeof(st1) );
+    p_stats( st1 );
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.CollideTest80", L"", out ) && !out[2],
+        "collider B eval cached %llu\n", (unsigned long long)out[2] );
+    memset( st2, 0, sizeof(st2) );
+    p_stats( st2 );
+    ok( st2[2] == st1[2] + 2,
+        "collider hash-skip delta %llu\n", (unsigned long long)(st2[2] - st1[2]) );
+    ok( st2[3] == st1[3],
+        "collider unexpectedly ran a string compare (delta %llu)\n",
+        (unsigned long long)(st2[3] - st1[3]) );
+    ok( st2[1] == st1[1] + 1, "collider B miss not counted\n" );
+
+    memset( st3, 0, sizeof(st3) );
+    p_stats( st3 );
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.CollideTest26", L"", out ) && out[2] &&
+        out[0] == flags_a && out[1] == flags2_a,
+        "collider A cached flags %llx/%llx cached %llu\n",
+        (unsigned long long)out[0], (unsigned long long)out[1], (unsigned long long)out[2] );
+    memset( st4, 0, sizeof(st4) );
+    p_stats( st4 );
+    ok( st4[0] == st3[0] + 1 && st4[2] == st3[2] + 1 && st4[3] == st3[3] + 1,
+        "collider A hit counters hit %llu skip %llu str_eq %llu\n",
+        (unsigned long long)(st4[0] - st3[0]),
+        (unsigned long long)(st4[2] - st3[2]),
+        (unsigned long long)(st4[3] - st3[3]) );
+
+    /* Compute probes are gated by first-char presence and length: a short
+     * class with few characters must skip probes yet still compute flags. */
+    p_reset();
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"ClsCol13", L"", out ) && !out[2],
+        "ClsCol13 eval cached %llu\n", (unsigned long long)out[2] );
+    memset( st0, 0, sizeof(st0) );
+    p_stats( st0 );
+    ok( st0[4] > 0 && st0[5] > 0 && st0[7] > 0,
+        "probe gating counters calls %llu skips %llu exact_skips %llu\n",
+        (unsigned long long)st0[4], (unsigned long long)st0[5], (unsigned long long)st0[7] );
+
+    p_reset();
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.ContentPresenter", L"", out ) && !out[2] &&
+        (out[1] & (1ULL << 47)) && !(out[1] & (1ULL << 46)),
+        "ContentPresenter gated eval flags2 %llx cached %llu\n",
+        (unsigned long long)out[1], (unsigned long long)out[2] );
+    memset( st1, 0, sizeof(st1) );
+    p_stats( st1 );
+    ok( st1[6] > 0 && st1[5] > 0 && st1[7] > 0,
+        "exact gating counters calls %llu skips %llu exact_skips %llu\n",
+        (unsigned long long)st1[6], (unsigned long long)st1[5], (unsigned long long)st1[7] );
+}
+
+static BOOL test_find_is_element( void *found, void *ref_fe )
+{
+    void *qf = NULL;
+    HRESULT hr;
+
+    if (!found || !ref_fe) return FALSE;
+    hr = IInspectable_QueryInterface( (IInspectable *)found, &IID_IFrameworkElement_test, &qf );
+    if (hr != S_OK) return FALSE;
+    IUnknown_Release( (IUnknown *)qf );
+    return qf == ref_fe;
+}
+
+static void test_NameInternFindName(void)
+{
+    UINT32 (CDECL *p_id)( const WCHAR * ) = NULL;
+    void (CDECL *p_stats)( UINT64 * ) = NULL;
+    void (CDECL *p_reset)( void ) = NULL;
+    BOOL (CDECL *p_find)( void *, const WCHAR *, void ** ) = NULL;
+    BOOL (CDECL *p_setup)( void *, void *, const WCHAR * ) = NULL;
+    HRESULT (WINAPI *p_create)( const WCHAR *, void ** ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    UINT64 st0[9], st1[9], st2[9], st3[9], st4[9];
+    UINT32 id_a, id_b;
+    HSTRING str = NULL;
+    IInspectable *root = NULL, *c1 = NULL, *c2 = NULL, *found = NULL;
+    void *fe1 = NULL, *fe2 = NULL;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_id   = (void *)GetProcAddress( hmod, "uwp_test_name_intern_id" );
+    p_stats = (void *)GetProcAddress( hmod, "uwp_test_name_intern_stats" );
+    p_reset = (void *)GetProcAddress( hmod, "uwp_test_name_intern_reset" );
+    p_find = (void *)GetProcAddress( hmod, "uwp_test_findname_eval" );
+    p_setup = (void *)GetProcAddress( hmod, "uwp_test_setup_named_child" );
+    p_create = (void *)GetProcAddress( hmod, "uwp_element_create_typed" );
+    ok( !!p_id && !!p_stats && !!p_reset && !!p_find && !!p_setup && !!p_create,
+        "name intern/findname hooks missing\n" );
+    if (!p_id || !p_stats || !p_reset || !p_find || !p_setup || !p_create) return;
+
+    p_reset();
+    id_a = p_id( L"RootSplitView" );
+    id_b = p_id( L"HeaderText" );
+    ok( id_a && id_b && id_a != id_b, "intern ids %u %u\n", id_a, id_b );
+    ok( p_id( L"RootSplitView" ) == id_a && p_id( L"RootSplitView" ) == id_a,
+        "intern id unstable\n" );
+    ok( p_id( L"rootsplitview" ) && p_id( L"rootsplitview" ) != id_a,
+        "intern lookup must stay case-sensitive\n" );
+
+    memset( st1, 0, sizeof(st1) );
+    p_stats( st1 );
+    ok( p_id( L"RootSplitView" ) == id_a, "intern repeat returned wrong id\n" );
+    memset( st2, 0, sizeof(st2) );
+    p_stats( st2 );
+    ok( st2[0] == st1[0] + 1 && st2[1] == st1[1] + 1 && st2[2] == st1[2],
+        "intern counters calls %llu hits %llu misses %llu\n",
+        (unsigned long long)(st2[0] - st1[0]),
+        (unsigned long long)(st2[1] - st1[1]),
+        (unsigned long long)(st2[2] - st1[2]) );
+
+    /* NameCol62 / NameCol80 share the low-8-bit intern bucket (0x3c) with
+     * different full hashes: the second insert hash-skips without a string
+     * compare, the repeat lookup of NameCol80 matches by hash + inline eq. */
+    p_reset();
+    ok( p_id( L"NameCol62" ) != 0, "NameCol62 intern failed\n" );
+    memset( st0, 0, sizeof(st0) );
+    p_stats( st0 );
+    ok( p_id( L"NameCol80" ) != 0, "NameCol80 intern failed\n" );
+    memset( st1, 0, sizeof(st1) );
+    p_stats( st1 );
+    ok( st1[3] == st0[3] + 2 && st1[4] == st0[4] && st1[2] == st0[2] + 1,
+        "intern collider counters hash_skip %llu str_eq %llu miss %llu\n",
+        (unsigned long long)(st1[3] - st0[3]),
+        (unsigned long long)(st1[4] - st0[4]),
+        (unsigned long long)(st1[2] - st0[2]) );
+    memset( st2, 0, sizeof(st2) );
+    p_stats( st2 );
+    ok( p_id( L"NameCol80" ) != 0, "NameCol80 repeat intern failed\n" );
+    memset( st3, 0, sizeof(st3) );
+    p_stats( st3 );
+    ok( st3[3] == st2[3] && st3[4] == st2[4] + 1 && st3[1] == st2[1] + 1,
+        "intern collider hit counters hash_skip %llu str_eq %llu hit %llu\n",
+        (unsigned long long)(st3[3] - st2[3]),
+        (unsigned long long)(st3[4] - st2[4]),
+        (unsigned long long)(st3[1] - st2[1]) );
+
+    p_reset();
+    hr = p_create( L"Windows.UI.Xaml.Controls.Grid", (void **)&root );
+    ok( hr == S_OK && root != NULL, "create root Grid hr %#lx\n", hr );
+    hr = p_create( L"Windows.UI.Xaml.Controls.TextBox", (void **)&c1 );
+    ok( hr == S_OK && c1 != NULL, "create child1 TextBox hr %#lx\n", hr );
+    hr = p_create( L"Windows.UI.Xaml.Controls.TextBlock", (void **)&c2 );
+    ok( hr == S_OK && c2 != NULL, "create child2 TextBlock hr %#lx\n", hr );
+    if (!root || !c1 || !c2)
+    {
+        if (root) IInspectable_Release( root );
+        if (c1) IInspectable_Release( c1 );
+        if (c2) IInspectable_Release( c2 );
+        return;
+    }
+    ok( p_setup( root, c1, L"RootSplitView" ) && p_setup( root, c2, L"HeaderText" ),
+        "named child setup failed\n" );
+    hr = IInspectable_QueryInterface( c1, &IID_IFrameworkElement_test, &fe1 );
+    ok( hr == S_OK && fe1 != NULL, "QI IFrameworkElement on child1 hr %#lx\n", hr );
+    hr = IInspectable_QueryInterface( c2, &IID_IFrameworkElement_test, &fe2 );
+    ok( hr == S_OK && fe2 != NULL, "QI IFrameworkElement on child2 hr %#lx\n", hr );
+
+    memset( st0, 0, sizeof(st0) );
+    p_stats( st0 );
+    found = NULL;
+    ok( p_find( root, L"HeaderText", (void **)&found ) &&
+        test_find_is_element( found, fe2 ),
+        "FindName(HeaderText) found %p expected %p\n", found, fe2 );
+    memset( st1, 0, sizeof(st1) );
+    p_stats( st1 );
+    ok( st1[5] == st0[5] + 1 && st1[6] == st0[6] + 1 && st1[7] == st0[7] &&
+        st1[8] == st0[8] + 1,
+        "FindName id-skip counters call %llu skip %llu str_eq %llu match %llu\n",
+        (unsigned long long)(st1[5] - st0[5]),
+        (unsigned long long)(st1[6] - st0[6]),
+        (unsigned long long)(st1[7] - st0[7]),
+        (unsigned long long)(st1[8] - st0[8]) );
+    if (found) IInspectable_Release( found );
+    found = NULL;
+
+    /* Real IFrameworkElement::put_Name path must refresh the interned id. */
+    if (fe2)
+    {
+        hr = WindowsCreateString( L"RenamedText", 11, &str );
+        ok( hr == S_OK, "WindowsCreateString hr %#lx\n", hr );
+        hr = ((const struct test_fe_iface *)fe2)->lpVtbl->put_Name( fe2, str );
+        ok( hr == S_OK, "put_Name hr %#lx\n", hr );
+        WindowsDeleteString( str );
+    }
+
+    memset( st2, 0, sizeof(st2) );
+    p_stats( st2 );
+    ok( !p_find( root, L"HeaderText", (void **)&found ) && !found,
+        "old name still resolves after put_Name\n" );
+    memset( st3, 0, sizeof(st3) );
+    p_stats( st3 );
+    ok( st3[5] == st2[5] + 1 && st3[8] == st2[8],
+        "renamed old lookup counters call %llu match %llu\n",
+        (unsigned long long)(st3[5] - st2[5]),
+        (unsigned long long)(st3[8] - st2[8]) );
+
+    memset( st2, 0, sizeof(st2) );
+    p_stats( st2 );
+    ok( p_find( root, L"RenamedText", (void **)&found ) &&
+        test_find_is_element( found, fe2 ),
+        "FindName(RenamedText) found %p expected %p\n", found, fe2 );
+    memset( st3, 0, sizeof(st3) );
+    p_stats( st3 );
+    ok( st3[5] == st2[5] + 1 && st3[6] == st2[6] + 1 && st3[7] == st2[7] &&
+        st3[8] == st2[8] + 1,
+        "renamed lookup counters call %llu skip %llu str_eq %llu match %llu\n",
+        (unsigned long long)(st3[5] - st2[5]),
+        (unsigned long long)(st3[6] - st2[6]),
+        (unsigned long long)(st3[7] - st2[7]),
+        (unsigned long long)(st3[8] - st2[8]) );
+    if (found) IInspectable_Release( found );
+    found = NULL;
+
+    ok( !p_find( root, L"rootSplitView", (void **)&found ) && !found,
+        "case-different lookup unexpectedly matched\n" );
+    ok( !p_find( root, L"NoSuchNameXYZ", (void **)&found ) && !found,
+        "unknown lookup unexpectedly matched\n" );
+
+    memset( st4, 0, sizeof(st4) );
+    p_stats( st4 );
+    ok( p_find( root, L"RootSplitView", (void **)&found ) &&
+        test_find_is_element( found, fe1 ),
+        "FindName(RootSplitView) found %p expected %p\n", found, fe1 );
+    memset( st2, 0, sizeof(st2) );
+    p_stats( st2 );
+    ok( st2[6] == st4[6] && st2[7] == st4[7] && st2[8] == st4[8] + 1,
+        "first-named match counters skip %llu str_eq %llu match %llu\n",
+        (unsigned long long)(st2[6] - st4[6]),
+        (unsigned long long)(st2[7] - st4[7]),
+        (unsigned long long)(st2[8] - st4[8]) );
+    if (found) IInspectable_Release( found );
+
+    if (fe1) IUnknown_Release( (IUnknown *)fe1 );
+    if (fe2) IUnknown_Release( (IUnknown *)fe2 );
+    IInspectable_Release( c1 );
+    IInspectable_Release( c2 );
+    IInspectable_Release( root );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -5749,6 +6022,8 @@ START_TEST(xaml)
     test_RdThemeFallbackProbe();
     test_RdBucketHashFind();
     test_DpNameDispatchMap();
+    test_ClassFlagsPlanHashFilter();
+    test_NameInternFindName();
     test_DispatcherTimerProjectionLayout();
     test_ElementFaceRuntimeClassName();
     test_ViewboxFacePutChild();

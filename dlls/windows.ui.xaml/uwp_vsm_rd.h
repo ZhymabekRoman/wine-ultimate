@@ -258,20 +258,20 @@ struct xaml_static_factory
 static inline BOOL uwp_style_is_accent_name( const WCHAR *name )
 {
     if (!name || !name[0]) return FALSE;
-    return wcsstr( name, L"AccentButton" ) != NULL ||
-           wcsstr( name, L"PrimaryButtonStyle" ) != NULL ||
-           wcsstr( name, L"AccentStyle" ) != NULL;
+    return uwp_wstr_substr( name, L"AccentButton" ) != NULL ||
+           uwp_wstr_substr( name, L"PrimaryButtonStyle" ) != NULL ||
+           uwp_wstr_substr( name, L"AccentStyle" ) != NULL;
 }
 
 static inline BOOL uwp_brush_key_is_accent( const WCHAR *key )
 {
     if (!key || !key[0]) return FALSE;
-    return wcsstr( key, L"AccentButtonBackground" ) != NULL ||
-           wcsstr( key, L"AccentFillColorDefault" ) != NULL ||
-           wcsstr( key, L"SystemControlBackgroundAccentBrush" ) != NULL ||
-           wcsstr( key, L"SystemControlHighlightAccentBrush" ) != NULL ||
-           wcsstr( key, L"SystemAccentColor" ) != NULL ||
-           !wcscmp( key, L"AccentBrush" );
+    return uwp_wstr_substr( key, L"AccentButtonBackground" ) != NULL ||
+           uwp_wstr_substr( key, L"AccentFillColorDefault" ) != NULL ||
+           uwp_wstr_substr( key, L"SystemControlBackgroundAccentBrush" ) != NULL ||
+           uwp_wstr_substr( key, L"SystemControlHighlightAccentBrush" ) != NULL ||
+           uwp_wstr_substr( key, L"SystemAccentColor" ) != NULL ||
+           uwp_wstr_equal( key, L"AccentBrush" );
 }
 
 /* Globals */

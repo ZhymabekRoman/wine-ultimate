@@ -1994,7 +1994,11 @@ static void xaml_dispatch_stats_dump_impl( void )
            "xbf_push=%llu xbf_set=%llu xbf_pop=%llu xbf_meta=%llu rd_lookup=%llu rd_hit=%llu rd_miss=%llu "
            "rd_bucket_calls=%llu rd_hash_match=%llu rd_hash_skip=%llu rd_str_eq=%llu "
            "dp_name_calls=%llu dp_name_hit=%llu dp_name_miss=%llu "
-           "class_flags_hit=%llu class_flags_miss=%llu classify_hit=%llu classify_miss=%llu "
+           "class_flags_hit=%llu class_flags_miss=%llu class_flags_hash_skip=%llu class_flags_str_eq=%llu "
+           "class_flags_probe=%llu class_flags_probe_skip=%llu class_flags_exact=%llu class_flags_exact_skip=%llu "
+           "name_intern=%llu name_intern_hit=%llu name_intern_miss=%llu name_intern_hash_skip=%llu name_intern_str_eq=%llu "
+           "findname=%llu findname_id_skip=%llu findname_str_eq=%llu findname_match=%llu "
+           "classify_hit=%llu classify_miss=%llu "
            "elem_plan_hit=%llu elem_plan_miss=%llu\n",
            (unsigned long long)xaml_dispatch_stats.set_member_calls,
            (unsigned long long)xaml_dispatch_stats.set_member_obj_calls,
@@ -2024,6 +2028,21 @@ static void xaml_dispatch_stats_dump_impl( void )
            (unsigned long long)xaml_dispatch_stats.dp_name_misses,
            (unsigned long long)xaml_dispatch_stats.class_flags_plan_hits,
            (unsigned long long)xaml_dispatch_stats.class_flags_plan_misses,
+           (unsigned long long)xaml_dispatch_stats.class_flags_plan_hash_skips,
+           (unsigned long long)xaml_dispatch_stats.class_flags_plan_str_eqs,
+           (unsigned long long)xaml_dispatch_stats.class_flags_plan_probe_calls,
+           (unsigned long long)xaml_dispatch_stats.class_flags_plan_probe_skips,
+           (unsigned long long)xaml_dispatch_stats.class_flags_plan_exact_calls,
+           (unsigned long long)xaml_dispatch_stats.class_flags_plan_exact_skips,
+           (unsigned long long)xaml_dispatch_stats.name_intern_calls,
+           (unsigned long long)xaml_dispatch_stats.name_intern_hits,
+           (unsigned long long)xaml_dispatch_stats.name_intern_misses,
+           (unsigned long long)xaml_dispatch_stats.name_intern_hash_skips,
+           (unsigned long long)xaml_dispatch_stats.name_intern_str_eqs,
+           (unsigned long long)xaml_dispatch_stats.find_name_calls,
+           (unsigned long long)xaml_dispatch_stats.find_name_id_skips,
+           (unsigned long long)xaml_dispatch_stats.find_name_str_eqs,
+           (unsigned long long)xaml_dispatch_stats.find_name_matches,
            (unsigned long long)xaml_dispatch_stats.classify_plan_hits,
            (unsigned long long)xaml_dispatch_stats.classify_plan_misses,
            (unsigned long long)xaml_dispatch_stats.elem_create_plan_hits,

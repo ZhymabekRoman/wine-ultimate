@@ -339,7 +339,7 @@ static inline BOOL xbf_rd_find_cached( struct xbf_ctx *ctx, struct uwp_rd_bucket
                                        struct uwp_rd_entry **out_entry, struct uwp_rd_bucket **out_bucket )
 {
     if (ctx && ctx->res_cache_valid && ctx->res_cache_scope_el == scope_el &&
-        ctx->res_cache_key && raw_key && !wcscmp( ctx->res_cache_key, raw_key ))
+        ctx->res_cache_key && raw_key && uwp_wstr_equal( ctx->res_cache_key, raw_key ))
     {
         *out_entry = ctx->res_cache_entry;
         if (out_bucket) *out_bucket = ctx->res_cache_bucket;
@@ -735,7 +735,7 @@ static void xbf_apply_stack_val_prop( struct xbf_ctx *ctx, struct uwp_element *e
         sv->has_argb = TRUE;
     }
     else if (sv->kind == UWP_RD_OBJ && sv->tid == 0x811d && sval && sval[0] && !is_res_ref &&
-             (wcsstr( sval, L"ms-appx:" ) || wcschr( sval, L'/' ) || wcschr( sval, L'.' )))
+             (uwp_wstr_substr( sval, L"ms-appx:" ) || uwp_wstr_chr( sval, L'/' ) || uwp_wstr_chr( sval, L'.' )))
     {
         lstrcpynW( sv->str_val, sval, ARRAY_SIZE(sv->str_val) );
     }
@@ -783,7 +783,7 @@ static void xbf_apply_stack_val_prop( struct xbf_ctx *ctx, struct uwp_element *e
 static BOOL xbf_resolve_brush_cached( struct xbf_ctx *ctx, struct uwp_element *el, const WCHAR *sval, UINT32 *out_argb )
 {
     if (ctx && ctx->res_cache_valid && ctx->res_cache_scope_el == el &&
-        ctx->res_cache_key && sval && !wcscmp( ctx->res_cache_key, sval ) && ctx->res_cache_entry)
+        ctx->res_cache_key && sval && uwp_wstr_equal( ctx->res_cache_key, sval ) && ctx->res_cache_entry)
     {
         if (uwp_resolve_brush_from_entry( ctx->res_cache_start_b, el, ctx->res_cache_entry,
                                           ctx->res_cache_bucket, 0, out_argb ))
@@ -1559,8 +1559,8 @@ static void xbf_apply_known_text_and_control_prop( struct xbf_ctx *ctx, struct u
         else el->is_checked = (num != 0.0) ? 1 : 0;
         break;
     default:
-        if (wcsstr( el->class_name, L"BitmapImage" ) && sval && sval[0] && !is_res_ref &&
-            (wcsstr( sval, L"ms-appx:" ) || wcschr( sval, L'/' ) || wcschr( sval, L'.' )))
+        if (uwp_wstr_substr( el->class_name, L"BitmapImage" ) && sval && sval[0] && !is_res_ref &&
+            (uwp_wstr_substr( sval, L"ms-appx:" ) || uwp_wstr_chr( sval, L'/' ) || uwp_wstr_chr( sval, L'.' )))
         {
             struct uwp_media_ext *m = uwp_elem_ensure_media( el );
             if (m) lstrcpynW( m->image_src, sval, ARRAY_SIZE(m->image_src) );
@@ -1573,7 +1573,7 @@ static void xbf_apply_custom_prop( struct xbf_ctx *ctx, struct uwp_element *el,
                                    const struct xbf_prop_info *pi, int vt,
                                    double num, const WCHAR *sval, BOOL is_res_ref )
 {
-    if (!wcscmp( pi->name, L"IsChecked" ) || !wcscmp( pi->name, L"IsSelected" ))
+    if (uwp_wstr_equal( pi->name, L"IsChecked" ) || uwp_wstr_equal( pi->name, L"IsSelected" ))
     {
         if (vt == 0x01 || vt == 0x02) el->is_checked = (vt == 0x02) ? 1 : 0;
         else if (sval && sval[0]) el->is_checked = !wcsicmp( sval, L"True" ) ? 1 : 0;
@@ -1581,11 +1581,11 @@ static void xbf_apply_custom_prop( struct xbf_ctx *ctx, struct uwp_element *el,
     }
     xbf_apply_nav_prop_name( ctx, el, pi->name, vt, num, sval, is_res_ref, NULL, NULL );
 
-    if (!wcscmp( pi->name, L"Name" ) && sval && sval[0] && !el->name[0])
+    if (uwp_wstr_equal( pi->name, L"Name" ) && sval && sval[0] && !el->name[0])
     {
-        lstrcpynW( el->name, sval, ARRAY_SIZE(el->name) );
+        uwp_elem_set_name( el, sval );
     }
-    if (el->kind == UWP_KIND_GRID && (!wcscmp( pi->name, L"ColumnSpacing" ) || !wcscmp( pi->name, L"RowSpacing" )))
+    if (el->kind == UWP_KIND_GRID && (uwp_wstr_equal( pi->name, L"ColumnSpacing" ) || uwp_wstr_equal( pi->name, L"RowSpacing" )))
     {
         double sp = 0.0;
         if (xbf_resolve_double_prop( ctx, el, vt, num, sval, is_res_ref, &sp ) && sp >= 0.0)
@@ -1593,17 +1593,17 @@ static void xbf_apply_custom_prop( struct xbf_ctx *ctx, struct uwp_element *el,
             struct uwp_style_anim_ext *sa = uwp_elem_ensure_style_anim( el );
             if (sa)
             {
-                if (!wcscmp( pi->name, L"ColumnSpacing" )) sa->grid_col_spacing = sp;
+                if (uwp_wstr_equal( pi->name, L"ColumnSpacing" )) sa->grid_col_spacing = sp;
                 else sa->grid_row_spacing = sp;
             }
         }
     }
-    if (!wcscmp( pi->name, L"Text" ) && sval && sval[0] &&
+    if (uwp_wstr_equal( pi->name, L"Text" ) && sval && sval[0] &&
         (el->kind == UWP_KIND_TEXT_BLOCK || (el->class_flags & (UWP_CF_RUN | UWP_CF_INLINE))))
     {
         uwp_elem_set_text( el, sval );
     }
-    else if ((!wcscmp( pi->name, L"Source" ) || !wcscmp( pi->name, L"UriSource" ) || !wcscmp( pi->name, L"ImageSource" )) &&
+    else if ((uwp_wstr_equal( pi->name, L"Source" ) || uwp_wstr_equal( pi->name, L"UriSource" ) || uwp_wstr_equal( pi->name, L"ImageSource" )) &&
              sval && sval[0])
     {
         if (is_res_ref && ctx->res_cache_valid && ctx->res_cache_entry)
@@ -1625,13 +1625,13 @@ static void xbf_apply_custom_prop( struct xbf_ctx *ctx, struct uwp_element *el,
             if (m) lstrcpynW( m->image_src, sval, ARRAY_SIZE(m->image_src) );
         }
     }
-    else if (wcsstr( el->class_name, L"BitmapImage" ) && sval && sval[0] && !is_res_ref &&
-             (wcsstr( sval, L"ms-appx:" ) || wcschr( sval, L'/' ) || wcschr( sval, L'.' )))
+    else if (uwp_wstr_substr( el->class_name, L"BitmapImage" ) && sval && sval[0] && !is_res_ref &&
+             (uwp_wstr_substr( sval, L"ms-appx:" ) || uwp_wstr_chr( sval, L'/' ) || uwp_wstr_chr( sval, L'.' )))
     {
         struct uwp_media_ext *m = uwp_elem_ensure_media( el );
         if (m) lstrcpynW( m->image_src, sval, ARRAY_SIZE(m->image_src) );
     }
-    else if (!wcscmp( pi->name, L"Stretch" ))
+    else if (uwp_wstr_equal( pi->name, L"Stretch" ))
     {
         struct uwp_media_ext *m = uwp_elem_ensure_media( el );
         if (m)
@@ -1646,14 +1646,14 @@ static void xbf_apply_custom_prop( struct xbf_ctx *ctx, struct uwp_element *el,
             }
         }
     }
-    else if (!wcscmp( pi->name, L"FontFamily" ) && sval && sval[0])
+    else if (uwp_wstr_equal( pi->name, L"FontFamily" ) && sval && sval[0])
     {
         if (!xbf_prop_blocked_by_local( ctx, el, UWP_LP_FONT_FAMILY ))
         {
             WCHAR face[64] = {0};
             const WCHAR *ff_spec = sval;
             struct uwp_rd_entry *fe = NULL;
-            if ((is_res_ref || !wcschr( sval, L'#' )) &&
+            if ((is_res_ref || !uwp_wstr_chr( sval, L'#' )) &&
                 xbf_rd_find_cached( ctx, ctx->target_rd, el, sval, &fe, NULL ) &&
                 fe && (fe->kind == UWP_RD_FONT_FAMILY || fe->kind == UWP_RD_STRING) && fe->str_val[0])
                 ff_spec = fe->str_val;
@@ -1664,7 +1664,7 @@ static void xbf_apply_custom_prop( struct xbf_ctx *ctx, struct uwp_element *el,
     }
     else if (is_res_ref && sval && sval[0] && pi->name[0] &&
              pi->owner_tid < ctx->type_cnt && ctx->types[pi->owner_tid].full_name[0] &&
-             wcsncmp( ctx->types[pi->owner_tid].full_name, L"Windows.UI.Xaml.", 16 ) != 0)
+             !uwp_wstr_prefix_equal( ctx->types[pi->owner_tid].full_name, L"Windows.UI.Xaml.", 16 ))
     {
         void *ao = ctx->app_outer ? ctx->app_outer : uwp_get_app_outer();
         struct uwp_rd_entry *re = NULL;
@@ -1688,7 +1688,7 @@ static void xbf_apply_custom_prop( struct xbf_ctx *ctx, struct uwp_element *el,
     }
     else if (pi->name[0] && pi->owner_tid < ctx->type_cnt &&
              ctx->types[pi->owner_tid].full_name[0] &&
-             wcsncmp( ctx->types[pi->owner_tid].full_name, L"Windows.UI.Xaml.", 16 ) != 0 &&
+             !uwp_wstr_prefix_equal( ctx->types[pi->owner_tid].full_name, L"Windows.UI.Xaml.", 16 ) &&
              (vt == 0x01 || vt == 0x02 || vt == 0x03 || vt == 0x04 || vt == 0x0b || vt == 0x0c ||
               ((vt == 0x05 || vt == 0x09) && sval && sval[0])))
     {
@@ -1697,8 +1697,8 @@ static void xbf_apply_custom_prop( struct xbf_ctx *ctx, struct uwp_element *el,
         {
             const WCHAR *owner_cls = ctx->types[pi->owner_tid].full_name;
             IInspectable *target = el->outer ? el->outer : &el->IInspectable_iface;
-            BOOL is_nav_pane_mode = (!wcscmp( owner_cls, L"Microsoft.UI.Xaml.Controls.NavigationView" ) &&
-                                     !wcscmp( pi->name, L"PaneDisplayMode" ));
+            BOOL is_nav_pane_mode = (uwp_wstr_equal( owner_cls, L"Microsoft.UI.Xaml.Controls.NavigationView" ) &&
+                                     uwp_wstr_equal( pi->name, L"PaneDisplayMode" ));
             if (vt == 0x01 || vt == 0x02)
                 uwp_set_custom_xaml_member( ao, owner_cls, pi->name, target, (vt == 0x02) ? L"True" : L"False" );
             else if (vt == 0x05 || vt == 0x09)

@@ -363,8 +363,8 @@ static void xbf_hdr_scan_refs( struct xbf_parsed_hdr *h )
                 refs[ref_cnt].is_resource_path = TRUE;
                 ref_cnt++;
             }
-            if (wcsstr( s, L"Resource" ) || wcsstr( s, L"Theme" ) || wcsstr( s, L"Generic" ) ||
-                wcsstr( s, L"Dictionary" ) || wcsstr( s, L"Style" ))
+            if (uwp_wstr_substr( s, L"Resource" ) || uwp_wstr_substr( s, L"Theme" ) || uwp_wstr_substr( s, L"Generic" ) ||
+                uwp_wstr_substr( s, L"Dictionary" ) || uwp_wstr_substr( s, L"Style" ))
             {
                 if (xaml_vec_grow( (void **)&uris, &uri_cap, uri_cnt + 1, sizeof(*uris), 8 ))
                     uris[uri_cnt++] = s;
@@ -588,7 +588,7 @@ static void xbf_exec_init_sv_kind( struct xbf_ctx *ctx, BYTE op, WORD tid,
     }
     else if (tid == XBF_TYPE_BRUSH_C || tid == XBF_TYPE_BRUSH_B ||
              tid == XBF_TYPE_IMAGE_BRUSH || tid == XBF_TYPE_LINEAR_GRADIENT_BRUSH ||
-             (!(tid & 0x8000) && tid < ctx->type_cnt && wcsstr( ctx->types[tid].short_name, L"Brush" )))
+             (!(tid & 0x8000) && tid < ctx->type_cnt && uwp_wstr_substr( ctx->types[tid].short_name, L"Brush" )))
     {
         sv->kind = UWP_RD_BRUSH;
         if (op == 0x16 && sbuf_init[0] && uwp_parse_color_string( sbuf_init, &sv->argb ))
@@ -833,8 +833,8 @@ BOOL xbf_exec_push_object( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off 
 
     if (tid == XBF_TYPE_RESOURCE_DICTIONARY) is_rd_type = TRUE;
     else if (!(tid & 0x8000) && tid < ctx->type_cnt &&
-             (wcsstr( ctx->types[tid].short_name, L"ResourceDictionary" ) ||
-              !wcscmp( ctx->types[tid].short_name, L"XamlControlsResources" ) ||
+             (uwp_wstr_substr( ctx->types[tid].short_name, L"ResourceDictionary" ) ||
+              uwp_wstr_equal( ctx->types[tid].short_name, L"XamlControlsResources" ) ||
               (st->prop_sp > 0 && st->prop_stack[st->prop_sp - 1] == XBF_PROP_MERGED_DICTIONARIES)))
         is_rd_type = TRUE;
 
@@ -1171,7 +1171,7 @@ BOOL xbf_exec_set_prop( struct xbf_sub_state *st, BYTE op )
 static void xbf_exec_set_xname( struct xbf_ctx *ctx, struct uwp_element *el, const WCHAR *name )
 {
     if (!el || !name || !name[0]) return;
-    lstrcpynW( el->name, name, ARRAY_SIZE(el->name) );
+    uwp_elem_set_name( el, name );
     if (ctx->root_el && xaml_vec_grow( (void **)&ctx->root_el->named_elems, &ctx->root_el->named_cap,
                                        ctx->root_el->named_cnt + 1, sizeof(*ctx->root_el->named_elems), 32 ))
     {
@@ -1382,7 +1382,7 @@ static void xbf_exec_add_child( struct xbf_sub_state *st )
     }
     else if (parent_raw && ao && !(parent_sv->tid & 0x8000) && parent_sv->tid < ctx->type_cnt &&
              ctx->types[parent_sv->tid].full_name[0] &&
-             wcsstr( ctx->types[parent_sv->tid].full_name, L"BreakpointCollection" ))
+             uwp_wstr_substr( ctx->types[parent_sv->tid].full_name, L"BreakpointCollection" ))
     {
         void *provider = NULL;
         const WCHAR *coll_cls = ctx->types[parent_sv->tid].full_name;
@@ -1802,17 +1802,17 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
                             !(child_el->class_flags & (UWP_CF_DATA_TEMPLATE | UWP_CF_TOOLTIP)))))
     {
         const WCHAR *pname_fb = (!(pid & 0x8000) && pid < ctx->prop_cnt) ? ctx->props[pid].name : xbf_bprop_to_name( pid );
-        BOOL is_non_content_prop = pname_fb[0] && (wcsstr( pname_fb, L"ToolTip" ) ||
-            !wcscmp( pname_fb, L"Flyout" ) || !wcscmp( pname_fb, L"AttachedFlyout" ) ||
-            !wcscmp( pname_fb, L"ContextFlyout" ) || !wcscmp( pname_fb, L"Command" ) ||
-            !wcscmp( pname_fb, L"Transitions" ) || !wcscmp( pname_fb, L"ChildrenTransitions" ) ||
-            !wcscmp( pname_fb, L"ContentTransitions" ));
+        BOOL is_non_content_prop = pname_fb[0] && (uwp_wstr_substr( pname_fb, L"ToolTip" ) ||
+            uwp_wstr_equal( pname_fb, L"Flyout" ) || uwp_wstr_equal( pname_fb, L"AttachedFlyout" ) ||
+            uwp_wstr_equal( pname_fb, L"ContextFlyout" ) || uwp_wstr_equal( pname_fb, L"Command" ) ||
+            uwp_wstr_equal( pname_fb, L"Transitions" ) || uwp_wstr_equal( pname_fb, L"ChildrenTransitions" ) ||
+            uwp_wstr_equal( pname_fb, L"ContentTransitions" ));
         if ((pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
              pid == XBF_PROP_FLYOUT_CONTENT || pid == XBF_PROP_SPLITVIEW_CONTENT ||
              pid == XBF_PROP_BORDER_CHILD || pid == XBF_PROP_RENDER_TRANSFORM_ORIGIN ||
              pid == XBF_PROP_POPUP_CHILD ||
              (!(pid & 0x8000) && !is_non_content_prop && !parent_el->content &&
-              (!wcscmp( pname_fb, L"Content" ) || !wcscmp( pname_fb, L"Child" )))))
+              (uwp_wstr_equal( pname_fb, L"Content" ) || uwp_wstr_equal( pname_fb, L"Child" )))))
         {
             TRACE( "xbf_exec_set_obj_prop set content pid=%#x (%s) on %s (%s) <- %s (%s)\n",
                    pid, debugstr_w(pname_fb), debugstr_w(parent_el->class_name), debugstr_w(parent_el->name),

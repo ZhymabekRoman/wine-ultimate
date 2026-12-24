@@ -544,7 +544,7 @@ HRESULT WINAPI uwp_fe_put_Name( void *iface, HSTRING name )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     const WCHAR *s = WindowsGetStringRawBuffer( name, NULL );
-    if (impl && s) lstrcpynW( impl->name, s, ARRAY_SIZE(impl->name) );
+    if (impl && s) uwp_elem_set_name( impl, s );
     return S_OK;
 }
 
@@ -708,12 +708,141 @@ void uwp_attach_deferred_root( struct uwp_element *nel, struct uwp_defer_entry *
     uwp_invalidate_window();
 }
 
+/* Name interning table: FindName compared every candidate element's name with
+ * wcscmp on every lookup (linear scan across the named table and the global
+ * element list).  Resolve each element's stored name to a stable id once at
+ * assignment; a lookup interns-hash-checks the wanted string and then compares
+ * ids, falling back to an inline string compare only for un-interned names.
+ * Keyed on the exact (case-sensitive, truncated) stored name string. */
+struct uwp_name_intern_entry
+{
+    struct uwp_name_intern_entry *next;
+    ULONGLONG hash;
+    WCHAR *name;
+    UINT32 id;
+};
+
+#define UWP_NAME_INTERN_BUCKETS 256
+static SRWLOCK g_name_intern_lock = SRWLOCK_INIT;
+static struct uwp_name_intern_entry *g_name_intern_buckets[UWP_NAME_INTERN_BUCKETS];
+static UINT32 g_name_intern_next_id = 1;
+
+static inline ULONGLONG uwp_elem_name_hash64( const WCHAR *s )
+{
+    ULONGLONG h = 14695981039346656037ULL;
+    for (; s && *s; s++)
+    {
+        h ^= (ULONGLONG)(UINT16)*s;
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static UINT32 uwp_name_intern_core( const WCHAR *name, BOOL insert )
+{
+    ULONGLONG hash;
+    unsigned int bucket;
+    struct uwp_name_intern_entry *entry, *new_entry;
+    WCHAR *copy;
+    UINT32 id;
+
+    if (!name || !name[0]) return 0;
+    hash = uwp_elem_name_hash64( name );
+    bucket = (unsigned int)(hash & (UWP_NAME_INTERN_BUCKETS - 1));
+    xaml_dispatch_stats.name_intern_calls++;
+
+    AcquireSRWLockShared( &g_name_intern_lock );
+    for (entry = g_name_intern_buckets[bucket]; entry; entry = entry->next)
+    {
+        if (entry->hash != hash)
+        {
+            xaml_dispatch_stats.name_intern_hash_skips++;
+            continue;
+        }
+        xaml_dispatch_stats.name_intern_str_eqs++;
+        if (uwp_wstr_equal( entry->name, name ))
+        {
+            xaml_dispatch_stats.name_intern_hits++;
+            id = entry->id;
+            ReleaseSRWLockShared( &g_name_intern_lock );
+            return id;
+        }
+    }
+    ReleaseSRWLockShared( &g_name_intern_lock );
+    xaml_dispatch_stats.name_intern_misses++;
+    if (!insert) return 0;
+
+    if (!(copy = wcsdup( name ))) return 0;
+    if (!(new_entry = malloc( sizeof(*new_entry) )))
+    {
+        free( copy );
+        return 0;
+    }
+    new_entry->hash = hash;
+    new_entry->name = copy;
+
+    AcquireSRWLockExclusive( &g_name_intern_lock );
+    for (entry = g_name_intern_buckets[bucket]; entry; entry = entry->next)
+    {
+        if (entry->hash != hash)
+        {
+            xaml_dispatch_stats.name_intern_hash_skips++;
+            continue;
+        }
+        xaml_dispatch_stats.name_intern_str_eqs++;
+        if (uwp_wstr_equal( entry->name, name ))
+            break;
+    }
+    if (entry)
+    {
+        /* Another thread interned the name after our shared lookup miss. */
+        id = entry->id;
+        free( copy );
+        free( new_entry );
+    }
+    else
+    {
+        id = g_name_intern_next_id++;
+        new_entry->id = id;
+        new_entry->next = g_name_intern_buckets[bucket];
+        g_name_intern_buckets[bucket] = new_entry;
+    }
+    ReleaseSRWLockExclusive( &g_name_intern_lock );
+    return id;
+}
+
+void uwp_elem_set_name( struct uwp_element *el, const WCHAR *name )
+{
+    if (!el) return;
+    if (!name) name = L"";
+    lstrcpynW( el->name, name, ARRAY_SIZE(el->name) );
+    el->name_id = el->name[0] ? uwp_name_intern_core( el->name, TRUE ) : 0;
+}
+
+static inline BOOL uwp_findname_name_match( struct uwp_element *nel,
+                                            const WCHAR *want, UINT32 want_id )
+{
+    if (!nel || !nel->name[0]) return FALSE;
+    if (nel->name_id)
+    {
+        if (!want_id || nel->name_id != want_id)
+        {
+            xaml_dispatch_stats.find_name_id_skips++;
+            return FALSE;
+        }
+        return TRUE;
+    }
+    xaml_dispatch_stats.find_name_str_eqs++;
+    return uwp_wstr_equal( nel->name, want );
+}
+
 HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
     struct uwp_element *root;
     struct uwp_element *el;
     const WCHAR *want = WindowsGetStringRawBuffer( name, NULL );
+    UINT32 want_id;
     int i;
 
     if (!out) return E_POINTER;
@@ -721,6 +850,8 @@ HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
     if (!impl || !want || !want[0]) return S_OK;
 
     root = impl->owner_component ? impl->owner_component : impl;
+    xaml_dispatch_stats.find_name_calls++;
+    want_id = uwp_name_intern_core( want, FALSE );
     TRACE( "uwp_fe_FindName(%s) on %s (root=%s)\n",
            debugstr_w(want), debugstr_w(impl->class_name), debugstr_w(root->class_name) );
 
@@ -733,7 +864,8 @@ HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
         {
             for (i = 0; i < root->defer_cnt; i++)
             {
-                if (!wcscmp( root->defer_entries[i].name, want ))
+                xaml_dispatch_stats.find_name_str_eqs++;
+                if (uwp_wstr_equal( root->defer_entries[i].name, want ))
                 {
                     is_defer = TRUE;
                     defer_scope = root;
@@ -747,7 +879,8 @@ HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
         {
             for (i = 0; i < impl->defer_cnt; i++)
             {
-                if (!wcscmp( impl->defer_entries[i].name, want ))
+                xaml_dispatch_stats.find_name_str_eqs++;
+                if (uwp_wstr_equal( impl->defer_entries[i].name, want ))
                 {
                     is_defer = TRUE;
                     defer_scope = impl;
@@ -762,13 +895,14 @@ HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
         for (i = 0; i < impl->named_cnt; i++)
         {
             struct uwp_element *nel = impl->named_elems[i];
-            if (nel && !wcscmp( nel->name, want ))
+            if (uwp_findname_name_match( nel, want, want_id ))
             {
                 if (is_defer)
                 {
                     uwp_restore_deferred_element( defer_scope ? defer_scope : impl, nel );
                     uwp_attach_deferred_root( nel, defer_hit );
                 }
+                xaml_dispatch_stats.find_name_matches++;
                 *out = nel->outer ? nel->outer : &nel->IInspectable_iface;
                 IInspectable_AddRef( (IInspectable *)*out );
                 return S_OK;
@@ -779,13 +913,14 @@ HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
             for (i = 0; i < root->named_cnt; i++)
             {
                 struct uwp_element *nel = root->named_elems[i];
-                if (nel && !wcscmp( nel->name, want ))
+                if (uwp_findname_name_match( nel, want, want_id ))
                 {
                     if (is_defer)
                     {
                         uwp_restore_deferred_element( defer_scope ? defer_scope : root, nel );
                         uwp_attach_deferred_root( nel, defer_hit );
                     }
+                    xaml_dispatch_stats.find_name_matches++;
                     *out = nel->outer ? nel->outer : &nel->IInspectable_iface;
                     IInspectable_AddRef( (IInspectable *)*out );
                     return S_OK;
@@ -796,9 +931,10 @@ HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
     AcquireSRWLockExclusive( &g_all_uwp_elems_lock );
     for (el = g_all_uwp_elems_head; el; el = el->next_reg)
     {
-        if (!wcscmp( el->name, want ) &&
+        if (uwp_findname_name_match( el, want, want_id ) &&
             (!el->owner_component || el->owner_component == root || el->owner_component == impl))
         {
+            xaml_dispatch_stats.find_name_matches++;
             *out = el->outer ? el->outer : &el->IInspectable_iface;
             break;
         }
@@ -806,6 +942,86 @@ HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out )
     ReleaseSRWLockExclusive( &g_all_uwp_elems_lock );
     if (*out) IInspectable_AddRef( (IInspectable *)*out );
     return S_OK;
+}
+
+/* Test hooks for the name intern table and FindName scan counters. */
+UINT32 uwp_test_name_intern_id( const WCHAR *name )
+{
+    return uwp_name_intern_core( name, TRUE );
+}
+
+void uwp_test_name_intern_stats( UINT64 *out )
+{
+    if (!out) return;
+    out[0] = xaml_dispatch_stats.name_intern_calls;
+    out[1] = xaml_dispatch_stats.name_intern_hits;
+    out[2] = xaml_dispatch_stats.name_intern_misses;
+    out[3] = xaml_dispatch_stats.name_intern_hash_skips;
+    out[4] = xaml_dispatch_stats.name_intern_str_eqs;
+    out[5] = xaml_dispatch_stats.find_name_calls;
+    out[6] = xaml_dispatch_stats.find_name_id_skips;
+    out[7] = xaml_dispatch_stats.find_name_str_eqs;
+    out[8] = xaml_dispatch_stats.find_name_matches;
+}
+
+void uwp_test_name_intern_reset( void )
+{
+    struct uwp_name_intern_entry *entry, *next;
+    struct uwp_element *el;
+    unsigned int i;
+
+    AcquireSRWLockExclusive( &g_name_intern_lock );
+    for (i = 0; i < UWP_NAME_INTERN_BUCKETS; i++)
+    {
+        for (entry = g_name_intern_buckets[i]; entry; entry = next)
+        {
+            next = entry->next;
+            free( entry->name );
+            free( entry );
+        }
+        g_name_intern_buckets[i] = NULL;
+    }
+    g_name_intern_next_id = 1;
+    xaml_dispatch_stats.name_intern_calls = 0;
+    xaml_dispatch_stats.name_intern_hits = 0;
+    xaml_dispatch_stats.name_intern_misses = 0;
+    xaml_dispatch_stats.name_intern_hash_skips = 0;
+    xaml_dispatch_stats.name_intern_str_eqs = 0;
+    xaml_dispatch_stats.find_name_calls = 0;
+    xaml_dispatch_stats.find_name_id_skips = 0;
+    xaml_dispatch_stats.find_name_str_eqs = 0;
+    xaml_dispatch_stats.find_name_matches = 0;
+    ReleaseSRWLockExclusive( &g_name_intern_lock );
+
+    AcquireSRWLockExclusive( &g_all_uwp_elems_lock );
+    for (el = g_all_uwp_elems_head; el; el = el->next_reg) el->name_id = 0;
+    ReleaseSRWLockExclusive( &g_all_uwp_elems_lock );
+}
+
+BOOL uwp_test_findname_eval( void *raw, const WCHAR *want, void **out )
+{
+    struct uwp_element *el = uwp_elem_from_any( raw );
+    HSTRING h;
+    HRESULT hr;
+
+    if (!el || !want || !out) return FALSE;
+    *out = NULL;
+    if (FAILED(WindowsCreateString( want, (UINT32)wcslen( want ), &h ))) return FALSE;
+    hr = uwp_fe_FindName( &el->IFrameworkElement_iface, h, out );
+    WindowsDeleteString( h );
+    return SUCCEEDED(hr) && *out != NULL;
+}
+
+BOOL uwp_test_setup_named_child( void *owner_raw, void *child_raw, const WCHAR *name )
+{
+    struct uwp_element *owner = uwp_elem_from_any( owner_raw );
+    struct uwp_element *child = uwp_elem_from_any( child_raw );
+
+    if (!owner || !child || !name || !name[0]) return FALSE;
+    uwp_elem_set_name( child, name );
+    child->parent = owner;
+    uwp_element_add_named( owner, child );
+    return TRUE;
 }
 
 HRESULT WINAPI uwp_fe_add_Loaded( void *iface, void *handler, EventRegistrationToken *tok )
@@ -1096,7 +1312,7 @@ HRESULT WINAPI uwp_ctrl_prot_put_DefaultStyleKey( void *iface, IInspectable *val
         }
         uwp_elem_set_default_style_key_name( impl, dsk_buf );
     }
-    if (wcsstr( uwp_elem_default_style_key_name( impl ), L"RadioButtons" ))
+    if (uwp_wstr_substr( uwp_elem_default_style_key_name( impl ), L"RadioButtons" ))
         impl->kind = UWP_KIND_CONTENT_CONTROL;
     uwp_elem_sync_class_flags( impl );
     TRACE( "IControlProtected::put_DefaultStyleKey on %s -> %s\n",
@@ -1113,7 +1329,7 @@ static void uwp_collect_template_names( struct uwp_element *owner, struct uwp_el
         int i;
         BOOL exists = FALSE;
         for (i = 0; i < owner->named_cnt; i++)
-            if (owner->named_elems[i] && !wcscmp( owner->named_elems[i]->name, node->name )) { exists = TRUE; break; }
+            if (owner->named_elems[i] && uwp_wstr_equal( owner->named_elems[i]->name, node->name )) { exists = TRUE; break; }
         if (!exists && xaml_vec_grow( (void **)&owner->named_elems, &owner->named_cap,
                                       owner->named_cnt + 1, sizeof(*owner->named_elems), 16 ))
             owner->named_elems[owner->named_cnt++] = node;

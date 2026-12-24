@@ -43,6 +43,7 @@
 @ stdcall uwp_test_class_flags_eval(wstr wstr ptr)
 @ stdcall uwp_test_element_class_flags(ptr ptr)
 @ stdcall uwp_test_class_flags_cache_reset()
+@ stdcall uwp_test_class_flags_stats(ptr)
 # test hooks: class-name classify cache and element-create plan cache evaluation/reset
 @ stdcall uwp_test_classify_cache_eval(wstr ptr)
 @ stdcall uwp_test_classify_cache_reset()
@@ -56,3 +57,9 @@
 # test hooks: property-name dispatch id map and lookup counters
 @ stdcall uwp_test_dp_name_id(wstr)
 @ stdcall uwp_test_dp_name_stats(ptr)
+# test hooks: element-name intern map, FindName scan counters, named-child setup
+@ stdcall uwp_test_name_intern_id(wstr)
+@ stdcall uwp_test_name_intern_stats(ptr)
+@ stdcall uwp_test_name_intern_reset()
+@ stdcall uwp_test_findname_eval(ptr wstr ptr)
+@ stdcall uwp_test_setup_named_child(ptr ptr wstr)

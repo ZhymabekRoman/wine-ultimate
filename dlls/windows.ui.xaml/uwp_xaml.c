@@ -67,6 +67,8 @@ struct uwp_class_flag_plan
     ULONGLONG hash;
     WCHAR *cls;
     WCHAR *dsk;
+    UINT32 cls_len;
+    UINT32 dsk_len;
     UINT64 flags;
     UINT64 flags2;
     BOOL adaptive_trigger;
@@ -77,6 +79,7 @@ static SRWLOCK g_class_flag_lock = SRWLOCK_INIT;
 static struct uwp_class_flag_plan *g_class_flag_plans[UWP_CLASS_FLAG_BUCKETS];
 
 static void uwp_class_flags_compute( const WCHAR *cls, const WCHAR *dsk,
+                                     UINT32 cls_len, UINT32 dsk_len,
                                      UINT64 *out_flags, UINT64 *out_flags2, BOOL *out_adaptive );
 
 ULONGLONG uwp_class_name_hash64( const WCHAR *cls )
@@ -88,21 +91,37 @@ ULONGLONG uwp_class_name_hash64( const WCHAR *cls )
     return h;
 }
 
-static ULONGLONG uwp_class_flag_hash( const WCHAR *cls, const WCHAR *dsk )
+static ULONGLONG uwp_class_flag_hash( const WCHAR *cls, const WCHAR *dsk,
+                                      UINT32 *out_cls_len, UINT32 *out_dsk_len )
 {
     const WCHAR *p;
-    ULONGLONG h = uwp_class_name_hash64( cls );
+    ULONGLONG h = 1469598103934665603ull;
+    UINT32 len = 0;
 
+    for (p = cls; p && *p; p++, len++) h = (h ^ (UINT16)*p) * 1099511628211ull;
+    *out_cls_len = len;
     h = (h ^ 0xffff) * 1099511628211ull;
-    for (p = dsk; p && *p; p++) h = (h ^ (UINT16)*p) * 1099511628211ull;
+    len = 0;
+    for (p = dsk; p && *p; p++, len++) h = (h ^ (UINT16)*p) * 1099511628211ull;
+    *out_dsk_len = len;
     return h;
+}
+
+static inline BOOL uwp_class_flag_key_eq( const struct uwp_class_flag_plan *entry,
+                                          const WCHAR *cls, UINT32 cls_len,
+                                          const WCHAR *dsk, UINT32 dsk_len )
+{
+    xaml_dispatch_stats.class_flags_plan_str_eqs++;
+    if (cls_len != entry->cls_len || dsk_len != entry->dsk_len) return FALSE;
+    return uwp_wstr_equal( entry->cls, cls ) && uwp_wstr_equal( entry->dsk, dsk );
 }
 
 static void uwp_class_flag_plan_get( const WCHAR *cls, const WCHAR *dsk,
                                      UINT64 *out_flags, UINT64 *out_flags2,
                                      BOOL *out_adaptive, BOOL *cached )
 {
-    ULONGLONG hash = uwp_class_flag_hash( cls, dsk );
+    UINT32 cls_len, dsk_len;
+    ULONGLONG hash = uwp_class_flag_hash( cls, dsk, &cls_len, &dsk_len );
     unsigned int bucket = (unsigned int)(hash & (UWP_CLASS_FLAG_BUCKETS - 1));
     struct uwp_class_flag_plan *entry, *new_entry;
     WCHAR *cls_copy, *dsk_copy;
@@ -110,20 +129,25 @@ static void uwp_class_flag_plan_get( const WCHAR *cls, const WCHAR *dsk,
 
     AcquireSRWLockShared( &g_class_flag_lock );
     for (entry = g_class_flag_plans[bucket]; entry; entry = entry->next)
-        if (entry->hash == hash && !wcscmp( entry->cls, cls ) && !wcscmp( entry->dsk, dsk ))
+    {
+        if (entry->hash != hash)
         {
-            xaml_dispatch_stats.class_flags_plan_hits++;
-            ReleaseSRWLockShared( &g_class_flag_lock );
-            *out_flags = entry->flags;
-            *out_flags2 = entry->flags2;
-            if (out_adaptive) *out_adaptive = entry->adaptive_trigger;
-            if (cached) *cached = TRUE;
-            return;
+            xaml_dispatch_stats.class_flags_plan_hash_skips++;
+            continue;
         }
+        if (!uwp_class_flag_key_eq( entry, cls, cls_len, dsk, dsk_len )) continue;
+        xaml_dispatch_stats.class_flags_plan_hits++;
+        ReleaseSRWLockShared( &g_class_flag_lock );
+        *out_flags = entry->flags;
+        *out_flags2 = entry->flags2;
+        if (out_adaptive) *out_adaptive = entry->adaptive_trigger;
+        if (cached) *cached = TRUE;
+        return;
+    }
     ReleaseSRWLockShared( &g_class_flag_lock );
 
     xaml_dispatch_stats.class_flags_plan_misses++;
-    uwp_class_flags_compute( cls, dsk, out_flags, out_flags2, &adaptive );
+    uwp_class_flags_compute( cls, dsk, cls_len, dsk_len, out_flags, out_flags2, &adaptive );
     if (out_adaptive) *out_adaptive = adaptive;
     if (cached) *cached = FALSE;
 
@@ -140,14 +164,22 @@ static void uwp_class_flag_plan_get( const WCHAR *cls, const WCHAR *dsk,
     new_entry->hash = hash;
     new_entry->cls = cls_copy;
     new_entry->dsk = dsk_copy;
+    new_entry->cls_len = cls_len;
+    new_entry->dsk_len = dsk_len;
     new_entry->flags = *out_flags;
     new_entry->flags2 = *out_flags2;
     new_entry->adaptive_trigger = adaptive;
 
     AcquireSRWLockExclusive( &g_class_flag_lock );
     for (entry = g_class_flag_plans[bucket]; entry; entry = entry->next)
-        if (entry->hash == hash && !wcscmp( entry->cls, cls ) && !wcscmp( entry->dsk, dsk ))
-            break;
+    {
+        if (entry->hash != hash)
+        {
+            xaml_dispatch_stats.class_flags_plan_hash_skips++;
+            continue;
+        }
+        if (uwp_class_flag_key_eq( entry, cls, cls_len, dsk, dsk_len )) break;
+    }
     if (!entry)
     {
         new_entry->next = g_class_flag_plans[bucket];
@@ -166,153 +198,212 @@ static void uwp_class_flag_plan_get( const WCHAR *cls, const WCHAR *dsk,
     ReleaseSRWLockExclusive( &g_class_flag_lock );
 }
 
+static void uwp_class_char_mask( const WCHAR *s, UINT64 mask[2] )
+{
+    const WCHAR *p;
+
+    mask[0] = 0;
+    mask[1] = 0;
+    for (p = s; p && *p; p++)
+    {
+        UINT32 c = (UINT16)*p;
+        if (c < 128) mask[c >> 6] |= 1ull << (c & 63);
+    }
+}
+
+static inline BOOL uwp_class_flag_substr( const WCHAR *s, const UINT64 mask[2], UINT32 slen,
+                                          const WCHAR *lit, UINT32 llen )
+{
+    UINT32 c0 = (UINT16)lit[0];
+
+    if (c0 >= 128 || slen < llen || !(mask[c0 >> 6] & (1ull << (c0 & 63))))
+    {
+        xaml_dispatch_stats.class_flags_plan_probe_skips++;
+        return FALSE;
+    }
+    xaml_dispatch_stats.class_flags_plan_probe_calls++;
+    return uwp_wstr_substr( s, lit ) != NULL;
+}
+
+static inline BOOL uwp_class_flag_exact( const WCHAR *s, const UINT64 mask[2], UINT32 slen,
+                                         const WCHAR *lit, UINT32 llen )
+{
+    UINT32 c0 = (UINT16)lit[0];
+
+    if (c0 >= 128 || slen != llen || !(mask[c0 >> 6] & (1ull << (c0 & 63))))
+    {
+        xaml_dispatch_stats.class_flags_plan_exact_skips++;
+        return FALSE;
+    }
+    xaml_dispatch_stats.class_flags_plan_exact_calls++;
+    return uwp_wstr_equal( s, lit );
+}
+
+#define UWP_CLASS_HAS_SUB(s, mask, slen, lit) \
+    uwp_class_flag_substr( s, mask, slen, lit, ARRAY_SIZE(lit) - 1 )
+#define UWP_CLASS_IS_EXACT(s, mask, slen, lit) \
+    uwp_class_flag_exact( s, mask, slen, lit, ARRAY_SIZE(lit) - 1 )
+
 static void uwp_class_flags_compute( const WCHAR *cls, const WCHAR *dsk,
+                                     UINT32 cls_len, UINT32 dsk_len,
                                      UINT64 *out_flags, UINT64 *out_flags2, BOOL *out_adaptive )
 {
     UINT64 flags = 0;
     UINT64 flags2 = 0;
+    UINT64 cmask[2], dmask[2];
 
-    if (wcsstr( cls, L"AutoSuggestBox" ))
+    uwp_class_char_mask( cls, cmask );
+    uwp_class_char_mask( dsk, dmask );
+#define C_SUB(lit)     UWP_CLASS_HAS_SUB( cls, cmask, cls_len, lit )
+#define C_EXACT(lit)   UWP_CLASS_IS_EXACT( cls, cmask, cls_len, lit )
+#define D_SUB(lit)     UWP_CLASS_HAS_SUB( dsk, dmask, dsk_len, lit )
+#define D_EXACT(lit)   UWP_CLASS_IS_EXACT( dsk, dmask, dsk_len, lit )
+
+    if (C_SUB(L"AutoSuggestBox"))
     {
         flags |= UWP_CF_AUTO_SUGGEST_BOX;
-        if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.AutoSuggestBox" ) ||
-            !wcscmp( cls, L"Microsoft.UI.Xaml.Controls.AutoSuggestBox" ))
+        if (C_EXACT(L"Windows.UI.Xaml.Controls.AutoSuggestBox") ||
+            C_EXACT(L"Microsoft.UI.Xaml.Controls.AutoSuggestBox"))
             flags |= UWP_CF_AUTO_SUGGEST_BOX_EXACT;
     }
-    if (wcsstr( cls, L"TextBox" )) flags |= UWP_CF_TEXT_BOX;
-    if (wcsstr( cls, L"ItemsRepeater" )) flags |= UWP_CF_ITEMS_REPEATER;
-    if (wcsstr( cls, L"ResponsiveItemsRepeaterList" )) flags |= UWP_CF_RESP_ITEMS_REPEATER_LIST;
-    if (wcsstr( cls, L"ScrollViewer" )) flags |= UWP_CF_SCROLL_VIEWER;
-    if (wcsstr( cls, L"ComboBox" ) && !wcsstr( cls, L"ComboBoxItem" )) flags |= UWP_CF_COMBOBOX;
-    if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.NavigationView" ) ||
-        !wcscmp( cls, L"Windows.UI.Xaml.Controls.NavigationView" ) ||
-        !wcscmp( dsk, L"Microsoft.UI.Xaml.Controls.NavigationView" ) ||
-        !wcscmp( dsk, L"Windows.UI.Xaml.Controls.NavigationView" ))
+    if (C_SUB(L"TextBox")) flags |= UWP_CF_TEXT_BOX;
+    if (C_SUB(L"ItemsRepeater")) flags |= UWP_CF_ITEMS_REPEATER;
+    if (C_SUB(L"ResponsiveItemsRepeaterList")) flags |= UWP_CF_RESP_ITEMS_REPEATER_LIST;
+    if (C_SUB(L"ScrollViewer")) flags |= UWP_CF_SCROLL_VIEWER;
+    if (C_SUB(L"ComboBox") && !C_SUB(L"ComboBoxItem")) flags |= UWP_CF_COMBOBOX;
+    if (C_EXACT(L"Microsoft.UI.Xaml.Controls.NavigationView") ||
+        C_EXACT(L"Windows.UI.Xaml.Controls.NavigationView") ||
+        D_EXACT(L"Microsoft.UI.Xaml.Controls.NavigationView") ||
+        D_EXACT(L"Windows.UI.Xaml.Controls.NavigationView"))
         flags |= UWP_CF_NAV_VIEW;
-    if (wcsstr( cls, L"NavigationView" )) flags |= UWP_CF_NAV_VIEW_ANY;
-    if (wcsstr( cls, L"NavigationViewItem" ) || wcsstr( dsk, L"NavigationViewItem" ))
+    if (C_SUB(L"NavigationView")) flags |= UWP_CF_NAV_VIEW_ANY;
+    if (C_SUB(L"NavigationViewItem") || D_SUB(L"NavigationViewItem"))
         flags |= UWP_CF_NAV_ITEM;
-    if (wcsstr( cls, L"NavigationViewItemHeader" ) || wcsstr( dsk, L"NavigationViewItemHeader" ))
+    if (C_SUB(L"NavigationViewItemHeader") || D_SUB(L"NavigationViewItemHeader"))
         flags |= UWP_CF_NAV_HEADER;
-    if (wcsstr( cls, L"NavigationViewItemSeparator" ) || wcsstr( dsk, L"NavigationViewItemSeparator" ))
+    if (C_SUB(L"NavigationViewItemSeparator") || D_SUB(L"NavigationViewItemSeparator"))
         flags |= UWP_CF_NAV_SEPARATOR;
-    if (wcsstr( cls, L"ListView" )) flags |= UWP_CF_LISTVIEW;
-    if (wcsstr( cls, L"GridView" )) flags |= UWP_CF_GRIDVIEW;
-    if (wcsstr( cls, L"Item" )) flags |= UWP_CF_HAS_ITEM;
-    if (wcsstr( cls, L"TeachingTip" )) flags |= UWP_CF_TEACHING_TIP;
-    if (wcsstr( cls, L"MenuBarItem" ))
+    if (C_SUB(L"ListView")) flags |= UWP_CF_LISTVIEW;
+    if (C_SUB(L"GridView")) flags |= UWP_CF_GRIDVIEW;
+    if (C_SUB(L"Item")) flags |= UWP_CF_HAS_ITEM;
+    if (C_SUB(L"TeachingTip")) flags |= UWP_CF_TEACHING_TIP;
+    if (C_SUB(L"MenuBarItem"))
         flags |= UWP_CF_MENUBAR_ITEM;
-    else if (wcsstr( cls, L"MenuBar" ))
+    else if (C_SUB(L"MenuBar"))
         flags |= UWP_CF_MENUBAR;
-    if (wcsstr( cls, L"FontIcon" )) flags |= UWP_CF_FONT_ICON;
-    if (wcsstr( cls, L"SymbolIcon" )) flags |= UWP_CF_SYMBOL_ICON;
-    if (wcsstr( cls, L"PivotItem" ))
+    if (C_SUB(L"FontIcon")) flags |= UWP_CF_FONT_ICON;
+    if (C_SUB(L"SymbolIcon")) flags |= UWP_CF_SYMBOL_ICON;
+    if (C_SUB(L"PivotItem"))
         flags |= UWP_CF_PIVOT_ITEM;
-    else if (wcsstr( cls, L"Pivot" ))
+    else if (C_SUB(L"Pivot"))
         flags |= UWP_CF_PIVOT;
-    if (wcsstr( cls, L"RadioButtons" ) || wcsstr( dsk, L"RadioButtons" ))
+    if (C_SUB(L"RadioButtons") || D_SUB(L"RadioButtons"))
         flags |= UWP_CF_RADIO_BUTTON;
-    if (wcsstr( cls, L"ToggleButton" )) flags |= UWP_CF_TOGGLE_BUTTON;
-    if (wcsstr( cls, L"RadioMenuFlyoutItem" )) flags |= UWP_CF_RADIO_MENU_ITEM;
-    if (wcsstr( cls, L"ToggleMenuFlyoutItem" )) flags |= UWP_CF_TOGGLE_MENU_ITEM;
-    if (wcsstr( cls, L"MenuFlyoutItem" )) flags |= UWP_CF_MENU_FLYOUT_ITEM;
-    if (wcsstr( cls, L"MenuFlyoutSubItem" )) flags |= UWP_CF_MENU_FLYOUT_SUB_ITEM;
-    if (wcsstr( cls, L"DropDownButton" )) flags |= UWP_CF_DROP_DOWN_BUTTON;
-    if (wcsstr( cls, L"InfoBadge" )) flags |= UWP_CF_INFO_BADGE;
-    if (wcsstr( cls, L"Flyout" )) flags |= UWP_CF_FLYOUT;
-    if (wcsstr( cls, L"TabView" ) && !wcsstr( cls, L"TabViewItem" ) && !wcsstr( cls, L"TabViewListView" )) flags |= UWP_CF_TABVIEW;
-    if (wcsstr( cls, L"ToolTip" )) flags |= UWP_CF_TOOLTIP;
-    if (wcsstr( cls, L"Separator" )) flags |= UWP_CF_SEPARATOR;
-    if (wcsstr( cls, L"Accelerator" )) flags |= UWP_CF_ACCELERATOR;
-    if (wcsstr( cls, L"Template" )) flags |= UWP_CF_TEMPLATE;
-    if (wcsstr( cls, L"RichTextBlock" )) flags |= UWP_CF_RICH_TEXT_BLOCK;
-    if (wcsstr( cls, L"ConstrainedBox" )) flags |= UWP_CF_CONSTRAINED_BOX;
-    if (wcsstr( cls, L"ListBox" )) flags |= UWP_CF_LISTBOX;
-    if (wcsstr( cls, L"ItemsControl" )) flags |= UWP_CF_ITEMS_CONTROL;
-    if (wcsstr( cls, L"Paragraph" )) flags |= UWP_CF_PARAGRAPH;
-    if (wcsstr( cls, L"LineBreak" )) flags |= UWP_CF_LINE_BREAK;
-    if (wcsstr( cls, L"Run" )) flags |= UWP_CF_RUN;
-    if (wcsstr( cls, L"Span" )) flags |= UWP_CF_SPAN;
-    if (wcsstr( cls, L"Inline" )) flags |= UWP_CF_INLINE;
-    if (wcsstr( cls, L"AppTitleBar" )) flags |= UWP_CF_APP_TITLE_BAR;
-    if (wcsstr( cls, L"MediaPlayerElement" )) flags |= UWP_CF_MEDIA_PLAYER;
-    if (wcsstr( cls, L"ProgressBar" )) flags |= UWP_CF_PROGRESS_BAR;
-    if (wcsstr( cls, L"Rectangle" )) flags |= UWP_CF_RECTANGLE;
-    if (wcsstr( cls, L"Ellipse" )) flags |= UWP_CF_ELLIPSE;
-    if (wcsstr( cls, L"Brush" )) flags |= UWP_CF_BRUSH;
-    if (wcsstr( cls, L"FlipView" )) flags |= UWP_CF_FLIPVIEW;
-    if (wcsstr( cls, L"ContentPresenter" )) flags |= UWP_CF_CONTENT_PRESENTER;
-    if (wcsstr( cls, L"Storyboard" )) flags |= UWP_CF_STORYBOARD;
-    if (!wcsncmp( cls, L"Microsoft.UI.Xaml.", 18 )) flags |= UWP_CF_WINUI_PREFIX;
-    if (!wcsncmp( cls, L"Windows.UI.Xaml.", 16 )) flags |= UWP_CF_UWP_PREFIX;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.DataTemplate" ) || !wcscmp( cls, L"Microsoft.UI.Xaml.DataTemplate" )) flags |= UWP_CF_DATA_TEMPLATE;
+    if (C_SUB(L"ToggleButton")) flags |= UWP_CF_TOGGLE_BUTTON;
+    if (C_SUB(L"RadioMenuFlyoutItem")) flags |= UWP_CF_RADIO_MENU_ITEM;
+    if (C_SUB(L"ToggleMenuFlyoutItem")) flags |= UWP_CF_TOGGLE_MENU_ITEM;
+    if (C_SUB(L"MenuFlyoutItem")) flags |= UWP_CF_MENU_FLYOUT_ITEM;
+    if (C_SUB(L"MenuFlyoutSubItem")) flags |= UWP_CF_MENU_FLYOUT_SUB_ITEM;
+    if (C_SUB(L"DropDownButton")) flags |= UWP_CF_DROP_DOWN_BUTTON;
+    if (C_SUB(L"InfoBadge")) flags |= UWP_CF_INFO_BADGE;
+    if (C_SUB(L"Flyout")) flags |= UWP_CF_FLYOUT;
+    if (C_SUB(L"TabView") && !C_SUB(L"TabViewItem") && !C_SUB(L"TabViewListView")) flags |= UWP_CF_TABVIEW;
+    if (C_SUB(L"ToolTip")) flags |= UWP_CF_TOOLTIP;
+    if (C_SUB(L"Separator")) flags |= UWP_CF_SEPARATOR;
+    if (C_SUB(L"Accelerator")) flags |= UWP_CF_ACCELERATOR;
+    if (C_SUB(L"Template")) flags |= UWP_CF_TEMPLATE;
+    if (C_SUB(L"RichTextBlock")) flags |= UWP_CF_RICH_TEXT_BLOCK;
+    if (C_SUB(L"ConstrainedBox")) flags |= UWP_CF_CONSTRAINED_BOX;
+    if (C_SUB(L"ListBox")) flags |= UWP_CF_LISTBOX;
+    if (C_SUB(L"ItemsControl")) flags |= UWP_CF_ITEMS_CONTROL;
+    if (C_SUB(L"Paragraph")) flags |= UWP_CF_PARAGRAPH;
+    if (C_SUB(L"LineBreak")) flags |= UWP_CF_LINE_BREAK;
+    if (C_SUB(L"Run")) flags |= UWP_CF_RUN;
+    if (C_SUB(L"Span")) flags |= UWP_CF_SPAN;
+    if (C_SUB(L"Inline")) flags |= UWP_CF_INLINE;
+    if (C_SUB(L"AppTitleBar")) flags |= UWP_CF_APP_TITLE_BAR;
+    if (C_SUB(L"MediaPlayerElement")) flags |= UWP_CF_MEDIA_PLAYER;
+    if (C_SUB(L"ProgressBar")) flags |= UWP_CF_PROGRESS_BAR;
+    if (C_SUB(L"Rectangle")) flags |= UWP_CF_RECTANGLE;
+    if (C_SUB(L"Ellipse")) flags |= UWP_CF_ELLIPSE;
+    if (C_SUB(L"Brush")) flags |= UWP_CF_BRUSH;
+    if (C_SUB(L"FlipView")) flags |= UWP_CF_FLIPVIEW;
+    if (C_SUB(L"ContentPresenter")) flags |= UWP_CF_CONTENT_PRESENTER;
+    if (C_SUB(L"Storyboard")) flags |= UWP_CF_STORYBOARD;
+    if (uwp_wstr_prefix_equal( cls, L"Microsoft.UI.Xaml.", 18 )) flags |= UWP_CF_WINUI_PREFIX;
+    if (uwp_wstr_prefix_equal( cls, L"Windows.UI.Xaml.", 16 )) flags |= UWP_CF_UWP_PREFIX;
+    if (C_EXACT(L"Windows.UI.Xaml.DataTemplate") || C_EXACT(L"Microsoft.UI.Xaml.DataTemplate")) flags |= UWP_CF_DATA_TEMPLATE;
 
-    if (wcsstr( cls, L"TemplateSelector" )) flags2 |= UWP_CF2_TEMPLATE_SELECTOR;
-    if (wcsstr( cls, L".Controls.Frame" ) || wcsstr( cls, L".Controls.ContentFrame" )) flags2 |= UWP_CF2_FRAME;
-    if (wcsstr( cls, L"NavigationTransitionInfo" )) flags2 |= UWP_CF2_NAV_TRANSITION;
-    if (wcsstr( cls, L"Image" )) flags2 |= UWP_CF2_IMAGE;
-    if (wcsstr( cls, L"Ease" ) || wcsstr( cls, L"EasingFunction" )) flags2 |= UWP_CF2_EASE;
-    if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.NavigationView" )) flags2 |= UWP_CF2_NAVVIEW_WINUI;
-    if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.NavigationViewItem" )) flags2 |= UWP_CF2_NAVVIEW_ITEM_WINUI;
-    if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.TwoPaneView" )) flags2 |= UWP_CF2_TWOPANEVIEW_WINUI;
-    if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.AnimatedIcon" )) flags2 |= UWP_CF2_ANIMATED_ICON_WINUI;
-    if (wcsstr( cls, L"AnimatedVisuals." )) flags2 |= UWP_CF2_ANIM_VISUAL_SOURCE;
-    if (wcsstr( cls, L"Grid" )) flags2 |= UWP_CF2_GRID;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.VisualState" ) ||
-        !wcscmp( cls, L"Microsoft.UI.Xaml.VisualState" )) flags2 |= UWP_CF2_VISUAL_STATE;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Data.Binding" ) ||
-        !wcscmp( cls, L"Microsoft.UI.Xaml.Data.Binding" )) flags2 |= UWP_CF2_BINDING;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Data.TemplateBinding" )) flags2 |= UWP_CF2_TEMPLATE_BINDING;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.NullExtension" )) flags2 |= UWP_CF2_NULL_EXT;
-    if (wcsstr( cls, L"GradientStop" )) flags2 |= UWP_CF2_GRADIENT_STOP;
-    if (wcsstr( cls, L"LinearGradientBrush" )) flags2 |= UWP_CF2_LINEAR_GRADIENT;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.Flyout" )) flags2 |= UWP_CF2_FLYOUT_EXACT;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.MenuFlyout" )) flags2 |= UWP_CF2_MENU_FLYOUT_EXACT;
-    if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.CommandBarFlyout" )) flags2 |= UWP_CF2_CMDBAR_FLYOUT_EXACT;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Documents.Hyperlink" )) flags2 |= UWP_CF2_HYPERLINK_EXACT;
-    if (wcsstr( cls, L".Controls.NavigationViewItem" ) && !wcsstr( cls, L"ViewItemInvoked" ))
+    if (C_SUB(L"TemplateSelector")) flags2 |= UWP_CF2_TEMPLATE_SELECTOR;
+    if (C_SUB(L".Controls.Frame") || C_SUB(L".Controls.ContentFrame")) flags2 |= UWP_CF2_FRAME;
+    if (C_SUB(L"NavigationTransitionInfo")) flags2 |= UWP_CF2_NAV_TRANSITION;
+    if (C_SUB(L"Image")) flags2 |= UWP_CF2_IMAGE;
+    if (C_SUB(L"Ease") || C_SUB(L"EasingFunction")) flags2 |= UWP_CF2_EASE;
+    if (C_EXACT(L"Microsoft.UI.Xaml.Controls.NavigationView")) flags2 |= UWP_CF2_NAVVIEW_WINUI;
+    if (C_EXACT(L"Microsoft.UI.Xaml.Controls.NavigationViewItem")) flags2 |= UWP_CF2_NAVVIEW_ITEM_WINUI;
+    if (C_EXACT(L"Microsoft.UI.Xaml.Controls.TwoPaneView")) flags2 |= UWP_CF2_TWOPANEVIEW_WINUI;
+    if (C_EXACT(L"Microsoft.UI.Xaml.Controls.AnimatedIcon")) flags2 |= UWP_CF2_ANIMATED_ICON_WINUI;
+    if (C_SUB(L"AnimatedVisuals.")) flags2 |= UWP_CF2_ANIM_VISUAL_SOURCE;
+    if (C_SUB(L"Grid")) flags2 |= UWP_CF2_GRID;
+    if (C_EXACT(L"Windows.UI.Xaml.VisualState") ||
+        C_EXACT(L"Microsoft.UI.Xaml.VisualState")) flags2 |= UWP_CF2_VISUAL_STATE;
+    if (C_EXACT(L"Windows.UI.Xaml.Data.Binding") ||
+        C_EXACT(L"Microsoft.UI.Xaml.Data.Binding")) flags2 |= UWP_CF2_BINDING;
+    if (C_EXACT(L"Windows.UI.Xaml.Data.TemplateBinding")) flags2 |= UWP_CF2_TEMPLATE_BINDING;
+    if (C_EXACT(L"Windows.UI.Xaml.NullExtension")) flags2 |= UWP_CF2_NULL_EXT;
+    if (C_SUB(L"GradientStop")) flags2 |= UWP_CF2_GRADIENT_STOP;
+    if (C_SUB(L"LinearGradientBrush")) flags2 |= UWP_CF2_LINEAR_GRADIENT;
+    if (C_EXACT(L"Windows.UI.Xaml.Controls.Flyout")) flags2 |= UWP_CF2_FLYOUT_EXACT;
+    if (C_EXACT(L"Windows.UI.Xaml.Controls.MenuFlyout")) flags2 |= UWP_CF2_MENU_FLYOUT_EXACT;
+    if (C_EXACT(L"Microsoft.UI.Xaml.Controls.CommandBarFlyout")) flags2 |= UWP_CF2_CMDBAR_FLYOUT_EXACT;
+    if (C_EXACT(L"Windows.UI.Xaml.Documents.Hyperlink")) flags2 |= UWP_CF2_HYPERLINK_EXACT;
+    if (C_SUB(L".Controls.NavigationViewItem") && !C_SUB(L"ViewItemInvoked"))
         flags2 |= UWP_CF2_NAV_VIEW_ITEM_CTRL;
-    if (wcsstr( cls, L".Controls.NavigationView" )) flags2 |= UWP_CF2_NAV_VIEW_CTRL;
-    if (wcsstr( cls, L"DesktopWindowXamlSource" )) flags2 |= UWP_CF2_DWS_HOST;
-    if (wcsstr( cls, L"LoadedImageSurface" )) flags2 |= UWP_CF2_LOADED_IMAGE_SURF;
-    if (wcsstr( cls, L"Collection" )) flags2 |= UWP_CF2_COLLECTION;
-    if (wcsstr( cls, L"AnimationSet" )) flags2 |= UWP_CF2_ANIMATION_SET;
-    if (wcsstr( cls, L"XamlUICommand" )) flags2 |= UWP_CF2_XAML_UICOMMAND;
-    if (wcsstr( cls, L"FlyoutItem" )) flags2 |= UWP_CF2_FLYOUT_ITEM;
-    if (wcsstr( cls, L"ContentDialog" )) flags2 |= UWP_CF2_CONTENT_DIALOG;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.DispatcherTimer" ) ||
-        !wcscmp( cls, L"Microsoft.UI.Xaml.DispatcherTimer" )) flags2 |= UWP_CF2_DISPATCHER_TIMER;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Data.RelativeSource" )) flags2 |= UWP_CF2_REL_SOURCE;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.SymbolIcon" )) flags2 |= UWP_CF2_SYMBOL_ICON_EXACT;
-    if (wcsstr( cls, L"CircleEase" )) flags2 |= UWP_CF2_CIRCLE_EASE;
-    if (wcsstr( cls, L"ExponentialEase" )) flags2 |= UWP_CF2_EXP_EASE;
-    if (wcsstr( cls, L"PowerEase" )) flags2 |= UWP_CF2_POWER_EASE;
-    if (wcsstr( cls, L"SineEase" )) flags2 |= UWP_CF2_SINE_EASE;
-    if (wcsstr( cls, L"QuadraticEase" )) flags2 |= UWP_CF2_QUAD_EASE;
-    if (wcsstr( cls, L"CubicEase" )) flags2 |= UWP_CF2_CUBIC_EASE;
-    if (wcsstr( cls, L"QuarticEase" )) flags2 |= UWP_CF2_QUARTIC_EASE;
-    if (wcsstr( cls, L"QuinticEase" )) flags2 |= UWP_CF2_QUINTIC_EASE;
-    if (wcsstr( cls, L"CalendarDatePicker" ) && !wcsstr( cls, L"AutomationPeer" ) && !wcsstr( cls, L"EventArgs" ))
+    if (C_SUB(L".Controls.NavigationView")) flags2 |= UWP_CF2_NAV_VIEW_CTRL;
+    if (C_SUB(L"DesktopWindowXamlSource")) flags2 |= UWP_CF2_DWS_HOST;
+    if (C_SUB(L"LoadedImageSurface")) flags2 |= UWP_CF2_LOADED_IMAGE_SURF;
+    if (C_SUB(L"Collection")) flags2 |= UWP_CF2_COLLECTION;
+    if (C_SUB(L"AnimationSet")) flags2 |= UWP_CF2_ANIMATION_SET;
+    if (C_SUB(L"XamlUICommand")) flags2 |= UWP_CF2_XAML_UICOMMAND;
+    if (C_SUB(L"FlyoutItem")) flags2 |= UWP_CF2_FLYOUT_ITEM;
+    if (C_SUB(L"ContentDialog")) flags2 |= UWP_CF2_CONTENT_DIALOG;
+    if (C_EXACT(L"Windows.UI.Xaml.DispatcherTimer") ||
+        C_EXACT(L"Microsoft.UI.Xaml.DispatcherTimer")) flags2 |= UWP_CF2_DISPATCHER_TIMER;
+    if (C_EXACT(L"Windows.UI.Xaml.Data.RelativeSource")) flags2 |= UWP_CF2_REL_SOURCE;
+    if (C_EXACT(L"Windows.UI.Xaml.Controls.SymbolIcon")) flags2 |= UWP_CF2_SYMBOL_ICON_EXACT;
+    if (C_SUB(L"CircleEase")) flags2 |= UWP_CF2_CIRCLE_EASE;
+    if (C_SUB(L"ExponentialEase")) flags2 |= UWP_CF2_EXP_EASE;
+    if (C_SUB(L"PowerEase")) flags2 |= UWP_CF2_POWER_EASE;
+    if (C_SUB(L"SineEase")) flags2 |= UWP_CF2_SINE_EASE;
+    if (C_SUB(L"QuadraticEase")) flags2 |= UWP_CF2_QUAD_EASE;
+    if (C_SUB(L"CubicEase")) flags2 |= UWP_CF2_CUBIC_EASE;
+    if (C_SUB(L"QuarticEase")) flags2 |= UWP_CF2_QUARTIC_EASE;
+    if (C_SUB(L"QuinticEase")) flags2 |= UWP_CF2_QUINTIC_EASE;
+    if (C_SUB(L"CalendarDatePicker") && !C_SUB(L"AutomationPeer") && !C_SUB(L"EventArgs"))
         flags2 |= UWP_CF2_CALENDAR_DATE_PICKER;
-    if (!wcscmp( cls, L"Microsoft.UI.Xaml.Controls.Expander" ) ||
-        !wcscmp( cls, L"Windows.UI.Xaml.Controls.Expander" ))
+    if (C_EXACT(L"Microsoft.UI.Xaml.Controls.Expander") ||
+        C_EXACT(L"Windows.UI.Xaml.Controls.Expander"))
         flags2 |= UWP_CF2_EXPANDER;
-    if (wcsstr( cls, L"ToggleSwitch" ) && !wcsstr( cls, L"TemplateSettings" ) && !wcsstr( cls, L"AutomationPeer" ))
+    if (C_SUB(L"ToggleSwitch") && !C_SUB(L"TemplateSettings") && !C_SUB(L"AutomationPeer"))
         flags2 |= UWP_CF2_TOGGLE_SWITCH;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.HyperlinkButton" ))
+    if (C_EXACT(L"Windows.UI.Xaml.Controls.HyperlinkButton"))
         flags2 |= UWP_CF2_HYPERLINK_BTN;
-    if (wcsstr( cls, L"SplitView" )) flags2 |= UWP_CF2_SPLITVIEW;
-    if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.ContentPresenter" ))
+    if (C_SUB(L"SplitView")) flags2 |= UWP_CF2_SPLITVIEW;
+    if (C_EXACT(L"Windows.UI.Xaml.Controls.ContentPresenter"))
         flags2 |= UWP_CF2_CONTENT_PRESENTER;
-    if (wcsstr( cls, L"OverflowTextBlock" ) || wcsstr( cls, L"TabsBarItem" ) ||
-        wcsstr( cls, L"TabViewItem" ) || wcsstr( cls, L"MenuBarItem" ) ||
-        !wcscmp( cls, L"Windows.UI.Xaml.Controls.Control" ) ||
-        !wcscmp( cls, L"Windows.UI.Xaml.Controls.ListViewItem" ))
+    if (C_SUB(L"OverflowTextBlock") || C_SUB(L"TabsBarItem") ||
+        C_SUB(L"TabViewItem") || C_SUB(L"MenuBarItem") ||
+        C_EXACT(L"Windows.UI.Xaml.Controls.Control") ||
+        C_EXACT(L"Windows.UI.Xaml.Controls.ListViewItem"))
         flags2 |= UWP_CF2_DISPLAY_TEXT_CLASS;
+#undef C_SUB
+#undef C_EXACT
+#undef D_SUB
+#undef D_EXACT
 
     *out_flags = flags;
     *out_flags2 = flags2;
-    if (out_adaptive) *out_adaptive = wcsstr( cls, L"AdaptiveTrigger" ) != NULL;
+    if (out_adaptive) *out_adaptive = UWP_CLASS_HAS_SUB( cls, cmask, cls_len, L"AdaptiveTrigger" );
 }
 
 void uwp_elem_sync_class_flags( struct uwp_element *el )
@@ -402,7 +493,26 @@ void uwp_test_class_flags_cache_reset( void )
     }
     xaml_dispatch_stats.class_flags_plan_hits = 0;
     xaml_dispatch_stats.class_flags_plan_misses = 0;
+    xaml_dispatch_stats.class_flags_plan_hash_skips = 0;
+    xaml_dispatch_stats.class_flags_plan_str_eqs = 0;
+    xaml_dispatch_stats.class_flags_plan_probe_calls = 0;
+    xaml_dispatch_stats.class_flags_plan_probe_skips = 0;
+    xaml_dispatch_stats.class_flags_plan_exact_calls = 0;
+    xaml_dispatch_stats.class_flags_plan_exact_skips = 0;
     ReleaseSRWLockExclusive( &g_class_flag_lock );
+}
+
+void uwp_test_class_flags_stats( UINT64 *out )
+{
+    if (!out) return;
+    out[0] = xaml_dispatch_stats.class_flags_plan_hits;
+    out[1] = xaml_dispatch_stats.class_flags_plan_misses;
+    out[2] = xaml_dispatch_stats.class_flags_plan_hash_skips;
+    out[3] = xaml_dispatch_stats.class_flags_plan_str_eqs;
+    out[4] = xaml_dispatch_stats.class_flags_plan_probe_calls;
+    out[5] = xaml_dispatch_stats.class_flags_plan_probe_skips;
+    out[6] = xaml_dispatch_stats.class_flags_plan_exact_calls;
+    out[7] = xaml_dispatch_stats.class_flags_plan_exact_skips;
 }
 
 /* uwp_element_create probes the class name with ~30 wcsstr/wcscmp calls per

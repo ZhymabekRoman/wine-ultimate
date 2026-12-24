@@ -34,6 +34,53 @@ typedef LONG (WINAPI *p_RegEnumKeyExW_t)( HKEY, DWORD, LPWSTR, LPDWORD, LPDWORD,
 typedef LONG (WINAPI *p_RegOpenKeyExW_t)( HKEY, LPCWSTR, DWORD, REGSAM, PHKEY );
 typedef LSTATUS (WINAPI *p_RegCloseKey_t)( HKEY );
 
+/* Inline wide-string primitives: hot dispatch/decode paths compare and scan
+ * immutable class/property/name strings many times per element; calling the
+ * imported libc wcscmp/wcsstr turns each probe into a cross-DLL relay.  These
+ * loops preserve exact case-sensitive wcscmp/wcsstr semantics without a call. */
+static inline BOOL uwp_wstr_equal( const WCHAR *a, const WCHAR *b )
+{
+    if (!a || !b) return a == b;
+    while (*a && *a == *b) { a++; b++; }
+    return *a == *b;
+}
+
+static inline const WCHAR *uwp_wstr_substr( const WCHAR *hay, const WCHAR *needle )
+{
+    const WCHAR *h, *n;
+    WCHAR c0;
+
+    if (!hay || !needle) return NULL;
+    c0 = needle[0];
+    if (!c0) return hay;
+    for (; *hay; hay++)
+    {
+        if (*hay != c0) continue;
+        for (h = hay + 1, n = needle + 1; *n && *h == *n; h++, n++) ;
+        if (!*n) return hay;
+    }
+    return NULL;
+}
+
+static inline BOOL uwp_wstr_prefix_equal( const WCHAR *s, const WCHAR *lit, UINT32 len )
+{
+    if (!s) return FALSE;
+    while (len--)
+    {
+        if (!*s || *s != *lit) return FALSE;
+        s++;
+        lit++;
+    }
+    return TRUE;
+}
+
+static inline const WCHAR *uwp_wstr_chr( const WCHAR *s, WCHAR c )
+{
+    if (!s) return NULL;
+    for (; *s; s++) if (*s == c) return s;
+    return NULL;
+}
+
 /* Forward declarations for types defined in sibling domain headers. */
 struct uwp_style_setter;
 struct uwp_rd_bucket;
@@ -737,6 +784,7 @@ struct uwp_element
     struct uwp_style_anim_ext *style_anim;
     INT16 conn_id;
     UINT16 probe_flags;          /* UWP_PF_* negative-probe cache bits (cleared on DataContext/Content change) */
+    UINT32 name_id;              /* interned name id (0 = unnamed or not interned; fill the padding before parent) */
     struct uwp_element *parent;
     struct uwp_element *owner_component;
     IInspectable *content;       /* ContentControl/UserControl/Page/Border/ScrollViewer child */
@@ -1522,6 +1570,7 @@ HRESULT WINAPI uwp_disp_Invoke( IDispatch *iface, DISPID id, REFIID riid, LCID l
         WORD flags, DISPPARAMS *params, VARIANT *result, EXCEPINFO *excep, UINT *argerr );
 
 /* FrameworkElement / FrameworkElement2 / FrameworkElement3 core methods */
+void uwp_elem_set_name( struct uwp_element *el, const WCHAR *name );
 HRESULT WINAPI uwp_fe_FindName( void *iface, HSTRING name, void **out );
 HRESULT WINAPI uwp_fe_add_Loaded( void *iface, void *handler, EventRegistrationToken *tok );
 HRESULT WINAPI uwp_fe_remove_Loaded( void *iface, EventRegistrationToken tok );

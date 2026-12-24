@@ -80,7 +80,7 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
                 child->in_visual_tree = TRUE;
                 child->actual_w = 360.0;
                 child->actual_h = 180.0;
-                lstrcpynW( child->name, nm, ARRAY_SIZE(child->name) );
+                uwp_elem_set_name( child, nm );
             }
             IInspectable_Release( raw );
         }
@@ -102,7 +102,7 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
                 {
                     child->parent = impl;
                     child->in_visual_tree = TRUE;
-                    lstrcpynW( child->name, nm, ARRAY_SIZE(child->name) );
+                    uwp_elem_set_name( child, nm );
                     uwp_element_add_named( impl, child );
                 }
                 IInspectable_Release( raw );
@@ -125,7 +125,7 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
                 {
                     child->parent = impl;
                     child->in_visual_tree = TRUE;
-                    lstrcpynW( child->name, nm, ARRAY_SIZE(child->name) );
+                    uwp_elem_set_name( child, nm );
                     if (impl->item_template)
                     {
                         child->item_template = impl->item_template;
@@ -191,7 +191,7 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
                 child->parent = impl;
                 child->in_visual_tree = TRUE;
                 child->visibility = uwp_tpl_part_collapsed( nm ) ? 1 : 0;
-                lstrcpynW( child->name, nm, ARRAY_SIZE(child->name) );
+                uwp_elem_set_name( child, nm );
                 uwp_element_add_named( impl, child );
                 if (child->outer && !child->template_applied &&
                     !wcscmp( part_cls, L"Microsoft.UI.Xaml.Controls.ItemsRepeater" ))

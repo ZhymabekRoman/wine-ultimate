@@ -324,15 +324,15 @@ void uwp_parse_xbf_internal( const BYTE *xbf, DWORD xbf_sz, IInspectable *compon
             const WCHAR *s = hdr->strs[i];
             size_t slen = s ? wcslen( s ) : 0;
             if (slen >= 5 && (!wcsicmp( s + slen - 5, L".xaml" ) || !wcsicmp( s + slen - 4, L".xbf" )) &&
-                (wcsstr( s, L"Resource" ) || wcsstr( s, L"Themes/" ) || wcsstr( s, L"Generic" ) ||
-                 wcsstr( s, L"Dark" ) || wcsstr( s, L"Dictionary" )))
+                (uwp_wstr_substr( s, L"Resource" ) || uwp_wstr_substr( s, L"Themes/" ) || uwp_wstr_substr( s, L"Generic" ) ||
+                 uwp_wstr_substr( s, L"Dark" ) || uwp_wstr_substr( s, L"Dictionary" )))
             {
                 struct uwp_rd_bucket *child = get_rd_bucket( (void *)(ULONG_PTR)(0x70000000u + (unsigned int)i + (unsigned int)g_loaded_res_xbf_cnt), TRUE );
                 if (child)
                 {
                     uwp_load_res_xbf_into_bucket( ec.ctx.base_xbf_dir, s, child );
-                    if (wcsstr( s, L"Dark" )) uwp_rd_link_theme( target_rd, L"Dark", child );
-                    else if (!wcsstr( s, L"Light" ) && !wcsstr( s, L"HighContrast" ))
+                    if (uwp_wstr_substr( s, L"Dark" )) uwp_rd_link_theme( target_rd, L"Dark", child );
+                    else if (!uwp_wstr_substr( s, L"Light" ) && !uwp_wstr_substr( s, L"HighContrast" ))
                         uwp_rd_link_merged( target_rd, child );
                 }
             }
@@ -484,7 +484,7 @@ void uwp_realize_deferred_entry( struct uwp_defer_entry *de )
             created->owner_component = root_el;
         if (!created->name[0] && de->name[0])
         {
-            lstrcpynW( created->name, de->name, ARRAY_SIZE(created->name) );
+            uwp_elem_set_name( created, de->name );
             if (root_el &&
                 xaml_vec_grow( (void **)&root_el->named_elems, &root_el->named_cap,
                                root_el->named_cnt + 1, sizeof(*root_el->named_elems), 32 ))
