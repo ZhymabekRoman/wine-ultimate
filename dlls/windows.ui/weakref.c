@@ -19,16 +19,41 @@
 
 #define COBJMACROS
 #include "weakref.h"
+#include "objbase.h"
+#include "inspectable.h"
+#include "wine/winrt_object.h"
 
-/* The control block is contained in struct weak_reference so that we don't have to allocate a
- * separate struct for it */
+/* The winrt_obj control block is contained in struct weak_reference so that we don't have to
+ * allocate a separate struct for it */
 struct weak_reference
 {
     IWeakReference IWeakReference_iface;
+    struct winrt_obj core;
+    struct winrt_obj *target;
     IUnknown *object;
-    /* control block */
-    LONG ref_strong;
-    LONG ref_weak;
+};
+
+static void WINAPI weak_reference_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct weak_reference, core ) );
+}
+
+static const struct winrt_flat_face_entry weak_reference_faces[] =
+{
+    { &IID_IWeakReference, offsetof( struct weak_reference, IWeakReference_iface ) },
+};
+static const GUID *const weak_reference_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type weak_reference_type =
+{
+    "Windows.Foundation.IWeakReference`1",
+    NULL, 0, WINRT_FLAG_FLAT,
+    NULL, weak_reference_destroy,
+    weak_reference_reject_iids, ARRAY_SIZE( weak_reference_reject_iids ),
+    weak_reference_faces, ARRAY_SIZE( weak_reference_faces ),
 };
 
 static inline struct weak_reference *impl_from_IWeakReference( IWeakReference *iface )
@@ -40,48 +65,35 @@ static HRESULT WINAPI weak_reference_QueryInterface( IWeakReference *iface, REFI
 {
     struct weak_reference *impl = impl_from_IWeakReference( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IWeakReference ))
-    {
-        *out = &impl->IWeakReference_iface;
-        IWeakReference_AddRef( *out );
-        return S_OK;
-    }
-
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI weak_reference_AddRef( IWeakReference *iface )
 {
     struct weak_reference *impl = impl_from_IWeakReference( iface );
-    return InterlockedIncrement( &impl->ref_weak );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI weak_reference_Release( IWeakReference *iface )
 {
     struct weak_reference *impl = impl_from_IWeakReference( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref_weak );
-
-    if (!ref)
-        free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI weak_reference_Resolve( IWeakReference *iface, REFIID iid, IInspectable **out )
 {
     struct weak_reference *impl = impl_from_IWeakReference( iface );
     HRESULT hr;
-    LONG ref;
 
+    if (!out) return E_POINTER;
     *out = NULL;
-    do
-    {
-        if (!(ref = ReadNoFence( &impl->ref_strong )))
-            return S_OK;
-    } while (ref != InterlockedCompareExchange( &impl->ref_strong, ref + 1, ref ));
+    if (!impl->target || !impl->object)
+        return S_OK;
 
+    winrt_obj_addref( impl->target );
     hr = IUnknown_QueryInterface( impl->object, iid, (void **)out );
-    IUnknown_Release( impl->object );
+    winrt_obj_release( impl->target );
     return hr;
 }
 
@@ -137,7 +149,7 @@ static const struct IWeakReferenceSourceVtbl weak_reference_source_vtbl =
     weak_reference_source_GetWeakReference,
 };
 
-static HRESULT weak_reference_create( IUnknown *object, IWeakReference **out )
+static HRESULT weak_reference_create( struct winrt_obj *target, IUnknown *object, IWeakReference **out )
 {
     struct weak_reference *weak_reference;
 
@@ -145,31 +157,30 @@ static HRESULT weak_reference_create( IUnknown *object, IWeakReference **out )
         return E_OUTOFMEMORY;
 
     weak_reference->IWeakReference_iface.lpVtbl = &weak_reference_vtbl;
-    weak_reference->ref_strong = 1;
-    weak_reference->ref_weak = 1;
+    winrt_obj_init_flat( &weak_reference->core, &weak_reference_type,
+                         &weak_reference->IWeakReference_iface );
+    weak_reference->target = target;
     weak_reference->object = object;
     *out = &weak_reference->IWeakReference_iface;
     return S_OK;
 }
 
-HRESULT weak_reference_source_init( struct weak_reference_source *source, IUnknown *object )
+HRESULT weak_reference_source_init( struct weak_reference_source *source, IUnknown *object,
+                                    struct winrt_obj *target )
 {
     source->IWeakReferenceSource_iface.lpVtbl = &weak_reference_source_vtbl;
-    return weak_reference_create( object, &source->weak_reference );
+    return weak_reference_create( target, object, &source->weak_reference );
 }
 
-ULONG weak_reference_strong_add_ref( struct weak_reference_source *source )
+void weak_reference_source_clear( struct weak_reference_source *source )
 {
-    struct weak_reference *impl = impl_from_IWeakReference( source->weak_reference );
-    return InterlockedIncrement( &impl->ref_strong );
-}
+    struct weak_reference *weak_reference;
 
-ULONG weak_reference_strong_release( struct weak_reference_source *source )
-{
-    struct weak_reference *impl = impl_from_IWeakReference( source->weak_reference );
-    ULONG ref = InterlockedDecrement( &impl->ref_strong );
-
-    if (!ref)
-        IWeakReference_Release( source->weak_reference );
-    return ref;
+    if (!source->weak_reference) return;
+    weak_reference = impl_from_IWeakReference( source->weak_reference );
+    weak_reference->target = NULL;
+    weak_reference->object = NULL;
+    source->weak_reference = NULL;
+    /* release the base reference held by the managed object */
+    winrt_obj_release( &weak_reference->core );
 }

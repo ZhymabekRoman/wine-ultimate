@@ -41,6 +41,35 @@ struct accessibilitysettings
     struct weak_reference_source weak_reference_source;
     SRWLOCK lock;
     struct list high_contrast_changed;
+    struct winrt_obj core;
+};
+
+static void WINAPI accessibilitysettings_destroy( struct winrt_obj *obj )
+{
+    struct accessibilitysettings *impl = CONTAINING_RECORD( obj, struct accessibilitysettings, core );
+    struct accessibility_event_entry *entry, *tmp;
+
+    LIST_FOR_EACH_ENTRY_SAFE(entry, tmp, &impl->high_contrast_changed, struct accessibility_event_entry, entry)
+    {
+        list_remove(&entry->entry);
+        ITypedEventHandler_AccessibilitySettings_IInspectable_Release(entry->handler);
+        free(entry);
+    }
+    weak_reference_source_clear( &impl->weak_reference_source );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry accessibilitysettings_faces[] =
+{
+    { &IID_IAccessibilitySettings, offsetof( struct accessibilitysettings, IAccessibilitySettings_iface ) },
+    { &IID_IWeakReferenceSource, offsetof( struct accessibilitysettings, weak_reference_source ) },
+};
+static const struct winrt_type accessibilitysettings_type =
+{
+    "Windows.UI.ViewManagement.AccessibilitySettings",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, accessibilitysettings_destroy, NULL, 0,
+    accessibilitysettings_faces, ARRAY_SIZE( accessibilitysettings_faces ),
 };
 
 static inline struct accessibilitysettings *impl_from_IAccessibilitySettings(IAccessibilitySettings *iface)
@@ -55,35 +84,14 @@ static HRESULT WINAPI accessibilitysettings_QueryInterface(IAccessibilitySetting
 
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown)
-        || IsEqualGUID(iid, &IID_IInspectable)
-        || IsEqualGUID(iid, &IID_IAgileObject)
-        || IsEqualGUID(iid, &IID_IAccessibilitySettings))
-    {
-        *out = &impl->IAccessibilitySettings_iface;
-        IAccessibilitySettings_AddRef(&impl->IAccessibilitySettings_iface);
-        return S_OK;
-    }
-    if (IsEqualGUID(iid, &IID_IWeakReferenceSource))
-    {
-        *out = &impl->weak_reference_source.IWeakReferenceSource_iface;
-        IWeakReferenceSource_AddRef(&impl->weak_reference_source.IWeakReferenceSource_iface);
-        return S_OK;
-    }
-
-    *out = NULL;
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI accessibilitysettings_AddRef(IAccessibilitySettings *iface)
 {
     struct accessibilitysettings *impl = impl_from_IAccessibilitySettings(iface);
-    ULONG ref = weak_reference_strong_add_ref(&impl->weak_reference_source);
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -91,39 +99,16 @@ static ULONG WINAPI accessibilitysettings_AddRef(IAccessibilitySettings *iface)
 static ULONG WINAPI accessibilitysettings_Release(IAccessibilitySettings *iface)
 {
     struct accessibilitysettings *impl = impl_from_IAccessibilitySettings(iface);
-    ULONG ref = weak_reference_strong_release(&impl->weak_reference_source);
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE("iface %p, ref %lu.\n", iface, ref);
-
-    if (!ref)
-    {
-        struct accessibility_event_entry *entry, *tmp;
-
-        LIST_FOR_EACH_ENTRY_SAFE(entry, tmp, &impl->high_contrast_changed, struct accessibility_event_entry, entry)
-        {
-            list_remove(&entry->entry);
-            ITypedEventHandler_AccessibilitySettings_IInspectable_Release(entry->handler);
-            free(entry);
-        }
-        free(impl);
-    }
     return ref;
 }
 
 static HRESULT WINAPI accessibilitysettings_GetIids(IAccessibilitySettings *iface, ULONG *iid_count,
                                                     IID **iids)
 {
-    IID iid_array[] =
-    {
-        IID_IAccessibilitySettings,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &accessibilitysettings_type, iid_count, iids );
 }
 
 static HRESULT WINAPI accessibilitysettings_GetRuntimeClassName(IAccessibilitySettings *iface,
@@ -241,7 +226,19 @@ struct factory
 {
     IActivationFactory IActivationFactory_iface;
     IAccessibilitySettings IAccessibilitySettings_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct factory, IActivationFactory_iface ) },
+};
+static const struct winrt_type factory_type =
+{
+    "Windows.UI.ViewManagement.AccessibilitySettings",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    factory_faces, ARRAY_SIZE( factory_faces ),
 };
 
 static inline struct factory *impl_from_IActivationFactory(IActivationFactory *iface)
@@ -255,29 +252,14 @@ static HRESULT WINAPI factory_QueryInterface(IActivationFactory *iface, REFIID i
 
     TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
 
-    if (IsEqualGUID(iid, &IID_IUnknown)
-        || IsEqualGUID(iid, &IID_IInspectable)
-        || IsEqualGUID(iid, &IID_IAgileObject)
-        || IsEqualGUID(iid, &IID_IActivationFactory))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef(*out);
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    *out = NULL;
-    FIXME("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef(IActivationFactory *iface)
 {
     struct factory *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedIncrement(&impl->ref);
+    ULONG ref = winrt_obj_addref(&impl->core);
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -285,7 +267,7 @@ static ULONG WINAPI factory_AddRef(IActivationFactory *iface)
 static ULONG WINAPI factory_Release(IActivationFactory *iface)
 {
     struct factory *impl = impl_from_IActivationFactory(iface);
-    ULONG ref = InterlockedDecrement(&impl->ref);
+    ULONG ref = winrt_obj_release(&impl->core);
     TRACE("iface %p, ref %lu.\n", iface, ref);
     return ref;
 }
@@ -297,9 +279,10 @@ static HRESULT WINAPI factory_GetIids(IActivationFactory *iface, ULONG *iid_coun
         IID_IActivationFactory,
         IID_IAccessibilitySettings,
     };
-    IID *array = CoTaskMemAlloc( sizeof(factory_iids) );
+    IID *array;
 
-    if (!array) return E_OUTOFMEMORY;
+    if (!iid_count || !iids) return E_POINTER;
+    if (!(array = CoTaskMemAlloc( sizeof(factory_iids) ))) return E_OUTOFMEMORY;
     memcpy( array, factory_iids, sizeof(factory_iids) );
     *iid_count = ARRAY_SIZE(factory_iids);
     *iids = array;
@@ -333,8 +316,10 @@ static HRESULT WINAPI factory_ActivateInstance(IActivationFactory *iface, IInspe
     impl->IAccessibilitySettings_iface.lpVtbl = &accessibilitysettings_vtbl;
     InitializeSRWLock(&impl->lock);
     list_init(&impl->high_contrast_changed);
+    winrt_obj_init_flat( &impl->core, &accessibilitysettings_type, &impl->IAccessibilitySettings_iface );
     if (FAILED(hr = weak_reference_source_init(&impl->weak_reference_source,
-                                               (IUnknown *)&impl->IAccessibilitySettings_iface)))
+                                               (IUnknown *)&impl->IAccessibilitySettings_iface,
+                                               &impl->core)))
     {
         *instance = NULL;
         free(impl);
@@ -386,7 +371,12 @@ static const struct IAccessibilitySettingsVtbl factory_def_vtbl =
 static struct factory factory =
 {
     {&factory_vtbl},
-    {&factory_def_vtbl}, 1,
+    {&factory_def_vtbl},
 };
+
+void accessibilitysettings_object_init( void )
+{
+    winrt_obj_init_flat_refs( &factory.core, &factory_type, &factory.IActivationFactory_iface, 1 );
+}
 
 IActivationFactory *accessibilitysettings_factory = &factory.IActivationFactory_iface;

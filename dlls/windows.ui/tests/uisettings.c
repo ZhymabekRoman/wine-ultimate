@@ -25,15 +25,27 @@
 #include "weakreference.h"
 
 #include "roapi.h"
+#include "objbase.h"
 
 #define WIDL_using_Windows_Foundation
+#define WIDL_using_Windows_Foundation_Collections
 #include "windows.foundation.h"
+#include "windows.foundation.collections.h"
 #define WIDL_using_Windows_UI
-#include "windows.ui.h"
+#define WIDL_using_Windows_UI_Core
+#define WIDL_using_Windows_UI_Input
+#define WIDL_using_Windows_UI_Popups
 #define WIDL_using_Windows_UI_ViewManagement
+#include "windows.ui.h"
+#include "windows.ui.core.h"
+#include "windows.ui.input.h"
+#include "windows.ui.popups.h"
 #include "windows.ui.viewmanagement.h"
+#include "uiviewsettingsinterop.h"
+#include "inputpaneinterop.h"
 
 #include "wine/test.h"
+#include "wine/winrt_tracker_face.h"
 
 static const WCHAR *subkey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 static const WCHAR *name = L"AppsUseLightTheme";
@@ -618,6 +630,499 @@ static void test_AccessibilitySettings(void)
     ok( ref == 1, "got ref %ld.\n", ref );
 }
 
+/* Flat table-driven WinRT object conformance helpers: face GetIids table,
+ * canonical identity (every face maps IUnknown/IAgileObject to the primary
+ * slot), RCN/TL surface and the IReferenceTracker arm/decline. */
+static void check_flat_iids_( int line, void *iface, UINT count, const GUID *const *expected )
+{
+    IID *iids = NULL;
+    ULONG n = 0xdeadbeef;
+    UINT i;
+    HRESULT hr;
+
+    hr = IInspectable_GetIids( (IInspectable *)iface, &n, &iids );
+    ok_( __FILE__, line )( hr == S_OK, "GetIids got hr %#lx.\n", hr );
+    if (FAILED( hr )) return;
+    ok_( __FILE__, line )( n == count, "got %lu GetIids entries, expected %u.\n", n, count );
+    for (i = 0; i < count && i < n; i++)
+        ok_( __FILE__, line )( IsEqualGUID( &iids[i], expected[i] ),
+                               "GetIids[%u] is %s, expected %s.\n", i, debugstr_guid( &iids[i] ),
+                               debugstr_guid( expected[i] ) );
+    if (iids) CoTaskMemFree( iids );
+}
+
+static void check_identity_( int line, void *iface, REFIID iid, void *expected )
+{
+    IUnknown *out = NULL;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, iid, (void **)&out );
+    ok_( __FILE__, line )( hr == S_OK && out == expected,
+                           "QI %s got hr %#lx ptr %p expected %p.\n",
+                           debugstr_guid( iid ), hr, out, expected );
+    if (SUCCEEDED( hr ) && out) IUnknown_Release( out );
+}
+
+static void check_tracker_arm_( int line, void *iface, BOOL supported )
+{
+    IUnknown *tracker = NULL;
+    HRESULT hr;
+
+    hr = IUnknown_QueryInterface( (IUnknown *)iface, &IID_IReferenceTracker_wine, (void **)&tracker );
+    if (supported)
+    {
+        ok_( __FILE__, line )( hr == S_OK && tracker, "tracker QI got hr %#lx tracker %p.\n", hr, tracker );
+        if (SUCCEEDED( hr ) && tracker) IUnknown_Release( tracker );
+    }
+    else
+        ok_( __FILE__, line )( hr == E_NOINTERFACE && !tracker,
+                               "tracker QI got hr %#lx tracker %p, expected decline.\n", hr, tracker );
+}
+
+static void check_class_name_( int line, void *iface, const WCHAR *expected )
+{
+    HSTRING name = NULL;
+    HRESULT hr;
+
+    hr = IInspectable_GetRuntimeClassName( (IInspectable *)iface, &name );
+    ok_( __FILE__, line )( hr == S_OK && name, "GetRuntimeClassName got hr %#lx name %p.\n", hr, name );
+    if (SUCCEEDED( hr ) && name)
+    {
+        const WCHAR *buf = WindowsGetStringRawBuffer( name, NULL );
+        ok_( __FILE__, line )( buf && !wcscmp( buf, expected ),
+                               "RuntimeClassName is %s, expected %s.\n",
+                               debugstr_w( buf ), debugstr_w( expected ) );
+        WindowsDeleteString( name );
+    }
+}
+
+static void check_iids_notimpl_( int line, void *iface )
+{
+    IID *iids = NULL;
+    ULONG n = 0xdeadbeef;
+    HRESULT hr;
+
+    hr = IInspectable_GetIids( (IInspectable *)iface, &n, &iids );
+    ok_( __FILE__, line )( hr == E_NOTIMPL, "GetIids got hr %#lx, expected E_NOTIMPL.\n", hr );
+    if (SUCCEEDED( hr ) && iids) CoTaskMemFree( iids );
+}
+
+static IActivationFactory *get_factory( const WCHAR *class_name )
+{
+    IActivationFactory *factory = NULL;
+    HSTRING str;
+    HRESULT hr;
+
+    hr = WindowsCreateString( class_name, wcslen( class_name ), &str );
+    ok( hr == S_OK, "WindowsCreateString failed hr %#lx.\n", hr );
+    if (FAILED( hr )) return NULL;
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    if (FAILED( hr ) || !factory) return NULL;
+    return factory;
+}
+
+static void test_flat_uisettings_faces(void)
+{
+    static const GUID *factory_iids[] =
+    {
+        &IID_IActivationFactory,
+        &IID_IUISettings,
+    };
+    static const GUID *instance_iids[] =
+    {
+        &IID_IUISettings,
+        &IID_IUISettings2,
+        &IID_IUISettings3,
+        &IID_IUISettings4,
+        &IID_IUISettings5,
+        &IID_IUISettings6,
+        &IID_IWeakReferenceSource,
+    };
+    IActivationFactory *factory;
+    IInspectable *inspectable;
+    IUISettings *settings = NULL;
+    HSTRING class_name;
+    HRESULT hr;
+
+    if (!(factory = get_factory( L"Windows.UI.ViewManagement.UISettings" )))
+    {
+        win_skip( "UISettings class not registered.\n" );
+        return;
+    }
+
+    check_flat_iids_( __LINE__, factory, ARRAY_SIZE( factory_iids ), factory_iids );
+    check_identity_( __LINE__, factory, &IID_IUnknown, factory );
+    check_identity_( __LINE__, factory, &IID_IAgileObject, factory );
+    check_tracker_arm_( __LINE__, factory, TRUE );
+    check_class_name_( __LINE__, factory, L"Windows.UI.ViewManagement.UISettings" );
+
+    hr = WindowsCreateString( L"Windows.UI.ViewManagement.UISettings",
+                              wcslen( L"Windows.UI.ViewManagement.UISettings" ), &class_name );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoActivateInstance( class_name, &inspectable );
+    WindowsDeleteString( class_name );
+    ok( hr == S_OK && inspectable, "RoActivateInstance got hr %#lx.\n", hr );
+    if (SUCCEEDED( hr ) && inspectable)
+    {
+        hr = IInspectable_QueryInterface( inspectable, &IID_IUISettings, (void **)&settings );
+        ok( hr == S_OK && settings, "QI IUISettings got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ) && settings)
+        {
+            check_identity_( __LINE__, settings, &IID_IUnknown, settings );
+            check_identity_( __LINE__, settings, &IID_IAgileObject, settings );
+            check_identity_( __LINE__, inspectable, &IID_IUnknown, settings );
+            check_flat_iids_( __LINE__, settings, ARRAY_SIZE( instance_iids ), instance_iids );
+            check_tracker_arm_( __LINE__, settings, TRUE );
+            IUISettings_Release( settings );
+        }
+        IInspectable_Release( inspectable );
+    }
+    IActivationFactory_Release( factory );
+}
+
+static void test_flat_uiviewsettings_faces(void)
+{
+    static const GUID *factory_iids[] =
+    {
+        &IID_IActivationFactory,
+        &IID_IUIViewSettingsStatics,
+        &IID_IUIViewSettingsInterop,
+        &IID_IUIViewSettings,
+    };
+    static const GUID *instance_iids[] = { &IID_IUIViewSettings };
+    IUIViewSettings *def = NULL;
+    IActivationFactory *factory;
+    IInspectable *instance;
+    HSTRING class_name;
+    HRESULT hr;
+
+    if (!(factory = get_factory( L"Windows.UI.ViewManagement.UIViewSettings" )))
+    {
+        win_skip( "UIViewSettings class not registered.\n" );
+        return;
+    }
+
+    check_flat_iids_( __LINE__, factory, ARRAY_SIZE( factory_iids ), factory_iids );
+    check_identity_( __LINE__, factory, &IID_IUnknown, factory );
+    check_tracker_arm_( __LINE__, factory, TRUE );
+    check_class_name_( __LINE__, factory, L"Windows.UI.ViewManagement.UIViewSettings" );
+
+    hr = IUnknown_QueryInterface( (IUnknown *)factory, &IID_IUIViewSettings, (void **)&def );
+    ok( hr == S_OK && def, "factory default QI got hr %#lx.\n", hr );
+    if (SUCCEEDED( hr ) && def)
+    {
+        check_identity_( __LINE__, def, &IID_IUnknown, factory );
+        check_flat_iids_( __LINE__, def, ARRAY_SIZE( factory_iids ), factory_iids );
+        IUIViewSettings_Release( def );
+    }
+
+    hr = WindowsCreateString( L"Windows.UI.ViewManagement.UIViewSettings",
+                              wcslen( L"Windows.UI.ViewManagement.UIViewSettings" ), &class_name );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoActivateInstance( class_name, &instance );
+    WindowsDeleteString( class_name );
+    ok( hr == S_OK && instance, "RoActivateInstance got hr %#lx.\n", hr );
+    if (SUCCEEDED( hr ) && instance)
+    {
+        check_identity_( __LINE__, instance, &IID_IUnknown, instance );
+        check_identity_( __LINE__, instance, &IID_IAgileObject, instance );
+        check_flat_iids_( __LINE__, instance, ARRAY_SIZE( instance_iids ), instance_iids );
+        check_tracker_arm_( __LINE__, instance, TRUE );
+        IInspectable_Release( instance );
+    }
+    IActivationFactory_Release( factory );
+}
+
+static void test_flat_accessibility_faces(void)
+{
+    static const GUID *factory_iids[] =
+    {
+        &IID_IActivationFactory,
+        &IID_IAccessibilitySettings,
+    };
+    static const GUID *instance_iids[] =
+    {
+        &IID_IAccessibilitySettings,
+        &IID_IWeakReferenceSource,
+    };
+    IAccessibilitySettings *settings = NULL;
+    IActivationFactory *factory;
+    IInspectable *inspectable;
+    HSTRING class_name;
+    HRESULT hr;
+
+    if (!(factory = get_factory( L"Windows.UI.ViewManagement.AccessibilitySettings" )))
+    {
+        win_skip( "AccessibilitySettings class not registered.\n" );
+        return;
+    }
+
+    check_flat_iids_( __LINE__, factory, ARRAY_SIZE( factory_iids ), factory_iids );
+    check_identity_( __LINE__, factory, &IID_IUnknown, factory );
+    check_tracker_arm_( __LINE__, factory, TRUE );
+    check_interface( factory, &IID_IAccessibilitySettings, FALSE );
+
+    hr = WindowsCreateString( L"Windows.UI.ViewManagement.AccessibilitySettings",
+                              wcslen( L"Windows.UI.ViewManagement.AccessibilitySettings" ), &class_name );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = RoActivateInstance( class_name, &inspectable );
+    WindowsDeleteString( class_name );
+    ok( hr == S_OK && inspectable, "RoActivateInstance got hr %#lx.\n", hr );
+    if (SUCCEEDED( hr ) && inspectable)
+    {
+        hr = IInspectable_QueryInterface( inspectable, &IID_IAccessibilitySettings, (void **)&settings );
+        ok( hr == S_OK && settings, "QI IAccessibilitySettings got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ) && settings)
+        {
+            check_identity_( __LINE__, settings, &IID_IUnknown, settings );
+            check_flat_iids_( __LINE__, settings, ARRAY_SIZE( instance_iids ), instance_iids );
+            check_tracker_arm_( __LINE__, settings, TRUE );
+            check_interface( settings, &IID_IWeakReferenceSource, TRUE );
+            IAccessibilitySettings_Release( settings );
+        }
+        IInspectable_Release( inspectable );
+    }
+    IActivationFactory_Release( factory );
+}
+
+static void test_flat_inputpane_gesture_faces(void)
+{
+    static const GUID *pane_factory_iids[] =
+    {
+        &IID_IActivationFactory,
+        &IID_IInputPaneStatics,
+        &IID_IInputPaneInterop,
+        &IID_IInputPaneStatics2,
+        &IID_IInputPane,
+    };
+    static const GUID *pane_iids[] =
+    {
+        &IID_IInputPane,
+        &IID_IInputPane2,
+        &IID_IInputPaneControl,
+    };
+    static const GUID *gesture_iids[] = { &IID_IGestureRecognizer };
+    IInputPane *pane = NULL;
+    IActivationFactory *factory;
+    IInspectable *instance;
+    HSTRING class_name;
+    HRESULT hr;
+
+    if (!(factory = get_factory( L"Windows.UI.ViewManagement.InputPane" )))
+        win_skip( "InputPane class not registered.\n" );
+    else
+    {
+        check_flat_iids_( __LINE__, factory, ARRAY_SIZE( pane_factory_iids ), pane_factory_iids );
+        check_identity_( __LINE__, factory, &IID_IUnknown, factory );
+        check_tracker_arm_( __LINE__, factory, TRUE );
+        check_interface( factory, &IID_IInputPane, TRUE );
+
+        hr = WindowsCreateString( L"Windows.UI.ViewManagement.InputPane",
+                                  wcslen( L"Windows.UI.ViewManagement.InputPane" ), &class_name );
+        ok( hr == S_OK, "got hr %#lx.\n", hr );
+        hr = RoActivateInstance( class_name, &instance );
+        WindowsDeleteString( class_name );
+        ok( hr == S_OK && instance, "RoActivateInstance got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ) && instance)
+        {
+            hr = IInspectable_QueryInterface( instance, &IID_IInputPane, (void **)&pane );
+            ok( hr == S_OK && pane, "QI IInputPane got hr %#lx.\n", hr );
+            if (SUCCEEDED( hr ) && pane)
+            {
+                check_identity_( __LINE__, pane, &IID_IUnknown, pane );
+                check_flat_iids_( __LINE__, pane, ARRAY_SIZE( pane_iids ), pane_iids );
+                check_tracker_arm_( __LINE__, pane, FALSE );
+                IInputPane_Release( pane );
+            }
+            IInspectable_Release( instance );
+        }
+        IActivationFactory_Release( factory );
+    }
+
+    if (!(factory = get_factory( RuntimeClass_Windows_UI_Input_GestureRecognizer )))
+        win_skip( "GestureRecognizer class not registered.\n" );
+    else
+    {
+        check_flat_iids_( __LINE__, factory, 0, NULL );
+        check_tracker_arm_( __LINE__, factory, FALSE );
+        hr = WindowsCreateString( RuntimeClass_Windows_UI_Input_GestureRecognizer,
+                                  wcslen( RuntimeClass_Windows_UI_Input_GestureRecognizer ), &class_name );
+        ok( hr == S_OK, "got hr %#lx.\n", hr );
+        hr = RoActivateInstance( class_name, &instance );
+        WindowsDeleteString( class_name );
+        ok( hr == S_OK && instance, "RoActivateInstance got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ) && instance)
+        {
+            check_identity_( __LINE__, instance, &IID_IUnknown, instance );
+            check_flat_iids_( __LINE__, instance, ARRAY_SIZE( gesture_iids ), gesture_iids );
+            check_tracker_arm_( __LINE__, instance, TRUE );
+            IInspectable_Release( instance );
+        }
+        IActivationFactory_Release( factory );
+    }
+}
+
+static void test_flat_core_colors_faces(void)
+{
+    IActivationFactory *factory;
+    IUnknown *colors_statics = NULL;
+    ICoreWindowStatic *cw_static = NULL;
+    HRESULT hr;
+
+    if (!(factory = get_factory( RuntimeClass_Windows_UI_Core_CoreWindow )))
+        win_skip( "CoreWindow class not registered.\n" );
+    else
+    {
+        check_iids_notimpl_( __LINE__, factory );
+        check_tracker_arm_( __LINE__, factory, TRUE );
+        hr = IUnknown_QueryInterface( factory, &IID_ICoreWindowStatic, (void **)&cw_static );
+        ok( hr == S_OK && cw_static, "factory QI ICoreWindowStatic got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ) && cw_static)
+        {
+            check_identity_( __LINE__, cw_static, &IID_IUnknown, factory );
+            check_tracker_arm_( __LINE__, cw_static, TRUE );
+            ICoreWindowStatic_Release( cw_static );
+        }
+        IActivationFactory_Release( factory );
+    }
+
+    if (!(factory = get_factory( L"Windows.UI.Colors" )))
+        win_skip( "Colors class not registered.\n" );
+    else
+    {
+        check_flat_iids_( __LINE__, factory, 0, NULL );
+        check_tracker_arm_( __LINE__, factory, FALSE );
+        hr = IUnknown_QueryInterface( factory, &IID_IColorsStatics, (void **)&colors_statics );
+        ok( hr == S_OK && colors_statics, "factory QI IColorsStatics got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ) && colors_statics)
+        {
+            check_identity_( __LINE__, colors_statics, &IID_IUnknown, factory );
+            check_flat_iids_( __LINE__, colors_statics, 0, NULL );
+            check_tracker_arm_( __LINE__, colors_statics, FALSE );
+            IUnknown_Release( colors_statics );
+        }
+        hr = IActivationFactory_Release( factory );
+        ok( hr == 1, "fixed-ref Colors factory release returned %ld.\n", hr );
+    }
+}
+
+static void test_flat_popups_faces(void)
+{
+    IMessageDialogFactory *dialog_factory = NULL;
+    IUICommandFactory *cmd_factory = NULL;
+    IMessageDialog *dialog = NULL;
+    IUICommand *cmd = NULL;
+    IPopupMenu *menu = NULL;
+    IIterable_IUICommand *iterable = NULL;
+    IInspectable *inspectable;
+    IActivationFactory *factory;
+    HSTRING class_name;
+    HRESULT hr;
+
+    if (!(factory = get_factory( L"Windows.UI.Popups.MessageDialog" )))
+        win_skip( "MessageDialog class not registered.\n" );
+    else
+    {
+        check_flat_iids_( __LINE__, factory, 0, NULL );
+        check_tracker_arm_( __LINE__, factory, FALSE );
+        hr = IUnknown_QueryInterface( factory, &IID_IMessageDialogFactory, (void **)&dialog_factory );
+        ok( hr == S_OK && dialog_factory, "factory QI IMessageDialogFactory got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ) && dialog_factory)
+        {
+            check_identity_( __LINE__, dialog_factory, &IID_IUnknown, factory );
+            check_class_name_( __LINE__, dialog_factory, L"Windows.UI.Popups.MessageDialog" );
+            IMessageDialogFactory_Release( dialog_factory );
+        }
+        hr = IUnknown_QueryInterface( factory, &IID_IUICommandFactory, (void **)&cmd_factory );
+        ok( hr == S_OK && cmd_factory, "factory QI IUICommandFactory got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ) && cmd_factory)
+        {
+            check_class_name_( __LINE__, cmd_factory, L"Windows.UI.Popups.MessageDialog" );
+            hr = WindowsCreateString( L"cmd", 3, &class_name );
+            ok( hr == S_OK, "got hr %#lx.\n", hr );
+            hr = IUICommandFactory_Create( cmd_factory, class_name, &cmd );
+            WindowsDeleteString( class_name );
+            ok( hr == S_OK && cmd, "Create got hr %#lx.\n", hr );
+            if (SUCCEEDED( hr ) && cmd)
+            {
+                check_identity_( __LINE__, cmd, &IID_IUnknown, cmd );
+                check_flat_iids_( __LINE__, cmd, 0, NULL );
+                check_tracker_arm_( __LINE__, cmd, FALSE );
+                IUICommand_Release( cmd );
+            }
+            IUICommandFactory_Release( cmd_factory );
+        }
+
+        hr = WindowsCreateString( L"Windows.UI.Popups.MessageDialog",
+                                  wcslen( L"Windows.UI.Popups.MessageDialog" ), &class_name );
+        ok( hr == S_OK, "got hr %#lx.\n", hr );
+        hr = RoActivateInstance( class_name, &inspectable );
+        WindowsDeleteString( class_name );
+        ok( hr == S_OK && inspectable, "RoActivateInstance got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ) && inspectable)
+        {
+            hr = IInspectable_QueryInterface( inspectable, &IID_IMessageDialog, (void **)&dialog );
+            ok( hr == S_OK && dialog, "QI IMessageDialog got hr %#lx.\n", hr );
+            if (SUCCEEDED( hr ) && dialog)
+            {
+                check_identity_( __LINE__, dialog, &IID_IUnknown, dialog );
+                check_flat_iids_( __LINE__, dialog, 0, NULL );
+                check_tracker_arm_( __LINE__, dialog, FALSE );
+                check_interface( dialog, &IID_IUICommand, FALSE );
+                hr = IUnknown_QueryInterface( dialog, &IID_IIterable_IUICommand, (void **)&iterable );
+                ok( hr == S_OK && iterable && (void *)iterable != (void *)dialog,
+                    "MessageDialog aggregated IIterable got hr %#lx ptr %p.\n", hr, iterable );
+                if (SUCCEEDED( hr ) && iterable)
+                {
+                    check_identity_( __LINE__, iterable, &IID_IUnknown, iterable );
+                    IIterable_IUICommand_Release( iterable );
+                }
+                IMessageDialog_Release( dialog );
+            }
+            IInspectable_Release( inspectable );
+        }
+        IActivationFactory_Release( factory );
+    }
+
+    if (!(factory = get_factory( L"Windows.UI.Popups.PopupMenu" )))
+        win_skip( "PopupMenu class not registered.\n" );
+    else
+    {
+        check_flat_iids_( __LINE__, factory, 0, NULL );
+        check_tracker_arm_( __LINE__, factory, FALSE );
+        hr = WindowsCreateString( L"Windows.UI.Popups.PopupMenu",
+                                  wcslen( L"Windows.UI.Popups.PopupMenu" ), &class_name );
+        ok( hr == S_OK, "got hr %#lx.\n", hr );
+        hr = RoActivateInstance( class_name, &inspectable );
+        WindowsDeleteString( class_name );
+        ok( hr == S_OK && inspectable, "RoActivateInstance got hr %#lx.\n", hr );
+        if (SUCCEEDED( hr ) && inspectable)
+        {
+            hr = IInspectable_QueryInterface( inspectable, &IID_IPopupMenu, (void **)&menu );
+            ok( hr == S_OK && menu, "QI IPopupMenu got hr %#lx.\n", hr );
+            if (SUCCEEDED( hr ) && menu)
+            {
+                check_identity_( __LINE__, menu, &IID_IUnknown, menu );
+                check_flat_iids_( __LINE__, menu, 0, NULL );
+                check_tracker_arm_( __LINE__, menu, FALSE );
+                iterable = NULL;
+                hr = IUnknown_QueryInterface( menu, &IID_IIterable_IUICommand, (void **)&iterable );
+                ok( hr == S_OK && iterable && (void *)iterable != (void *)menu,
+                    "PopupMenu aggregated IIterable got hr %#lx ptr %p.\n", hr, iterable );
+                if (SUCCEEDED( hr ) && iterable)
+                {
+                    check_identity_( __LINE__, iterable, &IID_IUnknown, iterable );
+                    IIterable_IUICommand_Release( iterable );
+                }
+                IPopupMenu_Release( menu );
+            }
+            IInspectable_Release( inspectable );
+        }
+        IActivationFactory_Release( factory );
+    }
+}
+
 START_TEST(uisettings)
 {
     HRESULT hr;
@@ -628,6 +1133,12 @@ START_TEST(uisettings)
     test_UISettings();
     test_UISettings_weak_ref();
     test_AccessibilitySettings();
+    test_flat_uisettings_faces();
+    test_flat_uiviewsettings_faces();
+    test_flat_accessibility_faces();
+    test_flat_inputpane_gesture_faces();
+    test_flat_core_colors_faces();
+    test_flat_popups_faces();
 
     RoUninitialize();
 }

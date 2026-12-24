@@ -252,7 +252,26 @@ static const IID IID_ICoreWindowInputProperties_local =
 struct input_properties
 {
     __x_ABI_CWindows_CUI_CCore_CICoreWindowInputProperties ICoreWindowInputProperties_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI input_props_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct input_properties, core ) );
+}
+
+static const struct winrt_flat_face_entry input_props_faces[] =
+{
+    { &IID_ICoreWindowInputProperties_local,
+      offsetof( struct input_properties, ICoreWindowInputProperties_iface ) },
+};
+static const GUID *const input_props_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type input_props_type =
+{
+    "Windows.UI.Core.CoreWindowInputProperties",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, input_props_destroy, input_props_reject_iids, ARRAY_SIZE( input_props_reject_iids ),
+    input_props_faces, ARRAY_SIZE( input_props_faces ),
 };
 
 static inline struct input_properties *impl_from_ICoreWindowInputProperties(
@@ -265,27 +284,17 @@ static HRESULT WINAPI input_props_QueryInterface( __x_ABI_CWindows_CUI_CCore_CIC
                                                   REFIID iid, void **out )
 {
     struct input_properties *impl = impl_from_ICoreWindowInputProperties( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICoreWindowInputProperties_local ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->ICoreWindowInputProperties_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI input_props_AddRef( __x_ABI_CWindows_CUI_CCore_CICoreWindowInputProperties *iface )
 {
-    return InterlockedIncrement( &impl_from_ICoreWindowInputProperties( iface )->ref );
+    return winrt_obj_addref( &impl_from_ICoreWindowInputProperties( iface )->core );
 }
 static ULONG WINAPI input_props_Release( __x_ABI_CWindows_CUI_CCore_CICoreWindowInputProperties *iface )
 {
-    struct input_properties *impl = impl_from_ICoreWindowInputProperties( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl_from_ICoreWindowInputProperties( iface )->core );
 }
 static HRESULT WINAPI input_props_GetIids( __x_ABI_CWindows_CUI_CCore_CICoreWindowInputProperties *iface, ULONG *count, IID **iids )
 { if (count) *count = 0; if (iids) *iids = NULL; return S_OK; }
@@ -337,7 +346,7 @@ HRESULT WINAPI core_window_get_InputProperties( ICoreWindow *iface,
     struct input_properties *impl = calloc( 1, sizeof(*impl) );
     if (!impl) return E_OUTOFMEMORY;
     impl->ICoreWindowInputProperties_iface.lpVtbl = &input_props_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &input_props_type, &impl->ICoreWindowInputProperties_iface );
     *value = &impl->ICoreWindowInputProperties_iface;
     return S_OK;
 }
@@ -347,10 +356,31 @@ struct key_event_args
 {
     __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs IKeyEventArgs_iface;
     __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs ICoreWindowEventArgs_iface;
-    LONG ref;
+    struct winrt_obj core;
     __x_ABI_CWindows_CSystem_CVirtualKey key;
     __x_ABI_CWindows_CUI_CCore_CCorePhysicalKeyStatus status;
     boolean handled;
+};
+
+static void WINAPI key_event_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct key_event_args, core ) );
+}
+
+static const struct winrt_flat_face_entry key_event_args_faces[] =
+{
+    { &IID___x_ABI_CWindows_CUI_CCore_CIKeyEventArgs,
+      offsetof( struct key_event_args, IKeyEventArgs_iface ) },
+    { &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs,
+      offsetof( struct key_event_args, ICoreWindowEventArgs_iface ) },
+};
+static const GUID *const key_event_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type key_event_args_type =
+{
+    "Windows.UI.Core.KeyEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, key_event_args_destroy, key_event_args_reject_iids, ARRAY_SIZE( key_event_args_reject_iids ),
+    key_event_args_faces, ARRAY_SIZE( key_event_args_faces ),
 };
 
 static inline struct key_event_args *impl_from_IKeyEventArgs( __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *iface )
@@ -365,34 +395,17 @@ static inline struct key_event_args *impl_from_ICoreWindowEventArgs_key( __x_ABI
 static HRESULT WINAPI key_event_args_QueryInterface( __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *iface, REFIID iid, void **out )
 {
     struct key_event_args *impl = impl_from_IKeyEventArgs( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CIKeyEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IKeyEventArgs_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->ICoreWindowEventArgs_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI key_event_args_AddRef( __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *iface )
 {
-    return InterlockedIncrement( &impl_from_IKeyEventArgs( iface )->ref );
+    return winrt_obj_addref( &impl_from_IKeyEventArgs( iface )->core );
 }
 static ULONG WINAPI key_event_args_Release( __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *iface )
 {
-    struct key_event_args *impl = impl_from_IKeyEventArgs( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl_from_IKeyEventArgs( iface )->core );
 }
 static HRESULT WINAPI key_event_args_GetIids( __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *iface, ULONG *count, IID **iids )
 { if (count) *count = 0; if (iids) *iids = NULL; return S_OK; }
@@ -475,7 +488,7 @@ static __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *key_event_args_create( __x_ABI
     if (!impl) return NULL;
     impl->IKeyEventArgs_iface.lpVtbl = &key_event_args_vtbl;
     impl->ICoreWindowEventArgs_iface.lpVtbl = &key_event_args_core_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &key_event_args_type, &impl->IKeyEventArgs_iface );
     impl->key = key;
     return &impl->IKeyEventArgs_iface;
 }
@@ -555,10 +568,32 @@ struct character_received_args
 {
     __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs ICharacterReceivedEventArgs_iface;
     __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs ICoreWindowEventArgs_iface;
-    LONG ref;
+    struct winrt_obj core;
     UINT32 key_code;
     __x_ABI_CWindows_CUI_CCore_CCorePhysicalKeyStatus status;
     boolean handled;
+};
+
+static void WINAPI character_received_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct character_received_args, core ) );
+}
+
+static const struct winrt_flat_face_entry character_received_args_faces[] =
+{
+    { &IID___x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs,
+      offsetof( struct character_received_args, ICharacterReceivedEventArgs_iface ) },
+    { &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs,
+      offsetof( struct character_received_args, ICoreWindowEventArgs_iface ) },
+};
+static const GUID *const character_received_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type character_received_args_type =
+{
+    "Windows.UI.Core.CharacterReceivedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, character_received_args_destroy,
+    character_received_args_reject_iids, ARRAY_SIZE( character_received_args_reject_iids ),
+    character_received_args_faces, ARRAY_SIZE( character_received_args_faces ),
 };
 
 static inline struct character_received_args *impl_from_ICharacterReceivedEventArgs( __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *iface )
@@ -573,34 +608,17 @@ static inline struct character_received_args *impl_from_ICoreWindowEventArgs_cha
 static HRESULT WINAPI character_received_args_QueryInterface( __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *iface, REFIID iid, void **out )
 {
     struct character_received_args *impl = impl_from_ICharacterReceivedEventArgs( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->ICharacterReceivedEventArgs_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->ICoreWindowEventArgs_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI character_received_args_AddRef( __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *iface )
 {
-    return InterlockedIncrement( &impl_from_ICharacterReceivedEventArgs( iface )->ref );
+    return winrt_obj_addref( &impl_from_ICharacterReceivedEventArgs( iface )->core );
 }
 static ULONG WINAPI character_received_args_Release( __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *iface )
 {
-    struct character_received_args *impl = impl_from_ICharacterReceivedEventArgs( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl_from_ICharacterReceivedEventArgs( iface )->core );
 }
 static HRESULT WINAPI character_received_args_GetIids( __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *iface, ULONG *count, IID **iids )
 { if (count) *count = 0; if (iids) *iids = NULL; return S_OK; }
@@ -681,7 +699,8 @@ static __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *character_receiv
     if (!impl) return NULL;
     impl->ICharacterReceivedEventArgs_iface.lpVtbl = &character_received_args_vtbl;
     impl->ICoreWindowEventArgs_iface.lpVtbl = &character_received_args_core_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &character_received_args_type,
+                         &impl->ICharacterReceivedEventArgs_iface );
     impl->key_code = key_code;
     return &impl->ICharacterReceivedEventArgs_iface;
 }
@@ -726,8 +745,30 @@ struct pointer_event_args
 {
     __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs IPointerEventArgs_iface;
     __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs ICoreWindowEventArgs_iface;
-    LONG ref;
+    struct winrt_obj core;
     boolean handled;
+};
+
+static void WINAPI pointer_event_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct pointer_event_args, core ) );
+}
+
+static const struct winrt_flat_face_entry pointer_event_args_faces[] =
+{
+    { &IID___x_ABI_CWindows_CUI_CCore_CIPointerEventArgs,
+      offsetof( struct pointer_event_args, IPointerEventArgs_iface ) },
+    { &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs,
+      offsetof( struct pointer_event_args, ICoreWindowEventArgs_iface ) },
+};
+static const GUID *const pointer_event_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type pointer_event_args_type =
+{
+    "Windows.UI.Core.PointerEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, pointer_event_args_destroy,
+    pointer_event_args_reject_iids, ARRAY_SIZE( pointer_event_args_reject_iids ),
+    pointer_event_args_faces, ARRAY_SIZE( pointer_event_args_faces ),
 };
 
 static inline struct pointer_event_args *impl_from_IPointerEventArgs( __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *iface )
@@ -742,34 +783,17 @@ static inline struct pointer_event_args *impl_from_ICoreWindowEventArgs_pointer(
 static HRESULT WINAPI pointer_event_args_QueryInterface( __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *iface, REFIID iid, void **out )
 {
     struct pointer_event_args *impl = impl_from_IPointerEventArgs( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CIPointerEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IPointerEventArgs_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->ICoreWindowEventArgs_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI pointer_event_args_AddRef( __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *iface )
 {
-    return InterlockedIncrement( &impl_from_IPointerEventArgs( iface )->ref );
+    return winrt_obj_addref( &impl_from_IPointerEventArgs( iface )->core );
 }
 static ULONG WINAPI pointer_event_args_Release( __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *iface )
 {
-    struct pointer_event_args *impl = impl_from_IPointerEventArgs( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl_from_IPointerEventArgs( iface )->core );
 }
 static HRESULT WINAPI pointer_event_args_GetIids( __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *iface, ULONG *count, IID **iids )
 { if (count) *count = 0; if (iids) *iids = NULL; return S_OK; }
@@ -845,7 +869,7 @@ static __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *pointer_event_args_create(
     if (!impl) return NULL;
     impl->IPointerEventArgs_iface.lpVtbl = &pointer_event_args_vtbl;
     impl->ICoreWindowEventArgs_iface.lpVtbl = &pointer_event_args_core_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &pointer_event_args_type, &impl->IPointerEventArgs_iface );
     return &impl->IPointerEventArgs_iface;
 }
 

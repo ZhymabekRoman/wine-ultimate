@@ -50,7 +50,7 @@ struct event_entry
 struct gesture_recognizer
 {
     IGestureRecognizer IGestureRecognizer_iface;
-    LONG ref;
+    struct winrt_obj core;
 
     struct list tapped;
     struct list right_tapped;
@@ -139,9 +139,27 @@ static void list_free_events( struct list *events )
 struct tapped_event_args
 {
     ITappedEventArgs ITappedEventArgs_iface;
-    LONG ref;
+    struct winrt_obj core;
     Point position;
     UINT32 tap_count;
+};
+
+static void WINAPI tapped_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct tapped_event_args, core ) );
+}
+
+static const struct winrt_flat_face_entry tapped_args_faces[] =
+{
+    { &IID_ITappedEventArgs, offsetof( struct tapped_event_args, ITappedEventArgs_iface ) },
+};
+static const GUID *const tapped_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type tapped_args_type =
+{
+    "Windows.UI.Input.TappedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, tapped_args_destroy, tapped_args_reject_iids, ARRAY_SIZE( tapped_args_reject_iids ),
+    tapped_args_faces, ARRAY_SIZE( tapped_args_faces ),
 };
 
 static inline struct tapped_event_args *impl_from_ITappedEventArgs( ITappedEventArgs *iface )
@@ -153,39 +171,25 @@ static HRESULT WINAPI tapped_args_QueryInterface( ITappedEventArgs *iface, REFII
 {
     struct tapped_event_args *impl = impl_from_ITappedEventArgs( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ITappedEventArgs ))
-    {
-        *out = &impl->ITappedEventArgs_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI tapped_args_AddRef( ITappedEventArgs *iface )
 {
     struct tapped_event_args *impl = impl_from_ITappedEventArgs( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI tapped_args_Release( ITappedEventArgs *iface )
 {
     struct tapped_event_args *impl = impl_from_ITappedEventArgs( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI tapped_args_GetIids( ITappedEventArgs *iface, ULONG *count, IID **iids )
 {
-    IID *array = CoTaskMemAlloc( sizeof(IID) );
-    if (!array) return E_OUTOFMEMORY;
-    *array = IID_ITappedEventArgs;
-    *count = 1;
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &tapped_args_type, count, iids );
 }
 
 static HRESULT WINAPI tapped_args_GetRuntimeClassName( ITappedEventArgs *iface, HSTRING *name )
@@ -231,9 +235,28 @@ static const struct ITappedEventArgsVtbl tapped_args_vtbl =
 struct manipulation_started_event_args
 {
     IManipulationStartedEventArgs IManipulationStartedEventArgs_iface;
-    LONG ref;
+    struct winrt_obj core;
     Point position;
     ManipulationDelta cumulative;
+};
+
+static void WINAPI started_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct manipulation_started_event_args, core ) );
+}
+
+static const struct winrt_flat_face_entry started_args_faces[] =
+{
+    { &IID_IManipulationStartedEventArgs,
+      offsetof( struct manipulation_started_event_args, IManipulationStartedEventArgs_iface ) },
+};
+static const GUID *const started_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type started_args_type =
+{
+    "Windows.UI.Input.ManipulationStartedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, started_args_destroy, started_args_reject_iids, ARRAY_SIZE( started_args_reject_iids ),
+    started_args_faces, ARRAY_SIZE( started_args_faces ),
 };
 
 static inline struct manipulation_started_event_args *impl_from_IManipulationStartedEventArgs(
@@ -247,39 +270,25 @@ static HRESULT WINAPI started_args_QueryInterface( IManipulationStartedEventArgs
 {
     struct manipulation_started_event_args *impl = impl_from_IManipulationStartedEventArgs( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IManipulationStartedEventArgs ))
-    {
-        *out = &impl->IManipulationStartedEventArgs_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI started_args_AddRef( IManipulationStartedEventArgs *iface )
 {
     struct manipulation_started_event_args *impl = impl_from_IManipulationStartedEventArgs( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI started_args_Release( IManipulationStartedEventArgs *iface )
 {
     struct manipulation_started_event_args *impl = impl_from_IManipulationStartedEventArgs( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI started_args_GetIids( IManipulationStartedEventArgs *iface, ULONG *count, IID **iids )
 {
-    IID *array = CoTaskMemAlloc( sizeof(IID) );
-    if (!array) return E_OUTOFMEMORY;
-    *array = IID_IManipulationStartedEventArgs;
-    *count = 1;
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &started_args_type, count, iids );
 }
 
 static HRESULT WINAPI started_args_GetRuntimeClassName( IManipulationStartedEventArgs *iface, HSTRING *name )
@@ -325,10 +334,29 @@ static const struct IManipulationStartedEventArgsVtbl started_args_vtbl =
 struct manipulation_updated_event_args
 {
     IManipulationUpdatedEventArgs IManipulationUpdatedEventArgs_iface;
-    LONG ref;
+    struct winrt_obj core;
     Point position;
     ManipulationDelta cumulative;
     ManipulationDelta delta;
+};
+
+static void WINAPI updated_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct manipulation_updated_event_args, core ) );
+}
+
+static const struct winrt_flat_face_entry updated_args_faces[] =
+{
+    { &IID_IManipulationUpdatedEventArgs,
+      offsetof( struct manipulation_updated_event_args, IManipulationUpdatedEventArgs_iface ) },
+};
+static const GUID *const updated_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type updated_args_type =
+{
+    "Windows.UI.Input.ManipulationUpdatedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, updated_args_destroy, updated_args_reject_iids, ARRAY_SIZE( updated_args_reject_iids ),
+    updated_args_faces, ARRAY_SIZE( updated_args_faces ),
 };
 
 static inline struct manipulation_updated_event_args *impl_from_IManipulationUpdatedEventArgs(
@@ -342,39 +370,25 @@ static HRESULT WINAPI updated_args_QueryInterface( IManipulationUpdatedEventArgs
 {
     struct manipulation_updated_event_args *impl = impl_from_IManipulationUpdatedEventArgs( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IManipulationUpdatedEventArgs ))
-    {
-        *out = &impl->IManipulationUpdatedEventArgs_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI updated_args_AddRef( IManipulationUpdatedEventArgs *iface )
 {
     struct manipulation_updated_event_args *impl = impl_from_IManipulationUpdatedEventArgs( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI updated_args_Release( IManipulationUpdatedEventArgs *iface )
 {
     struct manipulation_updated_event_args *impl = impl_from_IManipulationUpdatedEventArgs( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI updated_args_GetIids( IManipulationUpdatedEventArgs *iface, ULONG *count, IID **iids )
 {
-    IID *array = CoTaskMemAlloc( sizeof(IID) );
-    if (!array) return E_OUTOFMEMORY;
-    *array = IID_IManipulationUpdatedEventArgs;
-    *count = 1;
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &updated_args_type, count, iids );
 }
 
 static HRESULT WINAPI updated_args_GetRuntimeClassName( IManipulationUpdatedEventArgs *iface, HSTRING *name )
@@ -429,10 +443,29 @@ static const struct IManipulationUpdatedEventArgsVtbl updated_args_vtbl =
 struct manipulation_completed_event_args
 {
     IManipulationCompletedEventArgs IManipulationCompletedEventArgs_iface;
-    LONG ref;
+    struct winrt_obj core;
     Point position;
     ManipulationDelta cumulative;
     ManipulationVelocities velocities;
+};
+
+static void WINAPI completed_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct manipulation_completed_event_args, core ) );
+}
+
+static const struct winrt_flat_face_entry completed_args_faces[] =
+{
+    { &IID_IManipulationCompletedEventArgs,
+      offsetof( struct manipulation_completed_event_args, IManipulationCompletedEventArgs_iface ) },
+};
+static const GUID *const completed_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type completed_args_type =
+{
+    "Windows.UI.Input.ManipulationCompletedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, completed_args_destroy, completed_args_reject_iids, ARRAY_SIZE( completed_args_reject_iids ),
+    completed_args_faces, ARRAY_SIZE( completed_args_faces ),
 };
 
 static inline struct manipulation_completed_event_args *impl_from_IManipulationCompletedEventArgs(
@@ -446,39 +479,25 @@ static HRESULT WINAPI completed_args_QueryInterface( IManipulationCompletedEvent
 {
     struct manipulation_completed_event_args *impl = impl_from_IManipulationCompletedEventArgs( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IManipulationCompletedEventArgs ))
-    {
-        *out = &impl->IManipulationCompletedEventArgs_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI completed_args_AddRef( IManipulationCompletedEventArgs *iface )
 {
     struct manipulation_completed_event_args *impl = impl_from_IManipulationCompletedEventArgs( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI completed_args_Release( IManipulationCompletedEventArgs *iface )
 {
     struct manipulation_completed_event_args *impl = impl_from_IManipulationCompletedEventArgs( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI completed_args_GetIids( IManipulationCompletedEventArgs *iface, ULONG *count, IID **iids )
 {
-    IID *array = CoTaskMemAlloc( sizeof(IID) );
-    if (!array) return E_OUTOFMEMORY;
-    *array = IID_IManipulationCompletedEventArgs;
-    *count = 1;
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &completed_args_type, count, iids );
 }
 
 static HRESULT WINAPI completed_args_GetRuntimeClassName( IManipulationCompletedEventArgs *iface, HSTRING *name )
@@ -532,32 +551,46 @@ static const struct IManipulationCompletedEventArgsVtbl completed_args_vtbl =
 
 /* IGestureRecognizer */
 
+static void WINAPI gesturerecognizer_destroy( struct winrt_obj *obj )
+{
+    struct gesture_recognizer *impl = CONTAINING_RECORD( obj, struct gesture_recognizer, core );
+
+    list_free_events( &impl->tapped );
+    list_free_events( &impl->right_tapped );
+    list_free_events( &impl->holding );
+    list_free_events( &impl->manipulation_started );
+    list_free_events( &impl->manipulation_updated );
+    list_free_events( &impl->manipulation_inertia_starting );
+    list_free_events( &impl->manipulation_completed );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry gesture_recognizer_faces[] =
+{
+    { &IID_IGestureRecognizer, offsetof( struct gesture_recognizer, IGestureRecognizer_iface ) },
+};
+static const struct winrt_type gesture_recognizer_type =
+{
+    "Windows.UI.Input.GestureRecognizer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, gesturerecognizer_destroy, NULL, 0,
+    gesture_recognizer_faces, ARRAY_SIZE( gesture_recognizer_faces ),
+};
+
 static HRESULT WINAPI gesturerecognizer_QueryInterface( IGestureRecognizer *iface, REFIID iid, void **out )
 {
     struct gesture_recognizer *impl = impl_from_IGestureRecognizer( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IGestureRecognizer ))
-    {
-        *out = &impl->IGestureRecognizer_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI gesturerecognizer_AddRef( IGestureRecognizer *iface )
 {
     struct gesture_recognizer *impl = impl_from_IGestureRecognizer( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -565,32 +598,15 @@ static ULONG WINAPI gesturerecognizer_AddRef( IGestureRecognizer *iface )
 static ULONG WINAPI gesturerecognizer_Release( IGestureRecognizer *iface )
 {
     struct gesture_recognizer *impl = impl_from_IGestureRecognizer( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        list_free_events( &impl->tapped );
-        list_free_events( &impl->right_tapped );
-        list_free_events( &impl->holding );
-        list_free_events( &impl->manipulation_started );
-        list_free_events( &impl->manipulation_updated );
-        list_free_events( &impl->manipulation_inertia_starting );
-        list_free_events( &impl->manipulation_completed );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI gesturerecognizer_GetIids( IGestureRecognizer *iface, ULONG *count, IID **iids )
 {
-    IID *array = CoTaskMemAlloc( sizeof(IID) );
-    if (!array) return E_OUTOFMEMORY;
-    *array = IID_IGestureRecognizer;
-    *count = 1;
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &gesture_recognizer_type, count, iids );
 }
 
 static HRESULT WINAPI gesturerecognizer_GetRuntimeClassName( IGestureRecognizer *iface, HSTRING *name )
@@ -706,7 +722,8 @@ static HRESULT WINAPI gesturerecognizer_ProcessMoveEvents( IGestureRecognizer *i
         {
             if (!(started_args = calloc( 1, sizeof(*started_args) ))) return E_OUTOFMEMORY;
             started_args->IManipulationStartedEventArgs_iface.lpVtbl = &started_args_vtbl;
-            started_args->ref = 1;
+            winrt_obj_init_flat( &started_args->core, &started_args_type,
+                                 &started_args->IManipulationStartedEventArgs_iface );
             started_args->position = impl->start_pos;
             FIRE_EVENT( &impl->manipulation_started,
                         ManipulationStartedEventHandler,
@@ -723,7 +740,8 @@ static HRESULT WINAPI gesturerecognizer_ProcessMoveEvents( IGestureRecognizer *i
 
         if (!(updated_args = calloc( 1, sizeof(*updated_args) ))) return E_OUTOFMEMORY;
         updated_args->IManipulationUpdatedEventArgs_iface.lpVtbl = &updated_args_vtbl;
-        updated_args->ref = 1;
+        winrt_obj_init_flat( &updated_args->core, &updated_args_type,
+                             &updated_args->IManipulationUpdatedEventArgs_iface );
         updated_args->position = pos;
         updated_args->cumulative = cumulative;
         updated_args->delta = delta;
@@ -761,7 +779,7 @@ static HRESULT WINAPI gesturerecognizer_ProcessUpEvent( IGestureRecognizer *ifac
     {
         if (!(tapped_args = calloc( 1, sizeof(*tapped_args) ))) return E_OUTOFMEMORY;
         tapped_args->ITappedEventArgs_iface.lpVtbl = &tapped_args_vtbl;
-        tapped_args->ref = 1;
+        winrt_obj_init_flat( &tapped_args->core, &tapped_args_type, &tapped_args->ITappedEventArgs_iface );
         tapped_args->position = pos;
         tapped_args->tap_count = 1;
         FIRE_EVENT( &impl->tapped,
@@ -774,7 +792,8 @@ static HRESULT WINAPI gesturerecognizer_ProcessUpEvent( IGestureRecognizer *ifac
     {
         if (!(completed_args = calloc( 1, sizeof(*completed_args) ))) return E_OUTOFMEMORY;
         completed_args->IManipulationCompletedEventArgs_iface.lpVtbl = &completed_args_vtbl;
-        completed_args->ref = 1;
+        winrt_obj_init_flat( &completed_args->core, &completed_args_type,
+                             &completed_args->IManipulationCompletedEventArgs_iface );
         completed_args->position = pos;
         cumulative.Translation.X = impl->delta_x;
         cumulative.Translation.Y = impl->delta_y;
@@ -865,7 +884,20 @@ static const struct IGestureRecognizerVtbl gesturerecognizer_vtbl =
 struct gesturerecognizer_factory
 {
     IActivationFactory IActivationFactory_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct gesturerecognizer_factory, IActivationFactory_iface ) },
+};
+static const GUID *const factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type factory_type =
+{
+    "Windows.UI.Input.GestureRecognizer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, factory_reject_iids, ARRAY_SIZE( factory_reject_iids ),
+    factory_faces, ARRAY_SIZE( factory_faces ),
 };
 
 static inline struct gesturerecognizer_factory *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -879,33 +911,26 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct gesturerecognizer_factory *impl = impl_from_IActivationFactory( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct gesturerecognizer_factory *impl = impl_from_IActivationFactory( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
 {
-    *count = 0;
-    *iids = NULL;
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
     return S_OK;
 }
 
@@ -935,7 +960,7 @@ static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInsp
     }
 
     impl->IGestureRecognizer_iface.lpVtbl = &gesturerecognizer_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &gesture_recognizer_type, &impl->IGestureRecognizer_iface );
     impl->settings = GestureSettings_Tap;
     impl->next_token = 0;
     list_init( &impl->tapped );
@@ -966,7 +991,12 @@ static const struct IActivationFactoryVtbl factory_vtbl =
 static struct gesturerecognizer_factory factory_obj =
 {
     {&factory_vtbl},
-    1,
 };
+
+void gesturerecognizer_object_init( void )
+{
+    winrt_obj_init_flat_refs( &factory_obj.core, &factory_type,
+                              &factory_obj.IActivationFactory_iface, 1 );
+}
 
 IActivationFactory *gesturerecognizer_factory = &factory_obj.IActivationFactory_iface;

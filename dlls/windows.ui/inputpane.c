@@ -37,7 +37,7 @@ struct inputpane
     boolean visible;
     struct event_list showing;
     struct event_list hiding;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 static inline struct inputpane *impl_from_IInputPane( IInputPane *iface )
@@ -50,7 +50,27 @@ struct inputpane_visibility_args
     IInputPaneVisibilityEventArgs IInputPaneVisibilityEventArgs_iface;
     Rect rect;
     boolean ensured;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI visibility_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct inputpane_visibility_args, core ) );
+}
+
+static const struct winrt_flat_face_entry visibility_args_faces[] =
+{
+    { &IID_IInputPaneVisibilityEventArgs,
+      offsetof( struct inputpane_visibility_args, IInputPaneVisibilityEventArgs_iface ) },
+};
+static const GUID *const visibility_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type visibility_args_type =
+{
+    "Windows.UI.ViewManagement.InputPaneVisibilityEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, visibility_args_destroy,
+    visibility_args_reject_iids, ARRAY_SIZE( visibility_args_reject_iids ),
+    visibility_args_faces, ARRAY_SIZE( visibility_args_faces ),
 };
 
 static inline struct inputpane_visibility_args *impl_from_IInputPaneVisibilityEventArgs(
@@ -63,39 +83,26 @@ static HRESULT WINAPI visibility_args_QueryInterface( IInputPaneVisibilityEventA
 {
     struct inputpane_visibility_args *impl = impl_from_IInputPaneVisibilityEventArgs( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IInputPaneVisibilityEventArgs ))
-    {
-        *out = &impl->IInputPaneVisibilityEventArgs_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI visibility_args_AddRef( IInputPaneVisibilityEventArgs *iface )
 {
     struct inputpane_visibility_args *impl = impl_from_IInputPaneVisibilityEventArgs( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI visibility_args_Release( IInputPaneVisibilityEventArgs *iface )
 {
     struct inputpane_visibility_args *impl = impl_from_IInputPaneVisibilityEventArgs( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI visibility_args_GetIids( IInputPaneVisibilityEventArgs *iface, ULONG *iid_count, IID **iids )
 {
-    *iid_count = 0;
-    *iids = NULL;
+    if (iid_count) *iid_count = 0;
+    if (iids) *iids = NULL;
     return S_OK;
 }
 
@@ -152,9 +159,10 @@ static HRESULT visibility_args_create( const Rect *rect, struct inputpane_visibi
 
     if (!impl) return E_OUTOFMEMORY;
     impl->IInputPaneVisibilityEventArgs_iface.lpVtbl = &visibility_args_vtbl;
+    winrt_obj_init_flat( &impl->core, &visibility_args_type,
+                         &impl->IInputPaneVisibilityEventArgs_iface );
     impl->rect = *rect;
     impl->ensured = TRUE;
-    impl->ref = 1;
     *args = impl;
     return S_OK;
 }
@@ -248,44 +256,50 @@ static void inputpane_set_visible( struct inputpane *impl, boolean visible )
     }
 }
 
+static void WINAPI inputpane_destroy( struct winrt_obj *obj )
+{
+    struct inputpane *impl = CONTAINING_RECORD( obj, struct inputpane, core );
+    ULONG i;
+
+    for (i = 0; i < impl->showing.count; i++)
+        IUnknown_Release( (IUnknown *)impl->showing.entries[i].handler );
+    for (i = 0; i < impl->hiding.count; i++)
+        IUnknown_Release( (IUnknown *)impl->hiding.entries[i].handler );
+    free( impl->showing.entries );
+    free( impl->hiding.entries );
+    DeleteCriticalSection( &impl->cs );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry inputpane_faces[] =
+{
+    { &IID_IInputPane, offsetof( struct inputpane, IInputPane_iface ) },
+    { &IID_IInputPane2, offsetof( struct inputpane, IInputPane2_iface ) },
+    { &IID_IInputPaneControl, offsetof( struct inputpane, IInputPaneControl_iface ) },
+};
+static const GUID *const inputpane_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type inputpane_type =
+{
+    "Windows.UI.ViewManagement.InputPane",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, inputpane_destroy, inputpane_reject_iids, ARRAY_SIZE( inputpane_reject_iids ),
+    inputpane_faces, ARRAY_SIZE( inputpane_faces ),
+};
+
 static HRESULT WINAPI inputpane_QueryInterface( IInputPane *iface, REFIID iid, void **out )
 {
     struct inputpane *impl = impl_from_IInputPane( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IInputPane ))
-    {
-        *out = &impl->IInputPane_iface;
-    }
-    else if (IsEqualGUID( iid, &IID_IInputPane2 ))
-    {
-        *out = &impl->IInputPane2_iface;
-    }
-    else if (IsEqualGUID( iid, &IID_IInputPaneControl ))
-    {
-        *out = &impl->IInputPaneControl_iface;
-    }
-
-    if (!*out)
-    {
-        TRACE( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-        return E_NOINTERFACE;
-    }
-
-    IUnknown_AddRef( (IUnknown *)*out );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI inputpane_AddRef( IInputPane *iface )
 {
     struct inputpane *impl = impl_from_IInputPane( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -293,40 +307,15 @@ static ULONG WINAPI inputpane_AddRef( IInputPane *iface )
 static ULONG WINAPI inputpane_Release( IInputPane *iface )
 {
     struct inputpane *impl = impl_from_IInputPane( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        ULONG i;
-        for (i = 0; i < impl->showing.count; i++)
-            IUnknown_Release( (IUnknown *)impl->showing.entries[i].handler );
-        for (i = 0; i < impl->hiding.count; i++)
-            IUnknown_Release( (IUnknown *)impl->hiding.entries[i].handler );
-        free( impl->showing.entries );
-        free( impl->hiding.entries );
-        DeleteCriticalSection( &impl->cs );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI inputpane_GetIids( IInputPane *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IInputPane,
-        IID_IInputPane2,
-        IID_IInputPaneControl,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &inputpane_type, iid_count, iids );
 }
 
 static HRESULT WINAPI inputpane_GetRuntimeClassName( IInputPane *iface, HSTRING *class_name )
@@ -509,8 +498,8 @@ static struct inputpane *inputpane_create( void )
     impl->IInputPane_iface.lpVtbl = &inputpane_vtbl;
     impl->IInputPane2_iface.lpVtbl = &inputpane2_vtbl;
     impl->IInputPaneControl_iface.lpVtbl = &inputpane_control_vtbl;
+    winrt_obj_init_flat( &impl->core, &inputpane_type, &impl->IInputPane_iface );
     impl->visible = FALSE;
-    impl->ref = 1;
     return impl;
 }
 
@@ -544,7 +533,23 @@ struct inputpane_statics
     IInputPaneStatics  IInputPaneStatics_iface;
     IInputPaneStatics2 IInputPaneStatics2_iface;
     IInputPane IInputPane_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct inputpane_statics, IActivationFactory_iface ) },
+    { &IID_IInputPaneStatics, offsetof( struct inputpane_statics, IInputPaneStatics_iface ) },
+    { &IID_IInputPaneInterop, offsetof( struct inputpane_statics, IInputPaneInterop_iface ) },
+    { &IID_IInputPaneStatics2, offsetof( struct inputpane_statics, IInputPaneStatics2_iface ) },
+    { &IID_IInputPane, offsetof( struct inputpane_statics, IInputPane_iface ) },
+};
+static const struct winrt_type factory_type =
+{
+    "Windows.UI.ViewManagement.InputPane",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    factory_faces, ARRAY_SIZE( factory_faces ),
 };
 
 static inline struct inputpane_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -558,52 +563,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IInputPaneInterop ))
-    {
-        *out = &impl->IInputPaneInterop_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IInputPaneStatics ))
-    {
-        *out = &impl->IInputPaneStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IInputPaneStatics2 ))
-    {
-        *out = &impl->IInputPaneStatics2_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IInputPane ))
-    {
-        *out = &impl->IInputPane_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct inputpane_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -611,28 +578,14 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct inputpane_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID factory_iids[] =
-    {
-        IID_IActivationFactory,
-        IID_IInputPaneStatics,
-        IID_IInputPaneInterop,
-        IID_IInputPaneStatics2,
-        IID_IInputPane,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(factory_iids) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, factory_iids, sizeof(factory_iids) );
-    *iid_count = ARRAY_SIZE(factory_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &factory_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -804,7 +757,13 @@ static struct inputpane_statics inputpane_statics =
     {&input_pane_interop_vtbl},
     {&input_pane_statics_vtbl},
     {&input_pane_statics2_vtbl},
-    {&factory_def_vtbl}, 1,
+    {&factory_def_vtbl},
 };
+
+void inputpane_object_init( void )
+{
+    winrt_obj_init_flat_refs( &inputpane_statics.core, &factory_type,
+                              &inputpane_statics.IActivationFactory_iface, 1 );
+}
 
 IActivationFactory *inputpane_factory = &inputpane_statics.IActivationFactory_iface;

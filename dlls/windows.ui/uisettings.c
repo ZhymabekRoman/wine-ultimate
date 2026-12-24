@@ -53,6 +53,7 @@ struct uisettings
     struct list color_values_changed;
     struct list advanced_effects_changed;
     struct list auto_hide_scrollbars_changed;
+    struct winrt_obj core;
 };
 
 static HRESULT uisettings_event_add( struct uisettings *impl, struct list *events, IUnknown *handler,
@@ -120,6 +121,35 @@ static void uisettings_event_list_free( struct list *events )
     }
 }
 
+static void WINAPI uisettings_destroy( struct winrt_obj *obj )
+{
+    struct uisettings *impl = CONTAINING_RECORD( obj, struct uisettings, core );
+
+    uisettings_event_list_free( &impl->color_values_changed );
+    uisettings_event_list_free( &impl->advanced_effects_changed );
+    uisettings_event_list_free( &impl->auto_hide_scrollbars_changed );
+    weak_reference_source_clear( &impl->weak_reference_source );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry uisettings_faces[] =
+{
+    { &IID_IUISettings, offsetof( struct uisettings, IUISettings_iface ) },
+    { &IID_IUISettings2, offsetof( struct uisettings, IUISettings2_iface ) },
+    { &IID_IUISettings3, offsetof( struct uisettings, IUISettings3_iface ) },
+    { &IID_IUISettings4, offsetof( struct uisettings, IUISettings4_iface ) },
+    { &IID_IUISettings5, offsetof( struct uisettings, IUISettings5_iface ) },
+    { &IID_IUISettings6, offsetof( struct uisettings, IUISettings6_iface ) },
+    { &IID_IWeakReferenceSource, offsetof( struct uisettings, weak_reference_source ) },
+};
+static const struct winrt_type uisettings_type =
+{
+    "Windows.UI.ViewManagement.UISettings",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uisettings_destroy, NULL, 0,
+    uisettings_faces, ARRAY_SIZE( uisettings_faces ),
+};
+
 static inline struct uisettings *impl_from_IUISettings( IUISettings *iface )
 {
     return CONTAINING_RECORD( iface, struct uisettings, IUISettings_iface );
@@ -132,56 +162,13 @@ static HRESULT WINAPI uisettings_QueryInterface( IUISettings *iface, REFIID iid,
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IUISettings ))
-    {
-        *out = &impl->IUISettings_iface;
-    }
-    else if (IsEqualGUID( iid, &IID_IUISettings2 ))
-    {
-        *out = &impl->IUISettings2_iface;
-    }
-    else if (IsEqualGUID( iid, &IID_IUISettings3 ))
-    {
-        *out = &impl->IUISettings3_iface;
-    }
-    else if (IsEqualGUID( iid, &IID_IUISettings4 ))
-    {
-        *out = &impl->IUISettings4_iface;
-    }
-    else if (IsEqualGUID( iid, &IID_IUISettings5 ))
-    {
-        *out = &impl->IUISettings5_iface;
-    }
-    else if (IsEqualGUID( iid, &IID_IUISettings6 ))
-    {
-        *out = &impl->IUISettings6_iface;
-    }
-    else if (IsEqualGUID( iid, &IID_IWeakReferenceSource ))
-    {
-        *out = &impl->weak_reference_source.IWeakReferenceSource_iface;
-    }
-
-    if (!*out)
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-        return E_NOINTERFACE;
-    }
-
-    IUnknown_AddRef( (IUnknown*)*out );
-    return S_OK;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI uisettings_AddRef( IUISettings *iface )
 {
     struct uisettings *impl = impl_from_IUISettings( iface );
-    ULONG ref = weak_reference_strong_add_ref( &impl->weak_reference_source );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -189,40 +176,15 @@ static ULONG WINAPI uisettings_AddRef( IUISettings *iface )
 static ULONG WINAPI uisettings_Release( IUISettings *iface )
 {
     struct uisettings *impl = impl_from_IUISettings( iface );
-    ULONG ref = weak_reference_strong_release( &impl->weak_reference_source );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
-    if (!ref)
-    {
-        uisettings_event_list_free( &impl->color_values_changed );
-        uisettings_event_list_free( &impl->advanced_effects_changed );
-        uisettings_event_list_free( &impl->auto_hide_scrollbars_changed );
-        free( impl );
-    }
     return ref;
 }
 
 static HRESULT WINAPI uisettings_GetIids( IUISettings *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IUISettings,
-        IID_IUISettings2,
-        IID_IUISettings3,
-        IID_IUISettings4,
-        IID_IUISettings5,
-        IID_IUISettings6,
-        IID_IWeakReferenceSource,
-    };
-    IID *array;
-
-    if (!iid_count || !iids) return E_POINTER;
-    if (!(array = CoTaskMemAlloc( sizeof(iid_array) ))) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &uisettings_type, iid_count, iids );
 }
 
 static HRESULT WINAPI uisettings_GetRuntimeClassName( IUISettings *iface, HSTRING *class_name )
@@ -839,7 +801,20 @@ struct uisettings_statics
 {
     IActivationFactory IActivationFactory_iface;
     IUISettings IUISettings_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry uisettings_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct uisettings_statics, IActivationFactory_iface ) },
+    { &IID_IUISettings, offsetof( struct uisettings_statics, IUISettings_iface ) },
+};
+static const struct winrt_type uisettings_statics_type =
+{
+    "Windows.UI.ViewManagement.UISettings",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    uisettings_statics_faces, ARRAY_SIZE( uisettings_statics_faces ),
 };
 
 static inline struct uisettings_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -854,39 +829,13 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
     if (!out) return E_POINTER;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    /* Windows aggregates the class default interface (IUISettings) on the factory object
-     * (CsWinRT probes the factory for the class interfaces). The factory is not an
-     * instance; instance method calls fail. */
-    if (IsEqualGUID( iid, &IID_IUISettings ))
-    {
-        *out = &impl->IUISettings_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct uisettings_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -894,26 +843,14 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct uisettings_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID factory_iids[] =
-    {
-        IID_IActivationFactory,
-        IID_IUISettings,
-    };
-    IID *array;
-
-    if (!iid_count || !iids) return E_POINTER;
-    if (!(array = CoTaskMemAlloc( sizeof(factory_iids) ))) return E_OUTOFMEMORY;
-    memcpy( array, factory_iids, sizeof(factory_iids) );
-    *iid_count = ARRAY_SIZE(factory_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &uisettings_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -953,9 +890,11 @@ static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInsp
     list_init( &impl->color_values_changed );
     list_init( &impl->advanced_effects_changed );
     list_init( &impl->auto_hide_scrollbars_changed );
+    winrt_obj_init_flat( &impl->core, &uisettings_type, &impl->IUISettings_iface );
 
     if (FAILED(hr = weak_reference_source_init( &impl->weak_reference_source,
-                                                (IUnknown *)&impl->IUISettings_iface )))
+                                                (IUnknown *)&impl->IUISettings_iface,
+                                                &impl->core )))
     {
         *instance = NULL;
         free( impl );
@@ -1025,7 +964,13 @@ static const struct IUISettingsVtbl factory_def_vtbl =
 static struct uisettings_statics uisettings_statics =
 {
     {&factory_vtbl},
-    {&factory_def_vtbl}, 1,
+    {&factory_def_vtbl},
 };
+
+void uisettings_object_init( void )
+{
+    winrt_obj_init_flat_refs( &uisettings_statics.core, &uisettings_statics_type,
+                              &uisettings_statics.IActivationFactory_iface, 1 );
+}
 
 IActivationFactory *uisettings_factory = &uisettings_statics.IActivationFactory_iface;

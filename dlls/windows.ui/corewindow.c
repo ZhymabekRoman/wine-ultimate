@@ -18,6 +18,7 @@
  */
 
 #include "corewindow_private.h"
+#include "weakreference.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -85,7 +86,7 @@ struct corewindow_statics
 {
     IActivationFactory IActivationFactory_iface;
     ICoreWindowStatic ICoreWindowStatic_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 /* CoreRT projects CoreWindow through the shared {11d3b13a} face: the app's
@@ -93,6 +94,18 @@ struct corewindow_statics
  * IApplicationDataContainerMethods(2) + IPropertyValue(3) from one vtable. */
 extern HRESULT WINAPI RoapiGetTrackerFace( void *owner, INT32 type, UINT32 count, void **out );
 
+static const struct winrt_flat_face_entry corewindow_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct corewindow_statics, IActivationFactory_iface ) },
+    { &IID_ICoreWindowStatic, offsetof( struct corewindow_statics, ICoreWindowStatic_iface ) },
+};
+static const struct winrt_type corewindow_statics_type =
+{
+    "Windows.UI.Core.CoreWindow",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    corewindow_statics_faces, ARRAY_SIZE( corewindow_statics_faces ),
+};
 
 static inline struct corewindow_statics *impl_from_IActivationFactory( IActivationFactory *iface )
 {
@@ -105,36 +118,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_ICoreWindowStatic ))
-    {
-        *out = &impl->ICoreWindowStatic_iface;
-        ICoreWindowStatic_AddRef( &impl->ICoreWindowStatic_iface );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( iface, 20, 0, out );
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct corewindow_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -142,7 +133,7 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct corewindow_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -269,7 +260,6 @@ static struct corewindow_statics corewindow_statics =
 {
     {&factory_vtbl},
     {&corewindow_static_vtbl},
-    1,
 };
 
 IActivationFactory *corewindow_factory = &corewindow_statics.IActivationFactory_iface;
@@ -298,45 +288,99 @@ struct core_dispatcher
     struct core_dispatcher_weakref *weakref;
     struct core_window *window;   /* the owning window: its hwnd is the queue's door, its thread the owner */
     DWORD owner_tid;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 struct core_dispatcher_weakref
 {
     const void **lpVtbl;
-    LONG ref;
+    struct winrt_obj core;
     struct core_dispatcher *target;
 };
 
-static const GUID IID_IWeakReference_cd =
-    { 0x00000037, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
-static const GUID IID_IWeakReferenceSource_cd =
-    { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+static void WINAPI cd_wr_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct core_dispatcher_weakref, core ) );
+}
+
+static const struct winrt_flat_face_entry cd_wr_faces[] =
+{
+    { &IID_IWeakReference, offsetof( struct core_dispatcher_weakref, lpVtbl ) },
+};
+static const GUID *const cd_wr_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type cd_wr_type =
+{
+    "Windows.Foundation.IWeakReference`1",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, cd_wr_destroy, cd_wr_reject_iids, ARRAY_SIZE( cd_wr_reject_iids ),
+    cd_wr_faces, ARRAY_SIZE( cd_wr_faces ),
+};
+
+static ULONG WINAPI cd_wr_Release( void *iface );
+
+static void WINAPI core_dispatcher_destroy( struct winrt_obj *obj )
+{
+    struct core_dispatcher *impl = CONTAINING_RECORD( obj, struct core_dispatcher, core );
+
+    if (impl->weakref)
+    {
+        impl->weakref->target = NULL;
+        cd_wr_Release( impl->weakref );
+        impl->weakref = NULL;
+    }
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry core_dispatcher_faces[] =
+{
+    { &IID_ICoreDispatcher, offsetof( struct core_dispatcher, ICoreDispatcher_iface ) },
+    { &IID_ICoreAcceleratorKeys, offsetof( struct core_dispatcher, ICoreAcceleratorKeys_iface ) },
+    { &IID_IWeakReferenceSource, offsetof( struct core_dispatcher, IWeakReferenceSource_iface ) },
+};
+static const struct winrt_type core_dispatcher_type =
+{
+    "Windows.UI.Core.CoreDispatcher",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, core_dispatcher_destroy, NULL, 0,
+    core_dispatcher_faces, ARRAY_SIZE( core_dispatcher_faces ),
+};
+
+/* Serves the computed accelerator-keys IID alias and the tracker arm keyed on
+ * the flat base (which is the dispatcher object pointer). */
+static HRESULT WINAPI core_dispatcher_extra_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct core_dispatcher *impl = CONTAINING_RECORD( obj, struct core_dispatcher, core );
+
+    if (!memcmp( iid, "\xf5\xf7\xfd\x9f\xc9\xb8\xf0\x4e\xb7\xd2\x1d\xe6\x26\x56\x1f\xc8", 16 ))
+    {
+        *out = &impl->ICoreAcceleratorKeys_iface;
+        winrt_obj_addref( obj );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+        return RoapiGetTrackerFace( obj->base, 20, 0, out );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
 
 static HRESULT WINAPI cd_wr_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct core_dispatcher_weakref *wr = iface;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IWeakReference_cd ))
-    {
-        InterlockedIncrement( &wr->ref );
-        *out = wr;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &wr->core, iface, iid, out );
 }
 static ULONG WINAPI cd_wr_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct core_dispatcher_weakref *)iface)->ref );
+    return winrt_obj_addref( &((struct core_dispatcher_weakref *)iface)->core );
 }
 static ULONG WINAPI cd_wr_Release( void *iface )
 {
     struct core_dispatcher_weakref *wr = iface;
-    ULONG ref = InterlockedDecrement( &wr->ref );
-    if (!ref) free( wr );
-    return ref;
+    return winrt_obj_release( &wr->core );
 }
 static HRESULT WINAPI cd_wr_Resolve( void *iface, REFIID iid, IInspectable **out )
 {
@@ -383,11 +427,11 @@ static HRESULT WINAPI cd_wrs_GetWeakReference( void *iface, void **out )
         struct core_dispatcher_weakref *wr = calloc( 1, sizeof(*wr) );
         if (!wr) return E_OUTOFMEMORY;
         wr->lpVtbl = cd_wr_vtbl;
-        wr->ref = 1;
+        winrt_obj_init_flat( &wr->core, &cd_wr_type, &wr->lpVtbl );
         wr->target = impl;
         impl->weakref = wr;
     }
-    InterlockedIncrement( &impl->weakref->ref );
+    cd_wr_AddRef( impl->weakref );
     *out = impl->weakref;
     return S_OK;
 }
@@ -452,47 +496,14 @@ static const struct ICoreAcceleratorKeysVtbl core_dispatcher_keys_vtbl =
 static HRESULT WINAPI core_dispatcher_QueryInterface( ICoreDispatcher *iface, REFIID iid, void **out )
 {
     struct core_dispatcher *impl = impl_from_ICoreDispatcher( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICoreDispatcher ))
-    { ICoreDispatcher_AddRef( &impl->ICoreDispatcher_iface ); *out = &impl->ICoreDispatcher_iface; return S_OK; }
-    if (IsEqualGUID( iid, &IID_ICoreAcceleratorKeys ) ||
-        !memcmp( iid, "\xf5\xf7\xfd\x9f\xc9\xb8\xf0\x4e\xb7\xd2\x1d\xe6\x26\x56\x1f\xc8", 16 ))
-    {
-        ICoreDispatcher_AddRef( &impl->ICoreDispatcher_iface );
-        *out = &impl->ICoreAcceleratorKeys_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IWeakReferenceSource_cd ))
-    {
-        ICoreDispatcher_AddRef( &impl->ICoreDispatcher_iface );
-        *out = &impl->IWeakReferenceSource_iface;
-        return S_OK;
-    }
-    /* CoreRT's RCW: failing the {11d3b13a} query makes the projection glue store
-     * the raw pointer as a managed reference and the GC walks into the Wine
-     * vtable (failfast c0000005 at mrt100_app+0x727d0). */
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( impl, 20, 0, out );
-    FIXME( "%s E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL; return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI core_dispatcher_AddRef( ICoreDispatcher *iface )
-{ return InterlockedIncrement( &impl_from_ICoreDispatcher( iface )->ref ); }
+{ return winrt_obj_addref( &impl_from_ICoreDispatcher( iface )->core ); }
 static ULONG WINAPI core_dispatcher_Release( ICoreDispatcher *iface )
 {
-    struct core_dispatcher *impl = impl_from_ICoreDispatcher( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->weakref)
-        {
-            impl->weakref->target = NULL;
-            cd_wr_Release( impl->weakref );
-            impl->weakref = NULL;
-        }
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_ICoreDispatcher( iface )->core );
 }
 static HRESULT WINAPI core_dispatcher_GetIids( ICoreDispatcher *iface, ULONG *count, IID **iids )
 {
@@ -548,7 +559,27 @@ struct dispatcher_async_action
 {
     IAsyncAction IAsyncAction_iface;
     IAsyncInfo IAsyncInfo_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI dispatcher_async_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct dispatcher_async_action, core ) );
+}
+
+static const struct winrt_flat_face_entry dispatcher_async_faces[] =
+{
+    { &IID_IAsyncAction, offsetof( struct dispatcher_async_action, IAsyncAction_iface ) },
+    { &IID_IAsyncInfo, offsetof( struct dispatcher_async_action, IAsyncInfo_iface ) },
+};
+static const GUID *const dispatcher_async_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type dispatcher_async_type =
+{
+    "Windows.Foundation.IAsyncAction",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, dispatcher_async_destroy,
+    dispatcher_async_reject_iids, ARRAY_SIZE( dispatcher_async_reject_iids ),
+    dispatcher_async_faces, ARRAY_SIZE( dispatcher_async_faces ),
 };
 
 static inline struct dispatcher_async_action *impl_from_dispatcher_IAsyncAction( IAsyncAction *iface )
@@ -564,32 +595,16 @@ static inline struct dispatcher_async_action *impl_from_dispatcher_IAsyncInfo( I
 static HRESULT WINAPI dispatcher_async_action_QueryInterface( IAsyncAction *iface, REFIID iid, void **out )
 {
     struct dispatcher_async_action *impl = impl_from_dispatcher_IAsyncAction( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncAction ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IAsyncAction_iface;
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IAsyncInfo_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI dispatcher_async_action_AddRef( IAsyncAction *iface )
 {
-    return InterlockedIncrement( &impl_from_dispatcher_IAsyncAction( iface )->ref );
+    return winrt_obj_addref( &impl_from_dispatcher_IAsyncAction( iface )->core );
 }
 static ULONG WINAPI dispatcher_async_action_Release( IAsyncAction *iface )
 {
-    struct dispatcher_async_action *impl = impl_from_dispatcher_IAsyncAction( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl_from_dispatcher_IAsyncAction( iface )->core );
 }
 static HRESULT WINAPI dispatcher_async_action_GetIids( IAsyncAction *iface, ULONG *count, IID **iids )
 {
@@ -686,7 +701,7 @@ static IAsyncAction *dispatcher_async_action_create(void)
     if (!impl) return NULL;
     impl->IAsyncAction_iface.lpVtbl = &dispatcher_async_action_vtbl;
     impl->IAsyncInfo_iface.lpVtbl = &dispatcher_async_info_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &dispatcher_async_type, &impl->IAsyncAction_iface );
     return &impl->IAsyncAction_iface;
 }
 
@@ -711,20 +726,39 @@ static BOOL strict_dispatch_enabled( void )
 static const GUID IID_IIdleDispatchedHandlerArgs_local =
     { 0x98bb6a24, 0xdc1c, 0x43cb, { 0xb4, 0xed, 0xd1, 0xc0, 0xeb, 0x23, 0x91, 0xf3 } };
 
+struct idle_args_impl
+{
+    __x_ABI_CWindows_CUI_CCore_CIIdleDispatchedHandlerArgs iface;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry idle_args_faces[] =
+{
+    { &IID_IIdleDispatchedHandlerArgs_local, offsetof( struct idle_args_impl, iface ) },
+};
+static const GUID *const idle_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type idle_args_type =
+{
+    "Windows.UI.Core.IdleDispatchedHandlerArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, idle_args_reject_iids, ARRAY_SIZE( idle_args_reject_iids ),
+    idle_args_faces, ARRAY_SIZE( idle_args_faces ),
+};
+
 static HRESULT WINAPI idle_args_QueryInterface( __x_ABI_CWindows_CUI_CCore_CIIdleDispatchedHandlerArgs *iface, REFIID iid, void **out )
 {
+    struct idle_args_impl *impl = CONTAINING_RECORD( iface, struct idle_args_impl, iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IIdleDispatchedHandlerArgs_local ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI idle_args_AddRef( __x_ABI_CWindows_CUI_CCore_CIIdleDispatchedHandlerArgs *iface ) { return 2; }
-static ULONG WINAPI idle_args_Release( __x_ABI_CWindows_CUI_CCore_CIIdleDispatchedHandlerArgs *iface ) { return 1; }
+static ULONG WINAPI idle_args_AddRef( __x_ABI_CWindows_CUI_CCore_CIIdleDispatchedHandlerArgs *iface )
+{
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct idle_args_impl, iface )->core );
+}
+static ULONG WINAPI idle_args_Release( __x_ABI_CWindows_CUI_CCore_CIIdleDispatchedHandlerArgs *iface )
+{
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct idle_args_impl, iface )->core );
+}
 static HRESULT WINAPI idle_args_GetIids( __x_ABI_CWindows_CUI_CCore_CIIdleDispatchedHandlerArgs *iface, ULONG *count, IID **iids )
 {
     if (count) *count = 0; if (iids) *iids = NULL; return S_OK;
@@ -754,7 +788,7 @@ static const struct __x_ABI_CWindows_CUI_CCore_CIIdleDispatchedHandlerArgsVtbl i
     idle_args_GetTrustLevel,
     idle_args_get_IsDispatcherIdle,
 };
-static __x_ABI_CWindows_CUI_CCore_CIIdleDispatchedHandlerArgs idle_args_obj = { &idle_args_vtbl };
+static struct idle_args_impl idle_args_obj = { { &idle_args_vtbl } };
 
 /* The callback is the RunAsync/RunIdleAsync argument — an IDispatchedHandler (Invoke()) or an
  * IIdleDispatchedHandler (Invoke(e)); the idle flag stored with it tells the two faces apart. */
@@ -771,7 +805,7 @@ static void dispatcher_invoke( void *handler, BOOL idle )
     {
         __x_ABI_CWindows_CUI_CCore_CIIdleDispatchedHandler *h =
                 (__x_ABI_CWindows_CUI_CCore_CIIdleDispatchedHandler *)handler;
-        hr = h->lpVtbl->Invoke( h, &idle_args_obj );
+        hr = h->lpVtbl->Invoke( h, &idle_args_obj.iface );
         if (FAILED(hr) && n <= 400) UIDBG( "invoke#%ld idle returned hr=%#lx\n", (long)n, (unsigned long)hr );
         return;
     }
@@ -879,7 +913,8 @@ static ICoreDispatcher *core_dispatcher_create( struct core_window *window )
     impl->IWeakReferenceSource_iface = cd_wrs_vtbl;
     impl->window = window;
     impl->owner_tid = GetCurrentThreadId();   /* the creating thread is the dispatcher's and window's owner */
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &core_dispatcher_type, &impl->ICoreDispatcher_iface );
+    impl->core.tracker_face = core_dispatcher_extra_face;
     return &impl->ICoreDispatcher_iface;
 }
 
@@ -990,40 +1025,46 @@ static const struct ICoreWindowInteropVtbl core_window_interop_vtbl =
 struct core_window_weakref
 {
     const void **lpVtbl;
-    LONG ref;
+    struct winrt_obj core;
     struct core_window *target;
 };
 
-static const GUID IID_IWeakReference_cw =
-    { 0x00000037, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
-static const GUID IID_IWeakReferenceSource_cw =
-    { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+static void WINAPI cw_wr_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct core_window_weakref, core ) );
+}
 
+static const struct winrt_flat_face_entry cw_wr_faces[] =
+{
+    { &IID_IWeakReference, offsetof( struct core_window_weakref, lpVtbl ) },
+};
+static const GUID *const cw_wr_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type cw_wr_type =
+{
+    "Windows.Foundation.IWeakReference`1",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, cw_wr_destroy, cw_wr_reject_iids, ARRAY_SIZE( cw_wr_reject_iids ),
+    cw_wr_faces, ARRAY_SIZE( cw_wr_faces ),
+};
 
 static HRESULT WINAPI cw_wr_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct core_window_weakref *wr = iface;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IWeakReference_cw ))
-    {
-        InterlockedIncrement( &wr->ref );
-        *out = wr;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &wr->core, iface, iid, out );
 }
 static ULONG WINAPI cw_wr_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct core_window_weakref *)iface)->ref );
+    return winrt_obj_addref( &((struct core_window_weakref *)iface)->core );
 }
 static ULONG WINAPI cw_wr_Release( void *iface )
 {
     struct core_window_weakref *wr = iface;
-    ULONG ref = InterlockedDecrement( &wr->ref );
-    if (!ref) free( wr );
-    return ref;
+    return winrt_obj_release( &wr->core );
 }
 static HRESULT WINAPI cw_wr_Resolve( void *iface, REFIID iid, IInspectable **out )
 {
@@ -1070,11 +1111,11 @@ static HRESULT WINAPI cw_wrs_GetWeakReference( void *iface, void **out )
         struct core_window_weakref *wr = calloc( 1, sizeof(*wr) );
         if (!wr) return E_OUTOFMEMORY;
         wr->lpVtbl = cw_wr_vtbl;
-        wr->ref = 1;
+        winrt_obj_init_flat( &wr->core, &cw_wr_type, &wr->lpVtbl );
         wr->target = impl;
         impl->weakref = wr;
     }
-    InterlockedIncrement( &impl->weakref->ref );
+    cw_wr_AddRef( impl->weakref );
     *out = impl->weakref;
     return S_OK;
 }
@@ -1086,98 +1127,93 @@ static const void *cw_wrs_vtbl[] =
     cw_wrs_GetWeakReference,
 };
 
+static void WINAPI core_window_destroy( struct winrt_obj *obj )
+{
+    struct core_window *impl = CONTAINING_RECORD( obj, struct core_window, core );
+
+    if (impl->weakref)
+    {
+        impl->weakref->target = NULL;
+        cw_wr_Release( impl->weakref );
+        impl->weakref = NULL;
+    }
+    if (thread_core_window == impl) thread_core_window = NULL;
+    if (impl->hwnd) DestroyWindow( impl->hwnd );
+    if (impl->dispatcher) ICoreDispatcher_Release( impl->dispatcher );
+    if (impl->navigation_client) IUnknown_Release( impl->navigation_client );
+    if (impl->window_client_adapter) IUnknown_Release( impl->window_client_adapter );
+    if (impl->visibility_changed_handler)
+        __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CVisibilityChangedEventArgs_Release( impl->visibility_changed_handler );
+    {
+        unsigned int i;
+        for (i = 0; i < ARRAY_SIZE( impl->size_changed_handlers ); i++)
+        {
+            if (impl->size_changed_handlers[i])
+                __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CWindowSizeChangedEventArgs_Release( impl->size_changed_handlers[i] );
+        }
+    }
+    if (impl->activated_handler)
+        __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CWindowActivatedEventArgs_Release( impl->activated_handler );
+    core_window_input_release( impl );
+    if (impl->custom_properties)
+        __x_ABI_CWindows_CFoundation_CCollections_CIPropertySet_Release( impl->custom_properties );
+    if (impl->pointer_cursor)
+        ICoreCursor_Release( impl->pointer_cursor );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry core_window_faces[] =
+{
+    { &IID_ICoreWindow, offsetof( struct core_window, ICoreWindow_iface ) },
+    { &IID_ICoreWindowInterop, offsetof( struct core_window, ICoreWindowInterop_iface ) },
+    { &IID_ICoreWindowNavigation, offsetof( struct core_window, ICoreWindowNavigation_iface ) },
+    { &IID_ICoreWindowAdapterInterop, offsetof( struct core_window, ICoreWindowAdapterInterop_iface ) },
+    { &IID_IWeakReferenceSource, offsetof( struct core_window, IWeakReferenceSource_iface ) },
+};
+static const struct winrt_type core_window_type =
+{
+    "Windows.UI.Core.CoreWindow",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, core_window_destroy, NULL, 0,
+    core_window_faces, ARRAY_SIZE( core_window_faces ),
+};
+
+/* Serves the untyped computed dummy interface GUID family and the tracker arm
+ * keyed on the flat base (the CoreWindow interface slot). */
+static HRESULT WINAPI core_window_extra_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct core_window *impl = CONTAINING_RECORD( obj, struct core_window, core );
+
+    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+        return RoapiGetTrackerFace( obj->base, 20, 0, out );
+    if (!memcmp( iid, "\x3d\x7e\xa1\x42\x71\x71\x9a\x43\xb1\xfa\xa3\x1b\x7b\x95\x74\x89", 16 ) ||
+        !memcmp( iid, "\xd8\x79\x27\xc1\xd2\x85\xe5\x43\x90\x1a\x95\xdd\x4f\x8e\xcb\xa3", 16 ) ||
+        !memcmp( iid, "\x05\x2a\x88\x5f\x94\xd5\xbc\x48\x9a\x5a\xfd\x3b\x9c\xe9\x03\x90", 16 ) ||
+        !memcmp( iid, "\x85\x1b\x2b\x7c\x17\x69\x61\x43\x9c\x02\x0d\x9e\x3a\x42\x0b\x95", 16 ) ||
+        !memcmp( iid, "\xd8\x0d\xc2\x32\xef\xfa\x75\x43\xa2\xab\x32\x64\x0e\x48\x15\xc7", 16 ) ||
+        !memcmp( iid, "\xd0\xf0\xca\x35\xf0\x47\x6c\x43\xaf\x97\x0d\xd8\x8f\x6f\x5f\x02", 16 ) ||
+        !memcmp( iid, "\xe1\xe1\x4a\x4b\x6d\x2e\xaa\x4e\xbd\xa1\x1c\x5c\xc1\xbe\xe1\x41", 16 ))
+    {
+        *out = &impl->dummy_iface;
+        winrt_obj_addref( obj );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
 static HRESULT WINAPI core_window_QueryInterface( ICoreWindow *iface, REFIID iid, void **out )
 {
     struct core_window *impl = impl_from_ICoreWindow( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICoreWindow ))
-    {
-        ICoreWindow_AddRef( &impl->ICoreWindow_iface );
-        *out = &impl->ICoreWindow_iface;
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_ICoreWindowInterop ) ||
-             !memcmp( iid, "\x29\x4a\xd6\x45\x3e\xa6\xb6\x4c\xb4\x98\x57\x81\xd2\x98\xcb\x4f", 16 ))
-    {
-        ICoreWindow_AddRef( &impl->ICoreWindow_iface );
-        *out = &impl->ICoreWindowInterop_iface;
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_ICoreWindowNavigation ))
-    {
-        ICoreWindow_AddRef( &impl->ICoreWindow_iface );
-        *out = &impl->ICoreWindowNavigation_iface;
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_ICoreWindowAdapterInterop ))
-    {
-        ICoreWindow_AddRef( &impl->ICoreWindow_iface );
-        *out = &impl->ICoreWindowAdapterInterop_iface;
-        return S_OK;
-    }
-    else if (!memcmp( iid, "\x3d\x7e\xa1\x42\x71\x71\x9a\x43\xb1\xfa\xa3\x1b\x7b\x95\x74\x89", 16 ) ||
-             !memcmp( iid, "\xd8\x79\x27\xc1\xd2\x85\xe5\x43\x90\x1a\x95\xdd\x4f\x8e\xcb\xa3", 16 ) ||
-             !memcmp( iid, "\x05\x2a\x88\x5f\x94\xd5\xbc\x48\x9a\x5a\xfd\x3b\x9c\xe9\x03\x90", 16 ) ||
-             !memcmp( iid, "\x85\x1b\x2b\x7c\x17\x69\x61\x43\x9c\x02\x0d\x9e\x3a\x42\x0b\x95", 16 ) ||
-             !memcmp( iid, "\xd8\x0d\xc2\x32\xef\xfa\x75\x43\xa2\xab\x32\x64\x0e\x48\x15\xc7", 16 ) ||
-             !memcmp( iid, "\xd0\xf0\xca\x35\xf0\x47\x6c\x43\xaf\x97\x0d\xd8\x8f\x6f\x5f\x02", 16 ) ||
-             !memcmp( iid, "\xe1\xe1\x4a\x4b\x6d\x2e\xaa\x4e\xbd\xa1\x1c\x5c\xc1\xbe\xe1\x41", 16 ))
-    {
-        ICoreWindow_AddRef( &impl->ICoreWindow_iface );
-        *out = &impl->dummy_iface;
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IWeakReferenceSource_cw ))
-    {
-        ICoreWindow_AddRef( &impl->ICoreWindow_iface );
-        *out = &impl->IWeakReferenceSource_iface;
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( iface, 20, 0, out );
-    FIXME( "%s E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL; return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI core_window_AddRef( ICoreWindow *iface )
-{ return InterlockedIncrement( &impl_from_ICoreWindow( iface )->ref ); }
+{ return winrt_obj_addref( &impl_from_ICoreWindow( iface )->core ); }
 
 static ULONG WINAPI core_window_Release( ICoreWindow *iface )
 {
-    struct core_window *impl = impl_from_ICoreWindow( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->weakref)
-        {
-            impl->weakref->target = NULL;
-            cw_wr_Release( impl->weakref );
-            impl->weakref = NULL;
-        }
-        if (thread_core_window == impl) thread_core_window = NULL;
-        if (impl->hwnd) DestroyWindow( impl->hwnd );
-        if (impl->dispatcher) ICoreDispatcher_Release( impl->dispatcher );
-        if (impl->navigation_client) IUnknown_Release( impl->navigation_client );
-        if (impl->window_client_adapter) IUnknown_Release( impl->window_client_adapter );
-        if (impl->visibility_changed_handler)
-            __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CVisibilityChangedEventArgs_Release( impl->visibility_changed_handler );
-        {
-            unsigned int i;
-            for (i = 0; i < ARRAY_SIZE( impl->size_changed_handlers ); i++)
-            {
-                if (impl->size_changed_handlers[i])
-                    __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CWindowSizeChangedEventArgs_Release( impl->size_changed_handlers[i] );
-            }
-        }
-        if (impl->activated_handler)
-            __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CWindowActivatedEventArgs_Release( impl->activated_handler );
-        core_window_input_release( impl );
-        if (impl->custom_properties)
-            __x_ABI_CWindows_CFoundation_CCollections_CIPropertySet_Release( impl->custom_properties );
-        if (impl->pointer_cursor)
-            ICoreCursor_Release( impl->pointer_cursor );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl_from_ICoreWindow( iface )->core );
 }
 static HRESULT WINAPI core_window_GetIids( ICoreWindow *iface, ULONG *count, IID **iids ) { FIXME("stub\n"); return E_NOTIMPL; }
 static HRESULT WINAPI core_window_GetRuntimeClassName( ICoreWindow *iface, HSTRING *name ) { FIXME("stub\n"); return E_NOTIMPL; }
@@ -1360,8 +1396,28 @@ CORE_WINDOW_EVENT_REMOVE_EX(static, InputEnabled )
 struct visibility_changed_args
 {
     __x_ABI_CWindows_CUI_CCore_CIVisibilityChangedEventArgs IVisibilityChangedEventArgs_iface;
-    LONG ref;
+    struct winrt_obj core;
     boolean visible;
+};
+
+static void WINAPI visibility_changed_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct visibility_changed_args, core ) );
+}
+
+static const struct winrt_flat_face_entry visibility_changed_args_faces[] =
+{
+    { &IID___x_ABI_CWindows_CUI_CCore_CIVisibilityChangedEventArgs,
+      offsetof( struct visibility_changed_args, IVisibilityChangedEventArgs_iface ) },
+};
+static const GUID *const visibility_changed_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type visibility_changed_args_type =
+{
+    "Windows.UI.Core.VisibilityChangedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, visibility_changed_args_destroy,
+    visibility_changed_args_reject_iids, ARRAY_SIZE( visibility_changed_args_reject_iids ),
+    visibility_changed_args_faces, ARRAY_SIZE( visibility_changed_args_faces ),
 };
 
 static inline struct visibility_changed_args *impl_from_IVisibilityChangedEventArgs( __x_ABI_CWindows_CUI_CCore_CIVisibilityChangedEventArgs *iface )
@@ -1372,31 +1428,20 @@ static inline struct visibility_changed_args *impl_from_IVisibilityChangedEventA
 static HRESULT WINAPI visibility_changed_args_QueryInterface( __x_ABI_CWindows_CUI_CCore_CIVisibilityChangedEventArgs *iface, REFIID iid, void **out )
 {
     struct visibility_changed_args *impl = impl_from_IVisibilityChangedEventArgs( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CIVisibilityChangedEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IVisibilityChangedEventArgs_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI visibility_changed_args_AddRef( __x_ABI_CWindows_CUI_CCore_CIVisibilityChangedEventArgs *iface )
 {
     struct visibility_changed_args *impl = impl_from_IVisibilityChangedEventArgs( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI visibility_changed_args_Release( __x_ABI_CWindows_CUI_CCore_CIVisibilityChangedEventArgs *iface )
 {
     struct visibility_changed_args *impl = impl_from_IVisibilityChangedEventArgs( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI visibility_changed_args_GetIids( __x_ABI_CWindows_CUI_CCore_CIVisibilityChangedEventArgs *iface, ULONG *count, IID **iids )
@@ -1430,7 +1475,8 @@ static __x_ABI_CWindows_CUI_CCore_CIVisibilityChangedEventArgs *visibility_chang
     struct visibility_changed_args *impl;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return NULL;
     impl->IVisibilityChangedEventArgs_iface.lpVtbl = &visibility_changed_args_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &visibility_changed_args_type,
+                         &impl->IVisibilityChangedEventArgs_iface );
     impl->visible = visible;
     return &impl->IVisibilityChangedEventArgs_iface;
 }
@@ -1438,8 +1484,28 @@ static __x_ABI_CWindows_CUI_CCore_CIVisibilityChangedEventArgs *visibility_chang
 struct window_size_changed_args
 {
     __x_ABI_CWindows_CUI_CCore_CIWindowSizeChangedEventArgs IWindowSizeChangedEventArgs_iface;
-    LONG ref;
+    struct winrt_obj core;
     Size size;
+};
+
+static void WINAPI window_size_changed_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct window_size_changed_args, core ) );
+}
+
+static const struct winrt_flat_face_entry window_size_changed_args_faces[] =
+{
+    { &IID___x_ABI_CWindows_CUI_CCore_CIWindowSizeChangedEventArgs,
+      offsetof( struct window_size_changed_args, IWindowSizeChangedEventArgs_iface ) },
+};
+static const GUID *const window_size_changed_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type window_size_changed_args_type =
+{
+    "Windows.UI.Core.WindowSizeChangedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, window_size_changed_args_destroy,
+    window_size_changed_args_reject_iids, ARRAY_SIZE( window_size_changed_args_reject_iids ),
+    window_size_changed_args_faces, ARRAY_SIZE( window_size_changed_args_faces ),
 };
 
 static inline struct window_size_changed_args *impl_from_IWindowSizeChangedEventArgs( __x_ABI_CWindows_CUI_CCore_CIWindowSizeChangedEventArgs *iface )
@@ -1450,31 +1516,20 @@ static inline struct window_size_changed_args *impl_from_IWindowSizeChangedEvent
 static HRESULT WINAPI window_size_changed_args_QueryInterface( __x_ABI_CWindows_CUI_CCore_CIWindowSizeChangedEventArgs *iface, REFIID iid, void **out )
 {
     struct window_size_changed_args *impl = impl_from_IWindowSizeChangedEventArgs( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CIWindowSizeChangedEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IWindowSizeChangedEventArgs_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI window_size_changed_args_AddRef( __x_ABI_CWindows_CUI_CCore_CIWindowSizeChangedEventArgs *iface )
 {
     struct window_size_changed_args *impl = impl_from_IWindowSizeChangedEventArgs( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI window_size_changed_args_Release( __x_ABI_CWindows_CUI_CCore_CIWindowSizeChangedEventArgs *iface )
 {
     struct window_size_changed_args *impl = impl_from_IWindowSizeChangedEventArgs( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI window_size_changed_args_GetIids( __x_ABI_CWindows_CUI_CCore_CIWindowSizeChangedEventArgs *iface, ULONG *count, IID **iids )
@@ -1508,7 +1563,8 @@ static __x_ABI_CWindows_CUI_CCore_CIWindowSizeChangedEventArgs *window_size_chan
     struct window_size_changed_args *impl;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return NULL;
     impl->IWindowSizeChangedEventArgs_iface.lpVtbl = &window_size_changed_args_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &window_size_changed_args_type,
+                         &impl->IWindowSizeChangedEventArgs_iface );
     impl->size.Width = width;
     impl->size.Height = height;
     return &impl->IWindowSizeChangedEventArgs_iface;
@@ -1518,9 +1574,31 @@ struct window_activated_args
 {
     __x_ABI_CWindows_CUI_CCore_CIWindowActivatedEventArgs IWindowActivatedEventArgs_iface;
     __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs ICoreWindowEventArgs_iface;
-    LONG ref;
+    struct winrt_obj core;
     CoreWindowActivationState state;
     boolean handled;
+};
+
+static void WINAPI window_activated_args_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct window_activated_args, core ) );
+}
+
+static const struct winrt_flat_face_entry window_activated_args_faces[] =
+{
+    { &IID___x_ABI_CWindows_CUI_CCore_CIWindowActivatedEventArgs,
+      offsetof( struct window_activated_args, IWindowActivatedEventArgs_iface ) },
+    { &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs,
+      offsetof( struct window_activated_args, ICoreWindowEventArgs_iface ) },
+};
+static const GUID *const window_activated_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type window_activated_args_type =
+{
+    "Windows.UI.Core.WindowActivatedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, window_activated_args_destroy,
+    window_activated_args_reject_iids, ARRAY_SIZE( window_activated_args_reject_iids ),
+    window_activated_args_faces, ARRAY_SIZE( window_activated_args_faces ),
 };
 
 static inline struct window_activated_args *impl_from_IWindowActivatedEventArgs( __x_ABI_CWindows_CUI_CCore_CIWindowActivatedEventArgs *iface )
@@ -1536,37 +1614,20 @@ static inline struct window_activated_args *impl_from_ICoreWindowEventArgs( __x_
 static HRESULT WINAPI window_activated_args_QueryInterface( __x_ABI_CWindows_CUI_CCore_CIWindowActivatedEventArgs *iface, REFIID iid, void **out )
 {
     struct window_activated_args *impl = impl_from_IWindowActivatedEventArgs( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CIWindowActivatedEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IWindowActivatedEventArgs_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->ICoreWindowEventArgs_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI window_activated_args_AddRef( __x_ABI_CWindows_CUI_CCore_CIWindowActivatedEventArgs *iface )
 {
     struct window_activated_args *impl = impl_from_IWindowActivatedEventArgs( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI window_activated_args_Release( __x_ABI_CWindows_CUI_CCore_CIWindowActivatedEventArgs *iface )
 {
     struct window_activated_args *impl = impl_from_IWindowActivatedEventArgs( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI window_activated_args_GetIids( __x_ABI_CWindows_CUI_CCore_CIWindowActivatedEventArgs *iface, ULONG *count, IID **iids )
@@ -1656,7 +1717,8 @@ static __x_ABI_CWindows_CUI_CCore_CIWindowActivatedEventArgs *window_activated_a
     if (!(impl = calloc( 1, sizeof(*impl) ))) return NULL;
     impl->IWindowActivatedEventArgs_iface.lpVtbl = &window_activated_args_vtbl;
     impl->ICoreWindowEventArgs_iface.lpVtbl = &window_activated_args_core_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &window_activated_args_type,
+                         &impl->IWindowActivatedEventArgs_iface );
     impl->state = state;
     impl->handled = FALSE;
     return &impl->IWindowActivatedEventArgs_iface;
@@ -2919,7 +2981,7 @@ static struct core_window *create_core_window( const WCHAR *title, INT x, INT y,
     if (thread_core_window)
     {
         impl = thread_core_window;
-        InterlockedIncrement( &impl->ref );
+        winrt_obj_addref( &impl->core );
         if (set_geometry)
         {
             /* A factory can be asked for a window of a different size than the one this thread
@@ -2942,7 +3004,8 @@ static struct core_window *create_core_window( const WCHAR *title, INT x, INT y,
     impl->dispatcher = core_dispatcher_create( impl );
     impl->flow_direction = CoreWindowFlowDirection_LeftToRight;
     impl->input_enabled = TRUE;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &core_window_type, &impl->ICoreWindow_iface );
+    impl->core.tracker_face = core_window_extra_face;
 
     wc.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc = core_window_proc;
@@ -3045,9 +3108,27 @@ HRESULT PrivateCreateCoreWindow( DWORD window_type, const WCHAR *title, INT x, I
 struct core_cursor
 {
     ICoreCursor ICoreCursor_iface;
-    LONG ref;
+    struct winrt_obj core;
     CoreCursorType type;
     UINT32 id;
+};
+
+static void WINAPI core_cursor_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct core_cursor, core ) );
+}
+
+static const struct winrt_flat_face_entry core_cursor_faces[] =
+{
+    { &IID_ICoreCursor, offsetof( struct core_cursor, ICoreCursor_iface ) },
+};
+static const GUID *const core_cursor_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type core_cursor_type =
+{
+    "Windows.UI.Core.CoreCursor",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, core_cursor_destroy, core_cursor_reject_iids, ARRAY_SIZE( core_cursor_reject_iids ),
+    core_cursor_faces, ARRAY_SIZE( core_cursor_faces ),
 };
 
 static inline struct core_cursor *impl_from_ICoreCursor( ICoreCursor *iface )
@@ -3058,30 +3139,18 @@ static inline struct core_cursor *impl_from_ICoreCursor( ICoreCursor *iface )
 static HRESULT WINAPI core_cursor_QueryInterface( ICoreCursor *iface, REFIID iid, void **out )
 {
     struct core_cursor *impl = impl_from_ICoreCursor( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICoreCursor ))
-    {
-        *out = &impl->ICoreCursor_iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    FIXME( "iid %s not implemented.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI core_cursor_AddRef( ICoreCursor *iface )
 {
     struct core_cursor *impl = impl_from_ICoreCursor( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI core_cursor_Release( ICoreCursor *iface )
 {
     struct core_cursor *impl = impl_from_ICoreCursor( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI core_cursor_GetIids( ICoreCursor *iface, ULONG *count, IID **iids )
 { FIXME( "stub\n" ); return E_NOTIMPL; }
@@ -3121,7 +3190,22 @@ struct core_cursor_factory
 {
     IActivationFactory IActivationFactory_iface;
     ICoreCursorFactory ICoreCursorFactory_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry cursor_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct core_cursor_factory, IActivationFactory_iface ) },
+    { &IID_ICoreCursorFactory, offsetof( struct core_cursor_factory, ICoreCursorFactory_iface ) },
+};
+static const GUID *const cursor_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type cursor_factory_type =
+{
+    "Windows.UI.Core.CoreCursor",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    cursor_factory_reject_iids, ARRAY_SIZE( cursor_factory_reject_iids ),
+    cursor_factory_faces, ARRAY_SIZE( cursor_factory_faces ),
 };
 
 static inline struct core_cursor_factory *impl_from_IActivationFactory_cursor( IActivationFactory *iface )
@@ -3136,34 +3220,18 @@ static inline struct core_cursor_factory *impl_from_ICoreCursorFactory( ICoreCur
 static HRESULT WINAPI cursor_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct core_cursor_factory *impl = impl_from_IActivationFactory_cursor( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICoreCursorFactory ))
-    {
-        *out = &impl->ICoreCursorFactory_iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    FIXME( "iid %s not implemented.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 static ULONG WINAPI cursor_factory_AddRef( IActivationFactory *iface )
 {
     struct core_cursor_factory *impl = impl_from_IActivationFactory_cursor( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI cursor_factory_Release( IActivationFactory *iface )
 {
     struct core_cursor_factory *impl = impl_from_IActivationFactory_cursor( iface );
-    return InterlockedDecrement( &impl->ref );
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI cursor_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
 { FIXME( "stub\n" ); return E_NOTIMPL; }
@@ -3192,7 +3260,7 @@ static HRESULT WINAPI cursor_factory_CreateCursor( ICoreCursorFactory *iface, Co
     if (!cursor) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->ICoreCursor_iface.lpVtbl = &core_cursor_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &core_cursor_type, &impl->ICoreCursor_iface );
     impl->type = type;
     impl->id = id;
     *cursor = &impl->ICoreCursor_iface;
@@ -3245,7 +3313,16 @@ static struct core_cursor_factory cursor_factory_obj =
 {
     {&cursor_activation_factory_vtbl},
     {&cursor_factory_vtbl},
-    1,
 };
+
+void corewindow_object_init( void )
+{
+    winrt_obj_init_flat_refs( &corewindow_statics.core, &corewindow_statics_type,
+                              &corewindow_statics.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &idle_args_obj.core, &idle_args_type,
+                              &idle_args_obj.iface, 1 );
+    winrt_obj_init_flat_refs( &cursor_factory_obj.core, &cursor_factory_type,
+                              &cursor_factory_obj.IActivationFactory_iface, 1 );
+}
 
 IActivationFactory *core_cursor_factory = &cursor_factory_obj.IActivationFactory_iface;

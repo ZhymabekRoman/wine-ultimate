@@ -31,33 +31,42 @@ HRESULT WINAPI DllGetClassObject( REFCLSID clsid, REFIID riid, void **out )
 }
 
 /* Windows.UI.Colors */
-struct colors_obj { const void **vtbl; };
+struct colors_obj { const void **vtbl; struct winrt_obj core; };
 static struct colors_obj colors_statics_obj;
 static struct colors_obj colors_factory_obj;
-static HRESULT WINAPI colors_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+
+static const struct winrt_flat_face_entry colors_factory_faces[] =
 {
-    TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
-    if (!out) return E_POINTER;
+    { &IID_IActivationFactory, offsetof( struct colors_obj, vtbl ) },
+};
+static const struct winrt_type colors_factory_type =
+{
+    "Windows.UI.Colors",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    colors_factory_faces, ARRAY_SIZE( colors_factory_faces ),
+};
+
+static HRESULT WINAPI colors_factory_extra_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
     if (IsEqualGUID( iid, &IID_IColorsStatics ))
     {
         *out = &colors_statics_obj;
-        IActivationFactory_AddRef( iface );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = iface;
-        IActivationFactory_AddRef( iface );
+        winrt_obj_addref( obj );
         return S_OK;
     }
     *out = NULL;
     return E_NOINTERFACE;
 }
-static ULONG WINAPI colors_factory_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI colors_factory_Release( IActivationFactory *iface ) { return 1; }
+
+static HRESULT WINAPI colors_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+{
+    TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &colors_factory_obj.core, colors_factory_obj.vtbl, iid, out );
+}
+static ULONG WINAPI colors_factory_AddRef( IActivationFactory *iface ) { return winrt_obj_addref( &colors_factory_obj.core ); }
+static ULONG WINAPI colors_factory_Release( IActivationFactory *iface ) { return winrt_obj_release( &colors_factory_obj.core ); }
 static HRESULT WINAPI colors_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
 {
     if (count) *count = 0;
@@ -150,38 +159,45 @@ static const void *colors_factory_vtbl[] =
 static struct colors_obj colors_factory_obj = { colors_factory_vtbl };
 static IActivationFactory *colors_factory = (IActivationFactory *)&colors_factory_obj;
 
+
 /* Windows.UI.Core.Preview.SystemNavigationManagerPreview */
 static const GUID IID_ISystemNavigationManagerPreviewStatics = {0x0e971360, 0xdf74, 0x4bce, {0x84, 0xcb, 0xbd, 0x11, 0x81, 0xac, 0x0a, 0x71}};
 static const GUID IID_ISystemNavigationManagerPreview = {0xec5f0488, 0x6425, 0x4777, {0xa5, 0x36, 0xcb, 0x56, 0x34, 0x42, 0x7f, 0x0d}};
+
+struct nav_single_obj
+{
+    const void **vtbl;
+    struct winrt_obj core;
+};
+
+static struct nav_single_obj sys_nav_preview_obj;
+static struct nav_single_obj sys_nav_preview_factory_obj;
+
+static const struct winrt_flat_face_entry sys_nav_preview_faces[] =
+{
+    { &IID_ISystemNavigationManagerPreview, offsetof( struct nav_single_obj, vtbl ) },
+};
+static const GUID *const sys_nav_preview_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type sys_nav_preview_type =
+{
+    "Windows.UI.Core.Preview.SystemNavigationManagerPreview",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    sys_nav_preview_reject_iids, ARRAY_SIZE( sys_nav_preview_reject_iids ),
+    sys_nav_preview_faces, ARRAY_SIZE( sys_nav_preview_faces ),
+};
 
 static HRESULT WINAPI sys_nav_preview_QueryInterface( void *iface, REFIID iid, void **out )
 {
     TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ISystemNavigationManagerPreview ))
-    {
-        *out = iface;
-        IUnknown_AddRef( (IUnknown *)*out );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &sys_nav_preview_obj.core, sys_nav_preview_obj.vtbl, iid, out );
 }
-static ULONG WINAPI sys_nav_preview_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI sys_nav_preview_Release( void *iface ) { return 1; }
+static ULONG WINAPI sys_nav_preview_AddRef( void *iface ) { return winrt_obj_addref( &sys_nav_preview_obj.core ); }
+static ULONG WINAPI sys_nav_preview_Release( void *iface ) { return winrt_obj_release( &sys_nav_preview_obj.core ); }
 static HRESULT WINAPI sys_nav_preview_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    IID *array;
-    if (!count || !iids) return E_POINTER;
-    array = CoTaskMemAlloc( sizeof(IID) );
-    if (!array) return E_OUTOFMEMORY;
-    array[0] = IID_ISystemNavigationManagerPreview;
-    *count = 1;
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &sys_nav_preview_type, count, iids );
 }
 static HRESULT WINAPI sys_nav_preview_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -214,33 +230,41 @@ static const void *sys_nav_preview_vtbl[] =
     sys_nav_preview_add_CloseRequested,
     sys_nav_preview_remove_CloseRequested,
 };
-static struct { const void **vtbl; } sys_nav_preview_obj = { sys_nav_preview_vtbl };
+static struct nav_single_obj sys_nav_preview_obj = { sys_nav_preview_vtbl };
 
-static HRESULT WINAPI sys_nav_preview_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+static const struct winrt_flat_face_entry sys_nav_preview_factory_faces[] =
 {
-    TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_ISystemNavigationManagerPreviewStatics ))
-    {
-        *out = iface;
-        IActivationFactory_AddRef( iface );
-        return S_OK;
-    }
+    { &IID_IActivationFactory, offsetof( struct nav_single_obj, vtbl ) },
+    { &IID_ISystemNavigationManagerPreviewStatics, offsetof( struct nav_single_obj, vtbl ) },
+};
+static const struct winrt_type sys_nav_preview_factory_type =
+{
+    "Windows.UI.Core.Preview.SystemNavigationManagerPreview",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    sys_nav_preview_factory_faces, ARRAY_SIZE( sys_nav_preview_factory_faces ),
+};
+
+static HRESULT WINAPI sys_nav_preview_factory_extra_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
     if (IsEqualGUID( iid, &IID_ISystemNavigationManagerPreview ))
     {
-        *out = &sys_nav_preview_obj;
-        IUnknown_AddRef( (IUnknown *)*out );
+        *out = &sys_nav_preview_obj.vtbl;
+        winrt_obj_addref( &sys_nav_preview_obj.core );
         return S_OK;
     }
     *out = NULL;
     return E_NOINTERFACE;
 }
-static ULONG WINAPI sys_nav_preview_factory_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI sys_nav_preview_factory_Release( IActivationFactory *iface ) { return 1; }
+
+static HRESULT WINAPI sys_nav_preview_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+{
+    TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &sys_nav_preview_factory_obj.core, sys_nav_preview_factory_obj.vtbl, iid, out );
+}
+static ULONG WINAPI sys_nav_preview_factory_AddRef( IActivationFactory *iface ) { return winrt_obj_addref( &sys_nav_preview_factory_obj.core ); }
+static ULONG WINAPI sys_nav_preview_factory_Release( IActivationFactory *iface ) { return winrt_obj_release( &sys_nav_preview_factory_obj.core ); }
 static HRESULT WINAPI sys_nav_preview_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
 {
     IID *array;
@@ -279,8 +303,8 @@ static const void *sys_nav_preview_factory_vtbl[] =
     sys_nav_preview_factory_GetForCurrentView, /* slot 6: ActivateInstance / GetForCurrentView */
     sys_nav_preview_factory_GetForCurrentView, /* slot 7 */
 };
-static struct { const void **vtbl; } sys_nav_preview_factory_obj = { sys_nav_preview_factory_vtbl };
-static IActivationFactory *sys_nav_preview_factory = (IActivationFactory *)&sys_nav_preview_factory_obj;
+static struct nav_single_obj sys_nav_preview_factory_obj = { sys_nav_preview_factory_vtbl };
+static IActivationFactory *sys_nav_preview_factory = (IActivationFactory *)&sys_nav_preview_factory_obj.vtbl;
 
 /* Windows.UI.Core.SystemNavigationManager */
 static const GUID IID_ISystemNavigationManagerStatics = {0xdc52b5ce, 0xbee0, 0x4305, {0x8c, 0x54, 0x68, 0x22, 0x8e, 0xd6, 0x83, 0xb5}};
@@ -291,45 +315,37 @@ struct sys_nav
 {
     const void **vtbl1;
     const void **vtbl2;
+    struct winrt_obj core;
 };
 
 static struct sys_nav sys_nav_obj;
+static struct nav_single_obj sys_nav_factory_obj;
+
+static const struct winrt_flat_face_entry sys_nav_faces[] =
+{
+    { &IID_ISystemNavigationManager, offsetof( struct sys_nav, vtbl1 ) },
+    { &IID_ISystemNavigationManager2, offsetof( struct sys_nav, vtbl2 ) },
+};
+static const GUID *const sys_nav_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type sys_nav_type =
+{
+    "Windows.UI.Core.SystemNavigationManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, sys_nav_reject_iids, ARRAY_SIZE( sys_nav_reject_iids ),
+    sys_nav_faces, ARRAY_SIZE( sys_nav_faces ),
+};
 
 static HRESULT WINAPI sys_nav_QueryInterface( void *iface, REFIID iid, void **out )
 {
     TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ISystemNavigationManager ))
-    {
-        *out = &sys_nav_obj.vtbl1;
-        IUnknown_AddRef( (IUnknown *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ISystemNavigationManager2 ))
-    {
-        *out = &sys_nav_obj.vtbl2;
-        IUnknown_AddRef( (IUnknown *)*out );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &sys_nav_obj.core, sys_nav_obj.vtbl1, iid, out );
 }
-static ULONG WINAPI sys_nav_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI sys_nav_Release( void *iface ) { return 1; }
+static ULONG WINAPI sys_nav_AddRef( void *iface ) { return winrt_obj_addref( &sys_nav_obj.core ); }
+static ULONG WINAPI sys_nav_Release( void *iface ) { return winrt_obj_release( &sys_nav_obj.core ); }
 static HRESULT WINAPI sys_nav_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    IID *array;
-    if (!count || !iids) return E_POINTER;
-    array = CoTaskMemAlloc( sizeof(IID) * 2 );
-    if (!array) return E_OUTOFMEMORY;
-    array[0] = IID_ISystemNavigationManager;
-    array[1] = IID_ISystemNavigationManager2;
-    *count = 2;
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &sys_nav_type, count, iids );
 }
 static HRESULT WINAPI sys_nav_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -386,37 +402,45 @@ static const void *sys_nav2_vtbl[] =
 };
 static struct sys_nav sys_nav_obj = { sys_nav1_vtbl, sys_nav2_vtbl };
 
-static HRESULT WINAPI sys_nav_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+static const struct winrt_flat_face_entry sys_nav_factory_faces[] =
 {
-    TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_ISystemNavigationManagerStatics ))
-    {
-        *out = iface;
-        IActivationFactory_AddRef( iface );
-        return S_OK;
-    }
+    { &IID_IActivationFactory, offsetof( struct nav_single_obj, vtbl ) },
+    { &IID_ISystemNavigationManagerStatics, offsetof( struct nav_single_obj, vtbl ) },
+};
+static const struct winrt_type sys_nav_factory_type =
+{
+    "Windows.UI.Core.SystemNavigationManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    sys_nav_factory_faces, ARRAY_SIZE( sys_nav_factory_faces ),
+};
+
+static HRESULT WINAPI sys_nav_factory_extra_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
     if (IsEqualGUID( iid, &IID_ISystemNavigationManager ))
     {
         *out = &sys_nav_obj.vtbl1;
-        IUnknown_AddRef( (IUnknown *)*out );
+        winrt_obj_addref( &sys_nav_obj.core );
         return S_OK;
     }
     if (IsEqualGUID( iid, &IID_ISystemNavigationManager2 ))
     {
         *out = &sys_nav_obj.vtbl2;
-        IUnknown_AddRef( (IUnknown *)*out );
+        winrt_obj_addref( &sys_nav_obj.core );
         return S_OK;
     }
     *out = NULL;
     return E_NOINTERFACE;
 }
-static ULONG WINAPI sys_nav_factory_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI sys_nav_factory_Release( IActivationFactory *iface ) { return 1; }
+
+static HRESULT WINAPI sys_nav_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
+{
+    TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &sys_nav_factory_obj.core, sys_nav_factory_obj.vtbl, iid, out );
+}
+static ULONG WINAPI sys_nav_factory_AddRef( IActivationFactory *iface ) { return winrt_obj_addref( &sys_nav_factory_obj.core ); }
+static ULONG WINAPI sys_nav_factory_Release( IActivationFactory *iface ) { return winrt_obj_release( &sys_nav_factory_obj.core ); }
 static HRESULT WINAPI sys_nav_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
 {
     IID *array;
@@ -455,8 +479,9 @@ static const void *sys_nav_factory_vtbl[] =
     sys_nav_factory_GetForCurrentView, /* slot 6 */
     sys_nav_factory_GetForCurrentView, /* slot 7 */
 };
-static struct { const void **vtbl; } sys_nav_factory_obj = { sys_nav_factory_vtbl };
-static IActivationFactory *sys_nav_factory = (IActivationFactory *)&sys_nav_factory_obj;
+static struct nav_single_obj sys_nav_factory_obj = { sys_nav_factory_vtbl };
+static IActivationFactory *sys_nav_factory = (IActivationFactory *)&sys_nav_factory_obj.vtbl;
+
 
 /* Windows.UI.ApplicationSettings.SettingsCommand */
 static const GUID IID_ISettingsCommandFactory_local =
@@ -469,47 +494,52 @@ static const GUID IID_IUICommand_local =
 struct settings_cmd_obj
 {
     const void **vtbl;
-    LONG ref;
+    struct winrt_obj core;
     HSTRING label;
     IInspectable *id;
     IUnknown *handler;
 };
 
+static void WINAPI settings_cmd_destroy( struct winrt_obj *obj )
+{
+    struct settings_cmd_obj *impl = CONTAINING_RECORD( obj, struct settings_cmd_obj, core );
+
+    if (impl->label) WindowsDeleteString( impl->label );
+    if (impl->id) IInspectable_Release( impl->id );
+    if (impl->handler) IUnknown_Release( impl->handler );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry settings_cmd_faces[] =
+{
+    { &IID_IUICommand_local, offsetof( struct settings_cmd_obj, vtbl ) },
+};
+static const GUID *const settings_cmd_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type settings_cmd_type =
+{
+    "Windows.UI.ApplicationSettings.SettingsCommand",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, settings_cmd_destroy, settings_cmd_reject_iids, ARRAY_SIZE( settings_cmd_reject_iids ),
+    settings_cmd_faces, ARRAY_SIZE( settings_cmd_faces ),
+};
+
 static HRESULT WINAPI settings_cmd_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    struct settings_cmd_obj *impl = iface;
+    struct settings_cmd_obj *impl = CONTAINING_RECORD( iface, struct settings_cmd_obj, vtbl );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IUICommand_local ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI settings_cmd_AddRef( void *iface )
 {
-    struct settings_cmd_obj *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    struct settings_cmd_obj *impl = CONTAINING_RECORD( iface, struct settings_cmd_obj, vtbl );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI settings_cmd_Release( void *iface )
 {
-    struct settings_cmd_obj *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->label) WindowsDeleteString( impl->label );
-        if (impl->id) IInspectable_Release( impl->id );
-        if (impl->handler) IUnknown_Release( impl->handler );
-        free( impl );
-    }
-    return ref;
+    struct settings_cmd_obj *impl = CONTAINING_RECORD( iface, struct settings_cmd_obj, vtbl );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI settings_cmd_GetIids( void *iface, ULONG *count, IID **iids )
@@ -602,7 +632,7 @@ static HRESULT settings_cmd_create( IInspectable *id, HSTRING label, IUnknown *h
     if (!out) return E_POINTER;
     if (!(obj = calloc( 1, sizeof(*obj) ))) return E_OUTOFMEMORY;
     obj->vtbl = settings_cmd_vtbl;
-    obj->ref = 1;
+    winrt_obj_init_flat( &obj->core, &settings_cmd_type, &obj->vtbl );
     if (label) WindowsDuplicateString( label, &obj->label );
     if (id) { obj->id = id; IInspectable_AddRef( id ); }
     if (handler) { obj->handler = handler; IUnknown_AddRef( handler ); }
@@ -616,31 +646,38 @@ static const GUID IID_ITaskbarManagerStatics_local =
 static const GUID IID_ITaskbarManager_local =
     { 0x87490a19, 0x1ad9, 0x49f4, { 0xb2, 0xe8, 0x86, 0x73, 0x8d, 0xc5, 0xac, 0x40 } };
 
-struct taskbar_mgr_obj { const void **vtbl; LONG ref; };
+struct taskbar_mgr_obj { const void **vtbl; struct winrt_obj core; };
 static const void *taskbar_mgr_vtbl[];
+
+static void WINAPI taskbar_mgr_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct taskbar_mgr_obj, core ) );
+}
+
+static const struct winrt_flat_face_entry taskbar_mgr_faces[] =
+{
+    { &IID_ITaskbarManager_local, offsetof( struct taskbar_mgr_obj, vtbl ) },
+};
+static const GUID *const taskbar_mgr_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type taskbar_mgr_type =
+{
+    "Windows.UI.Shell.TaskbarManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, taskbar_mgr_destroy, taskbar_mgr_reject_iids, ARRAY_SIZE( taskbar_mgr_reject_iids ),
+    taskbar_mgr_faces, ARRAY_SIZE( taskbar_mgr_faces ),
+};
 
 static HRESULT WINAPI taskbar_mgr_QI( void *iface, REFIID iid, void **out )
 {
+    struct taskbar_mgr_obj *obj = CONTAINING_RECORD( iface, struct taskbar_mgr_obj, vtbl );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ITaskbarManager_local ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct taskbar_mgr_obj *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &obj->core, obj->core.base, iid, out );
 }
-static ULONG WINAPI taskbar_mgr_AddRef( void *iface ) { return InterlockedIncrement( &((struct taskbar_mgr_obj *)iface)->ref ); }
+static ULONG WINAPI taskbar_mgr_AddRef( void *iface ) { return winrt_obj_addref( &((struct taskbar_mgr_obj *)iface)->core ); }
 static ULONG WINAPI taskbar_mgr_Release( void *iface )
 {
     struct taskbar_mgr_obj *obj = iface;
-    ULONG r = InterlockedDecrement( &obj->ref );
-    if (!r) free( obj );
-    return r;
+    return winrt_obj_release( &obj->core );
 }
 static HRESULT WINAPI taskbar_mgr_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI taskbar_mgr_GetRuntimeClassName( void *iface, HSTRING *n )
@@ -676,28 +713,44 @@ static HRESULT taskbar_mgr_create( void **out )
     if (!out) return E_POINTER;
     if (!(obj = calloc( 1, sizeof(*obj) ))) return E_OUTOFMEMORY;
     obj->vtbl = taskbar_mgr_vtbl;
-    obj->ref = 1;
-    *out = obj;
+    winrt_obj_init_flat( &obj->core, &taskbar_mgr_type, &obj->vtbl );
+    *out = &obj->vtbl;
     return S_OK;
 }
+
+struct taskbar_mgr_factory_t
+{
+    const void **vtbl;
+    struct winrt_obj core;
+};
+static struct taskbar_mgr_factory_t taskbar_mgr_factory_obj;
+
+static const struct winrt_flat_face_entry taskbar_mgr_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct taskbar_mgr_factory_t, vtbl ) },
+    { &IID_ITaskbarManagerStatics_local, offsetof( struct taskbar_mgr_factory_t, vtbl ) },
+};
+static const struct winrt_type taskbar_mgr_factory_type =
+{
+    "Windows.UI.Shell.TaskbarManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    taskbar_mgr_factory_faces, ARRAY_SIZE( taskbar_mgr_factory_faces ),
+};
 
 static HRESULT WINAPI taskbar_mgr_factory_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_ITaskbarManagerStatics_local ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &taskbar_mgr_factory_obj.core, taskbar_mgr_factory_obj.vtbl, iid, out );
 }
-static ULONG WINAPI taskbar_mgr_factory_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI taskbar_mgr_factory_Release( IActivationFactory *iface ) { return 1; }
+static ULONG WINAPI taskbar_mgr_factory_AddRef( IActivationFactory *iface )
+{
+    return winrt_obj_addref( &taskbar_mgr_factory_obj.core );
+}
+static ULONG WINAPI taskbar_mgr_factory_Release( IActivationFactory *iface )
+{
+    return winrt_obj_release( &taskbar_mgr_factory_obj.core );
+}
 static HRESULT WINAPI taskbar_mgr_factory_GetIids( IActivationFactory *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI taskbar_mgr_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
 {
@@ -724,8 +777,8 @@ static const void *taskbar_mgr_factory_vtbl[] =
     taskbar_mgr_factory_ActivateInstance,
     taskbar_mgr_factory_GetDefault,
 };
-static struct { const void **vtbl; } taskbar_mgr_factory_obj = { taskbar_mgr_factory_vtbl };
-static IActivationFactory *taskbar_mgr_factory = (IActivationFactory *)&taskbar_mgr_factory_obj;
+static struct taskbar_mgr_factory_t taskbar_mgr_factory_obj = { taskbar_mgr_factory_vtbl };
+static IActivationFactory *taskbar_mgr_factory = (IActivationFactory *)&taskbar_mgr_factory_obj.vtbl;
 
 /* Windows.UI.Shell.FocusSessionManager & Windows.UI.Shell.FocusSession */
 static const GUID IID_IFocusSessionManagerStatics_local =
@@ -738,7 +791,7 @@ static const GUID IID_IFocusSession_local =
 struct focus_session_mgr_obj
 {
     const void **vtbl;
-    LONG ref;
+    struct winrt_obj core;
     boolean active;
     LONG next_id;
     struct focus_session_obj *current;
@@ -747,7 +800,7 @@ struct focus_session_mgr_obj
 struct focus_session_obj
 {
     const void **vtbl;
-    LONG ref;
+    struct winrt_obj core;
     WCHAR id[64];
     struct focus_session_mgr_obj *mgr;
 };
@@ -755,35 +808,59 @@ struct focus_session_obj
 static const void *focus_session_vtbl[];
 static const void *focus_session_mgr_vtbl[];
 
+static void WINAPI focus_session_destroy( struct winrt_obj *obj )
+{
+    struct focus_session_obj *session = CONTAINING_RECORD( obj, struct focus_session_obj, core );
+    if (session->mgr) winrt_obj_release( &session->mgr->core );
+    free( session );
+}
+
+static const struct winrt_flat_face_entry focus_session_faces[] =
+{
+    { &IID_IFocusSession_local, offsetof( struct focus_session_obj, vtbl ) },
+};
+static const GUID *const focus_session_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type focus_session_type =
+{
+    "Windows.UI.Shell.FocusSession",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, focus_session_destroy, focus_session_reject_iids, ARRAY_SIZE( focus_session_reject_iids ),
+    focus_session_faces, ARRAY_SIZE( focus_session_faces ),
+};
+
+static void WINAPI focus_mgr_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct focus_session_mgr_obj, core ) );
+}
+
+static const struct winrt_flat_face_entry focus_mgr_faces[] =
+{
+    { &IID_IFocusSessionManager_local, offsetof( struct focus_session_mgr_obj, vtbl ) },
+};
+static const GUID *const focus_mgr_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type focus_mgr_type =
+{
+    "Windows.UI.Shell.FocusSessionManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, focus_mgr_destroy, focus_mgr_reject_iids, ARRAY_SIZE( focus_mgr_reject_iids ),
+    focus_mgr_faces, ARRAY_SIZE( focus_mgr_faces ),
+};
+
 static HRESULT WINAPI focus_session_QI( void *iface, REFIID iid, void **out )
 {
+    struct focus_session_obj *obj = CONTAINING_RECORD( iface, struct focus_session_obj, vtbl );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IFocusSession_local ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct focus_session_obj *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &obj->core, obj->core.base, iid, out );
 }
 static ULONG WINAPI focus_session_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct focus_session_obj *)iface)->ref );
+    struct focus_session_obj *obj = CONTAINING_RECORD( iface, struct focus_session_obj, vtbl );
+    return winrt_obj_addref( &obj->core );
 }
 static ULONG WINAPI focus_session_Release( void *iface )
 {
-    struct focus_session_obj *obj = iface;
-    ULONG r = InterlockedDecrement( &obj->ref );
-    if (!r)
-    {
-        if (obj->mgr) InterlockedDecrement( &obj->mgr->ref );
-        free( obj );
-    }
-    return r;
+    struct focus_session_obj *obj = CONTAINING_RECORD( iface, struct focus_session_obj, vtbl );
+    return winrt_obj_release( &obj->core );
 }
 static HRESULT WINAPI focus_session_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -818,38 +895,28 @@ static struct focus_session_obj *focus_session_create( struct focus_session_mgr_
     struct focus_session_obj *obj = calloc( 1, sizeof(*obj) );
     if (!obj) return NULL;
     obj->vtbl = focus_session_vtbl;
-    obj->ref = 1;
+    winrt_obj_init_flat( &obj->core, &focus_session_type, &obj->vtbl );
     lstrcpynW( obj->id, id, ARRAY_SIZE(obj->id) );
     obj->mgr = mgr;
-    if (mgr) InterlockedIncrement( &mgr->ref );
+    if (mgr) winrt_obj_addref( &mgr->core );
     return obj;
 }
 
 static HRESULT WINAPI focus_mgr_QI( void *iface, REFIID iid, void **out )
 {
+    struct focus_session_mgr_obj *obj = CONTAINING_RECORD( iface, struct focus_session_mgr_obj, vtbl );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IFocusSessionManager_local ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct focus_session_mgr_obj *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &obj->core, obj->core.base, iid, out );
 }
 static ULONG WINAPI focus_mgr_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct focus_session_mgr_obj *)iface)->ref );
+    struct focus_session_mgr_obj *obj = CONTAINING_RECORD( iface, struct focus_session_mgr_obj, vtbl );
+    return winrt_obj_addref( &obj->core );
 }
 static ULONG WINAPI focus_mgr_Release( void *iface )
 {
-    struct focus_session_mgr_obj *obj = iface;
-    ULONG r = InterlockedDecrement( &obj->ref );
-    if (!r) free( obj );
-    return r;
+    struct focus_session_mgr_obj *obj = CONTAINING_RECORD( iface, struct focus_session_mgr_obj, vtbl );
+    return winrt_obj_release( &obj->core );
 }
 static HRESULT WINAPI focus_mgr_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -920,28 +987,41 @@ static const void *focus_session_mgr_vtbl[] =
     focus_mgr_remove_IsFocusActiveChanged,
 };
 
-static struct focus_session_mgr_obj focus_session_mgr_singleton = { focus_session_mgr_vtbl, 1, FALSE, 0, NULL };
+static struct focus_session_mgr_obj focus_session_mgr_singleton = { focus_session_mgr_vtbl };
 
-static struct focus_mgr_factory_impl { const void **vtbl_act; const void **vtbl_stat; } focus_mgr_factory_obj;
+struct focus_mgr_factory_impl
+{
+    const void **vtbl_act;
+    const void **vtbl_stat;
+    struct winrt_obj core;
+};
+static struct focus_mgr_factory_impl focus_mgr_factory_obj;
+
+static const struct winrt_flat_face_entry focus_mgr_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct focus_mgr_factory_impl, vtbl_act ) },
+    { &IID_IFocusSessionManagerStatics_local, offsetof( struct focus_mgr_factory_impl, vtbl_stat ) },
+};
+static const struct winrt_type focus_mgr_factory_type =
+{
+    "Windows.UI.Shell.FocusSessionManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, NULL, 0,
+    focus_mgr_factory_faces, ARRAY_SIZE( focus_mgr_factory_faces ),
+};
 
 static HRESULT WINAPI focus_mgr_factory_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &focus_mgr_factory_obj.vtbl_act;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IFocusSessionManagerStatics_local ))
-    {
-        *out = &focus_mgr_factory_obj.vtbl_stat;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &focus_mgr_factory_obj.core, focus_mgr_factory_obj.vtbl_act, iid, out );
+}
+static ULONG WINAPI focus_mgr_factory_AddRef( void *iface )
+{
+    return winrt_obj_addref( &focus_mgr_factory_obj.core );
+}
+static ULONG WINAPI focus_mgr_factory_Release( void *iface )
+{
+    return winrt_obj_release( &focus_mgr_factory_obj.core );
 }
 static HRESULT WINAPI focus_mgr_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *n )
 {
@@ -950,15 +1030,15 @@ static HRESULT WINAPI focus_mgr_factory_GetRuntimeClassName( IActivationFactory 
 static HRESULT WINAPI focus_mgr_factory_ActivateInstance( IActivationFactory *iface, IInspectable **out )
 {
     if (!out) return E_POINTER;
-    InterlockedIncrement( &focus_session_mgr_singleton.ref );
-    *out = (IInspectable *)&focus_session_mgr_singleton;
+    winrt_obj_addref( &focus_session_mgr_singleton.core );
+    *out = (IInspectable *)&focus_session_mgr_singleton.vtbl;
     return S_OK;
 }
 static HRESULT WINAPI focus_mgr_statics_GetDefault( void *iface, void **out )
 {
     if (!out) return E_POINTER;
-    InterlockedIncrement( &focus_session_mgr_singleton.ref );
-    *out = &focus_session_mgr_singleton;
+    winrt_obj_addref( &focus_session_mgr_singleton.core );
+    *out = &focus_session_mgr_singleton.vtbl;
     return S_OK;
 }
 static HRESULT WINAPI focus_mgr_statics_IsSupported( void *iface, boolean *val )
@@ -970,8 +1050,8 @@ static HRESULT WINAPI focus_mgr_statics_IsSupported( void *iface, boolean *val )
 static const void *focus_mgr_act_vtbl[] =
 {
     focus_mgr_factory_QI,
-    taskbar_mgr_factory_AddRef,
-    taskbar_mgr_factory_Release,
+    focus_mgr_factory_AddRef,
+    focus_mgr_factory_Release,
     taskbar_mgr_factory_GetIids,
     focus_mgr_factory_GetRuntimeClassName,
     taskbar_mgr_factory_GetTrustLevel,
@@ -980,8 +1060,8 @@ static const void *focus_mgr_act_vtbl[] =
 static const void *focus_mgr_stat_vtbl[] =
 {
     focus_mgr_factory_QI,
-    taskbar_mgr_factory_AddRef,
-    taskbar_mgr_factory_Release,
+    focus_mgr_factory_AddRef,
+    focus_mgr_factory_Release,
     taskbar_mgr_factory_GetIids,
     focus_mgr_factory_GetRuntimeClassName,
     taskbar_mgr_factory_GetTrustLevel,
@@ -997,27 +1077,42 @@ static const GUID IID_IJumpListStatics_local =
 
 static const void *jumplist_act_vtbl[];
 static const void *jumplist_stat_vtbl[];
-static struct { const void **vtbl_act; const void **vtbl_stat; } jumplist_factory_obj =
+struct jumplist_factory_t
+{
+    const void **vtbl_act;
+    const void **vtbl_stat;
+    struct winrt_obj core;
+};
+static struct jumplist_factory_t jumplist_factory_obj =
     { jumplist_act_vtbl, jumplist_stat_vtbl };
+
+static const struct winrt_flat_face_entry jumplist_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct jumplist_factory_t, vtbl_act ) },
+    { &IID_IJumpListStatics_local, offsetof( struct jumplist_factory_t, vtbl_stat ) },
+};
+static const GUID *const jumplist_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type jumplist_factory_type =
+{
+    "Windows.UI.StartScreen.JumpList",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, jumplist_factory_reject_iids, ARRAY_SIZE( jumplist_factory_reject_iids ),
+    jumplist_factory_faces, ARRAY_SIZE( jumplist_factory_faces ),
+};
 
 static HRESULT WINAPI jumplist_factory_QI( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &jumplist_factory_obj.vtbl_act;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IJumpListStatics_local ))
-    {
-        *out = &jumplist_factory_obj.vtbl_stat;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &jumplist_factory_obj.core,
+                         jumplist_factory_obj.vtbl_act, iid, out );
+}
+static ULONG WINAPI jumplist_factory_AddRef( void *iface )
+{
+    return winrt_obj_addref( &jumplist_factory_obj.core );
+}
+static ULONG WINAPI jumplist_factory_Release( void *iface )
+{
+    return winrt_obj_release( &jumplist_factory_obj.core );
 }
 static HRESULT WINAPI jumplist_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1041,8 +1136,8 @@ static HRESULT WINAPI jumplist_IsSupported( void *iface, boolean *result )
 static const void *jumplist_act_vtbl[] =
 {
     jumplist_factory_QI,
-    taskbar_mgr_factory_AddRef,
-    taskbar_mgr_factory_Release,
+    jumplist_factory_AddRef,
+    jumplist_factory_Release,
     taskbar_mgr_factory_GetIids,
     jumplist_GetRuntimeClassName,
     taskbar_mgr_factory_GetTrustLevel,
@@ -1051,8 +1146,8 @@ static const void *jumplist_act_vtbl[] =
 static const void *jumplist_stat_vtbl[] =
 {
     jumplist_factory_QI,
-    taskbar_mgr_factory_AddRef,
-    taskbar_mgr_factory_Release,
+    jumplist_factory_AddRef,
+    jumplist_factory_Release,
     taskbar_mgr_factory_GetIids,
     jumplist_GetRuntimeClassName,
     taskbar_mgr_factory_GetTrustLevel,
@@ -1064,39 +1159,47 @@ static IActivationFactory *jumplist_factory = (IActivationFactory *)&jumplist_fa
 static const void *sc_act_vtbl[];
 static const void *sc_fac_vtbl[];
 static const void *sc_stat_vtbl[];
-static struct {
+struct settings_cmd_factory_obj_t
+{
     const void **vtbl_act;
     const void **vtbl_fac;
     const void **vtbl_stat;
-} settings_cmd_factory_obj = { sc_act_vtbl, sc_fac_vtbl, sc_stat_vtbl };
+    struct winrt_obj core;
+};
+static struct settings_cmd_factory_obj_t settings_cmd_factory_obj =
+    { sc_act_vtbl, sc_fac_vtbl, sc_stat_vtbl };
+
+static const struct winrt_flat_face_entry settings_cmd_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct settings_cmd_factory_obj_t, vtbl_act ) },
+    { &IID_ISettingsCommandFactory_local, offsetof( struct settings_cmd_factory_obj_t, vtbl_fac ) },
+    { &IID_ISettingsCommandStatics_local, offsetof( struct settings_cmd_factory_obj_t, vtbl_stat ) },
+};
+static const GUID *const settings_cmd_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type settings_cmd_factory_type =
+{
+    "Windows.UI.ApplicationSettings.SettingsCommand",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    settings_cmd_factory_reject_iids, ARRAY_SIZE( settings_cmd_factory_reject_iids ),
+    settings_cmd_factory_faces, ARRAY_SIZE( settings_cmd_factory_faces ),
+};
 
 static HRESULT WINAPI sc_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &settings_cmd_factory_obj.vtbl_act;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ISettingsCommandFactory_local ))
-    {
-        *out = &settings_cmd_factory_obj.vtbl_fac;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ISettingsCommandStatics_local ))
-    {
-        *out = &settings_cmd_factory_obj.vtbl_stat;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &settings_cmd_factory_obj.core,
+                         settings_cmd_factory_obj.vtbl_act, iid, out );
 }
 
-static ULONG WINAPI sc_factory_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI sc_factory_Release( void *iface ) { return 1; }
+static ULONG WINAPI sc_factory_AddRef( void *iface )
+{
+    return winrt_obj_addref( &settings_cmd_factory_obj.core );
+}
+static ULONG WINAPI sc_factory_Release( void *iface )
+{
+    return winrt_obj_release( &settings_cmd_factory_obj.core );
+}
 static HRESULT WINAPI sc_factory_ActivateInstance( void *iface, IInspectable **out )
 {
     return settings_cmd_create( NULL, NULL, NULL, (void **)out );
@@ -1151,50 +1254,56 @@ static IActivationFactory *settings_cmd_factory = (IActivationFactory *)&setting
  * apps put on the AccountsSettingsPane command vectors to expose a web account
  * provider.  The projection reaches it through IWebAccountProviderCommandFactory
  * (the parameterized-constructor factory interface), not IActivationFactory. */
-static const GUID IID_IWebAccountProviderCommandFactory_local =
+static const GUID IID_IWebAccountProviderCommandFactory =
     { 0xd5658a1b, 0xb176, 0x4776, { 0x84, 0x69, 0xa9, 0xd3, 0xff, 0x0b, 0x3f, 0x59 } };
 
 struct wapc_obj
 {
     const void **vtbl;
-    LONG ref;
+    struct winrt_obj core;
     IInspectable *provider;
     IUnknown *handler;
 };
 
+static void WINAPI wapc_destroy( struct winrt_obj *obj )
+{
+    struct wapc_obj *impl = CONTAINING_RECORD( obj, struct wapc_obj, core );
+
+    if (impl->provider) IInspectable_Release( impl->provider );
+    if (impl->handler) IUnknown_Release( impl->handler );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry wapc_faces[] =
+{
+    { NULL, offsetof( struct wapc_obj, vtbl ) },
+};
+static const GUID *const wapc_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type wapc_type =
+{
+    "Windows.UI.ApplicationSettings.WebAccountProviderCommand",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, wapc_destroy, wapc_reject_iids, ARRAY_SIZE( wapc_reject_iids ),
+    wapc_faces, ARRAY_SIZE( wapc_faces ),
+};
+
 static HRESULT WINAPI wapc_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    struct wapc_obj *impl = iface;
+    struct wapc_obj *impl = CONTAINING_RECORD( iface, struct wapc_obj, vtbl );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
 
 static ULONG WINAPI wapc_AddRef( void *iface )
 {
-    struct wapc_obj *impl = iface;
-    return InterlockedIncrement( &impl->ref );
+    struct wapc_obj *impl = CONTAINING_RECORD( iface, struct wapc_obj, vtbl );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI wapc_Release( void *iface )
 {
-    struct wapc_obj *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->provider) IInspectable_Release( impl->provider );
-        if (impl->handler) IUnknown_Release( impl->handler );
-        free( impl );
-    }
-    return ref;
+    struct wapc_obj *impl = CONTAINING_RECORD( iface, struct wapc_obj, vtbl );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI wapc_GetIids( void *iface, ULONG *count, IID **iids )
@@ -1261,7 +1370,7 @@ static HRESULT wapc_create( IInspectable *provider, IUnknown *handler, void **ou
     if (!out) return E_POINTER;
     if (!(obj = calloc( 1, sizeof(*obj) ))) return E_OUTOFMEMORY;
     obj->vtbl = wapc_vtbl;
-    obj->ref = 1;
+    winrt_obj_init_flat( &obj->core, &wapc_type, &obj->vtbl );
     if (provider) { obj->provider = provider; IInspectable_AddRef( provider ); }
     if (handler) { obj->handler = handler; IUnknown_AddRef( handler ); }
     *out = obj;
@@ -1270,33 +1379,43 @@ static HRESULT wapc_create( IInspectable *provider, IUnknown *handler, void **ou
 
 static const void *wapc_act_vtbl[];
 static const void *wapc_fac_vtbl[];
-static struct {
+struct wapc_factory_t
+{
     const void **vtbl_act;
     const void **vtbl_fac;
-} wapc_factory_obj = { wapc_act_vtbl, wapc_fac_vtbl };
+    struct winrt_obj core;
+};
+static struct wapc_factory_t wapc_factory_obj = { wapc_act_vtbl, wapc_fac_vtbl };
 static IActivationFactory *wapc_factory = (IActivationFactory *)&wapc_factory_obj.vtbl_act;
+
+static const struct winrt_flat_face_entry wapc_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct wapc_factory_t, vtbl_act ) },
+    { &IID_IWebAccountProviderCommandFactory, offsetof( struct wapc_factory_t, vtbl_fac ) },
+};
+static const GUID *const wapc_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type wapc_factory_type =
+{
+    "Windows.UI.ApplicationSettings.WebAccountProviderCommand",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    wapc_factory_reject_iids, ARRAY_SIZE( wapc_factory_reject_iids ),
+    wapc_factory_faces, ARRAY_SIZE( wapc_factory_faces ),
+};
 
 static HRESULT WINAPI wapc_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IWebAccountProviderCommandFactory_local ))
-    {
-        *out = (void *)&wapc_factory_obj.vtbl_fac;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &wapc_factory_obj.core, wapc_factory_obj.vtbl_act, iid, out );
 }
-static ULONG WINAPI wapc_factory_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI wapc_factory_Release( IActivationFactory *iface ) { return 1; }
+static ULONG WINAPI wapc_factory_AddRef( IActivationFactory *iface )
+{
+    return winrt_obj_addref( &wapc_factory_obj.core );
+}
+static ULONG WINAPI wapc_factory_Release( IActivationFactory *iface )
+{
+    return winrt_obj_release( &wapc_factory_obj.core );
+}
 static HRESULT WINAPI wapc_factory_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
 {
     if (c) *c = 0;
@@ -1369,9 +1488,31 @@ struct asp_async_action
 {
     IAsyncAction IAsyncAction_iface;
     IAsyncInfo IAsyncInfo_iface;
-    LONG ref;
+    struct winrt_obj core;
     AsyncStatus status;
     IAsyncActionCompletedHandler *handler;
+};
+
+static void WINAPI asp_action_destroy( struct winrt_obj *obj )
+{
+    struct asp_async_action *This = CONTAINING_RECORD( obj, struct asp_async_action, core );
+
+    if (This->handler) IAsyncActionCompletedHandler_Release( This->handler );
+    free( This );
+}
+
+static const struct winrt_flat_face_entry asp_action_faces[] =
+{
+    { &IID_IAsyncAction, offsetof( struct asp_async_action, IAsyncAction_iface ) },
+    { &IID_IAsyncInfo, offsetof( struct asp_async_action, IAsyncInfo_iface ) },
+};
+static const GUID *const asp_action_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type asp_action_type =
+{
+    "Windows.Foundation.IAsyncAction",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, asp_action_destroy, asp_action_reject_iids, ARRAY_SIZE( asp_action_reject_iids ),
+    asp_action_faces, ARRAY_SIZE( asp_action_faces ),
 };
 
 static inline struct asp_async_action *asp_action_from_IAsyncAction( IAsyncAction *iface )
@@ -1388,41 +1529,19 @@ static HRESULT WINAPI asp_action_QueryInterface( IAsyncAction *iface, REFIID iid
 {
     struct asp_async_action *This = asp_action_from_IAsyncAction( iface );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAsyncAction ))
-    {
-        *out = &This->IAsyncAction_iface;
-        IAsyncAction_AddRef( &This->IAsyncAction_iface );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = &This->IAsyncInfo_iface;
-        IAsyncAction_AddRef( &This->IAsyncAction_iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
 }
 
 static ULONG WINAPI asp_action_AddRef( IAsyncAction *iface )
 {
     struct asp_async_action *This = asp_action_from_IAsyncAction( iface );
-    return InterlockedIncrement( &This->ref );
+    return winrt_obj_addref( &This->core );
 }
 
 static ULONG WINAPI asp_action_Release( IAsyncAction *iface )
 {
     struct asp_async_action *This = asp_action_from_IAsyncAction( iface );
-    ULONG ref = InterlockedDecrement( &This->ref );
-    if (!ref)
-    {
-        if (This->handler) IAsyncActionCompletedHandler_Release( This->handler );
-        free( This );
-    }
-    return ref;
+    return winrt_obj_release( &This->core );
 }
 
 static HRESULT WINAPI asp_action_GetIids( IAsyncAction *iface, ULONG *count, IID **iids )
@@ -1557,7 +1676,7 @@ static HRESULT asp_create_completed_action( IAsyncAction **out )
     if (!act) return E_OUTOFMEMORY;
     act->IAsyncAction_iface.lpVtbl = &asp_action_vtbl;
     act->IAsyncInfo_iface.lpVtbl = &asp_action_info_vtbl;
-    act->ref = 1;
+    winrt_obj_init_flat( &act->core, &asp_action_type, &act->IAsyncAction_iface );
     act->status = Completed;
     *out = &act->IAsyncAction_iface;
     return S_OK;
@@ -1566,56 +1685,72 @@ static HRESULT asp_create_completed_action( IAsyncAction **out )
 struct asp_vector
 {
     const void **vtbl;
-    LONG ref;
+    struct winrt_obj core;
     GUID iid;
     IUnknown **items;
     UINT32 count;
     UINT32 cap;
 };
 
-static HRESULT WINAPI asp_vector_QI( void *iface, REFIID iid, void **out )
+static void WINAPI asp_vector_destroy( struct winrt_obj *obj )
 {
-    struct asp_vector *This = (struct asp_vector *)iface;
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &This->iid ))
+    struct asp_vector *This = CONTAINING_RECORD( obj, struct asp_vector, core );
+    UINT32 i;
+
+    for (i = 0; i < This->count; i++)
+        if (This->items[i]) IUnknown_Release( This->items[i] );
+    free( This->items );
+    free( This );
+}
+
+static const struct winrt_flat_face_entry asp_vector_faces[] =
+{
+    { NULL, offsetof( struct asp_vector, vtbl ) },
+};
+static const struct winrt_type asp_vector_type =
+{
+    "Windows.Foundation.Collections.IVector`1",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, asp_vector_destroy, NULL, 0,
+    asp_vector_faces, ARRAY_SIZE( asp_vector_faces ),
+};
+
+static HRESULT WINAPI asp_vector_extra_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct asp_vector *This = CONTAINING_RECORD( obj, struct asp_vector, core );
+
+    if (IsEqualGUID( iid, &This->iid ))
     {
-        *out = This;
-        InterlockedIncrement( &This->ref );
+        *out = (void *)&This->vtbl;
+        winrt_obj_addref( obj );
         return S_OK;
     }
     *out = NULL;
     return E_NOINTERFACE;
 }
 
+static HRESULT WINAPI asp_vector_QI( void *iface, REFIID iid, void **out )
+{
+    struct asp_vector *This = CONTAINING_RECORD( iface, struct asp_vector, vtbl );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
+}
+
 static ULONG WINAPI asp_vector_AddRef( void *iface )
 {
-    struct asp_vector *This = (struct asp_vector *)iface;
-    return InterlockedIncrement( &This->ref );
+    struct asp_vector *This = CONTAINING_RECORD( iface, struct asp_vector, vtbl );
+    return winrt_obj_addref( &This->core );
 }
 
 static ULONG WINAPI asp_vector_Release( void *iface )
 {
-    struct asp_vector *This = (struct asp_vector *)iface;
-    ULONG ref = InterlockedDecrement( &This->ref );
-    if (!ref)
-    {
-        UINT32 i;
-        for (i = 0; i < This->count; i++)
-            if (This->items[i]) IUnknown_Release( This->items[i] );
-        free( This->items );
-        free( This );
-    }
-    return ref;
+    struct asp_vector *This = CONTAINING_RECORD( iface, struct asp_vector, vtbl );
+    return winrt_obj_release( &This->core );
 }
 
 static HRESULT WINAPI asp_vector_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    if (count) *count = 0;
-    if (iids) *iids = NULL;
-    return S_OK;
+    return winrt_obj_get_iids( &asp_vector_type, count, iids );
 }
 
 static HRESULT WINAPI asp_vector_GetRuntimeClassName( void *iface, HSTRING *name )
@@ -1794,7 +1929,8 @@ static struct asp_vector *asp_create_vector( REFIID iid )
     struct asp_vector *vec = calloc( 1, sizeof(*vec) );
     if (!vec) return NULL;
     vec->vtbl = asp_vector_vtbl;
-    vec->ref = 1;
+    winrt_obj_init_flat( &vec->core, &asp_vector_type, &vec->vtbl );
+    vec->core.tracker_face = asp_vector_extra_face;
     vec->iid = *iid;
     return vec;
 }
@@ -1802,38 +1938,44 @@ static struct asp_vector *asp_create_vector( REFIID iid )
 struct asp_deferral
 {
     const void **vtbl;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI asp_deferral_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct asp_deferral, core ) );
+}
+
+static const struct winrt_flat_face_entry asp_deferral_faces[] =
+{
+    { &IID_IAccountsSettingsPaneEventDeferral_local, offsetof( struct asp_deferral, vtbl ) },
+};
+static const GUID *const asp_deferral_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type asp_deferral_type =
+{
+    "Windows.UI.ApplicationSettings.AccountsSettingsPaneEventDeferral",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, asp_deferral_destroy, asp_deferral_reject_iids, ARRAY_SIZE( asp_deferral_reject_iids ),
+    asp_deferral_faces, ARRAY_SIZE( asp_deferral_faces ),
 };
 
 static HRESULT WINAPI asp_deferral_QI( void *iface, REFIID iid, void **out )
 {
-    struct asp_deferral *This = (struct asp_deferral *)iface;
+    struct asp_deferral *This = CONTAINING_RECORD( iface, struct asp_deferral, vtbl );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAccountsSettingsPaneEventDeferral_local ))
-    {
-        *out = This;
-        InterlockedIncrement( &This->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
 }
 
 static ULONG WINAPI asp_deferral_AddRef( void *iface )
 {
-    struct asp_deferral *This = (struct asp_deferral *)iface;
-    return InterlockedIncrement( &This->ref );
+    struct asp_deferral *This = CONTAINING_RECORD( iface, struct asp_deferral, vtbl );
+    return winrt_obj_addref( &This->core );
 }
 
 static ULONG WINAPI asp_deferral_Release( void *iface )
 {
-    struct asp_deferral *This = (struct asp_deferral *)iface;
-    ULONG ref = InterlockedDecrement( &This->ref );
-    if (!ref) free( This );
-    return ref;
+    struct asp_deferral *This = CONTAINING_RECORD( iface, struct asp_deferral, vtbl );
+    return winrt_obj_release( &This->core );
 }
 
 static HRESULT WINAPI asp_deferral_GetIids( void *iface, ULONG *count, IID **iids )
@@ -1874,7 +2016,7 @@ static const void *asp_deferral_vtbl[] =
 struct asp_commands_args
 {
     const void **vtbl;
-    LONG ref;
+    struct winrt_obj core;
     struct asp_vector *provider_commands;
     struct asp_vector *account_commands;
     struct asp_vector *credential_commands;
@@ -1882,44 +2024,49 @@ struct asp_commands_args
     HSTRING header_text;
 };
 
+static void WINAPI asp_args_destroy( struct winrt_obj *obj )
+{
+    struct asp_commands_args *This = CONTAINING_RECORD( obj, struct asp_commands_args, core );
+
+    if (This->provider_commands) asp_vector_Release( This->provider_commands );
+    if (This->account_commands) asp_vector_Release( This->account_commands );
+    if (This->credential_commands) asp_vector_Release( This->credential_commands );
+    if (This->commands) asp_vector_Release( This->commands );
+    if (This->header_text) WindowsDeleteString( This->header_text );
+    free( This );
+}
+
+static const struct winrt_flat_face_entry asp_args_faces[] =
+{
+    { &IID_IAccountsSettingsPaneCommandsRequestedEventArgs_local,
+      offsetof( struct asp_commands_args, vtbl ) },
+};
+static const GUID *const asp_args_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type asp_args_type =
+{
+    "Windows.UI.ApplicationSettings.AccountsSettingsPaneCommandsRequestedEventArgs",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, asp_args_destroy, asp_args_reject_iids, ARRAY_SIZE( asp_args_reject_iids ),
+    asp_args_faces, ARRAY_SIZE( asp_args_faces ),
+};
+
 static HRESULT WINAPI asp_args_QI( void *iface, REFIID iid, void **out )
 {
-    struct asp_commands_args *This = (struct asp_commands_args *)iface;
+    struct asp_commands_args *This = CONTAINING_RECORD( iface, struct asp_commands_args, vtbl );
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAccountsSettingsPaneCommandsRequestedEventArgs_local ))
-    {
-        *out = This;
-        InterlockedIncrement( &This->ref );
-        return S_OK;
-    }
-    WARN( "AccountsSettingsPaneCommandsRequestedEventArgs unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
 }
 
 static ULONG WINAPI asp_args_AddRef( void *iface )
 {
-    struct asp_commands_args *This = (struct asp_commands_args *)iface;
-    return InterlockedIncrement( &This->ref );
+    struct asp_commands_args *This = CONTAINING_RECORD( iface, struct asp_commands_args, vtbl );
+    return winrt_obj_addref( &This->core );
 }
 
 static ULONG WINAPI asp_args_Release( void *iface )
 {
-    struct asp_commands_args *This = (struct asp_commands_args *)iface;
-    ULONG ref = InterlockedDecrement( &This->ref );
-    if (!ref)
-    {
-        if (This->provider_commands) asp_vector_Release( This->provider_commands );
-        if (This->account_commands) asp_vector_Release( This->account_commands );
-        if (This->credential_commands) asp_vector_Release( This->credential_commands );
-        if (This->commands) asp_vector_Release( This->commands );
-        if (This->header_text) WindowsDeleteString( This->header_text );
-        free( This );
-    }
-    return ref;
+    struct asp_commands_args *This = CONTAINING_RECORD( iface, struct asp_commands_args, vtbl );
+    return winrt_obj_release( &This->core );
 }
 
 static HRESULT WINAPI asp_args_GetIids( void *iface, ULONG *count, IID **iids )
@@ -2001,8 +2148,8 @@ static HRESULT WINAPI asp_args_GetDeferral( void *iface, void **value )
     def = calloc( 1, sizeof(*def) );
     if (!def) return E_OUTOFMEMORY;
     def->vtbl = asp_deferral_vtbl;
-    def->ref = 1;
-    *value = def;
+    winrt_obj_init_flat( &def->core, &asp_deferral_type, &def->vtbl );
+    *value = &def->vtbl;
     return S_OK;
 }
 
@@ -2028,7 +2175,7 @@ static struct asp_commands_args *asp_create_commands_args( void )
     struct asp_commands_args *args = calloc( 1, sizeof(*args) );
     if (!args) return NULL;
     args->vtbl = asp_args_vtbl;
-    args->ref = 1;
+    winrt_obj_init_flat( &args->core, &asp_args_type, &args->vtbl );
     args->provider_commands = asp_create_vector( &IID_IVector_WebAccountProviderCommand_local );
     args->account_commands = asp_create_vector( &IID_IVector_WebAccountCommand_local );
     args->credential_commands = asp_create_vector( &IID_IVector_CredentialCommand_local );
@@ -2061,8 +2208,26 @@ static struct asp_handler_entry asp_handlers[32];
 static UINT32 asp_handler_count = 0;
 
 static const void *asp_pane_vtbl[];
-static struct { const void **vtbl; } asp_pane_singleton = { asp_pane_vtbl };
+struct asp_pane_obj_t
+{
+    const void **vtbl;
+    struct winrt_obj core;
+};
+static struct asp_pane_obj_t asp_pane_singleton = { asp_pane_vtbl };
 static LONG asp_next_cookie = 1;
+
+static const struct winrt_flat_face_entry asp_pane_faces[] =
+{
+    { &IID_IAccountsSettingsPane_local, offsetof( struct asp_pane_obj_t, vtbl ) },
+};
+static const GUID *const asp_pane_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type asp_pane_type =
+{
+    "Windows.UI.ApplicationSettings.AccountsSettingsPane",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, asp_pane_reject_iids, ARRAY_SIZE( asp_pane_reject_iids ),
+    asp_pane_faces, ARRAY_SIZE( asp_pane_faces ),
+};
 
 static void asp_fire_commands_requested( void )
 {
@@ -2103,23 +2268,15 @@ static void asp_fire_commands_requested( void )
 static HRESULT WINAPI asp_pane_QI( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAccountsSettingsPane_local ))
-    {
-        *out = &asp_pane_singleton;
-        return S_OK;
-    }
-    WARN( "AccountsSettingsPane unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &asp_pane_singleton.core, asp_pane_singleton.vtbl, iid, out );
 }
-static ULONG WINAPI asp_pane_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI asp_pane_Release( void *iface ) { return 1; }
+static ULONG WINAPI asp_pane_AddRef( void *iface ) { return winrt_obj_addref( &asp_pane_singleton.core ); }
+static ULONG WINAPI asp_pane_Release( void *iface ) { return winrt_obj_release( &asp_pane_singleton.core ); }
 static HRESULT WINAPI asp_pane_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    *count = 0; *iids = NULL; return S_OK;
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
 }
 static HRESULT WINAPI asp_pane_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -2185,54 +2342,58 @@ static const void *asp_act_vtbl[];
 static const void *asp_stat1_vtbl[];
 static const void *asp_stat2_vtbl[];
 static const void *asp_stat3_vtbl[];
-static struct {
+struct asp_factory_t
+{
     const void **vtbl_act;
     const void **vtbl_stat1;
     const void **vtbl_stat2;
     const void **vtbl_stat3;
-} asp_factory_obj = { asp_act_vtbl, asp_stat1_vtbl, asp_stat2_vtbl, asp_stat3_vtbl };
+    struct winrt_obj core;
+};
+static struct asp_factory_t asp_factory_obj =
+    { asp_act_vtbl, asp_stat1_vtbl, asp_stat2_vtbl, asp_stat3_vtbl };
+
+static const struct winrt_flat_face_entry asp_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct asp_factory_t, vtbl_act ) },
+    { &IID_IAccountsSettingsPaneStatics_local, offsetof( struct asp_factory_t, vtbl_stat1 ) },
+    { &IID_IAccountsSettingsPaneStatics2_local, offsetof( struct asp_factory_t, vtbl_stat2 ) },
+    { &IID_IAccountsSettingsPaneStatics3_local, offsetof( struct asp_factory_t, vtbl_stat3 ) },
+};
+static const GUID *const asp_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type asp_factory_type =
+{
+    "Windows.UI.ApplicationSettings.AccountsSettingsPane",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    asp_factory_reject_iids, ARRAY_SIZE( asp_factory_reject_iids ),
+    asp_factory_faces, ARRAY_SIZE( asp_factory_faces ),
+};
 
 static HRESULT WINAPI asp_factory_QI( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &asp_factory_obj.vtbl_act;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAccountsSettingsPaneStatics_local ))
-    {
-        *out = &asp_factory_obj.vtbl_stat1;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAccountsSettingsPaneStatics2_local ))
-    {
-        *out = &asp_factory_obj.vtbl_stat2;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAccountsSettingsPaneStatics3_local ))
-    {
-        *out = &asp_factory_obj.vtbl_stat3;
-        return S_OK;
-    }
-    WARN( "AccountsSettingsPane factory unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &asp_factory_obj.core, asp_factory_obj.vtbl_act, iid, out );
+}
+static ULONG WINAPI asp_factory_AddRef( void *iface )
+{
+    return winrt_obj_addref( &asp_factory_obj.core );
+}
+static ULONG WINAPI asp_factory_Release( void *iface )
+{
+    return winrt_obj_release( &asp_factory_obj.core );
 }
 static HRESULT WINAPI asp_factory_ActivateInstance( void *iface, IInspectable **out )
 {
     if (!out) return E_POINTER;
-    *out = (IInspectable *)&asp_pane_singleton;
+    *out = (IInspectable *)&asp_pane_singleton.vtbl;
     return S_OK;
 }
 static HRESULT WINAPI asp_stat1_GetForCurrentView( void *iface, void **out )
 {
     TRACE( "iface %p, out %p.\n", iface, out );
     if (!out) return E_POINTER;
-    *out = &asp_pane_singleton;
+    *out = (void *)&asp_pane_singleton.vtbl;
     return S_OK;
 }
 static HRESULT WINAPI asp_stat1_Show( void *iface )
@@ -2269,8 +2430,8 @@ static HRESULT WINAPI asp_stat3_ShowAddAccountForUserAsync( void *iface, void *u
 static const void *asp_act_vtbl[] =
 {
     asp_factory_QI,
-    asp_pane_AddRef,
-    asp_pane_Release,
+    asp_factory_AddRef,
+    asp_factory_Release,
     asp_pane_GetIids,
     asp_pane_GetRuntimeClassName,
     asp_pane_GetTrustLevel,
@@ -2279,8 +2440,8 @@ static const void *asp_act_vtbl[] =
 static const void *asp_stat1_vtbl[] =
 {
     asp_factory_QI,
-    asp_pane_AddRef,
-    asp_pane_Release,
+    asp_factory_AddRef,
+    asp_factory_Release,
     asp_pane_GetIids,
     asp_pane_GetRuntimeClassName,
     asp_pane_GetTrustLevel,
@@ -2290,8 +2451,8 @@ static const void *asp_stat1_vtbl[] =
 static const void *asp_stat2_vtbl[] =
 {
     asp_factory_QI,
-    asp_pane_AddRef,
-    asp_pane_Release,
+    asp_factory_AddRef,
+    asp_factory_Release,
     asp_pane_GetIids,
     asp_pane_GetRuntimeClassName,
     asp_pane_GetTrustLevel,
@@ -2301,8 +2462,8 @@ static const void *asp_stat2_vtbl[] =
 static const void *asp_stat3_vtbl[] =
 {
     asp_factory_QI,
-    asp_pane_AddRef,
-    asp_pane_Release,
+    asp_factory_AddRef,
+    asp_factory_Release,
     asp_pane_GetIids,
     asp_pane_GetRuntimeClassName,
     asp_pane_GetTrustLevel,
@@ -2326,29 +2487,43 @@ struct ink_color { BYTE A, R, G, B; };
 struct ink_pencil_props
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     DOUBLE opacity;
+};
+
+static void WINAPI ink_pencil_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct ink_pencil_props, core ) );
+}
+
+static const struct winrt_flat_face_entry ink_pencil_faces[] =
+{
+    { &IID_IInkDrawingAttributesPencilProperties, offsetof( struct ink_pencil_props, vtbl ) },
+};
+static const GUID *const ink_pencil_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ink_pencil_type =
+{
+    "Windows.UI.Input.Inking.InkDrawingAttributesPencilProperties",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ink_pencil_destroy, ink_pencil_reject_iids, ARRAY_SIZE( ink_pencil_reject_iids ),
+    ink_pencil_faces, ARRAY_SIZE( ink_pencil_faces ),
 };
 
 static HRESULT WINAPI ink_pencil_QI( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkDrawingAttributesPencilProperties ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct ink_pencil_props *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct ink_pencil_props *p = CONTAINING_RECORD( iface, struct ink_pencil_props, vtbl );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &p->core, p->core.base, iid, out );
 }
-static ULONG WINAPI ink_pencil_AddRef( void *iface ) { return InterlockedIncrement( &((struct ink_pencil_props *)iface)->ref ); }
+static ULONG WINAPI ink_pencil_AddRef( void *iface )
+{
+    struct ink_pencil_props *p = CONTAINING_RECORD( iface, struct ink_pencil_props, vtbl );
+    return winrt_obj_addref( &p->core );
+}
 static ULONG WINAPI ink_pencil_Release( void *iface )
 {
-    struct ink_pencil_props *p = iface;
-    ULONG r = InterlockedDecrement( &p->ref );
-    if (!r) free( p );
-    return r;
+    struct ink_pencil_props *p = CONTAINING_RECORD( iface, struct ink_pencil_props, vtbl );
+    return winrt_obj_release( &p->core );
 }
 static HRESULT WINAPI ink_pencil_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI ink_pencil_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.InkDrawingAttributesPencilProperties", 60, n ); }
@@ -2368,7 +2543,7 @@ struct ink_drawing_attrs
     const void *vtbl2;
     const void *vtbl3;
     const void *vtbl4;
-    LONG ref;
+    struct winrt_obj core;
     struct ink_color color;
     INT32 pen_tip;
     struct ink_size size;
@@ -2395,37 +2570,41 @@ static struct ink_drawing_attrs *ink_da_from_iface( void *iface )
     return CONTAINING_RECORD( iface, struct ink_drawing_attrs, vtbl4 );
 }
 
+static void WINAPI ink_da_destroy( struct winrt_obj *obj )
+{
+    struct ink_drawing_attrs *impl = CONTAINING_RECORD( obj, struct ink_drawing_attrs, core );
+
+    if (impl->pencil) ink_pencil_Release( (void *)impl->pencil );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry ink_da_faces[] =
+{
+    { &IID_IInkDrawingAttributes, offsetof( struct ink_drawing_attrs, vtbl1 ) },
+    { &IID_IInkDrawingAttributes2, offsetof( struct ink_drawing_attrs, vtbl2 ) },
+    { &IID_IInkDrawingAttributes3, offsetof( struct ink_drawing_attrs, vtbl3 ) },
+    { &IID_IInkDrawingAttributes4, offsetof( struct ink_drawing_attrs, vtbl4 ) },
+};
+static const GUID *const ink_da_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ink_da_type =
+{
+    "Windows.UI.Input.Inking.InkDrawingAttributes",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ink_da_destroy, ink_da_reject_iids, ARRAY_SIZE( ink_da_reject_iids ),
+    ink_da_faces, ARRAY_SIZE( ink_da_faces ),
+};
+
 static HRESULT WINAPI ink_da_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct ink_drawing_attrs *impl = ink_da_from_iface( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkDrawingAttributes ))
-        *out = &impl->vtbl1;
-    else if (IsEqualGUID( iid, &IID_IInkDrawingAttributes2 ))
-        *out = &impl->vtbl2;
-    else if (IsEqualGUID( iid, &IID_IInkDrawingAttributes3 ))
-        *out = &impl->vtbl3;
-    else if (IsEqualGUID( iid, &IID_IInkDrawingAttributes4 ))
-        *out = &impl->vtbl4;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    InterlockedIncrement( &impl->ref );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, impl->core.base, iid, out );
 }
-static ULONG WINAPI ink_da_AddRef( void *iface ) { return InterlockedIncrement( &ink_da_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_da_AddRef( void *iface ) { return winrt_obj_addref( &ink_da_from_iface( iface )->core ); }
 static ULONG WINAPI ink_da_Release( void *iface )
 {
     struct ink_drawing_attrs *impl = ink_da_from_iface( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->pencil) ink_pencil_Release( impl->pencil );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI ink_da_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI ink_da_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.InkDrawingAttributes", 44, n ); }
@@ -2459,7 +2638,7 @@ static HRESULT WINAPI ink_da_get_PencilProperties( void *iface, void **v )
         struct ink_pencil_props *created = calloc( 1, sizeof(*created) );
         if (!created) return E_OUTOFMEMORY;
         created->vtbl = ink_pencil_vtbl;
-        created->ref = 1;
+        winrt_obj_init_flat( &created->core, &ink_pencil_type, &created->vtbl );
         created->opacity = 1.0;
         pencil = InterlockedCompareExchangePointer( (void **)&impl->pencil, created, NULL );
         if (pencil)
@@ -2467,8 +2646,8 @@ static HRESULT WINAPI ink_da_get_PencilProperties( void *iface, void **v )
         else
             pencil = created;
     }
-    InterlockedIncrement( &pencil->ref );
-    *v = pencil;
+    winrt_obj_addref( &pencil->core );
+    *v = (void *)&pencil->vtbl;
     return S_OK;
 }
 
@@ -2511,7 +2690,7 @@ static struct ink_drawing_attrs *ink_da_create( INT32 kind )
     impl->vtbl2 = ink_da2_vtbl;
     impl->vtbl3 = ink_da3_vtbl;
     impl->vtbl4 = ink_da4_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &ink_da_type, &impl->vtbl1 );
     impl->color.A = 255;
     impl->size.Width = 2.0f;
     impl->size.Height = 2.0f;
@@ -2521,24 +2700,42 @@ static struct ink_drawing_attrs *ink_da_create( INT32 kind )
     return impl;
 }
 
-struct ink_da_factory { const void *vtbl_act; const void *vtbl_stat; };
+struct ink_da_factory
+{
+    const void *vtbl_act;
+    const void *vtbl_stat;
+    struct winrt_obj core;
+};
 static struct ink_da_factory ink_da_factory_obj;
+
+static const struct winrt_flat_face_entry ink_da_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct ink_da_factory, vtbl_act ) },
+    { &IID_IInkDrawingAttributesStatics, offsetof( struct ink_da_factory, vtbl_stat ) },
+};
+static const GUID *const ink_da_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ink_da_factory_type =
+{
+    "Windows.UI.Input.Inking.InkDrawingAttributes",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    ink_da_factory_reject_iids, ARRAY_SIZE( ink_da_factory_reject_iids ),
+    ink_da_factory_faces, ARRAY_SIZE( ink_da_factory_faces ),
+};
+
 static HRESULT WINAPI ink_da_factory_QI( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-        *out = &ink_da_factory_obj.vtbl_act;
-    else if (IsEqualGUID( iid, &IID_IInkDrawingAttributesStatics ))
-        *out = &ink_da_factory_obj.vtbl_stat;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &ink_da_factory_obj.core, ink_da_factory_obj.vtbl_act, iid, out );
 }
-static ULONG WINAPI ink_da_factory_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI ink_da_factory_Release( void *iface ) { return 1; }
+static ULONG WINAPI ink_da_factory_AddRef( void *iface )
+{
+    return winrt_obj_addref( &ink_da_factory_obj.core );
+}
+static ULONG WINAPI ink_da_factory_Release( void *iface )
+{
+    return winrt_obj_release( &ink_da_factory_obj.core );
+}
 static HRESULT WINAPI ink_da_factory_ActivateInstance( void *iface, IInspectable **out )
 {
     struct ink_drawing_attrs *impl;
@@ -2601,7 +2798,7 @@ struct ink_empty_vec
 {
     const void *vtbl_vv;
     const void *vtbl_it;
-    LONG ref;
+    struct winrt_obj core;
 };
 static const void *ink_empty_vv_vtbl[];
 static const void *ink_empty_it_vtbl[];
@@ -2609,29 +2806,50 @@ static const void *ink_empty_it_vtbl[];
 struct ink_empty_iter
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI ink_iter_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct ink_empty_iter, core ) );
+}
+
+static const struct winrt_flat_face_entry ink_iter_faces[] =
+{
+    { NULL, offsetof( struct ink_empty_iter, vtbl ) },
+};
+static const struct winrt_type ink_iter_type =
+{
+    "Windows.Foundation.Collections.IIterator",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ink_iter_destroy, NULL, 0,
+    ink_iter_faces, ARRAY_SIZE( ink_iter_faces ),
+};
+
+static HRESULT WINAPI ink_iter_extra_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct ink_empty_iter *it = CONTAINING_RECORD( obj, struct ink_empty_iter, core );
+
+    *out = (void *)&it->vtbl;
+    winrt_obj_addref( obj );
+    return S_OK;
+}
 
 static HRESULT WINAPI ink_iter_QI( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct ink_empty_iter *)iface)->ref );
-        return S_OK;
-    }
-    *out = iface;
-    InterlockedIncrement( &((struct ink_empty_iter *)iface)->ref );
-    return S_OK;
+    struct ink_empty_iter *it = CONTAINING_RECORD( iface, struct ink_empty_iter, vtbl );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &it->core, it->core.base, iid, out );
 }
-static ULONG WINAPI ink_iter_AddRef( void *iface ) { return InterlockedIncrement( &((struct ink_empty_iter *)iface)->ref ); }
+static ULONG WINAPI ink_iter_AddRef( void *iface )
+{
+    struct ink_empty_iter *it = CONTAINING_RECORD( iface, struct ink_empty_iter, vtbl );
+    return winrt_obj_addref( &it->core );
+}
 static ULONG WINAPI ink_iter_Release( void *iface )
 {
-    struct ink_empty_iter *it = iface;
-    ULONG r = InterlockedDecrement( &it->ref );
-    if (!r) free( it );
-    return r;
+    struct ink_empty_iter *it = CONTAINING_RECORD( iface, struct ink_empty_iter, vtbl );
+    return winrt_obj_release( &it->core );
 }
 static HRESULT WINAPI ink_iter_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI ink_iter_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.Collections.IIterator", 40, n ); }
@@ -2647,6 +2865,39 @@ static const void *ink_empty_iter_vtbl[] =
     ink_iter_get_Current, ink_iter_get_HasCurrent, ink_iter_MoveNext, ink_iter_GetMany,
 };
 
+static void WINAPI ink_vec_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct ink_empty_vec, core ) );
+}
+
+static const struct winrt_flat_face_entry ink_vec_faces[] =
+{
+    { NULL, offsetof( struct ink_empty_vec, vtbl_vv ) },
+};
+static const struct winrt_type ink_vec_type =
+{
+    "Windows.Foundation.Collections.IVectorView",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ink_vec_destroy, NULL, 0,
+    ink_vec_faces, ARRAY_SIZE( ink_vec_faces ),
+};
+
+static HRESULT WINAPI ink_vec_extra_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct ink_empty_vec *v = CONTAINING_RECORD( obj, struct ink_empty_vec, core );
+    static const GUID IID_IIterable_InkStroke = {0x9cb16245, 0x0c7f, 0x5069, {0xbe, 0xc3, 0x16, 0xd8, 0xc8, 0x99, 0x52, 0x0c}};
+    static const GUID IID_IIterable_InkPoint  = {0x9d9c2b2c, 0x5f4e, 0x5d8d, {0x8b, 0x89, 0x2c, 0x62, 0x45, 0xc1, 0x3b, 0xb2}};
+    static const GUID IID_IIterable_InkNode   = {0xd74736c8, 0xb183, 0x521d, {0xa8, 0x66, 0x4f, 0x31, 0x28, 0xa8, 0x8e, 0xb8}};
+
+    if (IsEqualGUID( iid, &IID_IIterable_InkStroke ) || IsEqualGUID( iid, &IID_IIterable_InkPoint ) ||
+        IsEqualGUID( iid, &IID_IIterable_InkNode ))
+        *out = (void *)&v->vtbl_it;
+    else
+        *out = (void *)&v->vtbl_vv;
+    winrt_obj_addref( obj );
+    return S_OK;
+}
+
 static struct ink_empty_vec *ink_empty_vec_from_iface( void *iface )
 {
     if (*(const void **)iface == ink_empty_vv_vtbl) return CONTAINING_RECORD( iface, struct ink_empty_vec, vtbl_vv );
@@ -2655,25 +2906,14 @@ static struct ink_empty_vec *ink_empty_vec_from_iface( void *iface )
 static HRESULT WINAPI ink_vec_QI( void *iface, REFIID iid, void **out )
 {
     struct ink_empty_vec *v = ink_empty_vec_from_iface( iface );
-    /* Parameterized IVectorView<T>/IIterable<T> UUIDs vary by T; return vtbl_it for IIterable or vtbl_vv otherwise */
-    static const GUID IID_IIterable_InkStroke = {0x9cb16245, 0x0c7f, 0x5069, {0xbe, 0xc3, 0x16, 0xd8, 0xc8, 0x99, 0x52, 0x0c}};
-    static const GUID IID_IIterable_InkPoint  = {0x9d9c2b2c, 0x5f4e, 0x5d8d, {0x8b, 0x89, 0x2c, 0x62, 0x45, 0xc1, 0x3b, 0xb2}};
-    static const GUID IID_IIterable_InkNode   = {0xd74736c8, 0xb183, 0x521d, {0xa8, 0x66, 0x4f, 0x31, 0x28, 0xa8, 0x8e, 0xb8}};
-    if (IsEqualGUID( iid, &IID_IIterable_InkStroke ) || IsEqualGUID( iid, &IID_IIterable_InkPoint ) ||
-        IsEqualGUID( iid, &IID_IIterable_InkNode ))
-        *out = &v->vtbl_it;
-    else
-        *out = &v->vtbl_vv;
-    InterlockedIncrement( &v->ref );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &v->core, v->core.base, iid, out );
 }
-static ULONG WINAPI ink_vec_AddRef( void *iface ) { return InterlockedIncrement( &ink_empty_vec_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_vec_AddRef( void *iface ) { return winrt_obj_addref( &ink_empty_vec_from_iface( iface )->core ); }
 static ULONG WINAPI ink_vec_Release( void *iface )
 {
     struct ink_empty_vec *v = ink_empty_vec_from_iface( iface );
-    ULONG r = InterlockedDecrement( &v->ref );
-    if (!r) free( v );
-    return r;
+    return winrt_obj_release( &v->core );
 }
 static HRESULT WINAPI ink_vec_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI ink_vec_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.Foundation.Collections.IVectorView", 42, n ); }
@@ -2688,8 +2928,9 @@ static HRESULT WINAPI ink_it_First( void *iface, void **out )
     if (!out) return E_POINTER;
     if (!(it = calloc( 1, sizeof(*it) ))) return E_OUTOFMEMORY;
     it->vtbl = ink_empty_iter_vtbl;
-    it->ref = 1;
-    *out = it;
+    winrt_obj_init_flat( &it->core, &ink_iter_type, &it->vtbl );
+    it->core.tracker_face = ink_iter_extra_face;
+    *out = &it->vtbl;
     return S_OK;
 }
 static const void *ink_empty_vv_vtbl[] =
@@ -2711,8 +2952,9 @@ static HRESULT ink_create_empty_vec( void **out )
     if (!(v = calloc( 1, sizeof(*v) ))) return E_OUTOFMEMORY;
     v->vtbl_vv = ink_empty_vv_vtbl;
     v->vtbl_it = ink_empty_it_vtbl;
-    v->ref = 1;
-    *out = &v->vtbl_vv;
+    winrt_obj_init_flat( &v->core, &ink_vec_type, &v->vtbl_vv );
+    v->core.tracker_face = ink_vec_extra_face;
+    *out = (void *)&v->vtbl_vv;
     return S_OK;
 }
 
@@ -2721,7 +2963,7 @@ struct ink_point_obj
 {
     const void *vtbl1;
     const void *vtbl2;
-    LONG ref;
+    struct winrt_obj core;
     struct ink_point_f pos;
     FLOAT pressure;
     FLOAT tilt_x, tilt_y;
@@ -2734,25 +2976,37 @@ static struct ink_point_obj *ink_point_from_iface( void *iface )
     if (*(const void **)iface == ink_point1_vtbl) return CONTAINING_RECORD( iface, struct ink_point_obj, vtbl1 );
     return CONTAINING_RECORD( iface, struct ink_point_obj, vtbl2 );
 }
+
+static void WINAPI ink_point_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct ink_point_obj, core ) );
+}
+
+static const struct winrt_flat_face_entry ink_point_faces[] =
+{
+    { &IID_IInkPoint, offsetof( struct ink_point_obj, vtbl1 ) },
+    { &IID_IInkPoint2, offsetof( struct ink_point_obj, vtbl2 ) },
+};
+static const GUID *const ink_point_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ink_point_type =
+{
+    "Windows.UI.Input.Inking.InkPoint",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ink_point_destroy, ink_point_reject_iids, ARRAY_SIZE( ink_point_reject_iids ),
+    ink_point_faces, ARRAY_SIZE( ink_point_faces ),
+};
+
 static HRESULT WINAPI ink_point_QI( void *iface, REFIID iid, void **out )
 {
     struct ink_point_obj *p = ink_point_from_iface( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkPoint ))
-        *out = &p->vtbl1;
-    else if (IsEqualGUID( iid, &IID_IInkPoint2 ))
-        *out = &p->vtbl2;
-    else { *out = NULL; return E_NOINTERFACE; }
-    InterlockedIncrement( &p->ref );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &p->core, p->core.base, iid, out );
 }
-static ULONG WINAPI ink_point_AddRef( void *iface ) { return InterlockedIncrement( &ink_point_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_point_AddRef( void *iface ) { return winrt_obj_addref( &ink_point_from_iface( iface )->core ); }
 static ULONG WINAPI ink_point_Release( void *iface )
 {
     struct ink_point_obj *p = ink_point_from_iface( iface );
-    ULONG r = InterlockedDecrement( &p->ref );
-    if (!r) free( p );
-    return r;
+    return winrt_obj_release( &p->core );
 }
 static HRESULT WINAPI ink_point_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI ink_point_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.InkPoint", 32, n ); }
@@ -2774,18 +3028,42 @@ static const void *ink_point2_vtbl[] =
     ink_point_GetIids, ink_point_GetRCN, ink_point_GetTL,
     ink_point_get_TiltX, ink_point_get_TiltY, ink_point_get_Timestamp,
 };
-struct ink_point_factory_obj { const void *vtbl1; const void *vtbl2; };
+struct ink_point_factory_obj
+{
+    const void *vtbl1;
+    const void *vtbl2;
+    struct winrt_obj core;
+};
 static struct ink_point_factory_obj ink_point_factory_inst;
+
+static const struct winrt_flat_face_entry ink_point_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct ink_point_factory_obj, vtbl1 ) },
+    { &IID_IInkPointFactory, offsetof( struct ink_point_factory_obj, vtbl1 ) },
+    { &IID_IInkPointFactory2, offsetof( struct ink_point_factory_obj, vtbl2 ) },
+};
+static const GUID *const ink_point_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ink_point_factory_type =
+{
+    "Windows.UI.Input.Inking.InkPoint",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    ink_point_factory_reject_iids, ARRAY_SIZE( ink_point_factory_reject_iids ),
+    ink_point_factory_faces, ARRAY_SIZE( ink_point_factory_faces ),
+};
+
 static HRESULT WINAPI ink_point_factory_QI( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IInkPointFactory ))
-        *out = &ink_point_factory_inst.vtbl1;
-    else if (IsEqualGUID( iid, &IID_IInkPointFactory2 ))
-        *out = &ink_point_factory_inst.vtbl2;
-    else { *out = NULL; return E_NOINTERFACE; }
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &ink_point_factory_inst.core, ink_point_factory_inst.vtbl1, iid, out );
+}
+static ULONG WINAPI ink_point_factory_AddRef( void *iface )
+{
+    return winrt_obj_addref( &ink_point_factory_inst.core );
+}
+static ULONG WINAPI ink_point_factory_Release( void *iface )
+{
+    return winrt_obj_release( &ink_point_factory_inst.core );
 }
 static HRESULT WINAPI ink_point_factory_Create( void *iface, struct ink_point_f pos, FLOAT pressure, void **out )
 {
@@ -2794,7 +3072,7 @@ static HRESULT WINAPI ink_point_factory_Create( void *iface, struct ink_point_f 
     if (!(p = calloc( 1, sizeof(*p) ))) return E_OUTOFMEMORY;
     p->vtbl1 = ink_point1_vtbl;
     p->vtbl2 = ink_point2_vtbl;
-    p->ref = 1;
+    winrt_obj_init_flat( &p->core, &ink_point_type, &p->vtbl1 );
     p->pos = pos;
     p->pressure = pressure;
     *out = &p->vtbl1;
@@ -2807,7 +3085,7 @@ static HRESULT WINAPI ink_point_factory_Create2( void *iface, struct ink_point_f
     if (!(p = calloc( 1, sizeof(*p) ))) return E_OUTOFMEMORY;
     p->vtbl1 = ink_point1_vtbl;
     p->vtbl2 = ink_point2_vtbl;
-    p->ref = 1;
+    winrt_obj_init_flat( &p->core, &ink_point_type, &p->vtbl1 );
     p->pos = pos;
     p->pressure = pressure;
     p->tilt_x = tx;
@@ -2818,13 +3096,13 @@ static HRESULT WINAPI ink_point_factory_Create2( void *iface, struct ink_point_f
 }
 static const void *ink_point_factory1_vtbl[] =
 {
-    ink_point_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_point_factory_QI, ink_point_factory_AddRef, ink_point_factory_Release,
     ink_point_GetIids, ink_point_GetRCN, ink_point_GetTL,
     ink_point_factory_Create,
 };
 static const void *ink_point_factory2_vtbl[] =
 {
-    ink_point_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_point_factory_QI, ink_point_factory_AddRef, ink_point_factory_Release,
     ink_point_GetIids, ink_point_GetRCN, ink_point_GetTL,
     ink_point_factory_Create2,
 };
@@ -2838,7 +3116,7 @@ struct ink_stroke_obj
     const void *vtbl1;
     const void *vtbl2;
     const void *vtbl3;
-    LONG ref;
+    struct winrt_obj core;
     UINT32 id;
     struct ink_drawing_attrs *attrs;
     struct ink_rect_f bbox;
@@ -2856,31 +3134,41 @@ static struct ink_stroke_obj *ink_stroke_from_iface( void *iface )
     if (vt == ink_stroke2_vtbl) return CONTAINING_RECORD( iface, struct ink_stroke_obj, vtbl2 );
     return CONTAINING_RECORD( iface, struct ink_stroke_obj, vtbl3 );
 }
+
+static void WINAPI ink_stroke_destroy( struct winrt_obj *obj )
+{
+    struct ink_stroke_obj *s = CONTAINING_RECORD( obj, struct ink_stroke_obj, core );
+
+    if (s->attrs) ink_da_Release( &s->attrs->vtbl1 );
+    free( s );
+}
+
+static const struct winrt_flat_face_entry ink_stroke_faces[] =
+{
+    { &IID_IInkStroke, offsetof( struct ink_stroke_obj, vtbl1 ) },
+    { &IID_IInkStroke2, offsetof( struct ink_stroke_obj, vtbl2 ) },
+    { &IID_IInkStroke3, offsetof( struct ink_stroke_obj, vtbl3 ) },
+};
+static const GUID *const ink_stroke_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ink_stroke_type =
+{
+    "Windows.UI.Input.Inking.InkStroke",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ink_stroke_destroy, ink_stroke_reject_iids, ARRAY_SIZE( ink_stroke_reject_iids ),
+    ink_stroke_faces, ARRAY_SIZE( ink_stroke_faces ),
+};
+
 static HRESULT WINAPI ink_stroke_QI( void *iface, REFIID iid, void **out )
 {
     struct ink_stroke_obj *s = ink_stroke_from_iface( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkStroke ))
-        *out = &s->vtbl1;
-    else if (IsEqualGUID( iid, &IID_IInkStroke2 ))
-        *out = &s->vtbl2;
-    else if (IsEqualGUID( iid, &IID_IInkStroke3 ))
-        *out = &s->vtbl3;
-    else { *out = NULL; return E_NOINTERFACE; }
-    InterlockedIncrement( &s->ref );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &s->core, s->core.base, iid, out );
 }
-static ULONG WINAPI ink_stroke_AddRef( void *iface ) { return InterlockedIncrement( &ink_stroke_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_stroke_AddRef( void *iface ) { return winrt_obj_addref( &ink_stroke_from_iface( iface )->core ); }
 static ULONG WINAPI ink_stroke_Release( void *iface )
 {
     struct ink_stroke_obj *s = ink_stroke_from_iface( iface );
-    ULONG r = InterlockedDecrement( &s->ref );
-    if (!r)
-    {
-        if (s->attrs) ink_da_Release( &s->attrs->vtbl1 );
-        free( s );
-    }
-    return r;
+    return winrt_obj_release( &s->core );
 }
 static HRESULT WINAPI ink_stroke_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI ink_stroke_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.InkStroke", 33, n ); }
@@ -2891,7 +3179,7 @@ static HRESULT WINAPI ink_stroke_get_DrawingAttributes( void *iface, void **out 
     if (!out) return E_POINTER;
     if (!s->attrs) s->attrs = ink_da_create( 0 );
     if (!s->attrs) return E_OUTOFMEMORY;
-    InterlockedIncrement( &s->attrs->ref );
+    winrt_obj_addref( &s->attrs->core );
     *out = &s->attrs->vtbl1;
     return S_OK;
 }
@@ -2899,7 +3187,7 @@ static HRESULT WINAPI ink_stroke_put_DrawingAttributes( void *iface, void *val )
 {
     struct ink_stroke_obj *s = ink_stroke_from_iface( iface );
     struct ink_drawing_attrs *da = val ? ink_da_from_iface( val ) : NULL;
-    if (da) InterlockedIncrement( &da->ref );
+    if (da) winrt_obj_addref( &da->core );
     if (s->attrs) ink_da_Release( &s->attrs->vtbl1 );
     s->attrs = da;
     return S_OK;
@@ -2916,7 +3204,7 @@ static struct ink_stroke_obj *ink_stroke_create( void )
     s->vtbl1 = ink_stroke1_vtbl;
     s->vtbl2 = ink_stroke2_vtbl;
     s->vtbl3 = ink_stroke3_vtbl;
-    s->ref = 1;
+    winrt_obj_init_flat( &s->core, &ink_stroke_type, &s->vtbl1 );
     s->id = (UINT32)InterlockedIncrement( &ink_next_stroke_id );
     s->transform.M11 = 1.0f;
     s->transform.M22 = 1.0f;
@@ -2964,7 +3252,7 @@ struct ink_builder_obj
     const void *vtbl1;
     const void *vtbl2;
     const void *vtbl3;
-    LONG ref;
+    struct winrt_obj core;
 };
 static const void *ink_builder1_vtbl[];
 static const void *ink_builder2_vtbl[];
@@ -2976,27 +3264,38 @@ static struct ink_builder_obj *ink_builder_from_iface( void *iface )
     if (vt == ink_builder2_vtbl) return CONTAINING_RECORD( iface, struct ink_builder_obj, vtbl2 );
     return CONTAINING_RECORD( iface, struct ink_builder_obj, vtbl3 );
 }
+
+static void WINAPI ink_builder_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct ink_builder_obj, core ) );
+}
+
+static const struct winrt_flat_face_entry ink_builder_faces[] =
+{
+    { &IID_IInkStrokeBuilder, offsetof( struct ink_builder_obj, vtbl1 ) },
+    { &IID_IInkStrokeBuilder2, offsetof( struct ink_builder_obj, vtbl2 ) },
+    { &IID_IInkStrokeBuilder3, offsetof( struct ink_builder_obj, vtbl3 ) },
+};
+static const GUID *const ink_builder_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ink_builder_type =
+{
+    "Windows.UI.Input.Inking.InkStrokeBuilder",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ink_builder_destroy, ink_builder_reject_iids, ARRAY_SIZE( ink_builder_reject_iids ),
+    ink_builder_faces, ARRAY_SIZE( ink_builder_faces ),
+};
+
 static HRESULT WINAPI ink_builder_QI( void *iface, REFIID iid, void **out )
 {
     struct ink_builder_obj *b = ink_builder_from_iface( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkStrokeBuilder ))
-        *out = &b->vtbl1;
-    else if (IsEqualGUID( iid, &IID_IInkStrokeBuilder2 ))
-        *out = &b->vtbl2;
-    else if (IsEqualGUID( iid, &IID_IInkStrokeBuilder3 ))
-        *out = &b->vtbl3;
-    else { *out = NULL; return E_NOINTERFACE; }
-    InterlockedIncrement( &b->ref );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &b->core, b->core.base, iid, out );
 }
-static ULONG WINAPI ink_builder_AddRef( void *iface ) { return InterlockedIncrement( &ink_builder_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_builder_AddRef( void *iface ) { return winrt_obj_addref( &ink_builder_from_iface( iface )->core ); }
 static ULONG WINAPI ink_builder_Release( void *iface )
 {
     struct ink_builder_obj *b = ink_builder_from_iface( iface );
-    ULONG r = InterlockedDecrement( &b->ref );
-    if (!r) free( b );
-    return r;
+    return winrt_obj_release( &b->core );
 }
 static HRESULT WINAPI ink_builder_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.InkStrokeBuilder", 40, n ); }
 static HRESULT WINAPI ink_builder_BeginStroke( void *iface, void *pt ) { return S_OK; }
@@ -3053,12 +3352,41 @@ static const void *ink_builder3_vtbl[] =
     ink_stroke_GetIids, ink_builder_GetRCN, ink_stroke_GetTL,
     ink_builder_CreateStrokeFromInkPoints3,
 };
+struct ink_factory_obj
+{
+    const void *vtbl;
+    struct winrt_obj core;
+};
+
+static struct ink_factory_obj ink_builder_factory_obj;
+
+static const struct winrt_flat_face_entry ink_builder_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct ink_factory_obj, vtbl ) },
+};
+static const GUID *const ink_builder_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ink_builder_factory_type =
+{
+    "Windows.UI.Input.Inking.InkStrokeBuilder",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    ink_builder_factory_reject_iids, ARRAY_SIZE( ink_builder_factory_reject_iids ),
+    ink_builder_factory_faces, ARRAY_SIZE( ink_builder_factory_faces ),
+};
+
 static HRESULT WINAPI ink_builder_factory_QI( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    { *out = iface; return S_OK; }
-    *out = NULL; return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &ink_builder_factory_obj.core,
+                         ink_builder_factory_obj.vtbl, iid, out );
+}
+static ULONG WINAPI ink_builder_factory_AddRef( void *iface )
+{
+    return winrt_obj_addref( &ink_builder_factory_obj.core );
+}
+static ULONG WINAPI ink_builder_factory_Release( void *iface )
+{
+    return winrt_obj_release( &ink_builder_factory_obj.core );
 }
 static HRESULT WINAPI ink_builder_factory_ActivateInstance( void *iface, IInspectable **out )
 {
@@ -3068,17 +3396,17 @@ static HRESULT WINAPI ink_builder_factory_ActivateInstance( void *iface, IInspec
     b->vtbl1 = ink_builder1_vtbl;
     b->vtbl2 = ink_builder2_vtbl;
     b->vtbl3 = ink_builder3_vtbl;
-    b->ref = 1;
+    winrt_obj_init_flat( &b->core, &ink_builder_type, &b->vtbl1 );
     *out = (IInspectable *)&b->vtbl1;
     return S_OK;
 }
 static const void *ink_builder_factory_vtbl[] =
 {
-    ink_builder_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_builder_factory_QI, ink_builder_factory_AddRef, ink_builder_factory_Release,
     ink_stroke_GetIids, ink_builder_GetRCN, ink_stroke_GetTL,
     ink_builder_factory_ActivateInstance,
 };
-static const void *ink_builder_factory_obj = ink_builder_factory_vtbl;
+static struct ink_factory_obj ink_builder_factory_obj = { ink_builder_factory_vtbl };
 static IActivationFactory *ink_stroke_builder_factory = (IActivationFactory *)&ink_builder_factory_obj;
 
 /* InkStrokeContainer + InkManager */
@@ -3088,7 +3416,7 @@ struct ink_container_obj
     const void *vtbl2;
     const void *vtbl3;
     const void *vtbl_mgr;
-    LONG ref;
+    struct winrt_obj core;
     BOOL is_manager;
 };
 static const void *ink_cont1_vtbl[];
@@ -3103,29 +3431,51 @@ static struct ink_container_obj *ink_cont_from_iface( void *iface )
     if (vt == ink_cont3_vtbl) return CONTAINING_RECORD( iface, struct ink_container_obj, vtbl3 );
     return CONTAINING_RECORD( iface, struct ink_container_obj, vtbl_mgr );
 }
+
+static void WINAPI ink_cont_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct ink_container_obj, core ) );
+}
+
+static const struct winrt_flat_face_entry ink_cont_faces[] =
+{
+    { &IID_IInkStrokeContainer, offsetof( struct ink_container_obj, vtbl1 ) },
+    { &IID_IInkStrokeContainer2, offsetof( struct ink_container_obj, vtbl2 ) },
+    { &IID_IInkStrokeContainer3, offsetof( struct ink_container_obj, vtbl3 ) },
+};
+static const struct winrt_type ink_cont_type =
+{
+    "Windows.UI.Input.Inking.InkStrokeContainer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ink_cont_destroy, NULL, 0,
+    ink_cont_faces, ARRAY_SIZE( ink_cont_faces ),
+};
+
+static HRESULT WINAPI ink_cont_extra_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct ink_container_obj *c = CONTAINING_RECORD( obj, struct ink_container_obj, core );
+
+    if (c->is_manager && IsEqualGUID( iid, &IID_IInkManager ))
+    {
+        *out = (void *)&c->vtbl_mgr;
+        winrt_obj_addref( obj );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
 static HRESULT WINAPI ink_cont_QI( void *iface, REFIID iid, void **out )
 {
     struct ink_container_obj *c = ink_cont_from_iface( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkStrokeContainer ))
-        *out = &c->vtbl1;
-    else if (IsEqualGUID( iid, &IID_IInkStrokeContainer2 ))
-        *out = &c->vtbl2;
-    else if (IsEqualGUID( iid, &IID_IInkStrokeContainer3 ))
-        *out = &c->vtbl3;
-    else if (c->is_manager && IsEqualGUID( iid, &IID_IInkManager ))
-        *out = &c->vtbl_mgr;
-    else { *out = NULL; return E_NOINTERFACE; }
-    InterlockedIncrement( &c->ref );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &c->core, c->core.base, iid, out );
 }
-static ULONG WINAPI ink_cont_AddRef( void *iface ) { return InterlockedIncrement( &ink_cont_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_cont_AddRef( void *iface ) { return winrt_obj_addref( &ink_cont_from_iface( iface )->core ); }
 static ULONG WINAPI ink_cont_Release( void *iface )
 {
     struct ink_container_obj *c = ink_cont_from_iface( iface );
-    ULONG r = InterlockedDecrement( &c->ref );
-    if (!r) free( c );
-    return r;
+    return winrt_obj_release( &c->core );
 }
 static HRESULT WINAPI ink_cont_GetRCN( void *iface, HSTRING *n )
 {
@@ -3190,7 +3540,8 @@ static HRESULT WINAPI ink_cont_factory_ActivateInstance( void *iface, IInspectab
     c->vtbl2 = ink_cont2_vtbl;
     c->vtbl3 = ink_cont3_vtbl;
     c->vtbl_mgr = ink_mgr_vtbl;
-    c->ref = 1;
+    winrt_obj_init_flat( &c->core, &ink_cont_type, &c->vtbl1 );
+    c->core.tracker_face = ink_cont_extra_face;
     *out = (IInspectable *)&c->vtbl1;
     return S_OK;
 }
@@ -3203,25 +3554,84 @@ static HRESULT WINAPI ink_mgr_factory_ActivateInstance( void *iface, IInspectabl
     c->vtbl2 = ink_cont2_vtbl;
     c->vtbl3 = ink_cont3_vtbl;
     c->vtbl_mgr = ink_mgr_vtbl;
-    c->ref = 1;
+    winrt_obj_init_flat( &c->core, &ink_cont_type, &c->vtbl1 );
+    c->core.tracker_face = ink_cont_extra_face;
     c->is_manager = TRUE;
     *out = (IInspectable *)&c->vtbl_mgr;
     return S_OK;
 }
+struct ink_cont_factory_t
+{
+    const void *vtbl;
+    struct winrt_obj core;
+};
+static struct ink_cont_factory_t ink_cont_factory_obj;
+static struct ink_cont_factory_t ink_mgr_factory_obj;
+
+static const struct winrt_flat_face_entry ink_cont_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct ink_cont_factory_t, vtbl ) },
+};
+static const GUID *const ink_cont_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ink_cont_factory_type =
+{
+    "Windows.UI.Input.Inking.InkStrokeContainer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    ink_cont_factory_reject_iids, ARRAY_SIZE( ink_cont_factory_reject_iids ),
+    ink_cont_factory_faces, ARRAY_SIZE( ink_cont_factory_faces ),
+};
+static const struct winrt_type ink_mgr_factory_type =
+{
+    "Windows.UI.Input.Inking.InkManager",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    ink_cont_factory_reject_iids, ARRAY_SIZE( ink_cont_factory_reject_iids ),
+    ink_cont_factory_faces, ARRAY_SIZE( ink_cont_factory_faces ),
+};
+
+static HRESULT WINAPI ink_cont_factory_QI( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &ink_cont_factory_obj.core,
+                         ink_cont_factory_obj.vtbl, iid, out );
+}
+static ULONG WINAPI ink_cont_factory_AddRef( void *iface )
+{
+    return winrt_obj_addref( &ink_cont_factory_obj.core );
+}
+static ULONG WINAPI ink_cont_factory_Release( void *iface )
+{
+    return winrt_obj_release( &ink_cont_factory_obj.core );
+}
+static HRESULT WINAPI ink_mgr_factory_QI( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &ink_mgr_factory_obj.core,
+                         ink_mgr_factory_obj.vtbl, iid, out );
+}
+static ULONG WINAPI ink_mgr_factory_AddRef( void *iface )
+{
+    return winrt_obj_addref( &ink_mgr_factory_obj.core );
+}
+static ULONG WINAPI ink_mgr_factory_Release( void *iface )
+{
+    return winrt_obj_release( &ink_mgr_factory_obj.core );
+}
 static const void *ink_cont_factory_vtbl[] =
 {
-    ink_builder_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_cont_factory_QI, ink_cont_factory_AddRef, ink_cont_factory_Release,
     ink_stroke_GetIids, ink_cont_GetRCN, ink_stroke_GetTL,
     ink_cont_factory_ActivateInstance,
 };
 static const void *ink_mgr_factory_vtbl[] =
 {
-    ink_builder_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_mgr_factory_QI, ink_mgr_factory_AddRef, ink_mgr_factory_Release,
     ink_stroke_GetIids, ink_cont_GetRCN, ink_stroke_GetTL,
     ink_mgr_factory_ActivateInstance,
 };
-static const void *ink_cont_factory_obj = ink_cont_factory_vtbl;
-static const void *ink_mgr_factory_obj = ink_mgr_factory_vtbl;
+static struct ink_cont_factory_t ink_cont_factory_obj = { ink_cont_factory_vtbl };
+static struct ink_cont_factory_t ink_mgr_factory_obj = { ink_mgr_factory_vtbl };
 static IActivationFactory *ink_stroke_container_factory = (IActivationFactory *)&ink_cont_factory_obj;
 static IActivationFactory *ink_manager_factory = (IActivationFactory *)&ink_mgr_factory_obj;
 
@@ -3230,7 +3640,7 @@ struct ink_analysis_root_obj
 {
     const void *vtbl_root;
     const void *vtbl_node;
-    LONG ref;
+    struct winrt_obj core;
 };
 static const void *ink_aroot_vtbl[];
 static const void *ink_anode_vtbl[];
@@ -3239,25 +3649,37 @@ static struct ink_analysis_root_obj *ink_aroot_from_iface( void *iface )
     if (*(const void **)iface == ink_aroot_vtbl) return CONTAINING_RECORD( iface, struct ink_analysis_root_obj, vtbl_root );
     return CONTAINING_RECORD( iface, struct ink_analysis_root_obj, vtbl_node );
 }
+
+static void WINAPI ink_aroot_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct ink_analysis_root_obj, core ) );
+}
+
+static const struct winrt_flat_face_entry ink_aroot_faces[] =
+{
+    { &IID_IInkAnalysisRoot, offsetof( struct ink_analysis_root_obj, vtbl_root ) },
+    { &IID_IInkAnalysisNode, offsetof( struct ink_analysis_root_obj, vtbl_node ) },
+};
+static const GUID *const ink_aroot_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ink_aroot_type =
+{
+    "Windows.UI.Input.Inking.Analysis.InkAnalysisRoot",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ink_aroot_destroy, ink_aroot_reject_iids, ARRAY_SIZE( ink_aroot_reject_iids ),
+    ink_aroot_faces, ARRAY_SIZE( ink_aroot_faces ),
+};
+
 static HRESULT WINAPI ink_aroot_QI( void *iface, REFIID iid, void **out )
 {
     struct ink_analysis_root_obj *r = ink_aroot_from_iface( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkAnalysisRoot ))
-        *out = &r->vtbl_root;
-    else if (IsEqualGUID( iid, &IID_IInkAnalysisNode ))
-        *out = &r->vtbl_node;
-    else { *out = NULL; return E_NOINTERFACE; }
-    InterlockedIncrement( &r->ref );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &r->core, r->core.base, iid, out );
 }
-static ULONG WINAPI ink_aroot_AddRef( void *iface ) { return InterlockedIncrement( &ink_aroot_from_iface( iface )->ref ); }
+static ULONG WINAPI ink_aroot_AddRef( void *iface ) { return winrt_obj_addref( &ink_aroot_from_iface( iface )->core ); }
 static ULONG WINAPI ink_aroot_Release( void *iface )
 {
     struct ink_analysis_root_obj *r = ink_aroot_from_iface( iface );
-    ULONG c = InterlockedDecrement( &r->ref );
-    if (!c) free( r );
-    return c;
+    return winrt_obj_release( &r->core );
 }
 static HRESULT WINAPI ink_aroot_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.Analysis.InkAnalysisRoot", 49, n ); }
 static HRESULT WINAPI ink_aroot_get_RecognizedText( void *iface, HSTRING *n ) { return WindowsCreateString( L"", 0, n ); }
@@ -3287,33 +3709,46 @@ static const void *ink_anode_vtbl[] =
 struct ink_analyzer_obj
 {
     const void *vtbl;
-    LONG ref;
+    struct winrt_obj core;
     struct ink_analysis_root_obj *root;
 };
+
+static void WINAPI ink_analyzer_destroy( struct winrt_obj *obj )
+{
+    struct ink_analyzer_obj *a = CONTAINING_RECORD( obj, struct ink_analyzer_obj, core );
+
+    if (a->root) ink_aroot_Release( &a->root->vtbl_root );
+    free( a );
+}
+
+static const struct winrt_flat_face_entry ink_analyzer_faces[] =
+{
+    { &IID_IInkAnalyzer, offsetof( struct ink_analyzer_obj, vtbl ) },
+};
+static const GUID *const ink_analyzer_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type ink_analyzer_type =
+{
+    "Windows.UI.Input.Inking.Analysis.InkAnalyzer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ink_analyzer_destroy, ink_analyzer_reject_iids, ARRAY_SIZE( ink_analyzer_reject_iids ),
+    ink_analyzer_faces, ARRAY_SIZE( ink_analyzer_faces ),
+};
+
 static HRESULT WINAPI ink_analyzer_QI( void *iface, REFIID iid, void **out )
 {
-    struct ink_analyzer_obj *a = iface;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IInkAnalyzer ))
-    {
-        *out = a;
-        InterlockedIncrement( &a->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct ink_analyzer_obj *a = CONTAINING_RECORD( iface, struct ink_analyzer_obj, vtbl );
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &a->core, a->core.base, iid, out );
 }
-static ULONG WINAPI ink_analyzer_AddRef( void *iface ) { return InterlockedIncrement( &((struct ink_analyzer_obj *)iface)->ref ); }
+static ULONG WINAPI ink_analyzer_AddRef( void *iface )
+{
+    struct ink_analyzer_obj *a = CONTAINING_RECORD( iface, struct ink_analyzer_obj, vtbl );
+    return winrt_obj_addref( &a->core );
+}
 static ULONG WINAPI ink_analyzer_Release( void *iface )
 {
-    struct ink_analyzer_obj *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->root) ink_aroot_Release( &a->root->vtbl_root );
-        free( a );
-    }
-    return r;
+    struct ink_analyzer_obj *a = CONTAINING_RECORD( iface, struct ink_analyzer_obj, vtbl );
+    return winrt_obj_release( &a->core );
 }
 static HRESULT WINAPI ink_analyzer_GetRCN( void *iface, HSTRING *n ) { return WindowsCreateString( L"Windows.UI.Input.Inking.Analysis.InkAnalyzer", 44, n ); }
 static HRESULT WINAPI ink_analyzer_get_AnalysisRoot( void *iface, void **out )
@@ -3325,9 +3760,10 @@ static HRESULT WINAPI ink_analyzer_get_AnalysisRoot( void *iface, void **out )
         if (!(a->root = calloc( 1, sizeof(*a->root) ))) return E_OUTOFMEMORY;
         a->root->vtbl_root = ink_aroot_vtbl;
         a->root->vtbl_node = ink_anode_vtbl;
-        a->root->ref = 1;
+        winrt_obj_init_flat( &a->root->core, &ink_aroot_type, &a->root->vtbl_root );
+        a->root->core.tracker_face = NULL;
     }
-    InterlockedIncrement( &a->root->ref );
+    winrt_obj_addref( &a->root->core );
     *out = &a->root->vtbl_root;
     return S_OK;
 }
@@ -3346,13 +3782,35 @@ static const void *ink_analyzer_vtbl[] =
     ink_analyzer_RemId, ink_analyzer_OneArg, ink_analyzer_OneArg,
     ink_analyzer_SetKind, ink_analyzer_AnalyzeAsync,
 };
+static const struct winrt_flat_face_entry ink_analyzer_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct ink_factory_obj, vtbl ) },
+    { &IID_IInkAnalyzerFactory, offsetof( struct ink_factory_obj, vtbl ) },
+};
+static const struct winrt_type ink_analyzer_factory_type =
+{
+    "Windows.UI.Input.Inking.Analysis.InkAnalyzer",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    ink_builder_factory_reject_iids, ARRAY_SIZE( ink_builder_factory_reject_iids ),
+    ink_analyzer_factory_faces, ARRAY_SIZE( ink_analyzer_factory_faces ),
+};
+
+static struct ink_factory_obj ink_analyzer_factory_obj;
+
 static HRESULT WINAPI ink_analyzer_factory_QI( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IInkAnalyzerFactory ))
-    { *out = iface; return S_OK; }
-    *out = NULL; return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &ink_analyzer_factory_obj.core,
+                         ink_analyzer_factory_obj.vtbl, iid, out );
+}
+static ULONG WINAPI ink_analyzer_factory_AddRef( void *iface )
+{
+    return winrt_obj_addref( &ink_analyzer_factory_obj.core );
+}
+static ULONG WINAPI ink_analyzer_factory_Release( void *iface )
+{
+    return winrt_obj_release( &ink_analyzer_factory_obj.core );
 }
 static HRESULT WINAPI ink_analyzer_factory_Create( void *iface, IInspectable **out )
 {
@@ -3360,17 +3818,17 @@ static HRESULT WINAPI ink_analyzer_factory_Create( void *iface, IInspectable **o
     if (!out) return E_POINTER;
     if (!(a = calloc( 1, sizeof(*a) ))) return E_OUTOFMEMORY;
     a->vtbl = ink_analyzer_vtbl;
-    a->ref = 1;
-    *out = (IInspectable *)a;
+    winrt_obj_init_flat( &a->core, &ink_analyzer_type, &a->vtbl );
+    *out = (IInspectable *)&a->vtbl;
     return S_OK;
 }
 static const void *ink_analyzer_factory_vtbl[] =
 {
-    ink_analyzer_factory_QI, ink_da_factory_AddRef, ink_da_factory_Release,
+    ink_analyzer_factory_QI, ink_analyzer_factory_AddRef, ink_analyzer_factory_Release,
     ink_stroke_GetIids, ink_analyzer_GetRCN, ink_stroke_GetTL,
     ink_analyzer_factory_Create,
 };
-static const void *ink_analyzer_factory_obj = ink_analyzer_factory_vtbl;
+static struct ink_factory_obj ink_analyzer_factory_obj = { ink_analyzer_factory_vtbl };
 static IActivationFactory *ink_analyzer_factory = (IActivationFactory *)&ink_analyzer_factory_obj;
 
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
@@ -3484,4 +3942,68 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
      * activation factories only on E_NOINTERFACE - the value the generated C++/WinRT factories
      * of the system modules report for classes they do not implement. */
     return E_NOINTERFACE;
+}
+
+BOOL WINAPI DllMain( HINSTANCE instance, DWORD reason, void *reserved )
+{
+    TRACE( "instance %p, reason %lu, reserved %p.\n", instance, reason, reserved );
+
+    switch (reason)
+    {
+    case DLL_PROCESS_ATTACH:
+        DisableThreadLibraryCalls( instance );
+        fontweights_object_init();
+        fontweight_reference_factory_object_init();
+        accessibilitysettings_object_init();
+        uisettings_object_init();
+        uiviewsettings_object_init();
+        gesturerecognizer_object_init();
+        inputpane_object_init();
+        popups_object_init();
+        windowing_object_init();
+        corewindow_object_init();
+
+        winrt_obj_init_flat_refs( &colors_factory_obj.core, &colors_factory_type,
+                                  &colors_factory_obj.vtbl, 1 );
+        colors_factory_obj.core.tracker_face = colors_factory_extra_face;
+        winrt_obj_init_flat_refs( &sys_nav_preview_obj.core, &sys_nav_preview_type,
+                                  &sys_nav_preview_obj.vtbl, 1 );
+        winrt_obj_init_flat_refs( &sys_nav_preview_factory_obj.core, &sys_nav_preview_factory_type,
+                                  &sys_nav_preview_factory_obj.vtbl, 1 );
+        sys_nav_preview_factory_obj.core.tracker_face = sys_nav_preview_factory_extra_face;
+        winrt_obj_init_flat_refs( &sys_nav_obj.core, &sys_nav_type, &sys_nav_obj.vtbl1, 1 );
+        winrt_obj_init_flat_refs( &sys_nav_factory_obj.core, &sys_nav_factory_type,
+                                  &sys_nav_factory_obj.vtbl, 1 );
+        sys_nav_factory_obj.core.tracker_face = sys_nav_factory_extra_face;
+        winrt_obj_init_flat_refs( &settings_cmd_factory_obj.core, &settings_cmd_factory_type,
+                                  &settings_cmd_factory_obj.vtbl_act, 1 );
+        winrt_obj_init_flat_refs( &taskbar_mgr_factory_obj.core, &taskbar_mgr_factory_type,
+                                  &taskbar_mgr_factory_obj.vtbl, 1 );
+        winrt_obj_init_flat_refs( &focus_session_mgr_singleton.core, &focus_mgr_type,
+                                  &focus_session_mgr_singleton.vtbl, 1 );
+        winrt_obj_init_flat_refs( &focus_mgr_factory_obj.core, &focus_mgr_factory_type,
+                                  &focus_mgr_factory_obj.vtbl_act, 1 );
+        winrt_obj_init_flat_refs( &jumplist_factory_obj.core, &jumplist_factory_type,
+                                  &jumplist_factory_obj.vtbl_act, 1 );
+        winrt_obj_init_flat_refs( &wapc_factory_obj.core, &wapc_factory_type,
+                                  &wapc_factory_obj.vtbl_act, 1 );
+        winrt_obj_init_flat_refs( &asp_pane_singleton.core, &asp_pane_type,
+                                  &asp_pane_singleton.vtbl, 1 );
+        winrt_obj_init_flat_refs( &asp_factory_obj.core, &asp_factory_type,
+                                  &asp_factory_obj.vtbl_act, 1 );
+        winrt_obj_init_flat_refs( &ink_da_factory_obj.core, &ink_da_factory_type,
+                                  &ink_da_factory_obj.vtbl_act, 1 );
+        winrt_obj_init_flat_refs( &ink_point_factory_inst.core, &ink_point_factory_type,
+                                  &ink_point_factory_inst.vtbl1, 1 );
+        winrt_obj_init_flat_refs( &ink_builder_factory_obj.core, &ink_builder_factory_type,
+                                  &ink_builder_factory_obj.vtbl, 1 );
+        winrt_obj_init_flat_refs( &ink_cont_factory_obj.core, &ink_cont_factory_type,
+                                  &ink_cont_factory_obj.vtbl, 1 );
+        winrt_obj_init_flat_refs( &ink_mgr_factory_obj.core, &ink_mgr_factory_type,
+                                  &ink_mgr_factory_obj.vtbl, 1 );
+        winrt_obj_init_flat_refs( &ink_analyzer_factory_obj.core, &ink_analyzer_factory_type,
+                                  &ink_analyzer_factory_obj.vtbl, 1 );
+        break;
+    }
+    return TRUE;
 }

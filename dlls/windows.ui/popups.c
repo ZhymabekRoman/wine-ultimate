@@ -44,10 +44,33 @@ static HSTRING hstring_dup( HSTRING str )
 struct uicmd
 {
     IUICommand IUICommand_iface;
-    LONG ref;
+    struct winrt_obj core;
     HSTRING label;
     IUICommandInvokedHandler *invoked;
     IInspectable *id;
+};
+
+static void WINAPI uicmd_destroy( struct winrt_obj *obj )
+{
+    struct uicmd *This = CONTAINING_RECORD( obj, struct uicmd, core );
+
+    WindowsDeleteString( This->label );
+    if (This->invoked) IUICommandInvokedHandler_Release( This->invoked );
+    if (This->id) IInspectable_Release( This->id );
+    HeapFree( GetProcessHeap(), 0, This );
+}
+
+static const struct winrt_flat_face_entry uicmd_faces[] =
+{
+    { &IID_IUICommand, offsetof( struct uicmd, IUICommand_iface ) },
+};
+static const GUID *const uicmd_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type uicmd_type =
+{
+    "Windows.UI.Popups.UICommand",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uicmd_destroy, uicmd_reject_iids, ARRAY_SIZE( uicmd_reject_iids ),
+    uicmd_faces, ARRAY_SIZE( uicmd_faces ),
 };
 
 static inline struct uicmd *uicmd_from_iface( IUICommand *iface )
@@ -59,43 +82,26 @@ static HRESULT WINAPI uicmd_QueryInterface( IUICommand *iface, REFIID iid, void 
 {
     struct uicmd *This = uicmd_from_iface( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
-            || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IUICommand ))
-        *out = &This->IUICommand_iface;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    IInspectable_AddRef( *out );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
 }
 
 static ULONG WINAPI uicmd_AddRef( IUICommand *iface )
 {
     struct uicmd *This = uicmd_from_iface( iface );
-    return InterlockedIncrement( &This->ref );
+    return winrt_obj_addref( &This->core );
 }
 
 static ULONG WINAPI uicmd_Release( IUICommand *iface )
 {
     struct uicmd *This = uicmd_from_iface( iface );
-    ULONG ref = InterlockedDecrement( &This->ref );
-
-    if (!ref)
-    {
-        WindowsDeleteString( This->label );
-        if (This->invoked) IUICommandInvokedHandler_Release( This->invoked );
-        if (This->id) IInspectable_Release( This->id );
-        HeapFree( GetProcessHeap(), 0, This );
-    }
-    return ref;
+    return winrt_obj_release( &This->core );
 }
 
 static HRESULT WINAPI uicmd_GetIids( IUICommand *iface, ULONG *count, IID **iids )
 {
-    *count = 0;
-    *iids = NULL;
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
     return S_OK;
 }
 
@@ -193,7 +199,7 @@ static HRESULT uicmd_create( HSTRING label, IUICommandInvokedHandler *invoked, I
 
     if (!(cmd = HeapAlloc( GetProcessHeap(), 0, sizeof(*cmd) ))) return E_OUTOFMEMORY;
     cmd->IUICommand_iface.lpVtbl = &uicmd_vtbl;
-    cmd->ref = 1;
+    winrt_obj_init_flat( &cmd->core, &uicmd_type, &cmd->IUICommand_iface );
     cmd->label = hstring_dup( label );
     cmd->invoked = invoked;
     cmd->id = id;
@@ -218,7 +224,7 @@ static HRESULT uicmd_create( HSTRING label, IUICommandInvokedHandler *invoked, I
 struct cmd_list
 {
     IIterable_IUICommand IIterable_IUICommand_iface;
-    LONG ref;
+    struct winrt_obj core;
     IUICommand **items;
     UINT32 count;
     UINT32 capacity;
@@ -232,9 +238,9 @@ static inline struct cmd_list *cmd_list_from_iface( IIterable_IUICommand *iface 
 struct cmd_iterator
 {
     IIterator_IUICommand IIterator_IUICommand_iface;
+    struct winrt_obj core;
     struct cmd_list *list;
     LONG pos;
-    LONG ref;
 };
 
 static inline struct cmd_iterator *cmd_iter_from_iface( IIterator_IUICommand *iface )
@@ -242,45 +248,53 @@ static inline struct cmd_iterator *cmd_iter_from_iface( IIterator_IUICommand *if
     return CONTAINING_RECORD( iface, struct cmd_iterator, IIterator_IUICommand_iface );
 }
 
+static void WINAPI cmd_iterator_destroy( struct winrt_obj *obj )
+{
+    struct cmd_iterator *This = CONTAINING_RECORD( obj, struct cmd_iterator, core );
+
+    IIterable_IUICommand_Release( &This->list->IIterable_IUICommand_iface );
+    HeapFree( GetProcessHeap(), 0, This );
+}
+
+static void WINAPI cmd_iterator_destroy( struct winrt_obj *obj );
+
+static const struct winrt_flat_face_entry cmd_iterator_faces[] =
+{
+    { &IID_IIterator_IUICommand, offsetof( struct cmd_iterator, IIterator_IUICommand_iface ) },
+};
+static const GUID *const cmd_iterator_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type cmd_iterator_type =
+{
+    "Windows.Foundation.Collections.IIterator",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, cmd_iterator_destroy, cmd_iterator_reject_iids, ARRAY_SIZE( cmd_iterator_reject_iids ),
+    cmd_iterator_faces, ARRAY_SIZE( cmd_iterator_faces ),
+};
+
 static HRESULT WINAPI cmd_iterator_QueryInterface( IIterator_IUICommand *iface, REFIID iid, void **out )
 {
     struct cmd_iterator *This = cmd_iter_from_iface( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
-            || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IIterator_IUICommand ))
-        *out = &This->IIterator_IUICommand_iface;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    IInspectable_AddRef( *out );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
 }
 
 static ULONG WINAPI cmd_iterator_AddRef( IIterator_IUICommand *iface )
 {
     struct cmd_iterator *This = cmd_iter_from_iface( iface );
-    return InterlockedIncrement( &This->ref );
+    return winrt_obj_addref( &This->core );
 }
 
 static ULONG WINAPI cmd_iterator_Release( IIterator_IUICommand *iface )
 {
     struct cmd_iterator *This = cmd_iter_from_iface( iface );
-    ULONG ref = InterlockedDecrement( &This->ref );
-
-    if (!ref)
-    {
-        IIterable_IUICommand_Release( &This->list->IIterable_IUICommand_iface );
-        HeapFree( GetProcessHeap(), 0, This );
-    }
-    return ref;
+    return winrt_obj_release( &This->core );
 }
 
 static HRESULT WINAPI cmd_iterator_GetIids( IIterator_IUICommand *iface, ULONG *count, IID **iids )
 {
-    *count = 0;
-    *iids = NULL;
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
     return S_OK;
 }
 
@@ -357,47 +371,53 @@ static const struct IIterator_IUICommandVtbl cmd_iterator_vtbl =
     cmd_iterator_GetMany,
 };
 
+static void WINAPI cmd_list_destroy( struct winrt_obj *obj )
+{
+    struct cmd_list *This = CONTAINING_RECORD( obj, struct cmd_list, core );
+    UINT32 i;
+
+    for (i = 0; i < This->count; i++) IUICommand_Release( This->items[i] );
+    HeapFree( GetProcessHeap(), 0, This->items );
+    HeapFree( GetProcessHeap(), 0, This );
+}
+
+static const struct winrt_flat_face_entry cmd_list_faces[] =
+{
+    { &IID_IIterable_IUICommand, offsetof( struct cmd_list, IIterable_IUICommand_iface ) },
+};
+static const GUID *const cmd_list_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type cmd_list_type =
+{
+    "Windows.Foundation.Collections.IIterable",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, cmd_list_destroy, cmd_list_reject_iids, ARRAY_SIZE( cmd_list_reject_iids ),
+    cmd_list_faces, ARRAY_SIZE( cmd_list_faces ),
+};
+
 static HRESULT WINAPI cmd_list_QueryInterface( IIterable_IUICommand *iface, REFIID iid, void **out )
 {
     struct cmd_list *This = cmd_list_from_iface( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
-            || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IIterable_IUICommand ))
-        *out = &This->IIterable_IUICommand_iface;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    IInspectable_AddRef( *out );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
 }
 
 static ULONG WINAPI cmd_list_AddRef( IIterable_IUICommand *iface )
 {
     struct cmd_list *This = cmd_list_from_iface( iface );
-    return InterlockedIncrement( &This->ref );
+    return winrt_obj_addref( &This->core );
 }
 
 static ULONG WINAPI cmd_list_Release( IIterable_IUICommand *iface )
 {
     struct cmd_list *This = cmd_list_from_iface( iface );
-    ULONG ref = InterlockedDecrement( &This->ref );
-    UINT32 i;
-
-    if (!ref)
-    {
-        for (i = 0; i < This->count; i++) IUICommand_Release( This->items[i] );
-        HeapFree( GetProcessHeap(), 0, This->items );
-        HeapFree( GetProcessHeap(), 0, This );
-    }
-    return ref;
+    return winrt_obj_release( &This->core );
 }
 
 static HRESULT WINAPI cmd_list_GetIids( IIterable_IUICommand *iface, ULONG *count, IID **iids )
 {
-    *count = 0;
-    *iids = NULL;
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
     return S_OK;
 }
 
@@ -421,10 +441,10 @@ static HRESULT WINAPI cmd_list_First( IIterable_IUICommand *iface, IIterator_IUI
     if (!iterator) return E_POINTER;
     if (!(iter = HeapAlloc( GetProcessHeap(), 0, sizeof(*iter) ))) return E_OUTOFMEMORY;
     iter->IIterator_IUICommand_iface.lpVtbl = &cmd_iterator_vtbl;
+    winrt_obj_init_flat( &iter->core, &cmd_iterator_type, &iter->IIterator_IUICommand_iface );
     iter->list = This;
     iter->pos = 0;
-    iter->ref = 1;
-    InterlockedIncrement( &This->ref );
+    winrt_obj_addref( &This->core );
     *iterator = &iter->IIterator_IUICommand_iface;
     return S_OK;
 }
@@ -446,7 +466,7 @@ static struct cmd_list *cmd_list_create(void)
 
     if (!(list = HeapAlloc( GetProcessHeap(), 0, sizeof(*list) ))) return NULL;
     list->IIterable_IUICommand_iface.lpVtbl = &cmd_list_vtbl;
-    list->ref = 1;
+    winrt_obj_init_flat( &list->core, &cmd_list_type, &list->IIterable_IUICommand_iface );
     list->items = NULL;
     list->count = list->capacity = 0;
     return list;
@@ -480,10 +500,33 @@ HRESULT cmd_list_append( struct cmd_list *list, IUICommand *cmd )
 struct dialog_op
 {
     IAsyncOperation_IUICommand IAsyncOperation_IUICommand_iface;
-    LONG ref;
+    struct winrt_obj core;
     AsyncStatus status;
     IAsyncOperationCompletedHandler_IUICommand *handler;
     IUICommand *result;
+};
+
+static void WINAPI dialog_op_destroy( struct winrt_obj *obj )
+{
+    struct dialog_op *This = CONTAINING_RECORD( obj, struct dialog_op, core );
+
+    if (This->handler) IAsyncOperationCompletedHandler_IUICommand_Release( This->handler );
+    if (This->result) IUICommand_Release( This->result );
+    HeapFree( GetProcessHeap(), 0, This );
+}
+
+static const struct winrt_flat_face_entry dialog_op_faces[] =
+{
+    { &IID_IAsyncOperation_IUICommand, offsetof( struct dialog_op, IAsyncOperation_IUICommand_iface ) },
+    { &IID_IAsyncInfo, offsetof( struct dialog_op, IAsyncOperation_IUICommand_iface ) },
+};
+static const GUID *const dialog_op_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type dialog_op_type =
+{
+    "Windows.Foundation.IAsyncOperation`1<Windows.UI.Popups.IUICommand>",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, dialog_op_destroy, dialog_op_reject_iids, ARRAY_SIZE( dialog_op_reject_iids ),
+    dialog_op_faces, ARRAY_SIZE( dialog_op_faces ),
 };
 
 static inline struct dialog_op *dialog_op_from_iface( IAsyncOperation_IUICommand *iface )
@@ -495,43 +538,26 @@ static HRESULT WINAPI dialog_op_QueryInterface( IAsyncOperation_IUICommand *ifac
 {
     struct dialog_op *This = dialog_op_from_iface( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
-            || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncInfo )
-            || IsEqualGUID( iid, &IID_IAsyncOperation_IUICommand ))
-        *out = &This->IAsyncOperation_IUICommand_iface;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    IInspectable_AddRef( *out );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
 }
 
 static ULONG WINAPI dialog_op_AddRef( IAsyncOperation_IUICommand *iface )
 {
     struct dialog_op *This = dialog_op_from_iface( iface );
-    return InterlockedIncrement( &This->ref );
+    return winrt_obj_addref( &This->core );
 }
 
 static ULONG WINAPI dialog_op_Release( IAsyncOperation_IUICommand *iface )
 {
     struct dialog_op *This = dialog_op_from_iface( iface );
-    ULONG ref = InterlockedDecrement( &This->ref );
-
-    if (!ref)
-    {
-        if (This->handler) IAsyncOperationCompletedHandler_IUICommand_Release( This->handler );
-        if (This->result) IUICommand_Release( This->result );
-        HeapFree( GetProcessHeap(), 0, This );
-    }
-    return ref;
+    return winrt_obj_release( &This->core );
 }
 
 static HRESULT WINAPI dialog_op_GetIids( IAsyncOperation_IUICommand *iface, ULONG *count, IID **iids )
 {
-    *count = 0;
-    *iids = NULL;
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
     return S_OK;
 }
 
@@ -648,7 +674,7 @@ static HRESULT dialog_op_create( struct cmd_list *commands, UINT32 default_index
 
     if (!(op = HeapAlloc( GetProcessHeap(), 0, sizeof(*op) ))) return E_OUTOFMEMORY;
     op->IAsyncOperation_IUICommand_iface.lpVtbl = (const struct IAsyncOperation_IUICommandVtbl *)&dialog_op_vtbl;
-    op->ref = 1;
+    winrt_obj_init_flat( &op->core, &dialog_op_type, &op->IAsyncOperation_IUICommand_iface );
     op->status = Started;
     op->handler = NULL;
     op->result = NULL;
@@ -693,7 +719,7 @@ struct message_dialog
 {
     IMessageDialog IMessageDialog_iface;
     struct message_dialog_init_window IInitializeWithWindow_iface;
-    LONG ref;
+    struct winrt_obj core;
     HWND hwnd;
     struct cmd_list *commands;
     HSTRING content;
@@ -701,6 +727,29 @@ struct message_dialog
     UINT32 default_index;
     UINT32 cancel_index;
     MessageDialogOptions options;
+};
+
+static void WINAPI message_dialog_destroy( struct winrt_obj *obj )
+{
+    struct message_dialog *This = CONTAINING_RECORD( obj, struct message_dialog, core );
+
+    IIterable_IUICommand_Release( &This->commands->IIterable_IUICommand_iface );
+    WindowsDeleteString( This->content );
+    WindowsDeleteString( This->title );
+    HeapFree( GetProcessHeap(), 0, This );
+}
+
+static const struct winrt_flat_face_entry message_dialog_faces[] =
+{
+    { &IID_IMessageDialog, offsetof( struct message_dialog, IMessageDialog_iface ) },
+    { &IID_IInitializeWithWindow_local, offsetof( struct message_dialog, IInitializeWithWindow_iface ) },
+};
+static const struct winrt_type message_dialog_type =
+{
+    "Windows.UI.Popups.MessageDialog",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, message_dialog_destroy, NULL, 0,
+    message_dialog_faces, ARRAY_SIZE( message_dialog_faces ),
 };
 
 static inline struct message_dialog *message_dialog_from_iface( IMessageDialog *iface )
@@ -713,52 +762,46 @@ static inline struct message_dialog *message_dialog_from_init_window( void *ifac
     return CONTAINING_RECORD( iface, struct message_dialog, IInitializeWithWindow_iface );
 }
 
+/* Serves the aggregated command list face (a different object) and declines
+ * every other interface; the legacy QI had no tracker arm. */
+static HRESULT WINAPI message_dialog_extra_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct message_dialog *This = CONTAINING_RECORD( obj, struct message_dialog, core );
+
+    if (IsEqualGUID( iid, &IID_IIterable_IUICommand ))
+    {
+        *out = &This->commands->IIterable_IUICommand_iface;
+        IIterable_IUICommand_AddRef( (IIterable_IUICommand *)*out );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
 static HRESULT WINAPI message_dialog_QueryInterface( IMessageDialog *iface, REFIID iid, void **out )
 {
     struct message_dialog *This = message_dialog_from_iface( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
-            || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMessageDialog ))
-        *out = &This->IMessageDialog_iface;
-    else if (IsEqualGUID( iid, &IID_IInitializeWithWindow_local ))
-        *out = &This->IInitializeWithWindow_iface;
-    else if (IsEqualGUID( iid, &IID_IIterable_IUICommand ))
-        *out = &This->commands->IIterable_IUICommand_iface;
-    else
-    {
-        FIXME( "unknown iid %s, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    IInspectable_AddRef( *out );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
 }
 
 static ULONG WINAPI message_dialog_AddRef( IMessageDialog *iface )
 {
     struct message_dialog *This = message_dialog_from_iface( iface );
-    return InterlockedIncrement( &This->ref );
+    return winrt_obj_addref( &This->core );
 }
 
 static ULONG WINAPI message_dialog_Release( IMessageDialog *iface )
 {
     struct message_dialog *This = message_dialog_from_iface( iface );
-    ULONG ref = InterlockedDecrement( &This->ref );
-
-    if (!ref)
-    {
-        IIterable_IUICommand_Release( &This->commands->IIterable_IUICommand_iface );
-        WindowsDeleteString( This->content );
-        WindowsDeleteString( This->title );
-        HeapFree( GetProcessHeap(), 0, This );
-    }
-    return ref;
+    return winrt_obj_release( &This->core );
 }
 
 static HRESULT WINAPI message_dialog_GetIids( IMessageDialog *iface, ULONG *count, IID **iids )
 {
-    *count = 0;
-    *iids = NULL;
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
     return S_OK;
 }
 
@@ -953,7 +996,8 @@ static HRESULT message_dialog_create( HSTRING content, HSTRING title, IMessageDi
     }
     dialog->IMessageDialog_iface.lpVtbl = &message_dialog_vtbl;
     dialog->IInitializeWithWindow_iface.lpVtbl = &message_dialog_init_window_vtbl;
-    dialog->ref = 1;
+    winrt_obj_init_flat( &dialog->core, &message_dialog_type, &dialog->IMessageDialog_iface );
+    dialog->core.tracker_face = message_dialog_extra_face;
     dialog->hwnd = NULL;
     dialog->content = hstring_dup( content );
     dialog->title = hstring_dup( title );
@@ -971,8 +1015,28 @@ static HRESULT message_dialog_create( HSTRING content, HSTRING title, IMessageDi
 struct popup_menu
 {
     IPopupMenu IPopupMenu_iface;
-    LONG ref;
+    struct winrt_obj core;
     struct cmd_list *commands;
+};
+
+static void WINAPI popup_menu_destroy( struct winrt_obj *obj )
+{
+    struct popup_menu *This = CONTAINING_RECORD( obj, struct popup_menu, core );
+
+    IIterable_IUICommand_Release( &This->commands->IIterable_IUICommand_iface );
+    HeapFree( GetProcessHeap(), 0, This );
+}
+
+static const struct winrt_flat_face_entry popup_menu_faces[] =
+{
+    { &IID_IPopupMenu, offsetof( struct popup_menu, IPopupMenu_iface ) },
+};
+static const struct winrt_type popup_menu_type =
+{
+    "Windows.UI.Popups.PopupMenu",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, popup_menu_destroy, NULL, 0,
+    popup_menu_faces, ARRAY_SIZE( popup_menu_faces ),
 };
 
 static inline struct popup_menu *popup_menu_from_iface( IPopupMenu *iface )
@@ -980,47 +1044,46 @@ static inline struct popup_menu *popup_menu_from_iface( IPopupMenu *iface )
     return CONTAINING_RECORD( iface, struct popup_menu, IPopupMenu_iface );
 }
 
+/* Serves the aggregated command list face (a different object) and declines
+ * every other interface; the legacy QI had no tracker arm. */
+static HRESULT WINAPI popup_menu_extra_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    struct popup_menu *This = CONTAINING_RECORD( obj, struct popup_menu, core );
+
+    if (IsEqualGUID( iid, &IID_IIterable_IUICommand ))
+    {
+        *out = &This->commands->IIterable_IUICommand_iface;
+        IIterable_IUICommand_AddRef( (IIterable_IUICommand *)*out );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
 static HRESULT WINAPI popup_menu_QueryInterface( IPopupMenu *iface, REFIID iid, void **out )
 {
     struct popup_menu *This = popup_menu_from_iface( iface );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
-            || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IPopupMenu ))
-        *out = &This->IPopupMenu_iface;
-    else if (IsEqualGUID( iid, &IID_IIterable_IUICommand ))
-        *out = &This->commands->IIterable_IUICommand_iface;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    IInspectable_AddRef( *out );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
 }
 
 static ULONG WINAPI popup_menu_AddRef( IPopupMenu *iface )
 {
     struct popup_menu *This = popup_menu_from_iface( iface );
-    return InterlockedIncrement( &This->ref );
+    return winrt_obj_addref( &This->core );
 }
 
 static ULONG WINAPI popup_menu_Release( IPopupMenu *iface )
 {
     struct popup_menu *This = popup_menu_from_iface( iface );
-    ULONG ref = InterlockedDecrement( &This->ref );
-
-    if (!ref)
-    {
-        IIterable_IUICommand_Release( &This->commands->IIterable_IUICommand_iface );
-        HeapFree( GetProcessHeap(), 0, This );
-    }
-    return ref;
+    return winrt_obj_release( &This->core );
 }
 
 static HRESULT WINAPI popup_menu_GetIids( IPopupMenu *iface, ULONG *count, IID **iids )
 {
-    *count = 0;
-    *iids = NULL;
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
     return S_OK;
 }
 
@@ -1109,48 +1172,88 @@ struct popup_factory
     const void **vtbl_act;
     const void **vtbl_dialog;
     const void **vtbl_cmd;
+    struct winrt_obj core;
 };
 
-static HRESULT popup_factory_qi( struct popup_factory *This, REFIID iid, void **out )
+static const struct winrt_flat_face_entry popup_factory_faces[] =
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
-            || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-        *out = &This->vtbl_act;
-    else if (IsEqualGUID( iid, &IID_IMessageDialogFactory ))
-        *out = &This->vtbl_dialog;
-    else if (IsEqualGUID( iid, &IID_IUICommandFactory ))
-        *out = &This->vtbl_cmd;
-    else
-    {
-        FIXME( "unknown iid %s, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    return S_OK;
-}
+    { &IID_IActivationFactory, offsetof( struct popup_factory, vtbl_act ) },
+    { &IID_IMessageDialogFactory, offsetof( struct popup_factory, vtbl_dialog ) },
+    { &IID_IUICommandFactory, offsetof( struct popup_factory, vtbl_cmd ) },
+};
+static const GUID *const popup_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type popup_factory_type =
+{
+    "Windows.UI.Popups",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, popup_factory_reject_iids, ARRAY_SIZE( popup_factory_reject_iids ),
+    popup_factory_faces, ARRAY_SIZE( popup_factory_faces ),
+};
 
 static HRESULT WINAPI popup_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return popup_factory_qi( CONTAINING_RECORD( iface, struct popup_factory, vtbl_act ), iid, out );
+    struct popup_factory *This = CONTAINING_RECORD( iface, struct popup_factory, vtbl_act );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
 }
 
 static HRESULT WINAPI dialog_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return popup_factory_qi( CONTAINING_RECORD( iface, struct popup_factory, vtbl_dialog ), iid, out );
+    struct popup_factory *This = CONTAINING_RECORD( iface, struct popup_factory, vtbl_dialog );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
 }
 
 static HRESULT WINAPI cmd_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return popup_factory_qi( CONTAINING_RECORD( iface, struct popup_factory, vtbl_cmd ), iid, out );
+    struct popup_factory *This = CONTAINING_RECORD( iface, struct popup_factory, vtbl_cmd );
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
 }
 
-static ULONG WINAPI popup_factory_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI popup_factory_Release( void *iface ) { return 1; }
+static ULONG WINAPI popup_factory_act_AddRef( void *iface )
+{
+    struct popup_factory *This = CONTAINING_RECORD( iface, struct popup_factory, vtbl_act );
+    return winrt_obj_addref( &This->core );
+}
+
+static ULONG WINAPI popup_factory_act_Release( void *iface )
+{
+    struct popup_factory *This = CONTAINING_RECORD( iface, struct popup_factory, vtbl_act );
+    return winrt_obj_release( &This->core );
+}
+
+static ULONG WINAPI dialog_factory_AddRef( void *iface )
+{
+    struct popup_factory *This = CONTAINING_RECORD( iface, struct popup_factory, vtbl_dialog );
+    return winrt_obj_addref( &This->core );
+}
+
+static ULONG WINAPI dialog_factory_Release( void *iface )
+{
+    struct popup_factory *This = CONTAINING_RECORD( iface, struct popup_factory, vtbl_dialog );
+    return winrt_obj_release( &This->core );
+}
+
+static ULONG WINAPI cmd_factory_AddRef( void *iface )
+{
+    struct popup_factory *This = CONTAINING_RECORD( iface, struct popup_factory, vtbl_cmd );
+    return winrt_obj_addref( &This->core );
+}
+
+static ULONG WINAPI cmd_factory_Release( void *iface )
+{
+    struct popup_factory *This = CONTAINING_RECORD( iface, struct popup_factory, vtbl_cmd );
+    return winrt_obj_release( &This->core );
+}
 
 static HRESULT WINAPI popup_factory_GetIids( void *iface, ULONG *count, IID **iids )
 {
-    *count = 0;
-    *iids = NULL;
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
     return S_OK;
 }
 
@@ -1219,21 +1322,41 @@ struct popup_class_factory
 {
     const void **vtbl;
     const WCHAR *class_name;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry popup_class_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct popup_class_factory, vtbl ) },
+};
+static const GUID *const popup_class_factory_reject_iids[] = { &IID_IReferenceTracker_wine };
+static const struct winrt_type popup_class_factory_type =
+{
+    "Windows.UI.Popups",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    popup_class_factory_reject_iids, ARRAY_SIZE( popup_class_factory_reject_iids ),
+    popup_class_factory_faces, ARRAY_SIZE( popup_class_factory_faces ),
 };
 
 static HRESULT WINAPI class_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    struct popup_class_factory *This = iface;
+    struct popup_class_factory *This = CONTAINING_RECORD( iface, struct popup_class_factory, vtbl );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )
-            || IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-        *out = &This->vtbl;
-    else
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &This->core, This->core.base, iid, out );
+}
+
+static ULONG WINAPI class_factory_AddRef( void *iface )
+{
+    struct popup_class_factory *This = CONTAINING_RECORD( iface, struct popup_class_factory, vtbl );
+    return winrt_obj_addref( &This->core );
+}
+
+static ULONG WINAPI class_factory_Release( void *iface )
+{
+    struct popup_class_factory *This = CONTAINING_RECORD( iface, struct popup_class_factory, vtbl );
+    return winrt_obj_release( &This->core );
 }
 
 static HRESULT WINAPI class_factory_ActivateInstance( void *iface, IInspectable **out )
@@ -1253,8 +1376,8 @@ static HRESULT WINAPI class_factory_GetRuntimeClassName( void *iface, HSTRING *n
 static const void *popup_class_factory_vtbl[] =
 {
     class_factory_QueryInterface,
-    popup_factory_AddRef,
-    popup_factory_Release,
+    class_factory_AddRef,
+    class_factory_Release,
     popup_factory_GetIids,
     class_factory_GetRuntimeClassName,
     popup_factory_GetTrustLevel,
@@ -1264,13 +1387,13 @@ static const void *popup_class_factory_vtbl[] =
 static struct popup_class_factory uicmd_separator_factory_obj =
 {
     popup_class_factory_vtbl,
-    L"Windows.UI.Popups.UICommandSeparator"
+    L"Windows.UI.Popups.UICommandSeparator",
 };
 
 static struct popup_class_factory popupmenu_factory_obj =
 {
     popup_class_factory_vtbl,
-    L"Windows.UI.Popups.PopupMenu"
+    L"Windows.UI.Popups.PopupMenu",
 };
 
 IActivationFactory *uicmd_separator_factory = (IActivationFactory *)&uicmd_separator_factory_obj.vtbl;
@@ -1279,8 +1402,8 @@ IActivationFactory *popupmenu_factory = (IActivationFactory *)&popupmenu_factory
 static const void *popup_factory_act_vtbl[] =
 {
     popup_factory_QueryInterface,
-    popup_factory_AddRef,
-    popup_factory_Release,
+    popup_factory_act_AddRef,
+    popup_factory_act_Release,
     popup_factory_GetIids,
     popup_factory_GetRuntimeClassName,
     popup_factory_GetTrustLevel,
@@ -1290,8 +1413,8 @@ static const void *popup_factory_act_vtbl[] =
 static const void *dialog_factory_vtbl[] =
 {
     dialog_factory_QueryInterface,
-    popup_factory_AddRef,
-    popup_factory_Release,
+    dialog_factory_AddRef,
+    dialog_factory_Release,
     popup_factory_GetIids,
     popup_factory_GetRuntimeClassName,
     popup_factory_GetTrustLevel,
@@ -1302,8 +1425,8 @@ static const void *dialog_factory_vtbl[] =
 static const void *cmd_factory_vtbl[] =
 {
     cmd_factory_QueryInterface,
-    popup_factory_AddRef,
-    popup_factory_Release,
+    cmd_factory_AddRef,
+    cmd_factory_Release,
     popup_factory_GetIids,
     popup_factory_GetRuntimeClassName,
     popup_factory_GetTrustLevel,
@@ -1318,6 +1441,16 @@ static struct popup_factory popup_factory_obj =
     dialog_factory_vtbl,
     cmd_factory_vtbl,
 };
+
+void popups_object_init( void )
+{
+    winrt_obj_init_flat_refs( &popup_factory_obj.core, &popup_factory_type,
+                              &popup_factory_obj.vtbl_act, 1 );
+    winrt_obj_init_flat_refs( &uicmd_separator_factory_obj.core, &popup_class_factory_type,
+                              &uicmd_separator_factory_obj.vtbl, 1 );
+    winrt_obj_init_flat_refs( &popupmenu_factory_obj.core, &popup_class_factory_type,
+                              &popupmenu_factory_obj.vtbl, 1 );
+}
 
 IActivationFactory *popup_factory = (IActivationFactory *)&popup_factory_obj.vtbl_act;
 
@@ -1355,7 +1488,8 @@ HRESULT popups_activate_instance( IInspectable **out, const WCHAR *class_name )
             return E_OUTOFMEMORY;
         }
         menu->IPopupMenu_iface.lpVtbl = &popup_menu_vtbl;
-        menu->ref = 1;
+        winrt_obj_init_flat( &menu->core, &popup_menu_type, &menu->IPopupMenu_iface );
+        menu->core.tracker_face = popup_menu_extra_face;
         *out = (IInspectable *)&menu->IPopupMenu_iface;
         return S_OK;
     }

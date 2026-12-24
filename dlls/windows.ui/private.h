@@ -45,6 +45,21 @@
 #include "windows.ui.viewmanagement.h"
 #include "windows.ui_private.h"
 
+#include "wine/winrt_tracker_face.h"
+#include "wine/winrt_object.h"
+
+/* static-singleton winrt_obj initialisers, called from DllMain */
+void fontweights_object_init( void );
+void fontweight_reference_factory_object_init( void );
+void accessibilitysettings_object_init( void );
+void uisettings_object_init( void );
+void uiviewsettings_object_init( void );
+void gesturerecognizer_object_init( void );
+void inputpane_object_init( void );
+void popups_object_init( void );
+void windowing_object_init( void );
+void corewindow_object_init( void );
+
 extern IActivationFactory *fontweights_factory;
 extern IActivationFactory *fontweight_reference_factory;
 extern IActivationFactory *accessibilitysettings_factory;

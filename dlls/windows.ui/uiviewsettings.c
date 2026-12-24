@@ -32,7 +32,24 @@ WINE_DEFAULT_DEBUG_CHANNEL(ui);
 struct uiviewsettings
 {
     IUIViewSettings IUIViewSettings_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static void WINAPI uiviewsettings_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct uiviewsettings, core ) );
+}
+
+static const struct winrt_flat_face_entry uiviewsettings_faces[] =
+{
+    { &IID_IUIViewSettings, offsetof( struct uiviewsettings, IUIViewSettings_iface ) },
+};
+static const struct winrt_type uiviewsettings_type =
+{
+    "Windows.UI.ViewManagement.UIViewSettings",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uiviewsettings_destroy, NULL, 0,
+    uiviewsettings_faces, ARRAY_SIZE( uiviewsettings_faces ),
 };
 
 static inline struct uiviewsettings *impl_from_IUIViewSettings( IUIViewSettings *iface )
@@ -46,32 +63,14 @@ static HRESULT WINAPI uiviewsettings_QueryInterface( IUIViewSettings *iface, REF
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    *out = NULL;
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IUIViewSettings ))
-    {
-        *out = &impl->IUIViewSettings_iface;
-    }
-
-    if (!*out)
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-        return E_NOINTERFACE;
-    }
-
-    IUnknown_AddRef( (IUnknown *)*out );
-    return S_OK;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI uiviewsettings_AddRef( IUIViewSettings *iface )
 {
     struct uiviewsettings *impl = impl_from_IUIViewSettings( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -79,27 +78,15 @@ static ULONG WINAPI uiviewsettings_AddRef( IUIViewSettings *iface )
 static ULONG WINAPI uiviewsettings_Release( IUIViewSettings *iface )
 {
     struct uiviewsettings *impl = impl_from_IUIViewSettings( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
 
     TRACE( "iface %p, ref %lu.\n", iface, ref );
-
-    if (!ref) free( impl );
     return ref;
 }
 
 static HRESULT WINAPI uiviewsettings_GetIids( IUIViewSettings *iface, ULONG *iid_count, IID **iids )
 {
-    IID iid_array[] =
-    {
-        IID_IUIViewSettings,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(iid_array) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, iid_array, sizeof(iid_array) );
-    *iid_count = ARRAY_SIZE(iid_array);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &uiviewsettings_type, iid_count, iids );
 }
 
 static HRESULT WINAPI uiviewsettings_GetRuntimeClassName( IUIViewSettings *iface, HSTRING *class_name )
@@ -143,7 +130,22 @@ struct uiviewsettings_statics
     IUIViewSettingsInterop IUIViewSettingsInterop_iface;
     IUIViewSettingsStatics IUIViewSettingsStatics_iface;
     IUIViewSettings IUIViewSettings_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry uiviewsettings_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct uiviewsettings_statics, IActivationFactory_iface ) },
+    { &IID_IUIViewSettingsStatics, offsetof( struct uiviewsettings_statics, IUIViewSettingsStatics_iface ) },
+    { &IID_IUIViewSettingsInterop, offsetof( struct uiviewsettings_statics, IUIViewSettingsInterop_iface ) },
+    { &IID_IUIViewSettings, offsetof( struct uiviewsettings_statics, IUIViewSettings_iface ) },
+};
+static const struct winrt_type uiviewsettings_statics_type =
+{
+    "Windows.UI.ViewManagement.UIViewSettings",
+    NULL, 0, WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL, NULL, 0,
+    uiviewsettings_statics_faces, ARRAY_SIZE( uiviewsettings_statics_faces ),
 };
 
 static inline struct uiviewsettings_statics *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -157,50 +159,14 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IUIViewSettingsInterop ))
-    {
-        *out = &impl->IUIViewSettingsInterop_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-    else if (IsEqualGUID( iid, &IID_IUIViewSettingsStatics ))
-    {
-        *out = &impl->IUIViewSettingsStatics_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    /* Windows aggregates the class default interface (IUIViewSettings) on the factory object
-     * (CsWinRT probes the factory for the class interfaces). The factory is not an
-     * instance; instance method calls fail. */
-    if (IsEqualGUID( iid, &IID_IUIViewSettings ))
-    {
-        *out = &impl->IUIViewSettings_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct uiviewsettings_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
@@ -208,27 +174,14 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct uiviewsettings_statics *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p, ref %lu.\n", iface, ref );
     return ref;
 }
 
 static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
 {
-    IID factory_iids[] =
-    {
-        IID_IActivationFactory,
-        IID_IUIViewSettingsStatics,
-        IID_IUIViewSettingsInterop,
-        IID_IUIViewSettings,
-    };
-    IID *array = CoTaskMemAlloc( sizeof(factory_iids) );
-
-    if (!array) return E_OUTOFMEMORY;
-    memcpy( array, factory_iids, sizeof(factory_iids) );
-    *iid_count = ARRAY_SIZE(factory_iids);
-    *iids = array;
-    return S_OK;
+    return winrt_obj_get_iids( &uiviewsettings_statics_type, iid_count, iids );
 }
 
 static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
@@ -255,7 +208,7 @@ static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInsp
     }
 
     impl->IUIViewSettings_iface.lpVtbl = &uiviewsettings_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &uiviewsettings_type, &impl->IUIViewSettings_iface );
 
     *instance = (IInspectable *)&impl->IUIViewSettings_iface;
     return S_OK;
@@ -352,7 +305,13 @@ static struct uiviewsettings_statics uiviewsettings_statics =
     {&factory_vtbl},
     {&ui_viewsettings_interop_vtbl},
     {&ui_viewsettings_statics_vtbl},
-    {&factory_def_vtbl}, 1,
+    {&factory_def_vtbl},
 };
+
+void uiviewsettings_object_init( void )
+{
+    winrt_obj_init_flat_refs( &uiviewsettings_statics.core, &uiviewsettings_statics_type,
+                              &uiviewsettings_statics.IActivationFactory_iface, 1 );
+}
 
 IActivationFactory *uiviewsettings_factory = &uiviewsettings_statics.IActivationFactory_iface;

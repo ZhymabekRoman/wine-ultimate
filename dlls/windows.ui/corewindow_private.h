@@ -99,7 +99,7 @@ struct core_window
     IUnknown *window_client_adapter;
     HWND hwnd;
     HWND csd_overlay_hwnd;
-    LONG ref;
+    struct winrt_obj core;
     float width;
     float height;
     __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CVisibilityChangedEventArgs *visibility_changed_handler;

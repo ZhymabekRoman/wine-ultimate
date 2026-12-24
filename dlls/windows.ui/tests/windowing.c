@@ -218,7 +218,7 @@ static void test_activation_factory( void )
 
 static void test_web_account_provider_command( void )
 {
-    static const GUID IID_IWebAccountProviderCommandFactory_test =
+    static const GUID IID_IWebAccountProviderCommandFactory =
         { 0xd5658a1b, 0xb176, 0x4776, { 0x84, 0x69, 0xa9, 0xd3, 0xff, 0x0b, 0x3f, 0x59 } };
     /* Factory view of IWebAccountProviderCommandFactory: slots 0..5 are
      * IInspectable, slot 6 is CreateInstance(provider, invoked, out). */
@@ -246,7 +246,7 @@ static void test_web_account_provider_command( void )
     }
 
     trace( "WAPC_C\n" );
-    hr = IUnknown_QueryInterface( factory, &IID_IWebAccountProviderCommandFactory_test, (void **)&fac_view );
+    hr = IUnknown_QueryInterface( factory, &IID_IWebAccountProviderCommandFactory, (void **)&fac_view );
     trace( "WAPC_D hr %#lx\n", hr );
     ok( hr == S_OK, "factory QI failed, hr %#lx.\n", hr );
     if (hr == S_OK)
