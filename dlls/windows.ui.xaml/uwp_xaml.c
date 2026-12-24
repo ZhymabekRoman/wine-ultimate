@@ -2708,6 +2708,25 @@ HRESULT WINAPI uwp_element_create_typed( const WCHAR *class_name, void **instanc
 {
     return uwp_element_create( class_name, NULL, NULL, instance );
 }
+
+/* test-only baseline lock hook: pins the compile-time element layout and the
+ * dispatch-layer QI counters so the winrt_object migration cannot shift hot
+ * fields or counter semantics unnoticed. */
+void WINAPI uwp_test_xaml_baseline( UINT64 *out )
+{
+    if (!out) return;
+    out[0] = sizeof(struct uwp_element);
+    out[1] = offsetof( struct uwp_element, nondelegating_iface );
+    out[2] = offsetof( struct uwp_element, outer );
+    out[3] = offsetof( struct uwp_element, name_id );
+    out[4] = offsetof( struct uwp_element, name_flags );
+    out[5] = offsetof( struct uwp_element, IUIElementProtected_iface );
+    out[6] = offsetof( struct uwp_element, protected_cursor );
+    out[7] = xaml_dispatch_stats.xaml_qi_calls;
+    out[8] = xaml_dispatch_stats.xaml_qi_inline_hits;
+    out[9] = xaml_dispatch_stats.xaml_qi_generic_hits;
+    out[10] = xaml_dispatch_stats.xaml_qi_misses;
+}
 C_ASSERT(sizeof(struct uwp_element) <= 2624);
 
 

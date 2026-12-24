@@ -65,5 +65,7 @@
 @ stdcall uwp_test_setup_named_child(ptr ptr wstr)
 # test hooks: cached element name predicate bitmask, raw name refresh, predicate probe
 @ stdcall uwp_test_elem_name_flags(ptr ptr)
+# test hook: baseline lock of element layout offsets and dispatch QI counters
+@ stdcall uwp_test_xaml_baseline(ptr)
 @ stdcall uwp_test_elem_set_name_raw(ptr wstr)
 @ stdcall uwp_test_elem_predicates(ptr ptr)

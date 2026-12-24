@@ -166,6 +166,140 @@ static void test_ColorHelper(void)
     IActivationFactory_Release( factory );
 }
 
+/* Phase-0 baseline lock for the windows.ui.xaml winrt_object.h migration:
+ * pins the perf-critical struct uwp_element offsets/size and dispatch QI
+ * counters, plus the fixed-singleton and tracker-decline behaviors that
+ * migration steps must not disturb. */
+static void test_WinrtCoreBaselineLock(void)
+{
+    static const GUID IID_IReferenceTracker_wine_baseline =
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } };
+    static const GUID bogus_iid =
+        { 0x8f4b1c2d, 0x7a63, 0x4e91, { 0xb5, 0xd2, 0x09, 0x36, 0xce, 0x74, 0xa1, 0x55 } };
+    void (WINAPI *p_baseline)( UINT64 * ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    UINT64 before[11], after[11], mid[11];
+    IActivationFactory *factory = NULL;
+    IInspectable *inst = NULL, *out = (void *)0xdeadbeef;
+    ULONG count = 0xdeadbeef, added, released;
+    IID *iids = (IID *)0xdeadbeef;
+    HSTRING str;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_baseline = (void *)GetProcAddress( hmod, "uwp_test_xaml_baseline" );
+    ok( !!p_baseline, "uwp_test_xaml_baseline not exported\n" );
+    if (!p_baseline) return;
+
+    memset( before, 0, sizeof(before) );
+    p_baseline( before );
+
+    /* Element layout lock: the 2624-byte cap and the hot field offsets the
+     * VMAP/QI map and caches rely on. */
+    ok( before[0] == 2584 && before[0] <= 2624, "struct uwp_element size %llu.\n",
+        (unsigned long long)before[0] );
+    ok( before[1] == 0, "nondelegating_iface offset %llu.\n", (unsigned long long)before[1] );
+    ok( before[2] == 1000, "outer offset %llu.\n", (unsigned long long)before[2] );
+    ok( before[3] == 1484, "name_id offset %llu.\n", (unsigned long long)before[3] );
+    ok( before[4] == 1488, "name_flags offset %llu.\n", (unsigned long long)before[4] );
+    ok( before[5] == 2568, "IUIElementProtected_iface offset %llu.\n", (unsigned long long)before[5] );
+    ok( before[6] == 2576, "protected_cursor offset %llu.\n", (unsigned long long)before[6] );
+
+    /* Fixed singleton factory: ResourceDictionary factory keeps AddRef 2 /
+     * Release 1 and its two-IID GetIids list. */
+    hr = WindowsCreateString( L"Windows.UI.Xaml.ResourceDictionary",
+                              wcslen( L"Windows.UI.Xaml.ResourceDictionary" ), &str );
+    ok( hr == S_OK, "RD create string hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory != NULL, "RD RoGetActivationFactory hr %#lx factory %p.\n", hr, factory );
+    if (SUCCEEDED( hr ))
+    {
+        added = IActivationFactory_AddRef( factory );
+        released = IActivationFactory_Release( factory );
+        ok( added == 2 && released == 1, "RD fixed factory AddRef %lu Release %lu.\n", added, released );
+        added = IActivationFactory_AddRef( factory );
+        released = IActivationFactory_Release( factory );
+        ok( added == 2 && released == 1, "RD fixed factory repeated AddRef %lu Release %lu.\n", added, released );
+
+        hr = IActivationFactory_GetIids( factory, &count, &iids );
+        ok( hr == S_OK && count == 2 && iids && iids != (IID *)0xdeadbeef,
+            "RD factory GetIids hr %#lx count %lu iids %p.\n", hr, count, (void *)iids );
+        if (iids && iids != (IID *)0xdeadbeef) CoTaskMemFree( iids );
+
+        /* RD instance deliberately declines the combase tracker face. */
+        inst = (void *)0xdeadbeef;
+        hr = IActivationFactory_ActivateInstance( factory, &inst );
+        ok( hr == S_OK && inst != NULL, "RD ActivateInstance hr %#lx inst %p.\n", hr, inst );
+        if (SUCCEEDED( hr ) && inst)
+        {
+            out = (void *)0xdeadbeef;
+            hr = IInspectable_QueryInterface( inst, &IID_IReferenceTracker_wine_baseline, (void **)&out );
+            ok( hr == E_NOINTERFACE && out == NULL,
+                "RD tracker QI hr %#lx out %p.\n", hr, out );
+            IUnknown_Release( (IUnknown *)inst );
+        }
+        IActivationFactory_Release( factory );
+    }
+
+    /* Element QI counters: activation face QI goes through the inline
+     * nondelegating fast path; an unknown IID misses without bumping hits. */
+    str = NULL;
+    hr = WindowsCreateString( L"Windows.UI.Xaml.Controls.ContentControl",
+                              wcslen( L"Windows.UI.Xaml.Controls.ContentControl" ), &str );
+    ok( hr == S_OK, "CC create string hr %#lx.\n", hr );
+    factory = NULL;
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK && factory != NULL, "CC RoGetActivationFactory hr %#lx.\n", hr );
+    if (SUCCEEDED( hr ))
+    {
+        inst = NULL;
+        hr = IActivationFactory_ActivateInstance( factory, &inst );
+        IActivationFactory_Release( factory );
+        ok( hr == S_OK && inst != NULL, "CC ActivateInstance hr %#lx inst %p.\n", hr, inst );
+        if (SUCCEEDED( hr ) && inst)
+        {
+            p_baseline( before );
+
+            out = (void *)0xdeadbeef;
+            hr = IInspectable_QueryInterface( inst, &bogus_iid, (void **)&out );
+            ok( hr == E_NOINTERFACE && out == NULL, "bogus QI hr %#lx out %p.\n", hr, out );
+            p_baseline( mid );
+            ok( mid[7] == before[7] + 1 && mid[10] == before[10] + 1 &&
+                mid[8] == before[8] && mid[9] == before[9],
+                "miss counters calls %llu inline %llu generic %llu misses %llu.\n",
+                (unsigned long long)(mid[7] - before[7]),
+                (unsigned long long)(mid[8] - before[8]),
+                (unsigned long long)(mid[9] - before[9]),
+                (unsigned long long)(mid[10] - before[10]) );
+
+            out = (void *)0xdeadbeef;
+            hr = IInspectable_QueryInterface( inst, &IID_IInspectable, (void **)&out );
+            ok( hr == S_OK && out != NULL, "IInspectable QI hr %#lx out %p.\n", hr, out );
+            p_baseline( after );
+            ok( after[7] == mid[7] + 1 && after[8] == mid[8] + 1 &&
+                after[9] == mid[9] && after[10] == mid[10],
+                "inline counters calls %llu inline %llu generic %llu misses %llu.\n",
+                (unsigned long long)(after[7] - mid[7]),
+                (unsigned long long)(after[8] - mid[8]),
+                (unsigned long long)(after[9] - mid[9]),
+                (unsigned long long)(after[10] - mid[10]) );
+
+            {
+                void *canon = out, *unk = (void *)0xdeadbeef;
+                hr = IInspectable_QueryInterface( inst, &IID_IUnknown, &unk );
+                ok( hr == S_OK && unk == canon, "IUnknown QI hr %#lx unk %p canon %p.\n",
+                    hr, unk, canon );
+                if (SUCCEEDED( hr ) && unk) IUnknown_Release( (IUnknown *)unk );
+                IUnknown_Release( (IUnknown *)canon );
+            }
+            IUnknown_Release( (IUnknown *)inst );
+        }
+    }
+}
+
 static const GUID IID_ISwapChainPanelNative = {0xf92f19d2, 0x3ade, 0x45a6, {0xa2, 0x0c, 0xf6, 0xf1, 0xea, 0x90, 0x55, 0x4b}};
 
 struct test_thickness;
@@ -6206,6 +6340,7 @@ START_TEST(xaml)
     test_BitmapImage_factory_agile();
     test_BitmapSource_composable_factory();
     test_ColorHelper();
+    test_WinrtCoreBaselineLock();
     test_FontFamily();
     test_Application();
     test_SwapChainPanel();
