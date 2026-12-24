@@ -930,6 +930,67 @@ static void test_kernel_flat_leading_slots(void)
     ok( single.core.refs == 0, "single release left refs %ld.\n", single.core.refs );
 }
 
+/* LAW 10 (FIXED singleton refs): WINRT_FLAG_FIXED keeps the historical
+ * fixed-singleton contract AddRef() -> 2 / Release() -> 1 constant; neither
+ * call changes core.refs and no destroy hook runs. */
+static void test_kernel_fixed_singleton(void)
+{
+    static const GUID face_iid =
+        { 0x2f6b1c34, 0x1f2d, 0x4a5c, { 0x8e, 0x7a, 0x10, 0xbc, 0x53, 0x11, 0x9d, 0xf2 } };
+    static const GUID unknown_iid =
+        { 0x6eea5a0c, 0x3d9d, 0x4f4e, { 0xa9, 0x8a, 0x0f, 0x52, 0x11, 0x44, 0xcd, 0x8e } };
+    static const GUID *const reject_iids[] = { &IID_IReferenceTracker_wine };
+    static const struct winrt_flat_face_entry flat_faces[] = { { &face_iid, 0 } };
+    static const struct winrt_type fixed_type =
+    {
+        "Fixed.Singleton", NULL, 0,
+        WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+        NULL, NULL, reject_iids, ARRAY_SIZE(reject_iids),
+        flat_faces, ARRAY_SIZE(flat_faces),
+    };
+    struct { const void *vtbl; struct winrt_obj core; } impl = { NULL };
+    void *out;
+    ULONG r1, r2;
+    HRESULT hr;
+
+    winrt_obj_init_flat_refs( &impl.core, &fixed_type, &impl.vtbl, 1 );
+    ok( impl.core.refs == 1, "init refs %ld.\n", impl.core.refs );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, &impl.vtbl, &IID_IUnknown, &out );
+    ok( hr == S_OK && out == &impl.vtbl && impl.core.refs == 1,
+        "fixed IUnknown QI hr %#lx out %p refs %ld.\n", hr, out, impl.core.refs );
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, &impl.vtbl, &IID_IInspectable, &out );
+    ok( hr == S_OK && out == &impl.vtbl && impl.core.refs == 1,
+        "fixed IInspectable QI hr %#lx out %p refs %ld.\n", hr, out, impl.core.refs );
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, &impl.vtbl, &IID_IAgileObject, &out );
+    ok( hr == S_OK && out == &impl.vtbl && impl.core.refs == 1,
+        "fixed IAgileObject QI hr %#lx out %p refs %ld.\n", hr, out, impl.core.refs );
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, &impl.vtbl, &face_iid, &out );
+    ok( hr == S_OK && out == &impl.vtbl && impl.core.refs == 1,
+        "fixed face QI hr %#lx out %p refs %ld.\n", hr, out, impl.core.refs );
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, &impl.vtbl, &IID_IReferenceTracker_wine, &out );
+    ok( hr == E_NOINTERFACE && !out && impl.core.refs == 1,
+        "fixed tracker QI hr %#lx out %p refs %ld.\n", hr, out, impl.core.refs );
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &impl.core, &impl.vtbl, &unknown_iid, &out );
+    ok( hr == E_NOINTERFACE && !out && impl.core.refs == 1,
+        "fixed unknown QI hr %#lx out %p refs %ld.\n", hr, out, impl.core.refs );
+
+    r1 = winrt_obj_addref( &impl.core );
+    r2 = winrt_obj_addref( &impl.core );
+    ok( r1 == 2 && r2 == 2 && impl.core.refs == 1,
+        "fixed repeated AddRef %lu/%lu refs %ld.\n", r1, r2, impl.core.refs );
+    r1 = winrt_obj_release( &impl.core );
+    r2 = winrt_obj_release( &impl.core );
+    ok( r1 == 1 && r2 == 1 && impl.core.refs == 1,
+        "fixed repeated Release %lu/%lu refs %ld.\n", r1, r2, impl.core.refs );
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -950,6 +1011,7 @@ START_TEST(enterprisedata)
     test_kernel_activate_null_out();
     test_kernel_tracker_face_arm();
     test_kernel_flat_leading_slots();
+    test_kernel_fixed_singleton();
 
     RoUninitialize();
 }

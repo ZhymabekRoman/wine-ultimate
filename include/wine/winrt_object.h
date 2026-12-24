@@ -87,7 +87,7 @@ struct winrt_flat_face_entry
 };
 
 #define WINRT_FLAG_AGILE            0x00000001u  /* free-threaded: serves IAgileObject */
-#define WINRT_FLAG_FIXED            0x00000002u  /* singleton: Release() always returns 1 */
+#define WINRT_FLAG_FIXED            0x00000002u  /* singleton: AddRef() returns 2, Release() returns 1 */
 #define WINRT_FLAG_NONCONSTRUCTIBLE 0x00000004u  /* L8: activation is CLASS_E_CLASSNOTAVAILABLE */
 #define WINRT_FLAG_FLAT             0x00000008u  /* raw leading vtbl slots instead of a face header */
 
@@ -203,6 +203,7 @@ static inline void winrt_obj_init_flat_refs( struct winrt_obj *obj, const struct
 
 static inline ULONG WINAPI winrt_obj_addref( struct winrt_obj *obj )
 {
+    if (obj->type->flags & WINRT_FLAG_FIXED) return 2;   /* singleton: constant 2, never increments */
     return InterlockedIncrement( &obj->refs );
 }
 
