@@ -108,6 +108,8 @@ struct xaml_dispatch_stats
     UINT64 rd_lookup_calls;
     UINT64 rd_lookup_hits;
     UINT64 rd_lookup_misses;
+    UINT64 class_flags_plan_hits;
+    UINT64 class_flags_plan_misses;
 };
 extern struct xaml_dispatch_stats xaml_dispatch_stats;
 void xaml_dispatch_stats_note_set_key( const WCHAR *owner, const WCHAR *prop );

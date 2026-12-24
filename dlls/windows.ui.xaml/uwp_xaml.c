@@ -57,15 +57,105 @@ struct command_iface;
 /* Generic event delegate: { QueryInterface, AddRef, Release, Invoke(sender, args) }. */
 struct xaml_event_handler;
 
-void uwp_elem_sync_class_flags( struct uwp_element *el )
+/* The class-flags scan runs ~120 wcsstr/wcscmp probes over the class name and
+ * default style key on every element sync.  Both inputs are immutable strings
+ * by the time an element is created, and hundreds/thousands of elements share
+ * the same pair, so the computed masks are memoized per (class, style key). */
+struct uwp_class_flag_plan
 {
-    const WCHAR *cls, *dsk;
+    struct uwp_class_flag_plan *next;
+    ULONGLONG hash;
+    WCHAR *cls;
+    WCHAR *dsk;
+    UINT64 flags;
+    UINT64 flags2;
+};
+
+#define UWP_CLASS_FLAG_BUCKETS 256
+static SRWLOCK g_class_flag_lock = SRWLOCK_INIT;
+static struct uwp_class_flag_plan *g_class_flag_plans[UWP_CLASS_FLAG_BUCKETS];
+
+static void uwp_class_flags_compute( const WCHAR *cls, const WCHAR *dsk,
+                                     UINT64 *out_flags, UINT64 *out_flags2 );
+
+static ULONGLONG uwp_class_flag_hash( const WCHAR *cls, const WCHAR *dsk )
+{
+    const WCHAR *p;
+    ULONGLONG h = 1469598103934665603ull;
+
+    for (p = cls; p && *p; p++) h = (h ^ (UINT16)*p) * 1099511628211ull;
+    h = (h ^ 0xffff) * 1099511628211ull;
+    for (p = dsk; p && *p; p++) h = (h ^ (UINT16)*p) * 1099511628211ull;
+    return h;
+}
+
+static void uwp_class_flag_plan_get( const WCHAR *cls, const WCHAR *dsk,
+                                     UINT64 *out_flags, UINT64 *out_flags2, BOOL *cached )
+{
+    ULONGLONG hash = uwp_class_flag_hash( cls, dsk );
+    unsigned int bucket = (unsigned int)(hash & (UWP_CLASS_FLAG_BUCKETS - 1));
+    struct uwp_class_flag_plan *entry, *new_entry;
+    WCHAR *cls_copy, *dsk_copy;
+
+    AcquireSRWLockShared( &g_class_flag_lock );
+    for (entry = g_class_flag_plans[bucket]; entry; entry = entry->next)
+        if (entry->hash == hash && !wcscmp( entry->cls, cls ) && !wcscmp( entry->dsk, dsk ))
+        {
+            xaml_dispatch_stats.class_flags_plan_hits++;
+            ReleaseSRWLockShared( &g_class_flag_lock );
+            *out_flags = entry->flags;
+            *out_flags2 = entry->flags2;
+            if (cached) *cached = TRUE;
+            return;
+        }
+    ReleaseSRWLockShared( &g_class_flag_lock );
+
+    xaml_dispatch_stats.class_flags_plan_misses++;
+    uwp_class_flags_compute( cls, dsk, out_flags, out_flags2 );
+    if (cached) *cached = FALSE;
+
+    /* A failed allocation just skips caching: the computed masks are still
+     * returned and behavior is unchanged. */
+    if (!(cls_copy = wcsdup( cls ))) return;
+    if (!(dsk_copy = wcsdup( dsk ))) { free( cls_copy ); return; }
+    if (!(new_entry = malloc( sizeof(*new_entry) )))
+    {
+        free( cls_copy );
+        free( dsk_copy );
+        return;
+    }
+    new_entry->hash = hash;
+    new_entry->cls = cls_copy;
+    new_entry->dsk = dsk_copy;
+    new_entry->flags = *out_flags;
+    new_entry->flags2 = *out_flags2;
+
+    AcquireSRWLockExclusive( &g_class_flag_lock );
+    for (entry = g_class_flag_plans[bucket]; entry; entry = entry->next)
+        if (entry->hash == hash && !wcscmp( entry->cls, cls ) && !wcscmp( entry->dsk, dsk ))
+            break;
+    if (!entry)
+    {
+        new_entry->next = g_class_flag_plans[bucket];
+        g_class_flag_plans[bucket] = new_entry;
+    }
+    else
+    {
+        /* Another thread filled the slot after our shared miss. */
+        *out_flags = entry->flags;
+        *out_flags2 = entry->flags2;
+        free( cls_copy );
+        free( dsk_copy );
+        free( new_entry );
+    }
+    ReleaseSRWLockExclusive( &g_class_flag_lock );
+}
+
+static void uwp_class_flags_compute( const WCHAR *cls, const WCHAR *dsk,
+                                     UINT64 *out_flags, UINT64 *out_flags2 )
+{
     UINT64 flags = 0;
     UINT64 flags2 = 0;
-
-    if (!el) return;
-    cls = el->class_name;
-    dsk = uwp_elem_default_style_key_name( el );
 
     if (wcsstr( cls, L"AutoSuggestBox" ))
     {
@@ -105,7 +195,7 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
         flags |= UWP_CF_PIVOT_ITEM;
     else if (wcsstr( cls, L"Pivot" ))
         flags |= UWP_CF_PIVOT;
-    if (wcsstr( cls, L"RadioButtons" ) || wcsstr( uwp_elem_default_style_key_name( el ), L"RadioButtons" ))
+    if (wcsstr( cls, L"RadioButtons" ) || wcsstr( dsk, L"RadioButtons" ))
         flags |= UWP_CF_RADIO_BUTTON;
     if (wcsstr( cls, L"ToggleButton" )) flags |= UWP_CF_TOGGLE_BUTTON;
     if (wcsstr( cls, L"RadioMenuFlyoutItem" )) flags |= UWP_CF_RADIO_MENU_ITEM;
@@ -197,6 +287,21 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
     if (!wcscmp( cls, L"Windows.UI.Xaml.Controls.HyperlinkButton" ))
         flags2 |= UWP_CF2_HYPERLINK_BTN;
 
+    *out_flags = flags;
+    *out_flags2 = flags2;
+}
+
+void uwp_elem_sync_class_flags( struct uwp_element *el )
+{
+    const WCHAR *cls, *dsk;
+    UINT64 flags = 0;
+    UINT64 flags2 = 0;
+
+    if (!el) return;
+    cls = el->class_name;
+    dsk = uwp_elem_default_style_key_name( el );
+    uwp_class_flag_plan_get( cls, dsk, &flags, &flags2, NULL );
+
     el->class_flags = flags | (el->class_flags & (UWP_CF_FONT_ICON | UWP_CF_SYMBOL_ICON | UWP_CF_COMBOBOX |
                                                   UWP_CF_LISTVIEW | UWP_CF_GRIDVIEW | UWP_CF_ITEMS_CONTROL |
                                                   UWP_CF_FLIPVIEW | UWP_CF_SCROLL_VIEWER | UWP_CF_TEXT_BOX |
@@ -228,6 +333,51 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
 
     el->IToggleButton_iface.lpVtbl = (const struct IInspectableVtbl *)(uwp_is_toggle_switch( el )
         ? uwp_toggle_switch_vtbl : uwp_tbtn_vtbl);
+}
+
+/* Test hooks for the class-flags plan cache. */
+BOOL uwp_test_class_flags_eval( const WCHAR *cls, const WCHAR *dsk, UINT64 *out )
+{
+    BOOL cached = FALSE;
+
+    if (!cls || !dsk || !out) return FALSE;
+    uwp_class_flag_plan_get( cls, dsk, &out[0], &out[1], &cached );
+    out[2] = cached ? 1 : 0;
+    return TRUE;
+}
+
+BOOL uwp_test_element_class_flags( void *raw, UINT64 *out )
+{
+    struct uwp_element *el;
+
+    if (!raw || !out) return FALSE;
+    if (!(el = uwp_elem_from_any( raw ))) return FALSE;
+    uwp_elem_sync_class_flags( el );
+    out[0] = el->class_flags;
+    out[1] = el->class_flags2;
+    return TRUE;
+}
+
+void uwp_test_class_flags_cache_reset( void )
+{
+    struct uwp_class_flag_plan *entry, *next;
+    unsigned int i;
+
+    AcquireSRWLockExclusive( &g_class_flag_lock );
+    for (i = 0; i < UWP_CLASS_FLAG_BUCKETS; i++)
+    {
+        for (entry = g_class_flag_plans[i]; entry; entry = next)
+        {
+            next = entry->next;
+            free( entry->cls );
+            free( entry->dsk );
+            free( entry );
+        }
+        g_class_flag_plans[i] = NULL;
+    }
+    xaml_dispatch_stats.class_flags_plan_hits = 0;
+    xaml_dispatch_stats.class_flags_plan_misses = 0;
+    ReleaseSRWLockExclusive( &g_class_flag_lock );
 }
 
 void uwp_elem_clear_text( struct uwp_element *el )

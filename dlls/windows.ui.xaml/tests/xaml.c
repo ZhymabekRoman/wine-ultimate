@@ -5093,6 +5093,112 @@ static void test_OpenglBulkPixelFormatHelpers(void)
     FreeLibrary( gl );
 }
 
+static void test_ClassFlagsPlanCache(void)
+{
+    BOOL (CDECL *p_eval)( const WCHAR *, const WCHAR *, UINT64 * ) = NULL;
+    BOOL (CDECL *p_elem)( void *, UINT64 * ) = NULL;
+    void (CDECL *p_reset)( void ) = NULL;
+    HRESULT (WINAPI *p_create)( const WCHAR *, void ** ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    UINT64 out[3], prev_flags, prev_flags2;
+    IInspectable *tb = NULL;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_eval  = (void *)GetProcAddress( hmod, "uwp_test_class_flags_eval" );
+    p_elem  = (void *)GetProcAddress( hmod, "uwp_test_element_class_flags" );
+    p_reset = (void *)GetProcAddress( hmod, "uwp_test_class_flags_cache_reset" );
+    p_create = (void *)GetProcAddress( hmod, "uwp_element_create_typed" );
+    ok( !!p_eval, "uwp_test_class_flags_eval not exported\n" );
+    ok( !!p_elem, "uwp_test_element_class_flags not exported\n" );
+    ok( !!p_reset, "uwp_test_class_flags_cache_reset not exported\n" );
+    ok( !!p_create, "uwp_element_create_typed not exported\n" );
+    if (!p_eval || !p_elem || !p_reset || !p_create) return;
+
+    p_reset();
+
+    /* First sync computes the masks (miss); a repeat on the same class/style
+     * key must hit the plan cache and return identical masks. */
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.TextBox", L"", out ) &&
+        !out[2] && (out[0] & (1ULL << 2)) && (out[0] & (1ULL << 62)) &&
+        !(out[0] & (1ULL << 19)),
+        "TextBox first eval flags %llx flags2 %llx cached %llu\n",
+        (unsigned long long)out[0], (unsigned long long)out[1], (unsigned long long)out[2] );
+    prev_flags = out[0];
+    prev_flags2 = out[1];
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.TextBox", L"", out ) &&
+        out[2] && out[0] == prev_flags && out[1] == prev_flags2,
+        "TextBox cached eval flags %llx/%llx cached %llu\n",
+        (unsigned long long)out[0], (unsigned long long)out[1], (unsigned long long)out[2] );
+
+    /* The default style key is part of the cache key: the same class name with
+     * a NavigationViewItem style key resolves NAV_ITEM and misses separately. */
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.TextBox",
+                L"Microsoft.UI.Xaml.Controls.NavigationViewItem", out ) &&
+        !out[2] && (out[0] & (1ULL << 9)) && out[0] != prev_flags,
+        "TextBox with NavViewItem style key flags %llx cached %llu\n",
+        (unsigned long long)out[0], (unsigned long long)out[2] );
+    prev_flags = out[0];
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.TextBox",
+                L"Microsoft.UI.Xaml.Controls.NavigationViewItem", out ) &&
+        out[2] && out[0] == prev_flags,
+        "dsk-keyed entry cached hit flags %llx cached %llu\n",
+        (unsigned long long)out[0], (unsigned long long)out[2] );
+
+    /* ComboBox / ComboBoxItem exclusion and Item substring semantics. */
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.ComboBox", L"", out ) &&
+        (out[0] & (1ULL << 6)) && !(out[0] & (1ULL << 19)),
+        "ComboBox flags %llx\n", (unsigned long long)out[0] );
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.ComboBoxItem", L"", out ) &&
+        !(out[0] & (1ULL << 6)) && (out[0] & (1ULL << 19)),
+        "ComboBoxItem flags %llx\n", (unsigned long long)out[0] );
+
+    /* Pivot / PivotItem and TabView / TabViewItem exclusive branches. */
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.Pivot", L"", out ) &&
+        (out[0] & (1ULL << 25)) && !(out[0] & (1ULL << 26)),
+        "Pivot flags %llx\n", (unsigned long long)out[0] );
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.PivotItem", L"", out ) &&
+        !(out[0] & (1ULL << 25)) && (out[0] & (1ULL << 26)),
+        "PivotItem flags %llx\n", (unsigned long long)out[0] );
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.TabView", L"", out ) &&
+        (out[0] & (1ULL << 36)),
+        "TabView flags %llx\n", (unsigned long long)out[0] );
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Windows.UI.Xaml.Controls.TabViewItem", L"", out ) &&
+        !(out[0] & (1ULL << 36)) && (out[0] & (1ULL << 19)),
+        "TabViewItem flags %llx\n", (unsigned long long)out[0] );
+
+    /* WinUI NavigationView: exact NAV_VIEW, substring NAV_VIEW_ANY and the
+     * secondary flags2 bits all remain in the cached entry. */
+    memset( out, 0, sizeof(out) );
+    ok( p_eval( L"Microsoft.UI.Xaml.Controls.NavigationView", L"", out ) &&
+        (out[0] & (1ULL << 7)) && (out[0] & (1ULL << 8)) && (out[0] & (1ULL << 61)) &&
+        (out[1] & (1ULL << 5)) && (out[1] & (1ULL << 19)),
+        "NavigationView flags %llx flags2 %llx\n",
+        (unsigned long long)out[0], (unsigned long long)out[1] );
+
+    /* Real element path: element sync applies the cached masks to class_flags. */
+    if (FAILED( p_create( L"Windows.UI.Xaml.Controls.TextBox", (void **)&tb ) ) || !tb)
+    {
+        ok( FALSE, "element_create_typed(TextBox) failed\n" );
+        return;
+    }
+    memset( out, 0, sizeof(out) );
+    ok( p_elem( tb, out ) && (out[0] & (1ULL << 2)) && (out[0] & (1ULL << 62)),
+        "element TextBox class_flags %llx flags2 %llx\n",
+        (unsigned long long)out[0], (unsigned long long)out[1] );
+    IInspectable_Release( tb );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -5122,6 +5228,7 @@ START_TEST(xaml)
     test_CustomMemberCollectionRouting();
     test_CustomMemberNullableTimeSpan();
     test_CustomMemberPlanCache();
+    test_ClassFlagsPlanCache();
     test_KnownPropObjRoutesToSetValue();
     test_AppClassRootRoutesKnownProp();
     test_SizeChangedFiresOnArrangedRoot();

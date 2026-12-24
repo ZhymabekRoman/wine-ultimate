@@ -39,3 +39,7 @@
 @ stdcall uwp_test_cached_xaml_type_qis(ptr ptr)
 # test hook: read the canonical IIDs of the former fabricated-GUID collisions
 @ stdcall uwp_test_iid_canonical(long ptr)
+# test hooks: class-flags plan cache evaluation, element flag sync, cache reset
+@ stdcall uwp_test_class_flags_eval(wstr wstr ptr)
+@ stdcall uwp_test_element_class_flags(ptr ptr)
+@ stdcall uwp_test_class_flags_cache_reset()
