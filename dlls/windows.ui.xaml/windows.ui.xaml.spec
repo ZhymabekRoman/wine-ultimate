@@ -78,3 +78,5 @@
 @ stdcall uwp_test_rd_factory()
 @ stdcall uwp_test_rd_empty_iter()
 @ stdcall uwp_test_swapchain_panel_factory()
+@ stdcall uwp_test_box_thickness_value(ptr long)
+@ stdcall uwp_test_box_color_value(long)

@@ -69,7 +69,7 @@ struct uwp_boxed_thickness
 {
     IInspectable IInspectable_iface;
     IInspectable IPropertyValue_iface;
-    LONG ref;
+    struct winrt_obj obj;
     BOOL is_corner_radius;
     double val[4];
 };
@@ -78,6 +78,35 @@ static const GUID IID_IReference_Thickness_UWP =
     { 0xa19f7ba8, 0xd8cd, 0x5df2, { 0xab, 0x44, 0xfe, 0xfd, 0x26, 0x64, 0x44, 0x84 } };
 static const GUID IID_IReference_CornerRadius_UWP =
     { 0x96d922e6, 0xa7ca, 0x5c21, { 0xb9, 0xf7, 0xe4, 0x50, 0x4e, 0x8c, 0x71, 0x12 } };
+
+static void WINAPI uwp_bth_destroy( struct winrt_obj *obj )
+{
+    struct uwp_boxed_thickness *impl = CONTAINING_RECORD( obj, struct uwp_boxed_thickness, obj );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry uwp_bth_faces[] =
+{
+    { &IID_IInspectable, offsetof( struct uwp_boxed_thickness, IInspectable_iface ) },
+    { &IID_IPropertyValue, offsetof( struct uwp_boxed_thickness, IPropertyValue_iface ) },
+};
+static const GUID *const uwp_boxed_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type uwp_bth_type =
+{
+    "Windows.UI.Xaml.Thickness",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    uwp_bth_destroy,
+    uwp_boxed_reject_iids,
+    ARRAY_SIZE( uwp_boxed_reject_iids ),
+    uwp_bth_faces,
+    ARRAY_SIZE( uwp_bth_faces ),
+};
 
 static HRESULT WINAPI uwp_bth_pv_get_Type( void *iface, INT32 *type )
 {
@@ -94,25 +123,19 @@ static HRESULT WINAPI uwp_bth_pv_get_IsNumericScalar( void *iface, boolean *val 
 static HRESULT WINAPI uwp_bth_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
     struct uwp_boxed_thickness *impl = CONTAINING_RECORD( iface, struct uwp_boxed_thickness, IInspectable_iface );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        (!impl->is_corner_radius && IsEqualGUID( iid, &IID_IReference_Thickness_UWP )) ||
+    /* Per-instance IReference<T> variant: the flat type table serves only the
+     * fixed IInspectable/IPropertyValue slots, so the variant IID is checked
+     * here and returns the canonical slot-0 identity. */
+    if ((!impl->is_corner_radius && IsEqualGUID( iid, &IID_IReference_Thickness_UWP )) ||
         (impl->is_corner_radius && IsEqualGUID( iid, &IID_IReference_CornerRadius_UWP )))
     {
         *out = &impl->IInspectable_iface;
-        IInspectable_AddRef( &impl->IInspectable_iface );
+        winrt_obj_addref( &impl->obj );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IPropertyValue ))
-    {
-        *out = &impl->IPropertyValue_iface;
-        IInspectable_AddRef( &impl->IInspectable_iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->obj, iface, iid, out );
 }
 
 static HRESULT WINAPI uwp_bth_pv_QueryInterface( IInspectable *iface, REFIID iid, void **out )
@@ -124,27 +147,25 @@ static HRESULT WINAPI uwp_bth_pv_QueryInterface( IInspectable *iface, REFIID iid
 static ULONG WINAPI uwp_bth_AddRef( IInspectable *iface )
 {
     struct uwp_boxed_thickness *impl = CONTAINING_RECORD( iface, struct uwp_boxed_thickness, IInspectable_iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->obj );
 }
 
 static ULONG WINAPI uwp_bth_pv_AddRef( IInspectable *iface )
 {
     struct uwp_boxed_thickness *impl = CONTAINING_RECORD( iface, struct uwp_boxed_thickness, IPropertyValue_iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->obj );
 }
 
 static ULONG WINAPI uwp_bth_Release( IInspectable *iface )
 {
     struct uwp_boxed_thickness *impl = CONTAINING_RECORD( iface, struct uwp_boxed_thickness, IInspectable_iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->obj );
 }
 
 static ULONG WINAPI uwp_bth_pv_Release( IInspectable *iface )
 {
     struct uwp_boxed_thickness *impl = CONTAINING_RECORD( iface, struct uwp_boxed_thickness, IPropertyValue_iface );
-    return uwp_bth_Release( &impl->IInspectable_iface );
+    return winrt_obj_release( &impl->obj );
 }
 
 static HRESULT WINAPI uwp_bth_GetIids( IInspectable *iface, ULONG *cnt, IID **iids )
@@ -213,7 +234,7 @@ static IInspectable *box_thickness_value( const double vec4[4], BOOL is_corner_r
     if (!impl) return NULL;
     impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_bth_vtbl;
     impl->IPropertyValue_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_bth_pv_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->obj, &uwp_bth_type, &impl->IInspectable_iface );
     impl->is_corner_radius = is_corner_radius;
     if (vec4) memcpy( impl->val, vec4, sizeof(impl->val) );
     return &impl->IInspectable_iface;
@@ -226,8 +247,33 @@ struct uwp_boxed_color
 {
     IInspectable IInspectable_iface;
     IInspectable IPropertyValue_iface;
-    LONG ref;
+    struct winrt_obj obj;
     BYTE argb[4]; /* A, R, G, B (Windows.UI.Color layout) */
+};
+
+static void WINAPI uwp_bcol_destroy( struct winrt_obj *obj )
+{
+    struct uwp_boxed_color *impl = CONTAINING_RECORD( obj, struct uwp_boxed_color, obj );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry uwp_bcol_faces[] =
+{
+    { &IID_IReference_Color_UWP, offsetof( struct uwp_boxed_color, IInspectable_iface ) },
+    { &IID_IPropertyValue, offsetof( struct uwp_boxed_color, IPropertyValue_iface ) },
+};
+static const struct winrt_type uwp_bcol_type =
+{
+    "Windows.UI.Color",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    uwp_bcol_destroy,
+    uwp_boxed_reject_iids,
+    ARRAY_SIZE( uwp_boxed_reject_iids ),
+    uwp_bcol_faces,
+    ARRAY_SIZE( uwp_bcol_faces ),
 };
 
 static HRESULT WINAPI uwp_bcol_pv_get_Type( void *iface, INT32 *type )
@@ -245,23 +291,9 @@ static HRESULT WINAPI uwp_bcol_pv_get_IsNumericScalar( void *iface, boolean *val
 static HRESULT WINAPI uwp_bcol_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
     struct uwp_boxed_color *impl = CONTAINING_RECORD( iface, struct uwp_boxed_color, IInspectable_iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IReference_Color_UWP ))
-    {
-        *out = &impl->IInspectable_iface;
-        IInspectable_AddRef( &impl->IInspectable_iface );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IPropertyValue ))
-    {
-        *out = &impl->IPropertyValue_iface;
-        IInspectable_AddRef( &impl->IInspectable_iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &impl->obj, iface, iid, out );
 }
 
 static HRESULT WINAPI uwp_bcol_pv_QueryInterface( IInspectable *iface, REFIID iid, void **out )
@@ -273,27 +305,25 @@ static HRESULT WINAPI uwp_bcol_pv_QueryInterface( IInspectable *iface, REFIID ii
 static ULONG WINAPI uwp_bcol_AddRef( IInspectable *iface )
 {
     struct uwp_boxed_color *impl = CONTAINING_RECORD( iface, struct uwp_boxed_color, IInspectable_iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->obj );
 }
 
 static ULONG WINAPI uwp_bcol_pv_AddRef( IInspectable *iface )
 {
     struct uwp_boxed_color *impl = CONTAINING_RECORD( iface, struct uwp_boxed_color, IPropertyValue_iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->obj );
 }
 
 static ULONG WINAPI uwp_bcol_Release( IInspectable *iface )
 {
     struct uwp_boxed_color *impl = CONTAINING_RECORD( iface, struct uwp_boxed_color, IInspectable_iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->obj );
 }
 
 static ULONG WINAPI uwp_bcol_pv_Release( IInspectable *iface )
 {
     struct uwp_boxed_color *impl = CONTAINING_RECORD( iface, struct uwp_boxed_color, IPropertyValue_iface );
-    return uwp_bcol_Release( &impl->IInspectable_iface );
+    return winrt_obj_release( &impl->obj );
 }
 
 static HRESULT WINAPI uwp_bcol_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
@@ -339,12 +369,22 @@ static IInspectable *box_color_value( UINT32 argb )
     if (!impl) return NULL;
     impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_bcol_vtbl;
     impl->IPropertyValue_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_bcol_pv_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->obj, &uwp_bcol_type, &impl->IInspectable_iface );
     impl->argb[0] = (BYTE)((argb >> 24) & 0xff); /* A */
     impl->argb[1] = (BYTE)((argb >> 16) & 0xff); /* R */
     impl->argb[2] = (BYTE)((argb >>  8) & 0xff); /* G */
     impl->argb[3] = (BYTE)(argb & 0xff);         /* B */
     return &impl->IInspectable_iface;
+}
+
+void * WINAPI uwp_test_box_thickness_value( const double *vec4, BOOL is_corner_radius )
+{
+    return box_thickness_value( vec4, is_corner_radius );
+}
+
+void * WINAPI uwp_test_box_color_value( UINT32 argb )
+{
+    return box_color_value( argb );
 }
 
 IInspectable *box_string_value( const WCHAR *str )

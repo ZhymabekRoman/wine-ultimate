@@ -7667,6 +7667,345 @@ static void test_WinrtCorePointerAndTextDocQIs(void)
     ok( hr == S_OK && status == 0, "lis args get_Status hr %#lx status %d.\n", hr, status );
 }
 
+/* Phase A3: boxed Thickness/CornerRadius/Color values on the winrt_object
+ * flat-slot kernel.  Two flat leading slots (slot 0 canonical identity,
+ * slot 1 IPropertyValue), per-instance variant IID check, shared dynamic
+ * refcount, empty GetIids, no tracker arm, destroy on last release. */
+static void test_WinrtCoreBoxedValueQIs(void)
+{
+    static const GUID IID_IReference_Thickness_UWP_t =
+        { 0xa19f7ba8, 0xd8cd, 0x5df2, { 0xab, 0x44, 0xfe, 0xfd, 0x26, 0x64, 0x44, 0x84 } };
+    static const GUID IID_IReference_CornerRadius_UWP_t =
+        { 0x96d922e6, 0xa7ca, 0x5c21, { 0xb9, 0xf7, 0xe4, 0x50, 0x4e, 0x8c, 0x71, 0x12 } };
+    static const GUID IID_IReference_Color_UWP_t =
+        { 0xab8e5d11, 0xb0c1, 0x5a21, { 0x95, 0xae, 0xf1, 0x6b, 0xf3, 0xa3, 0x76, 0x24 } };
+    static const GUID bogus_iid =
+        { 0x7c4f1b26, 0x8d39, 0x4a55, { 0x9e, 0x02, 0x5b, 0x77, 0xc1, 0x60, 0x3a, 0xd8 } };
+    struct test_boxed_face_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    struct test_boxed_pv_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *get_Type)( void *, INT32 * );
+        HRESULT (WINAPI *get_IsNumericScalar)( void *, boolean * );
+    };
+    struct test_boxed_ref_double_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *get_Value)( void *, double * );
+    };
+    struct test_boxed_ref_byte_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *get_Value)( void *, BYTE * );
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_thickness)( const double *, long ) = NULL;
+    void * (WINAPI *p_color)( UINT32 ) = NULL;
+    const struct test_boxed_face_vtbl *vt, *cv;
+    const struct test_boxed_pv_vtbl *pvt;
+    const struct test_boxed_ref_double_vtbl *dvt;
+    const struct test_boxed_ref_byte_vtbl *bvt;
+    const GUID *arms[4] = { NULL, NULL, &IID_IAgileObject, NULL };
+    double vec[4] = { 1.5, 2.5, 3.5, 4.5 };
+    double outv[4];
+    BYTE argb[4];
+    void *obj, *face, *pv;
+    const WCHAR *raw;
+    HSTRING name = NULL;
+    ULONG count, added1, added2, rel1, rel2, rel3, rel4;
+    IID *iids;
+    TrustLevel level;
+    INT32 ptype;
+    boolean numeric;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_thickness = (void *)GetProcAddress( hmod, "uwp_test_box_thickness_value" );
+    ok( !!p_thickness, "uwp_test_box_thickness_value not exported\n" );
+    p_color = (void *)GetProcAddress( hmod, "uwp_test_box_color_value" );
+    ok( !!p_color, "uwp_test_box_color_value not exported\n" );
+    if (!p_thickness || !p_color) return;
+
+    /* ---- Thickness boxed value (non-CornerRadius variant) ---- */
+    obj = p_thickness( vec, 0 );
+    ok( obj != NULL, "boxed thickness %p.\n", obj );
+    if (!obj) return;
+    vt = *(const struct test_boxed_face_vtbl * const *)obj;
+    dvt = (const struct test_boxed_ref_double_vtbl *)vt;
+    arms[0] = &IID_IUnknown;
+    arms[1] = &IID_IInspectable;
+    arms[3] = &IID_IReference_Thickness_UWP_t;
+    {
+        ULONG i;
+        for (i = 0; i < ARRAY_SIZE(arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, arms[i], &face );
+            ok( hr == S_OK && face == obj, "thickness arm %lu QI hr %#lx face %p obj %p.\n",
+                (unsigned long)i, hr, face, obj );
+            if (SUCCEEDED( hr )) vt->Release( face );
+        }
+    }
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReference_CornerRadius_UWP_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "thickness wrong variant QI hr %#lx face %p.\n", hr, face );
+    pv = NULL;
+    hr = vt->QueryInterface( obj, &IID_IPropertyValue, &pv );
+    ok( hr == S_OK && pv != NULL && pv != obj && pv != (void *)0xdeadbeef,
+        "thickness IPropertyValue QI hr %#lx pv %p obj %p.\n", hr, pv, obj );
+    if (FAILED( hr ) || !pv)
+    {
+        vt->Release( obj );
+        return;
+    }
+    pvt = *(const struct test_boxed_pv_vtbl * const *)pv;
+
+    /* shared dynamic refcount across both flat faces */
+    added1 = pvt->AddRef( pv );
+    added2 = vt->AddRef( obj );
+    rel1 = vt->Release( obj );
+    rel2 = pvt->Release( pv );
+    ok( added1 == 3 && added2 == 4 && rel1 == 3 && rel2 == 2,
+        "thickness shared refs AddRef %lu/%lu Release %lu/%lu.\n",
+        added1, added2, rel1, rel2 );
+
+    face = (void *)0xdeadbeef;
+    hr = pvt->QueryInterface( pv, &IID_IUnknown, &face );
+    ok( hr == S_OK && face == obj, "thickness pv->IUnknown hr %#lx face %p obj %p.\n", hr, face, obj );
+    if (SUCCEEDED( hr )) vt->Release( face );
+    face = (void *)0xdeadbeef;
+    hr = pvt->QueryInterface( pv, &IID_IReference_Thickness_UWP_t, &face );
+    ok( hr == S_OK && face == obj, "thickness pv variant QI hr %#lx face %p obj %p.\n", hr, face, obj );
+    if (SUCCEEDED( hr )) vt->Release( face );
+    face = (void *)0xdeadbeef;
+    hr = pvt->QueryInterface( pv, &IID_IReference_CornerRadius_UWP_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "thickness pv wrong-variant QI hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = pvt->QueryInterface( pv, &IID_IPropertyValue, &face );
+    ok( hr == S_OK && face == pv, "thickness pv->IPropertyValue hr %#lx face %p pv %p.\n", hr, face, pv );
+    if (SUCCEEDED( hr )) pvt->Release( face );
+
+    ptype = -1;
+    hr = pvt->get_Type( pv, &ptype );
+    ok( hr == S_OK && ptype == 20, "thickness PV Type hr %#lx type %d.\n", hr, ptype );
+    numeric = TRUE;
+    hr = pvt->get_IsNumericScalar( pv, &numeric );
+    ok( hr == S_OK && numeric == FALSE, "thickness PV IsNumericScalar hr %#lx val %d.\n", hr, numeric );
+    memset( outv, 0, sizeof(outv) );
+    hr = dvt->get_Value( obj, outv );
+    ok( hr == S_OK && outv[0] == 1.5 && outv[1] == 2.5 && outv[2] == 3.5 && outv[3] == 4.5,
+        "thickness get_Value hr %#lx vals %g,%g,%g,%g.\n", hr, outv[0], outv[1], outv[2], outv[3] );
+    name = NULL;
+    hr = vt->GetRuntimeClassName( obj, &name );
+    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.Foundation.IReference`1<Windows.UI.Xaml.Thickness>" ),
+        "thickness RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( raw ) );
+    if (name) WindowsDeleteString( name );
+    name = NULL;
+    hr = pvt->GetRuntimeClassName( pv, &name );
+    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.Foundation.IReference`1<Windows.UI.Xaml.Thickness>" ),
+        "thickness pv RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( raw ) );
+    if (name) WindowsDeleteString( name );
+
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "thickness GetIids hr %#lx count %lu iids %p.\n",
+        hr, count, (void *)iids );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = pvt->GetIids( pv, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "thickness pv GetIids hr %#lx count %lu iids %p.\n",
+        hr, count, (void *)iids );
+
+    level = 0xdeadbeef;
+    hr = vt->GetTrustLevel( obj, &level );
+    ok( hr == S_OK && level == BaseTrust, "thickness TL hr %#lx level %d.\n", hr, level );
+    level = 0xdeadbeef;
+    hr = pvt->GetTrustLevel( pv, &level );
+    ok( hr == S_OK && level == BaseTrust, "thickness pv TL hr %#lx level %d.\n", hr, level );
+
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "thickness tracker QI hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = pvt->QueryInterface( pv, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "thickness pv tracker QI hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "thickness unknown QI hr %#lx face %p.\n", hr, face );
+    hr = vt->QueryInterface( obj, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "thickness null-out QI hr %#lx.\n", hr );
+
+    /* last release destroys: 2 -> 1 (pv QI ref) -> 0 (original ref) */
+    rel3 = pvt->Release( pv );
+    rel4 = vt->Release( obj );
+    ok( rel3 == 1 && rel4 == 0, "thickness final refs Release %lu/%lu.\n", rel3, rel4 );
+
+    /* ---- CornerRadius variant ---- */
+    obj = p_thickness( vec, 1 );
+    ok( obj != NULL, "boxed corner radius %p.\n", obj );
+    if (!obj) return;
+    vt = *(const struct test_boxed_face_vtbl * const *)obj;
+    dvt = (const struct test_boxed_ref_double_vtbl *)vt;
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReference_CornerRadius_UWP_t, &face );
+    ok( hr == S_OK && face == obj, "corner radius variant QI hr %#lx face %p obj %p.\n", hr, face, obj );
+    if (SUCCEEDED( hr )) vt->Release( face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReference_Thickness_UWP_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "corner radius wrong variant QI hr %#lx face %p.\n", hr, face );
+    name = NULL;
+    hr = vt->GetRuntimeClassName( obj, &name );
+    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.Foundation.IReference`1<Windows.UI.Xaml.CornerRadius>" ),
+        "corner radius RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( raw ) );
+    if (name) WindowsDeleteString( name );
+    memset( outv, 0, sizeof(outv) );
+    hr = dvt->get_Value( obj, outv );
+    ok( hr == S_OK && outv[0] == 1.5 && outv[1] == 2.5 && outv[2] == 3.5 && outv[3] == 4.5,
+        "corner radius get_Value hr %#lx vals %g,%g,%g,%g.\n",
+        hr, outv[0], outv[1], outv[2], outv[3] );
+    rel3 = vt->Release( obj );
+    ok( rel3 == 0, "corner radius final Release %lu.\n", rel3 );
+
+    /* ---- Color boxed value ---- */
+    obj = p_color( 0x11223344 );
+    ok( obj != NULL, "boxed color %p.\n", obj );
+    if (!obj) return;
+    cv = *(const struct test_boxed_face_vtbl * const *)obj;
+    bvt = (const struct test_boxed_ref_byte_vtbl *)cv;
+    arms[0] = &IID_IUnknown;
+    arms[1] = &IID_IInspectable;
+    arms[3] = &IID_IReference_Color_UWP_t;
+    {
+        ULONG i;
+        for (i = 0; i < ARRAY_SIZE(arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = cv->QueryInterface( obj, arms[i], &face );
+            ok( hr == S_OK && face == obj, "color arm %lu QI hr %#lx face %p obj %p.\n",
+                (unsigned long)i, hr, face, obj );
+            if (SUCCEEDED( hr )) cv->Release( face );
+        }
+    }
+    face = (void *)0xdeadbeef;
+    hr = cv->QueryInterface( obj, &IID_IReference_Thickness_UWP_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "color wrong thickness QI hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = cv->QueryInterface( obj, &IID_IReference_CornerRadius_UWP_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "color wrong corner QI hr %#lx face %p.\n", hr, face );
+    pv = NULL;
+    hr = cv->QueryInterface( obj, &IID_IPropertyValue, &pv );
+    ok( hr == S_OK && pv != NULL && pv != obj && pv != (void *)0xdeadbeef,
+        "color IPropertyValue QI hr %#lx pv %p obj %p.\n", hr, pv, obj );
+    if (FAILED( hr ) || !pv)
+    {
+        cv->Release( obj );
+        return;
+    }
+    pvt = *(const struct test_boxed_pv_vtbl * const *)pv;
+
+    added1 = pvt->AddRef( pv );
+    added2 = cv->AddRef( obj );
+    rel1 = cv->Release( obj );
+    rel2 = pvt->Release( pv );
+    ok( added1 == 3 && added2 == 4 && rel1 == 3 && rel2 == 2,
+        "color shared refs AddRef %lu/%lu Release %lu/%lu.\n",
+        added1, added2, rel1, rel2 );
+
+    face = (void *)0xdeadbeef;
+    hr = pvt->QueryInterface( pv, &IID_IUnknown, &face );
+    ok( hr == S_OK && face == obj, "color pv->IUnknown hr %#lx face %p obj %p.\n", hr, face, obj );
+    if (SUCCEEDED( hr )) cv->Release( face );
+    face = (void *)0xdeadbeef;
+    hr = pvt->QueryInterface( pv, &IID_IReference_Color_UWP_t, &face );
+    ok( hr == S_OK && face == obj, "color pv variant QI hr %#lx face %p obj %p.\n", hr, face, obj );
+    if (SUCCEEDED( hr )) cv->Release( face );
+    face = (void *)0xdeadbeef;
+    hr = pvt->QueryInterface( pv, &IID_IPropertyValue, &face );
+    ok( hr == S_OK && face == pv, "color pv->IPropertyValue hr %#lx face %p pv %p.\n", hr, face, pv );
+    if (SUCCEEDED( hr )) pvt->Release( face );
+
+    ptype = -1;
+    hr = pvt->get_Type( pv, &ptype );
+    ok( hr == S_OK && ptype == 20, "color PV Type hr %#lx type %d.\n", hr, ptype );
+    numeric = TRUE;
+    hr = pvt->get_IsNumericScalar( pv, &numeric );
+    ok( hr == S_OK && numeric == FALSE, "color PV IsNumericScalar hr %#lx val %d.\n", hr, numeric );
+    memset( argb, 0, sizeof(argb) );
+    hr = bvt->get_Value( obj, argb );
+    ok( hr == S_OK && argb[0] == 0x11 && argb[1] == 0x22 && argb[2] == 0x33 && argb[3] == 0x44,
+        "color get_Value hr %#lx argb %02x%02x%02x%02x.\n", hr, argb[0], argb[1], argb[2], argb[3] );
+    name = NULL;
+    hr = cv->GetRuntimeClassName( obj, &name );
+    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.Foundation.IReference`1<Windows.UI.Color>" ),
+        "color RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( raw ) );
+    if (name) WindowsDeleteString( name );
+    name = NULL;
+    hr = pvt->GetRuntimeClassName( pv, &name );
+    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.Foundation.IReference`1<Windows.UI.Color>" ),
+        "color pv RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( raw ) );
+    if (name) WindowsDeleteString( name );
+
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = cv->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "color GetIids hr %#lx count %lu iids %p.\n",
+        hr, count, (void *)iids );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = pvt->GetIids( pv, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "color pv GetIids hr %#lx count %lu iids %p.\n",
+        hr, count, (void *)iids );
+
+    level = 0xdeadbeef;
+    hr = cv->GetTrustLevel( obj, &level );
+    ok( hr == S_OK && level == BaseTrust, "color TL hr %#lx level %d.\n", hr, level );
+    level = 0xdeadbeef;
+    hr = pvt->GetTrustLevel( pv, &level );
+    ok( hr == S_OK && level == BaseTrust, "color pv TL hr %#lx level %d.\n", hr, level );
+
+    face = (void *)0xdeadbeef;
+    hr = cv->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "color tracker QI hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = pvt->QueryInterface( pv, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "color pv tracker QI hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = cv->QueryInterface( obj, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "color unknown QI hr %#lx face %p.\n", hr, face );
+    hr = cv->QueryInterface( obj, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "color null-out QI hr %#lx.\n", hr );
+
+    rel3 = pvt->Release( pv );
+    rel4 = cv->Release( obj );
+    ok( rel3 == 1 && rel4 == 0, "color final refs Release %lu/%lu.\n", rel3, rel4 );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -7732,6 +8071,7 @@ START_TEST(xaml)
     test_WinrtCoreResourceDictFactory();
     test_WinrtCoreSwapChainFactoryFaces();
     test_WinrtCorePointerAndTextDocQIs();
+    test_WinrtCoreBoxedValueQIs();
 
     RoUninitialize();
 }
