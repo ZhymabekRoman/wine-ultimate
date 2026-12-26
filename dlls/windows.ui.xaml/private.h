@@ -83,6 +83,20 @@ void frame_objects_init( void );
 void winui_controls_objects_init( void );
 void resource_dict_objects_init( void );
 void swapchain_panel_objects_init( void );
+void dp_storyboard_objects_init( void );
+/* Phase A4a: migrated storyboard/VSM static class factory vtbl slots.  The
+ * shared act/comp tables are copied from uwp_cf_act/comp_vtbl in
+ * dp_storyboard_objects_init() and their first six slots route the selected
+ * fixed factories through winrt_object.h flat cores; remaining slots keep the
+ * historical activation/composable callbacks. */
+HRESULT WINAPI dp_cf_QI( IActivationFactory *iface, REFIID iid, void **out );
+ULONG WINAPI dp_cf_AddRef( IActivationFactory *iface );
+ULONG WINAPI dp_cf_Release( IActivationFactory *iface );
+HRESULT WINAPI dp_cf_GetIids( IActivationFactory *iface, ULONG *cnt, IID **iids );
+HRESULT WINAPI dp_cf_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name );
+HRESULT WINAPI dp_cf_GetTrustLevel( IActivationFactory *iface, TrustLevel *lvl );
+extern const void *dp_static_factory_act_vtbl[16];
+extern const void *dp_static_factory_comp_vtbl[64];
 extern IActivationFactory *frame_factory;
 extern IActivationFactory *page_factory;
 extern IActivationFactory *grid_factory;

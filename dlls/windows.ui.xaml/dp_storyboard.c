@@ -159,12 +159,12 @@ const void *uwp_sb_vtbl[24] =
  *   slot 12: SetTarget */
 static const void *sb_statics_vtbl[16] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
-    [3] = uwp_cf_GetIids,
-    [4] = uwp_cf_GetRuntimeClassName,
-    [5] = uwp_cf_GetTrustLevel,
+    [0] = dp_cf_QI,
+    [1] = dp_cf_AddRef,
+    [2] = dp_cf_Release,
+    [3] = dp_cf_GetIids,
+    [4] = dp_cf_GetRuntimeClassName,
+    [5] = dp_cf_GetTrustLevel,
     [6] = vsm_get_CustomVisualStateManagerProperty,
     [7] = sb_get_hstr_empty,
     [8] = sb_SetTargetProperty,
@@ -175,9 +175,9 @@ static const void *sb_statics_vtbl[16] =
     [13 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory sb_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)uwp_cf_act_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)sb_statics_vtbl}, L"Windows.UI.Xaml.Media.Animation.Storyboard", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)dp_static_factory_act_vtbl}, {(const struct IInspectableVtbl *)dp_static_factory_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)sb_statics_vtbl}, L"Windows.UI.Xaml.Media.Animation.Storyboard", { NULL } };
 struct uwp_class_factory sb_factory_winui3_obj =
-    { {(const struct IActivationFactoryVtbl *)uwp_cf_act_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)sb_statics_vtbl}, L"Microsoft.UI.Xaml.Media.Animation.Storyboard", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)dp_static_factory_act_vtbl}, {(const struct IInspectableVtbl *)dp_static_factory_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)sb_statics_vtbl}, L"Microsoft.UI.Xaml.Media.Animation.Storyboard", { NULL } };
 
     /* VisualTreeHelperStatics */
 static HRESULT WINAPI vth_FindPoint( void *iface, Point pt, void *subtree, void **out )
@@ -297,6 +297,37 @@ static const void *vth2_vtbl[16] =
 };
 static struct { const void * const *lpVtbl; } vth2_obj = { vth2_vtbl };
 
+/* Phase A4a: VisualTreeHelper factory fixed-singleton core.  The historical
+ * vth_QI rejected IMarshal/tracker/target IIDs and otherwise echoed the
+ * static face (or the vth2 helper object); the flat core serves canonical
+ * arms at the IStatics slot and the wrapper preserves the catch-all. */
+static struct winrt_obj vth_factory_core;
+static const GUID *const vth_factory_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry vth_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct uwp_class_factory, IStatics_iface ) },
+    { &IID_IInspectable, offsetof( struct uwp_class_factory, IStatics_iface ) },
+};
+static const struct winrt_type vth_factory_type =
+{
+    "Windows.UI.Xaml.Media.VisualTreeHelper",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton stays allocated */
+    vth_factory_reject_iids,
+    ARRAY_SIZE( vth_factory_reject_iids ),
+    vth_factory_faces,
+    ARRAY_SIZE( vth_factory_faces ),
+};
+
 static HRESULT WINAPI vth_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
     static const GUID IID_IVisualTreeHelperStatics2_UWP =
@@ -305,15 +336,9 @@ static HRESULT WINAPI vth_QI( IActivationFactory *iface, REFIID iid, void **out 
         { 0x629bdbc8, 0xd932, 0x4ff4, { 0x96, 0xb9, 0x8d, 0x96, 0xc5, 0xc1, 0xe8, 0x58 } };
     static const GUID IID_IVisualTreeHelperStatics2_Alt =
         { 0x05af3c36, 0x3990, 0x445e, { 0xb9, 0x22, 0xe7, 0x3b, 0x22, 0x89, 0x79, 0x87 } };
+    HRESULT hr;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IMarshal ) ||
-        IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
     if (IsEqualGUID( iid, &IID_IVisualTreeHelperStatics2_UWP ) ||
         IsEqualGUID( iid, &IID_IVisualTreeHelperStatics2_WinUI ) ||
         IsEqualGUID( iid, &IID_IVisualTreeHelperStatics2_Alt ))
@@ -321,17 +346,28 @@ static HRESULT WINAPI vth_QI( IActivationFactory *iface, REFIID iid, void **out 
         *out = &vth2_obj;
         return S_OK;
     }
-    *out = &vth_factory_obj.IStatics_iface;
-    return S_OK;
+    hr = winrt_obj_qi( &vth_factory_core, iface, iid, out );
+    if (hr == E_NOINTERFACE &&
+        !IsEqualGUID( iid, &IID_IMarshal ) &&
+        !IsEqualGUID( iid, &IID_IReferenceTracker_wine ) &&
+        !IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) &&
+        !IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))
+    {
+        /* Preserved historical catch-all: every other IID echoed the static
+         * face pointer. */
+        *out = &vth_factory_obj.IStatics_iface;
+        return S_OK;
+    }
+    return hr;
 }
 static const void *vth_vtbl[16] =
 {
     [0] = vth_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
-    [3] = uwp_cf_GetIids,
-    [4] = uwp_cf_GetRuntimeClassName,
-    [5] = uwp_cf_GetTrustLevel,
+    [1] = dp_cf_AddRef,
+    [2] = dp_cf_Release,
+    [3] = dp_cf_GetIids,
+    [4] = dp_cf_GetRuntimeClassName,
+    [5] = dp_cf_GetTrustLevel,
     [6] = vth_FindPoint,
     [7] = vth_FindRect,
     [8] = vth_FindPointSub,
@@ -343,7 +379,7 @@ static const void *vth_vtbl[16] =
     [14 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory vth_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)vth_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)vth_vtbl}, L"Windows.UI.Xaml.Media.VisualTreeHelper", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)vth_vtbl}, {(const struct IInspectableVtbl *)dp_static_factory_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)vth_vtbl}, L"Windows.UI.Xaml.Media.VisualTreeHelper", { NULL } };
 
 /* AutomationProperties / ToolTipService / GridStatics attached property helpers */
 static HRESULT WINAPI attached_prop_get_dp( void *iface, void **out )
@@ -390,12 +426,12 @@ void uwp_vsm_free_groups( struct uwp_element *el )
 }
 static const void *attached_statics_vtbl[128] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
-    [3] = uwp_cf_GetIids,
-    [4] = uwp_cf_GetRuntimeClassName,
-    [5] = uwp_cf_GetTrustLevel,
+    [0] = dp_cf_QI,
+    [1] = dp_cf_AddRef,
+    [2] = dp_cf_Release,
+    [3] = dp_cf_GetIids,
+    [4] = dp_cf_GetRuntimeClassName,
+    [5] = dp_cf_GetTrustLevel,
     [6] = attached_prop_get_dp,
     [7 ... 8] = uwp_generic_noop,
     [9] = attached_prop_get_dp,
@@ -740,23 +776,23 @@ static HRESULT WINAPI feap_CreateInstanceWithOwner( void *iface, void *owner, II
 }
 static const void *feap_factory_vtbl[16] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
-    [3] = uwp_cf_GetIids,
-    [4] = uwp_cf_GetRuntimeClassName,
-    [5] = uwp_cf_GetTrustLevel,
+    [0] = dp_cf_QI,
+    [1] = dp_cf_AddRef,
+    [2] = dp_cf_Release,
+    [3] = dp_cf_GetIids,
+    [4] = dp_cf_GetRuntimeClassName,
+    [5] = dp_cf_GetTrustLevel,
     [6] = feap_CreateInstanceWithOwner,
     [7 ... 15] = uwp_generic_noop,
 };
 static const void *feap_statics_vtbl[16] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
-    [3] = uwp_cf_GetIids,
-    [4] = uwp_cf_GetRuntimeClassName,
-    [5] = uwp_cf_GetTrustLevel,
+    [0] = dp_cf_QI,
+    [1] = dp_cf_AddRef,
+    [2] = dp_cf_Release,
+    [3] = dp_cf_GetIids,
+    [4] = dp_cf_GetRuntimeClassName,
+    [5] = dp_cf_GetTrustLevel,
     [6] = feap_CreatePeerForElement,
     [7] = feap_FromElement,
     [8 ... 15] = uwp_generic_noop,
@@ -781,12 +817,12 @@ static HRESULT WINAPI th_FromUniformLength( void *iface, double uniform, double 
 }
 static const void *th_statics_vtbl[16] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
-    [3] = uwp_cf_GetIids,
-    [4] = uwp_cf_GetRuntimeClassName,
-    [5] = uwp_cf_GetTrustLevel,
+    [0] = dp_cf_QI,
+    [1] = dp_cf_AddRef,
+    [2] = dp_cf_Release,
+    [3] = dp_cf_GetIids,
+    [4] = dp_cf_GetRuntimeClassName,
+    [5] = dp_cf_GetTrustLevel,
     [6] = th_FromLengths,
     [7] = th_FromUniformLength,
     [8 ... 15] = uwp_generic_noop,
@@ -812,12 +848,12 @@ static HRESULT WINAPI ap_ListenerExists( void *iface, int ev_id, boolean *out )
 }
 static const void *ap_statics_vtbl[16] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
-    [3] = uwp_cf_GetIids,
-    [4] = uwp_cf_GetRuntimeClassName,
-    [5] = uwp_cf_GetTrustLevel,
+    [0] = dp_cf_QI,
+    [1] = dp_cf_AddRef,
+    [2] = dp_cf_Release,
+    [3] = dp_cf_GetIids,
+    [4] = dp_cf_GetRuntimeClassName,
+    [5] = dp_cf_GetTrustLevel,
     [6] = ap_ListenerExists,
     [7 ... 15] = uwp_generic_noop,
 };
@@ -845,12 +881,12 @@ static HRESULT WINAPI akm_ExitDisplayMode( void *iface )
 }
 static const void *akm_statics_vtbl[16] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
-    [3] = uwp_cf_GetIids,
-    [4] = uwp_cf_GetRuntimeClassName,
-    [5] = uwp_cf_GetTrustLevel,
+    [0] = dp_cf_QI,
+    [1] = dp_cf_AddRef,
+    [2] = dp_cf_Release,
+    [3] = dp_cf_GetIids,
+    [4] = dp_cf_GetRuntimeClassName,
+    [5] = dp_cf_GetTrustLevel,
     [6] = akm_get_IsDisplayModeEnabled,
     [7] = akm_add_IsDisplayModeEnabledChanged,
     [8] = akm_remove_IsDisplayModeEnabledChanged,
@@ -908,19 +944,19 @@ static HRESULT WINAPI dt_SetExtensionInstance( void *iface, void *element, void 
 }
 static const void *dt_statics_vtbl[16] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
-    [3] = uwp_cf_GetIids,
-    [4] = uwp_cf_GetRuntimeClassName,
-    [5] = uwp_cf_GetTrustLevel,
+    [0] = dp_cf_QI,
+    [1] = dp_cf_AddRef,
+    [2] = dp_cf_Release,
+    [3] = dp_cf_GetIids,
+    [4] = dp_cf_GetRuntimeClassName,
+    [5] = dp_cf_GetTrustLevel,
     [6] = dt_get_ExtensionInstanceProperty,
     [7] = dt_GetExtensionInstance,
     [8] = dt_SetExtensionInstance,
     [9 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory dt_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)dt_statics_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)dt_statics_vtbl}, L"Windows.UI.Xaml.DataTemplate", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)dt_statics_vtbl}, {(const struct IInspectableVtbl *)dp_static_factory_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)dt_statics_vtbl}, L"Windows.UI.Xaml.DataTemplate", { NULL } };
 
 static const GUID IID_IXamlOptionalChangesStatics =
     { 0xedb65323, 0x1884, 0x51c9, { 0x8b, 0x79, 0x71, 0x95, 0x54, 0xde, 0x4d, 0xd9 } };
@@ -1376,23 +1412,62 @@ static const void *pdoc_factory_vtbl[] =
 };
 static struct pdoc_factory pdoc_factory_inst = { { &pdoc_act_vtbl }, pdoc_factory_vtbl };
 
+static const GUID IID_IMatrixHelperStatics_WinUI =
+    { 0x5762cf6b, 0x4fb0, 0x532f, { 0x83, 0x68, 0xde, 0x96, 0x00, 0x42, 0x70, 0x1f } };
+
+/* Phase A4a: MatrixHelper fixed-singleton factory migrated to a flat winrt
+ * core.  Every served arm echoed the single interface slot; tracker/target
+ * and unknown IIDs were declined without touching the combase resolver. */
+struct mh_factory_obj_s
+{
+    IActivationFactory IActivationFactory_iface;
+    struct winrt_obj core;
+};
+static struct mh_factory_obj_s mh_factory_obj;
+static const GUID *const mh_factory_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry mh_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct mh_factory_obj_s, IActivationFactory_iface ) },
+    { &IID_IInspectable, offsetof( struct mh_factory_obj_s, IActivationFactory_iface ) },
+    { &IID_IMatrixHelperStatics_WinUI, offsetof( struct mh_factory_obj_s, IActivationFactory_iface ) },
+};
+static const struct winrt_type mh_factory_type =
+{
+    "Windows.UI.Xaml.Media.MatrixHelper",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    mh_factory_reject_iids,
+    ARRAY_SIZE( mh_factory_reject_iids ),
+    mh_factory_faces,
+    ARRAY_SIZE( mh_factory_faces ),
+};
+static inline struct mh_factory_obj_s *mh_impl_from_iface( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct mh_factory_obj_s, IActivationFactory_iface );
+}
 static HRESULT WINAPI mh_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IMatrixHelperStatics_WinUI =
-        { 0x5762cf6b, 0x4fb0, 0x532f, { 0x83, 0x68, 0xde, 0x96, 0x00, 0x42, 0x70, 0x1f } };
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IMatrixHelperStatics_WinUI ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct mh_factory_obj_s *impl = mh_impl_from_iface( iface );
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI mh_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI mh_Release( void *iface ) { return 1; }
+static ULONG WINAPI mh_AddRef( void *iface )
+{
+    struct mh_factory_obj_s *impl = mh_impl_from_iface( iface );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI mh_Release( void *iface )
+{
+    struct mh_factory_obj_s *impl = mh_impl_from_iface( iface );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI mh_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI mh_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1417,14 +1492,187 @@ static const void *mh_statics_vtbl[8] =
     mh_GetIids, mh_GetRuntimeClassName, mh_GetTrustLevel,
     mh_get_Identity, mh_FromElements,
 };
-static const void *mh_factory_obj = mh_statics_vtbl;
+static struct mh_factory_obj_s mh_factory_obj =
+{
+    { (const struct IActivationFactoryVtbl *)mh_statics_vtbl },
+};
+
+/* Phase A4a: the storyboard/VSM/automation static factory singletons migrated
+ * to winrt_object.h flat cores.  The cores keep FLAT|AGILE|FIXED semantics
+ * (AddRef 2 / Release 1), serve the canonical activation identity through the
+ * flat face table, decline Marshal/tracker IIDs in the core, and fall back to
+ * uwp_cf_QI for the historical per-class statics/composable arms and tracker
+ * resolver ordering.  The shared act/comp tables below copy uwp_cf_act_vtbl /
+ * uwp_cf_comp_vtbl's trailing slots so activation/composable methods stay
+ * identical; vth_QI keeps its catch-all statics arm. */
+static struct winrt_obj sb_factory_core;
+static struct winrt_obj sb_factory_winui3_core;
+static struct winrt_obj auto_props_factory_core;
+static struct winrt_obj feap_factory_core;
+static struct winrt_obj th_factory_core;
+static struct winrt_obj ap_factory_core;
+static struct winrt_obj akm_factory_core;
+static struct winrt_obj dt_factory_core;
+static struct winrt_obj vsm_factory_core;
+
+struct dp_factory_core_entry
+{
+    struct uwp_class_factory *factory;
+    struct winrt_obj *core;
+};
+static const struct dp_factory_core_entry dp_factory_cores[] =
+{
+    { &sb_factory_obj, &sb_factory_core },
+    { &sb_factory_winui3_obj, &sb_factory_winui3_core },
+    { &auto_props_factory_obj, &auto_props_factory_core },
+    { &vth_factory_obj, &vth_factory_core },
+    { &feap_factory_obj, &feap_factory_core },
+    { &th_factory_obj, &th_factory_core },
+    { &ap_factory_obj, &ap_factory_core },
+    { &akm_factory_obj, &akm_factory_core },
+    { &dt_factory_obj, &dt_factory_core },
+    { &vsm_factory_obj, &vsm_factory_core },
+};
+
+static const GUID *const dp_factory_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry dp_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct uwp_class_factory, IActivationFactory_iface ) },
+};
+static const struct winrt_type dp_factory_type =
+{
+    "Windows.UI.Xaml.StaticFactory",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton stays allocated */
+    dp_factory_reject_iids,
+    ARRAY_SIZE( dp_factory_reject_iids ),
+    dp_factory_faces,
+    ARRAY_SIZE( dp_factory_faces ),
+};
+
+static struct winrt_obj *dp_factory_core( struct uwp_class_factory *f )
+{
+    size_t i;
+    if (!f) return NULL;
+    for (i = 0; i < ARRAY_SIZE(dp_factory_cores); i++)
+        if (dp_factory_cores[i].factory == f) return dp_factory_cores[i].core;
+    return NULL;
+}
+
+HRESULT WINAPI dp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
+{
+    struct uwp_class_factory *f = uwp_cf_from_any( iface );
+    struct winrt_obj *core = dp_factory_core( f );
+    HRESULT hr;
+
+    if (!out) return E_POINTER;
+    /* The composable/act-composable faces of VisualTreeHelper keep the
+       historical uwp_cf_QI dispatch (canonical identity at the activation
+       slot); only its activation/statics vth_vtbl faces use the flat core. */
+    if (f == &vth_factory_obj &&
+        ((void *)iface == (void *)&f->IComposableFactory_iface ||
+         (void *)iface == (void *)&f->IComposableFactoryAct_iface))
+        return uwp_cf_QI( iface, iid, out );
+    if (!core) return uwp_cf_QI( iface, iid, out );
+    hr = winrt_obj_qi( core, iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
+    return uwp_cf_QI( iface, iid, out );
+}
+
+ULONG WINAPI dp_cf_AddRef( IActivationFactory *iface )
+{
+    struct winrt_obj *core = dp_factory_core( uwp_cf_from_any( iface ) );
+    if (!core) return uwp_cf_AddRef( iface );
+    return winrt_obj_addref( core );
+}
+
+ULONG WINAPI dp_cf_Release( IActivationFactory *iface )
+{
+    struct winrt_obj *core = dp_factory_core( uwp_cf_from_any( iface ) );
+    if (!core) return uwp_cf_Release( iface );
+    return winrt_obj_release( core );
+}
+
+HRESULT WINAPI dp_cf_GetIids( IActivationFactory *iface, ULONG *cnt, IID **iids )
+{
+    if (cnt) *cnt = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+
+HRESULT WINAPI dp_cf_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name )
+{
+    struct uwp_class_factory *f = uwp_cf_from_any( iface );
+    const WCHAR *cls = f ? f->class_name : L"Windows.UI.Xaml.FrameworkElement";
+    return WindowsCreateString( cls, wcslen(cls), name );
+}
+
+HRESULT WINAPI dp_cf_GetTrustLevel( IActivationFactory *iface, TrustLevel *lvl )
+{
+    if (lvl) *lvl = BaseTrust;
+    return S_OK;
+}
+
+const void *dp_static_factory_act_vtbl[16];
+const void *dp_static_factory_comp_vtbl[64];
+
+void dp_storyboard_objects_init( void )
+{
+    memcpy( dp_static_factory_act_vtbl, uwp_cf_act_vtbl, sizeof(dp_static_factory_act_vtbl) );
+    dp_static_factory_act_vtbl[0] = dp_cf_QI;
+    dp_static_factory_act_vtbl[1] = dp_cf_AddRef;
+    dp_static_factory_act_vtbl[2] = dp_cf_Release;
+    dp_static_factory_act_vtbl[3] = dp_cf_GetIids;
+    dp_static_factory_act_vtbl[4] = dp_cf_GetRuntimeClassName;
+    dp_static_factory_act_vtbl[5] = dp_cf_GetTrustLevel;
+
+    memcpy( dp_static_factory_comp_vtbl, uwp_cf_comp_vtbl, sizeof(dp_static_factory_comp_vtbl) );
+    dp_static_factory_comp_vtbl[0] = dp_cf_QI;
+    dp_static_factory_comp_vtbl[1] = dp_cf_AddRef;
+    dp_static_factory_comp_vtbl[2] = dp_cf_Release;
+    dp_static_factory_comp_vtbl[3] = dp_cf_GetIids;
+    dp_static_factory_comp_vtbl[4] = dp_cf_GetRuntimeClassName;
+    dp_static_factory_comp_vtbl[5] = dp_cf_GetTrustLevel;
+
+    winrt_obj_init_flat_refs( &sb_factory_core, &dp_factory_type,
+                              (void *)&sb_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &sb_factory_winui3_core, &dp_factory_type,
+                              (void *)&sb_factory_winui3_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &auto_props_factory_core, &dp_factory_type,
+                              (void *)&auto_props_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &feap_factory_core, &dp_factory_type,
+                              (void *)&feap_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &th_factory_core, &dp_factory_type,
+                              (void *)&th_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &ap_factory_core, &dp_factory_type,
+                              (void *)&ap_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &akm_factory_core, &dp_factory_type,
+                              (void *)&akm_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &dt_factory_core, &dp_factory_type,
+                              (void *)&dt_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &vsm_factory_core, &dp_factory_type,
+                              (void *)&vsm_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &vth_factory_core, &vth_factory_type,
+                              (void *)&vth_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &mh_factory_obj.core, &mh_factory_type,
+                              (void *)&mh_factory_obj.IActivationFactory_iface, 1 );
+}
 
 const struct xaml_static_factory xaml_static_factories[] =
 {
     { L"Windows.UI.Xaml.ThicknessHelper",                                (IActivationFactory *)&th_factory_obj.IActivationFactory_iface },
     { L"Microsoft.UI.Xaml.ThicknessHelper",                              (IActivationFactory *)&th_factory_obj.IActivationFactory_iface },
-    { L"Windows.UI.Xaml.Media.MatrixHelper",                             (IActivationFactory *)&mh_factory_obj },
-    { L"Microsoft.UI.Xaml.Media.MatrixHelper",                           (IActivationFactory *)&mh_factory_obj },
+    { L"Windows.UI.Xaml.Media.MatrixHelper",                             (IActivationFactory *)&mh_factory_obj.IActivationFactory_iface },
+    { L"Microsoft.UI.Xaml.Media.MatrixHelper",                           (IActivationFactory *)&mh_factory_obj.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Automation.Peers.AutomationPeer",                (IActivationFactory *)&ap_factory_obj.IActivationFactory_iface },
     { L"Microsoft.UI.Xaml.Automation.Peers.AutomationPeer",              (IActivationFactory *)&ap_factory_obj.IActivationFactory_iface },
     { L"Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer",(IActivationFactory *)&feap_factory_obj.IActivationFactory_iface },
@@ -1457,3 +1705,20 @@ const size_t xaml_static_factories_count = ARRAY_SIZE( xaml_static_factories );
 
 const struct xaml_static_factory *xaml_factory_hash[XAML_FACTORY_HASH_SIZE];
 INIT_ONCE xaml_factory_hash_once = INIT_ONCE_STATIC_INIT;
+
+UINT32 WINAPI uwp_test_static_factory_count( void )
+{
+    return (UINT32)xaml_static_factories_count;
+}
+
+IActivationFactory * WINAPI uwp_test_static_factory_entry( UINT32 index )
+{
+    if (index >= xaml_static_factories_count) return NULL;
+    return xaml_static_factories[index].factory;
+}
+
+const WCHAR * WINAPI uwp_test_static_factory_name( UINT32 index )
+{
+    if (index >= xaml_static_factories_count) return NULL;
+    return xaml_static_factories[index].name;
+}

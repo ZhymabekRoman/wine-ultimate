@@ -1030,12 +1030,12 @@ static HRESULT WINAPI vsm_SetCustomVisualStateManager( void *iface, void *obj, v
  *   slot 10: GoToState */
 static const void *vsm_vtbl[16] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
-    [3] = uwp_cf_GetIids,
-    [4] = uwp_cf_GetRuntimeClassName,
-    [5] = uwp_cf_GetTrustLevel,
+    [0] = dp_cf_QI,
+    [1] = dp_cf_AddRef,
+    [2] = dp_cf_Release,
+    [3] = dp_cf_GetIids,
+    [4] = dp_cf_GetRuntimeClassName,
+    [5] = dp_cf_GetTrustLevel,
     [6] = vsm_GetVisualStateGroups,
     [7] = vsm_get_CustomVisualStateManagerProperty,
     [8] = vsm_GetCustomVisualStateManager,
@@ -1044,5 +1044,5 @@ static const void *vsm_vtbl[16] =
     [11 ... 15] = uwp_generic_noop,
 };
 struct uwp_class_factory vsm_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)vsm_vtbl}, {(const struct IInspectableVtbl *)uwp_cf_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)vsm_vtbl}, L"Windows.UI.Xaml.VisualStateManager", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)vsm_vtbl}, {(const struct IInspectableVtbl *)dp_static_factory_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)vsm_vtbl}, L"Windows.UI.Xaml.VisualStateManager", { NULL } };
 

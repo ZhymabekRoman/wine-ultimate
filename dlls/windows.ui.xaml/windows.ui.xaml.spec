@@ -80,3 +80,6 @@
 @ stdcall uwp_test_swapchain_panel_factory()
 @ stdcall uwp_test_box_thickness_value(ptr long)
 @ stdcall uwp_test_box_color_value(long)
+@ stdcall uwp_test_static_factory_count()
+@ stdcall uwp_test_static_factory_entry(long)
+@ stdcall uwp_test_static_factory_name(long)
