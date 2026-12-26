@@ -34,6 +34,17 @@ WINE_DEFAULT_DEBUG_CHANNEL(wincodecs);
 
 #define WIC_INTERPOLATION_HIGH_QUALITY_CUBIC 4
 
+/* Precomputed per-column Fant horizontal bounds. */
+struct fant_column_bounds
+{
+    INT first, last;
+    float w_first, w_last, w_total;
+};
+
+/* Test-visible counters: recomputed bounds entries vs cache hits. */
+ULONGLONG windowscodecs_test_fant_bounds_computed;
+ULONGLONG windowscodecs_test_fant_bounds_reused;
+
 typedef struct BitmapScaler {
     IWICBitmapScaler IWICBitmapScaler_iface;
     LONG ref;
@@ -45,6 +56,9 @@ typedef struct BitmapScaler {
     UINT bpp;
     void (*fn_get_required_source_rect)(struct BitmapScaler*,UINT,UINT,WICRect*);
     void (*fn_copy_scanline)(struct BitmapScaler*,UINT,UINT,UINT,BYTE**,UINT,UINT,BYTE*);
+    struct fant_column_bounds *x_bounds;
+    UINT x_bounds_dst_x;
+    UINT x_bounds_count;
     CRITICAL_SECTION lock; /* must be held when initialized */
 } BitmapScaler;
 
@@ -109,6 +123,7 @@ static ULONG WINAPI BitmapScaler_Release(IWICBitmapScaler *iface)
         This->lock.DebugInfo->Spare[0] = 0;
         DeleteCriticalSection(&This->lock);
         if (This->source) IWICBitmapSource_Release(This->source);
+        free(This->x_bounds);
         free(This);
     }
 
@@ -449,11 +464,44 @@ static void Fant_GetRequiredSourceRect(BitmapScaler *This,
     src_rect->Height = y1 - y0 + 1;
 }
 
+static const struct fant_column_bounds *fant_get_x_bounds(BitmapScaler *This,
+    UINT dst_x, UINT dst_width)
+{
+    struct fant_column_bounds *bounds;
+    UINT i;
+
+    if (!dst_width)
+        return NULL;
+
+    if (This->x_bounds && This->x_bounds_dst_x == dst_x && This->x_bounds_count >= dst_width)
+    {
+        windowscodecs_test_fant_bounds_reused += dst_width;
+        return This->x_bounds;
+    }
+
+    bounds = malloc(dst_width * sizeof(*bounds));
+    if (!bounds)
+        return NULL;
+
+    for (i = 0; i < dst_width; i++)
+        fant_axis_bounds(dst_x + i, This->src_width, This->width,
+            &bounds[i].first, &bounds[i].last,
+            &bounds[i].w_first, &bounds[i].w_last, &bounds[i].w_total);
+    windowscodecs_test_fant_bounds_computed += dst_width;
+
+    free(This->x_bounds);
+    This->x_bounds = bounds;
+    This->x_bounds_dst_x = dst_x;
+    This->x_bounds_count = dst_width;
+    return bounds;
+}
+
 static void Fant_CopyScanline(BitmapScaler *This,
     UINT dst_x, UINT dst_y, UINT dst_width,
     BYTE **src_data, UINT src_data_x, UINT src_data_y, BYTE *pbBuffer)
 {
     UINT bpp_bytes = This->bpp / 8;
+    const struct fant_column_bounds *bounds = fant_get_x_bounds(This, dst_x, dst_width);
     INT y0, y1, sy;
     float wy_first, wy_last, wy_total;
     UINT i, c;
@@ -462,18 +510,92 @@ static void Fant_CopyScanline(BitmapScaler *This,
 
     for (i = 0; i < dst_width; i++)
     {
-        INT x0, x1, sx;
+        struct fant_column_bounds local_bounds;
+        const struct fant_column_bounds *b;
+        INT x0, x1;
         float wx_first, wx_last, wx_total, inv_total;
         float acc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         BYTE *dst = pbBuffer + i * bpp_bytes;
+        UINT first_offset, last_offset;
 
-        fant_axis_bounds(dst_x + i, This->src_width, This->width, &x0, &x1, &wx_first, &wx_last, &wx_total);
+        if (bounds)
+            b = &bounds[i];
+        else
+        {
+            fant_axis_bounds(dst_x + i, This->src_width, This->width,
+                &local_bounds.first, &local_bounds.last,
+                &local_bounds.w_first, &local_bounds.w_last, &local_bounds.w_total);
+            b = &local_bounds;
+        }
+        x0 = b->first;
+        x1 = b->last;
+        wx_first = b->w_first;
+        wx_last = b->w_last;
+        wx_total = b->w_total;
         inv_total = 1.0f / (wx_total * wy_total);
+        first_offset = (UINT)(x0 - (INT)src_data_x) * bpp_bytes;
+        last_offset = (UINT)(x1 - (INT)src_data_x) * bpp_bytes;
+
+        if (bpp_bytes == 4)
+        {
+            float acc0 = 0.0f, acc1 = 0.0f, acc2 = 0.0f, acc3 = 0.0f;
+
+            for (sy = y0; sy <= y1; sy++)
+            {
+                const BYTE *row = src_data[sy - (INT)src_data_y];
+                const BYTE *p_first = row + first_offset;
+                float wy;
+
+                if (sy == y0)
+                    wy = wy_first;
+                else if (sy == y1)
+                    wy = wy_last;
+                else
+                    wy = 1.0f;
+
+                if (x0 == x1)
+                {
+                    acc0 += (p_first[0] * wx_first) * wy;
+                    acc1 += (p_first[1] * wx_first) * wy;
+                    acc2 += (p_first[2] * wx_first) * wy;
+                    acc3 += (p_first[3] * wx_first) * wy;
+                }
+                else
+                {
+                    const BYTE *p_last = row + last_offset;
+                    const BYTE *p = p_first + 4;
+                    int count = x1 - x0 - 1;
+                    float r0 = p_first[0] * wx_first + p_last[0] * wx_last;
+                    float r1 = p_first[1] * wx_first + p_last[1] * wx_last;
+                    float r2 = p_first[2] * wx_first + p_last[2] * wx_last;
+                    float r3 = p_first[3] * wx_first + p_last[3] * wx_last;
+
+                    while (count-- > 0)
+                    {
+                        r0 += p[0];
+                        r1 += p[1];
+                        r2 += p[2];
+                        r3 += p[3];
+                        p += 4;
+                    }
+                    acc0 += r0 * wy;
+                    acc1 += r1 * wy;
+                    acc2 += r2 * wy;
+                    acc3 += r3 * wy;
+                }
+            }
+
+            dst[0] = clamp_byte(acc0 * inv_total);
+            dst[1] = clamp_byte(acc1 * inv_total);
+            dst[2] = clamp_byte(acc2 * inv_total);
+            dst[3] = clamp_byte(acc3 * inv_total);
+            continue;
+        }
 
         for (sy = y0; sy <= y1; sy++)
         {
             const BYTE *row = src_data[sy - (INT)src_data_y];
-            const BYTE *p_first = row + (UINT)(x0 - (INT)src_data_x) * bpp_bytes;
+            const BYTE *p_first = row + first_offset;
             float wy;
             float row_acc[4];
 
@@ -491,14 +613,17 @@ static void Fant_CopyScanline(BitmapScaler *This,
             }
             else
             {
-                const BYTE *p_last = row + (UINT)(x1 - (INT)src_data_x) * bpp_bytes;
+                const BYTE *p_last = row + last_offset;
+                const BYTE *p = p_first + bpp_bytes;
+                int count = x1 - x0 - 1;
+
                 for (c = 0; c < bpp_bytes; c++)
                     row_acc[c] = p_first[c] * wx_first + p_last[c] * wx_last;
-                for (sx = x0 + 1; sx < x1; sx++)
+                while (count-- > 0)
                 {
-                    const BYTE *p = row + (UINT)(sx - (INT)src_data_x) * bpp_bytes;
                     for (c = 0; c < bpp_bytes; c++)
                         row_acc[c] += p[c];
+                    p += bpp_bytes;
                 }
             }
 
@@ -509,6 +634,12 @@ static void Fant_CopyScanline(BitmapScaler *This,
         for (c = 0; c < bpp_bytes; c++)
             dst[c] = clamp_byte(acc[c] * inv_total);
     }
+}
+
+void WINAPI WINE_windowscodecs_test_scaler_stats(ULONGLONG *computed, ULONGLONG *reused)
+{
+    if (computed) *computed = windowscodecs_test_fant_bounds_computed;
+    if (reused) *reused = windowscodecs_test_fant_bounds_reused;
 }
 
 static BOOL is_native_8bit_format(const GUID *fmt)
@@ -889,6 +1020,9 @@ HRESULT BitmapScaler_Create(IWICBitmapScaler **scaler)
     This->src_height = 0;
     This->mode = 0;
     This->bpp = 0;
+    This->x_bounds = NULL;
+    This->x_bounds_dst_x = 0;
+    This->x_bounds_count = 0;
     InitializeCriticalSectionEx(&This->lock, 0, RTL_CRITICAL_SECTION_FLAG_FORCE_DEBUG_INFO);
     This->lock.DebugInfo->Spare[0] = (DWORD_PTR)(__FILE__ ": BitmapScaler.lock");
 

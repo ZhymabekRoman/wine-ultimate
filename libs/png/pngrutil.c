@@ -15,6 +15,10 @@
 
 #include "pngpriv.h"
 
+#if defined(__SSE2__)
+#  include <emmintrin.h>
+#endif
+
 #ifdef PNG_READ_SUPPORTED
 
 /* The minimum 'zlib' stream is assumed to be just the 2 byte header, 5 bytes
@@ -3966,14 +3970,41 @@ png_read_filter_row_sub(png_row_infop row_info, png_bytep row,
    size_t i;
    size_t istop = row_info->rowbytes;
    unsigned int bpp = (row_info->pixel_depth + 7) >> 3;
-   png_bytep rp = row + bpp;
 
    PNG_UNUSED(prev_row)
 
-   for (i = bpp; i < istop; i++)
+   if (bpp == 4 && istop >= 4)
    {
-      *rp = (png_byte)(((int)(*rp) + (int)(*(rp-bpp))) & 0xff);
-      rp++;
+      size_t pixels = istop >> 2;
+      size_t k;
+      png_uint_32 prev;
+
+      memcpy(&prev, row, 4);
+      for (k = 1; k < pixels; k++)
+      {
+         png_uint_32 cur, sum;
+
+         memcpy(&cur, row + (k << 2), 4);
+         /* Byte-wise modular add without inter-byte carry. */
+         sum = ((cur & 0x7f7f7f7fu) + (prev & 0x7f7f7f7fu))
+             ^ ((cur ^ prev) & 0x80808080u);
+         memcpy(row + (k << 2), &sum, 4);
+         prev = sum;
+      }
+      i = pixels << 2;
+      for (; i < istop; i++)
+         row[i] = (png_byte)(row[i] + row[i - bpp]);
+      return;
+   }
+
+   {
+      png_bytep rp = row + bpp;
+
+      for (i = bpp; i < istop; i++)
+      {
+         *rp = (png_byte)(((int)(*rp) + (int)(*(rp-bpp))) & 0xff);
+         rp++;
+      }
    }
 }
 
@@ -3981,16 +4012,21 @@ static void
 png_read_filter_row_up(png_row_infop row_info, png_bytep row,
     png_const_bytep prev_row)
 {
-   size_t i;
+   size_t i = 0;
    size_t istop = row_info->rowbytes;
-   png_bytep rp = row;
-   png_const_bytep pp = prev_row;
 
-   for (i = 0; i < istop; i++)
+#if defined(__SSE2__)
+   for (; i + 16 <= istop; i += 16)
    {
-      *rp = (png_byte)(((int)(*rp) + (int)(*pp++)) & 0xff);
-      rp++;
+      __m128i r = _mm_loadu_si128((const __m128i *)(const void *)(row + i));
+      __m128i p = _mm_loadu_si128((const __m128i *)(const void *)(prev_row + i));
+
+      _mm_storeu_si128((__m128i *)(void *)(row + i), _mm_add_epi8(r, p));
    }
+#endif
+
+   for (; i < istop; i++)
+      row[i] = (png_byte)(((int)row[i] + (int)prev_row[i]) & 0xff);
 }
 
 static void
@@ -4056,11 +4092,13 @@ png_read_filter_row_paeth_1byte_pixel(png_row_infop row_info, png_bytep row,
       /* Find the best predictor, the least of pa, pb, pc favoring the earlier
        * ones in the case of a tie.
        */
-      if (pb < pa)
       {
-         pa = pb; a = b;
+         int use_b = pb < pa;
+
+         pa = use_b ? pb : pa;
+         a = use_b ? b : a;
+         a = pc < pa ? c : a;
       }
-      if (pc < pa) a = c;
 
       /* Calculate the current pixel in a, and move the previous row pixel to c
        * for the next time round the loop
@@ -4090,6 +4128,56 @@ png_read_filter_row_paeth_multibyte_pixel(png_row_infop row_info, png_bytep row,
    /* Remainder */
    rp_end = rp_end + (row_info->rowbytes - bpp);
 
+#if defined(__SSE2__)
+   if (bpp == 4)
+   {
+      const __m128i zero = _mm_setzero_si128();
+      const __m128i byte_mask = _mm_set1_epi16(0x00ff);
+      size_t pixels = (row_info->rowbytes - bpp) >> 2;
+
+      while (pixels-- > 0)
+      {
+         png_uint_32 wa, wb, wc, wx, out;
+         __m128i va, vb, vc, vx, vp, vq, vps;
+         __m128i vpa, vpb, vpc, min, sel, mask;
+
+         memcpy(&wa, row - 4, 4);
+         memcpy(&wb, prev_row, 4);
+         memcpy(&wc, prev_row - 4, 4);
+         memcpy(&wx, row, 4);
+
+         va = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)wa), zero);
+         vb = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)wb), zero);
+         vc = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)wc), zero);
+         vx = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)wx), zero);
+
+         vp = _mm_sub_epi16(vb, vc);
+         vq = _mm_sub_epi16(va, vc);
+         vps = _mm_add_epi16(vp, vq);
+
+         vpa = _mm_max_epi16(vp, _mm_sub_epi16(zero, vp));
+         vpb = _mm_max_epi16(vq, _mm_sub_epi16(zero, vq));
+         vpc = _mm_max_epi16(vps, _mm_sub_epi16(zero, vps));
+
+         min = _mm_min_epi16(vpa, vpb);
+         mask = _mm_cmplt_epi16(vpb, vpa);
+         sel = _mm_or_si128(_mm_and_si128(mask, vb),
+                            _mm_andnot_si128(mask, va));
+         mask = _mm_cmplt_epi16(vpc, min);
+         sel = _mm_or_si128(_mm_and_si128(mask, vc),
+                            _mm_andnot_si128(mask, sel));
+
+         sel = _mm_and_si128(_mm_add_epi16(sel, vx), byte_mask);
+         sel = _mm_packus_epi16(sel, zero);
+         out = (png_uint_32)_mm_cvtsi128_si32(sel);
+         memcpy(row, &out, 4);
+         row += 4;
+         prev_row += 4;
+      }
+      return;
+   }
+#endif
+
    while (row < rp_end)
    {
       int a, b, c, pa, pb, pc, p;
@@ -4111,11 +4199,13 @@ png_read_filter_row_paeth_multibyte_pixel(png_row_infop row_info, png_bytep row,
       pc = (p + pc) < 0 ? -(p + pc) : p + pc;
 #endif
 
-      if (pb < pa)
       {
-         pa = pb; a = b;
+         int use_b = pb < pa;
+
+         pa = use_b ? pb : pa;
+         a = use_b ? b : a;
+         a = pc < pa ? c : a;
       }
-      if (pc < pa) a = c;
 
       a += *row;
       *row++ = (png_byte)a;

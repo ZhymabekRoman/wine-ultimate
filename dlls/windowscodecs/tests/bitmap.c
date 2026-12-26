@@ -1588,6 +1588,238 @@ static void test_FlipRotator(void)
     IWICBitmap_Release(bitmap);
 }
 
+static BYTE fant_ref_clamp(float val)
+{
+    if (val <= 0.0f) return 0;
+    if (val >= 255.0f) return 255;
+    return (BYTE)(val + 0.5f);
+}
+
+static void fant_ref_axis(UINT dst_pos, UINT src_len, UINT dst_len,
+    INT *first, INT *last, float *w_first, float *w_last, float *w_total)
+{
+    int max_idx = src_len > 0 ? (int)src_len - 1 : 0;
+
+    if (src_len < dst_len)
+    {
+        double pos = ((double)dst_pos + 0.5) * (double)src_len / (double)dst_len - 0.5;
+        int i0 = (int)floor(pos);
+        int i1 = i0 + 1;
+        float frac;
+
+        frac = (float)(pos - (double)i0);
+        if (i0 < 0) i0 = 0;
+        else if (i0 > max_idx) i0 = max_idx;
+        if (i1 < 0) i1 = 0;
+        else if (i1 > max_idx) i1 = max_idx;
+        *first = i0;
+        *last = i1;
+        if (i0 == i1)
+        {
+            *w_first = 1.0f;
+            *w_last = 0.0f;
+        }
+        else
+        {
+            *w_first = 1.0f - frac;
+            *w_last = frac;
+        }
+        *w_total = 1.0f;
+    }
+    else
+    {
+        double left = (double)dst_pos * (double)src_len / (double)dst_len;
+        double right = (double)(dst_pos + 1) * (double)src_len / (double)dst_len;
+        int f = (int)floor(left);
+        int l = (int)ceil(right) - 1;
+
+        if (f < 0) f = 0;
+        else if (f > max_idx) f = max_idx;
+        if (l < f) l = f;
+        else if (l > max_idx) l = max_idx;
+
+        *first = f;
+        *last = l;
+        if (f == l)
+        {
+            *w_first = 1.0f;
+            *w_last = 0.0f;
+            *w_total = 1.0f;
+        }
+        else
+        {
+            double wf = (double)(f + 1) - left;
+            double wl = right - (double)l;
+            float total;
+
+            if (wf < 0.0) wf = 0.0;
+            else if (wf > 1.0) wf = 1.0;
+            if (wl < 0.0) wl = 0.0;
+            else if (wl > 1.0) wl = 1.0;
+
+            total = (float)(wf + wl + (double)(l - f - 1));
+            *w_first = (float)wf;
+            *w_last = (float)wl;
+            *w_total = total > 0.0f ? total : 1.0f;
+        }
+    }
+}
+
+/* Original scalar Fant formula, used as byte-exact oracle for the cached path. */
+static void fant_ref_scale(const BYTE *src, UINT src_w, UINT src_h,
+    BYTE *dst, UINT dst_w, UINT dst_h)
+{
+    UINT dx, dy, c;
+    INT x0, x1, y0, y1;
+
+    for (dy = 0; dy < dst_h; dy++)
+    {
+        INT sy;
+        float wyf, wyl, wyt;
+
+        fant_ref_axis(dy, src_h, dst_h, &y0, &y1, &wyf, &wyl, &wyt);
+
+        for (dx = 0; dx < dst_w; dx++)
+        {
+            float wxf, wxl, wxt, inv_total;
+            float acc[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            BYTE *out = dst + (dy * dst_w + dx) * 4;
+
+            fant_ref_axis(dx, src_w, dst_w, &x0, &x1, &wxf, &wxl, &wxt);
+            inv_total = 1.0f / (wxt * wyt);
+
+            for (sy = y0; sy <= y1; sy++)
+            {
+                const BYTE *row = src + sy * src_w * 4;
+                const BYTE *p_first = row + x0 * 4;
+                float wy;
+                float row_acc[4];
+
+                if (sy == y0) wy = wyf;
+                else if (sy == y1) wy = wyl;
+                else wy = 1.0f;
+
+                if (x0 == x1)
+                {
+                    for (c = 0; c < 4; c++)
+                        row_acc[c] = p_first[c] * wxf;
+                }
+                else
+                {
+                    const BYTE *p_last = row + x1 * 4;
+                    INT sx;
+
+                    for (c = 0; c < 4; c++)
+                        row_acc[c] = p_first[c] * wxf + p_last[c] * wxl;
+                    for (sx = x0 + 1; sx < x1; sx++)
+                    {
+                        const BYTE *p = row + sx * 4;
+
+                        for (c = 0; c < 4; c++)
+                            row_acc[c] += p[c];
+                    }
+                }
+
+                for (c = 0; c < 4; c++)
+                    acc[c] += row_acc[c] * wy;
+            }
+
+            for (c = 0; c < 4; c++)
+                out[c] = fant_ref_clamp(acc[c] * inv_total);
+        }
+    }
+}
+
+static void test_bitmap_scaler_fant_cache(void)
+{
+    typedef void (WINAPI *fant_stats_fn)(ULONGLONG *, ULONGLONG *);
+    IWICBitmapScaler *scaler;
+    IWICBitmap *bitmap;
+    fant_stats_fn stats;
+    HMODULE wc;
+    HRESULT hr;
+    BYTE pixels[8 * 6 * 4], ref[13 * 9 * 4], buf_a[13 * 9 * 4];
+    BYTE ref_small[5 * 3 * 4], buf_b[5 * 3 * 4], buf_s[3 * 2 * 4];
+    WICRect rc = { 2, 1, 3, 2 };
+    ULONGLONG before_c, before_r, after_c, after_r;
+    UINT x, y, j;
+
+    for (y = 0; y < 6; y++)
+    {
+        for (x = 0; x < 8; x++)
+        {
+            BYTE *p = pixels + (y * 8 + x) * 4;
+
+            p[0] = (BYTE)(x * 23 + y * 17 + 5);
+            p[1] = (BYTE)(x * 31 + y * 11 + 9);
+            p[2] = (BYTE)(x * 13 + y * 29 + 3);
+            p[3] = (BYTE)(x * 37 + y * 19 + 7);
+        }
+    }
+
+    wc = GetModuleHandleA("windowscodecs.dll");
+    ok(wc != NULL, "windowscodecs module not found\n");
+    stats = wc ? (fant_stats_fn)(void *)GetProcAddress(wc, "WINE_windowscodecs_test_scaler_stats") : NULL;
+    ok(stats != NULL, "WINE_windowscodecs_test_scaler_stats not exported\n");
+    if (!stats) return;
+
+    hr = IWICImagingFactory_CreateBitmapFromMemory(factory, 8, 6,
+        &GUID_WICPixelFormat32bppBGRA, 8 * 4, sizeof(pixels), pixels, &bitmap);
+    ok(hr == S_OK, "Failed to create bitmap, hr %#lx.\n", hr);
+    if (hr != S_OK) return;
+
+    fant_ref_scale(pixels, 8, 6, ref, 13, 9);
+    fant_ref_scale(pixels, 8, 6, ref_small, 5, 3);
+
+    hr = IWICImagingFactory_CreateBitmapScaler(factory, &scaler);
+    ok(hr == S_OK, "Failed to create bitmap scaler, hr %#lx.\n", hr);
+
+    /* Upscale: cache computed once, reused for each subsequent scanline. */
+    hr = IWICBitmapScaler_Initialize(scaler, (IWICBitmapSource *)bitmap, 13, 9,
+        WICBitmapInterpolationModeFant);
+    ok(hr == S_OK, "Failed to initialize Fant scaler, hr %#lx.\n", hr);
+
+    stats(&before_c, &before_r);
+    hr = IWICBitmapScaler_CopyPixels(scaler, NULL, 13 * 4, sizeof(buf_a), buf_a);
+    ok(hr == S_OK, "CopyPixels failed, hr %#lx.\n", hr);
+    stats(&after_c, &after_r);
+    ok(after_c - before_c == 13, "expected 13 computed column bounds, got %I64u.\n",
+        (ULONGLONG)(after_c - before_c));
+    ok(after_r - before_r == 13 * 8, "expected %u reused column bounds, got %I64u.\n",
+        13 * 8, (ULONGLONG)(after_r - before_r));
+    ok(!memcmp(buf_a, ref, sizeof(ref)), "Fant upscale output differs from scalar reference.\n");
+
+    /* Sub-rect on same scaler: new dst_x forces recompute of its width, then reuse. */
+    stats(&before_c, &before_r);
+    hr = IWICBitmapScaler_CopyPixels(scaler, &rc, 3 * 4, sizeof(buf_s), buf_s);
+    ok(hr == S_OK, "Sub-rect CopyPixels failed, hr %#lx.\n", hr);
+    stats(&after_c, &after_r);
+    ok(after_c - before_c == 3, "expected 3 computed column bounds, got %I64u.\n",
+        (ULONGLONG)(after_c - before_c));
+    ok(after_r - before_r == 3, "expected 3 reused column bounds, got %I64u.\n",
+        (ULONGLONG)(after_r - before_r));
+    for (j = 0; j < 2; j++)
+    {
+        ok(!memcmp(buf_s + j * rc.Width * 4,
+                   buf_a + ((rc.Y + j) * 13 + rc.X) * 4, rc.Width * 4),
+           "Sub-rect row %u differs from full output.\n", j);
+    }
+    IWICBitmapScaler_Release(scaler);
+
+    /* Downscale: exercises interior multi-pixel horizontal accumulation. */
+    hr = IWICImagingFactory_CreateBitmapScaler(factory, &scaler);
+    ok(hr == S_OK, "Failed to create bitmap scaler, hr %#lx.\n", hr);
+    hr = IWICBitmapScaler_Initialize(scaler, (IWICBitmapSource *)bitmap, 5, 3,
+        WICBitmapInterpolationModeFant);
+    ok(hr == S_OK, "Failed to initialize Fant scaler, hr %#lx.\n", hr);
+    hr = IWICBitmapScaler_CopyPixels(scaler, NULL, 5 * 4, sizeof(buf_b), buf_b);
+    ok(hr == S_OK, "CopyPixels failed, hr %#lx.\n", hr);
+    ok(!memcmp(buf_b, ref_small, sizeof(ref_small)), "Fant downscale output differs from scalar reference.\n");
+
+    IWICBitmapScaler_Release(scaler);
+    IWICBitmap_Release(bitmap);
+}
+
 START_TEST(bitmap)
 {
     HRESULT hr;
@@ -1606,6 +1838,7 @@ START_TEST(bitmap)
     test_CreateBitmapFromHBITMAP();
     test_clipper();
     test_bitmap_scaler();
+    test_bitmap_scaler_fant_cache();
     test_FlipRotator();
 
     IWICImagingFactory_Release(factory);
