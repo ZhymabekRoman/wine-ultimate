@@ -1618,29 +1618,20 @@ HRESULT WINAPI DECLSPEC_HOTPATCH ProgIDFromCLSID(REFCLSID clsid, LPOLESTR *progi
     return hr;
 }
 
-static inline BOOL is_valid_hex(WCHAR c)
-{
-    if (!(((c >= '0') && (c <= '9'))  ||
-          ((c >= 'a') && (c <= 'f'))  ||
-          ((c >= 'A') && (c <= 'F'))))
-        return FALSE;
-    return TRUE;
-}
-
+/* Nibble value + 1 for valid hex digits, 0 for invalid; merges validation and
+ * conversion into a single table load per character. */
 static const BYTE guid_conv_table[256] =
 {
-    0,   0,   0,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, /* 0x00 */
-    0,   0,   0,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, /* 0x10 */
-    0,   0,   0,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, /* 0x20 */
-    0,   1,   2,   3,   4,   5,   6, 7, 8, 9, 0, 0, 0, 0, 0, 0, /* 0x30 */
-    0, 0xa, 0xb, 0xc, 0xd, 0xe, 0xf, 0, 0, 0, 0, 0, 0, 0, 0, 0, /* 0x40 */
-    0,   0,   0,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, /* 0x50 */
-    0, 0xa, 0xb, 0xc, 0xd, 0xe, 0xf                             /* 0x60 */
+    ['0'] = 1,  ['1'] = 2,  ['2'] = 3,  ['3'] = 4,  ['4'] = 5,
+    ['5'] = 6,  ['6'] = 7,  ['7'] = 8,  ['8'] = 9,  ['9'] = 10,
+    ['a'] = 11, ['b'] = 12, ['c'] = 13, ['d'] = 14, ['e'] = 15, ['f'] = 16,
+    ['A'] = 11, ['B'] = 12, ['C'] = 13, ['D'] = 14, ['E'] = 15, ['F'] = 16,
 };
 
 static BOOL guid_from_string(LPCWSTR s, GUID *id)
 {
     int i;
+    BYTE v;
 
     if (!s || s[0] != '{')
     {
@@ -1656,36 +1647,40 @@ static BOOL guid_from_string(LPCWSTR s, GUID *id)
     id->Data1 = 0;
     for (i = 1; i < 9; ++i)
     {
-        if (!is_valid_hex(s[i])) return FALSE;
-        id->Data1 = (id->Data1 << 4) | guid_conv_table[s[i]];
+        if (!(v = guid_conv_table[s[i]])) return FALSE;
+        id->Data1 = (id->Data1 << 4) | (v - 1);
     }
     if (s[9] != '-') return FALSE;
 
     id->Data2 = 0;
     for (i = 10; i < 14; ++i)
     {
-        if (!is_valid_hex(s[i])) return FALSE;
-        id->Data2 = (id->Data2 << 4) | guid_conv_table[s[i]];
+        if (!(v = guid_conv_table[s[i]])) return FALSE;
+        id->Data2 = (id->Data2 << 4) | (v - 1);
     }
     if (s[14] != '-') return FALSE;
 
     id->Data3 = 0;
     for (i = 15; i < 19; ++i)
     {
-        if (!is_valid_hex(s[i])) return FALSE;
-        id->Data3 = (id->Data3 << 4) | guid_conv_table[s[i]];
+        if (!(v = guid_conv_table[s[i]])) return FALSE;
+        id->Data3 = (id->Data3 << 4) | (v - 1);
     }
     if (s[19] != '-') return FALSE;
 
     for (i = 20; i < 37; i += 2)
     {
+        BYTE hi, lo;
+
         if (i == 24)
         {
             if (s[i] != '-') return FALSE;
             i++;
         }
-        if (!is_valid_hex(s[i]) || !is_valid_hex(s[i + 1])) return FALSE;
-        id->Data4[(i - 20) / 2] = guid_conv_table[s[i]] << 4 | guid_conv_table[s[i + 1]];
+        hi = guid_conv_table[s[i]];
+        lo = guid_conv_table[s[i + 1]];
+        if (!hi || !lo) return FALSE;
+        id->Data4[(i - 20) / 2] = (hi - 1) << 4 | (lo - 1);
     }
 
     if (s[37] == '}' && s[38] == '\0')

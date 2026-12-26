@@ -475,6 +475,42 @@ static HRESULT mda_collect_stream_candidates( const uint8_t *region, DWORD len, 
     return S_OK;
 }
 
+/* Locate the first 4-byte-aligned version=3 (0x00000003) / count=12 (0x0000000c)
+ * directory header, matching the original word scan but comparing one 64-bit tag
+ * and unrolling four candidate offsets per iteration. */
+static DWORD mda_find_directory( const uint8_t *view, DWORD size )
+{
+    uint32_t words[2] = { 3, 12 };
+    uint64_t tag;
+    DWORD r, end;
+
+    if (size < 8 + 12 * 8) return ~0u;
+    memcpy( &tag, words, sizeof(tag) );
+    end = size - (8 + 12 * 8);
+
+    for (r = 0; r + 12 <= end; r += 16)
+    {
+        uint64_t v0, v1, v2, v3;
+
+        memcpy( &v0, view + r, 8 );
+        if (v0 == tag) return r;
+        memcpy( &v1, view + r + 4, 8 );
+        if (v1 == tag) return r + 4;
+        memcpy( &v2, view + r + 8, 8 );
+        if (v2 == tag) return r + 8;
+        memcpy( &v3, view + r + 12, 8 );
+        if (v3 == tag) return r + 12;
+    }
+    for (; r <= end; r += 4)
+    {
+        uint64_t v;
+
+        memcpy( &v, view + r, 8 );
+        if (v == tag) return r;
+    }
+    return ~0u;
+}
+
 /* Parse the MDA directory and its two binder-key streams one time per loaded module.
  * The mapping is released immediately: later probes iterate cached candidate GUIDs
  * instead of re-mapping and re-scanning the 1.3-1.7 MB image for every class.  A
@@ -489,7 +525,6 @@ static HRESULT mda_cache_add_module_locked( HMODULE module, struct mda_module_en
     DWORD size, r;
     HANDLE file, mapping;
     uint8_t *view;
-    uint32_t version, count;
     HRESULT hr = S_FALSE;
 
     if (!mda_module_identity( module, path, &file_size, &write_time )) return E_FAIL;
@@ -518,14 +553,12 @@ static HRESULT mda_cache_add_module_locked( HMODULE module, struct mda_module_en
     entry->file_size = file_size;
     entry->write_time = write_time;
 
-    for (r = 0; r + 8 + 12 * 8 <= size; r += 4)
+    r = mda_find_directory( view, size );
+    if (r != ~0u)
     {
         const uint32_t *dir;
         DWORD i;
 
-        memcpy( &version, view + r, sizeof(version) );
-        memcpy( &count, view + r + 4, sizeof(count) );
-        if (version != 3 || count != 12) continue;
         TRACE("MDA probe: directory at %lu in %s\n", r, debugstr_w( path ) );
         dir = (const uint32_t *)(view + r + 8);
         for (i = 0; i < 12; i++)
@@ -556,7 +589,6 @@ static HRESULT mda_cache_add_module_locked( HMODULE module, struct mda_module_en
             stream->candidates = candidates;
             stream->candidate_count = candidate_count;
         }
-        break;
     }
     UnmapViewOfFile( view );
     if (FAILED(hr))

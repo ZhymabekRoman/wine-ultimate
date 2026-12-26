@@ -777,12 +777,14 @@ static BOOL get_object_dll_path(const struct class_reg_data *regdata, WCHAR *dst
             }
             else
             {
-                const WCHAR *quote_start;
-                quote_start = wcschr(src, '\"');
-                if (quote_start)
+                const WCHAR *quote_start = src, *quote_end;
+
+                while (*quote_start && *quote_start != '\"') quote_start++;
+                if (*quote_start)
                 {
-                    const WCHAR *quote_end = wcschr(quote_start + 1, '\"');
-                    if (quote_end)
+                    quote_end = quote_start + 1;
+                    while (*quote_end && *quote_end != '\"') quote_end++;
+                    if (*quote_end)
                     {
                         memmove(src, quote_start + 1, (quote_end - quote_start - 1) * sizeof(WCHAR));
                         src[quote_end - quote_start - 1] = '\0';

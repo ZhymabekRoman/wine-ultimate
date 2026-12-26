@@ -1214,6 +1214,13 @@ static int cal_return_number( UINT val, CALTYPE type, WCHAR *buffer, int len, DW
 }
 
 
+static inline BOOL format_char_in_set( const WCHAR *accept, WCHAR c )
+{
+    for (; *accept; accept++)
+        if (*accept == c) return TRUE;
+    return FALSE;
+}
+
 /* find the first format char in a format string */
 static WCHAR *find_format( WCHAR *str, const WCHAR *accept )
 {
@@ -1221,9 +1228,11 @@ static WCHAR *find_format( WCHAR *str, const WCHAR *accept )
     {
         if (*str == '\'')
         {
-            if (!(str = wcschr( str + 1, '\'' ))) return NULL;
+            str++;
+            while (*str && *str != '\'') str++;
+            if (!*str) return NULL;
         }
-        else if (wcschr( accept, *str ))
+        else if (format_char_in_set( accept, *str ))
         {
             /* ignore "ddd" and "dddd" */
             if (str[0] != 'd' || str[1] != 'd' || str[2] != 'd') return str;
