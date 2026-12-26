@@ -2825,7 +2825,74 @@ struct clone_instr_map
         struct hlsl_ir_node *dst;
     } *instrs;
     size_t count, capacity;
+    /* Open-addressed hash index over instrs[].src; slots hold index + 1
+     * (0 = empty). Lookups used to scan instrs[] linearly for every operand,
+     * which made cloning O(n^2) on large shaders. */
+    size_t *slots;
+    size_t slot_capacity;
 };
+
+static size_t clone_instr_hash(const void *ptr)
+{
+    size_t v = (size_t)ptr >> 4;
+
+    v *= (size_t)0x9e3779b97f4a7c15ULL;
+    return v ^ (v >> 32);
+}
+
+static bool clone_map_insert(struct hlsl_ctx *ctx, struct clone_instr_map *map,
+        const struct hlsl_ir_node *src, struct hlsl_ir_node *dst)
+{
+    size_t i, slot, mask;
+
+    if (!hlsl_array_reserve(ctx, (void **)&map->instrs, &map->capacity, map->count + 1, sizeof(*map->instrs)))
+        return false;
+
+    if (map->slot_capacity < (map->count + 1) * 2)
+    {
+        size_t want = 8;
+
+        while (want < (map->count + 1) * 2)
+            want *= 2;
+        if (!hlsl_array_reserve(ctx, (void **)&map->slots, &map->slot_capacity, want, sizeof(*map->slots)))
+            return false;
+
+        memset(map->slots, 0, map->slot_capacity * sizeof(*map->slots));
+        mask = map->slot_capacity - 1;
+        for (i = 0; i < map->count; ++i)
+        {
+            slot = clone_instr_hash(map->instrs[i].src) & mask;
+            while (map->slots[slot])
+            {
+                size_t existing = map->slots[slot] - 1;
+
+                if (map->instrs[existing].src == map->instrs[i].src)
+                    break;
+                slot = (slot + 1) & mask;
+            }
+            if (!map->slots[slot])
+                map->slots[slot] = i + 1;
+        }
+    }
+
+    map->instrs[map->count].src = src;
+    map->instrs[map->count].dst = dst;
+
+    mask = map->slot_capacity - 1;
+    slot = clone_instr_hash(src) & mask;
+    while (map->slots[slot])
+    {
+        size_t existing = map->slots[slot] - 1;
+
+        if (map->instrs[existing].src == src)
+            break;
+        slot = (slot + 1) & mask;
+    }
+    if (!map->slots[slot])
+        map->slots[slot] = map->count + 1;
+    ++map->count;
+    return true;
+}
 
 static struct hlsl_ir_node *clone_instr(struct hlsl_ctx *ctx,
         struct clone_instr_map *map, const struct hlsl_ir_node *instr);
@@ -2849,15 +2916,11 @@ static bool clone_block(struct hlsl_ctx *ctx, struct hlsl_block *dst_block,
 
         if (!list_empty(&src->uses))
         {
-            if (!hlsl_array_reserve(ctx, (void **)&map->instrs, &map->capacity, map->count + 1, sizeof(*map->instrs)))
+            if (!clone_map_insert(ctx, map, src, dst))
             {
                 hlsl_block_cleanup(dst_block);
                 return false;
             }
-
-            map->instrs[map->count].dst = dst;
-            map->instrs[map->count].src = src;
-            ++map->count;
         }
     }
     return true;
@@ -2865,18 +2928,67 @@ static bool clone_block(struct hlsl_ctx *ctx, struct hlsl_block *dst_block,
 
 static struct hlsl_ir_node *map_instr(const struct clone_instr_map *map, struct hlsl_ir_node *src)
 {
-    size_t i;
+    size_t slot, mask;
 
     if (!src)
         return NULL;
+    if (!map->slot_capacity)
+        return src;
 
-    for (i = 0; i < map->count; ++i)
+    mask = map->slot_capacity - 1;
+    slot = clone_instr_hash(src) & mask;
+    while (map->slots[slot])
     {
-        if (map->instrs[i].src == src)
-            return map->instrs[i].dst;
+        size_t idx = map->slots[slot] - 1;
+
+        if (map->instrs[idx].src == src)
+            return map->instrs[idx].dst;
+        slot = (slot + 1) & mask;
     }
 
     return src;
+}
+
+uint32_t WINE_vkd3d_test_clone_map(void)
+{
+    struct hlsl_ctx ctx = {0};
+    struct clone_instr_map map = {0};
+    struct hlsl_ir_node nodes[64], missing = {0};
+    struct hlsl_ir_node *dst;
+    uint32_t errors = 0, i;
+
+    if (map_instr(&map, &missing) != &missing)
+        errors++;
+    if (map_instr(&map, NULL) != NULL)
+        errors++;
+
+    for (i = 0; i < ARRAY_SIZE(nodes); ++i)
+    {
+        dst = (struct hlsl_ir_node *)(size_t)(i * 16 + 0x10000);
+        if (!clone_map_insert(&ctx, &map, &nodes[i], dst))
+        {
+            errors++;
+            break;
+        }
+    }
+    for (i = 0; i < ARRAY_SIZE(nodes); ++i)
+    {
+        dst = (struct hlsl_ir_node *)(size_t)(i * 16 + 0x10000);
+        if (map_instr(&map, &nodes[i]) != dst)
+            errors++;
+    }
+    if (map_instr(&map, &missing) != &missing)
+        errors++;
+
+    /* Duplicate source entries keep the first mapping, matching linear scan. */
+    dst = map_instr(&map, &nodes[0]);
+    if (!clone_map_insert(&ctx, &map, &nodes[0], (struct hlsl_ir_node *)0xdeadbeef)
+            || map_instr(&map, &nodes[0]) != dst)
+        errors++;
+
+    vkd3d_free(map.instrs);
+    vkd3d_free(map.slots);
+    return errors;
 }
 
 static bool clone_deref(struct hlsl_ctx *ctx, struct clone_instr_map *map,
@@ -3182,6 +3294,8 @@ struct hlsl_state_block_entry *clone_stateblock_entry(struct hlsl_ctx *ctx,
     if (!clone_block(ctx, entry->instrs, src->instrs, &map))
     {
         hlsl_free_state_block_entry(entry);
+        vkd3d_free(map.instrs);
+        vkd3d_free(map.slots);
         return NULL;
     }
 
@@ -3195,6 +3309,7 @@ struct hlsl_state_block_entry *clone_stateblock_entry(struct hlsl_ctx *ctx,
             clone_src(&map, &entry->args[i], &src->args[i]);
     }
     vkd3d_free(map.instrs);
+    vkd3d_free(map.slots);
 
     return entry;
 }
@@ -3324,6 +3439,7 @@ bool hlsl_clone_block(struct hlsl_ctx *ctx, struct hlsl_block *dst_block, const 
 
     ret = clone_block(ctx, dst_block, src_block, &map);
     vkd3d_free(map.instrs);
+    vkd3d_free(map.slots);
     return ret;
 }
 
@@ -3334,6 +3450,7 @@ struct hlsl_ir_node *hlsl_clone_instr(struct hlsl_ctx *ctx, const struct hlsl_ir
 
     ret = clone_instr(ctx, &map, instr);
     vkd3d_free(map.instrs);
+    vkd3d_free(map.slots);
 
     return ret;
 }

@@ -1197,10 +1197,53 @@ static void test_D3DCreateFunctionLinkingGraph(void)
 
 #endif /* D3D_COMPILER_VERSION >= 47 */
 
+static void test_vkd3d_optimizer_lookup(void)
+{
+    static const char source[] =
+        "float4 main(float4 pos : SV_Position) : SV_Target\n"
+        "{\n"
+        "    float4 r = pos;\n"
+        "    [unroll] for (int i = 0; i < 8; i++)\n"
+        "    {\n"
+        "        r.xy += float2(i, -i);\n"
+        "        if (i & 1) r.zw *= 2.0;\n"
+        "    }\n"
+        "    float4x4 m = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);\n"
+        "    r = mul(m, r);\n"
+        "    return r;\n"
+        "}\n";
+    typedef UINT32 (*hook_fn)(void);
+    HMODULE wined3d = LoadLibraryW(L"wined3d.dll");
+    hook_fn clone_map, copyprop;
+
+    ok(wined3d != NULL, "LoadLibraryW(wined3d.dll) failed\n");
+    if (wined3d)
+    {
+        clone_map = (void *)GetProcAddress(wined3d, "WINE_vkd3d_test_clone_map");
+        copyprop = (void *)GetProcAddress(wined3d, "WINE_vkd3d_test_copyprop_bisect");
+        ok(clone_map != NULL, "clone map hook missing\n");
+        ok(copyprop != NULL, "copy propagation hook missing\n");
+        if (clone_map) ok(clone_map() == 0, "clone map hash probe mismatch\n");
+        if (copyprop) ok(copyprop() == 0, "copy propagation bisect mismatch\n");
+    }
+
+    {
+        ID3D10Blob *blob = compile_shader(source, "ps_5_0");
+        ok(blob != NULL, "clone/copyprop shader compile failed\n");
+        if (blob)
+        {
+            ok(ID3D10Blob_GetBufferSize(blob) > 0, "empty shader blob\n");
+            ID3D10Blob_Release(blob);
+        }
+    }
+    if (wined3d) FreeLibrary(wined3d);
+}
+
 START_TEST(hlsl_d3d11)
 {
     HMODULE mod;
 
+    test_vkd3d_optimizer_lookup();
     test_reflection();
     test_semantic_reflection();
 #if D3D_COMPILER_VERSION >= 47

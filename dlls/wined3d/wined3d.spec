@@ -408,3 +408,5 @@
 @ cdecl vkd3d_shader_scan(ptr ptr)
 @ cdecl vkd3d_shader_serialize_dxbc(long ptr ptr ptr)
 @ cdecl vkd3d_shader_serialize_root_signature(ptr ptr ptr)
+@ cdecl WINE_vkd3d_test_clone_map()
+@ cdecl WINE_vkd3d_test_copyprop_bisect()

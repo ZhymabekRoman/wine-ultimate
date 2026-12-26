@@ -2864,15 +2864,62 @@ static void copy_propagation_state_destroy(struct copy_propagation_state *state)
 static struct copy_propagation_value *copy_propagation_get_value_at_time(
         struct copy_propagation_component_trace *trace, unsigned int time)
 {
-    int r;
+    size_t lo = 0, hi = trace->record_count;
 
-    for (r = trace->record_count - 1; r >= 0; --r)
+    /* Timestamps are strictly increasing (asserted by the recorder below),
+     * so the last record older than @time can be found by binary search. */
+    while (lo < hi)
     {
-        if (trace->records[r].timestamp < time)
-            return &trace->records[r];
+        size_t mid = lo + (hi - lo) / 2;
+
+        if (trace->records[mid].timestamp < time)
+            lo = mid + 1;
+        else
+            hi = mid;
     }
 
-    return NULL;
+    if (!lo)
+        return NULL;
+    return &trace->records[lo - 1];
+}
+
+uint32_t WINE_vkd3d_test_copyprop_bisect(void)
+{
+    struct copy_propagation_value records[32];
+    struct copy_propagation_component_trace trace = { records, 0, ARRAY_SIZE(records) };
+    static const size_t counts[] = { 0, 1, 2, 7, 16, ARRAY_SIZE(records) };
+    struct copy_propagation_value *got, *expected;
+    uint32_t errors = 0, i, t;
+
+    for (i = 0; i < ARRAY_SIZE(records); i++)
+    {
+        records[i].timestamp = i ? records[i - 1].timestamp + 7 : 3;
+        records[i].node = (struct hlsl_ir_node *)(size_t)(i + 1);
+        records[i].component = i;
+    }
+
+    for (i = 0; i < ARRAY_SIZE(counts); i++)
+    {
+        trace.record_count = counts[i];
+        for (t = 0; t <= records[ARRAY_SIZE(records) - 1].timestamp + 15; t++)
+        {
+            size_t r;
+
+            expected = NULL;
+            for (r = trace.record_count; r--;)
+            {
+                if (trace.records[r].timestamp < t)
+                {
+                    expected = &trace.records[r];
+                    break;
+                }
+            }
+            got = copy_propagation_get_value_at_time(&trace, t);
+            if (got != expected)
+                errors++;
+        }
+    }
+    return errors;
 }
 
 static struct copy_propagation_value *copy_propagation_get_value(const struct copy_propagation_state *state,
