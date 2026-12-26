@@ -497,6 +497,10 @@ static int resolve_identifier(struct hlsl_ctx *ctx, const char *text, struct hls
     struct hlsl_scope *scope = NULL, *start;
     bool global = !strncmp(text, "::", 2);
     const char *name, *sep, *component;
+    const char *segments[16];
+    unsigned int segment_lengths[16];
+    unsigned int segment_count = 0, i;
+    bool qualifier_overflow = false;
     int ret = NEW_IDENTIFIER;
     char *qualified_name;
 
@@ -509,15 +513,69 @@ static int resolve_identifier(struct hlsl_ctx *ctx, const char *text, struct hls
     name = identifier->name;
     qualified_name = global ? identifier->qualified_name + 2 : identifier->qualified_name;
 
+    /* Split the namespace qualifier once instead of rescanning it for every
+     * enclosing scope.  Most identifiers are unqualified, so the common path
+     * skips the qualifier scan entirely. */
+    component = qualified_name;
+    if (!global && !strchr(component, ':'))
+    {
+        for (start = ctx->cur_scope; start; start = start->upper)
+        {
+            scope = start;
+            if (hlsl_get_var_in_scope(scope, name)
+                    || (scope == ctx->globals && hlsl_get_function(ctx, name)))
+            {
+                ret = VAR_IDENTIFIER;
+                break;
+            }
+            if (hlsl_get_type(scope, name, false, true))
+            {
+                ret = TYPE_IDENTIFIER;
+                break;
+            }
+            if (hlsl_get_namespace(scope, name))
+            {
+                ret = NAMESPACE_IDENTIFIER;
+                break;
+            }
+        }
+        identifier->scope = ret != NEW_IDENTIFIER ? scope : NULL;
+        return ret;
+    }
+
+    /* Record qualifier segments once; fall back to rescanning on overflow. */
+    while ((sep = strstr(component, "::")))
+    {
+        if (segment_count < ARRAY_SIZE(segments))
+        {
+            segments[segment_count] = component;
+            segment_lengths[segment_count] = sep - component;
+            ++segment_count;
+        }
+        else
+        {
+            qualifier_overflow = true;
+        }
+        component = sep + 2;
+    }
+
     for (start = global ? ctx->globals : ctx->cur_scope; start; start = start->upper)
     {
         /* Look up the scope named by the qualifier, e.g. "A::B" in "A::B::x". */
         scope = start;
-        component = qualified_name;
-        while (scope && (sep = strstr(component, "::")))
+        if (!qualifier_overflow)
         {
-            scope = hlsl_get_namespace_n(scope, component, sep - component);
-            component = sep + 2;
+            for (i = 0; scope && i < segment_count; ++i)
+                scope = hlsl_get_namespace_n(scope, segments[i], segment_lengths[i]);
+        }
+        else
+        {
+            component = qualified_name;
+            while (scope && (sep = strstr(component, "::")))
+            {
+                scope = hlsl_get_namespace_n(scope, component, sep - component);
+                component = sep + 2;
+            }
         }
         if (!scope)
             continue;

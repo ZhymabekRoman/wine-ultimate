@@ -1191,11 +1191,20 @@ static const enum wined3d_shader_register_type register_type_table[] =
 
 static const struct wined3d_sm4_opcode_info *get_opcode_info(enum wined3d_sm4_opcode opcode)
 {
-    unsigned int i;
+    unsigned int lo = 0, hi = ARRAY_SIZE(opcode_table);
 
-    for (i = 0; i < ARRAY_SIZE(opcode_table); ++i)
+    /* opcode_table is strictly sorted by opcode. */
+    while (lo < hi)
     {
-        if (opcode == opcode_table[i].opcode) return &opcode_table[i];
+        unsigned int mid = (lo + hi) >> 1;
+        unsigned int mid_opcode = opcode_table[mid].opcode;
+
+        if ((unsigned int)opcode < mid_opcode)
+            hi = mid;
+        else if ((unsigned int)opcode > mid_opcode)
+            lo = mid + 1;
+        else
+            return &opcode_table[mid];
     }
 
     return NULL;

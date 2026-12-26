@@ -189,7 +189,11 @@ static inline void rb_destroy(struct rb_tree *tree, rb_traverse_func *callback, 
     tree->root = NULL;
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+static inline __attribute__((always_inline)) struct rb_entry *rb_get(const struct rb_tree *tree, const void *key)
+#else
 static inline struct rb_entry *rb_get(const struct rb_tree *tree, const void *key)
+#endif
 {
     struct rb_entry *entry = tree->root;
     while (entry)

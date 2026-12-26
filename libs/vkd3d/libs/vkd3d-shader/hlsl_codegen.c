@@ -4081,6 +4081,8 @@ static bool is_same_vectorizable_source(struct hlsl_ctx *ctx, struct hlsl_ir_nod
     if (b->type == HLSL_IR_SWIZZLE)
         b = hlsl_ir_swizzle(b)->val.node;
 
+    if (a == b)
+        return true;
     return nodes_are_equivalent(ctx, a, b);
 }
 
@@ -4547,6 +4549,11 @@ static void record_vectorizable_store(struct hlsl_ctx *ctx, struct hlsl_block *b
         struct hlsl_ir_store *other = group->stores[0];
 
         if (group->dirty)
+            continue;
+
+        /* derefs_are_same_vector() rejects differing variables up front, and
+         * the mismatch branch below does nothing for them either. */
+        if (other->lhs.var != store->lhs.var)
             continue;
 
         if (derefs_are_same_vector(ctx, &store->lhs, &other->lhs))
@@ -10259,7 +10266,7 @@ static struct hlsl_ir_node *fold_conditional_identities(struct hlsl_ctx *ctx,
     VKD3D_ASSERT(c->data_type->e.numeric.type == HLSL_TYPE_BOOL);
 
     /* c ? x : x -> x */
-    if (nodes_are_equivalent(ctx, x, y))
+    if (x == y || nodes_are_equivalent(ctx, x, y))
         return x;
 
     if (c->type == HLSL_IR_CONSTANT)
@@ -10291,8 +10298,8 @@ static struct hlsl_ir_node *fold_conditional_identities(struct hlsl_ctx *ctx,
     if (ec && ec->op == HLSL_OP1_LOGIC_NOT)
         return hlsl_add_conditional(ctx, block, ec->operands[0].node, y, x);
 
-    res_x = evaluate_conditionals_recurse(ctx, block, c, true, x, &instr->loc);
-    res_y = evaluate_conditionals_recurse(ctx, block, c, false, y, &instr->loc);
+    res_x = x->type == HLSL_IR_EXPR ? evaluate_conditionals_recurse(ctx, block, c, true, x, &instr->loc) : NULL;
+    res_y = y->type == HLSL_IR_EXPR ? evaluate_conditionals_recurse(ctx, block, c, false, y, &instr->loc) : NULL;
     if (res_x || res_y)
         return hlsl_add_conditional(ctx, block, c, res_x ? res_x : x, res_y ? res_y : y);
 
