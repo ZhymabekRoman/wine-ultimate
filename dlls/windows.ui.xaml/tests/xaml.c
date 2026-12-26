@@ -6875,6 +6875,12 @@ static void test_WinrtCoreFixedSingletons(void)
         { 0x40ce5c46, 0x2962, 0x446f, { 0xaa, 0xfb, 0x4c, 0xdc, 0x48, 0x69, 0x39, 0xc9 } };
     static const GUID IID_ICanvasFactory_t =
         { 0x005ac3d1, 0xb031, 0x58ab, { 0x91, 0x8d, 0x03, 0x0f, 0xab, 0xae, 0xaf, 0x87 } };
+    static const GUID IID_IResourceDictionaryFactory_UWP_t =
+        { 0xea3639b5, 0x31b7, 0x4271, { 0x92, 0xc9, 0x7c, 0x95, 0x84, 0xa9, 0x1c, 0x22 } };
+    static const GUID IID_IResourceDictionaryFactory_WinUI_t =
+        { 0xea22a48f, 0xab71, 0x56f6, { 0xa3, 0x92, 0xd8, 0x23, 0x10, 0xc8, 0xaa, 0x7b } };
+    static const GUID IID_IResourceDictionary_Mcg =
+        { 0xc1ea4f24, 0xd6de, 0x4191, { 0x8e, 0x3a, 0xf4, 0x86, 0x01, 0xf7, 0x48, 0x9c } };
     static const GUID bogus_iid =
         { 0x9f3e7c21, 0x4a88, 0x4d15, { 0x8b, 0x26, 0xe1, 0x70, 0xc9, 0x35, 0x5d, 0x42 } };
     struct test_singleton_vtbl
@@ -6897,9 +6903,12 @@ static void test_WinrtCoreFixedSingletons(void)
     HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
     void * (WINAPI *p_token)( void ) = NULL;
     void * (WINAPI *p_canvas)( void ) = NULL;
+    void * (WINAPI *p_rd)( void ) = NULL;
+    void * (WINAPI *p_iter)( void ) = NULL;
     IActivationFactory *cf = (void *)0xdeadbeef;
     const struct test_singleton_vtbl *vt;
     void *obj, *stface = NULL, *compface = NULL, *face = (void *)0xdeadbeef;
+    void *rdinst = NULL, *facface = NULL;
     ULONG count, added1, added2, rel1, rel2, i;
     IID *iids;
     HSTRING name;
@@ -7050,6 +7059,413 @@ static void test_WinrtCoreFixedSingletons(void)
     level = 0xdeadbeef;
     hr = vt->GetTrustLevel( obj, &level );
     ok( hr == S_OK && level == BaseTrust, "dp token TL hr %#lx level %d.\n", hr, level );
+
+    /* ---- Windows.UI.Xaml.ResourceDictionary factory (resource_dict.c) ---- */
+    p_rd = (void *)GetProcAddress( hmod, "uwp_test_rd_factory" );
+    p_iter = (void *)GetProcAddress( hmod, "uwp_test_rd_empty_iter" );
+    ok( !!p_rd && !!p_iter, "RD hooks factory=%p empty_iter=%p\n", p_rd, p_iter );
+    if (!p_rd || !p_iter) return;
+    obj = p_rd();
+    ok( obj != NULL, "RD factory %p.\n", obj );
+    if (!obj) return;
+    vt = *(const struct test_singleton_vtbl * const *)obj;
+    {
+        static const GUID *rd_arms[4] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory,
+        };
+        for (i = 0; i < ARRAY_SIZE(rd_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, rd_arms[i], &face );
+            ok( hr == S_OK && face == obj, "RD factory arm %lu QI hr %#lx face %p obj %p.\n",
+                (unsigned long)i, hr, face, obj );
+            if (SUCCEEDED( hr )) vt->Release( face );
+        }
+    }
+    {
+        static const GUID *fac_arms[2] =
+        {
+            &IID_IResourceDictionaryFactory_UWP_t, &IID_IResourceDictionaryFactory_WinUI_t,
+        };
+        for (i = 0; i < ARRAY_SIZE(fac_arms); i++)
+        {
+            facface = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, fac_arms[i], &facface );
+            ok( hr == S_OK && facface != NULL && facface != (void *)0xdeadbeef && facface != obj,
+                "RD factory face %lu QI hr %#lx facface %p obj %p.\n",
+                (unsigned long)i, hr, facface, obj );
+            if (SUCCEEDED( hr ) && facface && facface != (void *)0xdeadbeef)
+            {
+                face = (void *)0xdeadbeef;
+                hr = vt->QueryInterface( facface, &IID_IUnknown, &face );
+                ok( hr == S_OK && face == obj, "RD factory face %lu->IUnknown hr %#lx face %p.\n",
+                    (unsigned long)i, hr, face );
+                if (SUCCEEDED( hr )) vt->Release( face );
+            }
+        }
+    }
+    rdinst = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IResourceDictionary_Mcg, &rdinst );
+    ok( hr == S_OK && rdinst != NULL && rdinst != (void *)0xdeadbeef && rdinst != obj,
+        "RD factory IResourceDictionary query hr %#lx inst %p obj %p.\n", hr, rdinst, obj );
+    if (SUCCEEDED( hr ) && rdinst && rdinst != (void *)0xdeadbeef)
+        IUnknown_Release( (IUnknown *)rdinst );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "RD factory unknown QI hr %#lx face %p.\n", hr, face );
+    hr = vt->QueryInterface( obj, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "RD factory null-out QI hr %#lx.\n", hr );
+
+    /* historical tracker arm stays live on the factory */
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+        "RD factory tracker arm hr %#lx face %p.\n", hr, face );
+    if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+
+    added1 = vt->AddRef( obj );
+    added2 = vt->AddRef( obj );
+    rel1 = vt->Release( obj );
+    rel2 = vt->Release( obj );
+    ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+        "RD factory fixed refs AddRef %lu/%lu Release %lu/%lu.\n",
+        added1, added2, rel1, rel2 );
+
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 2 && iids && iids != (IID *)0xdeadbeef
+        && IsEqualGUID( &iids[0], &IID_IResourceDictionaryFactory_UWP_t )
+        && IsEqualGUID( &iids[1], &IID_IResourceDictionaryFactory_WinUI_t ),
+        "RD factory GetIids hr %#lx count %lu iids %p.\n", hr, count, (void *)iids );
+    if (iids && iids != (IID *)0xdeadbeef) CoTaskMemFree( iids );
+
+    name = NULL;
+    hr = vt->GetRuntimeClassName( obj, &name );
+    ok( hr == S_OK && name != NULL, "RD factory RCN hr %#lx name %p.\n", hr, name );
+    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    ok( raw && !wcscmp( raw, L"Windows.UI.Xaml.ResourceDictionary" ),
+        "RD factory RCN text %s.\n", wine_dbgstr_w( raw ) );
+    if (name) WindowsDeleteString( name );
+    level = 0xdeadbeef;
+    hr = vt->GetTrustLevel( obj, &level );
+    ok( hr == S_OK && level == BaseTrust, "RD factory TL hr %#lx level %d.\n", hr, level );
+
+    /* ---- ResourceDictionary empty iterator ---- */
+    obj = p_iter();
+    ok( obj != NULL, "RD empty iterator %p.\n", obj );
+    if (!obj) return;
+    vt = *(const struct test_singleton_vtbl * const *)obj;
+    {
+        static const GUID *iter_arms[5] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject,
+            &bogus_iid, &IID_IReferenceTracker_wine,
+        };
+        for (i = 0; i < ARRAY_SIZE(iter_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, iter_arms[i], &face );
+            ok( hr == S_OK && face == obj, "RD iter catch-all arm %lu QI hr %#lx face %p obj %p.\n",
+                (unsigned long)i, hr, face, obj );
+            if (SUCCEEDED( hr )) vt->Release( face );
+        }
+    }
+    hr = vt->QueryInterface( obj, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "RD iter null-out QI hr %#lx.\n", hr );
+    added1 = vt->AddRef( obj );
+    added2 = vt->AddRef( obj );
+    rel1 = vt->Release( obj );
+    rel2 = vt->Release( obj );
+    ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+        "RD iter fixed refs AddRef %lu/%lu Release %lu/%lu.\n",
+        added1, added2, rel1, rel2 );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "RD iter GetIids hr %#lx count %lu iids %p.\n",
+        hr, count, (void *)iids );
+    name = NULL;
+    hr = vt->GetRuntimeClassName( obj, &name );
+    ok( hr == S_OK && name != NULL, "RD iter RCN hr %#lx name %p.\n", hr, name );
+    if (name) WindowsDeleteString( name );
+    level = 0xdeadbeef;
+    hr = vt->GetTrustLevel( obj, &level );
+    ok( hr == S_OK && level == BaseTrust, "RD iter TL hr %#lx level %d.\n", hr, level );
+}
+
+/* Phase A2c: ResourceDictionary factory tracker arm vs RD object tracker
+ * decline, plus the RD object's IMap/IIterable faces and IIterable::First
+ * handing back the fixed empty iterator singleton.  Also pins the factory's
+ * CreateInstance inner-out semantics. */
+static void test_WinrtCoreResourceDictFactory(void)
+{
+    static const GUID IID_IResourceDictionaryFactory_UWP_t =
+        { 0xea3639b5, 0x31b7, 0x4271, { 0x92, 0xc9, 0x7c, 0x95, 0x84, 0xa9, 0x1c, 0x22 } };
+    static const GUID IID_IResourceDictionary_Mcg =
+        { 0xc1ea4f24, 0xd6de, 0x4191, { 0x8e, 0x3a, 0xf4, 0x86, 0x01, 0xf7, 0x48, 0x9c } };
+    static const GUID IID_IMap_Object_Object_WinUI_t =
+        { 0x1c200999, 0x1a6d, 0x5f79, { 0xb6, 0x10, 0xf8, 0x5a, 0x2c, 0xd7, 0x77, 0xd8 } };
+    static const GUID IID_IIterable_KVP_Object_Object_t =
+        { 0x33ac68f0, 0x1084, 0x529a, { 0x8a, 0x17, 0x4e, 0x7c, 0x8a, 0xdb, 0x7a, 0x0c } };
+    static const GUID bogus_iid =
+        { 0x7a1d4c93, 0xe25f, 0x4b08, { 0x9c, 0x16, 0x40, 0xd7, 0x3b, 0x82, 0xca, 0x55 } };
+    struct test_iface6_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_rd)( void ) = NULL;
+    void * (WINAPI *p_iter)( void ) = NULL;
+    const struct test_iface6_vtbl *vt, *rdvt;
+    void *cf, *inst = NULL, *face = (void *)0xdeadbeef, *empty_iter;
+    void *mapface = NULL, *iterface = NULL, *out = (void *)0xdeadbeef;
+    void *facface = NULL, *create_inst = NULL, *create_inner = NULL;
+    const void * const *rawvt;
+    ULONG count, added1, added2, rel1, rel2;
+    IID *iids;
+    HSTRING name;
+    TrustLevel level;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_rd = (void *)GetProcAddress( hmod, "uwp_test_rd_factory" );
+    p_iter = (void *)GetProcAddress( hmod, "uwp_test_rd_empty_iter" );
+    ok( !!p_rd && !!p_iter, "RD hooks factory=%p empty_iter=%p\n", p_rd, p_iter );
+    if (!p_rd || !p_iter) return;
+    cf = p_rd();
+    empty_iter = p_iter();
+    ok( cf != NULL && empty_iter != NULL, "RD factory cf %p empty_iter %p.\n", cf, empty_iter );
+    if (!cf || !empty_iter) return;
+    vt = *(const struct test_iface6_vtbl * const *)cf;
+
+    /* Factory tracker arm: the combase tracker face is served. */
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( cf, &IID_IReferenceTracker_wine, &face );
+    ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+        "RD factory tracker arm hr %#lx face %p.\n", hr, face );
+    if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+
+    /* Querying a ResourceDictionary interface through the factory creates
+     * an instance; that RD object deliberately declines the tracker face. */
+    inst = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( cf, &IID_IResourceDictionary_Mcg, &inst );
+    ok( hr == S_OK && inst != NULL && inst != (void *)0xdeadbeef,
+        "RD factory QueryInterface creates instance hr %#lx inst %p.\n", hr, inst );
+    if (!SUCCEEDED( hr ) || !inst || inst == (void *)0xdeadbeef) return;
+
+    rdvt = *(const struct test_iface6_vtbl * const *)inst;
+    face = (void *)0xdeadbeef;
+    hr = rdvt->QueryInterface( inst, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "RD object tracker decline hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = rdvt->QueryInterface( inst, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "RD object unknown QI hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = rdvt->QueryInterface( inst, &IID_IUnknown, &face );
+    ok( hr == S_OK && face == inst, "RD object IUnknown QI hr %#lx face %p inst %p.\n", hr, face, inst );
+    if (SUCCEEDED( hr )) rdvt->Release( face );
+    face = (void *)0xdeadbeef;
+    hr = rdvt->QueryInterface( inst, &IID_IInspectable, &face );
+    ok( hr == S_OK && face == inst, "RD object IInspectable QI hr %#lx face %p inst %p.\n", hr, face, inst );
+    if (SUCCEEDED( hr )) rdvt->Release( face );
+
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = rdvt->GetIids( inst, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "RD object GetIids hr %#lx count %lu iids %p.\n",
+        hr, count, (void *)iids );
+    name = NULL;
+    hr = rdvt->GetRuntimeClassName( inst, &name );
+    ok( hr == S_OK && name != NULL, "RD object RCN hr %#lx name %p.\n", hr, name );
+    if (name) WindowsDeleteString( name );
+    level = 0xdeadbeef;
+    hr = rdvt->GetTrustLevel( inst, &level );
+    ok( hr == S_OK && level == BaseTrust, "RD object TL hr %#lx level %d.\n", hr, level );
+
+    /* IMap face is a distinct interface pointer sharing the object refcount. */
+    mapface = (void *)0xdeadbeef;
+    hr = rdvt->QueryInterface( inst, &IID_IMap_Object_Object_WinUI_t, &mapface );
+    ok( hr == S_OK && mapface != NULL && mapface != (void *)0xdeadbeef && mapface != inst,
+        "RD object IMap QI hr %#lx mapface %p inst %p.\n", hr, mapface, inst );
+    if (SUCCEEDED( hr ) && mapface && mapface != (void *)0xdeadbeef)
+    {
+        face = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)mapface, &IID_IUnknown, (void **)&face );
+        ok( hr == S_OK && face == inst, "RD IMap->IUnknown hr %#lx face %p inst %p.\n", hr, face, inst );
+        if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+        IUnknown_Release( (IUnknown *)mapface );
+    }
+
+    /* IIterable face and First hand back the fixed empty iterator singleton. */
+    iterface = (void *)0xdeadbeef;
+    hr = rdvt->QueryInterface( inst, &IID_IIterable_KVP_Object_Object_t, &iterface );
+    ok( hr == S_OK && iterface != NULL && iterface != (void *)0xdeadbeef && iterface != inst,
+        "RD object IIterable QI hr %#lx iterface %p inst %p.\n", hr, iterface, inst );
+    if (SUCCEEDED( hr ) && iterface && iterface != (void *)0xdeadbeef)
+    {
+        face = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)iterface, &IID_IUnknown, (void **)&face );
+        ok( hr == S_OK && face == inst, "RD IIterable->IUnknown hr %#lx face %p inst %p.\n", hr, face, inst );
+        if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+
+        rawvt = *(const void * const * const *)iterface;
+        out = (void *)0xdeadbeef;
+        hr = ((HRESULT (WINAPI *)(void *, void **))rawvt[6])( iterface, &out );
+        ok( hr == S_OK && out == empty_iter, "RD IIterable First hr %#lx out %p empty %p.\n",
+            hr, out, empty_iter );
+        IUnknown_Release( (IUnknown *)iterface );
+    }
+    IUnknown_Release( (IUnknown *)inst );
+
+    /* Factory CreateInstance: outer NULL, inner receives a second reference. */
+    facface = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( cf, &IID_IResourceDictionaryFactory_UWP_t, &facface );
+    ok( hr == S_OK && facface != NULL && facface != (void *)0xdeadbeef && facface != cf,
+        "RD factory face QI hr %#lx facface %p cf %p.\n", hr, facface, cf );
+    if (SUCCEEDED( hr ) && facface && facface != (void *)0xdeadbeef)
+    {
+        rawvt = *(const void * const * const *)facface;
+        create_inst = (void *)0xdeadbeef;
+        create_inner = (void *)0xdeadbeef;
+        hr = ((HRESULT (WINAPI *)(void *, void *, void **, void **))rawvt[6])
+             ( facface, NULL, &create_inner, &create_inst );
+        ok( hr == S_OK && create_inst != NULL && create_inst != (void *)0xdeadbeef
+            && create_inner == create_inst,
+            "RD factory CreateInstance hr %#lx inst %p inner %p.\n", hr, create_inst, create_inner );
+        if (SUCCEEDED( hr ) && create_inst && create_inst != (void *)0xdeadbeef)
+        {
+            if (create_inner == create_inst) IUnknown_Release( (IUnknown *)create_inner );
+            IUnknown_Release( (IUnknown *)create_inst );
+        }
+    }
+
+    /* Factory fixed refs stay 2/1. */
+    added1 = vt->AddRef( cf );
+    added2 = vt->AddRef( cf );
+    rel1 = vt->Release( cf );
+    rel2 = vt->Release( cf );
+    ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+        "RD factory repeated fixed refs AddRef %lu/%lu Release %lu/%lu.\n",
+        added1, added2, rel1, rel2 );
+}
+
+/* Phase A2c: SwapChainPanel factory/native helper faces on winrt_object flat
+ * slots.  Pins slot-0 IActivationFactory identity, the shared native face for
+ * ISwapChainPanelNative/ISwapChainPanelNative2, fixed 2/1 refs, the historical
+ * combase tracker arm and the preserved E_NOTIMPL GetIids/RCN/TL stubs. */
+static void test_WinrtCoreSwapChainFactoryFaces(void)
+{
+    static const GUID IID_ISwapChainPanelNative_t =
+        { 0xf92f19d2, 0x3ade, 0x45a6, { 0xa2, 0x0c, 0xf6, 0xf1, 0xea, 0x90, 0x55, 0x4b } };
+    static const GUID IID_ISwapChainPanelNative2_t =
+        { 0xd2521730, 0x6d90, 0x4ae7, { 0xaf, 0x63, 0x40, 0x09, 0x49, 0xbf, 0x6b, 0x9d } };
+    static const GUID bogus_iid =
+        { 0x4b8e2f61, 0x39d2, 0x4c7a, { 0xa1, 0x05, 0x63, 0x8e, 0xc2, 0x17, 0xd4, 0x95 } };
+    struct test_iface6_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_sc)( void ) = NULL;
+    const struct test_iface6_vtbl *vt, *nvt;
+    void *cf, *face = (void *)0xdeadbeef;
+    void *native1 = NULL, *native2 = NULL;
+    ULONG count, added1, added2, rel1, rel2, i;
+    IID *iids;
+    HSTRING name;
+    TrustLevel level;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_sc = (void *)GetProcAddress( hmod, "uwp_test_swapchain_panel_factory" );
+    ok( !!p_sc, "uwp_test_swapchain_panel_factory not exported\n" );
+    if (!p_sc) return;
+    cf = p_sc();
+    ok( cf != NULL, "SwapChain factory cf %p.\n", cf );
+    if (!cf) return;
+    vt = *(const struct test_iface6_vtbl * const *)cf;
+
+    {
+        static const GUID *arms[4] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory,
+        };
+        for (i = 0; i < ARRAY_SIZE(arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( cf, arms[i], &face );
+            ok( hr == S_OK && face == cf, "SwapChain arm %lu QI hr %#lx face %p cf %p.\n",
+                (unsigned long)i, hr, face, cf );
+            if (SUCCEEDED( hr )) vt->Release( face );
+        }
+    }
+
+    native1 = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( cf, &IID_ISwapChainPanelNative_t, &native1 );
+    ok( hr == S_OK && native1 != NULL && native1 != (void *)0xdeadbeef && native1 != cf,
+        "SwapChain native QI hr %#lx native %p cf %p.\n", hr, native1, cf );
+    native2 = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( cf, &IID_ISwapChainPanelNative2_t, &native2 );
+    ok( hr == S_OK && native2 != NULL && native2 != (void *)0xdeadbeef && native2 != cf,
+        "SwapChain native2 QI hr %#lx native2 %p cf %p.\n", hr, native2, cf );
+    ok( native1 == native2, "SwapChain native/native2 shared face %p/%p.\n", native1, native2 );
+    if (native1 && native1 != (void *)0xdeadbeef)
+    {
+        nvt = *(const struct test_iface6_vtbl * const *)native1;
+        face = (void *)0xdeadbeef;
+        hr = nvt->QueryInterface( native1, &IID_IUnknown, &face );
+        ok( hr == S_OK && face == cf, "SwapChain native->IUnknown hr %#lx face %p cf %p.\n", hr, face, cf );
+        if (SUCCEEDED( hr )) IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr = nvt->QueryInterface( native1, &IID_ISwapChainPanelNative2_t, &face );
+        ok( hr == S_OK && face == native1, "SwapChain native->native2 hr %#lx face %p native %p.\n",
+            hr, face, native1 );
+        if (SUCCEEDED( hr )) IUnknown_Release( (IUnknown *)face );
+        IUnknown_Release( (IUnknown *)native1 );
+    }
+
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( cf, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "SwapChain factory unknown QI hr %#lx face %p.\n", hr, face );
+    hr = vt->QueryInterface( cf, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "SwapChain factory null-out QI hr %#lx.\n", hr );
+
+    /* historical tracker arm stays live */
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( cf, &IID_IReferenceTracker_wine, &face );
+    ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+        "SwapChain factory tracker arm hr %#lx face %p.\n", hr, face );
+    if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+
+    added1 = vt->AddRef( cf );
+    added2 = vt->AddRef( cf );
+    rel1 = vt->Release( cf );
+    rel2 = vt->Release( cf );
+    ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+        "SwapChain factory fixed refs AddRef %lu/%lu Release %lu/%lu.\n",
+        added1, added2, rel1, rel2 );
+
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( cf, &count, &iids );
+    ok( hr == E_NOTIMPL, "SwapChain factory GetIids stub hr %#lx.\n", hr );
+    name = (HSTRING)0xdeadbeef;
+    hr = vt->GetRuntimeClassName( cf, &name );
+    ok( hr == E_NOTIMPL, "SwapChain factory RCN stub hr %#lx.\n", hr );
+    level = 0xdeadbeef;
+    hr = vt->GetTrustLevel( cf, &level );
+    ok( hr == E_NOTIMPL, "SwapChain factory TL stub hr %#lx.\n", hr );
 }
 
 /* Phase A2b: core_input.c mouse_dev, controls_text_grid.c uwp_tdoc and
@@ -7313,6 +7729,8 @@ START_TEST(xaml)
     test_WinrtCoreXbhBindingQi();
     test_WinrtCoreBindingNpcQi();
     test_WinrtCoreFixedSingletons();
+    test_WinrtCoreResourceDictFactory();
+    test_WinrtCoreSwapChainFactoryFaces();
     test_WinrtCorePointerAndTextDocQIs();
 
     RoUninitialize();

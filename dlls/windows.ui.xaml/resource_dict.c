@@ -370,19 +370,56 @@ static const void *rd_map_vtbl[256] =
     [10] = rd_map_Insert,
 };
 
-static HRESULT WINAPI rd_empty_iter_QueryInterface( void *iface, REFIID iid, void **out )
+/* Phase A2c: the empty-resource-dictionary iterator is a fixed flat singleton
+ * on the winrt_object kernel.  Its historical catch-all QI echoed the
+ * interface pointer for every IID (tracker included), so the per-instance
+ * tracker hook answers S_OK with slot 0; AddRef 2 / Release 1 and the empty
+ * GetIids stub are preserved. */
+struct rd_empty_iter_obj_s
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = iface;
+    const void *lpVtbl;
+    struct winrt_obj core;
+};
+
+static HRESULT WINAPI rd_empty_iter_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    *out = obj->base;
     return S_OK;
 }
-static ULONG WINAPI rd_empty_iter_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI rd_empty_iter_Release( void *iface ) { return 1; }
+
+static const struct winrt_flat_face_entry rd_empty_iter_faces[] =
+{
+    { &IID_IInspectable, offsetof( struct rd_empty_iter_obj_s, lpVtbl ) },
+};
+static const struct winrt_type rd_empty_iter_type =
+{
+    "Windows.UI.Xaml.ResourceDictionary.IIterator",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: static singleton stays allocated */
+    NULL,   /* reject_iids: catch-all answers every IID, tracker included */
+    0,
+    rd_empty_iter_faces,
+    ARRAY_SIZE( rd_empty_iter_faces ),
+};
+
+static HRESULT WINAPI rd_empty_iter_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct rd_empty_iter_obj_s *impl = CONTAINING_RECORD( iface, struct rd_empty_iter_obj_s, lpVtbl );
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
+static ULONG WINAPI rd_empty_iter_AddRef( void *iface )
+{
+    struct rd_empty_iter_obj_s *impl = CONTAINING_RECORD( iface, struct rd_empty_iter_obj_s, lpVtbl );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI rd_empty_iter_Release( void *iface )
+{
+    struct rd_empty_iter_obj_s *impl = CONTAINING_RECORD( iface, struct rd_empty_iter_obj_s, lpVtbl );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI rd_empty_iter_get_Current( void *iface, void **cur )
 {
     if (cur) *cur = NULL;
@@ -416,12 +453,15 @@ static const void *rd_empty_iter_vtbl[] =
     rd_empty_iter_MoveNext,
     rd_empty_iter_GetMany,
 };
-static const void *rd_empty_iter_obj = rd_empty_iter_vtbl;
+static struct rd_empty_iter_obj_s rd_empty_iter_obj =
+{
+    (const void *)rd_empty_iter_vtbl,
+};
 
 static HRESULT WINAPI rd_iter_First( void *iface, void **out )
 {
     if (!out) return E_POINTER;
-    *out = (void *)&rd_empty_iter_obj;
+    *out = (void *)&rd_empty_iter_obj.lpVtbl;
     return S_OK;
 }
 
@@ -459,42 +499,50 @@ struct rd_factory
 {
     const void **vtbl_act;
     const void **vtbl_fac;
+    struct winrt_obj core;
 };
 
 static struct rd_factory rd_factory_obj;
 
+/* Table-driven IID dispatch (wine/winrt_object.h): the fixed singleton
+ * ResourceDictionary factory keeps AddRef 2 / Release 1, its activation and
+ * factory faces as flat slots, the two-IID GetIids list and its historical
+ * combase tracker arm.  ResourceDictionary interface queries still create an
+ * instance ahead of the tracker arm, as before. */
+static const struct winrt_flat_face_entry rd_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct rd_factory, vtbl_act ) },
+    { &IID_IResourceDictionaryFactory_UWP, offsetof( struct rd_factory, vtbl_fac ) },
+    { &IID_IResourceDictionaryFactory_WinUI, offsetof( struct rd_factory, vtbl_fac ) },
+};
+static const struct winrt_type rd_factory_type =
+{
+    "Windows.UI.Xaml.ResourceDictionary",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate: ActivateInstance stays xaml_resource_dictionary_create */
+    NULL,   /* destroy: static singleton stays allocated */
+    NULL,   /* reject_iids: historical tracker arm preserved */
+    0,
+    rd_factory_faces,
+    ARRAY_SIZE( rd_factory_faces ),
+};
+
 static HRESULT WINAPI rd_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
     TRACE( "iface %p, iid %s, out %p\n", iface, debugstr_guid( iid ), out );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &rd_factory_obj.vtbl_act;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IResourceDictionaryFactory_UWP ) ||
-        IsEqualGUID( iid, &IID_IResourceDictionaryFactory_WinUI ))
-    {
-        *out = &rd_factory_obj.vtbl_fac;
-        return S_OK;
-    }
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IResourceDictionary_UWP ) ||
         IsEqualGUID( iid, &IID_IResourceDictionary_WinUI ) ||
         IsEqualGUID( iid, &IID_IResourceDictionary_Mcg ))
     {
         return xaml_resource_dictionary_create( out );
     }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &rd_factory_obj.core, iface, iid, out );
 }
-static ULONG WINAPI rd_factory_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI rd_factory_Release( void *iface ) { return 1; }
+static ULONG WINAPI rd_factory_AddRef( void *iface ) { return winrt_obj_addref( &rd_factory_obj.core ); }
+static ULONG WINAPI rd_factory_Release( void *iface ) { return winrt_obj_release( &rd_factory_obj.core ); }
 static HRESULT WINAPI rd_factory_GetIids( void *iface, ULONG *count, IID **iids )
 {
     IID *array;
@@ -555,3 +603,22 @@ static const void *rd_fac_vtbl[] =
 
 static struct rd_factory rd_factory_obj = { rd_act_vtbl, rd_fac_vtbl };
 IActivationFactory *resource_dictionary_factory = (IActivationFactory *)&rd_factory_obj.vtbl_act;
+
+void resource_dict_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &rd_empty_iter_obj.core, &rd_empty_iter_type,
+                              (void *)&rd_empty_iter_obj.lpVtbl, 1 );
+    rd_empty_iter_obj.core.tracker_face = rd_empty_iter_tracker_face;
+    winrt_obj_init_flat_refs( &rd_factory_obj.core, &rd_factory_type,
+                              (void *)&rd_factory_obj.vtbl_act, 1 );
+}
+
+void * WINAPI uwp_test_rd_factory( void )
+{
+    return (void *)&rd_factory_obj.vtbl_act;
+}
+
+void * WINAPI uwp_test_rd_empty_iter( void )
+{
+    return (void *)&rd_empty_iter_obj.lpVtbl;
+}

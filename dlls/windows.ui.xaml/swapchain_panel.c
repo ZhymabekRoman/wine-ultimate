@@ -180,7 +180,34 @@ struct swapchain_panel_factory
 {
     IActivationFactory IActivationFactory_iface;
     ISwapChainPanelNative2 ISwapChainPanelNative2_iface;
-    LONG ref;
+    struct winrt_obj core;
+};
+
+static struct swapchain_panel_factory swapchain_panel_factory_obj;
+
+/* Table-driven IID dispatch (wine/winrt_object.h): the fixed singleton
+ * SwapChainPanel factory keeps slot-0 IActivationFactory identity, its native
+ * ISwapChainPanelNative/ISwapChainPanelNative2 helper face, AddRef 2 /
+ * Release 1 refs, the historical combase tracker arm and the stub GetIids /
+ * class-name / trust-level answers. */
+static const struct winrt_flat_face_entry swapchain_panel_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct swapchain_panel_factory, IActivationFactory_iface ) },
+    { &IID_ISwapChainPanelNative, offsetof( struct swapchain_panel_factory, ISwapChainPanelNative2_iface ) },
+    { &IID_ISwapChainPanelNative2, offsetof( struct swapchain_panel_factory, ISwapChainPanelNative2_iface ) },
+};
+static const struct winrt_type swapchain_panel_factory_type =
+{
+    "Windows.UI.Xaml.Controls.SwapChainPanel",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,   /* activate: ActivateInstance stays hand-written */
+    NULL,   /* destroy: static singleton stays allocated */
+    NULL,   /* reject_iids: historical tracker arm preserved */
+    0,
+    swapchain_panel_factory_faces,
+    ARRAY_SIZE( swapchain_panel_factory_faces ),
 };
 
 static inline struct swapchain_panel_factory *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -195,41 +222,15 @@ static inline struct swapchain_panel_factory *factory_from_ISwapChainPanelNative
 
 static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
-    struct swapchain_panel_factory *impl = impl_from_IActivationFactory( iface );
-
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_ISwapChainPanelNative ) ||
-        IsEqualGUID( iid, &IID_ISwapChainPanelNative2 ))
-    {
-        *out = &impl->ISwapChainPanelNative2_iface;
-        IInspectable_AddRef( (IInspectable *)&impl->IActivationFactory_iface );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (!out) return E_POINTER;
+    return winrt_obj_qi( &swapchain_panel_factory_obj.core, iface, iid, out );
 }
 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct swapchain_panel_factory *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -237,7 +238,7 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct swapchain_panel_factory *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -333,7 +334,17 @@ static struct swapchain_panel_factory swapchain_panel_factory_obj =
 {
     {&factory_vtbl},
     {&factory_native_vtbl},
-    1,
 };
 
 IActivationFactory *swapchain_panel_factory = &swapchain_panel_factory_obj.IActivationFactory_iface;
+
+void swapchain_panel_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &swapchain_panel_factory_obj.core, &swapchain_panel_factory_type,
+                              (void *)&swapchain_panel_factory_obj.IActivationFactory_iface, 1 );
+}
+
+void * WINAPI uwp_test_swapchain_panel_factory( void )
+{
+    return (void *)&swapchain_panel_factory_obj.IActivationFactory_iface;
+}

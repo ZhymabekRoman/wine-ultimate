@@ -2291,6 +2291,8 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
         text_grid_objects_init();
         frame_objects_init();
         winui_controls_objects_init();
+        resource_dict_objects_init();
+        swapchain_panel_objects_init();
     }
     else if (reason == DLL_PROCESS_DETACH)
         xaml_dispatch_stats_dump();

@@ -75,3 +75,6 @@
 @ stdcall uwp_test_uwp_tdoc_object()
 @ stdcall uwp_test_xaml_dp_token()
 @ stdcall uwp_test_canvas_factory()
+@ stdcall uwp_test_rd_factory()
+@ stdcall uwp_test_rd_empty_iter()
+@ stdcall uwp_test_swapchain_panel_factory()

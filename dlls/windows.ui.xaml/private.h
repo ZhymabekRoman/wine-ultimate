@@ -81,6 +81,8 @@ void core_input_objects_init( void );
 void text_grid_objects_init( void );
 void frame_objects_init( void );
 void winui_controls_objects_init( void );
+void resource_dict_objects_init( void );
+void swapchain_panel_objects_init( void );
 extern IActivationFactory *frame_factory;
 extern IActivationFactory *page_factory;
 extern IActivationFactory *grid_factory;
