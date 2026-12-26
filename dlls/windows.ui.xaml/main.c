@@ -2293,6 +2293,8 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
         winui_controls_objects_init();
         resource_dict_objects_init();
         swapchain_panel_objects_init();
+        uwp_statics_objects_init();
+        uwp_statics_controls_objects_init();
         dp_storyboard_objects_init();
     }
     else if (reason == DLL_PROCESS_DETACH)

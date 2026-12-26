@@ -132,10 +132,167 @@ __x_ABI_CWindows_CUI_CComposition_CICompositor *ecp_get_compositor( void )
 static const void *ecp_statics_obj;
 static const void *ecp_statics_winui_obj;
 static const void *ecp_statics2_obj;
+static const void *layout_info_statics_obj;
+
+/* Phase A4b: standalone statics helpers run through winrt_object.h flat
+ * cores.  The fixed objects keep their historical raw vtbl-pointer slot
+ * variables (one flat slot at offset 0); the core base is the slot address,
+ * so canonical identity and flat faces return the exact pointers the old
+ * hand-written QI chains returned. */
+static HRESULT WINAPI statics_decline_tracker( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    (void)obj; (void)iid; (void)out;
+    return E_NOINTERFACE;
+}
+
+static struct winrt_obj ecp_statics_core;
+static struct winrt_obj ecp_statics_winui_core;
+static struct winrt_obj ecp_statics2_core;
+static struct winrt_obj layout_info_statics_core;
+
+static const struct winrt_flat_face_entry ecp_statics_faces[] =
+{
+    { &IID_IActivationFactory, 0 },
+    { &IID_IElementCompositionPreviewStatics_UWP, 0 },
+};
+static const GUID *const ecp_statics_reject_iids[] =
+{
+    &IID_IElementCompositionPreviewStatics2_UWP,
+    &IID_IElementCompositionPreviewStatics_WinUI3,
+    &IID_IElementCompositionPreviewStatics_WinUI3_v2,
+};
+static const struct winrt_type ecp_statics_type =
+{
+    "Windows.UI.Xaml.Hosting.ElementCompositionPreview",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    ecp_statics_reject_iids,
+    ARRAY_SIZE( ecp_statics_reject_iids ),
+    ecp_statics_faces,
+    ARRAY_SIZE( ecp_statics_faces ),
+};
+
+static const struct winrt_flat_face_entry ecp_statics_winui_faces[] =
+{
+    { &IID_IActivationFactory, 0 },
+    { &IID_IElementCompositionPreviewStatics_WinUI3, 0 },
+    { &IID_IElementCompositionPreviewStatics_WinUI3_v2, 0 },
+};
+static const GUID *const ecp_statics_winui_reject_iids[] =
+{
+    &IID_IElementCompositionPreviewStatics_UWP,
+    &IID_IElementCompositionPreviewStatics2_UWP,
+};
+static const struct winrt_type ecp_statics_winui_type =
+{
+    "Microsoft.UI.Xaml.Hosting.ElementCompositionPreview",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    ecp_statics_winui_reject_iids,
+    ARRAY_SIZE( ecp_statics_winui_reject_iids ),
+    ecp_statics_winui_faces,
+    ARRAY_SIZE( ecp_statics_winui_faces ),
+};
+
+static const struct winrt_flat_face_entry ecp_statics2_faces[] =
+{
+    { &IID_IActivationFactory, 0 },
+    { &IID_IElementCompositionPreviewStatics2_UWP, 0 },
+};
+static const GUID *const ecp_statics2_reject_iids[] =
+{
+    &IID_IElementCompositionPreviewStatics_UWP,
+    &IID_IElementCompositionPreviewStatics_WinUI3,
+    &IID_IElementCompositionPreviewStatics_WinUI3_v2,
+};
+static const struct winrt_type ecp_statics2_type =
+{
+    "Windows.UI.Xaml.Hosting.ElementCompositionPreview statics2",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    ecp_statics2_reject_iids,
+    ARRAY_SIZE( ecp_statics2_reject_iids ),
+    ecp_statics2_faces,
+    ARRAY_SIZE( ecp_statics2_faces ),
+};
+
+static const struct winrt_flat_face_entry layout_info_faces[] =
+{
+    { &IID_IActivationFactory, 0 },
+};
+static const GUID *const layout_info_reject_iids[] =
+{
+    &IID_IElementCompositionPreviewStatics_UWP,
+    &IID_IElementCompositionPreviewStatics2_UWP,
+    &IID_IElementCompositionPreviewStatics_WinUI3,
+    &IID_IElementCompositionPreviewStatics_WinUI3_v2,
+};
+static const struct winrt_type layout_info_type =
+{
+    "Windows.UI.Xaml.Controls.Primitives.LayoutInformation",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    layout_info_reject_iids,
+    ARRAY_SIZE( layout_info_reject_iids ),
+    layout_info_faces,
+    ARRAY_SIZE( layout_info_faces ),
+};
+
+static struct winrt_obj *ecp_core_from_iface( void *iface )
+{
+    if (iface == (void *)&ecp_statics_obj) return &ecp_statics_core;
+    if (iface == (void *)&ecp_statics_winui_obj) return &ecp_statics_winui_core;
+    if (iface == (void *)&ecp_statics2_obj) return &ecp_statics2_core;
+    if (iface == (void *)&layout_info_statics_obj) return &layout_info_statics_core;
+    return NULL;
+}
 
 static HRESULT WINAPI ecp_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    struct winrt_obj *core = ecp_core_from_iface( iface );
+    HRESULT hr;
+
     if (!out) return E_POINTER;
+    if (core)
+    {
+        hr = winrt_obj_qi( core, iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+        /* Legacy cross-object statics arms: the shared ecp_QueryInterface
+         * returned the fixed ECP statics/statics2/WinUI objects from any ecp
+         * face.  The descriptors reject those IIDs before the tracker arm;
+         * map them back to the shared objects here. */
+        if (IsEqualGUID( iid, &IID_IElementCompositionPreviewStatics_UWP ))
+        {
+            *out = (void *)&ecp_statics_obj;
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_IElementCompositionPreviewStatics_WinUI3 ) ||
+            IsEqualGUID( iid, &IID_IElementCompositionPreviewStatics_WinUI3_v2 ))
+        {
+            *out = (void *)&ecp_statics_winui_obj;
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_IElementCompositionPreviewStatics2_UWP ))
+        {
+            *out = (void *)&ecp_statics2_obj;
+            return S_OK;
+        }
+        TRACE( "ecp_QueryInterface unknown iid %s\n", debugstr_guid( iid ) );
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
     {
@@ -159,15 +316,25 @@ static HRESULT WINAPI ecp_QueryInterface( void *iface, REFIID iid, void **out )
         return S_OK;
     }
     {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        hr = winrt_tracker_face_qi( iface, iid, out );
         if (hr != E_NOINTERFACE) return hr;
     }
     TRACE( "ecp_QueryInterface unknown iid %s\n", debugstr_guid( iid ) );
     *out = NULL;
     return E_NOINTERFACE;
 }
-ULONG WINAPI ecp_AddRef( void *iface ) { return 2; }
-ULONG WINAPI ecp_Release( void *iface ) { return 1; }
+ULONG WINAPI ecp_AddRef( void *iface )
+{
+    struct winrt_obj *core = ecp_core_from_iface( iface );
+    if (core) return winrt_obj_addref( core );
+    return 2;
+}
+ULONG WINAPI ecp_Release( void *iface )
+{
+    struct winrt_obj *core = ecp_core_from_iface( iface );
+    if (core) return winrt_obj_release( core );
+    return 1;
+}
 HRESULT WINAPI ecp_GetIids( void *iface, ULONG *c, IID **i )
 {
     if (c) *c = 0;
@@ -419,19 +586,56 @@ static const GUID IID_IConnectedAnimationService_UWP =
 static const GUID IID_IConnectedAnimationServiceStatics_UWP =
     { 0xc7078ea5, 0xd688, 0x40e8, { 0x8f, 0x90, 0x96, 0xa6, 0x27, 0x92, 0x73, 0xd2 } };
 
+static struct winrt_obj cas_core;
+static struct winrt_obj cas_statics_core;
+static const struct winrt_flat_face_entry cas_faces[] =
+{
+    { &IID_IConnectedAnimationService_UWP, 0 },
+};
+static const struct winrt_type cas_type =
+{
+    "Windows.UI.Xaml.Media.Animation.ConnectedAnimationService",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    cas_faces,
+    ARRAY_SIZE( cas_faces ),
+};
+static const struct winrt_flat_face_entry cas_statics_faces[] =
+{
+    { &IID_IConnectedAnimationServiceStatics_UWP, 0 },
+};
+static const struct winrt_type cas_statics_type =
+{
+    "Windows.UI.Xaml.Media.Animation.ConnectedAnimationService statics",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    cas_statics_faces,
+    ARRAY_SIZE( cas_statics_faces ),
+};
+
 static HRESULT WINAPI cas_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IConnectedAnimationService_UWP ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &cas_core, iface, iid, out );
+}
+static ULONG WINAPI cas_AddRef( void *iface )
+{
+    (void)iface;
+    return winrt_obj_addref( &cas_core );
+}
+static ULONG WINAPI cas_Release( void *iface )
+{
+    (void)iface;
+    return winrt_obj_release( &cas_core );
 }
 static HRESULT WINAPI cas_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -462,7 +666,7 @@ static HRESULT WINAPI cas_GetAnimation( void *iface, HSTRING key, void **out )
 }
 static const void *cas_vtbl[] =
 {
-    cas_QI, ecp_AddRef, ecp_Release, ecp_GetIids, cas_GetRuntimeClassName, ecp_GetTrustLevel,
+    cas_QI, cas_AddRef, cas_Release, ecp_GetIids, cas_GetRuntimeClassName, ecp_GetTrustLevel,
     cas_get_DefaultDuration, cas_put_DefaultDuration,
     cas_get_DefaultEasingFunction, cas_put_DefaultEasingFunction,
     cas_PrepareToAnimate, cas_GetAnimation,
@@ -471,17 +675,17 @@ static const void *cas_obj = cas_vtbl;
 
 static HRESULT WINAPI cas_statics_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IConnectedAnimationServiceStatics_UWP ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &cas_statics_core, iface, iid, out );
+}
+static ULONG WINAPI cas_statics_AddRef( void *iface )
+{
+    (void)iface;
+    return winrt_obj_addref( &cas_statics_core );
+}
+static ULONG WINAPI cas_statics_Release( void *iface )
+{
+    (void)iface;
+    return winrt_obj_release( &cas_statics_core );
 }
 static HRESULT WINAPI cas_statics_GetForCurrentView( void *iface, void **out )
 {
@@ -491,22 +695,42 @@ static HRESULT WINAPI cas_statics_GetForCurrentView( void *iface, void **out )
 }
 static const void *cas_statics_vtbl[] =
 {
-    cas_statics_QI, ecp_AddRef, ecp_Release, ecp_GetIids, cas_GetRuntimeClassName, ecp_GetTrustLevel,
+    cas_statics_QI, cas_statics_AddRef, cas_statics_Release, ecp_GetIids, cas_GetRuntimeClassName, ecp_GetTrustLevel,
     cas_statics_GetForCurrentView,
 };
 static const void *cas_statics_obj = cas_statics_vtbl;
 
+static struct winrt_obj uwp_lis_statics_core;
+static const struct winrt_flat_face_entry uwp_lis_statics_faces[] =
+{
+    { &IID_ILoadedImageSurfaceStatics_UWP, 0 },
+};
+static const struct winrt_type uwp_lis_statics_type =
+{
+    "Windows.UI.Xaml.Media.LoadedImageSurface",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    uwp_lis_statics_faces,
+    ARRAY_SIZE( uwp_lis_statics_faces ),
+};
 static HRESULT WINAPI uwp_lis_statics_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ILoadedImageSurfaceStatics_UWP ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &uwp_lis_statics_core, iface, iid, out );
+}
+static ULONG WINAPI uwp_lis_statics_AddRef( void *iface )
+{
+    (void)iface;
+    return winrt_obj_addref( &uwp_lis_statics_core );
+}
+static ULONG WINAPI uwp_lis_statics_Release( void *iface )
+{
+    (void)iface;
+    return winrt_obj_release( &uwp_lis_statics_core );
 }
 static HRESULT WINAPI uwp_lis_statics_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -561,7 +785,7 @@ static HRESULT WINAPI uwp_lis_StartLoadFromStream( void *iface, IInspectable *st
 }
 static const void *uwp_lis_statics_vtbl[] =
 {
-    uwp_lis_statics_QI, ecp_AddRef, ecp_Release, ecp_GetIids, uwp_lis_statics_GetRuntimeClassName, ecp_GetTrustLevel,
+    uwp_lis_statics_QI, uwp_lis_statics_AddRef, uwp_lis_statics_Release, ecp_GetIids, uwp_lis_statics_GetRuntimeClassName, ecp_GetTrustLevel,
     uwp_lis_StartLoadFromUriWithSize,
     uwp_lis_StartLoadFromUri,
     uwp_lis_StartLoadFromStreamWithSize,
@@ -611,19 +835,37 @@ struct uwp_xaml_duration
     INT32 pad;
 };
 
+static struct winrt_obj uwp_duration_helper_core;
+static const struct winrt_flat_face_entry uwp_duration_helper_faces[] =
+{
+    { &IID_IDurationHelperStatics_UWP, 0 },
+};
+static const struct winrt_type uwp_duration_helper_type =
+{
+    "Windows.UI.Xaml.DurationHelper",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    uwp_duration_helper_faces,
+    ARRAY_SIZE( uwp_duration_helper_faces ),
+};
 static HRESULT WINAPI uwp_duration_helper_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IDurationHelperStatics_UWP ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &uwp_duration_helper_core, iface, iid, out );
+}
+static ULONG WINAPI uwp_duration_helper_AddRef( void *iface )
+{
+    (void)iface;
+    return winrt_obj_addref( &uwp_duration_helper_core );
+}
+static ULONG WINAPI uwp_duration_helper_Release( void *iface )
+{
+    (void)iface;
+    return winrt_obj_release( &uwp_duration_helper_core );
 }
 static HRESULT WINAPI uwp_duration_helper_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -685,7 +927,7 @@ static HRESULT WINAPI uwp_duration_helper_Subtract( void *iface, struct uwp_xaml
 }
 static const void *uwp_duration_helper_statics_vtbl[] =
 {
-    uwp_duration_helper_QI, ecp_AddRef, ecp_Release, ecp_GetIids, uwp_duration_helper_GetRuntimeClassName, ecp_GetTrustLevel,
+    uwp_duration_helper_QI, uwp_duration_helper_AddRef, uwp_duration_helper_Release, ecp_GetIids, uwp_duration_helper_GetRuntimeClassName, ecp_GetTrustLevel,
     uwp_duration_helper_get_Automatic,
     uwp_duration_helper_get_Forever,
     uwp_duration_helper_Compare,
@@ -704,20 +946,38 @@ struct uwp_xaml_grid_length
     INT32 pad;
 };
 
+static struct winrt_obj uwp_gl_helper_core;
+static const struct winrt_flat_face_entry uwp_gl_helper_faces[] =
+{
+    { &IID_IGridLengthHelperStatics_UWP, 0 },
+    { &IID_IGridLengthHelperStatics_WinUI, 0 },
+};
+static const struct winrt_type uwp_gl_helper_type =
+{
+    "Windows.UI.Xaml.GridLengthHelper",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    uwp_gl_helper_faces,
+    ARRAY_SIZE( uwp_gl_helper_faces ),
+};
 static HRESULT WINAPI uwp_gl_helper_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IGridLengthHelperStatics_UWP ) ||
-        IsEqualGUID( iid, &IID_IGridLengthHelperStatics_WinUI ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &uwp_gl_helper_core, iface, iid, out );
+}
+static ULONG WINAPI uwp_gl_helper_AddRef( void *iface )
+{
+    (void)iface;
+    return winrt_obj_addref( &uwp_gl_helper_core );
+}
+static ULONG WINAPI uwp_gl_helper_Release( void *iface )
+{
+    (void)iface;
+    return winrt_obj_release( &uwp_gl_helper_core );
 }
 static HRESULT WINAPI uwp_gl_helper_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -767,7 +1027,7 @@ static HRESULT WINAPI uwp_gl_helper_Equals( void *iface, struct uwp_xaml_grid_le
 }
 static const void *uwp_gl_helper_statics_vtbl[] =
 {
-    uwp_gl_helper_QI, ecp_AddRef, ecp_Release, ecp_GetIids, uwp_gl_helper_GetRuntimeClassName, ecp_GetTrustLevel,
+    uwp_gl_helper_QI, uwp_gl_helper_AddRef, uwp_gl_helper_Release, ecp_GetIids, uwp_gl_helper_GetRuntimeClassName, ecp_GetTrustLevel,
     uwp_gl_helper_get_Auto,
     uwp_gl_helper_FromPixels,
     uwp_gl_helper_FromValueAndType,
@@ -778,11 +1038,54 @@ static const void *uwp_gl_helper_statics_vtbl[] =
 };
 static const void *uwp_gl_helper_statics_obj = uwp_gl_helper_statics_vtbl;
 
+static struct winrt_obj uwp_flyout_base_core;
+static const GUID *const uwp_flyout_base_reject_iids[] =
+{
+    &IID_IUnknown,
+    &IID_IInspectable,
+    &IID_IAgileObject,
+    &IID_IActivationFactory,
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_type uwp_flyout_base_type =
+{
+    "Windows.UI.Xaml.Controls.Primitives.FlyoutBase statics",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    uwp_flyout_base_reject_iids,
+    ARRAY_SIZE( uwp_flyout_base_reject_iids ),
+    NULL,
+    0,
+};
+/* Historical FlyoutBase statics object ran through uwp_cf_QI with no
+ * matching factory pointer range, so every QI arm answered E_NOINTERFACE
+ * (including canonical); the flat core keeps that contract while the
+ * remaining vtbl slots keep the old uwp_cf_dp_prop/getter helpers. */
+static HRESULT WINAPI uwp_flyout_base_QI( void *iface, REFIID iid, void **out )
+{
+    return winrt_obj_qi( &uwp_flyout_base_core, iface, iid, out );
+}
+static ULONG WINAPI uwp_flyout_base_AddRef( void *iface )
+{
+    (void)iface;
+    return winrt_obj_addref( &uwp_flyout_base_core );
+}
+static ULONG WINAPI uwp_flyout_base_Release( void *iface )
+{
+    (void)iface;
+    return winrt_obj_release( &uwp_flyout_base_core );
+}
 static const void *uwp_flyout_base_statics_vtbl[16] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
+    [0] = uwp_flyout_base_QI,
+    [1] = uwp_flyout_base_AddRef,
+    [2] = uwp_flyout_base_Release,
     [3] = uwp_cf_GetIids,
     [4] = uwp_cf_GetRuntimeClassName,
     [5] = uwp_cf_GetTrustLevel,
@@ -1009,17 +1312,37 @@ static const void *cxrl_fac_obj = cxrl_fac_vtbl;
 static const GUID IID_IPageStackEntryFactory_UWP =
     { 0x4454048a, 0xa8b9, 0x4f78, { 0x9b, 0x84, 0x1f, 0x51, 0xf5, 0x88, 0x51, 0xff } };
 static const void *pse_fac_obj;
+static struct winrt_obj pse_fac_core;
+static const struct winrt_flat_face_entry pse_fac_faces[] =
+{
+    { &IID_IPageStackEntryFactory_UWP, 0 },
+};
+static const struct winrt_type pse_fac_type =
+{
+    "Windows.UI.Xaml.Navigation.PageStackEntry",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    pse_fac_faces,
+    ARRAY_SIZE( pse_fac_faces ),
+};
 static HRESULT WINAPI pse_fac_QI( void *iface, REFIID riid, void **p )
 {
-    if (!p) return E_POINTER;
-    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
-        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_IPageStackEntryFactory_UWP ))
-    {
-        *p = &pse_fac_obj;
-        return S_OK;
-    }
-    *p = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &pse_fac_core, iface, riid, p );
+}
+static ULONG WINAPI pse_fac_AddRef( void *iface )
+{
+    (void)iface;
+    return winrt_obj_addref( &pse_fac_core );
+}
+static ULONG WINAPI pse_fac_Release( void *iface )
+{
+    (void)iface;
+    return winrt_obj_release( &pse_fac_core );
 }
 static HRESULT WINAPI pse_fac_GetRCN( void *iface, HSTRING *n )
 {
@@ -1039,7 +1362,7 @@ static HRESULT WINAPI pse_fac_CreateInstance( void *iface, TypeName source_page_
 }
 static const void *pse_fac_vtbl[] =
 {
-    pse_fac_QI, cxrl_stat_AddRef, cxrl_stat_Release,
+    pse_fac_QI, pse_fac_AddRef, pse_fac_Release,
     cxrl_GetIids, pse_fac_GetRCN, cxrl_GetTL,
     pse_fac_CreateInstance,
 };
@@ -1855,4 +2178,66 @@ HRESULT WINAPI uwp_cf_GetTrustLevel( IActivationFactory *iface, TrustLevel *lvl 
 {
     if (lvl) *lvl = BaseTrust;
     return S_OK;
+}
+
+/* Phase A4b: initialize the standalone statics helper flat cores.  Cores
+ * whose historical QI never consulted the combase tracker face install the
+ * decline hook so winrt_obj_qi preserves that behavior; the ECP/layout
+ * helpers keep the default tracker resolver (historical winrt_tracker_face_qi
+ * arm after the per-object statics arms). */
+void uwp_statics_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &ecp_statics_core, &ecp_statics_type,
+                              (void *)&ecp_statics_obj, 1 );
+    winrt_obj_init_flat_refs( &ecp_statics_winui_core, &ecp_statics_winui_type,
+                              (void *)&ecp_statics_winui_obj, 1 );
+    winrt_obj_init_flat_refs( &ecp_statics2_core, &ecp_statics2_type,
+                              (void *)&ecp_statics2_obj, 1 );
+    winrt_obj_init_flat_refs( &layout_info_statics_core, &layout_info_type,
+                              (void *)&layout_info_statics_obj, 1 );
+
+    winrt_obj_init_flat_refs( &cas_core, &cas_type, (void *)&cas_obj, 1 );
+    cas_core.tracker_face = statics_decline_tracker;
+    winrt_obj_init_flat_refs( &cas_statics_core, &cas_statics_type,
+                              (void *)&cas_statics_obj, 1 );
+    cas_statics_core.tracker_face = statics_decline_tracker;
+
+    winrt_obj_init_flat_refs( &uwp_lis_statics_core, &uwp_lis_statics_type,
+                              (void *)&uwp_lis_statics_obj, 1 );
+    uwp_lis_statics_core.tracker_face = statics_decline_tracker;
+
+    winrt_obj_init_flat_refs( &uwp_duration_helper_core, &uwp_duration_helper_type,
+                              (void *)&uwp_duration_helper_statics_obj, 1 );
+    uwp_duration_helper_core.tracker_face = statics_decline_tracker;
+
+    winrt_obj_init_flat_refs( &uwp_gl_helper_core, &uwp_gl_helper_type,
+                              (void *)&uwp_gl_helper_statics_obj, 1 );
+    uwp_gl_helper_core.tracker_face = statics_decline_tracker;
+
+    winrt_obj_init_flat_refs( &uwp_flyout_base_core, &uwp_flyout_base_type,
+                              (void *)&uwp_flyout_base_statics_obj, 1 );
+    uwp_flyout_base_core.tracker_face = statics_decline_tracker;
+
+    winrt_obj_init_flat_refs( &pse_fac_core, &pse_fac_type,
+                              (void *)&pse_fac_obj, 1 );
+    pse_fac_core.tracker_face = statics_decline_tracker;
+}
+
+void * WINAPI uwp_test_statics_object( UINT32 kind )
+{
+    switch (kind)
+    {
+    case 0: return (void *)&ecp_statics_obj;
+    case 1: return (void *)&ecp_statics_winui_obj;
+    case 2: return (void *)&ecp_statics2_obj;
+    case 3: return (void *)&layout_info_statics_obj;
+    case 4: return (void *)&cas_obj;
+    case 5: return (void *)&cas_statics_obj;
+    case 6: return (void *)&uwp_lis_statics_obj;
+    case 7: return (void *)&uwp_duration_helper_statics_obj;
+    case 8: return (void *)&uwp_gl_helper_statics_obj;
+    case 9: return (void *)&uwp_flyout_base_statics_obj;
+    case 10: return (void *)&pse_fac_obj;
+    default: return NULL;
+    }
 }

@@ -8006,6 +8006,768 @@ static void test_WinrtCoreBoxedValueQIs(void)
     ok( rel3 == 1 && rel4 == 0, "color final refs Release %lu/%lu.\n", rel3, rel4 );
 }
 
+/* Phase A4b: standalone statics helpers and class factory vtbl set on
+ * winrt_object.h flat slots.  Pins canonical/agile/statics arms, legacy
+ * cross-object/catch-all quirks, tracker arm vs decline parity, fixed 2/1
+ * refs, empty GetIids lists, RCN/TL and FTM Marshal on scb_factory_obj. */
+static void test_WinrtCoreStaticsControlsQIs(void)
+{
+    static const GUID IID_IElementCompositionPreviewStatics_t =
+        { 0x08c92b38, 0xec99, 0x4c55, { 0xbc, 0x85, 0xa1, 0xc1, 0x80, 0xb2, 0x76, 0x46 } };
+    static const GUID IID_IElementCompositionPreviewStatics2_t =
+        { 0x24148fbb, 0x23d6, 0x4f37, { 0xba, 0x0c, 0x07, 0x33, 0xe7, 0x99, 0x72, 0x2d } };
+    static const GUID IID_IElementCompositionPreviewStatics_WinUI3_t =
+        { 0x585a3a99, 0x9d25, 0x5673, { 0xa1, 0x0d, 0xd1, 0xf2, 0x92, 0xb8, 0x50, 0x53 } };
+    static const GUID IID_IElementCompositionPreviewStatics_WinUI3_v2_t =
+        { 0x84da5a6c, 0x0cfa, 0x532b, { 0x9b, 0x15, 0xcc, 0xd9, 0x86, 0x37, 0x43, 0x42 } };
+    static const GUID IID_ILayoutInformationStatics_t =
+        { 0xcf06cf99, 0x58e9, 0x4682, { 0x83, 0x26, 0x50, 0xca, 0xab, 0x65, 0xed, 0x7c } };
+    static const GUID IID_IConnectedAnimationService_t =
+        { 0x1c6875c9, 0x19bb, 0x4d47, { 0xb9, 0xaa, 0x66, 0xc8, 0x02, 0xdc, 0xb9, 0xff } };
+    static const GUID IID_IConnectedAnimationServiceStatics_t =
+        { 0xc7078ea5, 0xd688, 0x40e8, { 0x8f, 0x90, 0x96, 0xa6, 0x27, 0x92, 0x73, 0xd2 } };
+    static const GUID IID_ILoadedImageSurfaceStatics_t =
+        { 0x22b8edf6, 0x84ad, 0x40ab, { 0x93, 0x7d, 0x48, 0x71, 0x61, 0x3e, 0x76, 0x5d } };
+    static const GUID IID_IDurationHelperStatics_t =
+        { 0xbc88093e, 0x3547, 0x4ec0, { 0xb5, 0x19, 0xff, 0xa8, 0xf9, 0xc4, 0x83, 0x8c } };
+    static const GUID IID_IGridLengthHelperStatics_t =
+        { 0x9d457b9b, 0x019f, 0x4266, { 0x88, 0x72, 0x21, 0x5f, 0x19, 0x8f, 0x6a, 0x9d } };
+    static const GUID IID_IGridLengthHelperStatics_WinUI_t =
+        { 0xcea8881b, 0x4e64, 0x535d, { 0x9f, 0xcd, 0xb4, 0x82, 0x8d, 0x39, 0x79, 0xb0 } };
+    static const GUID IID_IPageStackEntryFactory_t =
+        { 0x4454048a, 0xa8b9, 0x4f78, { 0x9b, 0x84, 0x1f, 0x51, 0xf5, 0x88, 0x51, 0xff } };
+    static const GUID IID_IFocusManagerStatics_t =
+        { 0x1eccd326, 0x8182, 0x4482, { 0x82, 0x6a, 0x09, 0x18, 0xe9, 0xed, 0x9a, 0xf7 } };
+    static const GUID IID_IFocusManagerStatics4_t =
+        { 0x29276e9c, 0x1c6c, 0x414a, { 0xba, 0x1c, 0x96, 0xef, 0xd5, 0x96, 0x2b, 0xcd } };
+    static const GUID IID_IFocusManagerStatics6_t =
+        { 0x3546a1b6, 0x20bf, 0x5007, { 0x92, 0x9d, 0xe6, 0xd3, 0x2e, 0x16, 0xaf, 0xe4 } };
+    static const GUID IID_IFocusManagerStatics7_t =
+        { 0x95d6fa97, 0xf0fc, 0x5c32, { 0xb2, 0x9d, 0x07, 0xc0, 0x4e, 0xc9, 0x66, 0xb0 } };
+    static const GUID IID_IRenderingEventArgs_t =
+        { 0x5bf7d30d, 0x9748, 0x4aed, { 0x83, 0x80, 0xd7, 0x89, 0x0e, 0xb7, 0x76, 0xa0 } };
+    static const GUID IID_ISolidColorBrushFactory_t =
+        { 0xd935ce0c, 0x86f5, 0x4da6, { 0x8a, 0x27, 0xb1, 0x61, 0x9e, 0xf7, 0xf9, 0x2b } };
+    static const GUID IID_IThicknessHelperStatics_t =
+        { 0xc0991a7c, 0x070c, 0x4da6, { 0x87, 0x84, 0x01, 0xca, 0x80, 0x0e, 0xb7, 0x3a } };
+    static const GUID IID_IButtonBaseStatics_t =
+        { 0x77b0fb6e, 0x2950, 0x4b42, { 0xbf, 0xae, 0xf1, 0x05, 0xaa, 0x5a, 0xa1, 0x16 } };
+    static const GUID IID_IButtonBaseStatics_Alt_t =
+        { 0x67ef17e1, 0xfe37, 0x474f, { 0x9e, 0x97, 0x3b, 0x5e, 0x0b, 0x30, 0xf2, 0xdf } };
+    static const GUID IID_IButtonFactory_t =
+        { 0x80a13c19, 0x843a, 0x451c, { 0x8c, 0xf5, 0x44, 0xc7, 0x01, 0xb0, 0xe2, 0x16 } };
+    static const GUID IID_IContentExternalOutputLink_WinUI3_t =
+        { 0x1054bf83, 0xb35b, 0x5fde, { 0x8d, 0xd7, 0xac, 0x3b, 0xb3, 0xe6, 0xce, 0x27 } };
+    static const GUID IID_IDCompositionTarget_t =
+        { 0xeacdd04c, 0x117e, 0x4e17, { 0x88, 0xf4, 0xd1, 0xb1, 0x2b, 0x0e, 0x3d, 0x89 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID bogus_iid =
+        { 0x93b7d61c, 0x4a2e, 0x4f10, { 0x8c, 0x21, 0x77, 0x55, 0xe0, 0x9a, 0x3b, 0x44 } };
+    struct test_singleton_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    struct test_cas_statics_vtbl
+    {
+        struct test_singleton_vtbl base;
+        HRESULT (WINAPI *GetForCurrentView)( void *, void ** );
+    };
+    struct test_render_args_vtbl
+    {
+        struct test_singleton_vtbl base;
+        HRESULT (WINAPI *get_RenderingTime)( void *, INT64 * );
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void *(WINAPI *p_obj)( UINT32 ) = NULL;
+    void *(WINAPI *p_cobj)( UINT32 ) = NULL;
+    HRESULT (WINAPI *p_ceol)( void ** ) = NULL;
+    const struct test_singleton_vtbl *vt;
+    const struct test_cas_statics_vtbl *cvt;
+    const struct test_render_args_vtbl *rvt;
+    void *obj, *obj2, *face, *out, *statics, *comp, *target;
+    IActivationFactory *af = NULL;
+    HSTRING hcls = NULL, hstr = NULL;
+    const WCHAR *raw;
+    ULONG added1, added2, rel1, rel2, count;
+    IID *iids;
+    TrustLevel level;
+    INT64 rt = 0;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_obj = (void *)GetProcAddress( hmod, "uwp_test_statics_object" );
+    p_cobj = (void *)GetProcAddress( hmod, "uwp_test_statics_controls_object" );
+    p_ceol = (void *)GetProcAddress( hmod, "uwp_test_ceol_instance" );
+    ok( !!p_obj && !!p_cobj && !!p_ceol,
+        "statics hooks obj=%p cobj=%p ceol=%p\n", (void *)p_obj, (void *)p_cobj, (void *)p_ceol );
+    if (!p_obj || !p_cobj || !p_ceol) return;
+
+    /* ---- ElementCompositionPreview statics trio (legacy cross arms) ---- */
+    obj = p_obj( 0 );
+    obj2 = p_obj( 1 );
+    ok( obj && obj2 && p_obj( 2 ) && p_obj( 3 ), "ecp/layout objects %p/%p\n", obj, obj2 );
+    if (!obj || !obj2) return;
+    vt = *(const struct test_singleton_vtbl * const *)obj;
+    {
+        static const GUID *arms[5] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject,
+            &IID_IActivationFactory, &IID_IElementCompositionPreviewStatics_t,
+        };
+        ULONG i;
+        for (i = 0; i < ARRAY_SIZE(arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, arms[i], &face );
+            ok( hr == S_OK && face == obj, "ecp statics arm %lu hr %#lx face %p obj %p\n",
+                (unsigned long)i, hr, face, obj );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+    }
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IElementCompositionPreviewStatics_WinUI3_t, &face );
+    ok( hr == S_OK && face == obj2, "ecp winui cross QI hr %#lx face %p obj2 %p\n", hr, face, obj2 );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IElementCompositionPreviewStatics_WinUI3_v2_t, &face );
+    ok( hr == S_OK && face == obj2, "ecp winui2 cross QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IElementCompositionPreviewStatics2_t, &face );
+    ok( hr == S_OK && face == p_obj( 2 ), "ecp statics2 cross QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "ecp unknown QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReferenceTrackerTarget_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "ecp tracker target QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+        "ecp tracker arm hr %#lx face %p\n", hr, face );
+    if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+    hr = vt->QueryInterface( obj, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "ecp null-out QI hr %#lx\n", hr );
+    added1 = vt->AddRef( obj ); added2 = vt->AddRef( obj );
+    rel1 = vt->Release( obj ); rel2 = vt->Release( obj );
+    ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+        "ecp fixed refs %lu/%lu %lu/%lu\n", added1, added2, rel1, rel2 );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "ecp GetIids hr %#lx count %lu iids %p\n",
+        hr, count, (void *)iids );
+    hstr = NULL;
+    hr = vt->GetRuntimeClassName( obj, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Hosting.ElementCompositionPreview" ),
+        "ecp RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+    level = 0xdeadbeef;
+    hr = vt->GetTrustLevel( obj, &level );
+    ok( hr == S_OK && level == BaseTrust, "ecp TL hr %#lx level %d\n", hr, level );
+
+    vt = *(const struct test_singleton_vtbl * const *)obj2;
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj2, &IID_IElementCompositionPreviewStatics_WinUI3_t, &face );
+    ok( hr == S_OK && face == obj2, "ecp winui own QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj2, &IID_IElementCompositionPreviewStatics_t, &face );
+    ok( hr == S_OK && face == obj, "ecp winui cross UWP QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj2, &IID_IElementCompositionPreviewStatics2_t, &face );
+    ok( hr == S_OK && face == p_obj( 2 ), "ecp winui cross statics2 QI hr %#lx face %p\n", hr, face );
+    vt = *(const struct test_singleton_vtbl * const *)p_obj( 2 );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( p_obj( 2 ), &IID_IElementCompositionPreviewStatics2_t, &face );
+    ok( hr == S_OK && face == p_obj( 2 ), "ecp statics2 own QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( p_obj( 2 ), &IID_IElementCompositionPreviewStatics_WinUI3_t, &face );
+    ok( hr == S_OK && face == obj2, "ecp statics2 cross winui QI hr %#lx face %p\n", hr, face );
+
+    vt = *(const struct test_singleton_vtbl * const *)p_obj( 3 );
+    {
+        static const GUID *arms[4] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory,
+        };
+        ULONG i;
+        for (i = 0; i < ARRAY_SIZE(arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( p_obj( 3 ), arms[i], &face );
+            ok( hr == S_OK && face == p_obj( 3 ), "layout_info arm %lu hr %#lx face %p\n",
+                (unsigned long)i, hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+    }
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( p_obj( 3 ), &IID_IElementCompositionPreviewStatics_t, &face );
+    ok( hr == S_OK && face == obj, "layout_info cross UWP QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( p_obj( 3 ), &IID_ILayoutInformationStatics_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "layout_info own IID legacy QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( p_obj( 3 ), &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "layout_info unknown QI hr %#lx face %p\n", hr, face );
+    added1 = vt->AddRef( p_obj( 3 ) ); rel1 = vt->Release( p_obj( 3 ) );
+    ok( added1 == 2 && rel1 == 1, "layout_info fixed refs %lu/%lu\n", added1, rel1 );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( p_obj( 3 ), &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "layout_info GetIids hr %#lx count %lu\n", hr, count );
+
+    /* ---- ConnectedAnimationService / statics ---- */
+    obj = p_obj( 4 );
+    vt = *(const struct test_singleton_vtbl * const *)obj;
+    {
+        static const GUID *arms[4] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IConnectedAnimationService_t,
+        };
+        ULONG i;
+        for (i = 0; i < ARRAY_SIZE(arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, arms[i], &face );
+            ok( hr == S_OK && face == obj, "cas arm %lu hr %#lx face %p\n", (unsigned long)i, hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+    }
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "cas tracker decline hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "cas unknown QI hr %#lx face %p\n", hr, face );
+    added1 = vt->AddRef( obj ); rel1 = vt->Release( obj );
+    ok( added1 == 2 && rel1 == 1, "cas fixed refs %lu/%lu\n", added1, rel1 );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "cas GetIids hr %#lx count %lu\n", hr, count );
+
+    obj2 = p_obj( 5 );
+    cvt = *(const struct test_cas_statics_vtbl * const *)obj2;
+    face = (void *)0xdeadbeef;
+    hr = cvt->base.QueryInterface( obj2, &IID_IConnectedAnimationServiceStatics_t, &face );
+    ok( hr == S_OK && face == obj2, "cas statics own QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = cvt->base.QueryInterface( obj2, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "cas statics tracker decline hr %#lx face %p\n", hr, face );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = cvt->base.GetIids( obj2, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "cas statics GetIids hr %#lx count %lu\n", hr, count );
+    hstr = NULL;
+    hr = cvt->base.GetRuntimeClassName( obj2, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Media.Animation.ConnectedAnimationService" ),
+        "cas statics RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+    out = (void *)0xdeadbeef;
+    hr = cvt->GetForCurrentView( obj2, &out );
+    ok( hr == S_OK && out == obj, "cas statics GetForCurrentView hr %#lx out %p obj %p\n", hr, out, obj );
+
+    /* ---- LoadedImageSurface / Duration / GridLength statics ---- */
+    obj = p_obj( 6 );
+    vt = *(const struct test_singleton_vtbl * const *)obj;
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_ILoadedImageSurfaceStatics_t, &face );
+    ok( hr == S_OK && face == obj, "lis statics QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "lis statics tracker decline hr %#lx face %p\n", hr, face );
+    added1 = vt->AddRef( obj ); rel1 = vt->Release( obj );
+    ok( added1 == 2 && rel1 == 1, "lis statics fixed refs %lu/%lu\n", added1, rel1 );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "lis statics GetIids hr %#lx count %lu\n", hr, count );
+    hstr = NULL;
+    hr = vt->GetRuntimeClassName( obj, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Media.LoadedImageSurface" ),
+        "lis statics RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+
+    obj = p_obj( 7 );
+    vt = *(const struct test_singleton_vtbl * const *)obj;
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IDurationHelperStatics_t, &face );
+    ok( hr == S_OK && face == obj, "duration statics QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "duration tracker decline hr %#lx face %p\n", hr, face );
+    added1 = vt->AddRef( obj ); rel1 = vt->Release( obj );
+    ok( added1 == 2 && rel1 == 1, "duration fixed refs %lu/%lu\n", added1, rel1 );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "duration GetIids hr %#lx count %lu\n", hr, count );
+    hstr = NULL;
+    hr = vt->GetRuntimeClassName( obj, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.DurationHelper" ),
+        "duration RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+
+    obj = p_obj( 8 );
+    vt = *(const struct test_singleton_vtbl * const *)obj;
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IGridLengthHelperStatics_t, &face );
+    ok( hr == S_OK && face == obj, "gl UWP QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IGridLengthHelperStatics_WinUI_t, &face );
+    ok( hr == S_OK && face == obj, "gl WinUI QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "gl tracker decline hr %#lx face %p\n", hr, face );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "gl GetIids hr %#lx count %lu\n", hr, count );
+    hstr = NULL;
+    hr = vt->GetRuntimeClassName( obj, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.GridLengthHelper" ),
+        "gl RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+
+    /* ---- FlyoutBase statics legacy E_NOINTERFACE contract + PageStackEntry factory ---- */
+    obj = p_obj( 9 );
+    vt = *(const struct test_singleton_vtbl * const *)obj;
+    {
+        static const GUID *arms[7] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory,
+            &bogus_iid, &IID_IMarshal, &IID_IReferenceTracker_wine,
+        };
+        ULONG i;
+        for (i = 0; i < ARRAY_SIZE(arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, arms[i], &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "flyout statics arm %lu hr %#lx face %p\n",
+                (unsigned long)i, hr, face );
+        }
+    }
+    added1 = vt->AddRef( obj ); rel1 = vt->Release( obj );
+    ok( added1 == 2 && rel1 == 1, "flyout statics fixed refs %lu/%lu\n", added1, rel1 );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "flyout statics GetIids hr %#lx count %lu\n", hr, count );
+    hstr = NULL;
+    hr = vt->GetRuntimeClassName( obj, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.FrameworkElement" ),
+        "flyout statics RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+
+    obj = p_obj( 10 );
+    vt = *(const struct test_singleton_vtbl * const *)obj;
+    {
+        static const GUID *arms[4] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IPageStackEntryFactory_t,
+        };
+        ULONG i;
+        for (i = 0; i < ARRAY_SIZE(arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, arms[i], &face );
+            ok( hr == S_OK && face == obj, "pse factory arm %lu hr %#lx face %p\n",
+                (unsigned long)i, hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+    }
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "pse tracker decline hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "pse unknown QI hr %#lx face %p\n", hr, face );
+    hr = vt->QueryInterface( obj, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "pse null-out QI hr %#lx\n", hr );
+    added1 = vt->AddRef( obj ); rel1 = vt->Release( obj );
+    ok( added1 == 2 && rel1 == 1, "pse fixed refs %lu/%lu\n", added1, rel1 );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "pse GetIids hr %#lx count %lu\n", hr, count );
+    hstr = NULL;
+    hr = vt->GetRuntimeClassName( obj, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Navigation.PageStackEntry" ),
+        "pse RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+
+    /* ---- FocusManager statics4/6/7 cores (cross-object legacy arms) ---- */
+    obj = p_cobj( 0 );
+    obj2 = p_cobj( 1 );
+    ok( obj && obj2, "fm statics objects %p/%p\n", obj, obj2 );
+    if (!obj || !obj2) return;
+    vt = *(const struct test_singleton_vtbl * const *)obj;
+    {
+        static const GUID *arms[5] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject,
+            &IID_IActivationFactory, &IID_IFocusManagerStatics4_t,
+        };
+        ULONG i;
+        for (i = 0; i < ARRAY_SIZE(arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, arms[i], &face );
+            ok( hr == S_OK && face == obj, "fm4 arm %lu hr %#lx face %p\n", (unsigned long)i, hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+    }
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IFocusManagerStatics6_t, &face );
+    ok( hr == S_OK && face == obj2, "fm4 cross statics6 hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IFocusManagerStatics7_t, &face );
+    ok( hr == S_OK && face == obj2, "fm4 cross statics7 hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "fm4 tracker decline hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "fm4 unknown QI hr %#lx face %p\n", hr, face );
+    added1 = vt->AddRef( obj ); rel1 = vt->Release( obj );
+    ok( added1 == 2 && rel1 == 1, "fm4 fixed refs %lu/%lu\n", added1, rel1 );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "fm4 GetIids hr %#lx count %lu\n", hr, count );
+    hstr = NULL;
+    hr = vt->GetRuntimeClassName( obj, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Input.FocusManager" ),
+        "fm4 RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+    level = 0xdeadbeef;
+    hr = vt->GetTrustLevel( obj, &level );
+    ok( hr == S_OK && level == BaseTrust, "fm4 TL hr %#lx level %d\n", hr, level );
+
+    vt = *(const struct test_singleton_vtbl * const *)obj2;
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj2, &IID_IUnknown, &face );
+    ok( hr == S_OK && face == obj, "fm6 canonical maps to fm4 hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj2, &IID_IFocusManagerStatics4_t, &face );
+    ok( hr == S_OK && face == obj, "fm6 statics4 maps to fm4 hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj2, &IID_IFocusManagerStatics6_t, &face );
+    ok( hr == S_OK && face == obj2, "fm6 own statics6 hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj2, &IID_IFocusManagerStatics7_t, &face );
+    ok( hr == S_OK && face == obj2, "fm6 own statics7 hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj2, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "fm6 tracker decline hr %#lx face %p\n", hr, face );
+    added1 = vt->AddRef( obj2 ); rel1 = vt->Release( obj2 );
+    ok( added1 == 2 && rel1 == 1, "fm6 fixed refs %lu/%lu\n", added1, rel1 );
+
+    /* ---- RenderingEventArgs / CompositionTarget / CEOL statics ---- */
+    obj = p_cobj( 2 );
+    rvt = *(const struct test_render_args_vtbl * const *)obj;
+    face = (void *)0xdeadbeef;
+    hr = rvt->base.QueryInterface( obj, &IID_IRenderingEventArgs_t, &face );
+    ok( hr == S_OK && face == obj, "rendering args QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = rvt->base.QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "rendering args tracker decline hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = rvt->base.QueryInterface( obj, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "rendering args unknown QI hr %#lx face %p\n", hr, face );
+    added1 = rvt->base.AddRef( obj ); rel1 = rvt->base.Release( obj );
+    ok( added1 == 2 && rel1 == 1, "rendering args fixed refs %lu/%lu\n", added1, rel1 );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = rvt->base.GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "rendering args GetIids hr %#lx count %lu\n", hr, count );
+    hr = rvt->get_RenderingTime( obj, &rt );
+    ok( hr == S_OK && rt > 0, "rendering args RenderingTime hr %#lx val %lld\n", hr, (long long)rt );
+    hstr = NULL;
+    hr = rvt->base.GetRuntimeClassName( obj, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Hosting.ElementCompositionPreview" ),
+        "rendering args legacy RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+
+    obj = p_cobj( 3 );
+    vt = *(const struct test_singleton_vtbl * const *)obj;
+    {
+        static const GUID *arms[4] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory,
+        };
+        ULONG i;
+        for (i = 0; i < ARRAY_SIZE(arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, arms[i], &face );
+            ok( hr == S_OK && face == obj, "comp target arm %lu hr %#lx face %p\n",
+                (unsigned long)i, hr, face );
+        }
+    }
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &bogus_iid, &face );
+    ok( hr == S_OK && face == obj, "comp target catch-all hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IMarshal, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "comp target marshal reject hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "comp target tracker reject hr %#lx face %p\n", hr, face );
+    added1 = vt->AddRef( obj ); rel1 = vt->Release( obj );
+    ok( added1 == 2 && rel1 == 1, "comp target fixed refs %lu/%lu\n", added1, rel1 );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "comp target GetIids hr %#lx count %lu\n", hr, count );
+    hstr = NULL;
+    hr = vt->GetRuntimeClassName( obj, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Hosting.ElementCompositionPreview" ),
+        "comp target RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+
+    obj = p_cobj( 4 );
+    vt = *(const struct test_singleton_vtbl * const *)obj;
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IUnknown, &face );
+    ok( hr == S_OK && face == obj, "ceol statics canonical hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IContentExternalOutputLink_WinUI3_t, &face );
+    ok( hr == S_OK && face == obj, "ceol statics catch-all hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IMarshal, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "ceol statics marshal reject hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_IReferenceTrackerTarget_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "ceol statics tracker reject hr %#lx face %p\n", hr, face );
+    added1 = vt->AddRef( obj ); rel1 = vt->Release( obj );
+    ok( added1 == 2 && rel1 == 1, "ceol statics fixed refs %lu/%lu\n", added1, rel1 );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "ceol statics GetIids hr %#lx count %lu\n", hr, count );
+
+    /* ---- CEOL dynamic instance lifecycle (flat link/target slots) ---- */
+    obj = NULL;
+    hr = p_ceol( &obj );
+    ok( hr == S_OK && obj != NULL, "ceol create hr %#lx obj %p\n", hr, obj );
+    if (SUCCEEDED(hr) && obj)
+    {
+        vt = *(const struct test_singleton_vtbl * const *)obj;
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( obj, &IID_IUnknown, &face );
+        ok( hr == S_OK && face == obj, "ceol link canonical hr %#lx face %p obj %p\n", hr, face, obj );
+        if (SUCCEEDED(hr)) vt->Release( face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( obj, &IID_IContentExternalOutputLink_WinUI3_t, &face );
+        ok( hr == S_OK && face == obj, "ceol link iface hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr)) vt->Release( face );
+        target = NULL;
+        hr = vt->QueryInterface( obj, &IID_IDCompositionTarget_t, &target );
+        ok( hr == S_OK && target != NULL && target != obj && target != (void *)0xdeadbeef,
+            "ceol target face hr %#lx target %p obj %p\n", hr, target, obj );
+        if (SUCCEEDED(hr) && target)
+        {
+            const struct test_singleton_vtbl *tvt = *(const struct test_singleton_vtbl * const *)target;
+            face = (void *)0xdeadbeef;
+            hr = tvt->QueryInterface( target, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == obj, "ceol target canonical hr %#lx face %p obj %p\n", hr, face, obj );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            added1 = vt->AddRef( obj );
+            added2 = tvt->AddRef( target );
+            rel1 = tvt->Release( target );
+            rel2 = vt->Release( obj );
+            ok( added1 == 3 && added2 == 4 && rel1 == 3 && rel2 == 2,
+                "ceol shared refs %lu/%lu %lu/%lu\n", added1, added2, rel1, rel2 );
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, &bogus_iid, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "ceol unknown QI hr %#lx face %p\n", hr, face );
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "ceol tracker decline hr %#lx face %p\n", hr, face );
+        }
+        if (target)
+        {
+            const struct test_singleton_vtbl *tvt = *(const struct test_singleton_vtbl * const *)target;
+            rel1 = tvt->Release( target );
+            ok( rel1 == 1, "ceol target release hr %lu\n", rel1 );
+        }
+        hr = vt->Release( obj );
+        ok( hr == 0, "ceol final release hr %lu\n", hr );
+    }
+
+    /* ---- scb_factory_obj: flat core + copied act/compose/statics vtbls ---- */
+    af = p_cobj( 5 );
+    ok( af != NULL, "scb factory hook %p\n", (void *)af );
+    if (af)
+    {
+        vt = *(const struct test_singleton_vtbl * const *)af;
+        {
+            static const GUID *arms[4] =
+            {
+                &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory,
+            };
+            ULONG i;
+            for (i = 0; i < ARRAY_SIZE(arms); i++)
+            {
+                face = (void *)0xdeadbeef;
+                hr = vt->QueryInterface( af, arms[i], &face );
+                ok( hr == S_OK && face == af, "scb factory arm %lu hr %#lx face %p af %p\n",
+                    (unsigned long)i, hr, face, (void *)af );
+            }
+        }
+        comp = NULL;
+        hr = vt->QueryInterface( af, &IID_ISolidColorBrushFactory_t, &comp );
+        ok( hr == S_OK && comp != NULL && comp != (void *)0xdeadbeef && comp != (void *)af,
+            "scb composable face hr %#lx comp %p af %p\n", hr, comp, (void *)af );
+        if (SUCCEEDED(hr) && comp)
+        {
+            const struct test_singleton_vtbl *cv = *(const struct test_singleton_vtbl * const *)comp;
+            face = (void *)0xdeadbeef;
+            hr = cv->QueryInterface( comp, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == af, "scb comp->IUnknown hr %#lx face %p af %p\n",
+                hr, face, (void *)af );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            added1 = cv->AddRef( comp ); rel1 = cv->Release( comp );
+            ok( added1 == 2 && rel1 == 1, "scb comp fixed refs %lu/%lu\n", added1, rel1 );
+        }
+        statics = NULL;
+        hr = vt->QueryInterface( af, &IID_IThicknessHelperStatics_t, &statics );
+        ok( hr == S_OK && statics != NULL && statics != (void *)0xdeadbeef && statics != (void *)af,
+            "scb statics face hr %#lx statics %p af %p\n", hr, statics, (void *)af );
+        if (SUCCEEDED(hr) && statics)
+        {
+            const struct test_singleton_vtbl *sv = *(const struct test_singleton_vtbl * const *)statics;
+            face = (void *)0xdeadbeef;
+            hr = sv->QueryInterface( statics, &IID_IActivationFactory, &face );
+            ok( hr == S_OK && face == af, "scb statics->IActivationFactory hr %#lx face %p af %p\n",
+                hr, face, (void *)af );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IMarshal, &face );
+        ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "scb IMarshal FTM arm hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+            IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTrackerTarget_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "scb tracker target reject hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTracker_wine, &face );
+        ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "scb tracker arm hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+            IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &bogus_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "scb unknown QI hr %#lx face %p\n", hr, face );
+        hr = vt->QueryInterface( af, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "scb null-out QI hr %#lx\n", hr );
+        added1 = vt->AddRef( af ); rel1 = vt->Release( af );
+        ok( added1 == 2 && rel1 == 1, "scb factory fixed refs %lu/%lu\n", added1, rel1 );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( af, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "scb GetIids hr %#lx count %lu\n", hr, count );
+        hstr = NULL;
+        hr = vt->GetRuntimeClassName( af, &hstr );
+        raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+        ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Media.SolidColorBrush" ),
+            "scb RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+        if (hstr) WindowsDeleteString( hstr );
+        level = 0xdeadbeef;
+        hr = vt->GetTrustLevel( af, &level );
+        ok( hr == S_OK && level == BaseTrust, "scb TL hr %#lx level %d\n", hr, level );
+    }
+
+    /* ---- per-class statics face selection (pointer + factory_flags arms) ---- */
+    hr = WindowsCreateString( L"Windows.UI.Xaml.Controls.Primitives.ButtonBase",
+                              wcslen( L"Windows.UI.Xaml.Controls.Primitives.ButtonBase" ), &hcls );
+    ok( hr == S_OK, "create ButtonBase string hr %#lx\n", hr );
+    af = NULL;
+    hr = RoGetActivationFactory( hcls, &IID_IActivationFactory, (void **)&af );
+    WindowsDeleteString( hcls );
+    ok( hr == S_OK && af != NULL, "ButtonBase factory hr %#lx af %p\n", hr, (void *)af );
+    if (SUCCEEDED(hr) && af)
+    {
+        vt = *(const struct test_singleton_vtbl * const *)af;
+        statics = NULL;
+        hr = vt->QueryInterface( af, &IID_IButtonBaseStatics_t, &statics );
+        ok( hr == S_OK && statics != NULL && statics != (void *)0xdeadbeef && statics != (void *)af,
+            "ButtonBase statics selection hr %#lx statics %p af %p\n", hr, statics, (void *)af );
+        if (SUCCEEDED(hr) && statics)
+        {
+            const struct test_singleton_vtbl *sv = *(const struct test_singleton_vtbl * const *)statics;
+            face = (void *)0xdeadbeef;
+            hr = sv->QueryInterface( statics, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == af, "ButtonBase statics roundtrip hr %#lx face %p af %p\n",
+                hr, face, (void *)af );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = sv->QueryInterface( statics, &IID_IButtonBaseStatics_Alt_t, &face );
+            ok( hr == S_OK && face == statics, "ButtonBase alt statics alias hr %#lx face %p\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = sv->QueryInterface( statics, &IID_IReferenceTrackerTarget_t, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "ButtonBase statics tracker reject hr %#lx face %p\n", hr, face );
+        }
+    }
+
+    hr = WindowsCreateString( L"Windows.UI.Xaml.Input.FocusManager",
+                              wcslen( L"Windows.UI.Xaml.Input.FocusManager" ), &hcls );
+    ok( hr == S_OK, "create FocusManager string hr %#lx\n", hr );
+    af = NULL;
+    hr = RoGetActivationFactory( hcls, &IID_IActivationFactory, (void **)&af );
+    WindowsDeleteString( hcls );
+    ok( hr == S_OK && af != NULL, "FocusManager factory hr %#lx af %p\n", hr, (void *)af );
+    if (SUCCEEDED(hr) && af)
+    {
+        vt = *(const struct test_singleton_vtbl * const *)af;
+        face = NULL;
+        hr = vt->QueryInterface( af, &IID_IFocusManagerStatics4_t, &face );
+        ok( hr == S_OK && face == p_cobj( 0 ), "FocusManager statics4 selection hr %#lx face %p fm4 %p\n",
+            hr, face, p_cobj( 0 ) );
+        face = NULL;
+        hr = vt->QueryInterface( af, &IID_IFocusManagerStatics6_t, &face );
+        ok( hr == S_OK && face == p_cobj( 1 ), "FocusManager statics6 selection hr %#lx face %p fm6 %p\n",
+            hr, face, p_cobj( 1 ) );
+        face = NULL;
+        hr = vt->QueryInterface( af, &IID_IFocusManagerStatics7_t, &face );
+        ok( hr == S_OK && face == p_cobj( 1 ), "FocusManager statics7 selection hr %#lx face %p fm6 %p\n",
+            hr, face, p_cobj( 1 ) );
+        statics = NULL;
+        hr = vt->QueryInterface( af, &IID_IFocusManagerStatics_t, &statics );
+        ok( hr == S_OK && statics != NULL && statics != (void *)0xdeadbeef && statics != (void *)af,
+            "FocusManager base statics selection hr %#lx statics %p\n", hr, statics );
+        if (SUCCEEDED(hr) && statics)
+        {
+            const struct test_singleton_vtbl *sv = *(const struct test_singleton_vtbl * const *)statics;
+            face = (void *)0xdeadbeef;
+            hr = sv->QueryInterface( statics, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == af, "FocusManager statics roundtrip hr %#lx face %p\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+    }
+
+    hr = WindowsCreateString( L"Windows.UI.Xaml.Controls.Primitives.FlyoutBase",
+                              wcslen( L"Windows.UI.Xaml.Controls.Primitives.FlyoutBase" ), &hcls );
+    ok( hr == S_OK, "create FlyoutBase string hr %#lx\n", hr );
+    af = NULL;
+    hr = RoGetActivationFactory( hcls, &IID_IActivationFactory, (void **)&af );
+    WindowsDeleteString( hcls );
+    ok( hr == S_OK && af != NULL, "FlyoutBase factory hr %#lx af %p\n", hr, (void *)af );
+    if (SUCCEEDED(hr) && af)
+    {
+        vt = *(const struct test_singleton_vtbl * const *)af;
+        face = NULL;
+        hr = vt->QueryInterface( af, &IID_IButtonFactory_t, &face );
+        ok( hr == S_OK && face == p_obj( 9 ), "FlyoutBase IButtonFactory selection hr %#lx face %p obj %p\n",
+            hr, face, p_obj( 9 ) );
+    }
+}
+
 static void test_WinrtCoreStaticFactoryTable(void)
 {
     static const GUID IID_IThicknessHelperStatics_t =
@@ -8611,6 +9373,7 @@ START_TEST(xaml)
     test_WinrtCoreSwapChainFactoryFaces();
     test_WinrtCorePointerAndTextDocQIs();
     test_WinrtCoreBoxedValueQIs();
+    test_WinrtCoreStaticsControlsQIs();
     test_WinrtCoreStaticFactoryTable();
 
     RoUninitialize();

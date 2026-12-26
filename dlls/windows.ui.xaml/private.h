@@ -83,6 +83,8 @@ void frame_objects_init( void );
 void winui_controls_objects_init( void );
 void resource_dict_objects_init( void );
 void swapchain_panel_objects_init( void );
+void uwp_statics_objects_init( void );
+void uwp_statics_controls_objects_init( void );
 void dp_storyboard_objects_init( void );
 /* Phase A4a: migrated storyboard/VSM static class factory vtbl slots.  The
  * shared act/comp tables are copied from uwp_cf_act/comp_vtbl in

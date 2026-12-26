@@ -34,6 +34,11 @@
 #include "uwp_layout_render.h"
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
+static HRESULT WINAPI controls_decline_tracker( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    (void)obj; (void)iid; (void)out;
+    return E_NOINTERFACE;
+}
 
 /* Exported: shared by the IFontFamilyFactory comp-act face in uwp_fonts.c
  * (slot 6 = inherited ActivateInstance, slot 7 = named CreateInstance). */
@@ -651,33 +656,102 @@ struct uwp_fm4_statics_s uwp_fm4_statics_obj = { uwp_fm4_statics_vtbl };
 static const void *uwp_fm6_statics_vtbl[16];
 struct uwp_fm4_statics_s uwp_fm6_statics_obj = { uwp_fm6_statics_vtbl };
 
+static const GUID IID_IFocusManagerStatics4_UWP =
+    { 0x29276e9c, 0x1c6c, 0x414a, { 0xba, 0x1c, 0x96, 0xef, 0xd5, 0x96, 0x2b, 0xcd } };
+static const GUID IID_IFocusManagerStatics6_UWP =
+    { 0x3546a1b6, 0x20bf, 0x5007, { 0x92, 0x9d, 0xe6, 0xd3, 0x2e, 0x16, 0xaf, 0xe4 } };
+static const GUID IID_IFocusManagerStatics7_UWP =
+    { 0x95d6fa97, 0xf0fc, 0x5c32, { 0xb2, 0x9d, 0x07, 0xc0, 0x4e, 0xc9, 0x66, 0xb0 } };
+
+static struct winrt_obj uwp_fm4_core;
+static struct winrt_obj uwp_fm6_core;
+static const GUID *const uwp_fm4_reject_iids[] =
+{
+    &IID_IFocusManagerStatics6_UWP,
+    &IID_IFocusManagerStatics7_UWP,
+};
+static const struct winrt_flat_face_entry uwp_fm4_faces[] =
+{
+    { &IID_IActivationFactory, 0 },
+    { &IID_IFocusManagerStatics4_UWP, 0 },
+};
+static const struct winrt_type uwp_fm4_type =
+{
+    "Windows.UI.Xaml.Input.FocusManager",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    uwp_fm4_reject_iids,
+    ARRAY_SIZE( uwp_fm4_reject_iids ),
+    uwp_fm4_faces,
+    ARRAY_SIZE( uwp_fm4_faces ),
+};
+static const struct winrt_flat_face_entry uwp_fm6_faces[] =
+{
+    { &IID_IFocusManagerStatics6_UWP, 0 },
+    { &IID_IFocusManagerStatics7_UWP, 0 },
+};
+static const struct winrt_type uwp_fm6_type =
+{
+    "Windows.UI.Xaml.Input.FocusManager statics6",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    uwp_fm6_faces,
+    ARRAY_SIZE( uwp_fm6_faces ),
+};
+
 static HRESULT WINAPI uwp_fm4_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IFocusManagerStatics4_UWP =
-        { 0x29276e9c, 0x1c6c, 0x414a, { 0xba, 0x1c, 0x96, 0xef, 0xd5, 0x96, 0x2b, 0xcd } };
-    static const GUID IID_IFocusManagerStatics6_UWP =
-        { 0x3546a1b6, 0x20bf, 0x5007, { 0x92, 0x9d, 0xe6, 0xd3, 0x2e, 0x16, 0xaf, 0xe4 } };
-    static const GUID IID_IFocusManagerStatics7_UWP =
-        { 0x95d6fa97, 0xf0fc, 0x5c32, { 0xb2, 0x9d, 0x07, 0xc0, 0x4e, 0xc9, 0x66, 0xb0 } };
+    HRESULT hr;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IFocusManagerStatics4_UWP ))
+    hr = winrt_obj_qi( &uwp_fm4_core, iface, iid, out );
+    if (hr == E_NOINTERFACE &&
+        (IsEqualGUID( iid, &IID_IFocusManagerStatics6_UWP ) ||
+         IsEqualGUID( iid, &IID_IFocusManagerStatics7_UWP )))
     {
-        *out = &uwp_fm4_statics_obj;
+        *out = (void *)&uwp_fm6_statics_obj;
         return S_OK;
     }
+    return hr;
+}
+static HRESULT WINAPI uwp_fm6_QI( void *iface, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IFocusManagerStatics6_UWP ) ||
         IsEqualGUID( iid, &IID_IFocusManagerStatics7_UWP ))
-    {
-        *out = &uwp_fm6_statics_obj;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+        return winrt_obj_qi( &uwp_fm6_core, iface, iid, out );
+    /* Canonical/statics4 arms historically resolved to the fm4 object from
+     * both FocusManager statics vtbls. */
+    return winrt_obj_qi( &uwp_fm4_core, (void *)&uwp_fm4_statics_obj, iid, out );
 }
-static ULONG WINAPI uwp_fm4_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI uwp_fm4_Release( void *iface ) { return 1; }
+static ULONG WINAPI uwp_fm4_AddRef( void *iface )
+{
+    (void)iface;
+    return winrt_obj_addref( &uwp_fm4_core );
+}
+static ULONG WINAPI uwp_fm4_Release( void *iface )
+{
+    (void)iface;
+    return winrt_obj_release( &uwp_fm4_core );
+}
+static ULONG WINAPI uwp_fm6_AddRef( void *iface )
+{
+    (void)iface;
+    return winrt_obj_addref( &uwp_fm6_core );
+}
+static ULONG WINAPI uwp_fm6_Release( void *iface )
+{
+    (void)iface;
+    return winrt_obj_release( &uwp_fm6_core );
+}
 static HRESULT WINAPI uwp_fm4_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI uwp_fm4_GetRuntimeClassName( void *iface, HSTRING *n )
 { return WindowsCreateString( L"Windows.UI.Xaml.Input.FocusManager", 34, n ); }
@@ -704,9 +778,9 @@ static const void *uwp_fm4_statics_vtbl[16] =
 
 static const void *uwp_fm6_statics_vtbl[16] =
 {
-    [0] = uwp_fm4_QI,
-    [1] = uwp_fm4_AddRef,
-    [2] = uwp_fm4_Release,
+    [0] = uwp_fm6_QI,
+    [1] = uwp_fm6_AddRef,
+    [2] = uwp_fm6_Release,
     [3] = uwp_fm4_GetIids,
     [4] = uwp_fm4_GetRuntimeClassName,
     [5] = uwp_fm4_GetTrustLevel,
@@ -857,36 +931,104 @@ static HRESULT WINAPI comp_target_GetCompositorForCurrentThread( void *iface, vo
     return S_OK;
 }
 
+static struct winrt_obj comp_target_statics_core;
+static const GUID *const comp_target_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry comp_target_faces[] =
+{
+    { &IID_IActivationFactory, 0 },
+};
+static const struct winrt_type comp_target_type =
+{
+    "Windows.UI.Xaml.Media.CompositionTarget",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    comp_target_reject_iids,
+    ARRAY_SIZE( comp_target_reject_iids ),
+    comp_target_faces,
+    ARRAY_SIZE( comp_target_faces ),
+};
+static BOOL comp_target_rejects_iid( REFIID iid )
+{
+    return IsEqualGUID( iid, &IID_IMarshal ) ||
+           IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
+           IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
+           IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 );
+}
 static HRESULT WINAPI comp_target_QI( void *iface, REFIID iid, void **out )
 {
+    HRESULT hr;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IMarshal ) ||
-        IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))
+    if (comp_target_rejects_iid( iid ))
     {
         *out = NULL;
         return E_NOINTERFACE;
     }
     TRACE( "comp_target_QI iid=%s\n", debugstr_guid( iid ) );
-    *out = (void *)&comp_target_statics_obj;
-    return S_OK;
+    hr = winrt_obj_qi( &comp_target_statics_core, iface, iid, out );
+    if (hr == E_NOINTERFACE)
+    {
+        /* Historical catch-all: every non-rejected IID echoed the statics
+         * object pointer without consulting the tracker face. */
+        *out = (void *)&comp_target_statics_obj;
+        return S_OK;
+    }
+    return hr;
+}
+static ULONG WINAPI comp_target_AddRef( void *iface )
+{
+    (void)iface;
+    return winrt_obj_addref( &comp_target_statics_core );
+}
+static ULONG WINAPI comp_target_Release( void *iface )
+{
+    (void)iface;
+    return winrt_obj_release( &comp_target_statics_core );
 }
 
 static const GUID IID_IRenderingEventArgs_UWP =
     { 0x5bf7d30d, 0x9748, 0x4aed, { 0x83, 0x80, 0xd7, 0x89, 0x0e, 0xb7, 0x76, 0xa0 } };
 
+static struct winrt_obj rendering_args_core;
+static const struct winrt_flat_face_entry rendering_args_faces[] =
+{
+    { &IID_IRenderingEventArgs_UWP, 0 },
+};
+static const struct winrt_type rendering_args_type =
+{
+    "Windows.UI.Xaml.RenderingEventArgs",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    rendering_args_faces,
+    ARRAY_SIZE( rendering_args_faces ),
+};
 static HRESULT WINAPI rendering_args_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IRenderingEventArgs_UWP ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &rendering_args_core, iface, iid, out );
+}
+static ULONG WINAPI rendering_args_AddRef( void *iface )
+{
+    (void)iface;
+    return winrt_obj_addref( &rendering_args_core );
+}
+static ULONG WINAPI rendering_args_Release( void *iface )
+{
+    (void)iface;
+    return winrt_obj_release( &rendering_args_core );
 }
 static HRESULT WINAPI rendering_args_get_RenderingTime( void *iface, INT64 *val )
 {
@@ -895,7 +1037,7 @@ static HRESULT WINAPI rendering_args_get_RenderingTime( void *iface, INT64 *val 
 }
 static const void *rendering_args_vtbl[] =
 {
-    rendering_args_QI, ecp_AddRef, ecp_Release, ecp_GetIids, ecp_GetRuntimeClassName, ecp_GetTrustLevel,
+    rendering_args_QI, rendering_args_AddRef, rendering_args_Release, ecp_GetIids, ecp_GetRuntimeClassName, ecp_GetTrustLevel,
     rendering_args_get_RenderingTime,
 };
 static const void *rendering_args_obj = rendering_args_vtbl;
@@ -1011,8 +1153,8 @@ void uwp_fire_composition_target_rendering( void )
 static const void *comp_target_statics_vtbl[16] =
 {
     [0] = comp_target_QI,
-    [1] = ecp_AddRef,
-    [2] = ecp_Release,
+    [1] = comp_target_AddRef,
+    [2] = comp_target_Release,
     [3] = ecp_GetIids,
     [4] = ecp_GetRuntimeClassName,
     [5] = ecp_GetTrustLevel,
@@ -1037,7 +1179,7 @@ struct xaml_ceol
 {
     const void *link_vtbl;
     const void *target_vtbl;
-    LONG ref;
+    struct winrt_obj core;
     __x_ABI_CWindows_CUI_CComposition_CIContainerVisual *placement_visual;
     IDCompositionVisual *placement_dcomp_vis;
 };
@@ -1053,37 +1195,52 @@ static inline struct xaml_ceol *ceol_from_target( void *iface )
 
 static const GUID IID_IDCompositionVisual_local =
     { 0x4d93059d, 0x097b, 0x4651, { 0x9a, 0x60, 0xf0, 0xf2, 0x51, 0x16, 0xe2, 0xf3 } };
+static const GUID IID_IDCompositionTarget_local =
+    { 0xeacdd04c, 0x117e, 0x4e17, { 0x88, 0xf4, 0xd1, 0xb1, 0x2b, 0x0e, 0x3d, 0x89 } };
+static const GUID IID_IDCompositionVisual2_local =
+    { 0xe8de1639, 0x4331, 0x4b26, { 0xbc, 0x5f, 0x6a, 0x32, 0x1d, 0x34, 0x7a, 0x85 } };
+static const GUID IID_IContentExternalOutputLink_WinUI3 =
+    { 0x1054bf83, 0xb35b, 0x5fde, { 0x8d, 0xd7, 0xac, 0x3b, 0xb3, 0xe6, 0xce, 0x27 } };
+
+static void ceol_destroy( struct winrt_obj *core )
+{
+    struct xaml_ceol *impl = CONTAINING_RECORD( core, struct xaml_ceol, core );
+    if (impl->placement_dcomp_vis) IDCompositionVisual_Release( impl->placement_dcomp_vis );
+    if (impl->placement_visual) __x_ABI_CWindows_CUI_CComposition_CIContainerVisual_Release( impl->placement_visual );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry ceol_faces[] =
+{
+    { &IID_IContentExternalOutputLink_WinUI3, offsetof( struct xaml_ceol, link_vtbl ) },
+    { &IID_IDCompositionTarget_local, offsetof( struct xaml_ceol, target_vtbl ) },
+};
+static const struct winrt_type ceol_type =
+{
+    "Microsoft.UI.Content.ContentExternalOutputLink",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,
+    ceol_destroy,
+    NULL,
+    0,
+    ceol_faces,
+    ARRAY_SIZE( ceol_faces ),
+};
 
 static HRESULT WINAPI ceol_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IDCompositionTarget_local =
-        { 0xeacdd04c, 0x117e, 0x4e17, { 0x88, 0xf4, 0xd1, 0xb1, 0x2b, 0x0e, 0x3d, 0x89 } };
-    static const GUID IID_IDCompositionVisual2_local =
-        { 0xe8de1639, 0x4331, 0x4b26, { 0xbc, 0x5f, 0x6a, 0x32, 0x1d, 0x34, 0x7a, 0x85 } };
-    static const GUID IID_IContentExternalOutputLink_WinUI3 =
-        { 0x1054bf83, 0xb35b, 0x5fde, { 0x8d, 0xd7, 0xac, 0x3b, 0xb3, 0xe6, 0xce, 0x27 } };
     struct xaml_ceol *impl = ceol_from_link( iface );
+    HRESULT hr;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IContentExternalOutputLink_WinUI3 ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->link_vtbl;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IDCompositionTarget_local ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->target_vtbl;
-        TRACE( "ceol_QueryInterface -> IDCompositionTarget %p (dcomp_vis=%p)\n", *out, impl->placement_dcomp_vis );
-        return S_OK;
-    }
+    hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
     if ((IsEqualGUID( iid, &IID_IDCompositionVisual_local ) ||
          IsEqualGUID( iid, &IID_IDCompositionVisual2_local )) && impl->placement_dcomp_vis)
     {
-        HRESULT hr = IDCompositionVisual_QueryInterface( impl->placement_dcomp_vis, iid, out );
+        hr = IDCompositionVisual_QueryInterface( impl->placement_dcomp_vis, iid, out );
         TRACE( "ceol_QueryInterface -> IDCompositionVisual %p hr=%#lx\n", *out, hr );
         return hr;
     }
@@ -1093,18 +1250,13 @@ static HRESULT WINAPI ceol_QueryInterface( void *iface, REFIID iid, void **out )
 }
 static ULONG WINAPI ceol_AddRef( void *iface )
 {
-    return InterlockedIncrement( &ceol_from_link( iface )->ref );
+    return winrt_obj_addref( &ceol_from_link( iface )->core );
 }
 static ULONG WINAPI ceol_Release( void *iface )
 {
     struct xaml_ceol *impl = ceol_from_link( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->placement_dcomp_vis) IDCompositionVisual_Release( impl->placement_dcomp_vis );
-        if (impl->placement_visual) __x_ABI_CWindows_CUI_CComposition_CIContainerVisual_Release( impl->placement_visual );
-        free( impl );
-    }
+    ULONG r = winrt_obj_release( &impl->core );
+    TRACE( "ceol_nd_Release obj=%p ref=%lu\n", impl, r );
     return r;
 }
 static HRESULT WINAPI ceol_get_PlacementVisual( void *iface, void **out )
@@ -1124,12 +1276,11 @@ static HRESULT WINAPI ceol_target_QueryInterface( void *iface, REFIID iid, void 
 }
 static ULONG WINAPI ceol_target_AddRef( void *iface )
 {
-    return InterlockedIncrement( &ceol_from_target( iface )->ref );
+    return winrt_obj_addref( &ceol_from_target( iface )->core );
 }
 static ULONG WINAPI ceol_target_Release( void *iface )
 {
-    struct xaml_ceol *impl = ceol_from_target( iface );
-    return ceol_Release( &impl->link_vtbl );
+    return winrt_obj_release( &ceol_from_target( iface )->core );
 }
 static HRESULT WINAPI ceol_target_SetRoot( void *iface, IDCompositionVisual *visual )
 {
@@ -1177,7 +1328,8 @@ static HRESULT WINAPI ceol_statics_Create( void *iface, void *compositor_arg, vo
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->link_vtbl = ceol_link_vtbl;
     impl->target_vtbl = ceol_target_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &ceol_type, (void *)&impl->link_vtbl );
+    impl->core.tracker_face = controls_decline_tracker;
     hr = __x_ABI_CWindows_CUI_CComposition_CICompositor_CreateContainerVisual( comp, &impl->placement_visual );
     if (FAILED(hr) || !impl->placement_visual)
     {
@@ -1192,26 +1344,72 @@ static HRESULT WINAPI ceol_statics_Create( void *iface, void *compositor_arg, vo
     return S_OK;
 }
 
+static struct winrt_obj ceol_statics_core;
+static const GUID *const ceol_statics_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry ceol_statics_faces[] =
+{
+    { &IID_IActivationFactory, 0 },
+};
+static const struct winrt_type ceol_statics_type =
+{
+    "Microsoft.UI.Content.ContentExternalOutputLink statics",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    ceol_statics_reject_iids,
+    ARRAY_SIZE( ceol_statics_reject_iids ),
+    ceol_statics_faces,
+    ARRAY_SIZE( ceol_statics_faces ),
+};
+static BOOL ceol_statics_rejects_iid( REFIID iid )
+{
+    return IsEqualGUID( iid, &IID_IMarshal ) ||
+           IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
+           IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
+           IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 );
+}
 static const void *ceol_statics_obj;
 static HRESULT WINAPI ceol_statics_QI( void *iface, REFIID iid, void **out )
 {
+    HRESULT hr;
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IMarshal ) ||
-        IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))
+    if (ceol_statics_rejects_iid( iid ))
     {
         *out = NULL;
         return E_NOINTERFACE;
     }
-    *out = (void *)&ceol_statics_obj;
-    return S_OK;
+    hr = winrt_obj_qi( &ceol_statics_core, iface, iid, out );
+    if (hr == E_NOINTERFACE)
+    {
+        *out = (void *)&ceol_statics_obj;
+        return S_OK;
+    }
+    return hr;
+}
+static ULONG WINAPI ceol_statics_AddRef( void *iface )
+{
+    (void)iface;
+    return winrt_obj_addref( &ceol_statics_core );
+}
+static ULONG WINAPI ceol_statics_Release( void *iface )
+{
+    (void)iface;
+    return winrt_obj_release( &ceol_statics_core );
 }
 static const void *ceol_statics_vtbl[8] =
 {
     [0] = ceol_statics_QI,
-    [1] = ecp_AddRef,
-    [2] = ecp_Release,
+    [1] = ceol_statics_AddRef,
+    [2] = ceol_statics_Release,
     [3] = ecp_GetIids,
     [4] = ecp_GetRuntimeClassName,
     [5] = ecp_GetTrustLevel,
@@ -1380,19 +1578,83 @@ static HRESULT WINAPI scb_factory_CreateInstanceWithColor( void *iface, Color co
     }
     return hr;
 }
-const void *scb_factory_vtbl[16] =
+/* Phase A4b: scb_factory_obj runs its class factory faces through a
+ * winrt_object.h flat core, mirroring the Phase-A4a dp_cf_* wrappers.  The
+ * copied act/compose/statics vtbls keep the historical per-class callback
+ * slots; the core serves canonical/IActivationFactory/IAgileObject and falls
+ * back to the central uwp_cf_QI for class-specific faces, tracker arms,
+ * IMarshal FTM and unknown IIDs. */
+static struct winrt_obj scb_factory_core;
+static const GUID *const sc_cf_factory_reject_iids[] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
-    [3] = uwp_cf_GetIids,
-    [4] = uwp_cf_GetRuntimeClassName,
-    [5] = uwp_cf_GetTrustLevel,
-    [6] = scb_factory_CreateInstanceWithColor,
-    [7 ... 15] = uwp_generic_noop,
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
 };
+static const struct winrt_flat_face_entry sc_cf_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct uwp_class_factory, IActivationFactory_iface ) },
+};
+static const struct winrt_type sc_cf_factory_type =
+{
+    "Windows.UI.Xaml.Media.SolidColorBrush",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    sc_cf_factory_reject_iids,
+    ARRAY_SIZE( sc_cf_factory_reject_iids ),
+    sc_cf_factory_faces,
+    ARRAY_SIZE( sc_cf_factory_faces ),
+};
+
+static HRESULT WINAPI sc_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
+{
+    HRESULT hr;
+
+    if (!out) return E_POINTER;
+    if (uwp_cf_from_any( iface ) != &scb_factory_obj)
+        return uwp_cf_QI( iface, iid, out );
+    hr = winrt_obj_qi( &scb_factory_core, iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
+    return uwp_cf_QI( iface, iid, out );
+}
+static ULONG WINAPI sc_cf_AddRef( IActivationFactory *iface )
+{
+    if (uwp_cf_from_any( iface ) != &scb_factory_obj) return uwp_cf_AddRef( iface );
+    return winrt_obj_addref( &scb_factory_core );
+}
+static ULONG WINAPI sc_cf_Release( IActivationFactory *iface )
+{
+    if (uwp_cf_from_any( iface ) != &scb_factory_obj) return uwp_cf_Release( iface );
+    return winrt_obj_release( &scb_factory_core );
+}
+static HRESULT WINAPI sc_cf_GetIids( IActivationFactory *iface, ULONG *cnt, IID **iids )
+{
+    if (cnt) *cnt = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI sc_cf_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name )
+{
+    struct uwp_class_factory *f = uwp_cf_from_any( iface );
+    const WCHAR *cls = f ? f->class_name : L"Windows.UI.Xaml.FrameworkElement";
+    return WindowsCreateString( cls, wcslen(cls), name );
+}
+static HRESULT WINAPI sc_cf_GetTrustLevel( IActivationFactory *iface, TrustLevel *lvl )
+{
+    if (lvl) *lvl = BaseTrust;
+    return S_OK;
+}
+
+static const void *sc_cf_act_vtbl[16];
+static const void *sc_cf_comp_vtbl[64];
+static const void *sc_cf_statics_vtbl[64];
+
 struct uwp_class_factory scb_factory_obj =
-    { {(const struct IActivationFactoryVtbl *)uwp_cf_act_vtbl}, {(const struct IInspectableVtbl *)scb_factory_vtbl}, { NULL }, {(const struct IInspectableVtbl *)uwp_cf_statics_vtbl}, L"Windows.UI.Xaml.Media.SolidColorBrush", { NULL } };
+    { {(const struct IActivationFactoryVtbl *)sc_cf_act_vtbl}, {(const struct IInspectableVtbl *)sc_cf_comp_vtbl}, { NULL }, {(const struct IInspectableVtbl *)sc_cf_statics_vtbl}, L"Windows.UI.Xaml.Media.SolidColorBrush", { NULL } };
 
 static HRESULT WINAPI uwp_input_scope_get_Names( void *iface, void **out )
 {
@@ -1468,3 +1730,78 @@ const void *uwp_input_scope_name_factory_vtbl[16] =
     [6] = uwp_isn_factory_CreateInstance,
     [7 ... 15] = uwp_generic_noop,
 };
+
+/* Phase A4b: initialize the controls statics helper cores and the copied
+ * class factory act/compose/statics vtbls for scb_factory_obj. */
+void uwp_statics_controls_objects_init( void )
+{
+    size_t i;
+
+    memcpy( sc_cf_act_vtbl, uwp_cf_act_vtbl, sizeof(sc_cf_act_vtbl) );
+    sc_cf_act_vtbl[0] = sc_cf_QI;
+    sc_cf_act_vtbl[1] = sc_cf_AddRef;
+    sc_cf_act_vtbl[2] = sc_cf_Release;
+    sc_cf_act_vtbl[3] = sc_cf_GetIids;
+    sc_cf_act_vtbl[4] = sc_cf_GetRuntimeClassName;
+    sc_cf_act_vtbl[5] = sc_cf_GetTrustLevel;
+
+    memcpy( sc_cf_comp_vtbl, uwp_cf_comp_vtbl, sizeof(sc_cf_comp_vtbl) );
+    sc_cf_comp_vtbl[0] = sc_cf_QI;
+    sc_cf_comp_vtbl[1] = sc_cf_AddRef;
+    sc_cf_comp_vtbl[2] = sc_cf_Release;
+    sc_cf_comp_vtbl[3] = sc_cf_GetIids;
+    sc_cf_comp_vtbl[4] = sc_cf_GetRuntimeClassName;
+    sc_cf_comp_vtbl[5] = sc_cf_GetTrustLevel;
+    for (i = 7; i < ARRAY_SIZE(sc_cf_comp_vtbl); i++)
+        sc_cf_comp_vtbl[i] = uwp_generic_noop;
+    sc_cf_comp_vtbl[6] = scb_factory_CreateInstanceWithColor;
+
+    memcpy( sc_cf_statics_vtbl, uwp_cf_statics_vtbl, sizeof(sc_cf_statics_vtbl) );
+    sc_cf_statics_vtbl[0] = sc_cf_QI;
+    sc_cf_statics_vtbl[1] = sc_cf_AddRef;
+    sc_cf_statics_vtbl[2] = sc_cf_Release;
+    sc_cf_statics_vtbl[3] = sc_cf_GetIids;
+    sc_cf_statics_vtbl[4] = sc_cf_GetRuntimeClassName;
+    sc_cf_statics_vtbl[5] = sc_cf_GetTrustLevel;
+
+    winrt_obj_init_flat_refs( &uwp_fm4_core, &uwp_fm4_type,
+                              (void *)&uwp_fm4_statics_obj, 1 );
+    uwp_fm4_core.tracker_face = controls_decline_tracker;
+    winrt_obj_init_flat_refs( &uwp_fm6_core, &uwp_fm6_type,
+                              (void *)&uwp_fm6_statics_obj, 1 );
+    uwp_fm6_core.tracker_face = controls_decline_tracker;
+
+    winrt_obj_init_flat_refs( &rendering_args_core, &rendering_args_type,
+                              (void *)&rendering_args_obj, 1 );
+    rendering_args_core.tracker_face = controls_decline_tracker;
+
+    winrt_obj_init_flat_refs( &comp_target_statics_core, &comp_target_type,
+                              (void *)&comp_target_statics_obj, 1 );
+    comp_target_statics_core.tracker_face = controls_decline_tracker;
+
+    winrt_obj_init_flat_refs( &ceol_statics_core, &ceol_statics_type,
+                              (void *)&ceol_statics_obj, 1 );
+    ceol_statics_core.tracker_face = controls_decline_tracker;
+
+    winrt_obj_init_flat_refs( &scb_factory_core, &sc_cf_factory_type,
+                              (void *)&scb_factory_obj.IActivationFactory_iface, 1 );
+}
+
+void * WINAPI uwp_test_statics_controls_object( UINT32 kind )
+{
+    switch (kind)
+    {
+    case 0: return (void *)&uwp_fm4_statics_obj;
+    case 1: return (void *)&uwp_fm6_statics_obj;
+    case 2: return (void *)&rendering_args_obj;
+    case 3: return (void *)&comp_target_statics_obj;
+    case 4: return (void *)&ceol_statics_obj;
+    case 5: return (void *)&scb_factory_obj.IActivationFactory_iface;
+    default: return NULL;
+    }
+}
+
+HRESULT WINAPI uwp_test_ceol_instance( void **out )
+{
+    return ceol_statics_Create( NULL, NULL, out );
+}

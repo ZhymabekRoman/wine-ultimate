@@ -83,3 +83,6 @@
 @ stdcall uwp_test_static_factory_count()
 @ stdcall uwp_test_static_factory_entry(long)
 @ stdcall uwp_test_static_factory_name(long)
+@ stdcall uwp_test_statics_object(long)
+@ stdcall uwp_test_statics_controls_object(long)
+@ stdcall uwp_test_ceol_instance(ptr)
