@@ -26,6 +26,20 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(combase);
 
+static BOOL manifest_key_build(WCHAR *dst, SIZE_T cch, const WCHAR *prefix, const WCHAR *name)
+{
+    SIZE_T lp = 0, ln = 0, i;
+    const WCHAR *p;
+
+    for (p = prefix; *p; p++) lp++;
+    for (p = name; *p; p++) ln++;
+    if (!(lp + ln) || lp + ln >= cch) return FALSE;
+    for (p = prefix, i = 0; p[i]; i++) dst[i] = p[i];
+    for (p = name; *p; p++) dst[lp++] = *p;
+    dst[lp] = 0;
+    return TRUE;
+}
+
 struct activatable_class_data
 {
     ULONG size;
@@ -264,19 +278,25 @@ static void scan_appx_manifest_file( const WCHAR *dir )
                 if (rel_len > 0)
                 {
                     rel_path[rel_len] = 0;
-                    if (wcschr( rel_path, ':' ) || rel_path[0] == '\\' || rel_path[0] == '/')
                     {
-                        wcscpy( dll_path, rel_path );
-                    }
-                    else if (dir_len + 1 + rel_len < MAX_PATH)
-                    {
-                        memcpy( dll_path, dir, dir_len * sizeof(WCHAR) );
-                        dll_path[dir_len] = '\\';
-                        wcscpy( dll_path + dir_len + 1, rel_path );
-                    }
-                    else
-                    {
-                        dll_path[0] = 0;
+                        const WCHAR *rp;
+                        BOOL absolute = FALSE;
+                        for (rp = rel_path; *rp; rp++)
+                            if (*rp == ':') { absolute = TRUE; break; }
+                        if (absolute || rel_path[0] == '\\' || rel_path[0] == '/')
+                        {
+                            wcscpy( dll_path, rel_path );
+                        }
+                        else if (dir_len + 1 + rel_len < MAX_PATH)
+                        {
+                            memcpy( dll_path, dir, dir_len * sizeof(WCHAR) );
+                            dll_path[dir_len] = '\\';
+                            wcscpy( dll_path + dir_len + 1, rel_path );
+                        }
+                        else
+                        {
+                            dll_path[0] = 0;
+                        }
                     }
 
                     if (dll_path[0])
@@ -326,8 +346,10 @@ static void scan_appx_env_paths_locked( const WCHAR *env_name )
         tok = val;
         while (tok && *tok)
         {
-            next = wcschr( tok, ';' );
-            if (next) *next++ = 0;
+            next = tok;
+            while (*next && *next != ';') next++;
+            if (*next) *next++ = 0;
+            else next = NULL;
             if (*tok) scan_appx_manifest_file( tok );
             tok = next;
         }
@@ -363,8 +385,8 @@ static void scan_appmodel_pkg_dir_locked( const WCHAR *pkg_full_name )
     WCHAR key[512], path[MAX_PATH];
 
     if (!pkg_full_name || !pkg_full_name[0]) return;
-    if (swprintf( key, ARRAY_SIZE(key),
-            L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\%s", pkg_full_name ) <= 0)
+    if (!manifest_key_build( key, ARRAY_SIZE(key),
+            L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\", pkg_full_name ))
         return;
 
     if (read_reg_sz_any_root( key, L"PackagePath", path, ARRAY_SIZE(path) )
@@ -384,8 +406,8 @@ static void scan_appmodel_registered_paths_locked( void )
     base = wcsrchr( exe_buf, '\\' );
     base = base ? base + 1 : exe_buf;
 
-    if (swprintf( key, ARRAY_SIZE(key),
-            L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Exes\\%s", base ) <= 0)
+    if (!manifest_key_build( key, ARRAY_SIZE(key),
+            L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Exes\\", base ))
         return;
 
     if (read_reg_sz_any_root( key, L"PackagePath", pkg_path, ARRAY_SIZE(pkg_path) ))
@@ -396,8 +418,8 @@ static void scan_appmodel_registered_paths_locked( void )
 
     scan_appmodel_pkg_dir_locked( pkg_full );
 
-    if (swprintf( key, ARRAY_SIZE(key),
-            L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\%s", pkg_full ) <= 0)
+    if (!manifest_key_build( key, ARRAY_SIZE(key),
+            L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\", pkg_full ))
         return;
 
     for (r = 0; r < ARRAY_SIZE(roots); r++)

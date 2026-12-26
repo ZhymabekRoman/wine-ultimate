@@ -1696,8 +1696,9 @@ static BOOL xml_tag_attr_w( const WCHAR *tag, const WCHAR *end, const WCHAR *att
         q1 = eq + 1;
         while (q1 < end && (*q1 == ' ' || *q1 == '\t')) q1++;
         if (q1 >= end || (*q1 != '"' && *q1 != '\'')) { p = q1 + 1; continue; }
-        q2 = wcschr( q1 + 1, *q1 );
-        if (!q2 || q2 >= end) break;
+        q2 = q1 + 1;
+        while (q2 < end && *q2 != *q1) q2++;
+        if (q2 >= end) break;
         if ((SIZE_T)(eq - p) == attr_len && !wcsnicmp( p, attr, attr_len ))
         {
             SIZE_T vlen = min( (SIZE_T)(q2 - (q1 + 1)), (SIZE_T)(cch - 1) );
@@ -1710,43 +1711,225 @@ static BOOL xml_tag_attr_w( const WCHAR *tag, const WCHAR *end, const WCHAR *att
     return FALSE;
 }
 
-static const WCHAR *xml_next_tag_w( const WCHAR *cur, const WCHAR *name, const WCHAR **out_end )
+struct manifest_dep_raw
 {
-    SIZE_T nlen = wcslen( name );
-    const WCHAR *p = cur;
+    WCHAR name[256];
+    WCHAR minver[64];
+    WCHAR publisher[512];
+};
 
-    while ((p = wcschr( p, '<' )))
+struct manifest_parse_result
+{
+    BOOL has_identity;
+    BOOL got_first_app;
+    BOOL app_done;
+    WCHAR id_name[256];
+    WCHAR id_pub[512];
+    WCHAR id_ver[64];
+    WCHAR id_arch[64];
+    WCHAR id_res[64];
+    WCHAR app_id[128];
+    struct manifest_dep_raw *deps;
+    UINT32 dep_count;
+    UINT32 dep_capacity;
+};
+
+static BOOL xml_tag_name_is( const WCHAR *t, const WCHAR *name, SIZE_T nlen )
+{
+    if (wcsnicmp( t, name, nlen )) return FALSE;
+    return t[nlen] == ' ' || t[nlen] == '\t' || t[nlen] == '\r' || t[nlen] == '\n'
+            || t[nlen] == '/' || t[nlen] == '>';
+}
+
+static const WCHAR *xml_tag_end_w( const WCHAR *t )
+{
+    const WCHAR *q = t;
+    BOOL in_q = FALSE;
+    WCHAR qc = 0;
+
+    while (*q)
     {
-        const WCHAR *t = p + 1;
-        if (!wcsnicmp( t, name, nlen ) &&
-            (t[nlen] == ' ' || t[nlen] == '\t' || t[nlen] == '\r' || t[nlen] == '\n' || t[nlen] == '/' || t[nlen] == '>'))
-        {
-            const WCHAR *q = t + nlen;
-            BOOL in_q = FALSE;
-            WCHAR qc = 0;
-            while (*q)
-            {
-                if (in_q) { if (*q == qc) in_q = FALSE; }
-                else if (*q == '"' || *q == '\'') { in_q = TRUE; qc = *q; }
-                else if (*q == '>') { *out_end = q; return t + nlen; }
-                q++;
-            }
-            return NULL;
-        }
-        p++;
+        if (in_q) { if (*q == qc) in_q = FALSE; }
+        else if (*q == '"' || *q == '\'') { in_q = TRUE; qc = *q; }
+        else if (*q == '>') return q;
+        q++;
     }
     return NULL;
 }
 
+static void manifest_add_dep( struct manifest_parse_result *res, const WCHAR *name,
+                              const WCHAR *minver, const WCHAR *publisher )
+{
+    struct manifest_dep_raw *dep;
+
+    if (res->dep_count == res->dep_capacity)
+    {
+        UINT32 new_capacity = res->dep_capacity ? res->dep_capacity * 2 : 8;
+        struct manifest_dep_raw *deps = res->deps
+            ? HeapReAlloc( GetProcessHeap(), 0, res->deps, new_capacity * sizeof(*deps) )
+            : HeapAlloc( GetProcessHeap(), 0, new_capacity * sizeof(*deps) );
+
+        if (!deps) return;
+        res->deps = deps;
+        res->dep_capacity = new_capacity;
+    }
+    dep = &res->deps[res->dep_count++];
+    lstrcpynW( dep->name, name, ARRAY_SIZE( dep->name ) );
+    lstrcpynW( dep->minver, minver, ARRAY_SIZE( dep->minver ) );
+    lstrcpynW( dep->publisher, publisher, ARRAY_SIZE( dep->publisher ) );
+}
+
+/* Single pass over the manifest XML: an earlier implementation rescanned the
+ * document once per tag kind, repeating a wcschr('<') walk for Identity, every
+ * Application and every PackageDependency. */
+static void xml_parse_manifest_w( const WCHAR *xml, const WCHAR *exe_name, struct manifest_parse_result *res )
+{
+    static const WCHAR tag_identity[] = L"Identity";
+    static const WCHAR tag_application[] = L"Application";
+    static const WCHAR tag_dependency[] = L"PackageDependency";
+    const WCHAR *p;
+
+    res->has_identity = FALSE;
+    res->got_first_app = FALSE;
+    res->app_done = FALSE;
+    res->id_name[0] = res->id_pub[0] = res->id_ver[0] = res->id_res[0] = 0;
+    lstrcpyW( res->id_arch, L"neutral" );
+    lstrcpyW( res->app_id, L"App" );
+    res->deps = NULL;
+    res->dep_count = res->dep_capacity = 0;
+
+    for (p = xml; *p; p++)
+        {
+            const WCHAR *t, *tag_end;
+
+            if (*p != '<') continue;
+            t = p + 1;
+
+            if (!res->has_identity && xml_tag_name_is( t, tag_identity, ARRAY_SIZE( tag_identity ) - 1 ))
+            {
+                if ((tag_end = xml_tag_end_w( t )))
+                {
+                    const WCHAR *attrs = t + ARRAY_SIZE( tag_identity ) - 1;
+                    res->has_identity = TRUE;
+                    xml_tag_attr_w( attrs, tag_end, L"Name", res->id_name, ARRAY_SIZE( res->id_name ) );
+                    xml_tag_attr_w( attrs, tag_end, L"Publisher", res->id_pub, ARRAY_SIZE( res->id_pub ) );
+                    xml_tag_attr_w( attrs, tag_end, L"Version", res->id_ver, ARRAY_SIZE( res->id_ver ) );
+                    xml_tag_attr_w( attrs, tag_end, L"ProcessorArchitecture", res->id_arch, ARRAY_SIZE( res->id_arch ) );
+                    xml_tag_attr_w( attrs, tag_end, L"ResourceId", res->id_res, ARRAY_SIZE( res->id_res ) );
+                    p = tag_end;
+                    continue;
+                }
+            }
+
+            if (!res->app_done && xml_tag_name_is( t, tag_application, ARRAY_SIZE( tag_application ) - 1 ))
+            {
+                if ((tag_end = xml_tag_end_w( t )))
+                {
+                    const WCHAR *attrs = t + ARRAY_SIZE( tag_application ) - 1;
+                    WCHAR cand_id[128] = {0}, cand_exe[256] = {0}, *slash;
+                    if (xml_tag_attr_w( attrs, tag_end, L"Id", cand_id, ARRAY_SIZE( cand_id ) ) && cand_id[0])
+                    {
+                        if (!res->got_first_app)
+                        {
+                            lstrcpynW( res->app_id, cand_id, ARRAY_SIZE( res->app_id ) );
+                            res->got_first_app = TRUE;
+                        }
+                        if (xml_tag_attr_w( attrs, tag_end, L"Executable", cand_exe, ARRAY_SIZE( cand_exe ) ) && cand_exe[0])
+                        {
+                            slash = wcsrchr( cand_exe, '\\' );
+                            if (!slash) slash = wcsrchr( cand_exe, '/' );
+                            slash = slash ? slash + 1 : cand_exe;
+                            if (!wcsicmp( slash, exe_name ))
+                            {
+                                lstrcpynW( res->app_id, cand_id, ARRAY_SIZE( res->app_id ) );
+                                res->app_done = TRUE;
+                            }
+                        }
+                    }
+                    p = tag_end;
+                    continue;
+                }
+            }
+
+            if (xml_tag_name_is( t, tag_dependency, ARRAY_SIZE( tag_dependency ) - 1 ))
+            {
+                if ((tag_end = xml_tag_end_w( t )))
+                {
+                    const WCHAR *attrs = t + ARRAY_SIZE( tag_dependency ) - 1;
+                    WCHAR dep_name[256] = {0}, dep_minver[64] = {0}, dep_pub[512] = {0};
+                    if (xml_tag_attr_w( attrs, tag_end, L"Name", dep_name, ARRAY_SIZE( dep_name ) ) && dep_name[0])
+                    {
+                        xml_tag_attr_w( attrs, tag_end, L"MinVersion", dep_minver, ARRAY_SIZE( dep_minver ) );
+                        xml_tag_attr_w( attrs, tag_end, L"Publisher", dep_pub, ARRAY_SIZE( dep_pub ) );
+                        manifest_add_dep( res, dep_name, dep_minver, dep_pub );
+                    }
+                    p = tag_end;
+                    continue;
+                }
+            }
+    }
+}
+
+static void hook_append_w( WCHAR *buf, DWORD cch, const WCHAR *str )
+{
+    SIZE_T len = lstrlenW( buf ), slen = lstrlenW( str );
+
+    if (len < cch - 1)
+    {
+        if (slen > cch - 1 - len) slen = cch - 1 - len;
+        memcpy( buf + len, str, slen * sizeof(WCHAR) );
+        buf[len + slen] = 0;
+    }
+}
+
+BOOL WINAPI WINE_kernelbase_test_manifest_parse( const WCHAR *xml, const WCHAR *exe_name, WCHAR *out, DWORD cch )
+{
+    struct manifest_parse_result res;
+    WCHAR buf[4096];
+    UINT32 i;
+
+    xml_parse_manifest_w( xml, exe_name, &res );
+    buf[0] = 0;
+    hook_append_w( buf, ARRAY_SIZE( buf ), L"id=" );
+    hook_append_w( buf, ARRAY_SIZE( buf ), res.id_name );
+    hook_append_w( buf, ARRAY_SIZE( buf ), L"|pub=" );
+    hook_append_w( buf, ARRAY_SIZE( buf ), res.id_pub );
+    hook_append_w( buf, ARRAY_SIZE( buf ), L"|ver=" );
+    hook_append_w( buf, ARRAY_SIZE( buf ), res.id_ver );
+    hook_append_w( buf, ARRAY_SIZE( buf ), L"|arch=" );
+    hook_append_w( buf, ARRAY_SIZE( buf ), res.id_arch );
+    hook_append_w( buf, ARRAY_SIZE( buf ), L"|res=" );
+    hook_append_w( buf, ARRAY_SIZE( buf ), res.id_res );
+    hook_append_w( buf, ARRAY_SIZE( buf ), L"|app=" );
+    hook_append_w( buf, ARRAY_SIZE( buf ), res.app_id );
+    hook_append_w( buf, ARRAY_SIZE( buf ), L"|deps=" );
+    for (i = 0; i < res.dep_count; i++)
+    {
+        hook_append_w( buf, ARRAY_SIZE( buf ), L"|" );
+        hook_append_w( buf, ARRAY_SIZE( buf ), res.deps[i].name );
+        hook_append_w( buf, ARRAY_SIZE( buf ), L"," );
+        hook_append_w( buf, ARRAY_SIZE( buf ), res.deps[i].minver );
+        hook_append_w( buf, ARRAY_SIZE( buf ), L"," );
+        hook_append_w( buf, ARRAY_SIZE( buf ), res.deps[i].publisher );
+    }
+    HeapFree( GetProcessHeap(), 0, res.deps );
+    if (out && cch) lstrcpynW( out, buf, cch );
+    return TRUE;
+}
+
 static void normalize_fw_full_name( const WCHAR *folder, const WCHAR *pub, WCHAR *out_full, DWORD cch )
 {
-    const WCHAR *u1, *u2, *u3;
+    const WCHAR *p, *u1 = NULL, *u2 = NULL, *u3 = NULL;
     WCHAR pub_id[16];
 
     lstrcpynW( out_full, folder, cch );
-    u1 = wcschr( folder, '_' );
-    u2 = u1 ? wcschr( u1 + 1, '_' ) : NULL;
-    u3 = u2 ? wcschr( u2 + 1, '_' ) : NULL;
+    for (p = folder; *p && !u3; p++)
+    {
+        if (*p != '_') continue;
+        if (!u1) u1 = p;
+        else if (!u2) u2 = p;
+        else u3 = p;
+    }
     if (u1 && u2 && !u3)
     {
         if (pub && pub[0]) sha256_publisher_id( pub, pub_id );
@@ -1761,11 +1944,16 @@ static void normalize_fw_full_name( const WCHAR *folder, const WCHAR *pub, WCHAR
 
 static int auto_dep_arch_score( const WCHAR *name )
 {
-    const WCHAR *p1 = wcschr( name, '_' );
-    const WCHAR *p2 = p1 ? wcschr( p1 + 1, '_' ) : NULL;
-    const WCHAR *p3 = p2 ? wcschr( p2 + 1, '_' ) : NULL;
+    const WCHAR *p, *p1 = NULL, *p2 = NULL, *p3 = NULL;
     SIZE_T alen;
 
+    for (p = name; *p && !p3; p++)
+    {
+        if (*p != '_') continue;
+        if (!p1) p1 = p;
+        else if (!p2) p2 = p;
+        else p3 = p;
+    }
     if (!p2) return 2;
     p2++;
     alen = p3 ? (SIZE_T)(p3 - p2) : wcslen( p2 );
@@ -1817,7 +2005,7 @@ static const WCHAR *auto_dep_ver( const WCHAR *full, SIZE_T dep_len )
     const WCHAR *v = full + dep_len;
     if (*v != '_') return L"";
     v++;
-    if (wcschr( v, '_' ) == v) return L"";
+    if (*v == '_') return L"";
     return v;
 }
 
@@ -1976,12 +2164,13 @@ static BOOL WINAPI init_appmodel_auto_identity( INIT_ONCE *once, void *param, vo
     WCHAR exe_path[MAX_PATH], exe_dir[MAX_PATH], exe_name[288], manifest_path[MAX_PATH + 32];
     WCHAR id_name[256] = {0}, id_pub[512] = {0}, id_ver[64] = {0}, id_arch[64] = L"neutral", id_res[64] = {0};
     WCHAR app_id[128] = L"App", reg_full[512] = {0}, reg_path[MAX_PATH] = {0}, reg_aumid[384] = {0};
+    struct manifest_parse_result parse;
     WCHAR *slash, *xml_w = NULL;
-    const WCHAR *tag, *tag_end, *cur;
     HANDLE hfile;
     DWORD size, read_bytes = 0, wlen;
     char *raw = NULL;
     BOOL need_reg_write = FALSE;
+    UINT32 i;
 
     size = GetModuleFileNameW( 0, exe_path, ARRAY_SIZE(exe_path) );
     if (!size || size >= ARRAY_SIZE(exe_path)) return TRUE;
@@ -2048,49 +2237,25 @@ static BOOL WINAPI init_appmodel_auto_identity( INIT_ONCE *once, void *param, vo
     HeapFree( GetProcessHeap(), 0, raw );
     if (!xml_w) return TRUE;
 
-    if ((tag = xml_next_tag_w( xml_w, L"Identity", &tag_end )))
+    xml_parse_manifest_w( xml_w, exe_name, &parse );
+
+    if (parse.has_identity)
     {
-        xml_tag_attr_w( tag, tag_end, L"Name", id_name, ARRAY_SIZE(id_name) );
-        xml_tag_attr_w( tag, tag_end, L"Publisher", id_pub, ARRAY_SIZE(id_pub) );
-        xml_tag_attr_w( tag, tag_end, L"Version", id_ver, ARRAY_SIZE(id_ver) );
-        xml_tag_attr_w( tag, tag_end, L"ProcessorArchitecture", id_arch, ARRAY_SIZE(id_arch) );
-        xml_tag_attr_w( tag, tag_end, L"ResourceId", id_res, ARRAY_SIZE(id_res) );
+        lstrcpynW( id_name, parse.id_name, ARRAY_SIZE(id_name) );
+        lstrcpynW( id_pub, parse.id_pub, ARRAY_SIZE(id_pub) );
+        lstrcpynW( id_ver, parse.id_ver, ARRAY_SIZE(id_ver) );
+        lstrcpynW( id_arch, parse.id_arch, ARRAY_SIZE(id_arch) );
+        lstrcpynW( id_res, parse.id_res, ARRAY_SIZE(id_res) );
     }
 
     if (!id_name[0] || !id_ver[0])
     {
+        HeapFree( GetProcessHeap(), 0, parse.deps );
         HeapFree( GetProcessHeap(), 0, xml_w );
         return TRUE;
     }
 
-    cur = xml_w;
-    {
-        BOOL got_first = FALSE;
-        while ((tag = xml_next_tag_w( cur, L"Application", &tag_end )))
-        {
-            WCHAR cand_id[128] = {0}, cand_exe[256] = {0}, *p;
-            if (xml_tag_attr_w( tag, tag_end, L"Id", cand_id, ARRAY_SIZE(cand_id) ) && cand_id[0])
-            {
-                if (!got_first)
-                {
-                    lstrcpynW( app_id, cand_id, ARRAY_SIZE(app_id) );
-                    got_first = TRUE;
-                }
-                if (xml_tag_attr_w( tag, tag_end, L"Executable", cand_exe, ARRAY_SIZE(cand_exe) ) && cand_exe[0])
-                {
-                    p = wcsrchr( cand_exe, '\\' );
-                    if (!p) p = wcsrchr( cand_exe, '/' );
-                    p = p ? p + 1 : cand_exe;
-                    if (!wcsicmp( p, exe_name ))
-                    {
-                        lstrcpynW( app_id, cand_id, ARRAY_SIZE(app_id) );
-                        break;
-                    }
-                }
-            }
-            cur = tag_end + 1;
-        }
-    }
+    lstrcpynW( app_id, parse.app_id, ARRAY_SIZE(app_id) );
 
     sha256_publisher_id( id_pub, appmodel_auto_cache.publisher_id );
     lstrcpynW( appmodel_auto_cache.exe, exe_name, ARRAY_SIZE(appmodel_auto_cache.exe) );
@@ -2115,26 +2280,17 @@ static BOOL WINAPI init_appmodel_auto_identity( INIT_ONCE *once, void *param, vo
     lstrcatW( appmodel_auto_cache.aumid, L"!" );
     lstrcatW( appmodel_auto_cache.aumid, app_id );
 
-    cur = xml_w;
-    while (appmodel_auto_cache.fw_count < ARRAY_SIZE(appmodel_auto_cache.fw_full) &&
-           (tag = xml_next_tag_w( cur, L"PackageDependency", &tag_end )))
+    for (i = 0; i < parse.dep_count && appmodel_auto_cache.fw_count < ARRAY_SIZE(appmodel_auto_cache.fw_full); i++)
     {
-        WCHAR dep_name[256] = {0}, dep_minver[64] = {0}, dep_pub[512] = {0};
-        if (xml_tag_attr_w( tag, tag_end, L"Name", dep_name, ARRAY_SIZE(dep_name) ) && dep_name[0])
+        UINT32 idx = appmodel_auto_cache.fw_count;
+        if (resolve_auto_dependency( exe_dir, parse.deps[i].name, parse.deps[i].minver, parse.deps[i].publisher,
+                                     appmodel_auto_cache.fw_path[idx], ARRAY_SIZE(appmodel_auto_cache.fw_path[idx]),
+                                     appmodel_auto_cache.fw_full[idx], ARRAY_SIZE(appmodel_auto_cache.fw_full[idx]) ))
         {
-            UINT32 idx = appmodel_auto_cache.fw_count;
-            xml_tag_attr_w( tag, tag_end, L"MinVersion", dep_minver, ARRAY_SIZE(dep_minver) );
-            xml_tag_attr_w( tag, tag_end, L"Publisher", dep_pub, ARRAY_SIZE(dep_pub) );
-            if (resolve_auto_dependency( exe_dir, dep_name, dep_minver, dep_pub,
-                                         appmodel_auto_cache.fw_path[idx], ARRAY_SIZE(appmodel_auto_cache.fw_path[idx]),
-                                         appmodel_auto_cache.fw_full[idx], ARRAY_SIZE(appmodel_auto_cache.fw_full[idx]) ))
-            {
-                appmodel_auto_cache.fw_count++;
-            }
+            appmodel_auto_cache.fw_count++;
         }
-        cur = tag_end + 1;
     }
-
+    HeapFree( GetProcessHeap(), 0, parse.deps );
     HeapFree( GetProcessHeap(), 0, xml_w );
     appmodel_auto_cache.valid = TRUE;
 

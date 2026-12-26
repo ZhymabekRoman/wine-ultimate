@@ -211,6 +211,10 @@ static inline int FUNC_NAME(pf_output_format_wstr)(FUNC_NAME(puts_clbk) pf_puts,
     if(flags->Precision>=0 && flags->Precision<len)
         len = flags->Precision;
 
+    /* No sign or padding width: skip both fill calls (no output change). */
+    if(!flags->Sign && flags->FieldLength <= len)
+        return FUNC_NAME(pf_output_wstr)(pf_puts, puts_ctx, str, len, locale);
+
     r = FUNC_NAME(pf_fill)(pf_puts, puts_ctx, len, flags, TRUE);
     ret = r;
     if(r >= 0) {
@@ -240,6 +244,9 @@ static inline int FUNC_NAME(pf_output_format_str)(FUNC_NAME(puts_clbk) pf_puts, 
 
     if(flags->Precision>=0 && flags->Precision<len)
         len = flags->Precision;
+
+    if(!flags->Sign && flags->FieldLength <= len)
+        return FUNC_NAME(pf_output_str)(pf_puts, puts_ctx, str, len, locale);
 
     r = FUNC_NAME(pf_fill)(pf_puts, puts_ctx, len, flags, TRUE);
     ret = r;

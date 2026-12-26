@@ -862,8 +862,58 @@ static void test_package_name_parsers(void)
     ok( family_from_full( few_sep, &len, fam ) == ERROR_INVALID_PARAMETER, "short family name accepted\n" );
 }
 
+static void test_manifest_xml_parser(void)
+{
+    typedef BOOL (WINAPI *parse_fn)( const WCHAR *xml, const WCHAR *exe, WCHAR *out, DWORD cch );
+    static const WCHAR manifest1[] =
+        L"<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n"
+        L"<Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\">\r\n"
+        L"  <Identity Name=\"Test.Pkg\" Publisher=\"CN=Test\" Version=\"1.2.3.4\" "
+        L"ProcessorArchitecture=\"x64\" ResourceId=\"res\" />\r\n"
+        L"  <mp:PhoneIdentity PhoneProductId=\"00000000-0000-0000-0000-000000000000\" />\r\n"
+        L"  <Applications>\r\n"
+        L"    <Application Id=\"App1\" Executable=\"bin\\Other.exe\" />\r\n"
+        L"    <Application Id=\"App2\" Executable=\"dir\\\\MyApp.exe\" />\r\n"
+        L"    <Application Id='App3' Executable='MyApp.exe' />\r\n"
+        L"  </Applications>\r\n"
+        L"  <Dependencies>\r\n"
+        L"    <PackageDependency Name=\"Microsoft.UI.Xaml\" MinVersion=\"2.0.0.0\" Publisher=\"CN=Microsoft\" />\r\n"
+        L"    <PackageDependency MinVersion=\"9.9.9.9\" Publisher=\"CN=Skip\" />\r\n"
+        L"    <PackageDependency Name='Second.Dep' MinVersion='1.0' Publisher='CN=Two' />\r\n"
+        L"  </Dependencies>\r\n"
+        L"</Package>\r\n";
+    static const WCHAR manifest2[] =
+        L"<Package><Identity Name=\"A\" Version=\"1.0\" />"
+        L"<Application Id=\"Only\" Executable=\"other.exe\"/>"
+        L"<PackageDependency Name=\"Late.Dep\" MinVersion=\"5.0\" Publisher=\"CN=X\" />"
+        L"</Package>";
+    static const WCHAR manifest3[] = L"<Package><NotIdentity Name=\"No\"/></Package>";
+    parse_fn parse = (void *)kb_export( "WINE_kernelbase_test_manifest_parse" );
+    WCHAR out[2048];
+
+    ok( parse != NULL, "manifest parser hook unavailable\n" );
+    if (!parse) return;
+
+    ok( parse( manifest1, L"MyApp.exe", out, ARRAY_SIZE(out) ),
+        "parse manifest1 failed\n" );
+    ok( !wcscmp( out, L"id=Test.Pkg|pub=CN=Test|ver=1.2.3.4|arch=x64|res=res|app=App2|"
+                      L"deps=|Microsoft.UI.Xaml,2.0.0.0,CN=Microsoft|Second.Dep,1.0,CN=Two" ),
+        "manifest1 got %s\n", debugstr_w( out ) );
+
+    ok( parse( manifest2, L"MyApp.exe", out, ARRAY_SIZE(out) ),
+        "parse manifest2 failed\n" );
+    ok( !wcscmp( out, L"id=A|pub=|ver=1.0|arch=neutral|res=|app=Only|deps=|Late.Dep,5.0,CN=X" ),
+        "manifest2 got %s\n", debugstr_w( out ) );
+
+    ok( parse( manifest3, L"MyApp.exe", out, ARRAY_SIZE(out) ),
+        "parse manifest3 failed\n" );
+    ok( !wcscmp( out, L"id=|pub=|ver=|arch=neutral|res=|app=App|deps=" ),
+        "manifest3 got %s\n", debugstr_w( out ) );
+}
+
 START_TEST( package )
 {
+    test_manifest_xml_parser();
     test_package_name_parsers();
     if (set_test_exe_reg( PKG_PATH ))
     {

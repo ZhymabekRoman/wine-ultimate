@@ -21,6 +21,7 @@
 
 #include "windef.h"
 #include "winbase.h"
+#include "winnls.h"
 #include "winuser.h"
 #include "appmodel.h"
 
@@ -2644,6 +2645,72 @@ done:
     WindowsDeleteString( str );
 }
 
+static void test_pri_scoring_cache(void)
+{
+    typedef BOOL (WINAPI *path_join_fn)(const WCHAR *, const WCHAR *, const WCHAR *, const WCHAR *, WCHAR *, DWORD);
+    typedef INT (WINAPI *qual_score_fn)(const WCHAR *, const WCHAR *, const WCHAR *, const WCHAR *);
+    typedef BOOL (WINAPI *pick_fn)(const WCHAR *, const WCHAR *, DWORD *, DWORD *);
+    HMODULE mod = LoadLibraryW(L"twinapi.appcore.dll");
+    path_join_fn path_join;
+    qual_score_fn qual_score;
+    pick_fn pick;
+    WCHAR dst[64], def_lang[85], prefix[85];
+    DWORD new_best = ~0u, old_best = ~0u;
+    const WCHAR *dash;
+    SIZE_T plen;
+
+    ok(mod != NULL, "LoadLibraryW failed\n");
+    if (!mod) return;
+    path_join = (void *)GetProcAddress(mod, "WINE_twinapi_test_path_join");
+    qual_score = (void *)GetProcAddress(mod, "WINE_twinapi_test_pri_qual_score");
+    pick = (void *)GetProcAddress(mod, "WINE_twinapi_test_pri_pick");
+    ok(path_join && qual_score && pick, "missing PRI test hooks\n");
+    if (!path_join || !qual_score || !pick) return;
+
+    ok(path_join(L"C:\\dir", L"\\", L"key", NULL, dst, ARRAY_SIZE(dst)) &&
+       !wcscmp(dst, L"C:\\dir\\key"), "join sep got %s\n", debugstr_w(dst));
+    ok(path_join(L"Resources\\", NULL, L"Key", NULL, dst, ARRAY_SIZE(dst)) &&
+       !wcscmp(dst, L"Resources\\Key"), "join plain got %s\n", debugstr_w(dst));
+    ok(path_join(L"C:\\dir", L"\\", L"name", L".pri", dst, ARRAY_SIZE(dst)) &&
+       !wcscmp(dst, L"C:\\dir\\name.pri"), "join tail got %s\n", debugstr_w(dst));
+    ok(path_join(L"C:\\d", L"\\..", L"\\resources.pri", NULL, dst, ARRAY_SIZE(dst)) &&
+       !wcscmp(dst, L"C:\\d\\..\\resources.pri"), "join dotdot got %s\n", debugstr_w(dst));
+    ok(!path_join(L"abc", L"\\", L"de", NULL, dst, 6), "join exact-cap accepted\n");
+    ok(path_join(L"abc", L"\\", L"de", NULL, dst, 7) && !wcscmp(dst, L"abc\\de"), "join exact-fit failed\n");
+    ok(!path_join(L"", NULL, L"", NULL, dst, ARRAY_SIZE(dst)), "join empty accepted\n");
+
+    ok(qual_score(L"Language", L"*", NULL, NULL) == 1, "star qualifier score\n");
+    ok(qual_score(L"Language", L"en-US", L"Language", L"en-US") == 2, "exact ctx match score\n");
+    ok(qual_score(L"Language", L"en", L"Language", L"en-US") == 0, "ctx mismatch score\n");
+    ok(qual_score(L"AltForm", L"long", L"Language", L"en-US") == 1, "absent type score\n");
+
+    if (!GetUserDefaultLocaleName(def_lang, ARRAY_SIZE(def_lang)) || !def_lang[0])
+        lstrcpyW(def_lang, L"en-US");
+    ok(qual_score(L"Language", def_lang, NULL, NULL) == 2, "default locale exact score\n");
+    dash = wcschr(def_lang, '-');
+    if (dash)
+    {
+        plen = dash - def_lang;
+        memcpy(prefix, def_lang, plen * sizeof(WCHAR));
+        prefix[plen] = 0;
+        ok(qual_score(L"Language", prefix, NULL, NULL) == 1, "default locale prefix score\n");
+    }
+    ok(qual_score(L"Language", L"zz-ZZ", NULL, NULL) == 0, "default locale mismatch score\n");
+    ok(qual_score(L"Language", def_lang, L"AltForm", L"long") == 2, "ctx without language score\n");
+    ok(qual_score(L"Language", L"zz-ZZ", L"AltForm", L"long") == 0, "ctx without language mismatch\n");
+
+    new_best = old_best = ~0u;
+    ok(pick(L"fr", L"long", &new_best, &old_best) && new_best == old_best && new_best == 2,
+       "pick ctx fr/long new %u old %u\n", new_best, old_best);
+    new_best = old_best = ~0u;
+    ok(pick(L"en", NULL, &new_best, &old_best) && new_best == old_best && new_best == 1,
+       "pick ctx en new %u old %u\n", new_best, old_best);
+    new_best = old_best = ~0u;
+    ok(pick(L"en-US", L"long", &new_best, &old_best) && new_best == old_best && new_best == 0,
+       "pick ctx both new %u old %u\n", new_best, old_best);
+    FreeLibrary(mod);
+}
+
 START_TEST(twinapi)
 {
     HRESULT hr;
@@ -2667,6 +2734,7 @@ START_TEST(twinapi)
     test_ToastNotificationManager();
     test_ToastNotification();
     test_ToastNotificationShowXml();
+    test_pri_scoring_cache();
 
     RoUninitialize();
 }

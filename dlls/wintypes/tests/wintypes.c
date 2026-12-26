@@ -2196,7 +2196,7 @@ static void test_Uri(void)
     static const WCHAR raw_uri[] = L"https://example.com:8443/path?k=v#frag";
     IActivationFactory *factory = NULL;
     IUriRuntimeClassFactory *uri_factory = NULL;
-    IUriRuntimeClass *uri = NULL;
+    IUriRuntimeClass *uri = NULL, *uri2 = NULL;
     IStringable *stringable = NULL;
     IWeakReferenceSource *wrs = NULL;
     IWeakReference *wr = NULL;
@@ -2271,6 +2271,72 @@ static void test_Uri(void)
                                          MSHLFLAGS_NORMAL, &msize );
         ok( hr == S_OK && msize > 0, "GetMarshalSizeMax got %#lx, size %lu.\n", hr, msize );
         IMarshal_Release( marshal );
+    }
+
+    /* AbsoluteUri strips the fragment but keeps an existing query */
+    hr = IUriRuntimeClass_get_AbsoluteUri( uri, &str );
+    ok( hr == S_OK && str != NULL, "AbsoluteUri got %#lx.\n", hr );
+    if (SUCCEEDED( hr ) && str)
+    {
+        const WCHAR *buf = WindowsGetStringRawBuffer( str, NULL );
+        ok( !wcscmp( buf, L"https://example.com:8443/path?k=v" ), "AbsoluteUri got %s.\n",
+            debugstr_w( buf ) );
+        WindowsDeleteString( str );
+        str = NULL;
+    }
+
+    {
+        static const WCHAR raw_query[] = L"https://example.com/a?q=1";
+        static const WCHAR raw_host[] = L"https://example.com";
+        HSTRING in;
+        INT32 port;
+        hr = WindowsCreateString( raw_query, lstrlenW( raw_query ), &in );
+        ok( hr == S_OK, "CreateString query got %#lx.\n", hr );
+        hr = IUriRuntimeClassFactory_CreateUri( uri_factory, in, &uri2 );
+        WindowsDeleteString( in );
+        ok( hr == S_OK && uri2 != NULL, "CreateUri query got %#lx.\n", hr );
+        if (uri2)
+        {
+            hr = IUriRuntimeClass_get_AbsoluteUri( uri2, &str );
+            ok( hr == S_OK && str && !wcscmp( WindowsGetStringRawBuffer( str, NULL ), raw_query ),
+                "AbsoluteUri query got %#lx %s.\n", hr,
+                str ? debugstr_w( WindowsGetStringRawBuffer( str, NULL ) ) : "(null)" );
+            if (str) WindowsDeleteString( str );
+            str = NULL;
+            hr = IUriRuntimeClass_get_Path( uri2, &str );
+            ok( hr == S_OK && str && !wcscmp( WindowsGetStringRawBuffer( str, NULL ), L"/a" ),
+                "Path query got %#lx %s.\n", hr,
+                str ? debugstr_w( WindowsGetStringRawBuffer( str, NULL ) ) : "(null)" );
+            if (str) WindowsDeleteString( str );
+            str = NULL;
+            hr = IUriRuntimeClass_get_Port( uri2, &port );
+            ok( hr == S_OK && port == 443, "Port (https default) got %#lx %d.\n", hr, port );
+            IUriRuntimeClass_Release( uri2 );
+            uri2 = NULL;
+        }
+
+        hr = WindowsCreateString( raw_host, lstrlenW( raw_host ), &in );
+        ok( hr == S_OK, "CreateString host got %#lx.\n", hr );
+        hr = IUriRuntimeClassFactory_CreateUri( uri_factory, in, &uri2 );
+        WindowsDeleteString( in );
+        ok( hr == S_OK && uri2 != NULL, "CreateUri host got %#lx.\n", hr );
+        if (uri2)
+        {
+            hr = IUriRuntimeClass_get_Path( uri2, &str );
+            ok( hr == S_OK && str && !wcscmp( WindowsGetStringRawBuffer( str, NULL ), L"/" ),
+                "authority-only Path got %#lx %s.\n", hr,
+                str ? debugstr_w( WindowsGetStringRawBuffer( str, NULL ) ) : "(null)" );
+            if (str) WindowsDeleteString( str );
+            str = NULL;
+            hr = IUriRuntimeClass_get_Host( uri2, &str );
+            ok( hr == S_OK && str && !wcscmp( WindowsGetStringRawBuffer( str, NULL ), L"example.com" ),
+                "authority-only Host got %#lx %s.\n", hr,
+                str ? debugstr_w( WindowsGetStringRawBuffer( str, NULL ) ) : "(null)" );
+            if (str) WindowsDeleteString( str );
+            str = NULL;
+            IUriRuntimeClass_Release( uri2 );
+            uri2 = NULL;
+        }
     }
 
     /* Negative interface probes on Uri instance */

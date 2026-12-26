@@ -1816,12 +1816,34 @@ HRESULT WINAPI StringFromCLSID(REFCLSID clsid, LPOLESTR *str)
 /******************************************************************************
  *            StringFromGUID2        (combase.@)
  */
+static WCHAR *guid_put_hex( WCHAR *p, UINT32 value, unsigned int digits )
+{
+    static const WCHAR hex[] = L"0123456789ABCDEF";
+    unsigned int i;
+
+    for (i = 0; i < digits; i++)
+    {
+        p[digits - 1 - i] = hex[value & 0xf];
+        value >>= 4;
+    }
+    return p + digits;
+}
+
 INT WINAPI StringFromGUID2(REFGUID guid, LPOLESTR str, INT cmax)
 {
+    WCHAR *p = str;
+    unsigned int i;
+
     if (!guid || cmax < CHARS_IN_GUID) return 0;
-    swprintf(str, CHARS_IN_GUID, L"{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", guid->Data1,
-            guid->Data2, guid->Data3, guid->Data4[0], guid->Data4[1], guid->Data4[2], guid->Data4[3],
-            guid->Data4[4], guid->Data4[5], guid->Data4[6], guid->Data4[7]);
+    *p++ = '{';
+    p = guid_put_hex( p, guid->Data1, 8 ); *p++ = '-';
+    p = guid_put_hex( p, guid->Data2, 4 ); *p++ = '-';
+    p = guid_put_hex( p, guid->Data3, 4 ); *p++ = '-';
+    p = guid_put_hex( p, guid->Data4[0], 2 );
+    p = guid_put_hex( p, guid->Data4[1], 2 ); *p++ = '-';
+    for (i = 2; i < 8; i++) p = guid_put_hex( p, guid->Data4[i], 2 );
+    *p++ = '}';
+    *p = 0;
     return CHARS_IN_GUID;
 }
 

@@ -3046,6 +3046,19 @@ static void test_dll_dir_path_cache(void)
     if (pathbuf) HeapFree(GetProcessHeap(), 0, pathbuf);
 }
 
+static void test_string_from_guid2(void)
+{
+    GUID guid = {0x12345678, 0x9abc, 0xdef0, {0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0}};
+    WCHAR buf[64];
+
+    memset(buf, 0xcc, sizeof(buf));
+    ok(StringFromGUID2(&guid, buf, ARRAY_SIZE(buf)) == 39, "StringFromGUID2 length\n");
+    ok(!wcscmp(buf, L"{12345678-9ABC-DEF0-1234-56789ABCDEF0}"), "StringFromGUID2 got %s\n",
+       debugstr_w(buf));
+    ok(StringFromGUID2(NULL, buf, ARRAY_SIZE(buf)) == 0, "NULL guid accepted\n");
+    ok(StringFromGUID2(&guid, buf, 38) == 0, "short buffer accepted\n");
+}
+
 START_TEST(roapi)
 {
     BOOL ret;
@@ -3067,6 +3080,7 @@ START_TEST(roapi)
     load_resource(L"wine.combase.test.dll");
 
     test_dll_dir_path_cache();
+    test_string_from_guid2();
     test_implicit_mta();
     test_ActivationFactories();
     /* Before test_resources_core_activation_route: that test crashes the

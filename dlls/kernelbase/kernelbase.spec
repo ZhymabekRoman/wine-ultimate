@@ -1849,3 +1849,4 @@
 @ stdcall lstrlenW(wstr) KERNELBASE_lstrlenW
 # @ stub time
 # @ stub wprintf
+@ stdcall WINE_kernelbase_test_manifest_parse(wstr wstr ptr long)

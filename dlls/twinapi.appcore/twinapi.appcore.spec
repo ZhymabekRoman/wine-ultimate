@@ -123,5 +123,8 @@
 @ stub PsmWaitForAppResume
 @ stdcall RegisterAppConstrainedChangeNotification(ptr ptr ptr)
 @ stdcall RegisterAppStateChangeNotification(ptr ptr ptr)
+@ stdcall WINE_twinapi_test_path_join(wstr wstr wstr wstr ptr long)
+@ stdcall WINE_twinapi_test_pri_qual_score(wstr wstr wstr wstr long)
+@ stdcall WINE_twinapi_test_pri_pick(wstr wstr ptr ptr)
 @ stdcall UnregisterAppConstrainedChangeNotification(ptr)
 @ stdcall UnregisterAppStateChangeNotification(ptr)

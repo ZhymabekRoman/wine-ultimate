@@ -93,6 +93,7 @@ struct windows_uri
 
     WCHAR *raw;
     WCHAR *scheme, *user, *password, *host, *path, *query, *fragment, *extension;
+    SIZE_T absolute_len;
     INT32 port;
 };
 
@@ -137,8 +138,14 @@ static void uri_parse( struct windows_uri *impl )
 
     /* fragment, then query: both keep their leading delimiter (Windows semantics) */
     {
-        const WCHAR *hash = wcschr( raw, '#' );
-        const WCHAR *quest = wcschr( raw, '?' );
+        const WCHAR *hash = NULL, *quest = NULL, *scan;
+
+        for (scan = raw; *scan && !(hash && quest); scan++)
+        {
+            if (*scan == '#' && !hash) hash = scan;
+            else if (*scan == '?' && !quest) quest = scan;
+        }
+        impl->absolute_len = hash ? (SIZE_T)(hash - raw) : (SIZE_T)(scan - raw);
 
         if (hash)
         {
@@ -223,7 +230,7 @@ static void uri_parse( struct windows_uri *impl )
             while (*q >= '0' && *q <= '9') value = value * 10 + (*q++ - '0');
             impl->port = value;
         }
-        path = wcschr( aend, '/' );
+        path = *aend ? (WCHAR *)aend : NULL;
         }
     }
     else
@@ -632,9 +639,8 @@ URI_GETTER( Query, query )
 static HRESULT WINAPI uri_get_AbsoluteUri( IUriRuntimeClass *iface, HSTRING *value )
 {
     struct windows_uri *impl = impl_from_IUriRuntimeClass( iface );
-    const WCHAR *hash = wcschr( impl->raw, '#' );
 
-    return WindowsCreateString( impl->raw, hash ? hash - impl->raw : lstrlenW( impl->raw ), value );
+    return WindowsCreateString( impl->raw, impl->absolute_len, value );
 }
 
 static HRESULT create_www_form_url_decoder( HSTRING query, IWwwFormUrlDecoderRuntimeClass **out );
@@ -1825,8 +1831,12 @@ static HRESULT create_www_form_url_decoder( HSTRING query, IWwwFormUrlDecoderRun
         if (*raw == L'?') raw++;
         while (*raw)
         {
-            const WCHAR *amp = wcschr( raw, L'&' );
-            size_t seg_len = amp ? (size_t)(amp - raw) : wcslen( raw );
+            const WCHAR *amp;
+            size_t seg_len;
+
+            for (amp = raw; *amp && *amp != L'&'; amp++);
+            seg_len = (size_t)(amp - raw);
+            if (!*amp) amp = NULL;
             if (seg_len > 0)
             {
                 const WCHAR *eq = wmemchr( raw, L'=', seg_len );

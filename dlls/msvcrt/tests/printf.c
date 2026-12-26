@@ -1145,8 +1145,50 @@ static void test__get_output_format(void)
     ok(ret == _TWO_DIGIT_EXPONENT, "got %d\n", ret);
 }
 
+static void test_string_format_no_padding(void)
+{
+    char buf[64];
+    WCHAR wbuf[64];
+    int ret;
+
+    ret = snprintf(buf, sizeof(buf), "%s", "abc");
+    ok(ret == 3 && !strcmp(buf, "abc"), "plain %%s ret %d buf %s\n", ret, buf);
+
+    ret = snprintf(buf, sizeof(buf), "%.2s", "abcd");
+    ok(ret == 2 && !strcmp(buf, "ab"), "precision %%s ret %d buf %s\n", ret, buf);
+
+    ret = snprintf(buf, sizeof(buf), "%6s", "abc");
+    ok(ret == 6 && !strcmp(buf, "   abc"), "width %%s ret %d buf %s\n", ret, buf);
+
+    ret = snprintf(buf, sizeof(buf), "%-6s", "abc");
+    ok(ret == 6 && !strcmp(buf, "abc   "), "left width %%s ret %d buf %s\n", ret, buf);
+
+    ret = snprintf(buf, sizeof(buf), "%06s", "abc");
+    ok(ret == 6 && (!strcmp(buf, "   abc") || !strcmp(buf, "000abc")),
+        "zero width %%s ret %d buf %s\n", ret, buf);
+
+    ret = snprintf(buf, sizeof(buf), "%+s", "abc");
+    ok(ret == 3 && !strcmp(buf, "abc"), "plus %%s ret %d buf %s\n", ret, buf);
+
+    ret = swprintf(wbuf, L"%ls", L"abc");
+    ok(ret == 3 && !wcscmp(wbuf, L"abc"), "plain %%ls ret %d buf %s\n", ret, debugstr_w(wbuf));
+
+    ret = swprintf(wbuf, L"%.2ls", L"abcd");
+    ok(ret == 2 && !wcscmp(wbuf, L"ab"), "precision %%ls ret %d buf %s\n", ret, debugstr_w(wbuf));
+
+    ret = swprintf(wbuf, L"%6ls", L"abc");
+    ok(ret == 6 && !wcscmp(wbuf, L"   abc"), "width %%ls ret %d buf %s\n", ret, debugstr_w(wbuf));
+
+    ret = swprintf(wbuf, L"%-6ls", L"abc");
+    ok(ret == 6 && !wcscmp(wbuf, L"abc   "), "left width %%ls ret %d buf %s\n", ret, debugstr_w(wbuf));
+
+    ret = swprintf(wbuf, L"%+ls", L"abc");
+    ok(ret == 3 && !wcscmp(wbuf, L"abc"), "plus %%ls ret %d buf %s\n", ret, debugstr_w(wbuf));
+}
+
 START_TEST(printf)
 {
+    test_string_format_no_padding();
     init();
 
     test_sprintf();

@@ -2450,6 +2450,38 @@ struct resource_loader_impl
     pri_index *scope_pri_index; /* resources of the secondary .pri, if any */
 };
 
+/* Bounded WCHAR concatenation helper for the PRI path builders below: the
+ * formats are plain literal/delimiter joins, so avoid the ucrtbase printf
+ * formatter on every resource lookup (startup issues ~1500 swprintf calls).
+ * Returns TRUE only when the complete string fits, mirroring swprintf() > 0. */
+static BOOL pri_join_path( WCHAR *dst, SIZE_T cch, const WCHAR *a, const WCHAR *sep,
+                           const WCHAR *b, const WCHAR *tail )
+{
+    const WCHAR *p;
+    SIZE_T la = 0, ls = 0, lb = 0, lt = 0, total;
+    WCHAR *out = dst;
+
+    for (p = a; *p; p++) la++;
+    for (p = sep; p && *p; p++) ls++;
+    for (p = b; *p; p++) lb++;
+    for (p = tail; p && *p; p++) lt++;
+    total = la + ls + lb + lt;
+    if (!total || total >= cch) return FALSE;
+
+    for (p = a; *p; p++) *out++ = *p;
+    for (p = sep; p && *p; p++) *out++ = *p;
+    for (p = b; *p; p++) *out++ = *p;
+    for (p = tail; p && *p; p++) *out++ = *p;
+    *out = 0;
+    return TRUE;
+}
+
+BOOL WINAPI WINE_twinapi_test_path_join( const WCHAR *a, const WCHAR *sep, const WCHAR *b,
+                                         const WCHAR *tail, WCHAR *dst, DWORD cch )
+{
+    return pri_join_path( dst, cch, a, sep, b, tail );
+}
+
 static BOOL CALLBACK init_cached_pri( INIT_ONCE *once, void *param, void **context )
 {
     static const WCHAR pri_name[] = L"\\resources.pri";
@@ -2461,18 +2493,18 @@ static BOOL CALLBACK init_cached_pri( INIT_ONCE *once, void *param, void **conte
     if (len && len < ARRAY_SIZE( dir ) && wcsrchr( dir, '\\' ))
     {
         *wcsrchr( dir, '\\' ) = 0;
-        if (swprintf( path, ARRAY_SIZE( path ), L"%ls%ls", dir, pri_name ) > 0 &&
+        if (pri_join_path( path, ARRAY_SIZE( path ), dir, NULL, pri_name, NULL ) &&
             (cached_pri_index = pri_load( path )))
             return TRUE;
 
-        if (swprintf( path, ARRAY_SIZE( path ), L"%ls\\..%ls", dir, pri_name ) > 0 &&
+        if (pri_join_path( path, ARRAY_SIZE( path ), dir, L"\\..", pri_name, NULL ) &&
             (cached_pri_index = pri_load( path )))
             return TRUE;
     }
 
     /* 3) <Package.Current.InstalledLocation>\resources.pri */
     package_installed_location( dir, ARRAY_SIZE( dir ) );
-    if (dir[0] && swprintf( path, ARRAY_SIZE( path ), L"%ls%ls", dir, pri_name ) > 0)
+    if (dir[0] && pri_join_path( path, ARRAY_SIZE( path ), dir, NULL, pri_name, NULL ))
     {
         if ((cached_pri_index = pri_load( path ))) return TRUE;
     }
@@ -2497,13 +2529,13 @@ static pri_index *load_named_pri( const WCHAR *primary )
     if (len && len < ARRAY_SIZE( dir ) && wcsrchr( dir, '\\' ))
     {
         *wcsrchr( dir, '\\' ) = 0;
-        if (swprintf( path, ARRAY_SIZE( path ), L"%ls\\%ls%ls", dir, primary, pri_ext ) > 0 &&
+        if (pri_join_path( path, ARRAY_SIZE( path ), dir, L"\\", primary, pri_ext ) &&
             (idx = pri_load( path )))
             return idx;
     }
 
     package_installed_location( dir, ARRAY_SIZE( dir ) );
-    if (dir[0] && swprintf( path, ARRAY_SIZE( path ), L"%ls\\%ls%ls", dir, primary, pri_ext ) > 0)
+    if (dir[0] && pri_join_path( path, ARRAY_SIZE( path ), dir, L"\\", primary, pri_ext ))
         return pri_load( path );
     return NULL;
 }
@@ -2528,7 +2560,7 @@ static HRESULT pri_lookup_key( const struct resource_loader_impl *impl, const WC
         /* Split-package pri files key candidates under the resource-map name
          * alone ("AppResources\\Key"), the primary package name is only the
          * .pri file selector.  Try <map>\<key> first, then the raw scope. */
-        if (swprintf( full, ARRAY_SIZE( full ), L"%ls\\%ls", impl->map, key ) > 0)
+        if (pri_join_path( full, ARRAY_SIZE( full ), impl->map, L"\\", key, NULL ))
         {
             if (impl->scope_pri_index
                 && pri_lookup( impl->scope_pri_index, full, NULL, 0, namebuf, ARRAY_SIZE( namebuf ), &val, NULL, NULL ))
@@ -2544,7 +2576,7 @@ static HRESULT pri_lookup_key( const struct resource_loader_impl *impl, const WC
                 return hr;
             }
         }
-        if (swprintf( full, ARRAY_SIZE( full ), L"%ls\\%ls", impl->scope, key ) > 0)
+        if (pri_join_path( full, ARRAY_SIZE( full ), impl->scope, L"\\", key, NULL ))
         {
             if (impl->scope_pri_index
                 && pri_lookup( impl->scope_pri_index, full, NULL, 0, namebuf, ARRAY_SIZE( namebuf ), &val, NULL, NULL ))
@@ -2563,7 +2595,7 @@ static HRESULT pri_lookup_key( const struct resource_loader_impl *impl, const WC
     }
     for (i = 0; i < ARRAY_SIZE( scopes ); i++)
     {
-        if (swprintf( full, ARRAY_SIZE( full ), L"%ls%ls", scopes[i], key ) > 0 &&
+        if (pri_join_path( full, ARRAY_SIZE( full ), scopes[i], NULL, key, NULL ) &&
             pri_lookup( cached_pri_index, full, NULL, 0, namebuf, ARRAY_SIZE( namebuf ), &val, NULL, NULL ))
         {
             HRESULT hr = WindowsCreateString( val, (UINT32)lstrlenW( val ), value );
@@ -2575,7 +2607,7 @@ static HRESULT pri_lookup_key( const struct resource_loader_impl *impl, const WC
     for (t = 0; t < top_count; t++)
     {
         if (!pri_top_name( cached_pri_index, t, top, ARRAY_SIZE( top ) ) || !top[0]) continue;
-        if (swprintf( full, ARRAY_SIZE( full ), L"%ls\\%ls", top, key ) > 0 &&
+        if (pri_join_path( full, ARRAY_SIZE( full ), top, L"\\", key, NULL ) &&
             pri_lookup( cached_pri_index, full, NULL, 0, namebuf, ARRAY_SIZE( namebuf ), &val, NULL, NULL ))
         {
             HRESULT hr = WindowsCreateString( val, (UINT32)lstrlenW( val ), value );
@@ -2910,7 +2942,7 @@ static const void *resource_loader2_vtbl[] =
 static HRESULT create_resource_loader( const WCHAR *raw_scope, void **out )
 {
     struct resource_loader_impl *impl;
-    const WCHAR *slash;
+    WCHAR *slash = NULL;
     WCHAR *p;
 
     if (!out) return E_POINTER;
@@ -2923,8 +2955,11 @@ static HRESULT create_resource_loader( const WCHAR *raw_scope, void **out )
     if (raw_scope && raw_scope[0])
     {
         lstrcpynW( impl->scope, raw_scope, ARRAY_SIZE( impl->scope ) );
-        for (p = impl->scope; *p; p++) if (*p == L'/') *p = L'\\';
-        slash = wcschr( impl->scope, L'\\' );
+        for (p = impl->scope; *p; p++)
+        {
+            if (*p == L'/') *p = L'\\';
+            if (*p == L'\\' && !slash) slash = p;
+        }
         impl->map = slash ? slash + 1 : impl->scope;
         if (slash && slash != impl->scope)
         {

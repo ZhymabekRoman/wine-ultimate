@@ -937,6 +937,40 @@ static inline WCHAR *winrt_pri_dataitem_value( pri_index *idx, WORD section, WOR
     }
 }
 
+struct winrt_pri_locale_cache
+{
+    WCHAR lang[85];
+    const WCHAR *dash;
+};
+
+static inline BOOL WINAPI winrt_pri_init_locale( INIT_ONCE *once, void *param, void **context )
+{
+    struct winrt_pri_locale_cache *cache = param;
+    const WCHAR *p;
+
+    if (!GetUserDefaultLocaleName( cache->lang, ARRAY_SIZE( cache->lang ) ) || !cache->lang[0])
+        lstrcpyW( cache->lang, L"en-US" );
+    cache->dash = NULL;
+    for (p = cache->lang; *p; p++)
+    {
+        if (*p == '-')
+        {
+            cache->dash = p;
+            break;
+        }
+    }
+    return TRUE;
+}
+
+static inline const struct winrt_pri_locale_cache *winrt_pri_get_locale_cache( void )
+{
+    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+    static struct winrt_pri_locale_cache cache;
+
+    InitOnceExecuteOnce( &once, winrt_pri_init_locale, &cache, NULL );
+    return &cache;
+}
+
 static inline int winrt_pri_qualifier_score( const pri_qual *ctx, UINT32 ctxcount, const WCHAR *type, const WCHAR *value )
 {
     UINT32 i;
@@ -950,13 +984,11 @@ static inline int winrt_pri_qualifier_score( const pri_qual *ctx, UINT32 ctxcoun
     }
     if (!has_lang && !lstrcmpiW( type, L"Language" ))
     {
-        WCHAR def_lang[85];
-        const WCHAR *dash;
-        if (!GetUserDefaultLocaleName( def_lang, ARRAY_SIZE( def_lang ) ) || !def_lang[0])
-            lstrcpyW( def_lang, L"en-US" );
-        if (!lstrcmpiW( def_lang, value )) return 2;
-        if ((dash = wcschr( def_lang, '-' )) && (size_t)(dash - def_lang) == wcslen( value ) &&
-            !wcsnicmp( def_lang, value, dash - def_lang ))
+        const struct winrt_pri_locale_cache *cache = winrt_pri_get_locale_cache();
+
+        if (!lstrcmpiW( cache->lang, value )) return 2;
+        if (cache->dash && (size_t)(cache->dash - cache->lang) == wcslen( value ) &&
+            !wcsnicmp( cache->lang, value, cache->dash - cache->lang ))
             return 1;
         return 0;
     }
@@ -990,15 +1022,12 @@ static inline void winrt_pri_score_qset( pri_index *idx, WORD qs, const pri_qual
     for (; i < max; i++) prios[i] = 0xffff, scores[i] = -1;
 }
 
-static inline BOOL winrt_pri_better_cand( pri_index *idx, WORD qs_a, WORD qs_b, const pri_qual *ctx, UINT32 ctxcount )
+static inline BOOL winrt_pri_better_score( pri_index *idx, WORD qs_a, WORD qs_b,
+        const WORD *pa, const int *sa, const WORD *pb, const int *sb )
 {
-    WORD pa[WINRT_PRI_QSET_MAX], pb[WINRT_PRI_QSET_MAX];
-    int sa[WINRT_PRI_QSET_MAX], sb[WINRT_PRI_QSET_MAX];
     BOOL bad_a = FALSE, bad_b = FALSE;
     WORD i;
 
-    winrt_pri_score_qset( idx, qs_a, ctx, ctxcount, pa, sa, WINRT_PRI_QSET_MAX );
-    winrt_pri_score_qset( idx, qs_b, ctx, ctxcount, pb, sb, WINRT_PRI_QSET_MAX );
     for (i = 0; i < WINRT_PRI_QSET_MAX; i++)
     {
         if (sa[i] == 0) bad_a = TRUE;
@@ -1012,6 +1041,16 @@ static inline BOOL winrt_pri_better_cand( pri_index *idx, WORD qs_a, WORD qs_b, 
         if (sa[i] != sb[i]) return sb[i] > sa[i];
     }
     return FALSE;
+}
+
+static inline BOOL winrt_pri_better_cand( pri_index *idx, WORD qs_a, WORD qs_b, const pri_qual *ctx, UINT32 ctxcount )
+{
+    WORD pa[WINRT_PRI_QSET_MAX], pb[WINRT_PRI_QSET_MAX];
+    int sa[WINRT_PRI_QSET_MAX], sb[WINRT_PRI_QSET_MAX];
+
+    winrt_pri_score_qset( idx, qs_a, ctx, ctxcount, pa, sa, WINRT_PRI_QSET_MAX );
+    winrt_pri_score_qset( idx, qs_b, ctx, ctxcount, pb, sb, WINRT_PRI_QSET_MAX );
+    return winrt_pri_better_score( idx, qs_a, qs_b, pa, sa, pb, sb );
 }
 
 static inline UINT32 winrt_pri_find_item_by_name( pri_index *idx, const WCHAR *key )
@@ -1036,11 +1075,42 @@ static inline UINT32 winrt_pri_find_item_by_name( pri_index *idx, const WCHAR *k
     return 0xffffffff;
 }
 
+static inline DWORD winrt_pri_pick_candidate( pri_index *idx, DWORD dec, DWORD fc,
+        const pri_qual *ctx, UINT32 ctxcount )
+{
+    DWORD best = 0xffffffff, best_qs = 0xffffffff, j;
+    WORD best_prios[WINRT_PRI_QSET_MAX];
+    int best_scores[WINRT_PRI_QSET_MAX];
+    BOOL have_best = FALSE;
+
+    for (j = 0; j < idx->dec_n[dec]; j++)
+    {
+        WORD qs_idx = idx->idx_tbl[idx->dec_first[dec] + j];
+        WORD prios[WINRT_PRI_QSET_MAX];
+        int scores[WINRT_PRI_QSET_MAX];
+
+        if (qs_idx >= idx->qset_count || fc + j >= idx->cand_count) break;
+        /* Score each qualifier set once instead of rescoring the current best
+         * on every pairwise comparison. */
+        winrt_pri_score_qset( idx, qs_idx, ctx, ctxcount, prios, scores, WINRT_PRI_QSET_MAX );
+        if (!have_best || winrt_pri_better_score( idx, (WORD)best_qs, qs_idx,
+                best_prios, best_scores, prios, scores ))
+        {
+            best = j;
+            best_qs = qs_idx;
+            have_best = TRUE;
+            memcpy( best_prios, prios, sizeof(best_prios) );
+            memcpy( best_scores, scores, sizeof(best_scores) );
+        }
+    }
+    return best;
+}
+
 static inline BOOL winrt_pri_resolve_item( pri_index *idx, UINT32 item, const pri_qual *ctx, UINT32 ctxcount,
                                            WCHAR *name_buf, DWORD name_len, WCHAR **value_out,
                                            pri_qual **quals_out, UINT32 *qcount_out )
 {
-    DWORD dec, fc, best = 0xffffffff, best_qs = 0xffffffff, j;
+    DWORD dec, fc, best;
     WORD k;
     const struct winrt_pri_cand *c;
     pri_qual *qs = NULL;
@@ -1064,16 +1134,7 @@ static inline BOOL winrt_pri_resolve_item( pri_index *idx, UINT32 item, const pr
         return FALSE;
     }
 
-    for (j = 0; j < idx->dec_n[dec]; j++)
-    {
-        WORD qs_idx = idx->idx_tbl[idx->dec_first[dec] + j];
-        if (qs_idx >= idx->qset_count || fc + j >= idx->cand_count) break;
-        if (best == 0xffffffff || winrt_pri_better_cand( idx, (WORD)best_qs, qs_idx, ctx, ctxcount ))
-        {
-            best = j;
-            best_qs = qs_idx;
-        }
-    }
+    best = winrt_pri_pick_candidate( idx, dec, fc, ctx, ctxcount );
     if (best == 0xffffffff) return FALSE;
     c = &idx->cands[fc + best];
 

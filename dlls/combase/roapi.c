@@ -41,6 +41,37 @@ WINE_DEFAULT_DEBUG_CHANNEL(combase);
 
 static const GUID guid_zero = { 0, 0, 0, {0,0,0,0} };
 
+static const WCHAR *find_char_w( const WCHAR *str, WCHAR ch )
+{
+    while (*str && *str != ch) str++;
+    return *str ? str : NULL;
+}
+
+struct out_wstr
+{
+    WCHAR *p;
+    WCHAR *end;
+};
+
+static void out_wstr_init( struct out_wstr *b, WCHAR *dst, SIZE_T cch )
+{
+    b->p = dst;
+    b->end = dst + cch - 1;
+    if (dst && cch) dst[0] = 0;
+}
+
+static void out_wstr_put( struct out_wstr *b, const WCHAR *str )
+{
+    while (b->p < b->end && *str) *b->p++ = *str++;
+    *b->p = 0;
+}
+
+static void out_wstr_put_char( struct out_wstr *b, WCHAR ch )
+{
+    if (b->p < b->end) *b->p++ = ch;
+    *b->p = 0;
+}
+
 static BOOL find_registered_factory(const WCHAR *classid, PFNGETACTIVATIONFACTORY *callback);
 
 /*
@@ -231,7 +262,12 @@ static void seed_interop_projection( const WCHAR *class_name )
     HKEY hkey, hclass;
     GUID guid;
 
-    swprintf( interop_name, ARRAY_SIZE( interop_name ), L"%s%s", interop_prefix, class_name );
+    {
+        struct out_wstr b;
+        out_wstr_init( &b, interop_name, ARRAY_SIZE( interop_name ) );
+        out_wstr_put( &b, interop_prefix );
+        out_wstr_put( &b, class_name );
+    }
     /* Only a usable seed counts as "already projected": a zero or malformed CLSID
      * left by an earlier probe bug must be re-seeded with the real type GUID. */
     if (read_inproc_clsid( HKEY_CURRENT_USER, interop_name, clsid, ARRAY_SIZE( clsid ) ) == S_OK) return;
@@ -1042,7 +1078,12 @@ static HRESULT binder_projection_factory( const WCHAR *class_name, IActivationFa
     DWORD type, size;
     HRESULT hr;
 
-    swprintf( interop_name, ARRAY_SIZE( interop_name ), L"%s%s", interop_prefix, class_name );
+    {
+        struct out_wstr b;
+        out_wstr_init( &b, interop_name, ARRAY_SIZE( interop_name ) );
+        out_wstr_put( &b, interop_prefix );
+        out_wstr_put( &b, class_name );
+    }
     server[0] = 0;
     /* S_FALSE (1) is a MISS, not a failure: FAILED() is false for it, so the miss
      * must be tested explicitly or the seed read below never runs and the caller
@@ -2035,15 +2076,17 @@ static void ensure_dll_dir_in_path(const WCHAR *dll_path, const WCHAR *slash)
             const WCHAR *p = cur_path;
             while (*p)
             {
-                const WCHAR *semi = wcschr(p, ';');
-                size_t seg_len = semi ? (size_t)(semi - p) : wcslen(p);
+                const WCHAR *seg = p;
+                size_t seg_len;
+                while (*seg && *seg != ';') seg++;
+                seg_len = (size_t)(seg - p);
                 if (seg_len == dir_len && _wcsnicmp(p, dir, dir_len) == 0)
                 {
                     found = TRUE;
                     break;
                 }
-                if (!semi) break;
-                p = semi + 1;
+                if (!*seg) break;
+                p = seg + 1;
             }
             if (found)
             {
@@ -2056,7 +2099,12 @@ static void ensure_dll_dir_in_path(const WCHAR *dll_path, const WCHAR *slash)
                 if (new_path)
                 {
                     if (got > 0)
-                        swprintf(new_path, new_len, L"%s;%s", cur_path, dir);
+                    {
+                        memcpy(new_path, cur_path, got * sizeof(WCHAR));
+                        new_path[got] = ';';
+                        memcpy(new_path + got + 1, dir, dir_len * sizeof(WCHAR));
+                        new_path[got + 1 + dir_len] = 0;
+                    }
                     else
                         wcscpy(new_path, dir);
                     ensured = SetEnvironmentVariableW(L"PATH", new_path) != 0;
@@ -2650,7 +2698,7 @@ static BOOL act_route_library( struct activation_route_ctx *ctx )
         {
             if (wcsicmp(library, seed_lib) != 0)
             {
-                HMODULE seed_mod = LoadLibraryExW(seed_lib, NULL, wcschr(seed_lib, '\\') ? LOAD_WITH_ALTERED_SEARCH_PATH : 0);
+                HMODULE seed_mod = LoadLibraryExW(seed_lib, NULL, find_char_w(seed_lib, '\\') ? LOAD_WITH_ALTERED_SEARCH_PATH : 0);
                 if (seed_mod)
                 {
                     PFNGETACTIVATIONFACTORY seed_pfn = (void *)GetProcAddress(seed_mod, "DllGetActivationFactory");
@@ -3120,7 +3168,7 @@ static HRESULT build_element_sig( struct str_buf *buf, const WCHAR **elements, U
 {
     const WCHAR *name = elements[*index];
     UINT32 arity = 0, i;
-    const WCHAR *tick = wcschr( name, L'`' );
+    const WCHAR *tick = find_char_w( name, L'`' );
     char ascii[48];
 
     (*index)++;
@@ -3230,7 +3278,7 @@ HRESULT WINAPI RoGetParameterizedTypeInstanceIID(UINT32 name_element_count, cons
     if (!(buf.data = malloc( buf.size = 128 ))) return E_OUTOFMEMORY;
 
     /* A single non-generic element resolves to the element's own metadata IID. */
-    if (!wcschr( name_elements[0], L'`' ))
+    if (!find_char_w( name_elements[0], L'`' ))
     {
         UINT32 i;
 
@@ -3385,7 +3433,7 @@ HRESULT WINAPI RoGetClassNameAndVersion(HSTRING activatable_class_id, HSTRING *c
     if (!raw)
         return E_INVALIDARG;
 
-    sep = wcschr(raw, L',');
+    sep = find_char_w(raw, L',');
     if (sep && !wcsncmp(sep, L", Version=", 10))
     {
         const WCHAR *p = sep + 10;
@@ -3982,9 +4030,13 @@ static BOOL find_registered_factory(const WCHAR *classid, PFNGETACTIVATIONFACTOR
         const WCHAR *dot = wcsrchr(classid, '.');
         if (dot)
         {
-            int prefix_len = dot - classid + 1;
-            swprintf(synthesized, ARRAY_SIZE(synthesized), L"%.*ls__%lsActivationFactory",
-                     prefix_len, classid, dot + 1);
+            struct out_wstr b;
+            const WCHAR *p;
+            out_wstr_init(&b, synthesized, ARRAY_SIZE(synthesized));
+            for (p = classid; p <= dot; p++) out_wstr_put_char(&b, *p);
+            out_wstr_put(&b, L"__");
+            out_wstr_put(&b, dot + 1);
+            out_wstr_put(&b, L"ActivationFactory");
             have_synthesized = TRUE;
         }
     }
