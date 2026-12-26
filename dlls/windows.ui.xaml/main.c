@@ -46,6 +46,18 @@ static inline BOOL main_wstr_prefix_equal( const WCHAR *s, const WCHAR *lit, UIN
     return TRUE;
 }
 
+/* Phase A4c: main.c factories/statics/inner event args run through
+ * winrt_object.h flat cores.  Objects that historically answered unknown IIDs
+ * with E_NOINTERFACE without consulting the combase tracker resolver keep this
+ * decline hook so the core's tracker arm stays silent. */
+static HRESULT WINAPI main_decline_tracker( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    (void)obj;
+    (void)iid;
+    (void)out;
+    return E_NOINTERFACE;
+}
+
 /* Windows.UI.Xaml.PropertyMetadata */
 static const GUID IID_IPropertyMetadata_WinUI =
     { 0xb3644425, 0x9464, 0x5434, { 0xb0, 0xae, 0xaf, 0xf8, 0xd3, 0x15, 0x9f, 0xe1 } };
@@ -223,8 +235,10 @@ struct property_metadata_factory
     IPropertyMetadataFactory IPropertyMetadataFactory_iface;
     IPropertyMetadataStatics IPropertyMetadataStatics_iface;
     struct factory_rt IReferenceTracker_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static struct property_metadata_factory property_metadata_factory_obj;
 
 static inline struct property_metadata_factory *impl_from_pm_IActivationFactory( IActivationFactory *iface )
 {
@@ -264,57 +278,62 @@ static const void *factory_rt_vtbl[] =
     factory_rt_ok, /* PegFromTrackerSource */
 };
 
+static const struct winrt_flat_face_entry pm_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct property_metadata_factory, IActivationFactory_iface ) },
+    { &IID_IPropertyMetadataFactory, offsetof( struct property_metadata_factory, IPropertyMetadataFactory_iface ) },
+    { &IID_IPropertyMetadataFactory_WinUI, offsetof( struct property_metadata_factory, IPropertyMetadataFactory_iface ) },
+    { &IID_IPropertyMetadataStatics, offsetof( struct property_metadata_factory, IPropertyMetadataStatics_iface ) },
+    { &IID_IPropertyMetadataStatics_WinUI, offsetof( struct property_metadata_factory, IPropertyMetadataStatics_iface ) },
+    { &IID_IReferenceTracker_wine, offsetof( struct property_metadata_factory, IReferenceTracker_iface ) },
+};
+static const struct winrt_type pm_factory_type =
+{
+    "Windows.UI.Xaml.PropertyMetadata",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, /* activation/destroy remain in the legacy vtbl callbacks */
+    NULL, 0, /* tracker decline hook is set after init */
+    pm_factory_faces, ARRAY_SIZE( pm_factory_faces ),
+};
+
+static struct winrt_obj *pm_factory_core( void *iface )
+{
+    if (iface == (void *)&property_metadata_factory_obj.IActivationFactory_iface ||
+        iface == (void *)&property_metadata_factory_obj.IPropertyMetadataFactory_iface ||
+        iface == (void *)&property_metadata_factory_obj.IPropertyMetadataStatics_iface)
+        return &property_metadata_factory_obj.core;
+    return NULL;
+}
+
 static HRESULT WINAPI pm_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
-    struct property_metadata_factory *impl = impl_from_pm_IActivationFactory( iface );
+    struct winrt_obj *core = pm_factory_core( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
+    if (!core)
     {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
+        if (out) *out = NULL;
+        return E_NOINTERFACE;
     }
-    if (IsEqualGUID( iid, &IID_IPropertyMetadataFactory ) ||
-        IsEqualGUID( iid, &IID_IPropertyMetadataFactory_WinUI ))
-    {
-        *out = &impl->IPropertyMetadataFactory_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IPropertyMetadataStatics ) ||
-        IsEqualGUID( iid, &IID_IPropertyMetadataStatics_WinUI ))
-    {
-        *out = &impl->IPropertyMetadataStatics_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-    {
-        *out = &impl->IReferenceTracker_iface;
-        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( core, iface, iid, out );
 }
 
 static ULONG WINAPI pm_factory_AddRef( IActivationFactory *iface )
 {
-    struct property_metadata_factory *impl = impl_from_pm_IActivationFactory( iface );
-    return InterlockedIncrement( &impl->ref );
+    struct winrt_obj *core = pm_factory_core( iface );
+    ULONG ref = core ? winrt_obj_addref( core ) : 2;
+    TRACE( "iface %p ref %lu.\n", iface, ref );
+    return ref;
 }
 
 static ULONG WINAPI pm_factory_Release( IActivationFactory *iface )
 {
-    struct property_metadata_factory *impl = impl_from_pm_IActivationFactory( iface );
-    return InterlockedDecrement( &impl->ref );
+    struct winrt_obj *core = pm_factory_core( iface );
+    ULONG ref = core ? winrt_obj_release( core ) : 1;
+    TRACE( "iface %p ref %lu.\n", iface, ref );
+    return ref;
 }
 
 static HRESULT WINAPI pm_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
@@ -457,7 +476,6 @@ static struct property_metadata_factory property_metadata_factory_obj =
     {&pm_metadata_factory_vtbl},
     {&pm_metadata_statics_vtbl},
     {factory_rt_vtbl, &property_metadata_factory_obj.IActivationFactory_iface},
-    1,
 };
 IActivationFactory *property_metadata_factory = &property_metadata_factory_obj.IActivationFactory_iface;
 
@@ -645,58 +663,65 @@ struct dependency_property_factory
     IActivationFactory IActivationFactory_iface;
     IDependencyPropertyStatics IDependencyPropertyStatics_iface;
     struct factory_rt IReferenceTracker_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static struct dependency_property_factory dependency_property_factory_obj;
 
 static inline struct dependency_property_factory *impl_from_dp_IActivationFactory( IActivationFactory *iface )
 {
     return CONTAINING_RECORD( iface, struct dependency_property_factory, IActivationFactory_iface );
 }
 
+static const struct winrt_flat_face_entry dp_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct dependency_property_factory, IActivationFactory_iface ) },
+    { &IID_IDependencyPropertyStatics, offsetof( struct dependency_property_factory, IDependencyPropertyStatics_iface ) },
+    { &IID_IDependencyPropertyStatics_WinUI, offsetof( struct dependency_property_factory, IDependencyPropertyStatics_iface ) },
+    { &IID_IReferenceTracker_wine, offsetof( struct dependency_property_factory, IReferenceTracker_iface ) },
+};
+static const struct winrt_type dp_factory_type =
+{
+    "Microsoft.UI.Xaml.DependencyProperty",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL, /* activation/destroy remain in the legacy vtbl callbacks */
+    NULL, 0, /* tracker decline hook is set after init */
+    dp_factory_faces, ARRAY_SIZE( dp_factory_faces ),
+};
+
+static struct winrt_obj *dp_factory_core( void *iface )
+{
+    if (iface == (void *)&dependency_property_factory_obj.IActivationFactory_iface ||
+        iface == (void *)&dependency_property_factory_obj.IDependencyPropertyStatics_iface)
+        return &dependency_property_factory_obj.core;
+    return NULL;
+}
+
 static HRESULT WINAPI dp_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
-    struct dependency_property_factory *impl = impl_from_dp_IActivationFactory( iface );
+    struct winrt_obj *core = dp_factory_core( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
+    if (!core)
     {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
+        if (out) *out = NULL;
+        return E_NOINTERFACE;
     }
-    if (IsEqualGUID( iid, &IID_IDependencyPropertyStatics ) ||
-        IsEqualGUID( iid, &IID_IDependencyPropertyStatics_WinUI ))
-    {
-        *out = &impl->IDependencyPropertyStatics_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-    {
-        *out = &impl->IReferenceTracker_iface;
-        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
-        return S_OK;
-    }
-
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( core, iface, iid, out );
 }
 
 static ULONG WINAPI dp_factory_AddRef( IActivationFactory *iface )
 {
-    struct dependency_property_factory *impl = impl_from_dp_IActivationFactory( iface );
-    return InterlockedIncrement( &impl->ref );
+    struct winrt_obj *core = dp_factory_core( iface );
+    return core ? winrt_obj_addref( core ) : 2;
 }
 
 static ULONG WINAPI dp_factory_Release( IActivationFactory *iface )
 {
-    struct dependency_property_factory *impl = impl_from_dp_IActivationFactory( iface );
-    return InterlockedDecrement( &impl->ref );
+    struct winrt_obj *core = dp_factory_core( iface );
+    return core ? winrt_obj_release( core ) : 1;
 }
 
 static HRESULT WINAPI dp_factory_GetIids( IActivationFactory *iface, ULONG *count, IID **iids )
@@ -898,7 +923,6 @@ static struct dependency_property_factory dependency_property_factory_obj =
     {&dp_factory_vtbl},
     {&dp_statics_vtbl},
     {factory_rt_vtbl, &dependency_property_factory_obj.IActivationFactory_iface},
-    1,
 };
 IActivationFactory *dependency_property_factory = &dependency_property_factory_obj.IActivationFactory_iface;
 
@@ -1014,30 +1038,53 @@ struct cvs_factory_s
 {
     IActivationFactory factory_iface;
     IActivationFactory statics_iface;
+    struct winrt_obj core;
 };
 static struct cvs_factory_s cvs_factory_obj;
 
+static const struct winrt_flat_face_entry cvs_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct cvs_factory_s, factory_iface ) },
+    { &IID_ICollectionViewSourceStatics, offsetof( struct cvs_factory_s, statics_iface ) },
+};
+static const struct winrt_type cvs_factory_type =
+{
+    "Microsoft.UI.Xaml.Data.CollectionViewSource",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    NULL, 0,
+    cvs_factory_faces, ARRAY_SIZE( cvs_factory_faces ),
+};
+
+static struct winrt_obj *cvs_factory_core( void *iface )
+{
+    if (iface == (void *)&cvs_factory_obj.factory_iface ||
+        iface == (void *)&cvs_factory_obj.statics_iface)
+        return &cvs_factory_obj.core;
+    return NULL;
+}
+
 static HRESULT WINAPI cvs_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
+    struct winrt_obj *core = cvs_factory_core( iface );
+    if (!core)
     {
-        *out = &cvs_factory_obj.factory_iface;
-        return S_OK;
+        if (out) *out = NULL;
+        return E_NOINTERFACE;
     }
-    if (IsEqualGUID( iid, &IID_ICollectionViewSourceStatics ))
-    {
-        *out = &cvs_factory_obj.statics_iface;
-        return S_OK;
-    }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( core, iface, iid, out );
 }
-static ULONG WINAPI cvs_factory_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI cvs_factory_Release( IActivationFactory *iface ) { return 1; }
+static ULONG WINAPI cvs_factory_AddRef( IActivationFactory *iface )
+{
+    struct winrt_obj *core = cvs_factory_core( iface );
+    return core ? winrt_obj_addref( core ) : 2;
+}
+static ULONG WINAPI cvs_factory_Release( IActivationFactory *iface )
+{
+    struct winrt_obj *core = cvs_factory_core( iface );
+    return core ? winrt_obj_release( core ) : 1;
+}
 static HRESULT WINAPI cvs_factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
 {
     struct collection_view_source *obj;
@@ -1078,26 +1125,60 @@ static struct cvs_factory_s cvs_factory_obj =
 {
     {&cvs_factory_vtbl},
     {(const struct IActivationFactoryVtbl *)cvs_statics_vtbl},
+    /* core initialized in main_factory_objects_init() */
 };
 IActivationFactory *collection_view_source_factory = &cvs_factory_obj.factory_iface;
 
 /* Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider */
+struct meta_provider_s
+{
+    const void *vtbl;
+    struct winrt_obj core;
+};
+static struct meta_provider_s meta_provider_obj;
+
+static const struct winrt_flat_face_entry meta_provider_faces[] =
+{
+    { &IID_IXamlMetadataProvider_WinUI, offsetof( struct meta_provider_s, vtbl ) },
+    { &IID_IXamlMetadataProvider_UWP, offsetof( struct meta_provider_s, vtbl ) },
+};
+static const struct winrt_type meta_provider_type =
+{
+    "Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    NULL, 0,
+    meta_provider_faces, ARRAY_SIZE( meta_provider_faces ),
+};
+
+static struct winrt_obj *meta_provider_core( void *iface )
+{
+    if (iface == (void *)&meta_provider_obj.vtbl)
+        return &meta_provider_obj.core;
+    return NULL;
+}
+
 static HRESULT WINAPI meta_provider_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IXamlMetadataProvider_WinUI ) ||
-        IsEqualGUID( iid, &IID_IXamlMetadataProvider_UWP ))
+    struct winrt_obj *core = meta_provider_core( iface );
+    if (!core)
     {
-        *out = iface;
-        return S_OK;
+        if (out) *out = NULL;
+        return E_NOINTERFACE;
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( core, iface, iid, out );
 }
-static ULONG WINAPI meta_provider_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI meta_provider_Release( void *iface ) { return 1; }
+static ULONG WINAPI meta_provider_AddRef( void *iface )
+{
+    struct winrt_obj *core = meta_provider_core( iface );
+    return core ? winrt_obj_addref( core ) : 2;
+}
+static ULONG WINAPI meta_provider_Release( void *iface )
+{
+    struct winrt_obj *core = meta_provider_core( iface );
+    return core ? winrt_obj_release( core ) : 1;
+}
 static HRESULT WINAPI meta_provider_GetIids( void *iface, ULONG *count, IID **iids )
 { if (count) *count = 0; if (iids) *iids = NULL; return S_OK; }
 static HRESULT WINAPI meta_provider_GetRuntimeClassName( void *iface, HSTRING *name )
@@ -1143,25 +1224,62 @@ static const void *meta_provider_vtbl[] =
     meta_provider_GetXmlnsDefinitions,   /* 8: GetXmlnsDefinitions */
 };
 
-static struct { const void *vtbl; } meta_provider_obj = { meta_provider_vtbl };
+static struct meta_provider_s meta_provider_obj = { meta_provider_vtbl };
+
+struct meta_provider_factory_s
+{
+    const struct IActivationFactoryVtbl *vtbl;
+    struct winrt_obj core;
+};
+static struct meta_provider_factory_s meta_provider_factory_obj;
+
+static const struct winrt_flat_face_entry meta_provider_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct meta_provider_factory_s, vtbl ) },
+};
+static const GUID *const meta_provider_factory_reject_iids[] =
+{
+    &IID_IXamlMetadataProvider_WinUI,
+    &IID_IXamlMetadataProvider_UWP,
+};
+static const struct winrt_type meta_provider_factory_type =
+{
+    "Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    meta_provider_factory_reject_iids, ARRAY_SIZE( meta_provider_factory_reject_iids ),
+    meta_provider_factory_faces, ARRAY_SIZE( meta_provider_factory_faces ),
+};
+
+static struct winrt_obj *meta_provider_factory_core( void *iface )
+{
+    if (iface == (void *)&meta_provider_factory_obj.vtbl)
+        return &meta_provider_factory_obj.core;
+    return NULL;
+}
 
 static HRESULT WINAPI meta_provider_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
+    struct winrt_obj *core = meta_provider_factory_core( iface );
+    HRESULT hr;
+
+    if (!core)
     {
-        *out = iface;
-        return S_OK;
+        if (out) *out = NULL;
+        return E_NOINTERFACE;
     }
+    hr = winrt_obj_qi( core, iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
+    /* The provider IIDs map to the shared metadata provider instance (the
+       fixed factory forwards them without touching the factory core). */
     if (IsEqualGUID( iid, &IID_IXamlMetadataProvider_WinUI ) ||
         IsEqualGUID( iid, &IID_IXamlMetadataProvider_UWP ))
     {
         *out = &meta_provider_obj;
         return S_OK;
     }
-    *out = NULL;
+    if (out) *out = NULL;
     return E_NOINTERFACE;
 }
 
@@ -1182,7 +1300,7 @@ static const struct IActivationFactoryVtbl meta_provider_factory_vtbl =
     meta_provider_factory_ActivateInstance,
 };
 
-static struct { const struct IActivationFactoryVtbl *vtbl; } meta_provider_factory_obj = { &meta_provider_factory_vtbl };
+static struct meta_provider_factory_s meta_provider_factory_obj = { &meta_provider_factory_vtbl };
 static IActivationFactory *meta_provider_factory = (IActivationFactory *)&meta_provider_factory_obj;
 
 /* Microsoft.UI.Xaml.PropertyPath / Windows.UI.Xaml.PropertyPath */
@@ -1280,25 +1398,56 @@ static HRESULT WINAPI pp_factory_CreateInstance( void *iface, HSTRING path, void
     return S_OK;
 }
 
+struct property_path_factory_s
+{
+    IActivationFactory iface;
+    struct winrt_obj core;
+};
+static struct property_path_factory_s pp_factory_obj;
+
+static const struct winrt_flat_face_entry pp_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct property_path_factory_s, iface ) },
+    { &IID_IPropertyPathFactory, offsetof( struct property_path_factory_s, iface ) },
+    { &IID_IPropertyPathFactory_UWP, offsetof( struct property_path_factory_s, iface ) },
+};
+static const struct winrt_type pp_factory_type =
+{
+    "Microsoft.UI.Xaml.PropertyPath",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    NULL, 0,
+    pp_factory_faces, ARRAY_SIZE( pp_factory_faces ),
+};
+
+static struct winrt_obj *pp_factory_core( void *iface )
+{
+    if (iface == (void *)&pp_factory_obj.iface)
+        return &pp_factory_obj.core;
+    return NULL;
+}
+
 static HRESULT WINAPI pp_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IPropertyPathFactory ) ||
-        IsEqualGUID( iid, &IID_IPropertyPathFactory_UWP ))
+    struct winrt_obj *core = pp_factory_core( iface );
+    if (!core)
     {
-        *out = iface;
-        IActivationFactory_AddRef( iface );
-        return S_OK;
+        if (out) *out = NULL;
+        return E_NOINTERFACE;
     }
-    FIXME( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( core, iface, iid, out );
 }
-static ULONG WINAPI pp_factory_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI pp_factory_Release( IActivationFactory *iface ) { return 1; }
+static ULONG WINAPI pp_factory_AddRef( IActivationFactory *iface )
+{
+    struct winrt_obj *core = pp_factory_core( iface );
+    return core ? winrt_obj_addref( core ) : 2;
+}
+static ULONG WINAPI pp_factory_Release( IActivationFactory *iface )
+{
+    struct winrt_obj *core = pp_factory_core( iface );
+    return core ? winrt_obj_release( core ) : 1;
+}
 
 static const void *pp_factory_vtbl[] =
 {
@@ -1311,7 +1460,10 @@ static const void *pp_factory_vtbl[] =
     pp_factory_CreateInstance, /* slot 6: CreateInstance */
 };
 
-static struct { IActivationFactory iface; } pp_factory_obj = { {(const struct IActivationFactoryVtbl *)pp_factory_vtbl} };
+static struct property_path_factory_s pp_factory_obj =
+{
+    {(const struct IActivationFactoryVtbl *)pp_factory_vtbl}
+};
 IActivationFactory *property_path_factory = &pp_factory_obj.iface;
 
 /* Windows.UI.Xaml.Data.PropertyChangedEventArgs / Microsoft.UI.Xaml.Data.PropertyChangedEventArgs */
@@ -1327,6 +1479,7 @@ struct property_changed_event_args
     LONG ref;
     IInspectable *outer;
     HSTRING property_name;
+    struct winrt_obj core;
 };
 
 static inline struct property_changed_event_args *impl_from_property_changed_args( void *iface )
@@ -1337,48 +1490,52 @@ static inline struct property_changed_event_args *impl_from_property_changed_inn
 {
     return CONTAINING_RECORD( iface, struct property_changed_event_args, inner_vtbl );
 }
+
+static const struct winrt_flat_face_entry pcea_inner_faces[] =
+{
+    /* canonical identity is the non-delegating inner face at slot 1 */
+    { NULL, offsetof( struct property_changed_event_args, inner_vtbl ) },
+    { &IID_IPropertyChangedEventArgs_UWP, offsetof( struct property_changed_event_args, vtbl ) },
+    { &IID_IPropertyChangedEventArgs_WinUI, offsetof( struct property_changed_event_args, vtbl ) },
+};
+static const GUID *const pcea_inner_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static void WINAPI pcea_inner_destroy( struct winrt_obj *obj );
+static const struct winrt_type pcea_inner_type =
+{
+    "Windows.UI.Xaml.Data.PropertyChangedEventArgs",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, pcea_inner_destroy,
+    pcea_inner_reject_iids, ARRAY_SIZE( pcea_inner_reject_iids ),
+    pcea_inner_faces, ARRAY_SIZE( pcea_inner_faces ),
+};
+
+static void WINAPI pcea_inner_destroy( struct winrt_obj *obj )
+{
+    struct property_changed_event_args *impl = CONTAINING_RECORD( obj,
+        struct property_changed_event_args, core );
+    WindowsDeleteString( impl->property_name );
+    free( impl );
+}
+
 static HRESULT WINAPI pcea_inner_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct property_changed_event_args *impl = impl_from_property_changed_inner( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = &impl->inner_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IPropertyChangedEventArgs_UWP ) ||
-        IsEqualGUID( iid, &IID_IPropertyChangedEventArgs_WinUI ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI pcea_inner_AddRef( void *iface )
 {
-    return InterlockedIncrement( &impl_from_property_changed_inner( iface )->ref );
+    struct property_changed_event_args *impl = impl_from_property_changed_inner( iface );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI pcea_inner_Release( void *iface )
 {
     struct property_changed_event_args *impl = impl_from_property_changed_inner( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        WindowsDeleteString( impl->property_name );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI pcea_GetIids( void *iface, ULONG *count, IID **iids )
 { if (count) *count = 0; if (iids) *iids = NULL; return S_OK; }
@@ -1403,19 +1560,19 @@ static HRESULT WINAPI pcea_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct property_changed_event_args *impl = impl_from_property_changed_args( iface );
     if (impl->outer) return IInspectable_QueryInterface( impl->outer, iid, out );
-    return pcea_inner_QueryInterface( &impl->inner_vtbl, iid, out );
+    return winrt_obj_qi( &impl->core, (void *)&impl->inner_vtbl, iid, out );
 }
 static ULONG WINAPI pcea_AddRef( void *iface )
 {
     struct property_changed_event_args *impl = impl_from_property_changed_args( iface );
     if (impl->outer) return IInspectable_AddRef( impl->outer );
-    return pcea_inner_AddRef( &impl->inner_vtbl );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI pcea_Release( void *iface )
 {
     struct property_changed_event_args *impl = impl_from_property_changed_args( iface );
     if (impl->outer) return IInspectable_Release( impl->outer );
-    return pcea_inner_Release( &impl->inner_vtbl );
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI pcea_get_PropertyName( void *iface, HSTRING *value )
 {
@@ -1447,11 +1604,13 @@ static HRESULT property_changed_args_create( HSTRING name, IInspectable *outer, 
     impl->ref = 1;
     impl->outer = outer;
     if (name) WindowsDuplicateString( name, &impl->property_name );
+    winrt_obj_init_flat_refs( &impl->core, &pcea_inner_type, (void *)&impl->vtbl, 1 );
+    impl->core.tracker_face = main_decline_tracker;
     if (inner)
     {
         *inner = (IInspectable *)&impl->inner_vtbl;
         if (!outer)
-            InterlockedIncrement( &impl->ref );
+            winrt_obj_addref( &impl->core );
     }
     *out = &impl->vtbl;
     return S_OK;
@@ -1462,7 +1621,9 @@ struct pcea_factory_impl
 {
     const void *vtbl_activation;
     const void *vtbl_factory;
+    struct winrt_obj core;
 };
+static struct pcea_factory_impl property_changed_factory_inst;
 
 static inline struct pcea_factory_impl *impl_from_pcea_act( void *iface )
 {
@@ -1473,29 +1634,54 @@ static inline struct pcea_factory_impl *impl_from_pcea_fac( void *iface )
     return (struct pcea_factory_impl *)((char *)iface - sizeof(void *));
 }
 
-static HRESULT WINAPI pcea_factory_QueryInterface( void *iface, REFIID iid, void **out )
+static const struct winrt_flat_face_entry pcea_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct pcea_factory_impl, vtbl_activation ) },
+    { &IID_IPropertyChangedEventArgsFactory, offsetof( struct pcea_factory_impl, vtbl_factory ) },
+    { &IID_IPropertyChangedEventArgsFactory_WinUI, offsetof( struct pcea_factory_impl, vtbl_factory ) },
+};
+static const struct winrt_type pcea_factory_type =
+{
+    "Windows.UI.Xaml.Data.PropertyChangedEventArgs",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    NULL, 0,
+    pcea_factory_faces, ARRAY_SIZE( pcea_factory_faces ),
+};
+
+static struct winrt_obj *pcea_factory_core( void *iface )
 {
     struct pcea_factory_impl *impl = impl_from_pcea_act( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
+    if (impl != &property_changed_factory_inst)
     {
-        *out = (void *)&impl->vtbl_activation;
-        return S_OK;
+        impl = impl_from_pcea_fac( iface );
+        if (impl != &property_changed_factory_inst) return NULL;
     }
-    if (IsEqualGUID( iid, &IID_IPropertyChangedEventArgsFactory ) ||
-        IsEqualGUID( iid, &IID_IPropertyChangedEventArgsFactory_WinUI ))
-    {
-        *out = (void *)&impl->vtbl_factory;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return &impl->core;
 }
-static ULONG WINAPI pcea_factory_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI pcea_factory_Release( void *iface ) { return 1; }
+
+static HRESULT WINAPI pcea_factory_QueryInterface( void *iface, REFIID iid, void **out )
+{
+    struct winrt_obj *core = pcea_factory_core( iface );
+    if (!out) return E_POINTER;
+    if (!core)
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    return winrt_obj_qi( core, iface, iid, out );
+}
+static ULONG WINAPI pcea_factory_AddRef( void *iface )
+{
+    struct winrt_obj *core = pcea_factory_core( iface );
+    return core ? winrt_obj_addref( core ) : 2;
+}
+static ULONG WINAPI pcea_factory_Release( void *iface )
+{
+    struct winrt_obj *core = pcea_factory_core( iface );
+    return core ? winrt_obj_release( core ) : 1;
+}
 static HRESULT WINAPI pcea_factory_GetIids( void *iface, ULONG *count, IID **iids )
 { if (count) *count = 0; if (iids) *iids = NULL; return S_OK; }
 static HRESULT WINAPI pcea_factory_GetRuntimeClassName( void *iface, HSTRING *name )
@@ -1558,6 +1744,7 @@ static struct pcea_factory_impl property_changed_factory_inst =
 {
     pcea_activation_vtbl,
     pcea_factory_vtbl,
+    /* core initialized in main_factory_objects_init() */
 };
 static IActivationFactory *property_changed_factory = (IActivationFactory *)&property_changed_factory_inst.vtbl_activation;
 
@@ -1582,6 +1769,7 @@ struct nccea_impl
     IUnknown *old_items;
     INT32 new_index;
     INT32 old_index;
+    struct winrt_obj core;
 };
 
 static inline struct nccea_impl *impl_from_nccea( void *iface )
@@ -1594,47 +1782,48 @@ static inline struct nccea_impl *impl_from_nccea_inner( void *iface )
     return CONTAINING_RECORD( iface, struct nccea_impl, inner_vtbl );
 }
 
+static const struct winrt_flat_face_entry nccea_inner_faces[] =
+{
+    /* canonical identity is the non-delegating inner face at slot 1 */
+    { NULL, offsetof( struct nccea_impl, inner_vtbl ) },
+    { &IID_INotifyCollectionChangedEventArgs_UWP, offsetof( struct nccea_impl, vtbl ) },
+    { &IID_INotifyCollectionChangedEventArgs_WinUI, offsetof( struct nccea_impl, vtbl ) },
+};
+static void WINAPI nccea_inner_destroy( struct winrt_obj *obj );
+static const struct winrt_type nccea_inner_type =
+{
+    "Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, nccea_inner_destroy,
+    NULL, 0,
+    nccea_inner_faces, ARRAY_SIZE( nccea_inner_faces ),
+};
+
+static void WINAPI nccea_inner_destroy( struct winrt_obj *obj )
+{
+    struct nccea_impl *impl = CONTAINING_RECORD( obj, struct nccea_impl, core );
+    if (impl->new_items) IUnknown_Release( impl->new_items );
+    if (impl->old_items) IUnknown_Release( impl->old_items );
+    free( impl );
+}
+
 static HRESULT WINAPI nccea_inner_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct nccea_impl *impl = impl_from_nccea_inner( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = &impl->inner_vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_INotifyCollectionChangedEventArgs_UWP ) ||
-        IsEqualGUID( iid, &IID_INotifyCollectionChangedEventArgs_WinUI ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    FIXME( "nccea unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI nccea_inner_AddRef( void *iface )
 {
     struct nccea_impl *impl = impl_from_nccea_inner( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI nccea_inner_Release( void *iface )
 {
     struct nccea_impl *impl = impl_from_nccea_inner( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->new_items) IUnknown_Release( impl->new_items );
-        if (impl->old_items) IUnknown_Release( impl->old_items );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI nccea_GetIids( void *iface, ULONG *count, IID **iids )
@@ -1676,21 +1865,21 @@ static HRESULT WINAPI nccea_QueryInterface( void *iface, REFIID iid, void **out 
 {
     struct nccea_impl *impl = impl_from_nccea( iface );
     if (impl->outer) return IInspectable_QueryInterface( impl->outer, iid, out );
-    return nccea_inner_QueryInterface( &impl->inner_vtbl, iid, out );
+    return winrt_obj_qi( &impl->core, (void *)&impl->inner_vtbl, iid, out );
 }
 
 static ULONG WINAPI nccea_AddRef( void *iface )
 {
     struct nccea_impl *impl = impl_from_nccea( iface );
     if (impl->outer) return IInspectable_AddRef( impl->outer );
-    return nccea_inner_AddRef( &impl->inner_vtbl );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI nccea_Release( void *iface )
 {
     struct nccea_impl *impl = impl_from_nccea( iface );
     if (impl->outer) return IInspectable_Release( impl->outer );
-    return nccea_inner_Release( &impl->inner_vtbl );
+    return winrt_obj_release( &impl->core );
 }
 
 static HRESULT WINAPI nccea_get_Action( void *iface, INT32 *value )
@@ -1754,7 +1943,9 @@ struct nccea_factory_impl
 {
     const void *vtbl_activation;
     const void *vtbl_factory;
+    struct winrt_obj core;
 };
+static struct nccea_factory_impl notify_collection_changed_factory_inst;
 
 static inline struct nccea_factory_impl *impl_from_nccea_act( void *iface )
 {
@@ -1766,35 +1957,63 @@ static inline struct nccea_factory_impl *impl_from_nccea_fac( void *iface )
     return CONTAINING_RECORD( iface, struct nccea_factory_impl, vtbl_factory );
 }
 
+static const struct winrt_flat_face_entry nccea_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct nccea_factory_impl, vtbl_activation ) },
+    { &IID_INotifyCollectionChangedEventArgsFactory_UWP, offsetof( struct nccea_factory_impl, vtbl_factory ) },
+    { &IID_INotifyCollectionChangedEventArgsFactory_WinUI, offsetof( struct nccea_factory_impl, vtbl_factory ) },
+};
+static const struct winrt_type nccea_factory_type =
+{
+    "Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    NULL, 0,
+    nccea_factory_faces, ARRAY_SIZE( nccea_factory_faces ),
+};
+
+static struct winrt_obj *nccea_factory_core( void *iface )
+{
+    struct nccea_factory_impl *impl = impl_from_nccea_act( iface );
+    if (impl != &notify_collection_changed_factory_inst)
+    {
+        impl = impl_from_nccea_fac( iface );
+        if (impl != &notify_collection_changed_factory_inst) return NULL;
+    }
+    return &impl->core;
+}
+
 static HRESULT WINAPI nccea_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct nccea_factory_impl *impl = impl_from_nccea_act( iface );
+
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
+    if (impl != &notify_collection_changed_factory_inst)
     {
-        *out = &impl->vtbl_activation;
-        return S_OK;
+        impl = impl_from_nccea_fac( iface );
+        if (impl != &notify_collection_changed_factory_inst)
+        {
+            *out = NULL;
+            return E_NOINTERFACE;
+        }
+        /* Preserve the historical activation-slot owner for tracker queries. */
+        iface = (void *)&impl->vtbl_activation;
     }
-    if (IsEqualGUID( iid, &IID_INotifyCollectionChangedEventArgsFactory_UWP ) ||
-        IsEqualGUID( iid, &IID_INotifyCollectionChangedEventArgsFactory_WinUI ))
-    {
-        *out = &impl->vtbl_factory;
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "nccea_factory unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
-static ULONG WINAPI nccea_factory_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI nccea_factory_Release( void *iface ) { return 1; }
+static ULONG WINAPI nccea_factory_AddRef( void *iface )
+{
+    struct winrt_obj *core = nccea_factory_core( iface );
+    return core ? winrt_obj_addref( core ) : 2;
+}
+
+static ULONG WINAPI nccea_factory_Release( void *iface )
+{
+    struct winrt_obj *core = nccea_factory_core( iface );
+    return core ? winrt_obj_release( core ) : 1;
+}
 
 static HRESULT WINAPI nccea_factory_GetIids( void *iface, ULONG *count, IID **iids )
 {
@@ -1850,6 +2069,8 @@ static HRESULT WINAPI nccea_factory_CreateInstanceWithAllParameters(
     if (old_items) IUnknown_AddRef( old_items );
     impl->new_index = new_index;
     impl->old_index = old_index;
+    winrt_obj_init_flat_refs( &impl->core, &nccea_inner_type, (void *)&impl->vtbl, 1 );
+    impl->core.tracker_face = main_decline_tracker;
 
     if (outer)
     {
@@ -1862,7 +2083,7 @@ static HRESULT WINAPI nccea_factory_CreateInstanceWithAllParameters(
         if (inner)
         {
             *inner = (IInspectable *)&impl->inner_vtbl;
-            InterlockedIncrement( &impl->ref );
+            winrt_obj_addref( &impl->core );
         }
         *value = &impl->vtbl;
     }
@@ -1895,6 +2116,7 @@ static struct nccea_factory_impl notify_collection_changed_factory_inst =
 {
     nccea_activation_vtbl,
     nccea_factory_vtbl,
+    /* core initialized in main_factory_objects_init() */
 };
 static IActivationFactory *notify_collection_changed_factory = (IActivationFactory *)&notify_collection_changed_factory_inst.vtbl_activation;
 
@@ -2274,6 +2496,41 @@ void xaml_dispatch_stats_dump( void )
     if (TRACE_ON(xaml)) xaml_dispatch_stats_dump_impl();
 }
 
+static void main_factory_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &property_metadata_factory_obj.core, &pm_factory_type,
+                              (void *)&property_metadata_factory_obj.IActivationFactory_iface, 1 );
+    property_metadata_factory_obj.core.tracker_face = main_decline_tracker;
+
+    winrt_obj_init_flat_refs( &dependency_property_factory_obj.core, &dp_factory_type,
+                              (void *)&dependency_property_factory_obj.IActivationFactory_iface, 1 );
+    dependency_property_factory_obj.core.tracker_face = main_decline_tracker;
+
+    winrt_obj_init_flat_refs( &cvs_factory_obj.core, &cvs_factory_type,
+                              (void *)&cvs_factory_obj.factory_iface, 1 );
+    cvs_factory_obj.core.tracker_face = main_decline_tracker;
+
+    winrt_obj_init_flat_refs( &meta_provider_obj.core, &meta_provider_type,
+                              (void *)&meta_provider_obj.vtbl, 1 );
+    meta_provider_obj.core.tracker_face = main_decline_tracker;
+
+    winrt_obj_init_flat_refs( &meta_provider_factory_obj.core, &meta_provider_factory_type,
+                              (void *)&meta_provider_factory_obj.vtbl, 1 );
+    meta_provider_factory_obj.core.tracker_face = main_decline_tracker;
+
+    winrt_obj_init_flat_refs( &pp_factory_obj.core, &pp_factory_type,
+                              (void *)&pp_factory_obj.iface, 1 );
+    pp_factory_obj.core.tracker_face = main_decline_tracker;
+
+    winrt_obj_init_flat_refs( &property_changed_factory_inst.core, &pcea_factory_type,
+                              (void *)&property_changed_factory_inst.vtbl_activation, 1 );
+    property_changed_factory_inst.core.tracker_face = main_decline_tracker;
+
+    winrt_obj_init_flat_refs( &notify_collection_changed_factory_inst.core, &nccea_factory_type,
+                              (void *)&notify_collection_changed_factory_inst.vtbl_activation, 1 );
+    /* notify_collection_changed_factory keeps its historical combase tracker arm. */
+}
+
 BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
 {
     if (reason == DLL_PROCESS_ATTACH)
@@ -2296,6 +2553,7 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
         uwp_statics_objects_init();
         uwp_statics_controls_objects_init();
         dp_storyboard_objects_init();
+        main_factory_objects_init();
     }
     else if (reason == DLL_PROCESS_DETACH)
         xaml_dispatch_stats_dump();

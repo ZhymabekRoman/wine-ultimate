@@ -9307,6 +9307,1252 @@ static void test_WinrtCoreStaticFactoryTable(void)
         IUnknown_Release( (IUnknown *)face );
 }
 
+static HRESULT test_main_get_factory( const WCHAR *cls, IActivationFactory **factory )
+{
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    typedef HRESULT (WINAPI *pDllGetActivationFactory)( HSTRING, IActivationFactory ** );
+    pDllGetActivationFactory pGetFactory;
+    HSTRING str;
+    HRESULT hr;
+
+    *factory = NULL;
+    if (!hmod) return E_FAIL;
+    pGetFactory = (void *)GetProcAddress( hmod, "DllGetActivationFactory" );
+    if (!pGetFactory) return E_FAIL;
+    hr = WindowsCreateString( cls, wcslen( cls ), &str );
+    if (FAILED( hr )) return hr;
+    hr = pGetFactory( str, factory );
+    WindowsDeleteString( str );
+    return hr;
+}
+
+/* Phase A4c: main.c factories/statics/inner event args run through
+ * winrt_object.h flat cores.  Pins the per-class faces, fixed 2/1 singleton
+ * refs, factory_rt tracker shims, GetIids/RCN/TL quirks and the dynamic
+ * PCEA/NCCEA inner/outer aggregation paths. */
+static void test_WinrtCoreMainFactories(void)
+{
+    static const GUID IID_IPropertyMetadata_UWP =
+        { 0x814ef30d, 0x8d18, 0x448a, { 0x86, 0x44, 0xf2, 0xcb, 0x51, 0xe7, 0x03, 0x80 } };
+    static const GUID IID_IPropertyMetadata_WinUI =
+        { 0xb3644425, 0x9464, 0x5434, { 0xb0, 0xae, 0xaf, 0xf8, 0xd3, 0x15, 0x9f, 0xe1 } };
+    static const GUID IID_IPropertyMetadataFactory_UWP =
+        { 0xc1b81cc0, 0x57cd, 0x4f2f, { 0xb0, 0xa9, 0xe1, 0x80, 0x1b, 0x28, 0xf7, 0x6b } };
+    static const GUID IID_IPropertyMetadataFactory_WinUI =
+        { 0x9f420906, 0x111a, 0x5465, { 0x91, 0xee, 0xbe, 0xd1, 0x4b, 0x3e, 0x7f, 0xec } };
+    static const GUID IID_IPropertyMetadataStatics_UWP =
+        { 0x3b01077a, 0x6e06, 0x45e9, { 0x8b, 0x5c, 0xaf, 0x24, 0x34, 0x58, 0xc0, 0x62 } };
+    static const GUID IID_IPropertyMetadataStatics_WinUI =
+        { 0x37b8add4, 0x7a4a, 0x5cf7, { 0xa1, 0x74, 0x23, 0x51, 0x82, 0xcd, 0x08, 0x2e } };
+    static const GUID IID_IDependencyPropertyStatics_UWP =
+        { 0x49e5f28f, 0x8259, 0x4d5c, { 0xaa, 0xe0, 0x83, 0xd5, 0x6d, 0xbb, 0x68, 0xd9 } };
+    static const GUID IID_IDependencyPropertyStatics_WinUI =
+        { 0x61ddc651, 0x0383, 0x5d6f, { 0x98, 0xce, 0x5c, 0x04, 0x6a, 0xaa, 0xaa, 0x8f } };
+    static const GUID IID_ICollectionViewSource =
+        { 0xa45e3b3a, 0xf31e, 0x5bbb, { 0x8a, 0x7c, 0x70, 0xcf, 0x5c, 0x64, 0xbc, 0x3f } };
+    static const GUID IID_ICollectionViewSourceStatics =
+        { 0xe282f10f, 0xd4b1, 0x5769, { 0x8a, 0x11, 0x30, 0xf7, 0x39, 0xe6, 0x11, 0x3b } };
+    static const GUID IID_IXamlMetadataProvider_WinUI =
+        { 0xa96251f0, 0x2214, 0x5d53, { 0x87, 0x46, 0xce, 0x99, 0xa2, 0x59, 0x3c, 0xd7 } };
+    static const GUID IID_IPropertyPath_UWP =
+        { 0x300e5d8a, 0x1ff3, 0x4d2c, { 0x95, 0xec, 0x27, 0xf8, 0x1d, 0xeb, 0xac, 0xb8 } };
+    static const GUID IID_IPropertyPath =
+        { 0x8b0712f6, 0x9e57, 0x53b0, { 0x80, 0xb1, 0x96, 0x6a, 0x79, 0xf6, 0x0b, 0x96 } };
+    static const GUID IID_IPropertyPathFactory =
+        { 0x08a8ccab, 0x7ff8, 0x5cec, { 0xbd, 0x3c, 0x72, 0xc9, 0x88, 0x04, 0xd9, 0x89 } };
+    static const GUID IID_IPropertyPathFactory_UWP =
+        { 0x4e4cdf99, 0x9826, 0x4e56, { 0x84, 0x7c, 0xca, 0x05, 0x5f, 0x16, 0x29, 0x05 } };
+    static const GUID IID_IPropertyChangedEventArgsFactory =
+        { 0x6dcc9c03, 0xe0c7, 0x4eee, { 0x8e, 0xa9, 0x37, 0xe3, 0x40, 0x6e, 0xeb, 0x1c } };
+    static const GUID IID_IPropertyChangedEventArgsFactory_WinUI =
+        { 0x7c0c27a8, 0x0b41, 0x5070, { 0xb1, 0x60, 0xfc, 0x9a, 0xe9, 0x60, 0xa3, 0x6c } };
+    static const GUID IID_IPropertyChangedEventArgs_UWP =
+        { 0x4f33a9a0, 0x5cf4, 0x47a4, { 0xb1, 0x6f, 0xd7, 0xfa, 0xaf, 0x17, 0x45, 0x7e } };
+    static const GUID IID_IPropertyChangedEventArgs_WinUI =
+        { 0x63d0c952, 0x396b, 0x54f4, { 0xaf, 0x8c, 0xba, 0x87, 0x24, 0xa4, 0x27, 0xbf } };
+    static const GUID IID_INotifyCollectionChangedEventArgs_UWP =
+        { 0x4cf68d33, 0xe3f2, 0x4964, { 0xb8, 0x5e, 0x94, 0x5b, 0x4f, 0x7e, 0x2f, 0x21 } };
+    static const GUID IID_INotifyCollectionChangedEventArgs_WinUI =
+        { 0xda049ff2, 0xd2e0, 0x5fe8, { 0x8c, 0x7b, 0xf8, 0x7f, 0x26, 0x06, 0x0b, 0x6f } };
+    static const GUID IID_INotifyCollectionChangedEventArgsFactory_UWP =
+        { 0xb30c3e3a, 0xdf8d, 0x44a5, { 0x9a, 0x38, 0x7a, 0xc0, 0xd0, 0x8c, 0xe6, 0x3d } };
+    static const GUID IID_INotifyCollectionChangedEventArgsFactory_WinUI =
+        { 0x5108eba4, 0x4892, 0x5a20, { 0x83, 0x74, 0xa9, 0x68, 0x15, 0xe0, 0xfd, 0x27 } };
+    static const GUID IID_IReferenceTrackerTarget_UWP =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IReferenceTrackerTarget_UWP2 =
+        { 0x64e71ddf, 0x2424, 0x4ec5, { 0x86, 0x27, 0x15, 0x05, 0x08, 0x96, 0xd9, 0xb6 } };
+    static const GUID bogus_iid_m =
+        { 0x41b8f22e, 0x7d50, 0x4a9c, { 0xa2, 0x11, 0x5e, 0x63, 0xc9, 0x34, 0x08, 0x77 } };
+    static const GUID *const canonical_arms[] =
+    {
+        &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory,
+    };
+    struct test_main_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    struct test_main_act_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *ActivateInstance)( void *, IInspectable ** );
+    };
+    struct test_main_pcea_create_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *CreateInstance)( void *, HSTRING, void *, void **, void ** );
+    };
+    struct test_main_pp_create_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *CreateInstance)( void *, HSTRING, void ** );
+    };
+    struct test_main_nccea_create_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *CreateInstanceWithAllParameters)( void *, INT32, IUnknown *, IUnknown *,
+                                                           INT32, INT32, IInspectable *,
+                                                           IInspectable **, void ** );
+    };
+    struct test_main_pcea_value_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *get_PropertyName)( void *, HSTRING * );
+    };
+    struct test_main_pp_value_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *get_Path)( void *, HSTRING * );
+    };
+    struct test_main_nccea_value_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *get_Action)( void *, INT32 * );
+        HRESULT (WINAPI *get_NewItems)( void *, void ** );
+        HRESULT (WINAPI *get_OldItems)( void *, void ** );
+        HRESULT (WINAPI *get_NewStartingIndex)( void *, INT32 * );
+        HRESULT (WINAPI *get_OldStartingIndex)( void *, INT32 * );
+    };
+    struct test_main_tracker_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *ConnectFromTrackerSource)( void * );
+        HRESULT (WINAPI *DisconnectFromTrackerSource)( void * );
+        HRESULT (WINAPI *FindTrackerTargets)( void *, void ** );
+        HRESULT (WINAPI *GetReferenceTrackerManager)( void *, void ** );
+        HRESULT (WINAPI *AddRefFromTrackerSource)( void * );
+        HRESULT (WINAPI *ReleaseFromTrackerSource)( void * );
+        HRESULT (WINAPI *PegFromTrackerSource)( void * );
+    };
+    IActivationFactory *af = NULL, *af_alias = NULL;
+    void *face = NULL, *factory_face = NULL, *statics_face = NULL, *tracker_face = NULL;
+    void *back = NULL, *tgt = NULL, *mgr = NULL;
+    const struct test_main_vtbl *vt = NULL, *fvt = NULL, *svt = NULL, *ivt = NULL, *ovt = NULL;
+    const struct test_main_tracker_vtbl *rvt = NULL;
+    ULONG count, added1, added2, rel1, rel2;
+    IID *iids;
+    HSTRING str = NULL, name = NULL;
+    TrustLevel level;
+    unsigned int i;
+    HRESULT hr;
+
+    /* ---- A4c token table / factory_rt / metadata / dependency property ---- */
+    hr = test_main_get_factory( L"Windows.UI.Xaml.MainFactoryNonexistent", &af );
+    ok( hr == S_OK && af != NULL, "unknown main class dynamic factory hr %#lx af %p.\n", hr, (void *)af );
+    if (af) IUnknown_Release( (IUnknown *)af );
+    af = NULL;
+
+    hr = test_main_get_factory( L"Windows.UI.Xaml.PropertyMetadata", &af );
+    ok( hr == S_OK && af != NULL, "pm factory hr %#lx af %p.\n", hr, (void *)af );
+    if (SUCCEEDED(hr) && af)
+    {
+        const struct test_main_act_vtbl *pm_act_vt;
+        IInspectable *inst = (void *)0xdeadbeef, *meta_face = NULL;
+
+        vt = *(const struct test_main_vtbl * const *)af;
+        pm_act_vt = *(const struct test_main_act_vtbl * const *)af;
+        for (i = 0; i < ARRAY_SIZE(canonical_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( af, canonical_arms[i], &face );
+            ok( hr == S_OK && face == (void *)af, "pm canonical arm %u hr %#lx face %p af %p.\n",
+                i, hr, face, (void *)af );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+        factory_face = statics_face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IPropertyMetadataFactory_UWP, &factory_face );
+        ok( hr == S_OK && factory_face != NULL && factory_face != (void *)0xdeadbeef &&
+            factory_face != (void *)af, "pm factory face hr %#lx face %p.\n", hr, factory_face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IPropertyMetadataFactory_WinUI, &face );
+        ok( hr == S_OK && face == factory_face, "pm factory WinUI alias hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED(hr)) vt->Release( face );
+        hr = vt->QueryInterface( af, &IID_IPropertyMetadataStatics_UWP, &statics_face );
+        ok( hr == S_OK && statics_face != NULL && statics_face != (void *)0xdeadbeef &&
+            statics_face != (void *)af && statics_face != factory_face,
+            "pm statics face hr %#lx face %p.\n", hr, statics_face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IPropertyMetadataStatics_WinUI, &face );
+        ok( hr == S_OK && face == statics_face, "pm statics WinUI alias hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED(hr)) vt->Release( face );
+        if (factory_face && factory_face != (void *)0xdeadbeef)
+        {
+            fvt = *(const struct test_main_vtbl * const *)factory_face;
+            face = (void *)0xdeadbeef;
+            hr = fvt->QueryInterface( factory_face, &IID_IActivationFactory, &face );
+            ok( hr == S_OK && face == (void *)af, "pm factory->activation hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            added1 = fvt->AddRef( factory_face ); rel1 = fvt->Release( factory_face );
+            ok( added1 == 2 && rel1 == 1, "pm factory face refs %lu/%lu.\n", added1, rel1 );
+        }
+        if (statics_face && statics_face != (void *)0xdeadbeef)
+        {
+            svt = *(const struct test_main_vtbl * const *)statics_face;
+            face = (void *)0xdeadbeef;
+            hr = svt->QueryInterface( statics_face, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == (void *)af, "pm statics->IUnknown hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            added1 = svt->AddRef( statics_face ); rel1 = svt->Release( statics_face );
+            ok( added1 == 2 && rel1 == 1, "pm statics face refs %lu/%lu.\n", added1, rel1 );
+            count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr = svt->GetIids( statics_face, &count, &iids );
+            ok( hr == S_OK && count == 0 && iids == NULL, "pm statics GetIids hr %#lx.\n", hr );
+            name = NULL;
+            hr = svt->GetRuntimeClassName( statics_face, &name );
+            ok( hr == S_OK && name != NULL, "pm statics RCN hr %#lx.\n", hr );
+            if (name) WindowsDeleteString( name );
+        }
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &bogus_iid_m, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "pm unknown QI hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTrackerTarget_UWP2, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "pm tracker target decline hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTracker_wine, &tracker_face );
+        ok( hr == S_OK && tracker_face != NULL && tracker_face != (void *)0xdeadbeef,
+            "pm tracker arm hr %#lx face %p.\n", hr, tracker_face );
+        if (SUCCEEDED(hr) && tracker_face && tracker_face != (void *)0xdeadbeef)
+        {
+            rvt = *(const struct test_main_tracker_vtbl * const *)tracker_face;
+            back = (void *)0xdeadbeef;
+            hr = rvt->QueryInterface( tracker_face, &IID_IReferenceTracker_wine, &back );
+            ok( hr == S_OK && back == tracker_face, "pm rt self tracker QI hr %#lx back %p.\n", hr, back );
+            if (SUCCEEDED(hr)) rvt->Release( back );
+            face = (void *)0xdeadbeef;
+            hr = rvt->QueryInterface( tracker_face, &IID_IActivationFactory, &face );
+            ok( hr == S_OK && face == (void *)af, "pm rt->activation QI hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = rvt->QueryInterface( tracker_face, &IID_IPropertyMetadataStatics_UWP, &face );
+            ok( hr == S_OK && face == statics_face, "pm rt->statics QI hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            added1 = rvt->AddRef( tracker_face ); rel1 = rvt->Release( tracker_face );
+            ok( added1 == 2 && rel1 == 1, "pm rt refs %lu/%lu.\n", added1, rel1 );
+            ok( rvt->ConnectFromTrackerSource( tracker_face ) == S_OK, "pm rt ConnectFromTrackerSource.\n" );
+            ok( rvt->DisconnectFromTrackerSource( tracker_face ) == S_OK, "pm rt DisconnectFromTrackerSource.\n" );
+            tgt = (void *)0xdeadbeef;
+            hr = rvt->FindTrackerTargets( tracker_face, &tgt );
+            ok( hr == S_OK && tgt == NULL, "pm rt FindTrackerTargets hr %#lx tgt %p.\n", hr, tgt );
+            mgr = (void *)0xdeadbeef;
+            hr = rvt->GetReferenceTrackerManager( tracker_face, &mgr );
+            ok( hr == E_NOTIMPL && mgr == NULL, "pm rt GetReferenceTrackerManager hr %#lx.\n", hr );
+            ok( rvt->AddRefFromTrackerSource( tracker_face ) == S_OK &&
+                rvt->ReleaseFromTrackerSource( tracker_face ) == S_OK &&
+                rvt->PegFromTrackerSource( tracker_face ) == S_OK,
+                "pm rt tracker source methods.\n" );
+            rvt->Release( tracker_face );
+        }
+        added1 = vt->AddRef( af ); added2 = vt->AddRef( af );
+        rel1 = vt->Release( af ); rel2 = vt->Release( af );
+        ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+            "pm fixed refs AddRef %lu/%lu Release %lu/%lu.\n", added1, added2, rel1, rel2 );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( af, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "pm GetIids hr %#lx count %lu.\n", hr, count );
+        name = NULL;
+        hr = vt->GetRuntimeClassName( af, &name );
+        ok( hr == S_OK && name != NULL &&
+            !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Windows.UI.Xaml.PropertyMetadata" ),
+            "pm RCN hr %#lx.\n", hr );
+        if (name) WindowsDeleteString( name );
+        level = 0xdeadbeef;
+        hr = vt->GetTrustLevel( af, &level );
+        ok( hr == S_OK && level == BaseTrust, "pm TL hr %#lx level %d.\n", hr, level );
+        hr = vt->QueryInterface( af, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "pm null-out QI hr %#lx.\n", hr );
+        inst = (void *)0xdeadbeef;
+        hr = pm_act_vt->ActivateInstance( af, &inst );
+        ok( hr == S_OK && inst != NULL && inst != (void *)0xdeadbeef,
+            "pm ActivateInstance hr %#lx inst %p.\n", hr, inst );
+        if (SUCCEEDED(hr) && inst && inst != (void *)0xdeadbeef)
+        {
+            meta_face = NULL;
+            hr = IInspectable_QueryInterface( inst, &IID_IPropertyMetadata_UWP, (void **)&meta_face );
+            ok( hr == S_OK && meta_face != NULL, "pm instance QI IPropertyMetadata hr %#lx.\n", hr );
+            if (SUCCEEDED(hr) && meta_face) IInspectable_Release( meta_face );
+            meta_face = NULL;
+            hr = IInspectable_QueryInterface( inst, &IID_IPropertyMetadata_WinUI, (void **)&meta_face );
+            ok( hr == S_OK && meta_face != NULL, "pm instance QI WinUI hr %#lx.\n", hr );
+            if (SUCCEEDED(hr) && meta_face) IInspectable_Release( meta_face );
+            IInspectable_Release( inst );
+        }
+        hr = test_main_get_factory( L"Microsoft.UI.Xaml.PropertyMetadata", &af_alias );
+        ok( hr == S_OK && af_alias == af, "pm MS alias hr %#lx af %p alias %p.\n",
+            hr, (void *)af, (void *)af_alias );
+        if (SUCCEEDED(hr) && af_alias) vt->Release( af_alias );
+        vt->Release( af );
+        af = NULL;
+    }
+
+    /* DependencyProperty factory */
+    hr = test_main_get_factory( L"Windows.UI.Xaml.DependencyProperty", &af );
+    ok( hr == S_OK && af != NULL, "dp factory hr %#lx af %p.\n", hr, (void *)af );
+    if (SUCCEEDED(hr) && af)
+    {
+        const struct test_main_act_vtbl *dp_avt;
+        IInspectable *inst = (void *)0xdeadbeef;
+
+        vt = *(const struct test_main_vtbl * const *)af;
+        dp_avt = *(const struct test_main_act_vtbl * const *)af;
+        for (i = 0; i < ARRAY_SIZE(canonical_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( af, canonical_arms[i], &face );
+            ok( hr == S_OK && face == (void *)af, "dp canonical arm %u hr %#lx face %p.\n",
+                i, hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+        statics_face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IDependencyPropertyStatics_UWP, &statics_face );
+        ok( hr == S_OK && statics_face != NULL && statics_face != (void *)0xdeadbeef &&
+            statics_face != (void *)af, "dp statics face hr %#lx face %p.\n", hr, statics_face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IDependencyPropertyStatics_WinUI, &face );
+        ok( hr == S_OK && face == statics_face, "dp statics WinUI alias hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED(hr)) vt->Release( face );
+        if (statics_face && statics_face != (void *)0xdeadbeef)
+        {
+            svt = *(const struct test_main_vtbl * const *)statics_face;
+            face = (void *)0xdeadbeef;
+            hr = svt->QueryInterface( statics_face, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == (void *)af, "dp statics->IUnknown hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            added1 = svt->AddRef( statics_face ); rel1 = svt->Release( statics_face );
+            ok( added1 == 2 && rel1 == 1, "dp statics refs %lu/%lu.\n", added1, rel1 );
+        }
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &bogus_iid_m, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "dp unknown QI hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTrackerTarget_UWP, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "dp tracker target decline hr %#lx face %p.\n", hr, face );
+        tracker_face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTracker_wine, &tracker_face );
+        ok( hr == S_OK && tracker_face != NULL && tracker_face != (void *)0xdeadbeef,
+            "dp tracker arm hr %#lx face %p.\n", hr, tracker_face );
+        if (SUCCEEDED(hr) && tracker_face && tracker_face != (void *)0xdeadbeef)
+        {
+            rvt = *(const struct test_main_tracker_vtbl * const *)tracker_face;
+            face = (void *)0xdeadbeef;
+            hr = rvt->QueryInterface( tracker_face, &IID_IDependencyPropertyStatics_UWP, &face );
+            ok( hr == S_OK && face == statics_face, "dp rt->statics QI hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            added1 = rvt->AddRef( tracker_face ); rel1 = rvt->Release( tracker_face );
+            ok( added1 == 2 && rel1 == 1, "dp rt refs %lu/%lu.\n", added1, rel1 );
+            tgt = (void *)0xdeadbeef;
+            hr = rvt->FindTrackerTargets( tracker_face, &tgt );
+            ok( hr == S_OK && tgt == NULL, "dp rt FindTrackerTargets hr %#lx tgt %p.\n", hr, tgt );
+            mgr = (void *)0xdeadbeef;
+            hr = rvt->GetReferenceTrackerManager( tracker_face, &mgr );
+            ok( hr == E_NOTIMPL && mgr == NULL, "dp rt GetReferenceTrackerManager hr %#lx.\n", hr );
+            rvt->Release( tracker_face );
+        }
+        added1 = vt->AddRef( af ); added2 = vt->AddRef( af );
+        rel1 = vt->Release( af ); rel2 = vt->Release( af );
+        ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+            "dp fixed refs AddRef %lu/%lu Release %lu/%lu.\n", added1, added2, rel1, rel2 );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( af, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "dp GetIids hr %#lx count %lu.\n", hr, count );
+        name = NULL;
+        hr = vt->GetRuntimeClassName( af, &name );
+        ok( hr == S_OK && name != NULL &&
+            !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Microsoft.UI.Xaml.DependencyProperty" ),
+            "dp RCN hr %#lx.\n", hr );
+        if (name) WindowsDeleteString( name );
+        level = 0xdeadbeef;
+        hr = vt->GetTrustLevel( af, &level );
+        ok( hr == S_OK && level == BaseTrust, "dp TL hr %#lx level %d.\n", hr, level );
+        hr = vt->QueryInterface( af, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "dp null-out QI hr %#lx.\n", hr );
+        inst = (void *)0xdeadbeef;
+        hr = dp_avt->ActivateInstance( af, &inst );
+        ok( hr == E_NOTIMPL && inst == (void *)0xdeadbeef,
+            "dp ActivateInstance hr %#lx inst %p.\n", hr, inst );
+        hr = test_main_get_factory( L"Microsoft.UI.Xaml.DependencyProperty", &af_alias );
+        ok( hr == S_OK && af_alias == af, "dp MS alias hr %#lx af %p alias %p.\n",
+            hr, (void *)af, (void *)af_alias );
+        if (SUCCEEDED(hr) && af_alias) vt->Release( af_alias );
+        vt->Release( af );
+        af = NULL;
+    }
+
+    /* CollectionViewSource factory */
+    hr = test_main_get_factory( L"Windows.UI.Xaml.Data.CollectionViewSource", &af );
+    ok( hr == S_OK && af != NULL, "cvs factory hr %#lx af %p.\n", hr, (void *)af );
+    if (SUCCEEDED(hr) && af)
+    {
+        const struct test_main_act_vtbl *cvs_avt;
+        IInspectable *inst = (void *)0xdeadbeef;
+
+        vt = *(const struct test_main_vtbl * const *)af;
+        cvs_avt = *(const struct test_main_act_vtbl * const *)af;
+        for (i = 0; i < ARRAY_SIZE(canonical_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( af, canonical_arms[i], &face );
+            ok( hr == S_OK && face == (void *)af, "cvs canonical arm %u hr %#lx face %p.\n",
+                i, hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+        statics_face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_ICollectionViewSourceStatics, &statics_face );
+        ok( hr == S_OK && statics_face != NULL && statics_face != (void *)0xdeadbeef &&
+            statics_face != (void *)af, "cvs statics face hr %#lx face %p.\n", hr, statics_face );
+        if (statics_face && statics_face != (void *)0xdeadbeef)
+        {
+            svt = *(const struct test_main_vtbl * const *)statics_face;
+            face = (void *)0xdeadbeef;
+            hr = svt->QueryInterface( statics_face, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == (void *)af, "cvs statics->IUnknown hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = svt->QueryInterface( statics_face, &IID_ICollectionViewSourceStatics, &face );
+            ok( hr == S_OK && face == statics_face, "cvs statics self-QI hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            added1 = svt->AddRef( statics_face ); rel1 = svt->Release( statics_face );
+            ok( added1 == 2 && rel1 == 1, "cvs statics refs %lu/%lu.\n", added1, rel1 );
+            count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr = svt->GetIids( statics_face, &count, &iids );
+            ok( hr == S_OK && count == 0 && iids == NULL, "cvs statics GetIids hr %#lx.\n", hr );
+            name = NULL;
+            hr = svt->GetRuntimeClassName( statics_face, &name );
+            ok( hr == S_OK && name != NULL &&
+                !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Microsoft.UI.Xaml.Data.CollectionViewSourc" ),
+                "cvs statics RCN hr %#lx.\n", hr );
+            if (name) WindowsDeleteString( name );
+            level = 0xdeadbeef;
+            hr = svt->GetTrustLevel( statics_face, &level );
+            ok( hr == S_OK && level == BaseTrust, "cvs statics TL hr %#lx level %d.\n", hr, level );
+        }
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &bogus_iid_m, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "cvs unknown QI hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "cvs tracker decline hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTrackerTarget_UWP, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "cvs tracker target decline hr %#lx face %p.\n", hr, face );
+        hr = vt->QueryInterface( af, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "cvs null-out QI hr %#lx.\n", hr );
+        added1 = vt->AddRef( af ); added2 = vt->AddRef( af );
+        rel1 = vt->Release( af ); rel2 = vt->Release( af );
+        ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+            "cvs fixed refs AddRef %lu/%lu Release %lu/%lu.\n", added1, added2, rel1, rel2 );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( af, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "cvs GetIids hr %#lx count %lu.\n", hr, count );
+        name = NULL;
+        hr = vt->GetRuntimeClassName( af, &name );
+        ok( hr == S_OK && name != NULL &&
+            !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Microsoft.UI.Xaml.Data.CollectionViewSourc" ),
+            "cvs RCN hr %#lx.\n", hr );
+        if (name) WindowsDeleteString( name );
+        level = 0xdeadbeef;
+        hr = vt->GetTrustLevel( af, &level );
+        ok( hr == S_OK && level == BaseTrust, "cvs TL hr %#lx level %d.\n", hr, level );
+        inst = (void *)0xdeadbeef;
+        hr = cvs_avt->ActivateInstance( af, &inst );
+        ok( hr == S_OK && inst != NULL && inst != (void *)0xdeadbeef,
+            "cvs ActivateInstance hr %#lx inst %p.\n", hr, inst );
+        if (SUCCEEDED(hr) && inst && inst != (void *)0xdeadbeef)
+        {
+            const struct test_main_vtbl *ivt2 = *(const struct test_main_vtbl * const *)(void *)inst;
+
+            face = (void *)0xdeadbeef;
+            hr = ivt2->QueryInterface( inst, &IID_ICollectionViewSource, &face );
+            ok( hr == S_OK && face == (void *)inst, "cvs instance QI hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) ivt2->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = ivt2->QueryInterface( inst, &bogus_iid_m, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "cvs instance unknown QI hr %#lx face %p.\n", hr, face );
+            rel1 = ivt2->Release( inst );
+            ok( rel1 == 0, "cvs instance release to zero %lu.\n", rel1 );
+        }
+        hr = test_main_get_factory( L"Microsoft.UI.Xaml.Data.CollectionViewSource", &af_alias );
+        ok( hr == S_OK && af_alias != NULL, "cvs MS class hr %#lx af %p alias %p.\n",
+            hr, (void *)af, (void *)af_alias );
+        if (SUCCEEDED(hr) && af_alias) IUnknown_Release( (IUnknown *)af_alias );
+        vt->Release( af );
+        af = NULL;
+    }
+
+    /* Meta provider factory + provider singleton */
+    hr = test_main_get_factory( L"Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider", &af );
+    ok( hr == S_OK && af != NULL, "meta factory hr %#lx af %p.\n", hr, (void *)af );
+    if (SUCCEEDED(hr) && af)
+    {
+        const struct test_main_act_vtbl *meta_avt;
+        void *provider = (void *)0xdeadbeef;
+        IInspectable *inst = (void *)0xdeadbeef;
+        const struct test_main_vtbl *pvt;
+
+        vt = *(const struct test_main_vtbl * const *)af;
+        meta_avt = *(const struct test_main_act_vtbl * const *)af;
+        for (i = 0; i < ARRAY_SIZE(canonical_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( af, canonical_arms[i], &face );
+            ok( hr == S_OK && face == (void *)af, "meta factory canonical arm %u hr %#lx face %p.\n",
+                i, hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+        hr = vt->QueryInterface( af, &IID_IXamlMetadataProvider_WinUI, &provider );
+        ok( hr == S_OK && provider != NULL && provider != (void *)0xdeadbeef &&
+            provider != (void *)af, "meta provider face hr %#lx provider %p.\n", hr, provider );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &test_iid_metadata, &face );
+        ok( hr == S_OK && face == provider, "meta provider UWP alias hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED(hr)) vt->Release( face );
+        if (provider && provider != (void *)0xdeadbeef)
+        {
+            pvt = *(const struct test_main_vtbl * const *)provider;
+            for (i = 0; i < 3; i++)
+            {
+                face = (void *)0xdeadbeef;
+                hr = pvt->QueryInterface( provider, canonical_arms[i], &face );
+                ok( hr == S_OK && face == provider, "meta provider arm %u hr %#lx face %p.\n",
+                    i, hr, face );
+                if (SUCCEEDED(hr)) pvt->Release( face );
+            }
+            face = (void *)0xdeadbeef;
+            hr = pvt->QueryInterface( provider, &IID_IXamlMetadataProvider_WinUI, &face );
+            ok( hr == S_OK && face == provider, "meta provider WinUI QI hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) pvt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = pvt->QueryInterface( provider, &test_iid_metadata, &face );
+            ok( hr == S_OK && face == provider, "meta provider UWP QI hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) pvt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = pvt->QueryInterface( provider, &bogus_iid_m, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "meta provider unknown QI hr %#lx face %p.\n", hr, face );
+            face = (void *)0xdeadbeef;
+            hr = pvt->QueryInterface( provider, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "meta provider tracker decline hr %#lx face %p.\n", hr, face );
+            face = (void *)0xdeadbeef;
+            hr = pvt->QueryInterface( provider, &IID_IReferenceTrackerTarget_UWP, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "meta provider tracker target decline hr %#lx face %p.\n", hr, face );
+            hr = pvt->QueryInterface( provider, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "meta provider null-out QI hr %#lx.\n", hr );
+            added1 = pvt->AddRef( provider ); added2 = pvt->AddRef( provider );
+            rel1 = pvt->Release( provider ); rel2 = pvt->Release( provider );
+            ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+                "meta provider fixed refs %lu/%lu/%lu/%lu.\n", added1, added2, rel1, rel2 );
+            count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr = pvt->GetIids( provider, &count, &iids );
+            ok( hr == S_OK && count == 0 && iids == NULL, "meta provider GetIids hr %#lx.\n", hr );
+            name = NULL;
+            hr = pvt->GetRuntimeClassName( provider, &name );
+            ok( hr == S_OK && name != NULL &&
+                !wcscmp( WindowsGetStringRawBuffer( name, NULL ),
+                          L"Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider" ),
+                "meta provider RCN hr %#lx.\n", hr );
+            if (name) WindowsDeleteString( name );
+            level = 0xdeadbeef;
+            hr = pvt->GetTrustLevel( provider, &level );
+            ok( hr == S_OK && level == BaseTrust, "meta provider TL hr %#lx level %d.\n", hr, level );
+        }
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &bogus_iid_m, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "meta factory unknown QI hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "meta factory tracker decline hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTrackerTarget_UWP, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "meta factory tracker target decline hr %#lx face %p.\n", hr, face );
+        hr = vt->QueryInterface( af, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "meta factory null-out QI hr %#lx.\n", hr );
+        added1 = vt->AddRef( af ); added2 = vt->AddRef( af );
+        rel1 = vt->Release( af ); rel2 = vt->Release( af );
+        ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+            "meta factory fixed refs %lu/%lu/%lu/%lu.\n", added1, added2, rel1, rel2 );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( af, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "meta factory GetIids hr %#lx.\n", hr );
+        name = NULL;
+        hr = vt->GetRuntimeClassName( af, &name );
+        ok( hr == S_OK && name != NULL &&
+            !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Microsoft.UI.Xaml.Data.CollectionViewSourc" ),
+            "meta factory RCN quirk hr %#lx.\n", hr );
+        if (name) WindowsDeleteString( name );
+        level = 0xdeadbeef;
+        hr = vt->GetTrustLevel( af, &level );
+        ok( hr == S_OK && level == BaseTrust, "meta factory TL hr %#lx level %d.\n", hr, level );
+        hr = meta_avt->ActivateInstance( af, &inst );
+        ok( hr == S_OK && inst != NULL && inst != (void *)0xdeadbeef,
+            "meta ActivateInstance hr %#lx inst %p.\n", hr, inst );
+        if (SUCCEEDED(hr) && provider && provider != (void *)0xdeadbeef)
+        {
+            const struct test_main_vtbl *pvt2 = *(const struct test_main_vtbl * const *)provider;
+
+            ok( (void *)inst == provider, "meta ActivateInstance returns provider %p/%p.\n",
+                (void *)inst, provider );
+            pvt2->Release( inst );
+        }
+        vt->Release( af );
+        af = NULL;
+    }
+
+    /* PropertyPath factory + CreateInstance */
+    hr = test_main_get_factory( L"Windows.UI.Xaml.PropertyPath", &af );
+    ok( hr == S_OK && af != NULL, "pp factory hr %#lx af %p.\n", hr, (void *)af );
+    if (SUCCEEDED(hr) && af)
+    {
+        const struct test_main_pp_create_vtbl *pcreate;
+        void *inst_val = NULL;
+        HSTRING hpath = NULL, pth = NULL;
+
+        vt = *(const struct test_main_vtbl * const *)af;
+        pcreate = *(const struct test_main_pp_create_vtbl * const *)af;
+        for (i = 0; i < ARRAY_SIZE(canonical_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( af, canonical_arms[i], &face );
+            ok( hr == S_OK && face == (void *)af, "pp canonical arm %u hr %#lx face %p.\n",
+                i, hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IPropertyPathFactory, &face );
+        ok( hr == S_OK && face == (void *)af, "pp factory face QI hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED(hr)) vt->Release( face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IPropertyPathFactory_UWP, &face );
+        ok( hr == S_OK && face == (void *)af, "pp factory UWP alias QI hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED(hr)) vt->Release( face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &bogus_iid_m, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "pp unknown QI hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "pp tracker decline hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTrackerTarget_UWP2, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "pp tracker target decline hr %#lx face %p.\n", hr, face );
+        hr = vt->QueryInterface( af, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "pp null-out QI hr %#lx.\n", hr );
+        added1 = vt->AddRef( af ); added2 = vt->AddRef( af );
+        rel1 = vt->Release( af ); rel2 = vt->Release( af );
+        ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+            "pp fixed refs AddRef %lu/%lu Release %lu/%lu.\n", added1, added2, rel1, rel2 );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( af, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "pp GetIids hr %#lx count %lu.\n", hr, count );
+        name = NULL;
+        hr = vt->GetRuntimeClassName( af, &name );
+        ok( hr == S_OK && name != NULL &&
+            !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Microsoft.UI.Xaml.PropertyPath" ),
+            "pp RCN hr %#lx.\n", hr );
+        if (name) WindowsDeleteString( name );
+        level = 0xdeadbeef;
+        hr = vt->GetTrustLevel( af, &level );
+        ok( hr == S_OK && level == BaseTrust, "pp TL hr %#lx level %d.\n", hr, level );
+        WindowsCreateString( L"Foo.Bar", 7, &hpath );
+        inst_val = NULL;
+        hr = pcreate->CreateInstance( af, hpath, &inst_val );
+        WindowsDeleteString( hpath );
+        ok( hr == S_OK && inst_val != NULL && inst_val != (void *)0xdeadbeef,
+            "pp CreateInstance hr %#lx inst %p.\n", hr, inst_val );
+        if (SUCCEEDED(hr) && inst_val && inst_val != (void *)0xdeadbeef)
+        {
+            const struct test_main_vtbl *pvt = *(const struct test_main_vtbl * const *)(void *)inst_val;
+            const struct test_main_pp_value_vtbl *pvalvt =
+                *(const struct test_main_pp_value_vtbl * const *)(void *)inst_val;
+
+            pth = NULL;
+            hr = pvalvt->get_Path( inst_val, &pth );
+            ok( hr == S_OK && pth != NULL &&
+                !wcscmp( WindowsGetStringRawBuffer( pth, NULL ), L"Foo.Bar" ),
+                "pp instance get_Path hr %#lx.\n", hr );
+            if (pth) WindowsDeleteString( pth );
+            face = (void *)0xdeadbeef;
+            hr = pvt->QueryInterface( inst_val, &IID_IPropertyPath, &face );
+            ok( hr == S_OK && face == inst_val, "pp instance QI hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) pvt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = pvt->QueryInterface( inst_val, &IID_IPropertyPath_UWP, &face );
+            ok( hr == S_OK && face == inst_val, "pp instance UWP QI hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) pvt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = pvt->QueryInterface( inst_val, &bogus_iid_m, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "pp instance unknown QI hr %#lx face %p.\n", hr, face );
+            face = (void *)0xdeadbeef;
+            hr = pvt->QueryInterface( inst_val, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "pp instance tracker decline hr %#lx face %p.\n", hr, face );
+            rel1 = pvt->Release( inst_val );
+            ok( rel1 == 0, "pp instance release to zero %lu.\n", rel1 );
+        }
+        hr = test_main_get_factory( L"Microsoft.UI.Xaml.PropertyPath", &af_alias );
+        ok( hr == S_OK && af_alias == af, "pp MS alias hr %#lx af %p alias %p.\n",
+            hr, (void *)af, (void *)af_alias );
+        if (SUCCEEDED(hr) && af_alias) vt->Release( af_alias );
+        vt->Release( af );
+        af = NULL;
+    }
+
+    /* PropertyChangedEventArgs factory + inner args */
+    hr = test_main_get_factory( L"Windows.UI.Xaml.Data.PropertyChangedEventArgs", &af );
+    ok( hr == S_OK && af != NULL, "pcea factory hr %#lx af %p.\n", hr, (void *)af );
+    if (SUCCEEDED(hr) && af)
+    {
+        const struct test_main_act_vtbl *pcea_avt;
+        const struct test_main_pcea_create_vtbl *pcreate;
+        IInspectable *inst = (void *)0xdeadbeef;
+        void *inner_out = NULL, *inst_one = NULL;
+        struct test_agg_outer outer;
+
+        vt = *(const struct test_main_vtbl * const *)af;
+        pcea_avt = *(const struct test_main_act_vtbl * const *)af;
+        for (i = 0; i < ARRAY_SIZE(canonical_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( af, canonical_arms[i], &face );
+            ok( hr == S_OK && face == (void *)af, "pcea canonical arm %u hr %#lx face %p.\n",
+                i, hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+        factory_face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IPropertyChangedEventArgsFactory, &factory_face );
+        ok( hr == S_OK && factory_face != NULL && factory_face != (void *)0xdeadbeef &&
+            factory_face != (void *)af, "pcea factory face hr %#lx face %p.\n", hr, factory_face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IPropertyChangedEventArgsFactory_WinUI, &face );
+        ok( hr == S_OK && face == factory_face, "pcea factory WinUI alias hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED(hr)) vt->Release( face );
+        if (factory_face && factory_face != (void *)0xdeadbeef)
+        {
+            fvt = *(const struct test_main_vtbl * const *)factory_face;
+            face = (void *)0xdeadbeef;
+            hr = fvt->QueryInterface( factory_face, &IID_IActivationFactory, &face );
+            ok( hr == S_OK && face == (void *)af, "pcea factory->activation hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = fvt->QueryInterface( factory_face, &bogus_iid_m, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "pcea factory unknown QI hr %#lx face %p.\n", hr, face );
+            added1 = fvt->AddRef( factory_face ); rel1 = fvt->Release( factory_face );
+            ok( added1 == 2 && rel1 == 1, "pcea factory face refs %lu/%lu.\n", added1, rel1 );
+            count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr = fvt->GetIids( factory_face, &count, &iids );
+            ok( hr == S_OK && count == 0 && iids == NULL, "pcea factory GetIids hr %#lx.\n", hr );
+            name = NULL;
+            hr = fvt->GetRuntimeClassName( factory_face, &name );
+            ok( hr == S_OK && name != NULL &&
+                ( !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Windows.UI.Xaml.Data.PropertyChangedEventArgs" ) ||
+                  !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Microsoft.UI.Xaml.Data.PropertyChangedEventArgs" ) ),
+                "pcea factory RCN hr %#lx name %p.\n", hr, name );
+            if (name) WindowsDeleteString( name );
+        }
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "pcea factory tracker decline hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTrackerTarget_UWP2, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "pcea factory tracker target decline hr %#lx face %p.\n", hr, face );
+        hr = vt->QueryInterface( af, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "pcea factory null-out QI hr %#lx.\n", hr );
+        added1 = vt->AddRef( af ); added2 = vt->AddRef( af );
+        rel1 = vt->Release( af ); rel2 = vt->Release( af );
+        ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+            "pcea factory fixed refs %lu/%lu/%lu/%lu.\n", added1, added2, rel1, rel2 );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( af, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "pcea GetIids hr %#lx count %lu.\n", hr, count );
+        name = NULL;
+        hr = vt->GetRuntimeClassName( af, &name );
+        ok( hr == S_OK && name != NULL &&
+            ( !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Windows.UI.Xaml.Data.PropertyChangedEventArgs" ) ||
+              !wcscmp( WindowsGetStringRawBuffer( name, NULL ), L"Microsoft.UI.Xaml.Data.PropertyChangedEventArgs" ) ),
+            "pcea RCN hr %#lx.\n", hr );
+        if (name) WindowsDeleteString( name );
+        level = 0xdeadbeef;
+        hr = vt->GetTrustLevel( af, &level );
+        ok( hr == S_OK && level == BaseTrust, "pcea TL hr %#lx level %d.\n", hr, level );
+
+        inst = (void *)0xdeadbeef;
+        hr = pcea_avt->ActivateInstance( af, &inst );
+        ok( hr == S_OK && inst != NULL && inst != (void *)0xdeadbeef,
+            "pcea ActivateInstance hr %#lx inst %p.\n", hr, inst );
+        if (SUCCEEDED(hr) && inst && inst != (void *)0xdeadbeef)
+        {
+            void *inner_ptr = NULL, *retface = (void *)0xdeadbeef;
+
+            ovt = *(const struct test_main_vtbl * const *)(void *)inst;
+            retface = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( inst, &IID_IUnknown, &retface );
+            ok( hr == S_OK && retface != NULL && retface != (void *)inst &&
+                retface != (void *)0xdeadbeef,
+                "pcea inst canonical hr %#lx face %p inst %p.\n", hr, retface, (void *)inst );
+            inner_ptr = retface;
+            if (SUCCEEDED(hr) && retface != (void *)0xdeadbeef)
+                IUnknown_Release( (IUnknown *)retface );
+            if (inner_ptr && inner_ptr != (void *)0xdeadbeef)
+            {
+                ivt = *(const struct test_main_vtbl * const *)inner_ptr;
+                retface = (void *)0xdeadbeef;
+                hr = ovt->QueryInterface( inst, &IID_IInspectable, &retface );
+                ok( hr == S_OK && retface == inner_ptr, "pcea inst IInspectable hr %#lx face %p.\n", hr, retface );
+                if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+                retface = (void *)0xdeadbeef;
+                hr = ovt->QueryInterface( inst, &IID_IAgileObject, &retface );
+                ok( hr == S_OK && retface == inner_ptr, "pcea inst IAgileObject hr %#lx face %p.\n", hr, retface );
+                if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+                retface = (void *)0xdeadbeef;
+                hr = ovt->QueryInterface( inst, &IID_IPropertyChangedEventArgs_UWP, &retface );
+                ok( hr == S_OK && retface == (void *)inst, "pcea inst args UWP hr %#lx face %p.\n", hr, retface );
+                if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+                retface = (void *)0xdeadbeef;
+                hr = ovt->QueryInterface( inst, &IID_IPropertyChangedEventArgs_WinUI, &retface );
+                ok( hr == S_OK && retface == (void *)inst, "pcea inst args WinUI hr %#lx face %p.\n", hr, retface );
+                if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+                retface = (void *)0xdeadbeef;
+                hr = ovt->QueryInterface( inst, &IID_IReferenceTracker_wine, &retface );
+                ok( hr == E_NOINTERFACE && retface == NULL, "pcea inst tracker decline hr %#lx face %p.\n", hr, retface );
+                retface = (void *)0xdeadbeef;
+                hr = ovt->QueryInterface( inst, &IID_IReferenceTrackerTarget_UWP2, &retface );
+                ok( hr == E_NOINTERFACE && retface == NULL, "pcea inst tracker target decline hr %#lx face %p.\n", hr, retface );
+                hr = ovt->QueryInterface( inst, &bogus_iid_m, &retface );
+                ok( hr == E_NOINTERFACE && retface == NULL, "pcea inst unknown QI hr %#lx face %p.\n", hr, retface );
+                hr = ovt->QueryInterface( inst, &IID_IUnknown, NULL );
+                ok( hr == E_POINTER, "pcea inst null-out QI hr %#lx.\n", hr );
+                count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+                hr = ovt->GetIids( inst, &count, &iids );
+                ok( hr == S_OK && count == 0 && iids == NULL, "pcea inst GetIids hr %#lx.\n", hr );
+                level = 0xdeadbeef;
+                hr = ovt->GetTrustLevel( inst, &level );
+                ok( hr == S_OK && level == BaseTrust, "pcea inst TL hr %#lx level %d.\n", hr, level );
+
+                retface = (void *)0xdeadbeef;
+                hr = ivt->QueryInterface( inner_ptr, &IID_IUnknown, &retface );
+                ok( hr == S_OK && retface == inner_ptr, "pcea inner canonical hr %#lx face %p.\n", hr, retface );
+                if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+                retface = (void *)0xdeadbeef;
+                hr = ivt->QueryInterface( inner_ptr, &IID_IPropertyChangedEventArgs_UWP, &retface );
+                ok( hr == S_OK && retface == (void *)inst, "pcea inner args UWP hr %#lx face %p.\n", hr, retface );
+                if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+                retface = (void *)0xdeadbeef;
+                hr = ivt->QueryInterface( inner_ptr, &IID_IPropertyChangedEventArgs_WinUI, &retface );
+                ok( hr == S_OK && retface == (void *)inst, "pcea inner args WinUI hr %#lx face %p.\n", hr, retface );
+                if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+                retface = (void *)0xdeadbeef;
+                hr = ivt->QueryInterface( inner_ptr, &IID_IReferenceTracker_wine, &retface );
+                ok( hr == E_NOINTERFACE && retface == NULL, "pcea inner tracker decline hr %#lx face %p.\n", hr, retface );
+                retface = (void *)0xdeadbeef;
+                hr = ivt->QueryInterface( inner_ptr, &IID_IReferenceTrackerTarget_UWP2, &retface );
+                ok( hr == E_NOINTERFACE && retface == NULL, "pcea inner tracker target decline hr %#lx face %p.\n", hr, retface );
+                count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+                hr = ivt->GetIids( inner_ptr, &count, &iids );
+                ok( hr == S_OK && count == 0 && iids == NULL, "pcea inner GetIids hr %#lx.\n", hr );
+                added1 = ivt->AddRef( inner_ptr ); rel1 = ivt->Release( inner_ptr );
+                ok( added1 == 2 && rel1 == 1, "pcea inner refs %lu/%lu.\n", added1, rel1 );
+            }
+            rel1 = ovt->Release( inst );
+            ok( rel1 == 0, "pcea ActivateInstance release to zero %lu.\n", rel1 );
+        }
+
+        pcreate = *(const struct test_main_pcea_create_vtbl * const *)factory_face;
+        WindowsCreateString( L"Alpha", 5, &str );
+        inner_out = inst_one = NULL;
+        hr = pcreate->CreateInstance( factory_face, str, NULL, &inner_out, &inst_one );
+        WindowsDeleteString( str );
+        ok( hr == S_OK && inner_out != NULL && inst_one != NULL &&
+            inner_out != (void *)0xdeadbeef && inst_one != (void *)0xdeadbeef,
+            "pcea CreateInstance hr %#lx inner %p inst %p.\n", hr, inner_out, inst_one );
+        if (SUCCEEDED(hr) && inner_out && inst_one &&
+            inner_out != (void *)0xdeadbeef && inst_one != (void *)0xdeadbeef)
+        {
+            const struct test_main_pcea_value_vtbl *valvt =
+                *(const struct test_main_pcea_value_vtbl * const *)inst_one;
+            void *retface = (void *)0xdeadbeef;
+            HSTRING pname = NULL;
+
+            hr = valvt->get_PropertyName( inst_one, &pname );
+            ok( hr == S_OK && pname != NULL &&
+                !wcscmp( WindowsGetStringRawBuffer( pname, NULL ), L"Alpha" ),
+                "pcea CreateInstance get_PropertyName hr %#lx.\n", hr );
+            if (pname) WindowsDeleteString( pname );
+            ovt = *(const struct test_main_vtbl * const *)inst_one;
+            ivt = *(const struct test_main_vtbl * const *)inner_out;
+            retface = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( inst_one, &IID_IUnknown, &retface );
+            ok( hr == S_OK && retface == inner_out, "pcea created outer canonical hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            retface = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( inst_one, &IID_IPropertyChangedEventArgs_UWP, &retface );
+            ok( hr == S_OK && retface == inst_one, "pcea created outer args UWP hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            retface = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( inst_one, &IID_IReferenceTracker_wine, &retface );
+            ok( hr == E_NOINTERFACE && retface == NULL, "pcea created outer tracker decline hr %#lx.\n", hr );
+            retface = (void *)0xdeadbeef;
+            hr = ivt->QueryInterface( inner_out, &IID_IUnknown, &retface );
+            ok( hr == S_OK && retface == inner_out, "pcea created inner canonical hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            retface = (void *)0xdeadbeef;
+            hr = ivt->QueryInterface( inner_out, &IID_IPropertyChangedEventArgs_UWP, &retface );
+            ok( hr == S_OK && retface == inst_one, "pcea created inner args UWP hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr = ovt->GetIids( inst_one, &count, &iids );
+            ok( hr == S_OK && count == 0 && iids == NULL, "pcea created outer GetIids hr %#lx.\n", hr );
+            retface = (void *)0xdeadbeef;
+            rel1 = ivt->Release( inner_out );
+            rel2 = ovt->Release( inst_one );
+            ok( rel1 == 1 && rel2 == 0, "pcea created refs release %lu/%lu.\n", rel1, rel2 );
+        }
+
+        inst_one = NULL;
+        hr = pcreate->CreateInstance( factory_face, NULL, NULL, NULL, &inst_one );
+        ok( hr == S_OK && inst_one != NULL && inst_one != (void *)0xdeadbeef,
+            "pcea CreateInstance no-name hr %#lx inst %p.\n", hr, inst_one );
+        if (SUCCEEDED(hr) && inst_one && inst_one != (void *)0xdeadbeef)
+        {
+            ovt = *(const struct test_main_vtbl * const *)inst_one;
+            added1 = ovt->AddRef( inst_one ); added2 = ovt->AddRef( inst_one );
+            rel1 = ovt->Release( inst_one ); rel2 = ovt->Release( inst_one );
+            ok( added1 == 2 && added2 == 3 && rel1 == 2 && rel2 == 1,
+                "pcea dynamic ref transitions %lu/%lu/%lu/%lu.\n", added1, added2, rel1, rel2 );
+            rel1 = ovt->Release( inst_one );
+            ok( rel1 == 0, "pcea dynamic final release %lu.\n", rel1 );
+        }
+
+        memset( &outer, 0, sizeof(outer) );
+        outer.IInspectable_iface.lpVtbl = (const IInspectableVtbl *)&test_agg_outer_vtbl;
+        outer.ref = 1;
+        WindowsCreateString( L"Beta", 4, &str );
+        inner_out = inst_one = NULL;
+        hr = pcreate->CreateInstance( factory_face, str, &outer.IInspectable_iface, &inner_out, &inst_one );
+        WindowsDeleteString( str );
+        ok( hr == S_OK && inner_out != NULL && inst_one != NULL &&
+            inner_out != (void *)0xdeadbeef && inst_one != (void *)0xdeadbeef,
+            "pcea outer CreateInstance hr %#lx inner %p inst %p.\n", hr, inner_out, inst_one );
+        if (SUCCEEDED(hr) && inner_out && inst_one &&
+            inner_out != (void *)0xdeadbeef && inst_one != (void *)0xdeadbeef)
+        {
+            void *retface = (void *)0xdeadbeef;
+
+            ok( outer.addref_cnt == 0, "pcea outer create did not AddRef outer %u.\n", outer.addref_cnt );
+            ovt = *(const struct test_main_vtbl * const *)inst_one;
+            ivt = *(const struct test_main_vtbl * const *)inner_out;
+            retface = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( inst_one, &IID_test_agg_outer_only, &retface );
+            ok( hr == S_OK && retface == (void *)&outer.IInspectable_iface,
+                "pcea outer forwarding QI hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            ok( outer.qi_cnt >= 1, "pcea outer qi count %u.\n", outer.qi_cnt );
+            added1 = ovt->AddRef( inst_one ); rel1 = ovt->Release( inst_one );
+            ok( outer.addref_cnt >= 1 && outer.release_cnt >= 1,
+                "pcea outer refs counts a=%u r=%u.\n", outer.addref_cnt, outer.release_cnt );
+            retface = (void *)0xdeadbeef;
+            hr = ivt->QueryInterface( inner_out, &IID_test_agg_outer_only, &retface );
+            ok( hr == E_NOINTERFACE && retface == NULL, "pcea inner non-delegating hr %#lx.\n", hr );
+            retface = (void *)0xdeadbeef;
+            hr = ivt->QueryInterface( inner_out, &IID_IUnknown, &retface );
+            ok( hr == S_OK && retface == inner_out, "pcea outer-case inner canonical hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            ovt->Release( inst_one );
+            rel1 = ivt->Release( inner_out );
+            ok( rel1 == 0, "pcea outer inner release to zero %lu.\n", rel1 );
+        }
+
+        hr = test_main_get_factory( L"Microsoft.UI.Xaml.Data.PropertyChangedEventArgs", &af_alias );
+        ok( hr == S_OK && af_alias == af, "pcea MS alias hr %#lx af %p alias %p.\n",
+            hr, (void *)af, (void *)af_alias );
+        if (SUCCEEDED(hr) && af_alias) vt->Release( af_alias );
+        vt->Release( af );
+        af = NULL;
+    }
+
+    /* NotifyCollectionChangedEventArgs factory + inner args */
+    hr = test_main_get_factory( L"Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs", &af );
+    ok( hr == S_OK && af != NULL, "nccea factory hr %#lx af %p.\n", hr, (void *)af );
+    if (SUCCEEDED(hr) && af)
+    {
+        const struct test_main_act_vtbl *nccea_avt;
+        const struct test_main_nccea_create_vtbl *ncreate;
+        IInspectable *ninst = (void *)0xdeadbeef, *inner_insp = (void *)0xdeadbeef;
+        void *nc_inst = NULL;
+        struct test_agg_outer outer;
+
+        vt = *(const struct test_main_vtbl * const *)af;
+        nccea_avt = *(const struct test_main_act_vtbl * const *)af;
+        ncreate = *(const struct test_main_nccea_create_vtbl * const *)af;
+        for (i = 0; i < ARRAY_SIZE(canonical_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( af, canonical_arms[i], &face );
+            ok( hr == S_OK && face == (void *)af, "nccea canonical arm %u hr %#lx face %p.\n",
+                i, hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+        factory_face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_INotifyCollectionChangedEventArgsFactory_UWP, &factory_face );
+        ok( hr == S_OK && factory_face != NULL && factory_face != (void *)0xdeadbeef &&
+            factory_face != (void *)af, "nccea factory face hr %#lx face %p.\n", hr, factory_face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_INotifyCollectionChangedEventArgsFactory_WinUI, &face );
+        ok( hr == S_OK && face == factory_face, "nccea factory WinUI alias hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED(hr)) vt->Release( face );
+        if (factory_face && factory_face != (void *)0xdeadbeef)
+        {
+            fvt = *(const struct test_main_vtbl * const *)factory_face;
+            ncreate = *(const struct test_main_nccea_create_vtbl * const *)factory_face;
+            face = (void *)0xdeadbeef;
+            hr = fvt->QueryInterface( factory_face, &IID_IActivationFactory, &face );
+            ok( hr == S_OK && face == (void *)af, "nccea factory->activation hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = fvt->QueryInterface( factory_face, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == (void *)af, "nccea factory->IUnknown hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = fvt->QueryInterface( factory_face, &bogus_iid_m, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "nccea factory unknown QI hr %#lx face %p.\n", hr, face );
+            added1 = fvt->AddRef( factory_face ); rel1 = fvt->Release( factory_face );
+            ok( added1 == 2 && rel1 == 1, "nccea factory face refs %lu/%lu.\n", added1, rel1 );
+        }
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTracker_wine, &face );
+        ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "nccea tracker arm hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+            IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTrackerTarget_UWP2, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "nccea tracker target decline hr %#lx face %p.\n", hr, face );
+        hr = vt->QueryInterface( af, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "nccea factory null-out QI hr %#lx.\n", hr );
+        added1 = vt->AddRef( af ); added2 = vt->AddRef( af );
+        rel1 = vt->Release( af ); rel2 = vt->Release( af );
+        ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+            "nccea factory fixed refs %lu/%lu/%lu/%lu.\n", added1, added2, rel1, rel2 );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( af, &count, &iids );
+        ok( hr == S_OK && count == 2 && iids != NULL &&
+            IsEqualGUID( &iids[0], &IID_IActivationFactory ) &&
+            IsEqualGUID( &iids[1], &IID_INotifyCollectionChangedEventArgsFactory_UWP ),
+            "nccea GetIids hr %#lx count %lu.\n", hr, count );
+        if (iids && iids != (IID *)0xdeadbeef) CoTaskMemFree( iids );
+        hr = vt->GetIids( af, NULL, &iids );
+        ok( hr == E_POINTER, "nccea GetIids null count hr %#lx.\n", hr );
+        hr = vt->GetIids( af, &count, NULL );
+        ok( hr == E_POINTER, "nccea GetIids null iids hr %#lx.\n", hr );
+        name = NULL;
+        hr = vt->GetRuntimeClassName( af, &name );
+        ok( hr == S_OK && name != NULL &&
+            !wcscmp( WindowsGetStringRawBuffer( name, NULL ),
+                      L"Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs" ),
+            "nccea RCN hr %#lx.\n", hr );
+        if (name) WindowsDeleteString( name );
+        level = 0xdeadbeef;
+        hr = vt->GetTrustLevel( af, &level );
+        ok( hr == S_OK && level == BaseTrust, "nccea TL hr %#lx level %d.\n", hr, level );
+        hr = vt->GetTrustLevel( af, NULL );
+        ok( hr == E_POINTER, "nccea TL null level hr %#lx.\n", hr );
+        ninst = (void *)0xdeadbeef;
+        hr = nccea_avt->ActivateInstance( af, &ninst );
+        ok( hr == E_NOTIMPL && ninst == NULL, "nccea ActivateInstance hr %#lx inst %p.\n", hr, ninst );
+        hr = nccea_avt->ActivateInstance( af, NULL );
+        ok( hr == E_POINTER, "nccea ActivateInstance null out hr %#lx.\n", hr );
+
+        WindowsCreateString( L"Notify", 6, &str );
+        inner_insp = (void *)0xdeadbeef;
+        nc_inst = NULL;
+        hr = ncreate->CreateInstanceWithAllParameters( factory_face, 7, NULL, NULL, 5, 4,
+                                                       NULL, &inner_insp, &nc_inst );
+        WindowsDeleteString( str );
+        ok( hr == S_OK && inner_insp != NULL && inner_insp != (void *)0xdeadbeef &&
+            nc_inst != NULL && nc_inst != (void *)0xdeadbeef,
+            "nccea create hr %#lx inner %p value %p.\n", hr, (void *)inner_insp, nc_inst );
+        if (SUCCEEDED(hr) && inner_insp && inner_insp != (void *)0xdeadbeef &&
+            nc_inst && nc_inst != (void *)0xdeadbeef)
+        {
+            const struct test_main_nccea_value_vtbl *nvt =
+                *(const struct test_main_nccea_value_vtbl * const *)nc_inst;
+            void *retface = (void *)0xdeadbeef;
+            INT32 act_val = 0, new_idx = 0, old_idx = 0;
+            void *new_items = (void *)0xdeadbeef, *old_items = (void *)0xdeadbeef;
+            IID *ciids = NULL;
+            ULONG ccount = 0xdeadbeef;
+
+            ovt = *(const struct test_main_vtbl * const *)nc_inst;
+            ivt = *(const struct test_main_vtbl * const *)(void *)inner_insp;
+            retface = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( nc_inst, &IID_IUnknown, &retface );
+            ok( hr == S_OK && retface == (void *)inner_insp, "nccea value canonical hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            retface = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( nc_inst, &IID_INotifyCollectionChangedEventArgs_UWP, &retface );
+            ok( hr == S_OK && retface == nc_inst, "nccea value args UWP hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            retface = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( nc_inst, &IID_INotifyCollectionChangedEventArgs_WinUI, &retface );
+            ok( hr == S_OK && retface == nc_inst, "nccea value args WinUI hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            retface = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( nc_inst, &IID_IReferenceTracker_wine, &retface );
+            ok( hr == E_NOINTERFACE && retface == NULL, "nccea value tracker decline hr %#lx.\n", hr );
+            retface = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( nc_inst, &bogus_iid_m, &retface );
+            ok( hr == E_NOINTERFACE && retface == NULL, "nccea value unknown QI hr %#lx.\n", hr );
+            retface = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( nc_inst, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "nccea value null-out QI hr %#lx.\n", hr );
+            hr = nvt->get_Action( nc_inst, &act_val );
+            ok( hr == S_OK && act_val == 7, "nccea get_Action hr %#lx val %d.\n", hr, (int)act_val );
+            hr = nvt->get_NewItems( nc_inst, &new_items );
+            ok( hr == S_OK && new_items == NULL, "nccea get_NewItems hr %#lx val %p.\n", hr, new_items );
+            hr = nvt->get_OldItems( nc_inst, &old_items );
+            ok( hr == S_OK && old_items == NULL, "nccea get_OldItems hr %#lx val %p.\n", hr, old_items );
+            hr = nvt->get_NewStartingIndex( nc_inst, &new_idx );
+            ok( hr == S_OK && new_idx == 5, "nccea get_NewStartingIndex hr %#lx val %d.\n", hr, (int)new_idx );
+            hr = nvt->get_OldStartingIndex( nc_inst, &old_idx );
+            ok( hr == S_OK && old_idx == 4, "nccea get_OldStartingIndex hr %#lx val %d.\n", hr, (int)old_idx );
+            hr = ovt->GetIids( nc_inst, &ccount, &ciids );
+            ok( hr == S_OK && ccount == 1 && ciids != NULL &&
+                IsEqualGUID( &ciids[0], &IID_INotifyCollectionChangedEventArgs_UWP ),
+                "nccea value GetIids hr %#lx count %lu.\n", hr, ccount );
+            if (ciids && ciids != (IID *)0xdeadbeef) CoTaskMemFree( ciids );
+            retface = (void *)0xdeadbeef;
+            hr = ivt->QueryInterface( inner_insp, &IID_INotifyCollectionChangedEventArgs_UWP, &retface );
+            ok( hr == S_OK && retface == nc_inst, "nccea inner args UWP hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            retface = (void *)0xdeadbeef;
+            hr = ivt->QueryInterface( inner_insp, &IID_IUnknown, &retface );
+            ok( hr == S_OK && retface == (void *)inner_insp, "nccea inner canonical hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            rel1 = ivt->Release( inner_insp );
+            rel2 = ovt->Release( nc_inst );
+            ok( rel1 == 1 && rel2 == 0, "nccea created refs release %lu/%lu.\n", rel1, rel2 );
+        }
+
+        nc_inst = NULL;
+        hr = ncreate->CreateInstanceWithAllParameters( factory_face, 0, NULL, NULL, 0, 2,
+                                                       NULL, NULL, &nc_inst );
+        ok( hr == S_OK && nc_inst != NULL && nc_inst != (void *)0xdeadbeef,
+            "nccea create no-inner hr %#lx value %p.\n", hr, nc_inst );
+        if (SUCCEEDED(hr) && nc_inst && nc_inst != (void *)0xdeadbeef)
+        {
+            ovt = *(const struct test_main_vtbl * const *)nc_inst;
+            added1 = ovt->AddRef( nc_inst ); added2 = ovt->AddRef( nc_inst );
+            rel1 = ovt->Release( nc_inst ); rel2 = ovt->Release( nc_inst );
+            ok( added1 == 2 && added2 == 3 && rel1 == 2 && rel2 == 1,
+                "nccea dynamic ref transitions %lu/%lu/%lu/%lu.\n", added1, added2, rel1, rel2 );
+            rel1 = ovt->Release( nc_inst );
+            ok( rel1 == 0, "nccea dynamic final release %lu.\n", rel1 );
+        }
+
+        memset( &outer, 0, sizeof(outer) );
+        outer.IInspectable_iface.lpVtbl = (const IInspectableVtbl *)&test_agg_outer_vtbl;
+        outer.ref = 1;
+        inner_insp = (void *)0xdeadbeef;
+        nc_inst = NULL;
+        hr = ncreate->CreateInstanceWithAllParameters( factory_face, 1, NULL, NULL, 2, 3,
+                                                       &outer.IInspectable_iface, &inner_insp, &nc_inst );
+        ok( hr == S_OK && inner_insp != NULL && inner_insp != (void *)0xdeadbeef &&
+            nc_inst != NULL && nc_inst != (void *)0xdeadbeef,
+            "nccea outer create hr %#lx inner %p value %p.\n", hr, (void *)inner_insp, nc_inst );
+        if (SUCCEEDED(hr) && inner_insp && inner_insp != (void *)0xdeadbeef &&
+            nc_inst && nc_inst != (void *)0xdeadbeef)
+        {
+            void *retface = (void *)0xdeadbeef;
+
+            ok( outer.addref_cnt >= 1, "nccea outer create AddRef count %u.\n", outer.addref_cnt );
+            ovt = *(const struct test_main_vtbl * const *)nc_inst;
+            ivt = *(const struct test_main_vtbl * const *)(void *)inner_insp;
+            retface = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( nc_inst, &IID_test_agg_outer_only, &retface );
+            ok( hr == S_OK && retface == (void *)&outer.IInspectable_iface,
+                "nccea outer forwarding QI hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            added1 = ovt->AddRef( nc_inst ); rel1 = ovt->Release( nc_inst );
+            ok( outer.addref_cnt >= 2 && outer.release_cnt >= 1,
+                "nccea outer refs counts a=%u r=%u.\n", outer.addref_cnt, outer.release_cnt );
+            retface = (void *)0xdeadbeef;
+            hr = ivt->QueryInterface( inner_insp, &IID_test_agg_outer_only, &retface );
+            ok( hr == E_NOINTERFACE && retface == NULL, "nccea inner non-delegating hr %#lx.\n", hr );
+            retface = (void *)0xdeadbeef;
+            hr = ivt->QueryInterface( inner_insp, &IID_IUnknown, &retface );
+            ok( hr == S_OK && retface == (void *)inner_insp, "nccea outer-case inner canonical hr %#lx face %p.\n", hr, retface );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)retface );
+            ovt->Release( nc_inst );
+            rel1 = ivt->Release( inner_insp );
+            ok( rel1 == 0, "nccea outer inner release to zero %lu.\n", rel1 );
+        }
+
+        hr = test_main_get_factory( L"Microsoft.UI.Xaml.Interop.NotifyCollectionChangedEventArgs", &af_alias );
+        ok( hr == S_OK && af_alias == af, "nccea MS alias hr %#lx af %p alias %p.\n",
+            hr, (void *)af, (void *)af_alias );
+        if (SUCCEEDED(hr) && af_alias) vt->Release( af_alias );
+        vt->Release( af );
+        af = NULL;
+    }
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -9375,6 +10621,7 @@ START_TEST(xaml)
     test_WinrtCoreBoxedValueQIs();
     test_WinrtCoreStaticsControlsQIs();
     test_WinrtCoreStaticFactoryTable();
+    test_WinrtCoreMainFactories();
 
     RoUninitialize();
 }
