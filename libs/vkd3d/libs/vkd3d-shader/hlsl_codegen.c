@@ -1022,6 +1022,13 @@ static bool call_replace_func(struct hlsl_ctx *ctx, struct hlsl_ir_node *instr, 
     }
 }
 
+static bool call_replace_expr_func(struct hlsl_ctx *ctx, struct hlsl_ir_node *instr, void *context)
+{
+    if (instr->type != HLSL_IR_EXPR)
+        return false;
+    return call_replace_func(ctx, instr, context);
+}
+
 /* Specific form of transform_ir() for passes which replace a single instruction
  * with another instruction. This includes passes which lower an instruction
  * to one or more new instructions, and passes which fold away a redundant
@@ -1036,6 +1043,11 @@ static bool call_replace_func(struct hlsl_ctx *ctx, struct hlsl_ir_node *instr, 
 static bool replace_ir(struct hlsl_ctx *ctx, PFN_replace_func func, struct hlsl_block *block)
 {
     return hlsl_transform_ir(ctx, call_replace_func, block, func);
+}
+
+static bool replace_ir_expr(struct hlsl_ctx *ctx, PFN_replace_func func, struct hlsl_block *block)
+{
+    return hlsl_transform_ir(ctx, call_replace_expr_func, block, func);
 }
 
 static bool transform_instr_derefs(struct hlsl_ctx *ctx, struct hlsl_ir_node *instr, void *context)
@@ -4964,9 +4976,24 @@ static struct hlsl_ir_node *fold_redundant_casts(struct hlsl_ctx *ctx,
 
         src_type = expr->operands[0].node->data_type;
 
-        if (hlsl_types_are_equal(src_type, dst_type)
-                || (src_type->e.numeric.type == dst_type->e.numeric.type
-                && hlsl_is_vec1(src_type) && hlsl_is_vec1(dst_type)))
+        if (src_type == dst_type)
+            return expr->operands[0].node;
+        if (hlsl_is_numeric_type(src_type) && hlsl_is_numeric_type(dst_type))
+        {
+            if (src_type->class == dst_type->class
+                    && src_type->e.numeric.type == dst_type->e.numeric.type
+                    && src_type->e.numeric.dimx == dst_type->e.numeric.dimx
+                    && src_type->e.numeric.dimy == dst_type->e.numeric.dimy
+                    && (src_type->modifiers & HLSL_MODIFIER_ROW_MAJOR)
+                    == (dst_type->modifiers & HLSL_MODIFIER_ROW_MAJOR))
+                return expr->operands[0].node;
+        }
+        else if (hlsl_types_are_equal(src_type, dst_type))
+        {
+            return expr->operands[0].node;
+        }
+        if (src_type->e.numeric.type == dst_type->e.numeric.type
+                && hlsl_is_vec1(src_type) && hlsl_is_vec1(dst_type))
             return expr->operands[0].node;
     }
 
@@ -10329,7 +10356,7 @@ static bool hlsl_run_folding_passes(struct hlsl_ctx *ctx, struct hlsl_block *bod
 {
     bool progress, any_progress;
 
-    any_progress = replace_ir(ctx, fold_redundant_casts, body);
+    any_progress = replace_ir_expr(ctx, fold_redundant_casts, body);
     do
     {
         progress = simplify_exprs(ctx, body);
@@ -10340,7 +10367,7 @@ static bool hlsl_run_folding_passes(struct hlsl_ctx *ctx, struct hlsl_block *bod
 
         any_progress |= progress;
     } while (progress);
-    any_progress |= replace_ir(ctx, fold_redundant_casts, body);
+    any_progress |= replace_ir_expr(ctx, fold_redundant_casts, body);
 
     return any_progress;
 }
@@ -10353,7 +10380,7 @@ void hlsl_run_const_passes(struct hlsl_ctx *ctx, struct hlsl_block *body)
     replace_ir(ctx, lower_matrix_swizzles, body);
 
     replace_ir(ctx, lower_broadcasts, body);
-    while (replace_ir(ctx, fold_redundant_casts, body));
+    while (replace_ir_expr(ctx, fold_redundant_casts, body));
     split_copies(ctx, body);
 
     replace_ir(ctx, lower_narrowing_casts, body);
@@ -10364,7 +10391,7 @@ void hlsl_run_const_passes(struct hlsl_ctx *ctx, struct hlsl_block *body)
         replace_ir(ctx, lower_int_division_sm4, body);
     }
     replace_ir(ctx, lower_int_abs, body);
-    replace_ir(ctx, lower_casts_to_bool, body);
+    replace_ir_expr(ctx, lower_casts_to_bool, body);
     replace_ir(ctx, lower_float_modulus, body);
 
     do
@@ -16318,6 +16345,7 @@ static struct hlsl_ir_node *lower_countbits(struct hlsl_ctx *ctx, struct hlsl_ir
     struct hlsl_ir_node *call, *rhs;
     struct hlsl_ir_expr *expr;
     struct hlsl_ir_var *lhs;
+    unsigned int component_count;
     char *body;
 
     /* Like vkd3d_popcount(). */
@@ -16338,12 +16366,20 @@ static struct hlsl_ir_node *lower_countbits(struct hlsl_ctx *ctx, struct hlsl_ir
         return NULL;
 
     rhs = expr->operands[0].node;
-    if (!(body = hlsl_sprintf_alloc(ctx, template, hlsl_type_component_count(rhs->data_type))))
-        return NULL;
-    func = hlsl_compile_internal_function(ctx, "countbits", body);
-    vkd3d_free(body);
-    if (!func)
-        return NULL;
+    component_count = hlsl_type_component_count(rhs->data_type);
+    if (component_count < ARRAY_SIZE(ctx->countbits_decls) && ctx->countbits_decls[component_count])
+        func = ctx->countbits_decls[component_count];
+    else
+    {
+        if (!(body = hlsl_sprintf_alloc(ctx, template, component_count)))
+            return NULL;
+        func = hlsl_compile_internal_function(ctx, "countbits", body);
+        vkd3d_free(body);
+        if (!func)
+            return NULL;
+        if (component_count < ARRAY_SIZE(ctx->countbits_decls))
+            ctx->countbits_decls[component_count] = func;
+    }
 
     lhs = func->parameters.vars[0];
     hlsl_block_add_simple_store(ctx, block, lhs, rhs);
@@ -16792,7 +16828,7 @@ static void process_entry_function(struct hlsl_ctx *ctx, struct vsir_program *pr
 
     if (hlsl_version_ge(ctx, 4, 0) && hlsl_version_lt(ctx, 5, 0))
     {
-        replace_ir(ctx, lower_countbits, body);
+        replace_ir_expr(ctx, lower_countbits, body);
         replace_ir(ctx, lower_ctz, body);
         replace_ir(ctx, lower_f16tof32, body);
         replace_ir(ctx, lower_f32tof16, body);
@@ -16989,7 +17025,7 @@ static void process_entry_function(struct hlsl_ctx *ctx, struct vsir_program *pr
     hlsl_transform_ir(ctx, normalize_switch_cases, body, NULL);
 
     replace_ir(ctx, lower_vector_derefs, body);
-    replace_ir(ctx, lower_casts_to_bool, body);
+    replace_ir_expr(ctx, lower_casts_to_bool, body);
     replace_ir(ctx, lower_int_dot, body);
 
     if (hlsl_version_lt(ctx, 4, 0))
@@ -17037,7 +17073,7 @@ static void process_entry_function(struct hlsl_ctx *ctx, struct vsir_program *pr
         replace_ir(ctx, lower_division, body);
         /* Constants casted to float must be folded, and new casts to bool also need to be lowered. */
         replace_ir(ctx, hlsl_fold_constant_exprs, body);
-        replace_ir(ctx, lower_casts_to_bool, body);
+        replace_ir_expr(ctx, lower_casts_to_bool, body);
 
         replace_ir(ctx, lower_casts_to_int, body);
         replace_ir(ctx, fold_unary_identities, body);

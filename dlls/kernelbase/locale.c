@@ -2344,11 +2344,12 @@ static int casemap_string( const USHORT *table, const WCHAR *src, int srclen, WC
 }
 
 
-static union char_weights get_char_weights( WCHAR c, UINT except )
+static inline __attribute__((always_inline)) union char_weights get_char_weights( WCHAR c, UINT except )
 {
+    const UINT *keys = sort.keys;
     union char_weights ret;
 
-    ret.val = except ? sort.keys[sort.keys[except + (c >> 8)] + (c & 0xff)] : sort.keys[c];
+    ret.val = except ? keys[keys[except + (c >> 8)] + (c & 0xff)] : keys[c];
     return ret;
 }
 
@@ -3631,6 +3632,19 @@ static void append_sortkey( struct sortkey *key, BYTE val )
     key->buf[key->len++] = val;
 }
 
+static inline __attribute__((always_inline)) void append_sortkey2( struct sortkey *key, BYTE val1, BYTE val2 )
+{
+    if (key->len + 2 <= key->max && key->len + 2 <= key->size)
+    {
+        key->buf[key->len] = val1;
+        key->buf[key->len + 1] = val2;
+        key->len += 2;
+        return;
+    }
+    append_sortkey( key, val1 );
+    append_sortkey( key, val2 );
+}
+
 static void reverse_sortkey( struct sortkey *key )
 {
     int i;
@@ -3650,12 +3664,23 @@ static int compare_sortkeys( const struct sortkey *key1, const struct sortkey *k
     return ret;
 }
 
+static void append_secondary_weights( struct sortkey *key_diacritic, struct sortkey *key_case,
+                                      union char_weights weights, DWORD flags )
+{
+    if (weights.script <= SCRIPT_ARABIC && weights.script != SCRIPT_HEBREW)
+    {
+        if (flags & LINGUISTIC_IGNOREDIACRITIC) weights.diacritic = 2;
+        if (flags & LINGUISTIC_IGNORECASE) weights._case = 2;
+    }
+    append_sortkey( key_diacritic, weights.diacritic );
+    append_sortkey( key_case, weights._case );
+}
+
 static void append_normal_weights( const struct sortguid *sortid, struct sortkey *key_primary,
                                    struct sortkey *key_diacritic, struct sortkey *key_case,
                                    union char_weights weights, DWORD flags )
 {
-    append_sortkey( key_primary, weights.script );
-    append_sortkey( key_primary, weights.primary );
+    append_sortkey2( key_primary, weights.script, weights.primary );
 
     if ((weights.script >= SCRIPT_PUA_FIRST && weights.script <= SCRIPT_PUA_LAST) ||
         ((sortid->flags & FLAG_HAS_3_BYTE_WEIGHTS) &&
@@ -3665,13 +3690,7 @@ static void append_normal_weights( const struct sortguid *sortid, struct sortkey
         append_sortkey( key_case, weights._case );
         return;
     }
-    if (weights.script <= SCRIPT_ARABIC && weights.script != SCRIPT_HEBREW)
-    {
-        if (flags & LINGUISTIC_IGNOREDIACRITIC) weights.diacritic = 2;
-        if (flags & LINGUISTIC_IGNORECASE) weights._case = 2;
-    }
-    append_sortkey( key_diacritic, weights.diacritic );
-    append_sortkey( key_case, weights._case );
+    append_secondary_weights( key_diacritic, key_case, weights, flags );
 }
 
 static void append_nonspace_weights( struct sortkey *key, union char_weights weights, DWORD flags )
@@ -4041,8 +4060,7 @@ static int append_weights( const struct sortguid *sortid, DWORD flags,
     case SCRIPT_EASTASIA_SPECIAL:
         if (!append_extra_kana_weights( s->key_extra, src, pos, except, case_mask, &weights ))
         {
-            append_sortkey( &s->key_primary, 0xff );
-            append_sortkey( &s->key_primary, 0xff );
+            append_sortkey2( &s->key_primary, 0xff, 0xff );
             break;
         }
         weights._case = 2;
@@ -4056,10 +4074,8 @@ static int append_weights( const struct sortguid *sortid, DWORD flags,
         break;
 
     case SCRIPT_EXTENSION_A:
-        append_sortkey( &s->key_primary, 0xfd );
-        append_sortkey( &s->key_primary, 0xff );
-        append_sortkey( &s->key_primary, weights.primary );
-        append_sortkey( &s->key_primary, weights.diacritic );
+        append_sortkey2( &s->key_primary, 0xfd, 0xff );
+        append_sortkey2( &s->key_primary, weights.primary, weights.diacritic );
         append_sortkey( &s->key_diacritic, 2 );
         append_sortkey( &s->key_case, 2 );
         break;
@@ -4071,10 +4087,8 @@ static int append_weights( const struct sortguid *sortid, DWORD flags,
             short len = -((s->key_primary.len + s->primary_pos) / 2) - 1;
             if (flags & LINGUISTIC_IGNORECASE) weights._case = 2;
             if (flags & LINGUISTIC_IGNOREDIACRITIC) weights.diacritic = 2;
-            append_sortkey( &s->key_special, len >> 8 );
-            append_sortkey( &s->key_special, len & 0xff );
-            append_sortkey( &s->key_special, weights.primary );
-            append_sortkey( &s->key_special, weights._case | (weights.diacritic << 3) );
+            append_sortkey2( &s->key_special, len >> 8, len & 0xff );
+            append_sortkey2( &s->key_special, weights.primary, weights._case | (weights.diacritic << 3) );
             break;
         }
         /* fall through */
@@ -4085,8 +4099,7 @@ static int append_weights( const struct sortguid *sortid, DWORD flags,
     case SCRIPT_SYMBOL_5:
     case SCRIPT_SYMBOL_6:
         if (flags & NORM_IGNORESYMBOLS) break;
-        append_sortkey( &s->key_primary, weights.script );
-        append_sortkey( &s->key_primary, weights.primary );
+        append_sortkey2( &s->key_primary, weights.script, weights.primary );
         append_sortkey( &s->key_diacritic, weights.diacritic );
         append_sortkey( &s->key_case, weights._case );
         break;
@@ -4166,6 +4179,70 @@ static int get_sortkey( const struct sortguid *sortid, DWORD flags,
 }
 
 
+/* Append primary weights only for plain characters that emit a two-byte
+ * (script, primary) pair. Handles zero-emission characters on the way and
+ * records their secondary weights. Returns -1 on any special handling so the
+ * caller can fall back to the full streaming comparison. */
+static int append_plain_weights( const struct sortguid *sortid, DWORD flags, const WCHAR *src,
+                                 int srclen, int *pos, BYTE case_mask, UINT except,
+                                 struct sortkey_state *s, BYTE out[2] )
+{
+    union char_weights weights;
+
+    while (*pos < srclen)
+    {
+        weights = get_char_weights( src[(*pos)++], except );
+        if (weights._case & CASE_COMPR_6) return -1;
+        weights._case &= case_mask;
+
+        switch (weights.script)
+        {
+            case SCRIPT_UNSORTABLE:
+                continue;
+
+            case SCRIPT_NONSPACE_MARK:
+                append_nonspace_weights( &s->key_diacritic, weights, flags );
+                continue;
+
+            case SCRIPT_PUNCTUATION:
+                if (flags & NORM_IGNORESYMBOLS) continue;
+                return -1;
+
+            case SCRIPT_SYMBOL_1:
+            case SCRIPT_SYMBOL_2:
+            case SCRIPT_SYMBOL_3:
+            case SCRIPT_SYMBOL_4:
+            case SCRIPT_SYMBOL_5:
+            case SCRIPT_SYMBOL_6:
+                if (flags & NORM_IGNORESYMBOLS) continue;
+                break;
+
+            case SCRIPT_DIGIT:
+                if (flags & SORT_DIGITSASNUMBERS) return -1;
+                break;
+
+            case SCRIPT_EXPANSION:
+            case SCRIPT_EASTASIA_SPECIAL:
+            case SCRIPT_JAMO_SPECIAL:
+            case SCRIPT_EXTENSION_A:
+                return -1;
+
+            default:
+                if ((weights.script >= SCRIPT_PUA_FIRST && weights.script <= SCRIPT_PUA_LAST)
+                        || ((sortid->flags & FLAG_HAS_3_BYTE_WEIGHTS)
+                        && (weights.script >= SCRIPT_CJK_FIRST && weights.script <= SCRIPT_CJK_LAST)))
+                    return -1;
+                break;
+        }
+
+        append_secondary_weights( &s->key_diacritic, &s->key_case, weights, flags );
+        out[0] = weights.script;
+        out[1] = weights.primary;
+        return 1;
+    }
+    return 0;
+}
+
 /* implementation of CompareStringEx */
 static int compare_string( const struct sortguid *sortid, DWORD flags,
                            const WCHAR *src1, int srclen1, const WCHAR *src2, int srclen2 )
@@ -4174,11 +4251,15 @@ static int compare_string( const struct sortguid *sortid, DWORD flags,
     struct sortkey_state s2;
     BYTE primary1[32];
     BYTE primary2[32];
-    int i, ret, len, pos1 = 0, pos2 = 0;
-    BOOL have_extra1, have_extra2;
+    BYTE bytes1[2], bytes2[2];
+    int i, ret, len, pos1 = 0, pos2 = 0, p1, p2, res1, res2;
+    BOOL have_extra1, have_extra2, fast;
     BYTE case_mask = 0x3f;
     UINT except = sortid->except;
     const WCHAR *compr_tables[8];
+
+    if (srclen1 == srclen2 && (srclen1 == 0 || !memcmp( src1, src2, (size_t)srclen1 * sizeof(WCHAR) )))
+        return 0;
 
     compr_tables[0] = NULL;
     if (flags & NORM_IGNORECASE) case_mask &= ~(CASE_UPPER | CASE_SUBSCRIPT);
@@ -4186,6 +4267,56 @@ static int compare_string( const struct sortguid *sortid, DWORD flags,
     if (flags & NORM_IGNOREKANATYPE) case_mask &= ~CASE_KATAKANA;
     if ((flags & NORM_LINGUISTIC_CASING) && except && sortid->ling_except) except = sortid->ling_except;
 
+    init_sortkey_state( &s1, flags, srclen1, primary1, sizeof(primary1) );
+    init_sortkey_state( &s2, flags, srclen2, primary2, sizeof(primary2) );
+
+    /* Fast path: compare plain (script, primary) pairs directly while building
+     * the secondary keys, so any primary difference decides the result without
+     * touching the streaming buffers. */
+    p1 = p2 = 0;
+    fast = TRUE;
+    while (fast && (p1 < srclen1 || p2 < srclen2))
+    {
+        res1 = p1 < srclen1 ? append_plain_weights( sortid, flags, src1, srclen1, &p1,
+                                                    case_mask, except, &s1, bytes1 ) : 0;
+        res2 = p2 < srclen2 ? append_plain_weights( sortid, flags, src2, srclen2, &p2,
+                                                    case_mask, except, &s2, bytes2 ) : 0;
+        if (res1 < 0 || res2 < 0)
+        {
+            fast = FALSE;
+            break;
+        }
+        if (res1 != res2)
+        {
+            ret = res1 - res2;
+            goto done;
+        }
+        if (!res1) break;
+        if ((ret = bytes1[0] - bytes2[0])) goto done;
+        if ((ret = bytes1[1] - bytes2[1])) goto done;
+    }
+
+    if (fast)
+    {
+        have_extra1 = remove_unneeded_weights( sortid, &s1 );
+        have_extra2 = remove_unneeded_weights( sortid, &s2 );
+
+        if ((ret = compare_sortkeys( &s1.key_diacritic, &s2.key_diacritic, FALSE ))) goto done;
+        if ((ret = compare_sortkeys( &s1.key_case, &s2.key_case, FALSE ))) goto done;
+
+        if (have_extra1 && have_extra2)
+        {
+            for (i = 0; i < 4; i++)
+                if ((ret = compare_sortkeys( &s1.key_extra[i], &s2.key_extra[i], i != 1 ))) goto done;
+        }
+        else if ((ret = have_extra1 - have_extra2)) goto done;
+
+        ret = compare_sortkeys( &s1.key_special, &s2.key_special, FALSE );
+        goto done;
+    }
+
+    free_sortkey_state( &s1 );
+    free_sortkey_state( &s2 );
     init_sortkey_state( &s1, flags, srclen1, primary1, sizeof(primary1) );
     init_sortkey_state( &s2, flags, srclen2, primary2, sizeof(primary2) );
 

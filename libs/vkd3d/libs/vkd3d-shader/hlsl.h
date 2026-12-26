@@ -1215,6 +1215,8 @@ struct hlsl_ctx
 
     /* Counter for generating unique internal variable names. */
     unsigned int internal_name_counter;
+    /* Cache of compiled countbits() helpers, indexed by component count. */
+    struct hlsl_ir_function_decl *countbits_decls[5];
 
     /* Default matrix majority for matrix types. Can be set by a pragma within the HLSL source. */
     unsigned int matrix_majority;

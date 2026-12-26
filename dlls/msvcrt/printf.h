@@ -66,7 +66,7 @@ static inline const APICHAR* FUNC_NAME(pf_parse_int)(const APICHAR *fmt, int *va
 }
 
 /* pf_fill: takes care of signs, alignment, zero and field padding */
-static inline int FUNC_NAME(pf_fill)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx,
+static inline __attribute__((always_inline)) int FUNC_NAME(pf_fill)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx,
         int len, pf_flags *flags, BOOL left)
 {
     int i, r = 0, written;
@@ -151,7 +151,7 @@ static inline unsigned int log10i(unsigned int x)
 
 #endif
 
-static inline int FUNC_NAME(pf_output_wstr)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx,
+static inline __attribute__((always_inline)) int FUNC_NAME(pf_output_wstr)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx,
         const wchar_t *str, int len, _locale_t locale)
 {
 #ifdef PRINTF_WIDE
@@ -173,7 +173,7 @@ static inline int FUNC_NAME(pf_output_wstr)(FUNC_NAME(puts_clbk) pf_puts, void *
 #endif
 }
 
-static inline int FUNC_NAME(pf_output_str)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx,
+static inline __attribute__((always_inline)) int FUNC_NAME(pf_output_str)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx,
         const char *str, int len, _locale_t locale)
 {
 #ifdef PRINTF_WIDE
@@ -195,7 +195,7 @@ static inline int FUNC_NAME(pf_output_str)(FUNC_NAME(puts_clbk) pf_puts, void *p
 #endif
 }
 
-static inline int FUNC_NAME(pf_output_format_wstr)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx,
+static inline __attribute__((always_inline)) int FUNC_NAME(pf_output_format_wstr)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx,
         const wchar_t *str, int len, pf_flags *flags, _locale_t locale)
 {
     int r, ret;
@@ -229,7 +229,7 @@ static inline int FUNC_NAME(pf_output_format_wstr)(FUNC_NAME(puts_clbk) pf_puts,
     return r>=0 ? ret : r;
 }
 
-static inline int FUNC_NAME(pf_output_format_str)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx,
+static inline __attribute__((always_inline)) int FUNC_NAME(pf_output_format_str)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx,
         const char *str, int len, pf_flags *flags, _locale_t locale)
 {
     int r, ret;
@@ -262,7 +262,7 @@ static inline int FUNC_NAME(pf_output_format_str)(FUNC_NAME(puts_clbk) pf_puts, 
     return r>=0 ? ret : r;
 }
 
-static inline BOOL FUNC_NAME(pf_is_str_wide)(pf_flags *flags, BOOL legacy_wide)
+static inline __attribute__((always_inline)) BOOL FUNC_NAME(pf_is_str_wide)(pf_flags *flags, BOOL legacy_wide)
 {
     BOOL api_is_wide = sizeof(APICHAR) == sizeof(wchar_t);
     BOOL complement_is_narrow = legacy_wide && api_is_wide;
@@ -280,7 +280,7 @@ static inline BOOL FUNC_NAME(pf_is_str_wide)(pf_flags *flags, BOOL legacy_wide)
     return (flags->Format=='s' || flags->Format=='c') == complement_is_narrow;
 }
 
-static inline int FUNC_NAME(pf_handle_string)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx,
+static inline __attribute__((always_inline)) int FUNC_NAME(pf_handle_string)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx,
         const void *str, int len, pf_flags *flags, _locale_t locale, BOOL legacy_wide)
 {
 #ifdef PRINTF_WIDE

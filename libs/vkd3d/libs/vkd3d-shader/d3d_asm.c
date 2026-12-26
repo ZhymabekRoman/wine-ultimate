@@ -709,12 +709,14 @@ static void shader_print_operand(struct vkd3d_d3d_asm_compiler *compiler, const 
     static const char * const rastout_reg_names[] = {"oPos", "oFog", "oPts"};
     static const char * const misctype_reg_names[] = {"vPos", "vFace"};
 
-    vkd3d_string_buffer_printf(buffer, "%s%s", prefix,
-            reg->type == VSIR_REGISTER_LABEL ? compiler->colours.label : compiler->colours.reg);
+    if (*prefix)
+        vkd3d_string_buffer_puts(buffer, prefix);
+    vkd3d_string_buffer_puts(buffer, reg->type == VSIR_REGISTER_LABEL
+            ? compiler->colours.label : compiler->colours.reg);
     switch (reg->type)
     {
         case VSIR_REGISTER_RASTOUT:
-            vkd3d_string_buffer_printf(buffer, "%s", rastout_reg_names[offset]);
+            vkd3d_string_buffer_puts(buffer, rastout_reg_names[offset]);
             break;
 
         case VSIR_REGISTER_MISCTYPE:
@@ -722,7 +724,7 @@ static void shader_print_operand(struct vkd3d_d3d_asm_compiler *compiler, const 
                 vkd3d_string_buffer_printf(buffer, "%s<unhandled misctype %#x>%s",
                         compiler->colours.error, offset, compiler->colours.reset);
             else
-                vkd3d_string_buffer_printf(buffer, "%s", misctype_reg_names[offset]);
+                vkd3d_string_buffer_puts(buffer, misctype_reg_names[offset]);
             break;
 
         case VSIR_REGISTER_COMBINED_SAMPLER:
@@ -735,7 +737,7 @@ static void shader_print_operand(struct vkd3d_d3d_asm_compiler *compiler, const 
 
         default:
             if ((name = vsir_register_type_get_name(reg->type, NULL)))
-                vkd3d_string_buffer_printf(buffer, "%s", name);
+                vkd3d_string_buffer_puts(buffer, name);
             else
                 vkd3d_string_buffer_printf(buffer, "%s<unhandled register type %#x>%s",
                         compiler->colours.error, reg->type, compiler->colours.reset);
@@ -757,7 +759,9 @@ static void shader_print_operand(struct vkd3d_d3d_asm_compiler *compiler, const 
                 break;
         }
 
-        vkd3d_string_buffer_printf(buffer, "%s(", compiler->colours.reset);
+        if (*compiler->colours.reset)
+            vkd3d_string_buffer_puts(buffer, compiler->colours.reset);
+        vkd3d_string_buffer_putc(buffer, '(');
         switch (reg->dimension)
         {
             case VSIR_DIMENSION_SCALAR:
@@ -861,11 +865,13 @@ static void shader_print_operand(struct vkd3d_d3d_asm_compiler *compiler, const 
                         compiler->colours.error, reg->dimension, compiler->colours.reset);
                 break;
         }
-        vkd3d_string_buffer_printf(buffer, ")");
+        vkd3d_string_buffer_putc(buffer, ')');
     }
     else if (reg->type == VSIR_REGISTER_IMMCONST64)
     {
-        vkd3d_string_buffer_printf(buffer, "%s(", compiler->colours.reset);
+        if (*compiler->colours.reset)
+            vkd3d_string_buffer_puts(buffer, compiler->colours.reset);
+        vkd3d_string_buffer_putc(buffer, '(');
         /* A double2 vector is treated as a float4 vector in enum vsir_dimension. */
         if (reg->dimension == VSIR_DIMENSION_SCALAR || reg->dimension == VSIR_DIMENSION_VEC4)
         {
@@ -898,7 +904,7 @@ static void shader_print_operand(struct vkd3d_d3d_asm_compiler *compiler, const 
             vkd3d_string_buffer_printf(buffer, "%s<unhandled immconst64 dimension %#x>%s",
                     compiler->colours.error, reg->dimension, compiler->colours.reset);
         }
-        vkd3d_string_buffer_printf(buffer, ")");
+        vkd3d_string_buffer_putc(buffer, ')');
     }
     else if (compiler->flags & VSIR_ASM_FLAG_DUMP_ALL_INDICES)
     {
@@ -906,7 +912,8 @@ static void shader_print_operand(struct vkd3d_d3d_asm_compiler *compiler, const 
 
         if (reg->idx_count == 0 || reg->idx[0].rel_addr)
         {
-            vkd3d_string_buffer_printf(buffer, "%s", compiler->colours.reset);
+            if (*compiler->colours.reset)
+                vkd3d_string_buffer_puts(buffer, compiler->colours.reset);
         }
         else
         {
@@ -932,7 +939,8 @@ static void shader_print_operand(struct vkd3d_d3d_asm_compiler *compiler, const 
                     && (compiler->shader_version.type == VKD3D_SHADER_TYPE_GEOMETRY
                     || compiler->shader_version.type == VKD3D_SHADER_TYPE_HULL)))
             {
-                vkd3d_string_buffer_printf(buffer, "%s", compiler->colours.reset);
+                if (*compiler->colours.reset)
+                    vkd3d_string_buffer_puts(buffer, compiler->colours.reset);
                 shader_print_subscript(compiler, offset, reg->idx[0].rel_addr);
             }
             else
@@ -960,7 +968,8 @@ static void shader_print_operand(struct vkd3d_d3d_asm_compiler *compiler, const 
         }
         else
         {
-            vkd3d_string_buffer_printf(buffer, "%s", compiler->colours.reset);
+            if (*compiler->colours.reset)
+                vkd3d_string_buffer_puts(buffer, compiler->colours.reset);
         }
 
         if (reg->type == VSIR_REGISTER_FUNCTIONPOINTER)
@@ -970,7 +979,8 @@ static void shader_print_operand(struct vkd3d_d3d_asm_compiler *compiler, const 
     {
         vkd3d_string_buffer_printf(buffer, "%s", compiler->colours.reset);
     }
-    vkd3d_string_buffer_printf(buffer, "%s", suffix);
+    if (*suffix)
+        vkd3d_string_buffer_puts(buffer, suffix);
 }
 
 static void shader_print_precision(struct vkd3d_d3d_asm_compiler *compiler, const struct vsir_operand *reg)
@@ -1127,7 +1137,10 @@ static void shader_print_src_operand(struct vkd3d_d3d_asm_compiler *compiler,
         modifier = "1-";
     else if (src_modifier == VKD3DSPSM_NOT)
         modifier = "!";
-    vkd3d_string_buffer_printf(buffer, "%s%s", prefix, modifier);
+    if (*prefix)
+        vkd3d_string_buffer_puts(buffer, prefix);
+    if (*modifier)
+        vkd3d_string_buffer_puts(buffer, modifier);
 
     if (src_modifier == VKD3DSPSM_ABS || src_modifier == VKD3DSPSM_ABSNEG)
         is_abs = true;
@@ -1145,21 +1158,21 @@ static void shader_print_src_operand(struct vkd3d_d3d_asm_compiler *compiler,
             break;
         case VKD3DSPSM_BIAS:
         case VKD3DSPSM_BIASNEG:
-            vkd3d_string_buffer_printf(buffer, "_bias");
+            vkd3d_string_buffer_puts(buffer, "_bias");
             break;
         case VKD3DSPSM_SIGN:
         case VKD3DSPSM_SIGNNEG:
-            vkd3d_string_buffer_printf(buffer, "_bx2");
+            vkd3d_string_buffer_puts(buffer, "_bx2");
             break;
         case VKD3DSPSM_X2:
         case VKD3DSPSM_X2NEG:
-            vkd3d_string_buffer_printf(buffer, "_x2");
+            vkd3d_string_buffer_puts(buffer, "_x2");
             break;
         case VKD3DSPSM_DZ:
-            vkd3d_string_buffer_printf(buffer, "_dz");
+            vkd3d_string_buffer_puts(buffer, "_dz");
             break;
         case VKD3DSPSM_DW:
-            vkd3d_string_buffer_printf(buffer, "_dw");
+            vkd3d_string_buffer_puts(buffer, "_dw");
             break;
         default:
             vkd3d_string_buffer_printf(buffer, "_%s<unhandled modifier %#x>%s",
@@ -1182,17 +1195,26 @@ static void shader_print_src_operand(struct vkd3d_d3d_asm_compiler *compiler,
         swizzle_z = vsir_swizzle_get_component(swizzle, 2);
         swizzle_w = vsir_swizzle_get_component(swizzle, 3);
 
+        vkd3d_string_buffer_putc(buffer, '.');
+        if (*compiler->colours.swizzle)
+            vkd3d_string_buffer_puts(buffer, compiler->colours.swizzle);
         if (swizzle_x == swizzle_y && swizzle_x == swizzle_z && swizzle_x == swizzle_w)
-            vkd3d_string_buffer_printf(buffer, ".%s%c%s", compiler->colours.swizzle,
-                    swizzle_chars[swizzle_x], compiler->colours.reset);
+        {
+            vkd3d_string_buffer_putc(buffer, swizzle_chars[swizzle_x]);
+        }
         else
-            vkd3d_string_buffer_printf(buffer, ".%s%c%c%c%c%s", compiler->colours.swizzle,
-                    swizzle_chars[swizzle_x], swizzle_chars[swizzle_y],
-                    swizzle_chars[swizzle_z], swizzle_chars[swizzle_w], compiler->colours.reset);
+        {
+            vkd3d_string_buffer_putc(buffer, swizzle_chars[swizzle_x]);
+            vkd3d_string_buffer_putc(buffer, swizzle_chars[swizzle_y]);
+            vkd3d_string_buffer_putc(buffer, swizzle_chars[swizzle_z]);
+            vkd3d_string_buffer_putc(buffer, swizzle_chars[swizzle_w]);
+        }
+        if (*compiler->colours.reset)
+            vkd3d_string_buffer_puts(buffer, compiler->colours.reset);
     }
 
     if (is_abs)
-        vkd3d_string_buffer_printf(buffer, "|");
+        vkd3d_string_buffer_putc(buffer, '|');
 
     shader_print_precision(compiler, &src->reg);
     shader_print_non_uniform(compiler, &src->reg);
@@ -1534,7 +1556,8 @@ static void shader_dump_instruction(struct vkd3d_d3d_asm_compiler *compiler, con
             vkd3d_string_buffer_printf(buffer, "%s", compiler->colours.opcode);
             shader_print_dcl_usage(compiler, "_", &ins->declaration.semantic, ins->flags, "");
             shader_dump_ins_modifiers(compiler, &ins->declaration.semantic.resource.reg);
-            vkd3d_string_buffer_printf(buffer, "%s", compiler->colours.reset);
+            if (*compiler->colours.reset)
+                vkd3d_string_buffer_puts(buffer, compiler->colours.reset);
             shader_print_operand(compiler, " ", &ins->declaration.semantic.resource.reg.reg, true, "");
             shader_dump_register_space(compiler, ins->declaration.semantic.resource.range.space);
             break;
@@ -1712,7 +1735,7 @@ static void shader_dump_instruction(struct vkd3d_d3d_asm_compiler *compiler, con
                 shader_print_resource_type(compiler, ins->resource_type);
                 if (ins->resource_stride)
                     shader_print_uint_literal(compiler, ", stride=", ins->resource_stride, "");
-                vkd3d_string_buffer_printf(buffer, ")");
+                vkd3d_string_buffer_putc(buffer, ')');
             }
 
             if (vsir_instruction_has_texel_offset(ins))

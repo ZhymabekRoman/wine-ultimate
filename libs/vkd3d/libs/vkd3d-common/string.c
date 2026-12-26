@@ -206,11 +206,190 @@ static bool vkd3d_string_buffer_resize(struct vkd3d_string_buffer *buffer, int r
     return true;
 }
 
+static bool vkd3d_string_buffer_reserve(struct vkd3d_string_buffer *buffer, size_t extra)
+{
+    if (buffer->content_size + extra < buffer->buffer_size)
+        return true;
+    if (extra > 0x7fffffff)
+        return false;
+    return vkd3d_string_buffer_resize(buffer, (int)extra);
+}
+
+int vkd3d_string_buffer_puts(struct vkd3d_string_buffer *buffer, const char *str)
+{
+    size_t len;
+
+    if (!str)
+        return -1;
+    len = strlen(str);
+    if (!vkd3d_string_buffer_reserve(buffer, len))
+        return -1;
+    memcpy(buffer->buffer + buffer->content_size, str, len);
+    buffer->content_size += len;
+    buffer->buffer[buffer->content_size] = '\0';
+    return 0;
+}
+
+int vkd3d_string_buffer_putc(struct vkd3d_string_buffer *buffer, char c)
+{
+    if (!vkd3d_string_buffer_reserve(buffer, 1))
+        return -1;
+    buffer->buffer[buffer->content_size++] = c;
+    buffer->buffer[buffer->content_size] = '\0';
+    return 0;
+}
+
+static char *vkd3d_string_buffer_write_uint(char *dst, unsigned int value)
+{
+    char tmp[10];
+    unsigned int i = 0;
+
+    do
+    {
+        tmp[i++] = '0' + value % 10;
+        value /= 10;
+    } while (value);
+    while (i)
+        *dst++ = tmp[--i];
+    return dst;
+}
+
+static char *vkd3d_string_buffer_write_int(char *dst, int value)
+{
+    unsigned int magnitude;
+
+    if (value < 0)
+    {
+        *dst++ = '-';
+        magnitude = (unsigned int)0 - (unsigned int)value;
+    }
+    else
+        magnitude = (unsigned int)value;
+    return vkd3d_string_buffer_write_uint(dst, magnitude);
+}
+
+/* Fast path for simple formats consisting of literals and plain %s, %c, %d,
+ * %u or %% conversions. Returns 0 when handled, 1 when the caller should fall
+ * back to vsnprintf(), or -1 on allocation failure. */
+static int vkd3d_string_buffer_vprintf_simple(struct vkd3d_string_buffer *buffer,
+        const char *format, va_list args)
+{
+    const char *p, *run, *str;
+    char *dst;
+    size_t total = 0, len;
+    unsigned int specs = 0, value;
+    va_list a;
+    int arg;
+
+    va_copy(a, args);
+    p = format;
+    while (*p)
+    {
+        run = p;
+        while (*p && *p != '%')
+            ++p;
+        total += p - run;
+        if (!*p)
+            break;
+        ++p;
+        switch (*p)
+        {
+            case 's':
+                str = va_arg(a, const char *);
+                total += str ? strlen(str) : 6;
+                break;
+            case 'c':
+                (void)va_arg(a, int);
+                total += 1;
+                break;
+            case 'u':
+                (void)va_arg(a, unsigned int);
+                total += 12;
+                break;
+            case 'd':
+                (void)va_arg(a, int);
+                total += 12;
+                break;
+            case '%':
+                total += 1;
+                break;
+            default:
+                va_end(a);
+                return 1;
+        }
+        ++p;
+        if (++specs > 16 || total > 0x7fffffff)
+        {
+            va_end(a);
+            return 1;
+        }
+    }
+    va_end(a);
+
+    if (!vkd3d_string_buffer_reserve(buffer, total))
+        return -1;
+
+    va_copy(a, args);
+    p = format;
+    dst = buffer->buffer + buffer->content_size;
+    while (*p)
+    {
+        if (*p != '%')
+        {
+            const char *start = p;
+
+            while (*p && *p != '%')
+                ++p;
+            len = p - start;
+            memcpy(dst, start, len);
+            dst += len;
+            continue;
+        }
+        ++p;
+        switch (*p)
+        {
+            case 's':
+                str = va_arg(a, const char *);
+                if (!str)
+                    str = "(null)";
+                len = strlen(str);
+                memcpy(dst, str, len);
+                dst += len;
+                break;
+            case 'c':
+                arg = va_arg(a, int);
+                *dst++ = (char)arg;
+                break;
+            case 'u':
+                value = va_arg(a, unsigned int);
+                dst = vkd3d_string_buffer_write_uint(dst, value);
+                break;
+            case 'd':
+                arg = va_arg(a, int);
+                dst = vkd3d_string_buffer_write_int(dst, arg);
+                break;
+            case '%':
+                *dst++ = '%';
+                break;
+        }
+        ++p;
+    }
+    va_end(a);
+    *dst = '\0';
+    buffer->content_size = dst - buffer->buffer;
+    return 0;
+}
+
 int vkd3d_string_buffer_vprintf(struct vkd3d_string_buffer *buffer, const char *format, va_list args)
 {
     size_t rem;
     va_list a;
     int rc;
+
+    if (!(rc = vkd3d_string_buffer_vprintf_simple(buffer, format, args)))
+        return 0;
+    if (rc < 0)
+        return -1;
 
     for (;;)
     {

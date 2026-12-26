@@ -2301,6 +2301,80 @@ static void test_CompareStringEx(void)
 
 }
 
+static void test_compare_string_fast_paths(void)
+{
+    static const WCHAR en_us[] = L"en-US";
+    static const DWORD flags[] =
+    {
+        0, NORM_IGNORECASE, NORM_IGNORENONSPACE, SORT_STRINGSORT,
+        NORM_IGNORESYMBOLS, NORM_IGNOREKANATYPE, NORM_IGNOREWIDTH,
+        NORM_LINGUISTIC_CASING, LINGUISTIC_IGNORECASE,
+        LINGUISTIC_IGNOREDIACRITIC, SORT_DIGITSASNUMBERS
+    };
+    static const WCHAR *const same[] =
+    {
+        L"", L"abc", L"Abc-123!", L"a\u0301",
+        L"\u00e4\u00f6\u00fc", L"\u00df\u0130\u0131",
+        L"\uac00\u1100\u1161", L"\u4e00\u3042\u30a2"
+    };
+    static const struct { const WCHAR *first; const WCHAR *second; } pairs[] =
+    {
+        { L"\u00df", L"a" },
+        { L"\uac00", L"\u1100" },
+        { L"\u4e00", L"\u3042" },
+        { L"a-b", L"ab" },
+        { L"caf\u00e9", L"cafe" },
+        { L"\u0130", L"i" },
+        { L"x", L"xy" }
+    };
+    INT ret, rev;
+    UINT i, j;
+
+    if (!pCompareStringEx)
+    {
+        win_skip("CompareStringEx not supported\n");
+        return;
+    }
+
+    for (i = 0; i < ARRAY_SIZE(same); i++)
+    {
+        for (j = 0; j < ARRAY_SIZE(flags); j++)
+        {
+            ret = pCompareStringEx(en_us, flags[j], same[i], -1, same[i], -1, NULL, NULL, 0);
+            ok(ret == CSTR_EQUAL, "identical string %u flags %#lx: got %d\n", i, flags[j], ret);
+        }
+    }
+
+    ret = pCompareStringEx(en_us, NORM_IGNORECASE, L"a", -1, L"A", -1, NULL, NULL, 0);
+    ok(ret == CSTR_EQUAL, "ignorecase a/A: got %d\n", ret);
+    ret = pCompareStringEx(en_us, 0, L"a", -1, L"b", -1, NULL, NULL, 0);
+    ok(ret == CSTR_LESS_THAN, "plain a/b: got %d\n", ret);
+    ret = pCompareStringEx(en_us, 0, L"b", -1, L"a", -1, NULL, NULL, 0);
+    ok(ret == CSTR_GREATER_THAN, "plain b/a: got %d\n", ret);
+
+    ret = pCompareStringEx(en_us, SORT_DIGITSASNUMBERS, L"10", -1, L"2", -1, NULL, NULL, 0);
+    ok(ret == CSTR_GREATER_THAN, "digits 10/2: got %d\n", ret);
+    ret = pCompareStringEx(en_us, 0, L"10", -1, L"2", -1, NULL, NULL, 0);
+    ok(ret == CSTR_LESS_THAN, "lexical 10/2: got %d\n", ret);
+
+    ret = pCompareStringEx(en_us, NORM_IGNORESYMBOLS, L"a-b", -1, L"ab", -1, NULL, NULL, 0);
+    ok(ret == CSTR_EQUAL, "ignoresymbols a-b/ab: got %d\n", ret);
+    ret = pCompareStringEx(en_us, NORM_IGNORENONSPACE, L"a\u0301", -1, L"a", -1, NULL, NULL, 0);
+    ok(ret == CSTR_EQUAL, "ignorenonspace a+mark/a: got %d\n", ret);
+
+    for (i = 0; i < ARRAY_SIZE(pairs); i++)
+    {
+        ret = pCompareStringEx(en_us, NORM_IGNORECASE, pairs[i].first, -1,
+                               pairs[i].second, -1, NULL, NULL, 0);
+        rev = pCompareStringEx(en_us, NORM_IGNORECASE, pairs[i].second, -1,
+                               pairs[i].first, -1, NULL, NULL, 0);
+        ok((ret == CSTR_EQUAL && rev == CSTR_EQUAL)
+           || (ret == CSTR_LESS_THAN && rev == CSTR_GREATER_THAN)
+           || (ret == CSTR_GREATER_THAN && rev == CSTR_LESS_THAN),
+           "antisymmetry pair %u: got %d and %d\n", i, ret, rev);
+    }
+}
+
 static const DWORD lcmap_invalid_flags[] = {
     0,
     LCMAP_HIRAGANA | LCMAP_KATAKANA,
@@ -8814,6 +8888,7 @@ START_TEST(locale)
   test_CompareStringA();
   test_CompareStringW();
   test_CompareStringEx();
+  test_compare_string_fast_paths();
   test_LCMapStringA();
   test_LCMapStringW();
   test_LCMapStringEx();
