@@ -13703,6 +13703,667 @@ static void test_WinrtCoreElementEventArgs(void)
     }
 }
 
+struct test_b4_point_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_PointerDevice)( void *, void ** );
+    HRESULT (WINAPI *get_Position)( void *, Point * );
+    HRESULT (WINAPI *get_RawPosition)( void *, Point * );
+    HRESULT (WINAPI *get_PointerId)( void *, UINT32 * );
+    HRESULT (WINAPI *get_FrameId)( void *, UINT32 * );
+    HRESULT (WINAPI *get_Timestamp)( void *, UINT64 * );
+    HRESULT (WINAPI *get_IsInContact)( void *, boolean * );
+    HRESULT (WINAPI *get_Properties)( void *, void ** );
+};
+struct test_b4_props_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_Pressure)( void *, FLOAT * );
+    void *pad7; /* IsInverted */
+    void *pad8; /* IsEraser */
+    void *pad9; /* Orientation */
+    void *pad10; /* XTilt */
+    void *pad11; /* YTilt */
+    void *pad12; /* Twist */
+    HRESULT (WINAPI *get_ContactRect)( void *, Rect * );
+    void *pad14; /* ContactRectRaw */
+    void *pad15; /* TouchConfidence */
+    HRESULT (WINAPI *get_IsLeftButtonPressed)( void *, boolean * );
+    HRESULT (WINAPI *get_IsRightButtonPressed)( void *, boolean * );
+    HRESULT (WINAPI *get_IsMiddleButtonPressed)( void *, boolean * );
+    HRESULT (WINAPI *get_MouseWheelDelta)( void *, INT32 * );
+    void *pad20; /* IsHorizontalMouseWheel */
+    HRESULT (WINAPI *get_IsPrimary)( void *, boolean * );
+    HRESULT (WINAPI *get_IsInRange)( void *, boolean * );
+    void *pad23; /* IsCanceled */
+    void *pad24; /* IsBarrelButtonPressed */
+    void *pad25; /* IsXButton1Pressed */
+    void *pad26; /* IsXButton2Pressed */
+    HRESULT (WINAPI *get_PointerUpdateKind)( void *, PointerUpdateKind * );
+    void *pad28; /* HasUsage */
+    void *pad29; /* GetUsageValue */
+};
+struct test_b4_ptrargs_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_CurrentPoint)( void *, void ** );
+    HRESULT (WINAPI *get_KeyModifiers)( void *, UINT32 * );
+    HRESULT (WINAPI *GetIntermediatePoints)( void *, void ** );
+};
+struct test_b4_corewinargs_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_Handled)( void *, boolean * );
+    HRESULT (WINAPI *put_Handled)( void *, boolean );
+};
+struct test_b4_keyargs_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_VirtualKey)( void *, INT32 * );
+    HRESULT (WINAPI *get_KeyStatus)( void *, struct __x_ABI_CWindows_CUI_CCore_CCorePhysicalKeyStatus * );
+};
+struct test_b4_charargs_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_KeyCode)( void *, UINT32 * );
+    HRESULT (WINAPI *get_KeyStatus)( void *, struct __x_ABI_CWindows_CUI_CCore_CCorePhysicalKeyStatus * );
+};
+struct test_b4_ciis_base_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    void *slot6; /* get_Dispatcher */
+    HRESULT (WINAPI *get_IsInputEnabled)( void *, boolean * );
+    HRESULT (WINAPI *put_IsInputEnabled)( void *, boolean );
+    void *slot9; /* add event */
+    void *slot10; /* remove event */
+};
+struct test_b4_ciis_ptr_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    void *slots6_19[14];
+    HRESULT (WINAPI *add_PointerPressed)( void *, void *, EventRegistrationToken * );
+};
+struct test_b4_ciis_ptr2_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    void *slot6; /* get_DispatcherQueue */
+};
+
+struct test_b4_ciis_handler
+{
+    const void *const *vtbl;
+    LONG ref;
+    unsigned int addref_cnt, release_cnt, invoke_cnt;
+};
+static HRESULT WINAPI test_b4_ciis_handler_QI( void *iface, REFIID iid, void **out )
+{
+    struct test_b4_ciis_handler *h = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ))
+    {
+        *out = h;
+        InterlockedIncrement( &h->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI test_b4_ciis_handler_AddRef( void *iface )
+{
+    struct test_b4_ciis_handler *h = iface;
+    h->addref_cnt++;
+    return InterlockedIncrement( &h->ref );
+}
+static ULONG WINAPI test_b4_ciis_handler_Release( void *iface )
+{
+    struct test_b4_ciis_handler *h = iface;
+    h->release_cnt++;
+    return InterlockedDecrement( &h->ref );
+}
+static HRESULT WINAPI test_b4_ciis_handler_Invoke( void *iface, void *sender, void *args )
+{
+    struct test_b4_ciis_handler *h = iface;
+    (void)sender;
+    if (!args) return E_POINTER;
+    h->invoke_cnt++;
+    return S_OK;
+}
+static const void *const test_b4_ciis_handler_vtbl[] =
+{
+    test_b4_ciis_handler_QI,
+    test_b4_ciis_handler_AddRef,
+    test_b4_ciis_handler_Release,
+    test_b4_ciis_handler_Invoke,
+};
+
+/* Phase B4: pointer/core argument objects (PointerPoint + Properties, core
+ * Pointer/Key/CharacterReceivedEventArgs) and CoreIndependentInputSource
+ * migrated to winrt_object.h flat slots. */
+static void test_WinrtCorePointerObjects(void)
+{
+    static const GUID IID_IPointerPoint_UWP_t =
+        { 0xe995317d, 0x7296, 0x42d9, { 0x82, 0x33, 0xc5, 0xbe, 0x73, 0xb7, 0x4a, 0x4a } };
+    static const GUID IID_IPointerPointProperties_UWP_t =
+        { 0xc79d8a4b, 0xc163, 0x4ee7, { 0x80, 0x3f, 0x67, 0xce, 0x79, 0xf9, 0x97, 0x2d } };
+    static const GUID IID_IPointerEventArgs_UWP_t =
+        { 0x920d9cb1, 0xa5fc, 0x4a21, { 0x8c, 0x09, 0x49, 0xdf, 0xe6, 0xff, 0xe2, 0x5f } };
+    static const GUID IID_ICoreWindowEventArgs_UWP_t =
+        { 0x272b1ef3, 0xc633, 0x4da5, { 0xa2, 0x6c, 0xc6, 0xd0, 0xf5, 0x6b, 0x29, 0xda } };
+    static const GUID IID_IKeyEventArgs_UWP_t =
+        { 0x5ff5e930, 0x2544, 0x4a17, { 0xbd, 0x78, 0x1f, 0x2f, 0xde, 0xbb, 0x10, 0x6b } };
+    static const GUID IID_ICharacterReceivedEventArgs_UWP_t =
+        { 0xc584659f, 0x99b2, 0x4bcc, { 0xbd, 0x33, 0x04, 0xe6, 0x3f, 0x42, 0x90, 0x2e } };
+    static const GUID IID_ICoreInputSourceBase_UWP_t =
+        { 0x9f488807, 0x4580, 0x4be8, { 0xbe, 0x68, 0x92, 0xa9, 0x31, 0x17, 0x13, 0xbb } };
+    static const GUID IID_ICorePointerInputSource_UWP_t =
+        { 0xbbf1bb18, 0xe47a, 0x48eb, { 0x88, 0x07, 0xf8, 0xf8, 0xd3, 0xea, 0x45, 0x51 } };
+    static const GUID IID_ICorePointerInputSource2_UWP_t =
+        { 0xd70370ba, 0x1953, 0x4271, { 0xb8, 0x65, 0x72, 0x77, 0x0c, 0x92, 0x7d, 0x03 } };
+    static const GUID IID_IReferenceTrackerTarget_UWP_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IReferenceTrackerTarget_UWP2_t =
+        { 0x64e71ddf, 0x2424, 0x4ec5, { 0x86, 0x27, 0x15, 0x05, 0x08, 0x96, 0xd9, 0xb6 } };
+    static const GUID bogus_iid =
+        { 0x2a9b3f41, 0x6c17, 0x4d08, { 0x8e, 0x44, 0x91, 0x73, 0xd2, 0x0a, 0x5f, 0x1b } };
+    static const WCHAR rcn_point[] = L"Windows.UI.Input.PointerPoint";
+    static const WCHAR rcn_props[] = L"Windows.UI.Input.PointerPointProperties";
+    static const WCHAR rcn_ptrargs[] = L"Windows.UI.Core.PointerEventArgs";
+    static const WCHAR rcn_keyargs[] = L"Windows.UI.Core.KeyEventArgs";
+    static const WCHAR rcn_charargs[] = L"Windows.UI.Core.CharacterReceivedEventArgs";
+    static const WCHAR rcn_ciis[] = L"Windows.UI.Core.CoreIndependentInputSource";
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_obj)( long ) = NULL;
+    void * (WINAPI *p_mouse)( void ) = NULL;
+    void * (WINAPI *p_ciis)( void ) = NULL;
+    long (WINAPI *p_count)( void ) = NULL;
+    void (WINAPI *p_dispatch)( long ) = NULL;
+    void *obj, *face, *props, *props2, *coreface, *ptrface, *ptr2face;
+    const struct test_winui_ev_vtbl *vt, *fvt;
+    const struct test_b4_point_vtbl *pvt;
+    const struct test_b4_props_vtbl *prvt;
+    const struct test_b4_ptrargs_vtbl *pavt;
+    const struct test_b4_keyargs_vtbl *kvt;
+    const struct test_b4_charargs_vtbl *cvt;
+    const struct test_b4_corewinargs_vtbl *cwvt;
+    ULONG rel;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_obj = (void *)GetProcAddress( hmod, "uwp_test_pointer_objects" );
+    p_mouse = (void *)GetProcAddress( hmod, "uwp_test_mouse_pointer_device" );
+    p_ciis = (void *)GetProcAddress( hmod, "uwp_test_ciis_source" );
+    p_count = (void *)GetProcAddress( hmod, "uwp_test_ciis_source_count" );
+    p_dispatch = (void *)GetProcAddress( hmod, "uwp_test_ciis_dispatch" );
+    ok( !!p_obj && !!p_mouse && !!p_ciis && !!p_count && !!p_dispatch,
+        "hooks pointer=%p mouse=%p ciis=%p count=%p dispatch=%p\n",
+        p_obj, p_mouse, p_ciis, p_count, p_dispatch );
+    if (!p_obj || !p_ciis || !p_count || !p_dispatch) return;
+
+    /* ---- PointerPoint + PointerPointProperties (2 flat leading slots) ---- */
+    obj = p_obj( 0 );
+    ok( obj != NULL, "pointer point %p.\n", obj );
+    if (!obj) return;
+    pvt = *(const struct test_b4_point_vtbl * const *)obj;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "point IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "point IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "point IAgileObject" );
+    test_winui_ev_check_qi( vt, obj, &IID_IPointerPoint_UWP_t, obj, "point own iid" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IKeyEventArgs_UWP_t, "point key iid" );
+    test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "point bogus" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "point tracker wine" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP_t, "point tracker target" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP2_t, "point tracker target2" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "point marshal" );
+    test_b2a_check_null_out( vt, obj, "point" );
+    test_b2a_check_empty_iids( vt, obj, "point" );
+    test_b2a_check_rcn( vt, obj, rcn_point, "point" );
+    test_b2a_check_tl( vt, obj, "point" );
+
+    props = NULL;
+    hr = pvt->QueryInterface( obj, &IID_IPointerPointProperties_UWP_t, &props );
+    ok( hr == S_OK && props != NULL && props != obj, "point props QI hr %#lx props %p obj %p.\n",
+        hr, props, obj );
+    if (!props) { pvt->Release( obj ); return; }
+    prvt = *(const struct test_b4_props_vtbl * const *)props;
+    fvt = *(const struct test_winui_ev_vtbl * const *)props;
+    test_winui_ev_check_qi( fvt, props, &IID_IUnknown, obj, "props IUnknown" );
+    test_winui_ev_check_qi( fvt, props, &IID_IInspectable, obj, "props IInspectable" );
+    test_winui_ev_check_qi( fvt, props, &IID_IAgileObject, obj, "props IAgileObject" );
+    test_winui_ev_check_qi( fvt, props, &IID_IPointerPointProperties_UWP_t, props, "props own iid" );
+    test_winui_ev_check_qi( fvt, props, &IID_IPointerPoint_UWP_t, obj, "props point iid" );
+    test_winui_ev_check_no_iid( fvt, props, &bogus_iid, "props bogus" );
+    test_winui_ev_check_no_iid( fvt, props, &IID_IReferenceTracker_wine, "props tracker wine" );
+    test_winui_ev_check_no_iid( fvt, props, &IID_IMarshal, "props marshal" );
+    test_b2a_check_null_out( fvt, props, "props" );
+    test_b2a_check_empty_iids( fvt, props, "props" );
+    test_b2a_check_rcn( fvt, props, rcn_props, "props" );
+    test_b2a_check_tl( fvt, props, "props" );
+
+    {
+        Point pt = { 0.0f, 0.0f };
+        Point raw = { 0.0f, 0.0f };
+        UINT32 id = 0, frame = 0;
+        UINT64 ts = 0;
+        boolean contact = FALSE, left = FALSE, right = TRUE, middle = FALSE, in_range = FALSE;
+        INT32 wheel = 0;
+        FLOAT pressure = 0.0f;
+        PointerUpdateKind uk = PointerUpdateKind_Other;
+        Rect rc = { 0.0f, 0.0f, 0.0f, 0.0f };
+        void *dev = NULL;
+
+        hr = pvt->get_Position( obj, &pt );
+        ok( hr == S_OK && pt.X == 12.5f && pt.Y == 34.25f, "point Position hr %#lx %.2f,%.2f.\n",
+            hr, pt.X, pt.Y );
+        hr = pvt->get_RawPosition( obj, &raw );
+        ok( hr == S_OK && raw.X == 12.5f && raw.Y == 34.25f, "point RawPosition hr %#lx %.2f,%.2f.\n",
+            hr, raw.X, raw.Y );
+        hr = pvt->get_PointerId( obj, &id );
+        ok( hr == S_OK && id == 7, "point PointerId hr %#lx id %u.\n", hr, id );
+        hr = pvt->get_FrameId( obj, &frame );
+        ok( hr == S_OK && frame != 0, "point FrameId hr %#lx frame %u.\n", hr, frame );
+        hr = pvt->get_Timestamp( obj, &ts );
+        ok( hr == S_OK && ts != 0, "point Timestamp hr %#lx ts %llu.\n", hr, (unsigned long long)ts );
+        hr = pvt->get_IsInContact( obj, &contact );
+        ok( hr == S_OK && contact == TRUE, "point IsInContact hr %#lx v %d.\n", hr, contact );
+        hr = pvt->get_PointerDevice( obj, &dev );
+        ok( hr == S_OK && dev == p_mouse(), "point PointerDevice hr %#lx dev %p mouse %p.\n",
+            hr, dev, p_mouse() );
+
+        hr = prvt->get_Pressure( props, &pressure );
+        ok( hr == S_OK && pressure == 0.5f, "props Pressure hr %#lx %.2f.\n", hr, pressure );
+        hr = prvt->get_ContactRect( props, &rc );
+        ok( hr == S_OK && rc.X == 12.5f && rc.Y == 34.25f && rc.Width == 1.0f && rc.Height == 1.0f,
+            "props ContactRect hr %#lx %.2f,%.2f %.2fx%.2f.\n", hr, rc.X, rc.Y, rc.Width, rc.Height );
+        hr = prvt->get_IsLeftButtonPressed( props, &left );
+        ok( hr == S_OK && left == TRUE, "props IsLeft hr %#lx v %d.\n", hr, left );
+        hr = prvt->get_IsRightButtonPressed( props, &right );
+        ok( hr == S_OK && right == FALSE, "props IsRight hr %#lx v %d.\n", hr, right );
+        hr = prvt->get_IsMiddleButtonPressed( props, &middle );
+        ok( hr == S_OK && middle == TRUE, "props IsMiddle hr %#lx v %d.\n", hr, middle );
+        hr = prvt->get_MouseWheelDelta( props, &wheel );
+        ok( hr == S_OK && wheel == -120, "props MouseWheelDelta hr %#lx delta %d.\n", hr, wheel );
+        hr = prvt->get_IsPrimary( props, &in_range );
+        ok( hr == S_OK && in_range == TRUE, "props IsPrimary hr %#lx v %d.\n", hr, in_range );
+        hr = prvt->get_IsInRange( props, &in_range );
+        ok( hr == S_OK && in_range == TRUE, "props IsInRange hr %#lx v %d.\n", hr, in_range );
+        hr = prvt->get_PointerUpdateKind( props, &uk );
+        ok( hr == S_OK && uk == PointerUpdateKind_LeftButtonPressed,
+            "props PointerUpdateKind hr %#lx kind %d.\n", hr, uk );
+    }
+
+    rel = prvt->AddRef( props );
+    ok( rel == 3, "props AddRef rel %lu.\n", rel );
+    rel = prvt->Release( props );
+    ok( rel == 2, "props Release rel %lu.\n", rel );
+    rel = prvt->Release( props );
+    ok( rel == 1, "props drop held ref rel %lu.\n", rel );
+
+    props2 = NULL;
+    hr = pvt->get_Properties( obj, &props2 );
+    ok( hr == S_OK && props2 == props, "point get_Properties hr %#lx props %p expect %p.\n",
+        hr, props2, props );
+    if (props2) prvt->Release( props2 );
+    rel = pvt->Release( obj );
+    ok( rel == 0, "point final Release rel %lu.\n", rel );
+
+    /* ---- core PointerEventArgs + CoreWindowEventArgs (shared owned point) ---- */
+    obj = p_obj( 1 );
+    ok( obj != NULL, "core pointer args %p.\n", obj );
+    if (!obj) return;
+    pavt = *(const struct test_b4_ptrargs_vtbl * const *)obj;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "ptrargs IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "ptrargs IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "ptrargs IAgileObject" );
+    test_winui_ev_check_qi( vt, obj, &IID_IPointerEventArgs_UWP_t, obj, "ptrargs own iid" );
+    test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "ptrargs bogus" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "ptrargs tracker wine" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP_t, "ptrargs tracker target" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "ptrargs marshal" );
+    test_b2a_check_null_out( vt, obj, "ptrargs" );
+    test_b2a_check_empty_iids( vt, obj, "ptrargs" );
+    test_b2a_check_rcn( vt, obj, rcn_ptrargs, "ptrargs" );
+    test_b2a_check_tl( vt, obj, "ptrargs" );
+
+    coreface = NULL;
+    hr = pavt->QueryInterface( obj, &IID_ICoreWindowEventArgs_UWP_t, &coreface );
+    ok( hr == S_OK && coreface && coreface != obj, "ptrargs core QI hr %#lx face %p obj %p.\n",
+        hr, coreface, obj );
+    if (!coreface) { pavt->Release( obj ); return; }
+    cwvt = *(const struct test_b4_corewinargs_vtbl * const *)coreface;
+    fvt = *(const struct test_winui_ev_vtbl * const *)coreface;
+    test_winui_ev_check_qi( fvt, coreface, &IID_IUnknown, obj, "ptrargs-core IUnknown" );
+    test_winui_ev_check_qi( fvt, coreface, &IID_IInspectable, obj, "ptrargs-core IInspectable" );
+    test_winui_ev_check_qi( fvt, coreface, &IID_IAgileObject, obj, "ptrargs-core IAgileObject" );
+    test_winui_ev_check_qi( fvt, coreface, &IID_ICoreWindowEventArgs_UWP_t, coreface,
+                            "ptrargs-core own iid" );
+    test_winui_ev_check_qi( fvt, coreface, &IID_IPointerEventArgs_UWP_t, obj,
+                            "ptrargs-core pointer iid" );
+    test_winui_ev_check_no_iid( fvt, coreface, &bogus_iid, "ptrargs-core bogus" );
+    test_winui_ev_check_no_iid( fvt, coreface, &IID_IReferenceTracker_wine, "ptrargs-core tracker" );
+    test_b2a_check_empty_iids( fvt, coreface, "ptrargs-core" );
+    test_b2a_check_rcn( fvt, coreface, rcn_ptrargs, "ptrargs-core" );
+    test_b2a_check_tl( fvt, coreface, "ptrargs-core" );
+
+    {
+        UINT32 mods = 0;
+        void *pt = NULL, *inter = (void *)0xdeadbeef;
+        boolean handled = TRUE;
+        const struct test_b4_point_vtbl *ppvt;
+        Point pos = { 0.0f, 0.0f };
+
+        hr = pavt->get_KeyModifiers( obj, &mods );
+        ok( hr == S_OK && mods == 17, "ptrargs KeyModifiers hr %#lx mods %u.\n", hr, mods );
+        hr = pavt->get_CurrentPoint( obj, &pt );
+        ok( hr == S_OK && pt != NULL, "ptrargs CurrentPoint hr %#lx pt %p.\n", hr, pt );
+        if (!pt) { cwvt->Release( coreface ); pavt->Release( obj ); return; }
+        ppvt = *(const struct test_b4_point_vtbl * const *)pt;
+        hr = ppvt->get_Position( pt, &pos );
+        ok( hr == S_OK && pos.X == 12.5f && pos.Y == 34.25f,
+            "ptrargs point Position hr %#lx %.2f,%.2f.\n", hr, pos.X, pos.Y );
+        hr = pavt->GetIntermediatePoints( obj, &inter );
+        ok( hr == S_OK && inter == NULL, "ptrargs GetIntermediatePoints hr %#lx out %p.\n",
+            hr, inter );
+        hr = cwvt->get_Handled( coreface, &handled );
+        ok( hr == S_OK && handled == FALSE, "ptrargs get_Handled hr %#lx v %d.\n", hr, handled );
+        hr = cwvt->put_Handled( coreface, TRUE );
+        ok( hr == S_OK, "ptrargs put_Handled hr %#lx.\n", hr );
+        handled = FALSE;
+        hr = cwvt->get_Handled( coreface, &handled );
+        ok( hr == S_OK && handled == TRUE, "ptrargs get_Handled after put hr %#lx v %d.\n",
+            hr, handled );
+
+        rel = pavt->AddRef( obj );
+        ok( rel == 3, "ptrargs AddRef rel %lu.\n", rel );
+        rel = cwvt->Release( coreface );
+        ok( rel == 2, "ptrargs core Release rel %lu.\n", rel );
+        rel = cwvt->Release( coreface );
+        ok( rel == 1, "ptrargs core drop held ref rel %lu.\n", rel );
+        rel = pavt->Release( obj );
+        ok( rel == 0, "ptrargs final Release rel %lu.\n", rel );
+        /* the args destroy must have released its owned point ref; our held
+         * point reference now owns the last ref and frees the point. */
+        rel = ppvt->Release( pt );
+        ok( rel == 0, "ptrargs owned point released by destroy rel %lu.\n", rel );
+    }
+
+    /* ---- core KeyEventArgs + CoreWindowEventArgs ---- */
+    obj = p_obj( 2 );
+    ok( obj != NULL, "core key args %p.\n", obj );
+    if (!obj) return;
+    kvt = *(const struct test_b4_keyargs_vtbl * const *)obj;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "keyargs IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "keyargs IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "keyargs IAgileObject" );
+    test_winui_ev_check_qi( vt, obj, &IID_IKeyEventArgs_UWP_t, obj, "keyargs own iid" );
+    test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "keyargs bogus" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "keyargs tracker wine" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "keyargs marshal" );
+    test_b2a_check_null_out( vt, obj, "keyargs" );
+    test_b2a_check_empty_iids( vt, obj, "keyargs" );
+    test_b2a_check_rcn( vt, obj, rcn_keyargs, "keyargs" );
+    test_b2a_check_tl( vt, obj, "keyargs" );
+
+    coreface = NULL;
+    hr = kvt->QueryInterface( obj, &IID_ICoreWindowEventArgs_UWP_t, &coreface );
+    ok( hr == S_OK && coreface && coreface != obj, "keyargs core QI hr %#lx face %p obj %p.\n",
+        hr, coreface, obj );
+    if (!coreface) { kvt->Release( obj ); return; }
+    cwvt = *(const struct test_b4_corewinargs_vtbl * const *)coreface;
+    fvt = *(const struct test_winui_ev_vtbl * const *)coreface;
+    test_winui_ev_check_qi( fvt, coreface, &IID_IUnknown, obj, "keyargs-core IUnknown" );
+    test_winui_ev_check_qi( fvt, coreface, &IID_IKeyEventArgs_UWP_t, obj, "keyargs-core key iid" );
+    test_winui_ev_check_qi( fvt, coreface, &IID_ICoreWindowEventArgs_UWP_t, coreface,
+                            "keyargs-core own iid" );
+    test_b2a_check_empty_iids( fvt, coreface, "keyargs-core" );
+    test_b2a_check_rcn( fvt, coreface, rcn_keyargs, "keyargs-core" );
+    test_b2a_check_tl( fvt, coreface, "keyargs-core" );
+
+    {
+        INT32 key = 0;
+        struct __x_ABI_CWindows_CUI_CCore_CCorePhysicalKeyStatus st;
+        boolean handled = TRUE;
+
+        memset( &st, 0, sizeof(st) );
+        hr = kvt->get_VirtualKey( obj, &key );
+        ok( hr == S_OK && key == 0x41, "keyargs Key hr %#lx key %#x.\n", hr, key );
+        hr = kvt->get_KeyStatus( obj, &st );
+        ok( hr == S_OK && st.RepeatCount == 1 && st.ScanCode == 0x1e &&
+            st.IsExtendedKey == TRUE && st.WasKeyDown == TRUE && st.IsKeyReleased == FALSE,
+            "keyargs KeyStatus hr %#lx repeat %u scan %#x ext %d down %d up %d.\n",
+            hr, st.RepeatCount, st.ScanCode, st.IsExtendedKey, st.WasKeyDown, st.IsKeyReleased );
+        hr = cwvt->get_Handled( coreface, &handled );
+        ok( hr == S_OK && handled == FALSE, "keyargs get_Handled hr %#lx v %d.\n", hr, handled );
+        hr = cwvt->put_Handled( coreface, TRUE );
+        ok( hr == S_OK, "keyargs put_Handled hr %#lx.\n", hr );
+
+        rel = kvt->AddRef( obj );
+        ok( rel == 3, "keyargs AddRef rel %lu.\n", rel );
+        rel = cwvt->Release( coreface );
+        ok( rel == 2, "keyargs core Release rel %lu.\n", rel );
+        rel = cwvt->Release( coreface );
+        ok( rel == 1, "keyargs core drop held ref rel %lu.\n", rel );
+        rel = kvt->Release( obj );
+        ok( rel == 0, "keyargs final Release rel %lu.\n", rel );
+    }
+
+    /* ---- core CharacterReceivedEventArgs + CoreWindowEventArgs ---- */
+    obj = p_obj( 3 );
+    ok( obj != NULL, "core char args %p.\n", obj );
+    if (!obj) return;
+    cvt = *(const struct test_b4_charargs_vtbl * const *)obj;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "charargs IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "charargs IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "charargs IAgileObject" );
+    test_winui_ev_check_qi( vt, obj, &IID_ICharacterReceivedEventArgs_UWP_t, obj,
+                            "charargs own iid" );
+    test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "charargs bogus" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "charargs tracker wine" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "charargs marshal" );
+    test_b2a_check_null_out( vt, obj, "charargs" );
+    test_b2a_check_empty_iids( vt, obj, "charargs" );
+    test_b2a_check_rcn( vt, obj, rcn_charargs, "charargs" );
+    test_b2a_check_tl( vt, obj, "charargs" );
+
+    coreface = NULL;
+    hr = cvt->QueryInterface( obj, &IID_ICoreWindowEventArgs_UWP_t, &coreface );
+    ok( hr == S_OK && coreface && coreface != obj, "charargs core QI hr %#lx face %p obj %p.\n",
+        hr, coreface, obj );
+    if (!coreface) { cvt->Release( obj ); return; }
+    cwvt = *(const struct test_b4_corewinargs_vtbl * const *)coreface;
+    fvt = *(const struct test_winui_ev_vtbl * const *)coreface;
+    test_winui_ev_check_qi( fvt, coreface, &IID_IUnknown, obj, "charargs-core IUnknown" );
+    test_winui_ev_check_qi( fvt, coreface, &IID_ICharacterReceivedEventArgs_UWP_t, obj,
+                            "charargs-core char iid" );
+    test_winui_ev_check_qi( fvt, coreface, &IID_ICoreWindowEventArgs_UWP_t, coreface,
+                            "charargs-core own iid" );
+    test_b2a_check_empty_iids( fvt, coreface, "charargs-core" );
+    test_b2a_check_rcn( fvt, coreface, rcn_charargs, "charargs-core" );
+    test_b2a_check_tl( fvt, coreface, "charargs-core" );
+
+    {
+        UINT32 code = 0;
+        struct __x_ABI_CWindows_CUI_CCore_CCorePhysicalKeyStatus st;
+        boolean handled = TRUE;
+
+        memset( &st, 0, sizeof(st) );
+        hr = cvt->get_KeyCode( obj, &code );
+        ok( hr == S_OK && code == 0x5a, "charargs KeyCode hr %#lx code %#x.\n", hr, code );
+        hr = cvt->get_KeyStatus( obj, &st );
+        ok( hr == S_OK && st.RepeatCount == 2 && st.ScanCode == 0x2c &&
+            st.IsExtendedKey == FALSE && st.WasKeyDown == TRUE && st.IsKeyReleased == FALSE,
+            "charargs KeyStatus hr %#lx repeat %u scan %#x ext %d down %d up %d.\n",
+            hr, st.RepeatCount, st.ScanCode, st.IsExtendedKey, st.WasKeyDown, st.IsKeyReleased );
+        hr = cwvt->get_Handled( coreface, &handled );
+        ok( hr == S_OK && handled == FALSE, "charargs get_Handled hr %#lx v %d.\n", hr, handled );
+        hr = cwvt->put_Handled( coreface, TRUE );
+        ok( hr == S_OK, "charargs put_Handled hr %#lx.\n", hr );
+
+        rel = cvt->AddRef( obj );
+        ok( rel == 3, "charargs AddRef rel %lu.\n", rel );
+        rel = cwvt->Release( coreface );
+        ok( rel == 2, "charargs core Release rel %lu.\n", rel );
+        rel = cwvt->Release( coreface );
+        ok( rel == 1, "charargs core drop held ref rel %lu.\n", rel );
+        rel = cvt->Release( obj );
+        ok( rel == 0, "charargs final Release rel %lu.\n", rel );
+    }
+
+    /* ---- CoreIndependentInputSource (3 flat leading slots, dynamic ref,
+     * destroy unregisters and releases registered handlers) ---- */
+    {
+        const struct test_b4_ciis_base_vtbl *bvt;
+        const struct test_b4_ciis_ptr_vtbl *prvt2;
+        const struct test_b4_ciis_ptr2_vtbl *p2vt;
+        struct test_b4_ciis_handler handler;
+        EventRegistrationToken tok = { 0 };
+        boolean enabled = FALSE;
+        long count0, count;
+
+        memset( &handler, 0, sizeof(handler) );
+        handler.vtbl = test_b4_ciis_handler_vtbl;
+        handler.ref = 1;
+
+        count0 = p_count();
+        obj = p_ciis();
+        ok( obj != NULL, "ciis source %p.\n", obj );
+        if (!obj) return;
+        count = p_count();
+        ok( count == count0 + 1, "ciis registered count %ld expect %ld.\n", count, count0 + 1 );
+
+        bvt = *(const struct test_b4_ciis_base_vtbl * const *)obj;
+        vt = *(const struct test_winui_ev_vtbl * const *)obj;
+        test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "ciis IUnknown" );
+        test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "ciis IInspectable" );
+        test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "ciis IAgileObject" );
+        test_winui_ev_check_qi( vt, obj, &IID_ICoreInputSourceBase_UWP_t, obj, "ciis base iid" );
+        test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "ciis bogus" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "ciis tracker wine" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP_t, "ciis tracker target" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP2_t, "ciis tracker target2" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "ciis marshal" );
+        test_b2a_check_null_out( vt, obj, "ciis" );
+        test_b2a_check_empty_iids( vt, obj, "ciis" );
+        test_b2a_check_rcn( vt, obj, rcn_ciis, "ciis" );
+        test_b2a_check_tl( vt, obj, "ciis" );
+
+        ptrface = NULL;
+        hr = bvt->QueryInterface( obj, &IID_ICorePointerInputSource_UWP_t, &ptrface );
+        ok( hr == S_OK && ptrface && ptrface != obj, "ciis ptr QI hr %#lx face %p obj %p.\n",
+            hr, ptrface, obj );
+        ptr2face = NULL;
+        hr = bvt->QueryInterface( obj, &IID_ICorePointerInputSource2_UWP_t, &ptr2face );
+        ok( hr == S_OK && ptr2face && ptr2face != obj && ptr2face != ptrface,
+            "ciis ptr2 QI hr %#lx face %p obj %p ptr %p.\n", hr, ptr2face, obj, ptrface );
+        if (!ptrface || !ptr2face) { bvt->Release( obj ); return; }
+        prvt2 = *(const struct test_b4_ciis_ptr_vtbl * const *)ptrface;
+        p2vt = *(const struct test_b4_ciis_ptr2_vtbl * const *)ptr2face;
+        fvt = *(const struct test_winui_ev_vtbl * const *)ptrface;
+        test_winui_ev_check_qi( fvt, ptrface, &IID_IUnknown, obj, "ciis-ptr IUnknown" );
+        test_winui_ev_check_qi( fvt, ptrface, &IID_IInspectable, obj, "ciis-ptr IInspectable" );
+        test_winui_ev_check_qi( fvt, ptrface, &IID_IAgileObject, obj, "ciis-ptr IAgileObject" );
+        test_winui_ev_check_qi( fvt, ptrface, &IID_ICorePointerInputSource_UWP_t, ptrface,
+                                "ciis-ptr own iid" );
+        test_winui_ev_check_qi( fvt, ptrface, &IID_ICoreInputSourceBase_UWP_t, obj,
+                                "ciis-ptr base iid" );
+        test_winui_ev_check_qi( fvt, ptrface, &IID_ICorePointerInputSource2_UWP_t, ptr2face,
+                                "ciis-ptr ptr2 iid" );
+        test_winui_ev_check_no_iid( fvt, ptrface, &bogus_iid, "ciis-ptr bogus" );
+        test_winui_ev_check_no_iid( fvt, ptrface, &IID_IReferenceTracker_wine, "ciis-ptr tracker" );
+        test_winui_ev_check_no_iid( fvt, ptrface, &IID_IMarshal, "ciis-ptr marshal" );
+        fvt = *(const struct test_winui_ev_vtbl * const *)ptr2face;
+        test_winui_ev_check_qi( fvt, ptr2face, &IID_IUnknown, obj, "ciis-ptr2 IUnknown" );
+        test_winui_ev_check_qi( fvt, ptr2face, &IID_ICorePointerInputSource2_UWP_t, ptr2face,
+                                "ciis-ptr2 own iid" );
+        test_winui_ev_check_qi( fvt, ptr2face, &IID_ICorePointerInputSource_UWP_t, ptrface,
+                                "ciis-ptr2 ptr iid" );
+        test_winui_ev_check_no_iid( fvt, ptr2face, &bogus_iid, "ciis-ptr2 bogus" );
+        test_winui_ev_check_no_iid( fvt, ptr2face, &IID_IReferenceTracker_wine, "ciis-ptr2 tracker" );
+
+        hr = bvt->get_IsInputEnabled( obj, &enabled );
+        ok( hr == S_OK && enabled == TRUE, "ciis get_IsInputEnabled hr %#lx v %d.\n", hr, enabled );
+        hr = bvt->put_IsInputEnabled( obj, FALSE );
+        ok( hr == S_OK, "ciis put_IsInputEnabled false hr %#lx.\n", hr );
+        enabled = TRUE;
+        hr = bvt->get_IsInputEnabled( obj, &enabled );
+        ok( hr == S_OK && enabled == FALSE, "ciis get_IsInputEnabled false v %d.\n", enabled );
+        hr = bvt->put_IsInputEnabled( obj, TRUE );
+        ok( hr == S_OK, "ciis put_IsInputEnabled true hr %#lx.\n", hr );
+
+        hr = prvt2->add_PointerPressed( ptrface, &handler, &tok );
+        ok( hr == S_OK && tok.value != 0 && handler.ref == 2,
+            "ciis add_PointerPressed hr %#lx tok %I64d ref %ld.\n", hr, tok.value, handler.ref );
+
+        p_dispatch( 0 );
+        ok( handler.invoke_cnt == 1 && handler.ref == 2,
+            "ciis dispatch invoke %u ref %ld.\n", handler.invoke_cnt, handler.ref );
+
+        rel = prvt2->AddRef( ptrface );
+        ok( rel == 4, "ciis ptr AddRef rel %lu.\n", rel );
+        rel = p2vt->Release( ptr2face );
+        ok( rel == 3, "ciis ptr2 Release rel %lu.\n", rel );
+        rel = bvt->Release( obj );
+        ok( rel == 2, "ciis base Release rel %lu.\n", rel );
+        rel = prvt2->Release( ptrface );
+        ok( rel == 1, "ciis ptr drop held ref rel %lu.\n", rel );
+        rel = p2vt->Release( ptr2face );
+        ok( rel == 0, "ciis final Release rel %lu.\n", rel );
+        ok( handler.ref == 1 && handler.release_cnt >= 2,
+            "ciis destroy handler ref %ld releases %u.\n", handler.ref, handler.release_cnt );
+        count = p_count();
+        ok( count == count0, "ciis unregistered count %ld expect %ld.\n", count, count0 );
+    }
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -13779,6 +14440,7 @@ START_TEST(xaml)
     test_WinrtCoreDialogNavArgs();
     test_WinrtCorePageBindingArgs();
     test_WinrtCoreElementEventArgs();
+    test_WinrtCorePointerObjects();
 
     RoUninitialize();
 }

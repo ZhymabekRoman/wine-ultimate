@@ -417,6 +417,37 @@ struct xaml_pointer_point
     BOOL is_middle;
     INT32 wheel_delta;
     PointerUpdateKind update_kind;
+    struct winrt_obj core;
+};
+
+static const GUID *const core_input_args_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+
+static void WINAPI xaml_pointer_point_destroy( struct winrt_obj *obj )
+{
+    struct xaml_pointer_point *impl = CONTAINING_RECORD( obj, struct xaml_pointer_point, core );
+    free( impl );
+}
+static const struct winrt_flat_face_entry xaml_pointer_point_faces[] =
+{
+    { &IID___x_ABI_CWindows_CUI_CInput_CIPointerPoint,
+      offsetof( struct xaml_pointer_point, IPointerPoint_iface ) },
+    { &IID___x_ABI_CWindows_CUI_CInput_CIPointerPointProperties,
+      offsetof( struct xaml_pointer_point, IPointerPointProperties_iface ) },
+};
+static const struct winrt_type xaml_pointer_point_type =
+{
+    "Windows.UI.Input.PointerPoint",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, xaml_pointer_point_destroy,
+    core_input_args_reject_iids, ARRAY_SIZE( core_input_args_reject_iids ),
+    xaml_pointer_point_faces, ARRAY_SIZE( xaml_pointer_point_faces ),
 };
 
 static LONG xaml_pointer_frame_seq;
@@ -433,35 +464,17 @@ static inline struct xaml_pointer_point *impl_from_IPointerPointProperties( IPoi
 static HRESULT WINAPI ptr_point_QueryInterface( IPointerPoint *iface, REFIID iid, void **out )
 {
     struct xaml_pointer_point *impl = impl_from_IPointerPoint( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CInput_CIPointerPoint ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IPointerPoint_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CInput_CIPointerPointProperties ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IPointerPointProperties_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI ptr_point_AddRef( IPointerPoint *iface )
 {
-    return InterlockedIncrement( &impl_from_IPointerPoint( iface )->ref );
+    struct xaml_pointer_point *impl = impl_from_IPointerPoint( iface );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI ptr_point_Release( IPointerPoint *iface )
 {
     struct xaml_pointer_point *impl = impl_from_IPointerPoint( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI ptr_point_GetIids( IPointerPoint *iface, ULONG *count, IID **iids )
 {
@@ -532,7 +545,7 @@ static HRESULT WINAPI ptr_point_get_Properties( IPointerPoint *iface, IPointerPo
 {
     struct xaml_pointer_point *impl = impl_from_IPointerPoint( iface );
     if (!value) return E_POINTER;
-    InterlockedIncrement( &impl->ref );
+    winrt_obj_addref( &impl->core );
     *value = &impl->IPointerPointProperties_iface;
     return S_OK;
 }
@@ -558,26 +571,17 @@ static const IPointerPointVtbl ptr_point_vtbl =
 static HRESULT WINAPI ptr_props_QueryInterface( IPointerPointProperties *iface, REFIID iid, void **out )
 {
     struct xaml_pointer_point *impl = impl_from_IPointerPointProperties( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CInput_CIPointerPointProperties ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IPointerPointProperties_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI ptr_props_AddRef( IPointerPointProperties *iface )
 {
-    return InterlockedIncrement( &impl_from_IPointerPointProperties( iface )->ref );
+    struct xaml_pointer_point *impl = impl_from_IPointerPointProperties( iface );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI ptr_props_Release( IPointerPointProperties *iface )
 {
-    return ptr_point_Release( &impl_from_IPointerPointProperties( iface )->IPointerPoint_iface );
+    struct xaml_pointer_point *impl = impl_from_IPointerPointProperties( iface );
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI ptr_props_GetIids( IPointerPointProperties *iface, ULONG *count, IID **iids )
 {
@@ -803,6 +807,8 @@ IPointerPoint *xaml_pointer_point_create( const struct xaml_pointer_info *info, 
         impl->wheel_delta = info->wheel_delta;
         impl->update_kind = info->update_kind;
     }
+    winrt_obj_init_flat_refs( &impl->core, &xaml_pointer_point_type,
+                              (void *)&impl->IPointerPoint_iface, 1 );
     return &impl->IPointerPoint_iface;
 }
 
@@ -814,6 +820,30 @@ struct xaml_core_pointer_args
     IPointerPoint *point;
     UINT32 key_modifiers;
     boolean handled;
+    struct winrt_obj core;
+};
+
+static void WINAPI xaml_core_pointer_args_destroy( struct winrt_obj *obj )
+{
+    struct xaml_core_pointer_args *impl = CONTAINING_RECORD( obj, struct xaml_core_pointer_args, core );
+    if (impl->point) IPointerPoint_Release( impl->point );
+    free( impl );
+}
+static const struct winrt_flat_face_entry xaml_core_pointer_args_faces[] =
+{
+    { &IID___x_ABI_CWindows_CUI_CCore_CIPointerEventArgs,
+      offsetof( struct xaml_core_pointer_args, IPointerEventArgs_iface ) },
+    { &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs,
+      offsetof( struct xaml_core_pointer_args, ICoreWindowEventArgs_iface ) },
+};
+static const struct winrt_type xaml_core_pointer_args_type =
+{
+    "Windows.UI.Core.PointerEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, xaml_core_pointer_args_destroy,
+    core_input_args_reject_iids, ARRAY_SIZE( core_input_args_reject_iids ),
+    xaml_core_pointer_args_faces, ARRAY_SIZE( xaml_core_pointer_args_faces ),
 };
 
 static inline struct xaml_core_pointer_args *impl_from_cw_ptr_args( __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *iface )
@@ -828,39 +858,17 @@ static inline struct xaml_core_pointer_args *impl_from_cw_core_args( __x_ABI_CWi
 static HRESULT WINAPI cw_ptr_args_QueryInterface( __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *iface, REFIID iid, void **out )
 {
     struct xaml_core_pointer_args *impl = impl_from_cw_ptr_args( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CIPointerEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IPointerEventArgs_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->ICoreWindowEventArgs_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI cw_ptr_args_AddRef( __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *iface )
 {
-    return InterlockedIncrement( &impl_from_cw_ptr_args( iface )->ref );
+    struct xaml_core_pointer_args *impl = impl_from_cw_ptr_args( iface );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI cw_ptr_args_Release( __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *iface )
 {
     struct xaml_core_pointer_args *impl = impl_from_cw_ptr_args( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->point) IPointerPoint_Release( impl->point );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI cw_ptr_args_GetIids( __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *iface, ULONG *count, IID **iids )
 {
@@ -915,15 +923,18 @@ static const struct __x_ABI_CWindows_CUI_CCore_CIPointerEventArgsVtbl cw_ptr_arg
 
 static HRESULT WINAPI cw_core_args_QueryInterface( __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs *iface, REFIID iid, void **out )
 {
-    return cw_ptr_args_QueryInterface( &impl_from_cw_core_args( iface )->IPointerEventArgs_iface, iid, out );
+    struct xaml_core_pointer_args *impl = impl_from_cw_core_args( iface );
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI cw_core_args_AddRef( __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs *iface )
 {
-    return cw_ptr_args_AddRef( &impl_from_cw_core_args( iface )->IPointerEventArgs_iface );
+    struct xaml_core_pointer_args *impl = impl_from_cw_core_args( iface );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI cw_core_args_Release( __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs *iface )
 {
-    return cw_ptr_args_Release( &impl_from_cw_core_args( iface )->IPointerEventArgs_iface );
+    struct xaml_core_pointer_args *impl = impl_from_cw_core_args( iface );
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI cw_core_args_GetIids( __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs *iface, ULONG *count, IID **iids )
 {
@@ -974,6 +985,8 @@ __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *xaml_core_pointer_args_create( co
     impl->ref = 1;
     impl->key_modifiers = info ? info->key_modifiers : 0;
     impl->point = xaml_pointer_point_create( info, info ? info->x : 0.0f, info ? info->y : 0.0f );
+    winrt_obj_init_flat_refs( &impl->core, &xaml_core_pointer_args_type,
+                              (void *)&impl->IPointerEventArgs_iface, 1 );
     return &impl->IPointerEventArgs_iface;
 }
 
@@ -986,6 +999,29 @@ struct xaml_core_key_args
     __x_ABI_CWindows_CSystem_CVirtualKey key;
     __x_ABI_CWindows_CUI_CCore_CCorePhysicalKeyStatus status;
     boolean handled;
+    struct winrt_obj core;
+};
+
+static void WINAPI xaml_core_key_args_destroy( struct winrt_obj *obj )
+{
+    struct xaml_core_key_args *impl = CONTAINING_RECORD( obj, struct xaml_core_key_args, core );
+    free( impl );
+}
+static const struct winrt_flat_face_entry xaml_core_key_args_faces[] =
+{
+    { &IID___x_ABI_CWindows_CUI_CCore_CIKeyEventArgs,
+      offsetof( struct xaml_core_key_args, IKeyEventArgs_iface ) },
+    { &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs,
+      offsetof( struct xaml_core_key_args, ICoreWindowEventArgs_iface ) },
+};
+static const struct winrt_type xaml_core_key_args_type =
+{
+    "Windows.UI.Core.KeyEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, xaml_core_key_args_destroy,
+    core_input_args_reject_iids, ARRAY_SIZE( core_input_args_reject_iids ),
+    xaml_core_key_args_faces, ARRAY_SIZE( xaml_core_key_args_faces ),
 };
 
 static inline struct xaml_core_key_args *impl_from_key_args( __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *iface )
@@ -1000,34 +1036,17 @@ static inline struct xaml_core_key_args *impl_from_key_core_args( __x_ABI_CWindo
 static HRESULT WINAPI cw_key_args_QI( __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *iface, REFIID iid, void **out )
 {
     struct xaml_core_key_args *impl = impl_from_key_args( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CIKeyEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->IKeyEventArgs_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->ICoreWindowEventArgs_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI cw_key_args_AddRef( __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *iface )
 {
-    return InterlockedIncrement( &impl_from_key_args( iface )->ref );
+    struct xaml_core_key_args *impl = impl_from_key_args( iface );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI cw_key_args_Release( __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *iface )
 {
     struct xaml_core_key_args *impl = impl_from_key_args( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI cw_key_args_GetIids( __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *iface, ULONG *count, IID **iids )
 {
@@ -1073,17 +1092,17 @@ static const __x_ABI_CWindows_CUI_CCore_CIKeyEventArgsVtbl cw_key_args_vtbl =
 static HRESULT WINAPI cw_key_core_args_QI( __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs *iface, REFIID iid, void **out )
 {
     struct xaml_core_key_args *impl = impl_from_key_core_args( iface );
-    return __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs_QueryInterface( &impl->IKeyEventArgs_iface, iid, out );
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI cw_key_core_args_AddRef( __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs *iface )
 {
     struct xaml_core_key_args *impl = impl_from_key_core_args( iface );
-    return __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs_AddRef( &impl->IKeyEventArgs_iface );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI cw_key_core_args_Release( __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs *iface )
 {
     struct xaml_core_key_args *impl = impl_from_key_core_args( iface );
-    return __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs_Release( &impl->IKeyEventArgs_iface );
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI cw_key_core_args_GetIids( __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs *iface, ULONG *count, IID **iids )
 {
@@ -1131,6 +1150,29 @@ struct xaml_core_char_args
     UINT32 code;
     __x_ABI_CWindows_CUI_CCore_CCorePhysicalKeyStatus status;
     boolean handled;
+    struct winrt_obj core;
+};
+
+static void WINAPI xaml_core_char_args_destroy( struct winrt_obj *obj )
+{
+    struct xaml_core_char_args *impl = CONTAINING_RECORD( obj, struct xaml_core_char_args, core );
+    free( impl );
+}
+static const struct winrt_flat_face_entry xaml_core_char_args_faces[] =
+{
+    { &IID___x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs,
+      offsetof( struct xaml_core_char_args, ICharacterReceivedEventArgs_iface ) },
+    { &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs,
+      offsetof( struct xaml_core_char_args, ICoreWindowEventArgs_iface ) },
+};
+static const struct winrt_type xaml_core_char_args_type =
+{
+    "Windows.UI.Core.CharacterReceivedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, xaml_core_char_args_destroy,
+    core_input_args_reject_iids, ARRAY_SIZE( core_input_args_reject_iids ),
+    xaml_core_char_args_faces, ARRAY_SIZE( xaml_core_char_args_faces ),
 };
 
 static inline struct xaml_core_char_args *impl_from_char_args( __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *iface )
@@ -1145,34 +1187,17 @@ static inline struct xaml_core_char_args *impl_from_char_core_args( __x_ABI_CWin
 static HRESULT WINAPI cw_char_args_QI( __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *iface, REFIID iid, void **out )
 {
     struct xaml_core_char_args *impl = impl_from_char_args( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->ICharacterReceivedEventArgs_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID___x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->ICoreWindowEventArgs_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI cw_char_args_AddRef( __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *iface )
 {
-    return InterlockedIncrement( &impl_from_char_args( iface )->ref );
+    struct xaml_core_char_args *impl = impl_from_char_args( iface );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI cw_char_args_Release( __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *iface )
 {
     struct xaml_core_char_args *impl = impl_from_char_args( iface );
-    LONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI cw_char_args_GetIids( __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *iface, ULONG *count, IID **iids )
 {
@@ -1217,17 +1242,17 @@ static const __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgsVtbl cw_char
 static HRESULT WINAPI cw_char_core_args_QI( __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs *iface, REFIID iid, void **out )
 {
     struct xaml_core_char_args *impl = impl_from_char_core_args( iface );
-    return __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs_QueryInterface( &impl->ICharacterReceivedEventArgs_iface, iid, out );
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI cw_char_core_args_AddRef( __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs *iface )
 {
     struct xaml_core_char_args *impl = impl_from_char_core_args( iface );
-    return __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs_AddRef( &impl->ICharacterReceivedEventArgs_iface );
+    return winrt_obj_addref( &impl->core );
 }
 static ULONG WINAPI cw_char_core_args_Release( __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs *iface )
 {
     struct xaml_core_char_args *impl = impl_from_char_core_args( iface );
-    return __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs_Release( &impl->ICharacterReceivedEventArgs_iface );
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI cw_char_core_args_GetIids( __x_ABI_CWindows_CUI_CCore_CICoreWindowEventArgs *iface, ULONG *count, IID **iids )
 {
@@ -1286,6 +1311,8 @@ static __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *xaml_core_key_args_create( WPA
     impl->ref = 1;
     impl->key = (__x_ABI_CWindows_CSystem_CVirtualKey)wparam;
     cw_fill_key_status( &impl->status, msg, lparam );
+    winrt_obj_init_flat_refs( &impl->core, &xaml_core_key_args_type,
+                              (void *)&impl->IKeyEventArgs_iface, 1 );
     return &impl->IKeyEventArgs_iface;
 }
 
@@ -1298,6 +1325,8 @@ static __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *xaml_core_char_a
     impl->ref = 1;
     impl->code = (UINT32)wparam;
     cw_fill_key_status( &impl->status, WM_KEYDOWN, lparam );
+    winrt_obj_init_flat_refs( &impl->core, &xaml_core_char_args_type,
+                              (void *)&impl->ICharacterReceivedEventArgs_iface, 1 );
     return &impl->ICharacterReceivedEventArgs_iface;
 }
 
@@ -1408,4 +1437,58 @@ void xaml_cw_fire_pointer_event( struct xaml_core_window *cw, enum xaml_pointer_
         IUnknown_Release( (IUnknown *)h );
     }
     __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs_Release( args );
+}
+
+/* Test hook (Phase B4): allocate one migrated pointer/core argument object
+ * and return its canonical slot-0 face.  kind 0 = PointerPoint, 1 = core
+ * PointerEventArgs, 2 = core KeyEventArgs, 3 = core CharacterReceivedEventArgs. */
+void * WINAPI uwp_test_pointer_objects( long kind )
+{
+    struct xaml_pointer_info info;
+
+    memset( &info, 0, sizeof(info) );
+    info.x = 12.5f;
+    info.y = 34.25f;
+    info.pointer_id = 7;
+    info.key_modifiers = 17;
+    info.wheel_delta = -120;
+    info.is_in_contact = TRUE;
+    info.is_in_window = TRUE;
+    info.is_left = TRUE;
+    info.is_right = FALSE;
+    info.is_middle = TRUE;
+    info.update_kind = PointerUpdateKind_LeftButtonPressed;
+
+    switch (kind)
+    {
+    case 0:
+    {
+        IPointerPoint *pt = xaml_pointer_point_create( &info, info.x, info.y );
+        if (!pt) return NULL;
+        return (void *)pt;
+    }
+    case 1:
+    {
+        __x_ABI_CWindows_CUI_CCore_CIPointerEventArgs *args = xaml_core_pointer_args_create( &info );
+        if (!args) return NULL;
+        return (void *)args;
+    }
+    case 2:
+    {
+        __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *args =
+            xaml_core_key_args_create( (WPARAM)0x41, WM_KEYDOWN,
+                                       MAKELPARAM( 1, 0x1e ) | 0x01000000 );
+        if (!args) return NULL;
+        return (void *)args;
+    }
+    case 3:
+    {
+        __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *args =
+            xaml_core_char_args_create( (WPARAM)0x5a, MAKELPARAM( 2, 0x2c ) );
+        if (!args) return NULL;
+        return (void *)args;
+    }
+    default:
+        return NULL;
+    }
 }

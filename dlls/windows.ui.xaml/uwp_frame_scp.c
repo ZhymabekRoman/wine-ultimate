@@ -423,10 +423,47 @@ struct core_ind_input_source
     float last_y;
     void *handlers[7][CIIS_MAX_HANDLERS];
     INT64 tokens[7][CIIS_MAX_HANDLERS];
+    struct winrt_obj core;
 };
 
 static CRITICAL_SECTION g_ciis_cs = { NULL, -1, 0, 0, 0, 0 };
 static struct core_ind_input_source *g_ciis_sources[CIIS_MAX_SOURCES];
+
+static const GUID *const ciis_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static void WINAPI ciis_destroy( struct winrt_obj *obj )
+{
+    struct core_ind_input_source *impl = CONTAINING_RECORD( obj, struct core_ind_input_source, core );
+    int i, k;
+    EnterCriticalSection( &g_ciis_cs );
+    for (i = 0; i < CIIS_MAX_SOURCES; i++)
+        if (g_ciis_sources[i] == impl) g_ciis_sources[i] = NULL;
+    LeaveCriticalSection( &g_ciis_cs );
+    for (k = 0; k < 7; k++)
+        for (i = 0; i < CIIS_MAX_HANDLERS; i++)
+            if (impl->handlers[k][i]) IUnknown_Release( (IUnknown *)impl->handlers[k][i] );
+    free( impl );
+}
+static const struct winrt_flat_face_entry ciis_faces[] =
+{
+    { &IID_ICoreInputSourceBase_UWP, offsetof( struct core_ind_input_source, lpVtbl_base ) },
+    { &IID_ICorePointerInputSource_UWP, offsetof( struct core_ind_input_source, lpVtbl_ptr ) },
+    { &IID_ICorePointerInputSource2_UWP, offsetof( struct core_ind_input_source, lpVtbl_ptr2 ) },
+};
+static const struct winrt_type ciis_type =
+{
+    "Windows.UI.Core.CoreIndependentInputSource",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, ciis_destroy,
+    ciis_reject_iids, ARRAY_SIZE( ciis_reject_iids ),
+    ciis_faces, ARRAY_SIZE( ciis_faces ),
+};
 
 static inline struct core_ind_input_source *ciis_from_base( void *iface )
 { return CONTAINING_RECORD( iface, struct core_ind_input_source, lpVtbl_base ); }
@@ -438,48 +475,17 @@ static inline struct core_ind_input_source *ciis_from_ptr2( void *iface )
 static HRESULT WINAPI ciis_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct core_ind_input_source *impl = ciis_from_base( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ICoreInputSourceBase_UWP ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->lpVtbl_base;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICorePointerInputSource_UWP ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->lpVtbl_ptr;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICorePointerInputSource2_UWP ))
-    {
-        InterlockedIncrement( &impl->ref );
-        *out = &impl->lpVtbl_ptr2;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI ciis_AddRef( void *iface )
-{ return InterlockedIncrement( &ciis_from_base( iface )->ref ); }
+{
+    struct core_ind_input_source *impl = ciis_from_base( iface );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI ciis_Release( void *iface )
 {
     struct core_ind_input_source *impl = ciis_from_base( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        int i, k;
-        EnterCriticalSection( &g_ciis_cs );
-        for (i = 0; i < CIIS_MAX_SOURCES; i++)
-            if (g_ciis_sources[i] == impl) g_ciis_sources[i] = NULL;
-        LeaveCriticalSection( &g_ciis_cs );
-        for (k = 0; k < 7; k++)
-            for (i = 0; i < CIIS_MAX_HANDLERS; i++)
-                if (impl->handlers[k][i]) IUnknown_Release( (IUnknown *)impl->handlers[k][i] );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI ciis_GetIids( void *iface, ULONG *cnt, IID **iids )
 { if (cnt) *cnt = 0; if (iids) *iids = NULL; return S_OK; }
@@ -574,7 +580,7 @@ void uwp_ciis_dispatch_pointer_event( enum xaml_pointer_event_kind kind, const s
     {
         if (g_ciis_sources[i] && g_ciis_sources[i]->input_enabled)
         {
-            InterlockedIncrement( &g_ciis_sources[i]->ref );
+            winrt_obj_addref( &g_ciis_sources[i]->core );
             srcs[n_srcs++] = g_ciis_sources[i];
         }
     }
@@ -642,11 +648,20 @@ static const void *ciis_base_vtbl[] =
 };
 
 static HRESULT WINAPI ciis_ptr_QI( void *iface, REFIID iid, void **out )
-{ return ciis_QueryInterface( &ciis_from_ptr( iface )->lpVtbl_base, iid, out ); }
+{
+    struct core_ind_input_source *impl = ciis_from_ptr( iface );
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
 static ULONG WINAPI ciis_ptr_AddRef( void *iface )
-{ return ciis_AddRef( &ciis_from_ptr( iface )->lpVtbl_base ); }
+{
+    struct core_ind_input_source *impl = ciis_from_ptr( iface );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI ciis_ptr_Release( void *iface )
-{ return ciis_Release( &ciis_from_ptr( iface )->lpVtbl_base ); }
+{
+    struct core_ind_input_source *impl = ciis_from_ptr( iface );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI ciis_ptr_ReleaseCapture( void *iface )
 { ciis_from_ptr( iface )->has_capture = FALSE; return S_OK; }
 static HRESULT WINAPI ciis_ptr_SetCapture( void *iface )
@@ -695,11 +710,20 @@ static const void *ciis_ptr_vtbl[] =
 };
 
 static HRESULT WINAPI ciis_ptr2_QI( void *iface, REFIID iid, void **out )
-{ return ciis_QueryInterface( &ciis_from_ptr2( iface )->lpVtbl_base, iid, out ); }
+{
+    struct core_ind_input_source *impl = ciis_from_ptr2( iface );
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
 static ULONG WINAPI ciis_ptr2_AddRef( void *iface )
-{ return ciis_AddRef( &ciis_from_ptr2( iface )->lpVtbl_base ); }
+{
+    struct core_ind_input_source *impl = ciis_from_ptr2( iface );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI ciis_ptr2_Release( void *iface )
-{ return ciis_Release( &ciis_from_ptr2( iface )->lpVtbl_base ); }
+{
+    struct core_ind_input_source *impl = ciis_from_ptr2( iface );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI ciis_ptr2_get_DispatcherQueue( void *iface, void **out )
 { return uwp_do_get_DispatcherQueue( NULL, out ); }
 
@@ -726,6 +750,7 @@ static HRESULT WINAPI uwp_scp_CreateCoreIndependentInputSource( void *iface, UIN
     src->lpVtbl_ptr2 = ciis_ptr2_vtbl;
     src->ref = 1;
     src->input_enabled = TRUE;
+    winrt_obj_init_flat_refs( &src->core, &ciis_type, (void *)&src->lpVtbl_base, 1 );
     EnterCriticalSection( &g_ciis_cs );
     for (i = 0; i < CIIS_MAX_SOURCES; i++)
     {
@@ -738,6 +763,37 @@ static HRESULT WINAPI uwp_scp_CreateCoreIndependentInputSource( void *iface, UIN
     LeaveCriticalSection( &g_ciis_cs );
     *out = &src->lpVtbl_base;
     return S_OK;
+}
+
+/* Test hooks (Phase B4): create/count registered core independent input
+ * sources and dispatch one pointer event through the registry. */
+void * WINAPI uwp_test_ciis_source( void )
+{
+    void *out = NULL;
+    HRESULT hr = uwp_scp_CreateCoreIndependentInputSource( NULL, 3, &out );
+
+    return SUCCEEDED( hr ) ? out : NULL;
+}
+long WINAPI uwp_test_ciis_source_count( void )
+{
+    int i, count = 0;
+    EnterCriticalSection( &g_ciis_cs );
+    for (i = 0; i < CIIS_MAX_SOURCES; i++)
+        if (g_ciis_sources[i]) count++;
+    LeaveCriticalSection( &g_ciis_cs );
+    return count;
+}
+void WINAPI uwp_test_ciis_dispatch( long kind )
+{
+    struct xaml_pointer_info info;
+
+    memset( &info, 0, sizeof(info) );
+    info.x = 21.0f;
+    info.y = 43.0f;
+    info.pointer_id = 5;
+    info.is_in_contact = TRUE;
+    info.is_left = TRUE;
+    uwp_ciis_dispatch_pointer_event( (enum xaml_pointer_event_kind)kind, &info );
 }
 
 const void *uwp_scp_vtbl[16] =

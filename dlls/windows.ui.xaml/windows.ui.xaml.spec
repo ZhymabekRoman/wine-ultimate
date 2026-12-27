@@ -110,3 +110,8 @@
 @ stdcall uwp_test_ink_presenter_args(ptr ptr)
 # test hook: element event-args objects (Phase B3)
 @ stdcall uwp_test_event_args(long ptr ptr)
+# test hooks: pointer/core argument objects and core independent input source (Phase B4)
+@ stdcall uwp_test_pointer_objects(long)
+@ stdcall uwp_test_ciis_source()
+@ stdcall uwp_test_ciis_source_count()
+@ stdcall uwp_test_ciis_dispatch(long)
