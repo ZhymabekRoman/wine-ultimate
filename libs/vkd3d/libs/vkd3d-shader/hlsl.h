@@ -1215,8 +1215,17 @@ struct hlsl_ctx
 
     /* Counter for generating unique internal variable names. */
     unsigned int internal_name_counter;
-    /* Cache of compiled countbits() helpers, indexed by component count. */
+    /* Cache of compiled intrinsic helpers, indexed by variant and component count. */
     struct hlsl_ir_function_decl *countbits_decls[5];
+    struct hlsl_ir_function_decl *ctz_decls[5];
+    struct hlsl_ir_function_decl *f16tof32_decls[5];
+    struct hlsl_ir_function_decl *f32tof16_decls[5];
+    /* First index: signed (0) or unsigned (1) argument base type. */
+    struct hlsl_ir_function_decl *find_msb_decls[2][5];
+    /* First index: integer (0), SM2 float (1), SM4 float (2). */
+    struct hlsl_ir_function_decl *isfinite_decls[3][5];
+    /* First index: SM2 (0), SM3 (1), SM4 float (2), SM4 integer (3). */
+    struct hlsl_ir_function_decl *isinf_decls[4][5];
 
     /* Default matrix majority for matrix types. Can be set by a pragma within the HLSL source. */
     unsigned int matrix_majority;

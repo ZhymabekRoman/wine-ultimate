@@ -593,6 +593,7 @@ static struct
     UINT                           exp_count;       /* number of character expansions */
     UINT                           compr_count;     /* number of compression tables */
     const UINT                    *keys;            /* sortkey table, indexed by char */
+    UINT                           ascii_keys[128]; /* cached keys for ASCII without exceptions */
     const USHORT                  *casemap;         /* casemap table, in l_intl.nls format */
     const WORD                    *ctypes;          /* CT_CTYPE1,2,3 values */
     const BYTE                    *ctype_idx;       /* index to map char to ctypes array entry */
@@ -674,6 +675,7 @@ static void load_sortdefault_nls(void)
     NtGetNlsSectionPtr( 9, 0, NULL, (void **)&header, &size );
 
     sort.keys = (UINT *)((char *)header + header->sortkeys);
+    for (i = 0; i < ARRAY_SIZE(sort.ascii_keys); i++) sort.ascii_keys[i] = sort.keys[i];
     sort.casemap = (USHORT *)((char *)header + header->casemaps);
 
     ctype = (WORD *)((char *)header + header->ctypes);
@@ -2349,6 +2351,11 @@ static inline __attribute__((always_inline)) union char_weights get_char_weights
     const UINT *keys = sort.keys;
     union char_weights ret;
 
+    if (c < ARRAY_SIZE(sort.ascii_keys) && !except)
+    {
+        ret.val = sort.ascii_keys[c];
+        return ret;
+    }
     ret.val = except ? keys[keys[except + (c >> 8)] + (c & 0xff)] : keys[c];
     return ret;
 }

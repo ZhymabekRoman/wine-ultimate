@@ -16396,6 +16396,7 @@ static struct hlsl_ir_node *lower_ctz(struct hlsl_ctx *ctx, struct hlsl_ir_node 
     struct hlsl_ir_function_decl *func;
     struct hlsl_ir_node *call, *rhs;
     struct hlsl_ir_expr *expr;
+    unsigned int component_count;
     struct hlsl_ir_var *lhs;
     char *body;
 
@@ -16423,12 +16424,20 @@ static struct hlsl_ir_node *lower_ctz(struct hlsl_ctx *ctx, struct hlsl_ir_node 
         return NULL;
 
     rhs = expr->operands[0].node;
-    if (!(body = hlsl_sprintf_alloc(ctx, template, hlsl_type_component_count(rhs->data_type))))
-        return false;
-    func = hlsl_compile_internal_function(ctx, "ctz", body);
-    vkd3d_free(body);
-    if (!func)
-        return NULL;
+    component_count = hlsl_type_component_count(rhs->data_type);
+    if (component_count < ARRAY_SIZE(ctx->ctz_decls) && ctx->ctz_decls[component_count])
+        func = ctx->ctz_decls[component_count];
+    else
+    {
+        if (!(body = hlsl_sprintf_alloc(ctx, template, component_count)))
+            return false;
+        func = hlsl_compile_internal_function(ctx, "ctz", body);
+        vkd3d_free(body);
+        if (!func)
+            return NULL;
+        if (component_count < ARRAY_SIZE(ctx->ctz_decls))
+            ctx->ctz_decls[component_count] = func;
+    }
 
     lhs = func->parameters.vars[0];
     hlsl_block_add_simple_store(ctx, block, lhs, rhs);
@@ -16500,12 +16509,19 @@ static struct hlsl_ir_node *lower_f16tof32(struct hlsl_ctx *ctx, struct hlsl_ir_
     rhs = expr->operands[0].node;
     component_count = hlsl_type_component_count(rhs->data_type);
 
-    if (!(body = hlsl_sprintf_alloc(ctx, template, component_count, component_count)))
-        return NULL;
-    func = hlsl_compile_internal_function(ctx, "soft_f16tof32", body);
-    vkd3d_free(body);
-    if (!func)
-        return NULL;
+    if (component_count < ARRAY_SIZE(ctx->f16tof32_decls) && ctx->f16tof32_decls[component_count])
+        func = ctx->f16tof32_decls[component_count];
+    else
+    {
+        if (!(body = hlsl_sprintf_alloc(ctx, template, component_count, component_count)))
+            return NULL;
+        func = hlsl_compile_internal_function(ctx, "soft_f16tof32", body);
+        vkd3d_free(body);
+        if (!func)
+            return NULL;
+        if (component_count < ARRAY_SIZE(ctx->f16tof32_decls))
+            ctx->f16tof32_decls[component_count] = func;
+    }
 
     lhs = func->parameters.vars[0];
     hlsl_block_add_simple_store(ctx, block, lhs, rhs);
@@ -16565,12 +16581,19 @@ static struct hlsl_ir_node *lower_f32tof16(struct hlsl_ctx *ctx, struct hlsl_ir_
     rhs = expr->operands[0].node;
     component_count = hlsl_type_component_count(rhs->data_type);
 
-    if (!(body = hlsl_sprintf_alloc(ctx, template, component_count, component_count)))
-        return NULL;
-    func = hlsl_compile_internal_function(ctx, "soft_f32tof16", body);
-    vkd3d_free(body);
-    if (!func)
-        return NULL;
+    if (component_count < ARRAY_SIZE(ctx->f32tof16_decls) && ctx->f32tof16_decls[component_count])
+        func = ctx->f32tof16_decls[component_count];
+    else
+    {
+        if (!(body = hlsl_sprintf_alloc(ctx, template, component_count, component_count)))
+            return NULL;
+        func = hlsl_compile_internal_function(ctx, "soft_f32tof16", body);
+        vkd3d_free(body);
+        if (!func)
+            return NULL;
+        if (component_count < ARRAY_SIZE(ctx->f32tof16_decls))
+            ctx->f32tof16_decls[component_count] = func;
+    }
 
     lhs = func->parameters.vars[0];
     hlsl_block_add_simple_store(ctx, block, lhs, rhs);
@@ -16587,6 +16610,7 @@ static struct hlsl_ir_node *lower_find_msb(struct hlsl_ctx *ctx, struct hlsl_ir_
     struct hlsl_ir_function_decl *func;
     struct hlsl_ir_node *call, *rhs;
     struct hlsl_ir_expr *expr;
+    unsigned int component_count, type_index;
     struct hlsl_ir_var *lhs;
     char *body;
 
@@ -16626,12 +16650,22 @@ static struct hlsl_ir_node *lower_find_msb(struct hlsl_ctx *ctx, struct hlsl_ir_
         return NULL;
 
     rhs = expr->operands[0].node;
-    if (!(body = hlsl_sprintf_alloc(ctx, template, rhs->data_type->name, hlsl_type_component_count(rhs->data_type))))
-        return NULL;
-    func = hlsl_compile_internal_function(ctx, "find_msb", body);
-    vkd3d_free(body);
-    if (!func)
-        return NULL;
+    component_count = hlsl_type_component_count(rhs->data_type);
+    type_index = hlsl_type_is_unsigned_integer(rhs->data_type) ? 1 : 0;
+    if (component_count < ARRAY_SIZE(ctx->find_msb_decls[type_index])
+            && ctx->find_msb_decls[type_index][component_count])
+        func = ctx->find_msb_decls[type_index][component_count];
+    else
+    {
+        if (!(body = hlsl_sprintf_alloc(ctx, template, rhs->data_type->name, component_count)))
+            return NULL;
+        func = hlsl_compile_internal_function(ctx, "find_msb", body);
+        vkd3d_free(body);
+        if (!func)
+            return NULL;
+        if (component_count < ARRAY_SIZE(ctx->find_msb_decls[type_index]))
+            ctx->find_msb_decls[type_index][component_count] = func;
+    }
 
     lhs = func->parameters.vars[0];
     hlsl_block_add_simple_store(ctx, block, lhs, rhs);
@@ -16647,7 +16681,7 @@ static struct hlsl_ir_node *lower_isfinite(struct hlsl_ctx *ctx, struct hlsl_ir_
 {
     struct hlsl_ir_function_decl *func;
     struct hlsl_ir_node *call, *rhs;
-    unsigned int component_count;
+    unsigned int component_count, mode;
     struct hlsl_ir_expr *expr;
     const char *template;
     char *body;
@@ -16688,19 +16722,35 @@ static struct hlsl_ir_node *lower_isfinite(struct hlsl_ctx *ctx, struct hlsl_ir_
     rhs = expr->operands[0].node;
 
     if (hlsl_type_is_integer(rhs->data_type))
+    {
         template = template_int;
+        mode = 0;
+    }
     else if (hlsl_version_lt(ctx, 4, 0))
+    {
         template = template_sm2;
+        mode = 1;
+    }
     else
+    {
         template = template_sm4;
+        mode = 2;
+    }
 
     component_count = hlsl_type_component_count(rhs->data_type);
-    if (!(body = hlsl_sprintf_alloc(ctx, template, component_count, component_count)))
-        return NULL;
-    func = hlsl_compile_internal_function(ctx, "isfinite", body);
-    vkd3d_free(body);
-    if (!func)
-        return NULL;
+    if (component_count < ARRAY_SIZE(ctx->isfinite_decls[mode]) && ctx->isfinite_decls[mode][component_count])
+        func = ctx->isfinite_decls[mode][component_count];
+    else
+    {
+        if (!(body = hlsl_sprintf_alloc(ctx, template, component_count, component_count)))
+            return NULL;
+        func = hlsl_compile_internal_function(ctx, "isfinite", body);
+        vkd3d_free(body);
+        if (!func)
+            return NULL;
+        if (component_count < ARRAY_SIZE(ctx->isfinite_decls[mode]))
+            ctx->isfinite_decls[mode][component_count] = func;
+    }
 
     hlsl_block_add_simple_store(ctx, block, func->parameters.vars[0], rhs);
 
@@ -16715,7 +16765,7 @@ static struct hlsl_ir_node *lower_isinf(struct hlsl_ctx *ctx, struct hlsl_ir_nod
 {
     struct hlsl_ir_function_decl *func;
     struct hlsl_ir_node *call, *rhs;
-    unsigned int component_count;
+    unsigned int component_count, mode;
     struct hlsl_ir_expr *expr;
     const char *template;
     char *body;
@@ -16766,21 +16816,40 @@ static struct hlsl_ir_node *lower_isinf(struct hlsl_ctx *ctx, struct hlsl_ir_nod
     rhs = expr->operands[0].node;
 
     if (hlsl_version_lt(ctx, 3, 0))
+    {
         template = template_sm2;
+        mode = 0;
+    }
     else if (hlsl_version_lt(ctx, 4, 0))
+    {
         template = template_sm3;
+        mode = 1;
+    }
     else if (hlsl_type_is_integer(rhs->data_type))
+    {
         template = template_int;
+        mode = 3;
+    }
     else
+    {
         template = template_sm4;
+        mode = 2;
+    }
 
     component_count = hlsl_type_component_count(rhs->data_type);
-    if (!(body = hlsl_sprintf_alloc(ctx, template, component_count, component_count)))
-        return NULL;
-    func = hlsl_compile_internal_function(ctx, "isinf", body);
-    vkd3d_free(body);
-    if (!func)
-        return NULL;
+    if (component_count < ARRAY_SIZE(ctx->isinf_decls[mode]) && ctx->isinf_decls[mode][component_count])
+        func = ctx->isinf_decls[mode][component_count];
+    else
+    {
+        if (!(body = hlsl_sprintf_alloc(ctx, template, component_count, component_count)))
+            return NULL;
+        func = hlsl_compile_internal_function(ctx, "isinf", body);
+        vkd3d_free(body);
+        if (!func)
+            return NULL;
+        if (component_count < ARRAY_SIZE(ctx->isinf_decls[mode]))
+            ctx->isinf_decls[mode][component_count] = func;
+    }
 
     hlsl_block_add_simple_store(ctx, block, func->parameters.vars[0], rhs);
 

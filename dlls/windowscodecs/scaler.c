@@ -19,6 +19,11 @@
 
 #include <stdarg.h>
 #include <math.h>
+#include <string.h>
+
+#if defined(__SSE2__)
+# include <emmintrin.h>
+#endif
 
 #define COBJMACROS
 
@@ -496,6 +501,37 @@ static const struct fant_column_bounds *fant_get_x_bounds(BitmapScaler *This,
     return bounds;
 }
 
+static inline void fant_accumulate_row_4ch(float r[4], const BYTE *p, int count)
+{
+#if defined(__SSE2__)
+    const __m128i zero = _mm_setzero_si128();
+    __m128 acc = _mm_set_ps(r[3], r[2], r[1], r[0]);
+
+    while (count-- > 0)
+    {
+        unsigned int pixel;
+        __m128i v;
+
+        memcpy(&pixel, p, sizeof(pixel));
+        v = _mm_cvtsi32_si128(pixel);
+        v = _mm_unpacklo_epi8(v, zero);
+        v = _mm_unpacklo_epi16(v, zero);
+        acc = _mm_add_ps(acc, _mm_cvtepi32_ps(v));
+        p += 4;
+    }
+    _mm_storeu_ps(r, acc);
+#else
+    while (count-- > 0)
+    {
+        r[0] += p[0];
+        r[1] += p[1];
+        r[2] += p[2];
+        r[3] += p[3];
+        p += 4;
+    }
+#endif
+}
+
 static void Fant_CopyScanline(BitmapScaler *This,
     UINT dst_x, UINT dst_y, UINT dst_width,
     BYTE **src_data, UINT src_data_x, UINT src_data_y, BYTE *pbBuffer)
@@ -565,23 +601,19 @@ static void Fant_CopyScanline(BitmapScaler *This,
                     const BYTE *p_last = row + last_offset;
                     const BYTE *p = p_first + 4;
                     int count = x1 - x0 - 1;
-                    float r0 = p_first[0] * wx_first + p_last[0] * wx_last;
-                    float r1 = p_first[1] * wx_first + p_last[1] * wx_last;
-                    float r2 = p_first[2] * wx_first + p_last[2] * wx_last;
-                    float r3 = p_first[3] * wx_first + p_last[3] * wx_last;
-
-                    while (count-- > 0)
+                    float r[4] =
                     {
-                        r0 += p[0];
-                        r1 += p[1];
-                        r2 += p[2];
-                        r3 += p[3];
-                        p += 4;
-                    }
-                    acc0 += r0 * wy;
-                    acc1 += r1 * wy;
-                    acc2 += r2 * wy;
-                    acc3 += r3 * wy;
+                        p_first[0] * wx_first + p_last[0] * wx_last,
+                        p_first[1] * wx_first + p_last[1] * wx_last,
+                        p_first[2] * wx_first + p_last[2] * wx_last,
+                        p_first[3] * wx_first + p_last[3] * wx_last,
+                    };
+
+                    fant_accumulate_row_4ch(r, p, count);
+                    acc0 += r[0] * wy;
+                    acc1 += r[1] * wy;
+                    acc2 += r[2] * wy;
+                    acc3 += r[3] * wy;
                 }
             }
 
