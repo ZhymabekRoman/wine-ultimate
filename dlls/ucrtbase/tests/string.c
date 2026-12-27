@@ -849,6 +849,63 @@ static void test_mbstowcs(void)
     setlocale(LC_ALL, "C");
 }
 
+static void test_str_scan_simd(void)
+{
+    static const char text[] = "0123456789abcdefABCDEF_@xyz";
+    char buf[512];
+    unsigned int off;
+
+    for (off = 0; off < 32; off++)
+    {
+        char *s = buf + off;
+
+        memset(buf, 'Q', sizeof(buf));
+        memcpy(s, text, sizeof(text));
+
+        ok(strchr(s, '0') == s, "off %u strchr 0\n", off);
+        ok(strchr(s, 'a') == s + 10, "off %u strchr a\n", off);
+        ok(strchr(s, 'Z') == NULL, "off %u strchr Z\n", off);
+        ok(strchr(s, 0) == s + sizeof(text) - 1, "off %u strchr nul\n", off);
+
+        ok(strrchr(s, 'a') == s + 10, "off %u strrchr a\n", off);
+        ok(strrchr(s, 'F') == s + 21, "off %u strrchr F\n", off);
+        ok(strrchr(s, 'z') == s + 26, "off %u strrchr z\n", off);
+        ok(strrchr(s, 'Z') == NULL, "off %u strrchr Z\n", off);
+        ok(strrchr(s, 0) == s + sizeof(text) - 1, "off %u strrchr nul\n", off);
+    }
+
+    {
+        char long_buf[260];
+        char needle[80];
+
+        memset(long_buf, 'x', 249);
+        long_buf[249] = 0;
+        memcpy(long_buf + 150, "abracadabra", 11);
+
+        ok(strstr(long_buf, "cad") == long_buf + 154, "strstr long\n");
+        ok(strstr(long_buf, "abracadabra") == long_buf + 150, "strstr long full\n");
+        ok(strstr(long_buf, "abracabadra") == NULL, "strstr long miss\n");
+        ok(strstr(long_buf, "a") == long_buf + 150, "strstr single char\n");
+        ok(strstr(long_buf, "") == long_buf, "strstr empty needle\n");
+
+        memcpy(long_buf + 132, "aaaaaaaa", 8);
+        long_buf[140] = 'y';
+        ok(strstr(long_buf, "aaaaaaaay") == long_buf + 132, "strstr repeated first char hit\n");
+        long_buf[140] = 'z';
+        ok(strstr(long_buf, "aaaaaaaay") == NULL, "strstr repeated first char miss\n");
+
+        memset(long_buf, 'x', 249);
+        memset(needle, 'q', 69);
+        needle[69] = 'r';
+        needle[70] = 0;
+        memcpy(long_buf + 100, needle, 70);
+        long_buf[249] = 0;
+        ok(strstr(long_buf, needle) == long_buf + 100, "strstr long needle hit\n");
+        needle[69] = 's';
+        ok(strstr(long_buf, needle) == NULL, "strstr long needle miss\n");
+    }
+}
+
 START_TEST(string)
 {
     ok(_set_invalid_parameter_handler(test_invalid_parameter_handler) == NULL,
@@ -869,4 +926,5 @@ START_TEST(string)
     test_strcmp();
     test__mbsncpy_s();
     test_mbstowcs();
+    test_str_scan_simd();
 }

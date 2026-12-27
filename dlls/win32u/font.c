@@ -71,6 +71,12 @@ struct gdi_font_family
     WCHAR                   second_name[LF_FACESIZE];
     struct list             faces;
     struct gdi_font_family *replacement;
+    UINT32                  name_hash;
+    UINT32                  second_hash;
+    BOOL                    name_hash_linked;
+    BOOL                    second_hash_linked;
+    struct gdi_font_family *name_hash_next;
+    struct gdi_font_family *second_hash_next;
 };
 
 struct gdi_font_face
@@ -93,6 +99,8 @@ struct gdi_font_face
     struct gdi_font_family    *family;
     struct gdi_font_enum_data *cached_enum_data;
     struct wine_rb_entry       full_name_entry;
+    UINT32          full_hash;
+    struct gdi_font_face       *full_hash_next;
 };
 
 static const struct font_backend_funcs *font_funcs;
@@ -213,13 +221,36 @@ static inline WCHAR facename_tolower( WCHAR c )
 
 static inline int facename_compare( const WCHAR *str1, const WCHAR *str2, SIZE_T len )
 {
+    WCHAR c1, c2;
+
     while (len--)
     {
-        WCHAR c1 = facename_tolower( *str1++ ), c2 = facename_tolower( *str2++ );
+        WCHAR r1 = *str1++, r2 = *str2++;
+        if (r1 == r2)
+        {
+            if (!r1) return 0;
+            continue;
+        }
+        c1 = facename_tolower( r1 );
+        c2 = facename_tolower( r2 );
         if (c1 != c2) return c1 - c2;
         else if (!c1) return 0;
     }
     return 0;
+}
+
+static inline UINT32 facename_hash( const WCHAR *str, SIZE_T max )
+{
+    UINT32 h = 2166136261u;
+    WCHAR c;
+
+    while (max--)
+    {
+        c = facename_tolower( *str++ );
+        h = (h ^ c) * 16777619u;
+        if (!c) break;
+    }
+    return h;
 }
 
   /* Device -> World size conversion */
@@ -772,19 +803,31 @@ static void load_gdi_font_subst(void)
 
 /* font families */
 
+static inline int facename_priority( const WCHAR *str )
+{
+    if (str[0])
+    {
+        WCHAR c = facename_tolower( str[0] );
+
+        if (ff_swiss_default[0] && facename_tolower( ff_swiss_default[0] ) == c
+                && !facename_compare( str, ff_swiss_default, LF_FACESIZE - 1 )) return 0;
+        if (ff_modern_default[0] && facename_tolower( ff_modern_default[0] ) == c
+                && !facename_compare( str, ff_modern_default, LF_FACESIZE - 1 )) return 1;
+        if (ff_roman_default[0] && facename_tolower( ff_roman_default[0] ) == c
+                && !facename_compare( str, ff_roman_default, LF_FACESIZE - 1 )) return 2;
+        return 3;
+    }
+
+    if (!facename_compare( str, ff_swiss_default, LF_FACESIZE - 1 )) return 0;
+    if (!facename_compare( str, ff_modern_default, LF_FACESIZE - 1 )) return 1;
+    if (!facename_compare( str, ff_roman_default, LF_FACESIZE - 1 )) return 2;
+    return 3;
+}
+
 static int family_namecmp( const WCHAR *str1, const WCHAR *str2 )
 {
-    int prio1, prio2, vert1 = (str1[0] == '@' ? 1 : 0), vert2 = (str2[0] == '@' ? 1 : 0);
-
-    if (!facename_compare( str1, ff_swiss_default, LF_FACESIZE - 1 )) prio1 = 0;
-    else if (!facename_compare( str1, ff_modern_default, LF_FACESIZE - 1 )) prio1 = 1;
-    else if (!facename_compare( str1, ff_roman_default, LF_FACESIZE - 1 )) prio1 = 2;
-    else prio1 = 3;
-
-    if (!facename_compare( str2, ff_swiss_default, LF_FACESIZE - 1 )) prio2 = 0;
-    else if (!facename_compare( str2, ff_modern_default, LF_FACESIZE - 1 )) prio2 = 1;
-    else if (!facename_compare( str2, ff_roman_default, LF_FACESIZE - 1 )) prio2 = 2;
-    else prio2 = 3;
+    int prio1 = facename_priority( str1 ), prio2 = facename_priority( str2 );
+    int vert1 = (str1[0] == '@' ? 1 : 0), vert2 = (str2[0] == '@' ? 1 : 0);
 
     if (prio1 != prio2) return prio1 - prio2;
     if (vert1 != vert2) return vert1 - vert2;
@@ -813,14 +856,115 @@ static struct wine_rb_tree family_name_tree = { family_name_compare };
 static struct wine_rb_tree family_second_name_tree = { family_second_name_compare };
 static struct wine_rb_tree face_full_name_tree = { face_full_name_compare };
 
+#define FAMILY_HASH_BUCKETS 2048
+#define FACE_HASH_BUCKETS   4096
+#define FAMILY_HASH_MASK    (FAMILY_HASH_BUCKETS - 1)
+#define FACE_HASH_MASK      (FACE_HASH_BUCKETS - 1)
+
+static struct gdi_font_family *family_name_buckets[FAMILY_HASH_BUCKETS];
+static struct gdi_font_family *family_second_buckets[FAMILY_HASH_BUCKETS];
+static struct gdi_font_face *face_full_name_buckets[FACE_HASH_BUCKETS];
+
 static int face_is_in_full_name_tree( const struct gdi_font_face *face )
 {
     return face->full_name_entry.parent || face_full_name_tree.root == &face->full_name_entry;
 }
 
+static void add_family_to_hash( struct gdi_font_family *family, BOOL name_inserted, BOOL second_inserted )
+{
+    UINT32 index;
+
+    family->name_hash_linked = FALSE;
+    family->second_hash_linked = FALSE;
+    family->name_hash = facename_hash( family->family_name, LF_FACESIZE - 1 );
+    if (name_inserted)
+    {
+        index = family->name_hash & FAMILY_HASH_MASK;
+        family->name_hash_next = family_name_buckets[index];
+        family_name_buckets[index] = family;
+        family->name_hash_linked = TRUE;
+    }
+
+    if (family->second_name[0])
+    {
+        family->second_hash = facename_hash( family->second_name, LF_FACESIZE - 1 );
+        if (second_inserted)
+        {
+            index = family->second_hash & FAMILY_HASH_MASK;
+            family->second_hash_next = family_second_buckets[index];
+            family_second_buckets[index] = family;
+            family->second_hash_linked = TRUE;
+        }
+    }
+}
+
+static void remove_family_from_hash( struct gdi_font_family *family )
+{
+    struct gdi_font_family *cur, **prev;
+    UINT32 index;
+
+    if (family->name_hash_linked)
+    {
+        index = family->name_hash & FAMILY_HASH_MASK;
+        prev = &family_name_buckets[index];
+        for (cur = *prev; cur; prev = &cur->name_hash_next, cur = *prev)
+        {
+            if (cur == family)
+            {
+                *prev = family->name_hash_next;
+                break;
+            }
+        }
+        family->name_hash_linked = FALSE;
+    }
+
+    if (family->second_hash_linked)
+    {
+        index = family->second_hash & FAMILY_HASH_MASK;
+        prev = &family_second_buckets[index];
+        for (cur = *prev; cur; prev = &cur->second_hash_next, cur = *prev)
+        {
+            if (cur == family)
+            {
+                *prev = family->second_hash_next;
+                break;
+            }
+        }
+        family->second_hash_linked = FALSE;
+    }
+}
+
+static void add_face_to_full_name_hash( struct gdi_font_face *face )
+{
+    UINT32 index;
+
+    face->full_hash = facename_hash( face->full_name, LF_FULLFACESIZE - 1 );
+    index = face->full_hash & FACE_HASH_MASK;
+    face->full_hash_next = face_full_name_buckets[index];
+    face_full_name_buckets[index] = face;
+}
+
+static void remove_face_from_full_name_hash( struct gdi_font_face *face )
+{
+    struct gdi_font_face *cur, **prev;
+    UINT32 index;
+
+    index = face->full_hash & FACE_HASH_MASK;
+    prev = &face_full_name_buckets[index];
+    for (cur = *prev; cur; prev = &cur->full_hash_next, cur = *prev)
+    {
+        if (cur == face)
+        {
+            *prev = face->full_hash_next;
+            break;
+        }
+    }
+}
+
 static struct gdi_font_family *create_family( const WCHAR *name, const WCHAR *second_name )
 {
     struct gdi_font_family *family = malloc( sizeof(*family) );
+    BOOL name_inserted, second_inserted;
 
     family->refcount = 1;
     lstrcpynW( family->family_name, name, LF_FACESIZE );
@@ -832,8 +976,11 @@ static struct gdi_font_family *create_family( const WCHAR *name, const WCHAR *se
     else family->second_name[0] = 0;
     list_init( &family->faces );
     family->replacement = NULL;
-    wine_rb_put( &family_name_tree, family->family_name, &family->name_entry );
-    if (family->second_name[0]) wine_rb_put( &family_second_name_tree, family->second_name, &family->second_name_entry );
+    name_inserted = !wine_rb_put( &family_name_tree, family->family_name, &family->name_entry );
+    second_inserted = FALSE;
+    if (family->second_name[0])
+        second_inserted = !wine_rb_put( &family_second_name_tree, family->second_name, &family->second_name_entry );
+    add_family_to_hash( family, name_inserted, second_inserted );
     return family;
 }
 
@@ -841,33 +988,53 @@ static void release_family( struct gdi_font_family *family )
 {
     if (--family->refcount) return;
     assert( list_empty( &family->faces ));
+    remove_family_from_hash( family );
     wine_rb_remove( &family_name_tree, &family->name_entry );
     if (family->second_name[0]) wine_rb_remove( &family_second_name_tree, &family->second_name_entry );
     if (family->replacement) release_family( family->replacement );
     free( family );
 }
 
+static inline BOOL family_name_equal( const WCHAR *str1, const WCHAR *str2 )
+{
+    int vert1 = (str1[0] == '@' ? 1 : 0), vert2 = (str2[0] == '@' ? 1 : 0);
+
+    if (vert1 != vert2) return FALSE;
+    return !facename_compare( str1 + vert1, str2 + vert2, LF_FACESIZE - 1 );
+}
+
 static struct gdi_font_family *find_family_from_name( const WCHAR *name )
 {
-    struct wine_rb_entry *entry;
-    if (!(entry = wine_rb_get( &family_name_tree, name ))) return NULL;
-    return WINE_RB_ENTRY_VALUE( entry, struct gdi_font_family, name_entry );
+    UINT32 hash = facename_hash( name, LF_FACESIZE - 1 );
+    struct gdi_font_family *family;
+
+    for (family = family_name_buckets[hash & FAMILY_HASH_MASK]; family; family = family->name_hash_next)
+        if (family->name_hash == hash && family_name_equal( name, family->family_name )) return family;
+    return NULL;
 }
 
 static struct gdi_font_family *find_family_from_any_name( const WCHAR *name )
 {
-    struct wine_rb_entry *entry;
+    UINT32 hash;
     struct gdi_font_family *family;
+
     if ((family = find_family_from_name( name ))) return family;
-    if (!(entry = wine_rb_get( &family_second_name_tree, name ))) return NULL;
-    return WINE_RB_ENTRY_VALUE( entry, struct gdi_font_family, second_name_entry );
+
+    hash = facename_hash( name, LF_FACESIZE - 1 );
+    for (family = family_second_buckets[hash & FAMILY_HASH_MASK]; family; family = family->second_hash_next)
+        if (family->second_hash == hash && family_name_equal( name, family->second_name )) return family;
+    return NULL;
 }
 
 static struct gdi_font_face *find_face_from_full_name( const WCHAR *full_name )
 {
-    struct wine_rb_entry *entry;
-    if (!(entry = wine_rb_get( &face_full_name_tree, full_name ))) return NULL;
-    return WINE_RB_ENTRY_VALUE( entry, struct gdi_font_face, full_name_entry );
+    UINT32 hash = facename_hash( full_name, LF_FULLFACESIZE - 1 );
+    struct gdi_font_face *face;
+
+    for (face = face_full_name_buckets[hash & FACE_HASH_MASK]; face; face = face->full_hash_next)
+        if (face->full_hash == hash && !facename_compare( full_name, face->full_name, LF_FULLFACESIZE - 1 ))
+            return face;
+    return NULL;
 }
 
 static const struct list *get_family_face_list( const struct gdi_font_family *family )
@@ -1063,7 +1230,11 @@ static void release_face( struct gdi_font_face *face )
         list_remove( &face->entry );
         release_family( face->family );
     }
-    if (face_is_in_full_name_tree( face )) wine_rb_remove( &face_full_name_tree, &face->full_name_entry );
+    if (face_is_in_full_name_tree( face ))
+    {
+        wine_rb_remove( &face_full_name_tree, &face->full_name_entry );
+        remove_face_from_full_name_hash( face );
+    }
     free( face->file );
     free( face->style_name );
     free( face->full_name );
@@ -1161,6 +1332,8 @@ static BOOL insert_face_in_family_list( struct gdi_font_face *face, struct gdi_f
                 if (face_is_in_full_name_tree( cursor ))
                 {
                     wine_rb_replace( &face_full_name_tree, &cursor->full_name_entry, &face->full_name_entry );
+                    remove_face_from_full_name_hash( cursor );
+                    add_face_to_full_name_hash( face );
                     memset( &cursor->full_name_entry, 0, sizeof(cursor->full_name_entry) );
                 }
                 release_face( cursor );
@@ -1173,7 +1346,8 @@ static BOOL insert_face_in_family_list( struct gdi_font_face *face, struct gdi_f
     TRACE( "Adding face %s in family %s from %s\n", debugstr_w(face->full_name),
            debugstr_w(family->family_name), debugstr_w(face->file) );
     list_add_before( &cursor->entry, &face->entry );
-    if (face->scalable) wine_rb_put( &face_full_name_tree, face->full_name, &face->full_name_entry );
+    if (face->scalable && !wine_rb_put( &face_full_name_tree, face->full_name, &face->full_name_entry ))
+        add_face_to_full_name_hash( face );
     face->family = family;
     family->refcount++;
     face->refcount++;

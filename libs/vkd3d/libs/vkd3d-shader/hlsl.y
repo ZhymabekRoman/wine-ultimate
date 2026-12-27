@@ -3387,6 +3387,34 @@ static bool intrinsic_abs(struct hlsl_ctx *ctx,
     return !!add_unary_arithmetic_expr(ctx, params->instrs, HLSL_OP1_ABS, params->args[0], loc);
 }
 
+static struct hlsl_ir_function_decl *get_cached_helper(struct hlsl_helper_cache *cache,
+        unsigned int variant, const struct hlsl_type *type, const struct hlsl_type *aux_type)
+{
+    unsigned int i;
+
+    for (i = 0; i < cache->count; ++i)
+    {
+        if (cache->entries[i].variant == variant && cache->entries[i].type == type
+                && cache->entries[i].aux_type == aux_type)
+            return cache->entries[i].func;
+    }
+    return NULL;
+}
+
+static void cache_helper(struct hlsl_helper_cache *cache, unsigned int variant,
+        const struct hlsl_type *type, const struct hlsl_type *aux_type,
+        struct hlsl_ir_function_decl *func)
+{
+    if (cache->count < ARRAY_SIZE(cache->entries))
+    {
+        cache->entries[cache->count].variant = variant;
+        cache->entries[cache->count].type = type;
+        cache->entries[cache->count].aux_type = aux_type;
+        cache->entries[cache->count].func = func;
+        cache->count++;
+    }
+}
+
 static bool write_acos_or_asin(struct hlsl_ctx *ctx,
         const struct parse_initializer *params, const struct vkd3d_shader_location *loc, bool asin_mode)
 {
@@ -3418,6 +3446,9 @@ static bool write_acos_or_asin(struct hlsl_ctx *ctx,
     arg = intrinsic_float_convert_arg(ctx, params, params->args[0], loc);
     type = arg->data_type;
 
+    if ((func = get_cached_helper(&ctx->acos_asin_cache, asin_mode, type, NULL)))
+        return !!add_user_call(ctx, func, params, loc);
+
     if (!(body = hlsl_sprintf_alloc(ctx, template,
             type->name, fn_name, type->name,
             type->name, type->name, type->name, type->name, type->name,
@@ -3427,6 +3458,7 @@ static bool write_acos_or_asin(struct hlsl_ctx *ctx,
     vkd3d_free(body);
     if (!func)
         return false;
+    cache_helper(&ctx->acos_asin_cache, asin_mode, type, NULL, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -3532,6 +3564,9 @@ static bool write_atan_or_atan2(struct hlsl_ctx *ctx,
         return false;
     type = params->args[0]->data_type;
 
+    if ((func = get_cached_helper(&ctx->atan_atan2_cache, atan2_mode, type, NULL)))
+        return !!add_user_call(ctx, func, params, loc);
+
     if (!(buf = hlsl_get_string_buffer(ctx)))
         return false;
 
@@ -3559,6 +3594,7 @@ static bool write_atan_or_atan2(struct hlsl_ctx *ctx,
     hlsl_release_string_buffer(ctx, buf);
     if (!func)
         return false;
+    cache_helper(&ctx->atan_atan2_cache, atan2_mode, type, NULL, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -3734,6 +3770,9 @@ static bool write_cosh_or_sinh(struct hlsl_ctx *ctx,
     type_name = arg->data_type->name;
     fn_name = sinh_mode ? fn_name_sinh : fn_name_cosh;
 
+    if ((func = get_cached_helper(&ctx->cosh_sinh_cache, sinh_mode, arg->data_type, NULL)))
+        return !!add_user_call(ctx, func, params, loc);
+
     if (!(body = hlsl_sprintf_alloc(ctx, template,
             type_name, fn_name, type_name, sinh_mode ? "-" : "+")))
         return false;
@@ -3742,6 +3781,7 @@ static bool write_cosh_or_sinh(struct hlsl_ctx *ctx,
     vkd3d_free(body);
     if (!func)
         return false;
+    cache_helper(&ctx->cosh_sinh_cache, sinh_mode, arg->data_type, NULL, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -3911,6 +3951,7 @@ static bool intrinsic_determinant(struct hlsl_ctx *ctx,
     struct hlsl_ir_node *arg = params->args[0];
     const struct hlsl_type *type = arg->data_type;
     struct hlsl_ir_function_decl *func;
+    const struct hlsl_type *scalar_type;
     const char *typename, *template;
     unsigned int dim;
     char *body;
@@ -3927,8 +3968,12 @@ static bool intrinsic_determinant(struct hlsl_ctx *ctx,
     if (dim == 1)
         return hlsl_add_load_component(ctx, params->instrs, arg, 0, loc);
 
-    typename = hlsl_get_scalar_type(ctx, arg->data_type->e.numeric.type)->name;
+    scalar_type = hlsl_get_scalar_type(ctx, arg->data_type->e.numeric.type);
+    typename = scalar_type->name;
     template = templates[dim];
+
+    if ((func = get_cached_helper(&ctx->determinant_cache, dim, scalar_type, NULL)))
+        return !!add_user_call(ctx, func, params, loc);
 
     switch (dim)
     {
@@ -3954,6 +3999,7 @@ static bool intrinsic_determinant(struct hlsl_ctx *ctx,
     vkd3d_free(body);
     if (!func)
         return false;
+    cache_helper(&ctx->determinant_cache, dim, scalar_type, NULL, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -4015,6 +4061,9 @@ static bool intrinsic_dst(struct hlsl_ctx *ctx, const struct parse_initializer *
     }
     vec4_type = hlsl_get_vector_type(ctx, type->e.numeric.type, 4);
 
+    if ((func = get_cached_helper(&ctx->dst_cache, 0, type, NULL)))
+        return !!add_user_call(ctx, func, params, loc);
+
     if (!(body = hlsl_sprintf_alloc(ctx, template,
             vec4_type->name, type->name, type->name,
             vec4_type->name,
@@ -4024,6 +4073,7 @@ static bool intrinsic_dst(struct hlsl_ctx *ctx, const struct parse_initializer *
     vkd3d_free(body);
     if (!func)
         return false;
+    cache_helper(&ctx->dst_cache, 0, type, NULL, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -4071,6 +4121,9 @@ static bool intrinsic_faceforward(struct hlsl_ctx *ctx,
         return false;
     type = params->args[0]->data_type;
 
+    if ((func = get_cached_helper(&ctx->faceforward_cache, 0, type, NULL)))
+        return !!add_user_call(ctx, func, params, loc);
+
     if (!(body = hlsl_sprintf_alloc(ctx, template,
             type->name, type->name, type->name, type->name)))
         return false;
@@ -4078,6 +4131,7 @@ static bool intrinsic_faceforward(struct hlsl_ctx *ctx,
     vkd3d_free(body);
     if (!func)
         return false;
+    cache_helper(&ctx->faceforward_cache, 0, type, NULL, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -4267,6 +4321,9 @@ static bool intrinsic_frexp(struct hlsl_ctx *ctx,
     int_dim_type = hlsl_change_base_type(ctx, type, HLSL_TYPE_INT);
     bool_dim_type = hlsl_change_base_type(ctx, type, HLSL_TYPE_BOOL);
 
+    if ((func = get_cached_helper(&ctx->frexp_cache, 0, type, NULL)))
+        return !!add_user_call(ctx, func, params, loc);
+
     if (!(body = hlsl_sprintf_alloc(ctx, template, type->name, type->name, type->name,
             bool_dim_type->name, uint_dim_type->name, int_dim_type->name, type->name, type->name)))
         return false;
@@ -4274,6 +4331,7 @@ static bool intrinsic_frexp(struct hlsl_ctx *ctx,
     vkd3d_free(body);
     if (!func)
         return false;
+    cache_helper(&ctx->frexp_cache, 0, type, NULL, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -4295,12 +4353,16 @@ static bool intrinsic_fwidth(struct hlsl_ctx *ctx,
         return false;
     type = params->args[0]->data_type;
 
+    if ((func = get_cached_helper(&ctx->fwidth_cache, 0, type, NULL)))
+        return !!add_user_call(ctx, func, params, loc);
+
     if (!(body = hlsl_sprintf_alloc(ctx, template, type->name, type->name)))
         return false;
     func = hlsl_compile_internal_function(ctx, "fwidth", body);
     vkd3d_free(body);
     if (!func)
         return false;
+    cache_helper(&ctx->fwidth_cache, 0, type, NULL, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -4406,8 +4468,12 @@ static bool intrinsic_lit(struct hlsl_ctx *ctx,
         return false;
     }
 
-    if (!(func = hlsl_compile_internal_function(ctx, "lit", body)))
-        return false;
+    if (!(func = get_cached_helper(&ctx->lit_cache, 0, NULL, NULL)))
+    {
+        if (!(func = hlsl_compile_internal_function(ctx, "lit", body)))
+            return false;
+        cache_helper(&ctx->lit_cache, 0, NULL, NULL, func);
+    }
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -4502,6 +4568,9 @@ static bool intrinsic_modf(struct hlsl_ctx *ctx,
         return false;
     type = params->args[0]->data_type;
 
+    if ((func = get_cached_helper(&ctx->modf_cache, 0, type, NULL)))
+        return !!add_user_call(ctx, func, params, loc);
+
     if (!(body = hlsl_sprintf_alloc(ctx, template,
             type->name, type->name, type->name)))
         return false;
@@ -4509,6 +4578,7 @@ static bool intrinsic_modf(struct hlsl_ctx *ctx,
     vkd3d_free(body);
     if (!func)
         return false;
+    cache_helper(&ctx->modf_cache, 0, type, NULL, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -4723,6 +4793,9 @@ static bool intrinsic_refract(struct hlsl_ctx *ctx,
         return false;
     type = params->args[0]->data_type;
 
+    if ((func = get_cached_helper(&ctx->refract_cache, 0, type, scalar_type)))
+        return !!add_user_call(ctx, func, params, loc);
+
     if (!(body = hlsl_sprintf_alloc(ctx, template, type->name, type->name,
             type->name, type->name, scalar_type->name)))
         return false;
@@ -4731,6 +4804,7 @@ static bool intrinsic_refract(struct hlsl_ctx *ctx,
     vkd3d_free(body);
     if (!func)
         return false;
+    cache_helper(&ctx->refract_cache, 0, type, scalar_type, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -4855,6 +4929,9 @@ static bool intrinsic_sincos(struct hlsl_ctx *ctx,
         return false;
     type = params->args[0]->data_type;
 
+    if ((func = get_cached_helper(&ctx->sincos_cache, 0, type, NULL)))
+        return !!add_user_call(ctx, func, params, loc);
+
     if (!(body = hlsl_sprintf_alloc(ctx, template,
             type->name, type->name, type->name)))
         return false;
@@ -4862,6 +4939,7 @@ static bool intrinsic_sincos(struct hlsl_ctx *ctx,
     vkd3d_free(body);
     if (!func)
         return false;
+    cache_helper(&ctx->sincos_cache, 0, type, NULL, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -4891,12 +4969,16 @@ static bool intrinsic_smoothstep(struct hlsl_ctx *ctx,
         return false;
     type = params->args[0]->data_type;
 
+    if ((func = get_cached_helper(&ctx->smoothstep_cache, 0, type, NULL)))
+        return !!add_user_call(ctx, func, params, loc);
+
     if (!(body = hlsl_sprintf_alloc(ctx, template, type->name, type->name, type->name, type->name, type->name)))
         return false;
     func = hlsl_compile_internal_function(ctx, "smoothstep", body);
     vkd3d_free(body);
     if (!func)
         return false;
+    cache_helper(&ctx->smoothstep_cache, 0, type, NULL, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }
@@ -4963,6 +5045,9 @@ static bool intrinsic_tanh(struct hlsl_ctx *ctx,
     arg = intrinsic_float_convert_arg(ctx, params, params->args[0], loc);
     type = arg->data_type;
 
+    if ((func = get_cached_helper(&ctx->tanh_cache, 0, type, NULL)))
+        return !!add_user_call(ctx, func, params, loc);
+
     if (!(body = hlsl_sprintf_alloc(ctx, template,
             type->name, type->name, type->name)))
         return false;
@@ -4971,6 +5056,7 @@ static bool intrinsic_tanh(struct hlsl_ctx *ctx,
     vkd3d_free(body);
     if (!func)
         return false;
+    cache_helper(&ctx->tanh_cache, 0, type, NULL, func);
 
     return !!add_user_call(ctx, func, params, loc);
 }

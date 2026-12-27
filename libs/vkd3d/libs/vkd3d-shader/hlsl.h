@@ -1155,6 +1155,22 @@ struct hlsl_buffer
     bool automatically_packed_elements;
 };
 
+#define HLSL_HELPER_CACHE_SLOTS 12
+
+struct hlsl_helper_cache_entry
+{
+    unsigned int variant;
+    const struct hlsl_type *type;
+    const struct hlsl_type *aux_type;
+    struct hlsl_ir_function_decl *func;
+};
+
+struct hlsl_helper_cache
+{
+    unsigned int count;
+    struct hlsl_helper_cache_entry entries[HLSL_HELPER_CACHE_SLOTS];
+};
+
 struct hlsl_ctx
 {
     struct vsir_compile_info compile_info;
@@ -1226,6 +1242,22 @@ struct hlsl_ctx
     struct hlsl_ir_function_decl *isfinite_decls[3][5];
     /* First index: SM2 (0), SM3 (1), SM4 float (2), SM4 integer (3). */
     struct hlsl_ir_function_decl *isinf_decls[4][5];
+    /* Cache of parsed intrinsic template helpers from hlsl.y, keyed by variant
+     * and argument type(s). */
+    struct hlsl_helper_cache acos_asin_cache;
+    struct hlsl_helper_cache atan_atan2_cache;
+    struct hlsl_helper_cache cosh_sinh_cache;
+    struct hlsl_helper_cache determinant_cache;
+    struct hlsl_helper_cache dst_cache;
+    struct hlsl_helper_cache faceforward_cache;
+    struct hlsl_helper_cache frexp_cache;
+    struct hlsl_helper_cache fwidth_cache;
+    struct hlsl_helper_cache lit_cache;
+    struct hlsl_helper_cache modf_cache;
+    struct hlsl_helper_cache refract_cache;
+    struct hlsl_helper_cache sincos_cache;
+    struct hlsl_helper_cache smoothstep_cache;
+    struct hlsl_helper_cache tanh_cache;
 
     /* Default matrix majority for matrix types. Can be set by a pragma within the HLSL source. */
     unsigned int matrix_majority;

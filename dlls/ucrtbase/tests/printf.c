@@ -903,6 +903,54 @@ static void test_printf_width_specification(void)
     ok(!strcmp(buffer, " 7"), "buffer wrong, got=%s\n", buffer);
 }
 
+static void test_printf_integer_conversion(void)
+{
+    char buffer[64];
+    int r;
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%08x", 0x12345678u);
+    ok(r == 8 && !strcmp(buffer, "12345678"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%#x", 0xabcdu);
+    ok(r == 6 && !strcmp(buffer, "0xabcd"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%#X", 0xabcdu);
+    ok(r == 6 && !strcmp(buffer, "0XABCD"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%#o", 0755u);
+    ok(r == 4 && !strcmp(buffer, "0755"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%#o", 0u);
+    ok(r == 1 && !strcmp(buffer, "0"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%.6d", 42);
+    ok(r == 6 && !strcmp(buffer, "000042"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%d", -2147483647 - 1);
+    ok(r == 11 && !strcmp(buffer, "-2147483648"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%u", 4294967295u);
+    ok(r == 10 && !strcmp(buffer, "4294967295"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%x", 4294967295u);
+    ok(r == 8 && !strcmp(buffer, "ffffffff"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%lld", -9223372036854775807LL - 1);
+    ok(r == 20 && !strcmp(buffer, "-9223372036854775808"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%llu", 18446744073709551615ULL);
+    ok(r == 20 && !strcmp(buffer, "18446744073709551615"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%llx", 0xfedcba9876543210ULL);
+    ok(r == 16 && !strcmp(buffer, "fedcba9876543210"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%#llx", 0xfedcba9876543210ULL);
+    ok(r == 18 && !strcmp(buffer, "0xfedcba9876543210"), "r=%d buf=%s\n", r, buffer);
+
+    r = vsprintf_wrapper(0, buffer, sizeof(buffer), "%016llX", 0x0123456789abcdefULL);
+    ok(r == 16 && !strcmp(buffer, "0123456789ABCDEF"), "r=%d buf=%s\n", r, buffer);
+}
+
 START_TEST(printf)
 {
     ok(_set_invalid_parameter_handler(test_invalid_parameter_handler) == NULL,
@@ -921,4 +969,5 @@ START_TEST(printf)
     test_printf_natural_string();
     test_printf_fp();
     test_printf_width_specification();
+    test_printf_integer_conversion();
 }

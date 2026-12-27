@@ -47,6 +47,13 @@ static int FUNC_NAME(puts_clbk_str)(void *ctx, int len, const APICHAR *str)
         return -1;
     }
 
+    if(len == 1) {
+        out->buf[0] = str[0];
+        out->buf++;
+        out->len--;
+        return 1;
+    }
+
     memmove(out->buf, str, len*sizeof(APICHAR));
     out->buf += len;
     out->len -= len;
@@ -562,6 +569,7 @@ static inline void FUNC_NAME(pf_integer_conv)(APICHAR *buf, pf_flags *flags, LON
 {
     unsigned int base;
     const char *digits;
+    ULONGLONG u;
     int i, j, k;
 
     if(flags->Format == 'o')
@@ -577,20 +585,41 @@ static inline void FUNC_NAME(pf_integer_conv)(APICHAR *buf, pf_flags *flags, LON
         digits = "0123456789abcdefx";
 
     if(x<0 && (flags->Format=='d' || flags->Format=='i')) {
-        x = -x;
         flags->Sign = '-';
+        u = -(ULONGLONG)x;
+    } else {
+        u = (ULONGLONG)x;
     }
 
     i = 0;
-    if(x == 0) {
+    if(u == 0) {
         flags->Alternate = FALSE;
         if(flags->Precision)
             buf[i++] = '0';
+    } else if(base == 16) {
+        while(u != 0) {
+            buf[i++] = digits[u & 15];
+            u >>= 4;
+        }
+    } else if(base == 8) {
+        while(u != 0) {
+            buf[i++] = digits[u & 7];
+            u >>= 3;
+        }
     } else {
-        while(x != 0) {
-            j = (ULONGLONG)x%base;
-            x = (ULONGLONG)x/base;
-            buf[i++] = digits[j];
+        if(u <= 0xffffffffULL) {
+            unsigned int v = (unsigned int)u;
+            while(v != 0) {
+                unsigned int q = v / 10;
+                buf[i++] = digits[v - q*10];
+                v = q;
+            }
+        } else {
+            while(u != 0) {
+                ULONGLONG q = u / 10;
+                buf[i++] = digits[u - q*10];
+                u = q;
+            }
         }
     }
     k = flags->Precision-i;

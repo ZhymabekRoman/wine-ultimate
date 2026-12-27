@@ -345,6 +345,97 @@ static inline void *sse2_memset(void *dst, int c, size_t n)
         _mm_store_si128((__m128i *)d, v);
     return dst;
 }
+
+static inline char *sse2_strchr(const char *str, int c)
+{
+    const char *s = str;
+    __m128i needle = _mm_set1_epi8((char)c);
+    __m128i zero = _mm_setzero_si128();
+
+    if (((ULONG_PTR)s & 0xfff) <= 0xff0)
+    {
+        __m128i v = _mm_loadu_si128((const __m128i *)s);
+        unsigned int cmask = (unsigned int)_mm_movemask_epi8(_mm_cmpeq_epi8(v, needle));
+        unsigned int zmask = (unsigned int)_mm_movemask_epi8(_mm_cmpeq_epi8(v, zero));
+        unsigned int mask = cmask | zmask;
+        if (mask)
+        {
+            unsigned int idx = __builtin_ctz(mask);
+            return ((cmask >> idx) & 1) ? (char *)(ULONG_PTR)(s + idx) : NULL;
+        }
+        s += 16;
+    }
+
+    while ((ULONG_PTR)s & 15)
+    {
+        if (*s == (char)c) return (char *)(ULONG_PTR)s;
+        if (!*s) return NULL;
+        s++;
+    }
+
+    for (;;)
+    {
+        __m128i v = _mm_load_si128((const __m128i *)s);
+        unsigned int cmask = (unsigned int)_mm_movemask_epi8(_mm_cmpeq_epi8(v, needle));
+        unsigned int zmask = (unsigned int)_mm_movemask_epi8(_mm_cmpeq_epi8(v, zero));
+        unsigned int mask = cmask | zmask;
+        if (mask)
+        {
+            unsigned int idx = __builtin_ctz(mask);
+            return ((cmask >> idx) & 1) ? (char *)(ULONG_PTR)(s + idx) : NULL;
+        }
+        s += 16;
+    }
+}
+
+static inline char *sse2_strrchr(const char *str, int c)
+{
+    const char *s = str;
+    char *ret = NULL;
+    __m128i needle = _mm_set1_epi8((char)c);
+    __m128i zero = _mm_setzero_si128();
+
+    if (!(char)c) return sse2_strchr(str, 0);
+
+    if (((ULONG_PTR)s & 0xfff) <= 0xff0)
+    {
+        __m128i v = _mm_loadu_si128((const __m128i *)s);
+        unsigned int cmask = (unsigned int)_mm_movemask_epi8(_mm_cmpeq_epi8(v, needle));
+        unsigned int zmask = (unsigned int)_mm_movemask_epi8(_mm_cmpeq_epi8(v, zero));
+        if (zmask)
+        {
+            unsigned int z = __builtin_ctz(zmask);
+            cmask &= (1u << z) - 1;
+            if (cmask) ret = (char *)(ULONG_PTR)(s + 31 - __builtin_clz(cmask));
+            return ret;
+        }
+        if (cmask) ret = (char *)(ULONG_PTR)(s + 31 - __builtin_clz(cmask));
+        s += 16;
+    }
+
+    while ((ULONG_PTR)s & 15)
+    {
+        if (*s == (char)c) ret = (char *)(ULONG_PTR)s;
+        if (!*s) return ret;
+        s++;
+    }
+
+    for (;;)
+    {
+        __m128i v = _mm_load_si128((const __m128i *)s);
+        unsigned int cmask = (unsigned int)_mm_movemask_epi8(_mm_cmpeq_epi8(v, needle));
+        unsigned int zmask = (unsigned int)_mm_movemask_epi8(_mm_cmpeq_epi8(v, zero));
+        if (zmask)
+        {
+            unsigned int z = __builtin_ctz(zmask);
+            cmask &= (1u << z) - 1;
+            if (cmask) ret = (char *)(ULONG_PTR)(s + 31 - __builtin_clz(cmask));
+            return ret;
+        }
+        if (cmask) ret = (char *)(ULONG_PTR)(s + 31 - __builtin_clz(cmask));
+        s += 16;
+    }
+}
 #endif
 
 WINE_DEFAULT_DEBUG_CHANNEL(msvcrt);
@@ -3658,11 +3749,15 @@ void *__cdecl memset(void *dst, int c, size_t n)
  */
 char* __cdecl strchr(const char *str, int c)
 {
+#if defined(__x86_64__) && !defined(__arm64ec__)
+    return sse2_strchr(str, c);
+#else
     do
     {
         if (*str == (char)c) return (char*)str;
     } while (*str++);
     return NULL;
+#endif
 }
 
 /*********************************************************************
@@ -3670,9 +3765,13 @@ char* __cdecl strchr(const char *str, int c)
  */
 char* __cdecl strrchr(const char *str, int c)
 {
+#if defined(__x86_64__) && !defined(__arm64ec__)
+    return sse2_strrchr(str, c);
+#else
     char *ret = NULL;
     do { if (*str == (char)c) ret = (char*)str; } while (*str++);
     return ret;
+#endif
 }
 
 /*********************************************************************
@@ -3792,6 +3891,22 @@ char* __cdecl strstr(const char *haystack, const char *needle)
 
     needle_len = strlen(needle);
     if (!needle_len) return (char*)haystack;
+
+#if defined(__x86_64__) && !defined(__arm64ec__)
+    if (needle_len <= 64)
+    {
+        const char *p = haystack;
+
+        if (needle_len == 1) return sse2_strchr(haystack, needle[0]);
+        for (;;)
+        {
+            if (!(p = sse2_strchr(p, needle[0]))) return NULL;
+            if (!strncmp(p, needle, needle_len)) return (char *)(ULONG_PTR)p;
+            p++;
+        }
+    }
+#endif
+
     lps_len = needle_len > ARRAY_SIZE(lps) ? ARRAY_SIZE(lps) : needle_len;
 
     lps[0] = 0;
