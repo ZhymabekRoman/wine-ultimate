@@ -96,3 +96,5 @@
 @ stdcall uwp_test_statics_object(long)
 @ stdcall uwp_test_statics_controls_object(long)
 @ stdcall uwp_test_ceol_instance(ptr)
+# test hook: WinUI event-args objects (Phase B1)
+@ stdcall uwp_test_winui_event_args(long)

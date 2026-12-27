@@ -132,34 +132,53 @@ static void winui_ev_fire( enum xaml_winui_ev_kind kind, void *args )
 struct winui_size_args
 {
     const void *vtbl;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     Size prev_sz;
     Size new_sz;
+    struct winrt_obj core;
+};
+static const GUID IID_ISizeChangedEventArgs_WinUI3 =
+    { 0xfe76324e, 0x6dfb, 0x58b1, { 0x9d, 0xcd, 0x88, 0x6c, 0xa8, 0xf9, 0xa2, 0xea } };
+static const GUID *const winui_event_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static void WINAPI winui_size_args_destroy( struct winrt_obj *obj )
+{
+    struct winui_size_args *a = CONTAINING_RECORD( obj, struct winui_size_args, core );
+    free( a );
+}
+/* Table-driven IID dispatch (wine/winrt_object.h).  Slot 0 is the canonical
+ * identity; the combase tracker face is declined to keep E_NOINTERFACE. */
+static const struct winrt_flat_face_entry winui_size_args_faces[] =
+{
+    { &IID_ISizeChangedEventArgs_WinUI3, offsetof( struct winui_size_args, vtbl ) },
+    { &IID_IRoutedEventArgs_WinUI3, offsetof( struct winui_size_args, vtbl ) },
+};
+static const struct winrt_type winui_size_args_type =
+{
+    "Microsoft.UI.Xaml.SizeChangedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, winui_size_args_destroy,
+    winui_event_reject_iids, ARRAY_SIZE( winui_event_reject_iids ),
+    winui_size_args_faces, ARRAY_SIZE( winui_size_args_faces ),
 };
 static HRESULT WINAPI winui_size_args_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_ISizeChangedEventArgs_WinUI3 =
-        { 0xfe76324e, 0x6dfb, 0x58b1, { 0x9d, 0xcd, 0x88, 0x6c, 0xa8, 0xf9, 0xa2, 0xea } };
-    struct winui_size_args *a = iface;
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ISizeChangedEventArgs_WinUI3 ) ||
-        IsEqualGUID( iid, &IID_IRoutedEventArgs_WinUI3 ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = a;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct winui_size_args *a = CONTAINING_RECORD( iface, struct winui_size_args, vtbl );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
-static ULONG WINAPI winui_size_args_AddRef( void *iface ) { return InterlockedIncrement( &((struct winui_size_args *)iface)->ref ); }
+static ULONG WINAPI winui_size_args_AddRef( void *iface )
+{
+    struct winui_size_args *a = CONTAINING_RECORD( iface, struct winui_size_args, vtbl );
+    return winrt_obj_addref( &a->core );
+}
 static ULONG WINAPI winui_size_args_Release( void *iface )
 {
-    struct winui_size_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r) free( a );
-    return r;
+    struct winui_size_args *a = CONTAINING_RECORD( iface, struct winui_size_args, vtbl );
+    return winrt_obj_release( &a->core );
 }
 static HRESULT WINAPI winui_size_args_get_PreviousSize( void *iface, Size *out )
 {
@@ -183,32 +202,44 @@ static const void *winui_size_args_vtbl[8] =
 struct winui_vp_args
 {
     const void *vtbl;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     Rect vp;
+    struct winrt_obj core;
+};
+static const GUID IID_IEffectiveViewportChangedEventArgs_WinUI3 =
+    { 0x636e8159, 0x2d82, 0x538a, { 0x84, 0x83, 0xcd, 0x57, 0x6e, 0x41, 0xd0, 0xdf } };
+static void WINAPI winui_vp_args_destroy( struct winrt_obj *obj )
+{
+    struct winui_vp_args *a = CONTAINING_RECORD( obj, struct winui_vp_args, core );
+    free( a );
+}
+static const struct winrt_flat_face_entry winui_vp_args_faces[] =
+{
+    { &IID_IEffectiveViewportChangedEventArgs_WinUI3, offsetof( struct winui_vp_args, vtbl ) },
+};
+static const struct winrt_type winui_vp_args_type =
+{
+    "Microsoft.UI.Xaml.EffectiveViewportChangedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, winui_vp_args_destroy,
+    winui_event_reject_iids, ARRAY_SIZE( winui_event_reject_iids ),
+    winui_vp_args_faces, ARRAY_SIZE( winui_vp_args_faces ),
 };
 static HRESULT WINAPI winui_vp_args_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IEffectiveViewportChangedEventArgs_WinUI3 =
-        { 0x636e8159, 0x2d82, 0x538a, { 0x84, 0x83, 0xcd, 0x57, 0x6e, 0x41, 0xd0, 0xdf } };
-    struct winui_vp_args *a = iface;
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IEffectiveViewportChangedEventArgs_WinUI3 ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = a;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct winui_vp_args *a = CONTAINING_RECORD( iface, struct winui_vp_args, vtbl );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
-static ULONG WINAPI winui_vp_args_AddRef( void *iface ) { return InterlockedIncrement( &((struct winui_vp_args *)iface)->ref ); }
+static ULONG WINAPI winui_vp_args_AddRef( void *iface )
+{
+    struct winui_vp_args *a = CONTAINING_RECORD( iface, struct winui_vp_args, vtbl );
+    return winrt_obj_addref( &a->core );
+}
 static ULONG WINAPI winui_vp_args_Release( void *iface )
 {
-    struct winui_vp_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r) free( a );
-    return r;
+    struct winui_vp_args *a = CONTAINING_RECORD( iface, struct winui_vp_args, vtbl );
+    return winrt_obj_release( &a->core );
 }
 static HRESULT WINAPI winui_vp_args_get_Viewport( void *iface, Rect *out )
 {
@@ -242,7 +273,7 @@ void xaml_winui_fire_size_changed( float old_w, float old_h, float new_w, float 
     if ((sa = calloc( 1, sizeof(*sa) )))
     {
         sa->vtbl = winui_size_args_vtbl;
-        sa->ref = 1;
+        winrt_obj_init_flat_refs( &sa->core, &winui_size_args_type, &sa->vtbl, 1 );
         sa->prev_sz.Width = old_w;
         sa->prev_sz.Height = old_h;
         sa->new_sz.Width = new_w;
@@ -253,7 +284,7 @@ void xaml_winui_fire_size_changed( float old_w, float old_h, float new_w, float 
     if ((va = calloc( 1, sizeof(*va) )))
     {
         va->vtbl = winui_vp_args_vtbl;
-        va->ref = 1;
+        winrt_obj_init_flat_refs( &va->core, &winui_vp_args_type, &va->vtbl, 1 );
         va->vp.X = 0.0f; va->vp.Y = 0.0f;
         va->vp.Width = new_w; va->vp.Height = new_h;
         winui_ev_fire( WINUI_EV_EFFECTIVE_VIEWPORT, va );
@@ -268,70 +299,68 @@ struct winui_ptr_args
     const void *ptr_vtbl;
     const void *pt_vtbl;
     const void *props_vtbl;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     struct xaml_pointer_info info;
     boolean handled;
     UINT64 timestamp;
+    struct winrt_obj core;
 };
 static inline struct winui_ptr_args *wptr_from_args( void *p ) { return CONTAINING_RECORD( p, struct winui_ptr_args, args_vtbl ); }
 static inline struct winui_ptr_args *wptr_from_ptr( void *p ) { return CONTAINING_RECORD( p, struct winui_ptr_args, ptr_vtbl ); }
 static inline struct winui_ptr_args *wptr_from_pt( void *p ) { return CONTAINING_RECORD( p, struct winui_ptr_args, pt_vtbl ); }
 static inline struct winui_ptr_args *wptr_from_props( void *p ) { return CONTAINING_RECORD( p, struct winui_ptr_args, props_vtbl ); }
 
-static HRESULT winui_ptr_qi_common( struct winui_ptr_args *a, REFIID iid, void **out )
+static const GUID IID_IPointerRoutedEventArgs_WinUI3 =
+    { 0x66e78a9a, 0x1bec, 0x5f92, { 0xb1, 0xa1, 0xea, 0x63, 0x34, 0xee, 0x51, 0x1c } };
+static const GUID IID_IPointer_WinUI3 =
+    { 0x1f9afbf5, 0x11a3, 0x5e68, { 0xaa, 0x1b, 0x72, 0xfe, 0xbf, 0xa0, 0xab, 0x23 } };
+static const GUID IID_IPointerPoint_WinUI3 =
+    { 0x0d430ee6, 0x252c, 0x59a4, { 0xb2, 0xa2, 0xd4, 0x42, 0x64, 0xdc, 0x6a, 0x40 } };
+static const GUID IID_IPointerPointProperties_WinUI3 =
+    { 0xd760ed77, 0x4b10, 0x57a5, { 0xb3, 0xcc, 0xd9, 0xbf, 0x34, 0x13, 0xe9, 0x96 } };
+
+static void WINAPI winui_ptr_args_destroy( struct winrt_obj *obj )
 {
-    static const GUID IID_IPointerRoutedEventArgs_WinUI3 =
-        { 0x66e78a9a, 0x1bec, 0x5f92, { 0xb1, 0xa1, 0xea, 0x63, 0x34, 0xee, 0x51, 0x1c } };
-    static const GUID IID_IPointer_WinUI3 =
-        { 0x1f9afbf5, 0x11a3, 0x5e68, { 0xaa, 0x1b, 0x72, 0xfe, 0xbf, 0xa0, 0xab, 0x23 } };
-    static const GUID IID_IPointerPoint_WinUI3 =
-        { 0x0d430ee6, 0x252c, 0x59a4, { 0xb2, 0xa2, 0xd4, 0x42, 0x64, 0xdc, 0x6a, 0x40 } };
-    static const GUID IID_IPointerPointProperties_WinUI3 =
-        { 0xd760ed77, 0x4b10, 0x57a5, { 0xb3, 0xcc, 0xd9, 0xbf, 0x34, 0x13, 0xe9, 0x96 } };
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IPointerRoutedEventArgs_WinUI3 ) ||
-        IsEqualGUID( iid, &IID_IRoutedEventArgs_WinUI3 ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->args_vtbl;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IPointer_WinUI3 ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->ptr_vtbl;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IPointerPoint_WinUI3 ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->pt_vtbl;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IPointerPointProperties_WinUI3 ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->props_vtbl;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct winui_ptr_args *a = CONTAINING_RECORD( obj, struct winui_ptr_args, core );
+    free( a );
 }
-static ULONG winui_ptr_release_common( struct winui_ptr_args *a )
+static const struct winrt_flat_face_entry winui_ptr_args_faces[] =
 {
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r) free( a );
-    return r;
+    { &IID_IPointerRoutedEventArgs_WinUI3, offsetof( struct winui_ptr_args, args_vtbl ) },
+    { &IID_IRoutedEventArgs_WinUI3, offsetof( struct winui_ptr_args, args_vtbl ) },
+    { &IID_IPointer_WinUI3, offsetof( struct winui_ptr_args, ptr_vtbl ) },
+    { &IID_IPointerPoint_WinUI3, offsetof( struct winui_ptr_args, pt_vtbl ) },
+    { &IID_IPointerPointProperties_WinUI3, offsetof( struct winui_ptr_args, props_vtbl ) },
+};
+static const struct winrt_type winui_ptr_args_type =
+{
+    "Microsoft.UI.Xaml.Input.PointerRoutedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, winui_ptr_args_destroy,
+    winui_event_reject_iids, ARRAY_SIZE( winui_event_reject_iids ),
+    winui_ptr_args_faces, ARRAY_SIZE( winui_ptr_args_faces ),
+};
+static HRESULT WINAPI wptr_args_QI( void *i, REFIID id, void **o )
+{
+    struct winui_ptr_args *a = wptr_from_args( i );
+    return winrt_obj_qi( &a->core, i, id, o );
 }
-static HRESULT WINAPI wptr_args_QI( void *i, REFIID id, void **o ) { return winui_ptr_qi_common( wptr_from_args(i), id, o ); }
-static ULONG WINAPI wptr_args_AddRef( void *i ) { return InterlockedIncrement( &wptr_from_args(i)->ref ); }
-static ULONG WINAPI wptr_args_Release( void *i ) { return winui_ptr_release_common( wptr_from_args(i) ); }
+static ULONG WINAPI wptr_args_AddRef( void *i )
+{
+    struct winui_ptr_args *a = wptr_from_args( i );
+    return winrt_obj_addref( &a->core );
+}
+static ULONG WINAPI wptr_args_Release( void *i )
+{
+    struct winui_ptr_args *a = wptr_from_args( i );
+    return winrt_obj_release( &a->core );
+}
 static HRESULT WINAPI wptr_args_get_Pointer( void *i, void **o )
 {
     struct winui_ptr_args *a = wptr_from_args(i);
     if (!o) return E_POINTER;
-    InterlockedIncrement( &a->ref );
+    winrt_obj_addref( &a->core );
     *o = &a->ptr_vtbl;
     return S_OK;
 }
@@ -343,23 +372,47 @@ static HRESULT WINAPI wptr_args_GetCurrentPoint( void *i, void *rel, void **o )
 {
     struct winui_ptr_args *a = wptr_from_args(i);
     if (!o) return E_POINTER;
-    InterlockedIncrement( &a->ref );
+    winrt_obj_addref( &a->core );
     *o = &a->pt_vtbl;
     return S_OK;
 }
 static HRESULT WINAPI wptr_args_GetIntermediatePoints( void *i, void *rel, void **o ) { if (o) *o = NULL; return S_OK; }
 
-static HRESULT WINAPI wptr_ptr_QI( void *i, REFIID id, void **o ) { return winui_ptr_qi_common( wptr_from_ptr(i), id, o ); }
-static ULONG WINAPI wptr_ptr_AddRef( void *i ) { return InterlockedIncrement( &wptr_from_ptr(i)->ref ); }
-static ULONG WINAPI wptr_ptr_Release( void *i ) { return winui_ptr_release_common( wptr_from_ptr(i) ); }
+static HRESULT WINAPI wptr_ptr_QI( void *i, REFIID id, void **o )
+{
+    struct winui_ptr_args *a = wptr_from_ptr( i );
+    return winrt_obj_qi( &a->core, i, id, o );
+}
+static ULONG WINAPI wptr_ptr_AddRef( void *i )
+{
+    struct winui_ptr_args *a = wptr_from_ptr( i );
+    return winrt_obj_addref( &a->core );
+}
+static ULONG WINAPI wptr_ptr_Release( void *i )
+{
+    struct winui_ptr_args *a = wptr_from_ptr( i );
+    return winrt_obj_release( &a->core );
+}
 static HRESULT WINAPI wptr_ptr_get_PointerId( void *i, UINT32 *o ) { if (o) *o = wptr_from_ptr(i)->info.pointer_id ? wptr_from_ptr(i)->info.pointer_id : 1; return S_OK; }
 static HRESULT WINAPI wptr_ptr_get_PointerDeviceType( void *i, int *o ) { if (o) *o = 2; return S_OK; } /* Mouse */
 static HRESULT WINAPI wptr_ptr_get_IsInContact( void *i, boolean *o ) { if (o) *o = wptr_from_ptr(i)->info.is_in_contact ? TRUE : FALSE; return S_OK; }
 static HRESULT WINAPI wptr_ptr_get_IsInRange( void *i, boolean *o ) { if (o) *o = TRUE; return S_OK; }
 
-static HRESULT WINAPI wptr_pt_QI( void *i, REFIID id, void **o ) { return winui_ptr_qi_common( wptr_from_pt(i), id, o ); }
-static ULONG WINAPI wptr_pt_AddRef( void *i ) { return InterlockedIncrement( &wptr_from_pt(i)->ref ); }
-static ULONG WINAPI wptr_pt_Release( void *i ) { return winui_ptr_release_common( wptr_from_pt(i) ); }
+static HRESULT WINAPI wptr_pt_QI( void *i, REFIID id, void **o )
+{
+    struct winui_ptr_args *a = wptr_from_pt( i );
+    return winrt_obj_qi( &a->core, i, id, o );
+}
+static ULONG WINAPI wptr_pt_AddRef( void *i )
+{
+    struct winui_ptr_args *a = wptr_from_pt( i );
+    return winrt_obj_addref( &a->core );
+}
+static ULONG WINAPI wptr_pt_Release( void *i )
+{
+    struct winui_ptr_args *a = wptr_from_pt( i );
+    return winrt_obj_release( &a->core );
+}
 static HRESULT WINAPI wptr_pt_get_FrameId( void *i, UINT32 *o ) { if (o) *o = 1; return S_OK; }
 static HRESULT WINAPI wptr_pt_get_IsInContact( void *i, boolean *o ) { if (o) *o = wptr_from_pt(i)->info.is_in_contact ? TRUE : FALSE; return S_OK; }
 static HRESULT WINAPI wptr_pt_get_PointerDeviceType( void *i, int *o ) { if (o) *o = 2; return S_OK; }
@@ -374,7 +427,7 @@ static HRESULT WINAPI wptr_pt_get_Properties( void *i, void **o )
 {
     struct winui_ptr_args *a = wptr_from_pt(i);
     if (!o) return E_POINTER;
-    InterlockedIncrement( &a->ref );
+    winrt_obj_addref( &a->core );
     *o = &a->props_vtbl;
     return S_OK;
 }
@@ -383,14 +436,26 @@ static HRESULT WINAPI wptr_pt_GetTransformedPoint( void *i, void *xf, void **o )
 {
     struct winui_ptr_args *a = wptr_from_pt(i);
     if (!o) return E_POINTER;
-    InterlockedIncrement( &a->ref );
+    winrt_obj_addref( &a->core );
     *o = &a->pt_vtbl;
     return S_OK;
 }
 
-static HRESULT WINAPI wptr_props_QI( void *i, REFIID id, void **o ) { return winui_ptr_qi_common( wptr_from_props(i), id, o ); }
-static ULONG WINAPI wptr_props_AddRef( void *i ) { return InterlockedIncrement( &wptr_from_props(i)->ref ); }
-static ULONG WINAPI wptr_props_Release( void *i ) { return winui_ptr_release_common( wptr_from_props(i) ); }
+static HRESULT WINAPI wptr_props_QI( void *i, REFIID id, void **o )
+{
+    struct winui_ptr_args *a = wptr_from_props( i );
+    return winrt_obj_qi( &a->core, i, id, o );
+}
+static ULONG WINAPI wptr_props_AddRef( void *i )
+{
+    struct winui_ptr_args *a = wptr_from_props( i );
+    return winrt_obj_addref( &a->core );
+}
+static ULONG WINAPI wptr_props_Release( void *i )
+{
+    struct winui_ptr_args *a = wptr_from_props( i );
+    return winrt_obj_release( &a->core );
+}
 static HRESULT WINAPI wptr_props_get_ContactRect( void *i, Rect *o )
 {
     struct winui_ptr_args *a = wptr_from_props(i);
@@ -477,46 +542,58 @@ void xaml_winui_fire_pointer_event( enum xaml_pointer_event_kind kind, const str
     a->ptr_vtbl = winui_ptr_ptr_vtbl;
     a->pt_vtbl = winui_ptr_pt_vtbl;
     a->props_vtbl = winui_ptr_props_vtbl;
-    a->ref = 1;
+    winrt_obj_init_flat_refs( &a->core, &winui_ptr_args_type, &a->args_vtbl, 1 );
     a->info = *info;
     a->timestamp = GetTickCount64() * 1000;
     winui_ev_fire( ev, &a->args_vtbl );
-    winui_ptr_release_common( a );
+    winrt_obj_release( &a->core );
 }
 
 /* WinUI 3 KeyRoutedEventArgs ({ee357007-a2d6-5c75-9431-05fd66ec7915}) */
 struct winui_key_args
 {
     const void *vtbl;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     UINT32 vk;
     CorePhysicalKeyStatus status;
     boolean handled;
+    struct winrt_obj core;
+};
+static const GUID IID_IKeyRoutedEventArgs_WinUI3 =
+    { 0xee357007, 0xa2d6, 0x5c75, { 0x94, 0x31, 0x05, 0xfd, 0x66, 0xec, 0x79, 0x15 } };
+static void WINAPI winui_key_args_destroy( struct winrt_obj *obj )
+{
+    struct winui_key_args *a = CONTAINING_RECORD( obj, struct winui_key_args, core );
+    free( a );
+}
+static const struct winrt_flat_face_entry winui_key_args_faces[] =
+{
+    { &IID_IKeyRoutedEventArgs_WinUI3, offsetof( struct winui_key_args, vtbl ) },
+    { &IID_IRoutedEventArgs_WinUI3, offsetof( struct winui_key_args, vtbl ) },
+};
+static const struct winrt_type winui_key_args_type =
+{
+    "Microsoft.UI.Xaml.Input.KeyRoutedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, winui_key_args_destroy,
+    winui_event_reject_iids, ARRAY_SIZE( winui_event_reject_iids ),
+    winui_key_args_faces, ARRAY_SIZE( winui_key_args_faces ),
 };
 static HRESULT WINAPI wkey_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IKeyRoutedEventArgs_WinUI3 =
-        { 0xee357007, 0xa2d6, 0x5c75, { 0x94, 0x31, 0x05, 0xfd, 0x66, 0xec, 0x79, 0x15 } };
-    struct winui_key_args *a = iface;
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IKeyRoutedEventArgs_WinUI3 ) ||
-        IsEqualGUID( iid, &IID_IRoutedEventArgs_WinUI3 ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = a;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct winui_key_args *a = CONTAINING_RECORD( iface, struct winui_key_args, vtbl );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
-static ULONG WINAPI wkey_AddRef( void *iface ) { return InterlockedIncrement( &((struct winui_key_args *)iface)->ref ); }
+static ULONG WINAPI wkey_AddRef( void *iface )
+{
+    struct winui_key_args *a = CONTAINING_RECORD( iface, struct winui_key_args, vtbl );
+    return winrt_obj_addref( &a->core );
+}
 static ULONG WINAPI wkey_Release( void *iface )
 {
-    struct winui_key_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r) free( a );
-    return r;
+    struct winui_key_args *a = CONTAINING_RECORD( iface, struct winui_key_args, vtbl );
+    return winrt_obj_release( &a->core );
 }
 static HRESULT WINAPI wkey_get_Key( void *iface, UINT32 *o ) { if (o) *o = ((struct winui_key_args *)iface)->vk; return S_OK; }
 static HRESULT WINAPI wkey_get_KeyStatus( void *iface, CorePhysicalKeyStatus *o ) { if (o) *o = ((struct winui_key_args *)iface)->status; return S_OK; }
@@ -540,7 +617,7 @@ void xaml_winui_fire_key_event( BOOL is_down, UINT32 vk, LPARAM lparam )
     struct winui_key_args *a;
     if (!(a = calloc( 1, sizeof(*a) ))) return;
     a->vtbl = winui_key_args_vtbl;
-    a->ref = 1;
+    winrt_obj_init_flat_refs( &a->core, &winui_key_args_type, &a->vtbl, 1 );
     a->vk = vk;
     a->status.RepeatCount = (UINT32)(lparam & 0xffff);
     a->status.ScanCode = (UINT32)((lparam >> 16) & 0xff);
@@ -558,5 +635,53 @@ void xaml_winui_fire_focus_event( BOOL got_focus )
     element_create_typed( L"Microsoft.UI.Xaml.RoutedEventArgs", &args );
     winui_ev_fire( got_focus ? WINUI_EV_GOT_FOCUS : WINUI_EV_LOST_FOCUS, args );
     if (args) IInspectable_Release( (IInspectable *)args );
+}
+
+/* Test hook (Phase B1): allocate one of the migrated WinUI event-arg objects
+ * and return its canonical slot-0 face with refs 1.  kind 0 =
+ * SizeChangedEventArgs, 1 = EffectiveViewportChangedEventArgs, 2 =
+ * PointerRoutedEventArgs (primary args face), 3 = KeyRoutedEventArgs. */
+void * WINAPI uwp_test_winui_event_args( long kind )
+{
+    switch (kind)
+    {
+    case 0:
+    {
+        struct winui_size_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        a->vtbl = winui_size_args_vtbl;
+        winrt_obj_init_flat_refs( &a->core, &winui_size_args_type, &a->vtbl, 1 );
+        return &a->vtbl;
+    }
+    case 1:
+    {
+        struct winui_vp_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        a->vtbl = winui_vp_args_vtbl;
+        winrt_obj_init_flat_refs( &a->core, &winui_vp_args_type, &a->vtbl, 1 );
+        return &a->vtbl;
+    }
+    case 2:
+    {
+        struct winui_ptr_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        a->args_vtbl = winui_ptr_args_vtbl;
+        a->ptr_vtbl = winui_ptr_ptr_vtbl;
+        a->pt_vtbl = winui_ptr_pt_vtbl;
+        a->props_vtbl = winui_ptr_props_vtbl;
+        winrt_obj_init_flat_refs( &a->core, &winui_ptr_args_type, &a->args_vtbl, 1 );
+        return &a->args_vtbl;
+    }
+    case 3:
+    {
+        struct winui_key_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        a->vtbl = winui_key_args_vtbl;
+        winrt_obj_init_flat_refs( &a->core, &winui_key_args_type, &a->vtbl, 1 );
+        return &a->vtbl;
+    }
+    default:
+        return NULL;
+    }
 }
 
