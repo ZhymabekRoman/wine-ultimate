@@ -4559,6 +4559,31 @@ static void test_GetTextFace(void)
     n = GetTextFaceW(dc, 0, NULL);
     ok(n == ARRAY_SIZE(faceW), "GetTextFaceW returned %d\n", n);
 
+    /* selecting another font must refresh the cached face name */
+    if (is_font_installed("Arial"))
+    {
+        static const WCHAR arialW[] = L"Arial";
+        LOGFONTW lfArial = {0};
+        HFONT fArial, previous;
+
+        memcpy(lfArial.lfFaceName, arialW, sizeof arialW);
+        fArial = CreateFontIndirectW(&lfArial);
+        ok(fArial != NULL, "CreateFontIndirectW(Arial) failed\n");
+        if (fArial)
+        {
+            previous = SelectObject(dc, fArial);
+            n = GetTextFaceW(dc, ARRAY_SIZE(bufW), bufW);
+            ok(n == ARRAY_SIZE(arialW), "GetTextFaceW after switch returned %d\n", n);
+            ok(!lstrcmpW(bufW, arialW), "GetTextFaceW after switch got %s\n", wine_dbgstr_w(bufW));
+
+            SelectObject(dc, previous);
+            n = GetTextFaceW(dc, ARRAY_SIZE(bufW), bufW);
+            ok(n == ARRAY_SIZE(faceW), "GetTextFaceW after restore returned %d\n", n);
+            ok(!lstrcmpW(bufW, faceW), "GetTextFaceW after restore got %s\n", wine_dbgstr_w(bufW));
+            DeleteObject(fArial);
+        }
+    }
+
     DeleteObject(SelectObject(dc, g));
     ReleaseDC(NULL, dc);
 }

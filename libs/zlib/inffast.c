@@ -47,6 +47,84 @@
       requires strm->avail_out >= 258 for each loop to avoid checking for
       output space.
  */
+static inline void inflate_copy8(unsigned char FAR *out, z_const unsigned char FAR *from) {
+    out[0] = from[0];
+    out[1] = from[1];
+    out[2] = from[2];
+    out[3] = from[3];
+    out[4] = from[4];
+    out[5] = from[5];
+    out[6] = from[6];
+    out[7] = from[7];
+}
+
+static inline unsigned char FAR *inflate_copy_window(unsigned char FAR *out,
+        z_const unsigned char FAR *from, unsigned len) {
+    while (len >= 8) {
+        inflate_copy8(out, from);
+        out += 8;
+        from += 8;
+        len -= 8;
+    }
+    while (len--)
+        *out++ = *from++;
+    return out;
+}
+
+static inline unsigned char FAR *inflate_copy_direct(unsigned char FAR *out, unsigned dist,
+        unsigned len) {
+    unsigned char FAR *from = out - dist;
+
+    if (dist >= 8) {
+        while (len >= 8) {
+            inflate_copy8(out, from);
+            out += 8;
+            from += 8;
+            len -= 8;
+        }
+    }
+    else if (len >= 8) {
+        if (dist == 1) {
+            unsigned char c = from[0];
+            while (len--)
+                *out++ = c;
+            return out;
+        }
+        if (dist == 2 || dist == 4) {
+            unsigned char pattern[8];
+            unsigned i;
+            for (i = 0; i < 8; i++)
+                pattern[i] = from[i % dist];
+            while (len >= 8) {
+                out[0] = pattern[0];
+                out[1] = pattern[1];
+                out[2] = pattern[2];
+                out[3] = pattern[3];
+                out[4] = pattern[4];
+                out[5] = pattern[5];
+                out[6] = pattern[6];
+                out[7] = pattern[7];
+                out += 8;
+                len -= 8;
+            }
+            from = out - dist;
+        }
+    }
+
+    while (len > 2) {
+        *out++ = *from++;
+        *out++ = *from++;
+        *out++ = *from++;
+        len -= 3;
+    }
+    if (len) {
+        *out++ = *from++;
+        if (len > 1)
+            *out++ = *from++;
+    }
+    return out;
+}
+
 void ZLIB_INTERNAL inflate_fast(z_streamp strm, unsigned start) {
     struct inflate_state FAR *state;
     z_const unsigned char FAR *in;      /* local strm->next_in */
@@ -166,6 +244,7 @@ void ZLIB_INTERNAL inflate_fast(z_streamp strm, unsigned start) {
                 Tracevv((stderr, "inflate:         distance %u\n", dist));
                 op = (unsigned)(out - beg);     /* max distance in output */
                 if (dist > op) {                /* see if copy from window */
+                    int copy_from_output = 0;
                     op = dist - op;             /* distance back in window */
                     if (op > whave) {
                         if (state->sane) {
@@ -199,10 +278,9 @@ void ZLIB_INTERNAL inflate_fast(z_streamp strm, unsigned start) {
                         from += wsize - op;
                         if (op < len) {         /* some from window */
                             len -= op;
-                            do {
-                                *out++ = *from++;
-                            } while (--op);
+                            out = inflate_copy_window(out, from, op);
                             from = out - dist;  /* rest from output */
+                            copy_from_output = 1;
                         }
                     }
                     else if (wnext < op) {      /* wrap around window */
@@ -210,17 +288,14 @@ void ZLIB_INTERNAL inflate_fast(z_streamp strm, unsigned start) {
                         op -= wnext;
                         if (op < len) {         /* some from end of window */
                             len -= op;
-                            do {
-                                *out++ = *from++;
-                            } while (--op);
+                            out = inflate_copy_window(out, from, op);
                             from = window;
                             if (wnext < len) {  /* some from start of window */
                                 op = wnext;
                                 len -= op;
-                                do {
-                                    *out++ = *from++;
-                                } while (--op);
+                                out = inflate_copy_window(out, from, op);
                                 from = out - dist;      /* rest from output */
+                                copy_from_output = 1;
                             }
                         }
                     }
@@ -228,37 +303,18 @@ void ZLIB_INTERNAL inflate_fast(z_streamp strm, unsigned start) {
                         from += wnext - op;
                         if (op < len) {         /* some from window */
                             len -= op;
-                            do {
-                                *out++ = *from++;
-                            } while (--op);
+                            out = inflate_copy_window(out, from, op);
                             from = out - dist;  /* rest from output */
+                            copy_from_output = 1;
                         }
                     }
-                    while (len > 2) {
-                        *out++ = *from++;
-                        *out++ = *from++;
-                        *out++ = *from++;
-                        len -= 3;
-                    }
-                    if (len) {
-                        *out++ = *from++;
-                        if (len > 1)
-                            *out++ = *from++;
-                    }
+                    if (copy_from_output)
+                        out = inflate_copy_direct(out, dist, len);
+                    else
+                        out = inflate_copy_window(out, from, len);
                 }
                 else {
-                    from = out - dist;          /* copy direct from output */
-                    do {                        /* minimum length is three */
-                        *out++ = *from++;
-                        *out++ = *from++;
-                        *out++ = *from++;
-                        len -= 3;
-                    } while (len > 2);
-                    if (len) {
-                        *out++ = *from++;
-                        if (len > 1)
-                            *out++ = *from++;
-                    }
+                    out = inflate_copy_direct(out, dist, len);  /* copy direct from output */
                 }
             }
             else if ((op & 64) == 0) {          /* 2nd level distance code */

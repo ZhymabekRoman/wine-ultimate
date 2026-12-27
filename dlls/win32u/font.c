@@ -55,6 +55,8 @@ struct font_physdev
 {
     struct gdi_physdev dev;
     struct gdi_font   *font;
+    WCHAR             face_name[LF_FACESIZE]; /* cached name of the selected font */
+    INT               face_chars;             /* length excluding nul */
 };
 
 static inline struct font_physdev *get_font_dev( PHYSDEV dev )
@@ -77,6 +79,10 @@ struct gdi_font_family
     BOOL                    second_hash_linked;
     struct gdi_font_family *name_hash_next;
     struct gdi_font_family *second_hash_next;
+    signed char             name_prio;
+    signed char             second_prio;
+    BOOL                    name_vert;
+    BOOL                    second_vert;
 };
 
 struct gdi_font_face
@@ -824,26 +830,40 @@ static inline int facename_priority( const WCHAR *str )
     return 3;
 }
 
-static int family_namecmp( const WCHAR *str1, const WCHAR *str2 )
+struct gdi_font_name_key
 {
-    int prio1 = facename_priority( str1 ), prio2 = facename_priority( str2 );
-    int vert1 = (str1[0] == '@' ? 1 : 0), vert2 = (str2[0] == '@' ? 1 : 0);
+    const WCHAR *name;
+    signed char priority;
+    BOOL        vertical;
+};
 
-    if (prio1 != prio2) return prio1 - prio2;
-    if (vert1 != vert2) return vert1 - vert2;
-    return facename_compare( str1 + vert1, str2 + vert2, LF_FACESIZE - 1 );
+static inline void init_gdi_font_name_key( struct gdi_font_name_key *key, const WCHAR *name )
+{
+    key->name     = name;
+    key->priority = facename_priority( name );
+    key->vertical = (name[0] == '@');
 }
 
 static int family_name_compare( const void *key, const struct wine_rb_entry *entry )
 {
+    const struct gdi_font_name_key *name_key = key;
     const struct gdi_font_family *family = WINE_RB_ENTRY_VALUE( entry, const struct gdi_font_family, name_entry );
-    return family_namecmp( (const WCHAR *)key, family->family_name );
+
+    if (name_key->priority != family->name_prio) return name_key->priority - family->name_prio;
+    if (name_key->vertical != family->name_vert) return name_key->vertical - family->name_vert;
+    return facename_compare( name_key->name + name_key->vertical,
+                             family->family_name + family->name_vert, LF_FACESIZE - 1 );
 }
 
 static int family_second_name_compare( const void *key, const struct wine_rb_entry *entry )
 {
+    const struct gdi_font_name_key *name_key = key;
     const struct gdi_font_family *family = WINE_RB_ENTRY_VALUE( entry, const struct gdi_font_family, second_name_entry );
-    return family_namecmp( (const WCHAR *)key, family->second_name );
+
+    if (name_key->priority != family->second_prio) return name_key->priority - family->second_prio;
+    if (name_key->vertical != family->second_vert) return name_key->vertical - family->second_vert;
+    return facename_compare( name_key->name + name_key->vertical,
+                             family->second_name + family->second_vert, LF_FACESIZE - 1 );
 }
 
 static int face_full_name_compare( const void *key, const struct wine_rb_entry *entry )
@@ -964,6 +984,7 @@ static void remove_face_from_full_name_hash( struct gdi_font_face *face )
 static struct gdi_font_family *create_family( const WCHAR *name, const WCHAR *second_name )
 {
     struct gdi_font_family *family = malloc( sizeof(*family) );
+    struct gdi_font_name_key name_key, second_key;
     BOOL name_inserted, second_inserted;
 
     family->refcount = 1;
@@ -976,10 +997,18 @@ static struct gdi_font_family *create_family( const WCHAR *name, const WCHAR *se
     else family->second_name[0] = 0;
     list_init( &family->faces );
     family->replacement = NULL;
-    name_inserted = !wine_rb_put( &family_name_tree, family->family_name, &family->name_entry );
+    family->name_prio   = facename_priority( family->family_name );
+    family->name_vert   = (family->family_name[0] == '@');
+    family->second_prio = family->second_name[0] ? facename_priority( family->second_name ) : 0;
+    family->second_vert = (family->second_name[0] == '@');
+    init_gdi_font_name_key( &name_key, family->family_name );
+    name_inserted = !wine_rb_put( &family_name_tree, &name_key, &family->name_entry );
     second_inserted = FALSE;
     if (family->second_name[0])
-        second_inserted = !wine_rb_put( &family_second_name_tree, family->second_name, &family->second_name_entry );
+    {
+        init_gdi_font_name_key( &second_key, family->second_name );
+        second_inserted = !wine_rb_put( &family_second_name_tree, &second_key, &family->second_name_entry );
+    }
     add_family_to_hash( family, name_inserted, second_inserted );
     return family;
 }
@@ -1201,15 +1230,17 @@ static BOOL enum_fallbacks( DWORD pitch_and_family, int index, WCHAR buffer[LF_F
 static void set_default_family( DWORD pitch_and_family, WCHAR *default_name )
 {
     struct wine_rb_entry *entry;
+    struct gdi_font_name_key key;
     WCHAR name[LF_FACESIZE];
     int i = 0;
 
     while (enum_fallbacks( pitch_and_family, i++, name ))
     {
-        if (!(entry = wine_rb_get( &family_name_tree, name ))) continue;
+        init_gdi_font_name_key( &key, name );
+        if (!(entry = wine_rb_get( &family_name_tree, &key ))) continue;
         wine_rb_remove( &family_name_tree, entry );
         lstrcpynW( default_name, name, LF_FACESIZE - 1 );
-        wine_rb_put( &family_name_tree, name, entry );
+        wine_rb_put( &family_name_tree, &key, entry );
         return;
     }
 }
@@ -2629,6 +2660,25 @@ static void free_gdi_font( struct gdi_font *font )
 static inline const WCHAR *get_gdi_font_name( struct gdi_font *font )
 {
     return font->use_logfont_name ? font->lf.lfFaceName : (WCHAR *)font->otm.otmpFamilyName;
+}
+
+/* cache the selected font face name on font selection */
+static void cache_gdi_font_face_name( struct font_physdev *physdev )
+{
+    const WCHAR *name;
+    INT i = 0;
+
+    if (!physdev->font)
+    {
+        physdev->face_name[0] = 0;
+        physdev->face_chars = 0;
+        return;
+    }
+    name = get_gdi_font_name( physdev->font );
+    while (i < LF_FACESIZE - 1 && name[i]) i++;
+    memcpy( physdev->face_name, name, i * sizeof(WCHAR) );
+    physdev->face_name[i] = 0;
+    physdev->face_chars = i;
 }
 
 static struct gdi_font *create_gdi_font( const struct gdi_font_face *face, const WCHAR *family_name,
@@ -4473,7 +4523,6 @@ static BOOL font_GetTextExtentExPointI( PHYSDEV dev, const WORD *indices, INT co
 static INT font_GetTextFace( PHYSDEV dev, INT count, WCHAR *str )
 {
     struct font_physdev *physdev = get_font_dev( dev );
-    const WCHAR *font_name;
     INT len;
 
     if (!physdev->font)
@@ -4481,11 +4530,16 @@ static INT font_GetTextFace( PHYSDEV dev, INT count, WCHAR *str )
         dev = GET_NEXT_PHYSDEV( dev, pGetTextFace );
         return dev->funcs->pGetTextFace( dev, count, str );
     }
-    font_name = get_gdi_font_name( physdev->font );
-    len = lstrlenW( font_name ) + 1;
+    len = physdev->face_chars + 1;
     if (str)
     {
-        lstrcpynW( str, font_name, count );
+        UINT n = count;
+        if (n)
+        {
+            UINT chars = min( n - 1, (UINT)physdev->face_chars );
+            memcpy( str, physdev->face_name, chars * sizeof(WCHAR) );
+            str[chars] = 0;
+        }
         len = min( count, len );
     }
     return len;
@@ -4777,6 +4831,7 @@ static HFONT font_SelectFont( PHYSDEV dev, HFONT hfont, UINT *aa_flags )
         pthread_mutex_unlock( &font_lock );
     }
     physdev->font = font;
+    cache_gdi_font_face_name( physdev );
     if (prev) release_gdi_font( prev );
     return font ? hfont : 0;
 }

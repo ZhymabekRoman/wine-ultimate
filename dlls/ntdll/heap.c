@@ -1901,8 +1901,12 @@ static struct group *heap_acquire_bin_group( struct heap *heap, ULONG flags, SIZ
     struct group *group;
     SLIST_ENTRY *entry;
 
-    if ((group = InterlockedExchangePointer( (void *)bin_get_affinity_group( bin, affinity ), NULL )))
-        return group;
+    struct group **slot = bin_get_affinity_group( bin, affinity );
+
+    if ((group = ReadPointerNoFence( (void * const volatile *)slot )))
+    {
+        if ((group = InterlockedExchangePointer( (void *)slot, NULL ))) return group;
+    }
 
     if ((entry = RtlInterlockedPopEntrySList( &bin->groups )))
         return CONTAINING_RECORD( entry, struct group, entry );
@@ -2056,10 +2060,11 @@ static void heap_thread_detach_bin_groups( struct heap *heap )
     }
 }
 
-#define MAG_NUM_CLASSES   8
+#define MAG_NUM_CLASSES   12
 #define MAG_MAX_COUNT     32
 #define MAG_FLUSH_COUNT   16
-#define MAG_MAX_SIZE      512
+#define MAG_MAX_SIZE      2048
+#define MAG_MAX_USABLE    (MAG_MAX_SIZE + 16)
 
 #define HEAP_MAG_DISALLOWED_FLAGS (HEAP_NO_SERIALIZE | HEAP_VALIDATE | HEAP_VALIDATE_ALL | \
                                    HEAP_VALIDATE_PARAMS | HEAP_CHECKING_ENABLED | \
@@ -2087,12 +2092,15 @@ static inline unsigned int mag_size_to_class( SIZE_T size )
 {
     if (size <= 128) return size ? ((unsigned int)(size - 1) >> 5) : 0;
     if (size <= 256) return 4 + ((unsigned int)(size - 129) >> 6);
-    return 6 + ((unsigned int)(size - 257) >> 7);
+    if (size <= 512) return 6 + ((unsigned int)(size - 257) >> 7);
+    if (size <= 1024) return 8 + ((unsigned int)(size - 513) >> 8);
+    return 10 + ((unsigned int)(size - 1025) >> 9);
 }
 
 static inline int mag_usable_to_class( SIZE_T usable )
 {
-    if (usable < 32 || usable > 528) return -1;
+    if (usable < 32 || usable > MAG_MAX_USABLE) return -1;
+    if (usable >= 768) return (usable >= 1536) ? ((usable >= 2048) ? 11 : 10) : ((usable >= 1024) ? 9 : 8);
     if (usable >= 256) return (usable >= 512) ? 7 : (usable >= 384) ? 6 : 5;
     if (usable >= 128) return (usable >= 192) ? 4 : 3;
     return (usable >= 96) ? 2 : (usable >= 64) ? 1 : 0;

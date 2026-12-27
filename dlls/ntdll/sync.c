@@ -869,7 +869,9 @@ static int tpdbg_on(void) { return 1; }
 void WINAPI RtlWakeConditionVariable( RTL_CONDITION_VARIABLE *variable )
 {
     static int dbg = -1;
+#ifdef __unix__
     LONG v = (LONG)(ULONG_PTR)variable->Ptr;
+#endif
     InterlockedIncrement( (LONG *)&variable->Ptr );
     if (dbg < 0) dbg = tpdbg_on();
     if (dbg) TPDBG_OUT( "CVWAKE %p v=%ld tid=%lx\n", variable, v + 1, GetCurrentThreadId() );
@@ -995,11 +997,6 @@ static inline ULONG get_futex_hash( const void *addr )
     ULONG_PTR val = (ULONG_PTR)addr;
 
     return (val >> 4) & (ARRAY_SIZE(futex_queues) - 1);
-}
-
-static inline struct futex_queue *get_futex_queue( const void *addr )
-{
-    return &futex_queues[get_futex_hash( addr )];
 }
 
 #ifdef __linux__
