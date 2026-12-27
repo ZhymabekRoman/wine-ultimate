@@ -90,21 +90,120 @@ static HRESULT WINAPI scb_factory_CreateInstanceWithColor( void *iface, UINT32 c
     return element_create_typed( L"Microsoft.UI.Xaml.Media.SolidColorBrush", out );
 }
 
-static HRESULT WINAPI xaml_dp_token_QI( IInspectable *iface, REFIID iid, void **out )
-{
-    if (!out) return E_POINTER;
-    *out = iface;
-    return S_OK;
-}
-static ULONG WINAPI xaml_dp_token_AddRef( IInspectable *iface ) { return 2; }
-static ULONG WINAPI xaml_dp_token_Release( IInspectable *iface ) { return 1; }
 static HRESULT WINAPI xaml_dp_token_GetIids( IInspectable *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI xaml_dp_token_GetName( IInspectable *iface, HSTRING *n ) { return WindowsCreateString( L"Microsoft.UI.Xaml.DependencyProperty", 36, n ); }
 static HRESULT WINAPI xaml_dp_token_GetTrust( IInspectable *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 
-/* The legacy catch-all QI/AddRef/Release above stay shared by the untouched
- * UIElement-statics and SolidColorBrush-factory stub vtbls; the fixed
- * singleton dependency-property token gets its own winrt_object core. */
+/* Phase A4d: the UIElement-statics and SolidColorBrush-factory stub
+ * singletons run through winrt_object.h flat cores.  Both keep the
+ * historical catch-all echo (unknown IIDs answer S_OK with the querying
+ * face) and decline the combase tracker face; empty GetIids and the
+ * DependencyProperty RCN quirk stay in the legacy GetName callback. */
+struct xaml_uielem_statics_obj_s
+{
+    IInspectable IInspectable_iface;
+    struct winrt_obj core;
+};
+static const struct winrt_flat_face_entry xaml_uielem_statics_faces[] =
+{
+    { &IID_IUIElementStatics_WinUI3, offsetof( struct xaml_uielem_statics_obj_s, IInspectable_iface ) },
+};
+static const GUID *const xaml_uielem_statics_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type xaml_uielem_statics_type =
+{
+    "Windows.UI.Xaml.UIElement",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    xaml_uielem_statics_reject_iids,
+    ARRAY_SIZE( xaml_uielem_statics_reject_iids ),
+    xaml_uielem_statics_faces,
+    ARRAY_SIZE( xaml_uielem_statics_faces ),
+};
+
+struct winui_scb_factory_obj_s
+{
+    IInspectable IInspectable_iface;
+    struct winrt_obj core;
+};
+static const struct winrt_flat_face_entry winui_scb_factory_faces[] =
+{
+    { &IID_ISolidColorBrushFactory_WinUI3, offsetof( struct winui_scb_factory_obj_s, IInspectable_iface ) },
+};
+static const GUID *const winui_scb_factory_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type winui_scb_factory_type =
+{
+    "Microsoft.UI.Xaml.Media.SolidColorBrush",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    winui_scb_factory_reject_iids,
+    ARRAY_SIZE( winui_scb_factory_reject_iids ),
+    winui_scb_factory_faces,
+    ARRAY_SIZE( winui_scb_factory_faces ),
+};
+
+static HRESULT WINAPI xaml_uielem_statics_obj_QI( IInspectable *iface, REFIID iid, void **out )
+{
+    struct xaml_uielem_statics_obj_s *impl = CONTAINING_RECORD( iface, struct xaml_uielem_statics_obj_s, IInspectable_iface );
+    HRESULT hr;
+
+    if (!out) return E_POINTER;
+    hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE && !IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    return hr;
+}
+static ULONG WINAPI xaml_uielem_statics_obj_AddRef( IInspectable *iface )
+{
+    struct xaml_uielem_statics_obj_s *impl = CONTAINING_RECORD( iface, struct xaml_uielem_statics_obj_s, IInspectable_iface );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI xaml_uielem_statics_obj_Release( IInspectable *iface )
+{
+    struct xaml_uielem_statics_obj_s *impl = CONTAINING_RECORD( iface, struct xaml_uielem_statics_obj_s, IInspectable_iface );
+    return winrt_obj_release( &impl->core );
+}
+
+static HRESULT WINAPI winui_scb_factory_obj_QI( IInspectable *iface, REFIID iid, void **out )
+{
+    struct winui_scb_factory_obj_s *impl = CONTAINING_RECORD( iface, struct winui_scb_factory_obj_s, IInspectable_iface );
+    HRESULT hr;
+
+    if (!out) return E_POINTER;
+    hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE && !IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
+    {
+        *out = iface;
+        return S_OK;
+    }
+    return hr;
+}
+static ULONG WINAPI winui_scb_factory_obj_AddRef( IInspectable *iface )
+{
+    struct winui_scb_factory_obj_s *impl = CONTAINING_RECORD( iface, struct winui_scb_factory_obj_s, IInspectable_iface );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI winui_scb_factory_obj_Release( IInspectable *iface )
+{
+    struct winui_scb_factory_obj_s *impl = CONTAINING_RECORD( iface, struct winui_scb_factory_obj_s, IInspectable_iface );
+    return winrt_obj_release( &impl->core );
+}
+
+/* The fixed singleton dependency-property token gets its own winrt_object core. */
 struct xaml_dp_token_obj_s
 {
     IInspectable IInspectable_iface;
@@ -167,12 +266,6 @@ static const void *xaml_dp_token_vtbl[] =
 static struct xaml_dp_token_obj_s xaml_dp_token_obj =
     { { (const IInspectableVtbl *)xaml_dp_token_vtbl } };
 
-void frame_objects_init( void )
-{
-    winrt_obj_init_flat_refs( &xaml_dp_token_obj.core, &xaml_dp_token_type,
-                              &xaml_dp_token_obj.IInspectable_iface, 1 );
-}
-
 void * WINAPI uwp_test_xaml_dp_token( void )
 {
     return &xaml_dp_token_obj.IInspectable_iface;
@@ -189,24 +282,26 @@ static HRESULT WINAPI xaml_uielem_statics_noop( void *iface, void *arg )
 }
 static const void *xaml_uielem_statics_vtbl[128] =
 {
-    [0] = xaml_dp_token_QI,
-    [1] = xaml_dp_token_AddRef,
-    [2] = xaml_dp_token_Release,
+    [0] = xaml_uielem_statics_obj_QI,
+    [1] = xaml_uielem_statics_obj_AddRef,
+    [2] = xaml_uielem_statics_obj_Release,
     [3] = xaml_dp_token_GetIids,
     [4] = xaml_dp_token_GetName,
     [5] = xaml_dp_token_GetTrust,
     [6 ... 85] = xaml_uielem_statics_getter,
     [86 ... 127] = xaml_uielem_statics_noop,
 };
-static IInspectable xaml_uielem_statics_obj = { (const IInspectableVtbl *)xaml_uielem_statics_vtbl };
+static struct xaml_uielem_statics_obj_s xaml_uielem_statics_obj =
+    { { (const IInspectableVtbl *)xaml_uielem_statics_vtbl } };
 
 static const void *scb_factory_vtbl[] =
 {
-    xaml_dp_token_QI, xaml_dp_token_AddRef, xaml_dp_token_Release,
+    winui_scb_factory_obj_QI, winui_scb_factory_obj_AddRef, winui_scb_factory_obj_Release,
     xaml_dp_token_GetIids, xaml_dp_token_GetName, xaml_dp_token_GetTrust,
     scb_factory_CreateInstanceWithColor,
 };
-static IInspectable winui_scb_factory_obj = { (const IInspectableVtbl *)scb_factory_vtbl };
+static struct winui_scb_factory_obj_s winui_scb_factory_obj =
+    { { (const IInspectableVtbl *)scb_factory_vtbl } };
 
 static const GUID IID_IUserControlFactory =
     { 0x61ac9074, 0xaab3, 0x50b8, { 0x8b, 0x18, 0xd4, 0xd2, 0x57, 0x3a, 0x52, 0x35 } };
@@ -675,6 +770,67 @@ static HRESULT frame_create( IInspectable *outer, IInspectable **inner, void **i
 /* Frame factory */
 IDependencyProperty *wv2_source_dp;
 
+/* Phase A4d: the Frame/Page singleton factories run through winrt_object.h
+ * flat cores (FLAT|AGILE|FIXED, refs 2/1).  The legacy frame_factory helpers
+ * stay live for the sibling class factories in winui_controls_ext.c that
+ * embed the same struct; only the frame.c-owned singletons take the core
+ * path.  Tracker targets, weak sources and IMarshal stay declined while the
+ * combase tracker arm is served by the default resolver, and the legacy
+ * arms (statics/scb objects, composable aliases) remain in the fallback. */
+static struct frame_factory frame_factory_obj;
+static struct winrt_obj frame_factory_core;
+static const GUID IID_ITextBlockStatics_WinUI =
+    { 0x3187104b, 0x65c2, 0x5e53, { 0xb8, 0x89, 0xc8, 0x27, 0x2b, 0x13, 0x14, 0xcd } };
+static const GUID IID_IControlFactory_WinUI =
+    { 0x25159233, 0x9438, 0x5534, { 0xae, 0xb9, 0x00, 0xeb, 0x05, 0x9c, 0xf7, 0x3f } };
+static const GUID IID_IFrameworkElementFactory_WinUI =
+    { 0x894e2704, 0x14e7, 0x569a, { 0xb2, 0x1e, 0xaf, 0xc7, 0xdf, 0x71, 0x45, 0xa1 } };
+static const struct winrt_flat_face_entry frame_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IGridStatics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IRowDefinitionStatics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IColumnDefinitionStatics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IWebView2Statics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IUserControlStatics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_ITextBlockStatics_WinUI, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IFrameFactory_UWP, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IPageFactory_UWP, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IGridFactory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IStackPanelFactory_UWP, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IStackPanelFactory_WinUI, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IPanelFactory_UWP, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IPanelFactory_UWP2, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IPanelFactory_WinUI3, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IRoutedEventArgsFactory_WinUI3, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IContentControlFactory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IWebView2Factory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IWebView2Factory2, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IUserControlFactory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IButtonFactory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IControlFactory_WinUI, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IFrameworkElementFactory_WinUI, offsetof( struct frame_factory, IComposableFactory_iface ) },
+};
+static const GUID *const frame_factory_reject_iids[] =
+{
+    &IID_IReferenceTrackerTarget,
+    &IID_IWeakReferenceSource,
+    &IID_IMarshal,
+};
+static const struct winrt_type frame_factory_type =
+{
+    "Windows.UI.Xaml.Controls.Frame",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    frame_factory_reject_iids,
+    ARRAY_SIZE( frame_factory_reject_iids ),
+    frame_factory_faces,
+    ARRAY_SIZE( frame_factory_faces ),
+};
+
 static inline struct frame_factory *impl_from_IActivationFactory( IActivationFactory *iface )
 {
     return CONTAINING_RECORD( iface, struct frame_factory, IActivationFactory_iface );
@@ -728,6 +884,12 @@ HRESULT WINAPI frame_factory_QueryInterface( IActivationFactory *iface, REFIID i
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
+    if (impl == &frame_factory_obj)
+    {
+        HRESULT hr = winrt_obj_qi( &frame_factory_core, iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
+
     if (!out) return E_POINTER;
 
     {
@@ -766,15 +928,11 @@ HRESULT WINAPI frame_factory_QueryInterface( IActivationFactory *iface, REFIID i
         IActivationFactory_AddRef( iface );
         return S_OK;
     }
+    if (IsEqualGUID( iid, &IID_ITextBlockStatics_WinUI ))
     {
-        static const GUID IID_ITextBlockStatics_WinUI =
-            { 0x3187104b, 0x65c2, 0x5e53, { 0xb8, 0x89, 0xc8, 0x27, 0x2b, 0x13, 0x14, 0xcd } };
-        if (IsEqualGUID( iid, &IID_ITextBlockStatics_WinUI ))
-        {
-            *out = &impl->IActivationFactory_iface;
-            IActivationFactory_AddRef( iface );
-            return S_OK;
-        }
+        *out = &impl->IActivationFactory_iface;
+        IActivationFactory_AddRef( iface );
+        return S_OK;
     }
 
     if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
@@ -786,13 +944,13 @@ HRESULT WINAPI frame_factory_QueryInterface( IActivationFactory *iface, REFIID i
 
     if (IsEqualGUID( iid, &IID_IUIElementStatics_WinUI3 ))
     {
-        *out = &xaml_uielem_statics_obj;
+        *out = &xaml_uielem_statics_obj.IInspectable_iface;
         return S_OK;
     }
 
     if (IsEqualGUID( iid, &IID_ISolidColorBrushFactory_WinUI3 ))
     {
-        *out = &winui_scb_factory_obj;
+        *out = &winui_scb_factory_obj.IInspectable_iface;
         return S_OK;
     }
 
@@ -816,18 +974,12 @@ HRESULT WINAPI frame_factory_QueryInterface( IActivationFactory *iface, REFIID i
         return S_OK;
     }
 
+    if (IsEqualGUID( iid, &IID_IControlFactory_WinUI ) ||
+        IsEqualGUID( iid, &IID_IFrameworkElementFactory_WinUI ))
     {
-        static const GUID IID_IControlFactory_WinUI =
-            { 0x25159233, 0x9438, 0x5534, { 0xae, 0xb9, 0x00, 0xeb, 0x05, 0x9c, 0xf7, 0x3f } };
-        static const GUID IID_IFrameworkElementFactory_WinUI =
-            { 0x894e2704, 0x14e7, 0x569a, { 0xb2, 0x1e, 0xaf, 0xc7, 0xdf, 0x71, 0x45, 0xa1 } };
-        if (IsEqualGUID( iid, &IID_IControlFactory_WinUI ) ||
-            IsEqualGUID( iid, &IID_IFrameworkElementFactory_WinUI ))
-        {
-            *out = &impl->IComposableFactory_iface;
-            IInspectable_AddRef( (IInspectable *)*out );
-            return S_OK;
-        }
+        *out = &impl->IComposableFactory_iface;
+        IInspectable_AddRef( (IInspectable *)*out );
+        return S_OK;
     }
 
     {
@@ -842,12 +994,16 @@ HRESULT WINAPI frame_factory_QueryInterface( IActivationFactory *iface, REFIID i
 ULONG WINAPI frame_factory_AddRef( IActivationFactory *iface )
 {
     struct frame_factory *impl = impl_from_IActivationFactory( iface );
+    if (impl == &frame_factory_obj)
+        return winrt_obj_addref( &frame_factory_core );
     return InterlockedIncrement( &impl->ref );
 }
 
 ULONG WINAPI frame_factory_Release( IActivationFactory *iface )
 {
     struct frame_factory *impl = impl_from_IActivationFactory( iface );
+    if (impl == &frame_factory_obj)
+        return winrt_obj_release( &frame_factory_core );
     return InterlockedDecrement( &impl->ref );
 }
 
@@ -1335,11 +1491,48 @@ static inline struct page_factory *impl_from_page_factory( IActivationFactory *i
 static const GUID IID_IPageFactory_WinUI =
     { 0xff4357d5, 0xddcd, 0x5129, { 0x9d, 0x0f, 0xd8, 0xae, 0xd2, 0xad, 0xc1, 0xa9 } };
 
+/* Phase A4d: page_factory_obj flat core.  The UWP/WinUI factory aliases all
+ * echo the activation slot as before; tracker targets, weak sources and
+ * IMarshal stay declined while the combase tracker arm keeps its resolver. */
+static struct page_factory page_factory_obj;
+static struct winrt_obj page_factory_core;
+static const struct winrt_flat_face_entry page_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct page_factory, IActivationFactory_iface ) },
+    { &IID_IPageFactory_UWP, offsetof( struct page_factory, IActivationFactory_iface ) },
+    { &IID_IPageFactory_WinUI, offsetof( struct page_factory, IActivationFactory_iface ) },
+};
+static const GUID *const page_factory_reject_iids[] =
+{
+    &IID_IReferenceTrackerTarget,
+    &IID_IWeakReferenceSource,
+    &IID_IMarshal,
+};
+static const struct winrt_type page_factory_type =
+{
+    "Windows.UI.Xaml.Controls.Page",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    page_factory_reject_iids,
+    ARRAY_SIZE( page_factory_reject_iids ),
+    page_factory_faces,
+    ARRAY_SIZE( page_factory_faces ),
+};
+
 static HRESULT WINAPI page_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct page_factory *impl = impl_from_page_factory( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
+
+    if (impl == &page_factory_obj)
+    {
+        HRESULT hr = winrt_obj_qi( &page_factory_core, iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
 
     if (!out) return E_POINTER;
 
@@ -1382,12 +1575,16 @@ static HRESULT WINAPI page_factory_QueryInterface( IActivationFactory *iface, RE
 static ULONG WINAPI page_factory_AddRef( IActivationFactory *iface )
 {
     struct page_factory *impl = impl_from_page_factory( iface );
+    if (impl == &page_factory_obj)
+        return winrt_obj_addref( &page_factory_core );
     return InterlockedIncrement( &impl->ref );
 }
 
 static ULONG WINAPI page_factory_Release( IActivationFactory *iface )
 {
     struct page_factory *impl = impl_from_page_factory( iface );
+    if (impl == &page_factory_obj)
+        return winrt_obj_release( &page_factory_core );
     return InterlockedDecrement( &impl->ref );
 }
 
@@ -1456,3 +1653,28 @@ static struct page_factory page_factory_obj =
 };
 
 IActivationFactory *page_factory = &page_factory_obj.IActivationFactory_iface;
+
+/* Phase A4d: initialize the frame/page/statics flat cores. */
+void frame_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &xaml_dp_token_obj.core, &xaml_dp_token_type,
+                              &xaml_dp_token_obj.IInspectable_iface, 1 );
+    winrt_obj_init_flat_refs( &frame_factory_core, &frame_factory_type,
+                              &frame_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &page_factory_core, &page_factory_type,
+                              &page_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &xaml_uielem_statics_obj.core, &xaml_uielem_statics_type,
+                              &xaml_uielem_statics_obj.IInspectable_iface, 1 );
+    winrt_obj_init_flat_refs( &winui_scb_factory_obj.core, &winui_scb_factory_type,
+                              &winui_scb_factory_obj.IInspectable_iface, 1 );
+}
+
+void * WINAPI uwp_test_frame_factory( void )
+{
+    return &frame_factory_obj.IActivationFactory_iface;
+}
+
+void * WINAPI uwp_test_page_factory( void )
+{
+    return &page_factory_obj.IActivationFactory_iface;
+}

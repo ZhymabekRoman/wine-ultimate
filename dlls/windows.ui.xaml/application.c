@@ -1279,7 +1279,8 @@ struct application_factory
     IApplicationStatics ms_IApplicationStatics_iface;
     IApplicationFactory IApplicationFactory_iface;
     IFrameworkViewSource IFrameworkViewSource_iface;
-    LONG ref;
+    LONG ref;               /* legacy ref slot shared with the embedded view source face */
+    struct winrt_obj core;  /* Phase A4d flat core for the factory faces */
 };
 
 static inline struct application_factory *impl_from_IActivationFactory( IActivationFactory *iface )
@@ -1302,22 +1303,48 @@ static inline struct application_factory *impl_from_IApplicationFactory( IApplic
     return CONTAINING_RECORD( iface, struct application_factory, IApplicationFactory_iface );
 }
 
+/* Phase A4d: application_factory_obj runs its factory/statics faces through
+ * a winrt_object.h flat core (FLAT|AGILE|FIXED, refs 2/1).  The flat table
+ * keeps the historical arm order: Windows_UI_Xaml_Application shares its
+ * GUID with IApplicationStatics, so the activation slot served first stays
+ * the identity for that IID (as the legacy arm did).  The IFrameworkViewSource
+ * face remains the embedded view_source_vtbl pointer; its AddRef/Release
+ * still operate on the legacy ref slot right after that face, which is kept
+ * byte-identical by appending the core after LONG ref. */
+static const struct winrt_flat_face_entry application_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct application_factory, IActivationFactory_iface ) },
+    { &IID_Windows_UI_Xaml_Application, offsetof( struct application_factory, IActivationFactory_iface ) },
+    { &IID_IApplicationStatics_WinUI, offsetof( struct application_factory, ms_IApplicationStatics_iface ) },
+    { &IID_IApplicationFactory, offsetof( struct application_factory, IApplicationFactory_iface ) },
+    { &IID_IApplicationFactory_WinUI, offsetof( struct application_factory, IApplicationFactory_iface ) },
+    { &IID_IApplicationFactory_WinUI3, offsetof( struct application_factory, IApplicationFactory_iface ) },
+};
+static const struct winrt_type application_factory_type =
+{
+    "Windows.UI.Xaml.Application",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    application_factory_faces,
+    ARRAY_SIZE( application_factory_faces ),
+};
+
 static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct application_factory *impl = impl_from_IActivationFactory( iface );
+    HRESULT hr;
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_Windows_UI_Xaml_Application ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
+    if (!out) return E_POINTER;
+
+    hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
 
     /* The class's activation interfaces: RoGetActivationFactory answers
      * IID_IApplication {c1b89ae4-...}, the projected interface the WinUI3
@@ -1329,29 +1356,6 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     if (IsEqualGUID( iid, &IID_IApplication ) ||
         IsEqualGUID( iid, &IID_IApplication_WinUI ))
         return IActivationFactory_ActivateInstance( &impl->IActivationFactory_iface, (IInspectable **)out );
-
-    if (IsEqualGUID( iid, &IID_IApplicationStatics ))
-    {
-        *out = &impl->IApplicationStatics_iface;
-        IInspectable_AddRef( (IInspectable *)&impl->IActivationFactory_iface );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IApplicationStatics_WinUI ))
-    {
-        *out = &impl->ms_IApplicationStatics_iface;
-        IInspectable_AddRef( (IInspectable *)&impl->IActivationFactory_iface );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IApplicationFactory ) ||
-        IsEqualGUID( iid, &IID_IApplicationFactory_WinUI ) ||
-        IsEqualGUID( iid, &IID_IApplicationFactory_WinUI3 ))
-    {
-        *out = &impl->IApplicationFactory_iface;
-        IInspectable_AddRef( (IInspectable *)&impl->IActivationFactory_iface );
-        return S_OK;
-    }
 
     if (IsEqualGUID( iid, &IID_IWindowStatics ) ||
         IsEqualGUID( iid, &IID_IWindowStatics2 ) ||
@@ -1376,7 +1380,9 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     if (IsEqualGUID( iid, &IID_IFrameworkViewSource ))
     {
         *out = &impl->IFrameworkViewSource_iface;
-        IInspectable_AddRef( (IInspectable *)&impl->IActivationFactory_iface );
+        /* view_source_AddRef still mutates the legacy ref slot; keep the same
+         * balance the legacy factory_AddRef supplied on this arm. */
+        IInspectable_AddRef( (IInspectable *)&impl->IFrameworkViewSource_iface );
         return S_OK;
     }
 
@@ -1386,7 +1392,7 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
         IsEqualGUID( iid, &IID_pinterface_IMapView_HSTRING_IInspectable ))
     {
         IInspectable *app = NULL;
-        HRESULT hr = IActivationFactory_ActivateInstance( &impl->IActivationFactory_iface, &app );
+        hr = IActivationFactory_ActivateInstance( &impl->IActivationFactory_iface, &app );
         if (FAILED( hr )) return hr;
         hr = IInspectable_QueryInterface( app, iid, out );
         IInspectable_Release( app );
@@ -1394,7 +1400,7 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
     }
 
     {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        hr = winrt_tracker_face_qi( iface, iid, out );
         if (hr != E_NOINTERFACE) return hr;
     }
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
@@ -1405,7 +1411,7 @@ static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID 
 static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 {
     struct application_factory *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -1413,7 +1419,7 @@ static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
 static ULONG WINAPI factory_Release( IActivationFactory *iface )
 {
     struct application_factory *impl = impl_from_IActivationFactory( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -2019,6 +2025,13 @@ static struct application_factory application_factory_obj =
 };
 
 IActivationFactory *application_factory = &application_factory_obj.IActivationFactory_iface;
+
+/* Phase A4d: initialize the Application factory flat core. */
+void application_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &application_factory_obj.core, &application_factory_type,
+                              &application_factory_obj.IActivationFactory_iface, 1 );
+}
 
 HRESULT xaml_create_page( void *type_name_ptr, IInspectable **out )
 {

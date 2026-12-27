@@ -80,6 +80,8 @@ void uwp_brush_objects_init( void );
 void core_input_objects_init( void );
 void text_grid_objects_init( void );
 void frame_objects_init( void );
+void application_objects_init( void );
+void xaml_window_objects_init( void );
 void winui_controls_objects_init( void );
 void resource_dict_objects_init( void );
 void swapchain_panel_objects_init( void );

@@ -74,6 +74,8 @@
 @ stdcall uwp_test_mouse_pointer_device()
 @ stdcall uwp_test_uwp_tdoc_object()
 @ stdcall uwp_test_xaml_dp_token()
+@ stdcall uwp_test_frame_factory()
+@ stdcall uwp_test_page_factory()
 @ stdcall uwp_test_canvas_factory()
 @ stdcall uwp_test_rd_factory()
 @ stdcall uwp_test_rd_empty_iter()

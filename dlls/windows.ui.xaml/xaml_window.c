@@ -2073,6 +2073,54 @@ struct window_statics
     LONG ref;
 };
 static struct window_statics window_statics_obj;
+static struct window_statics win_factory_instance;
+static struct winrt_obj window_statics_core;
+static struct winrt_obj win_factory_core;
+
+/* Phase A4d: Window statics/factory singletons run through winrt_object.h
+ * flat cores (FLAT|AGILE|FIXED, refs 2/1).  The legacy extended/act vtbl
+ * arrays stay unchanged; the statics core serves canonical identity,
+ * IWindowStatics/2/WinUI aliases and the tracker resolver, while
+ * IWindowFactory_WinUI hands out win_factory_instance.  win_factory_instance
+ * keeps its historical delegation: canonical queries answer the Window
+ * statics object, and only IWindowFactory_WinUI answers itself. */
+static const struct winrt_flat_face_entry window_statics_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct window_statics, IActivationFactory_iface ) },
+    { &IID_IWindowStatics, offsetof( struct window_statics, IActivationFactory_iface ) },
+    { &IID_IWindowStatics2, offsetof( struct window_statics, IActivationFactory_iface ) },
+    { &IID_IWindowStatics_WinUI, offsetof( struct window_statics, IActivationFactory_iface ) },
+};
+static const struct winrt_type window_statics_type =
+{
+    "Windows.UI.Xaml.Window",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    window_statics_faces,
+    ARRAY_SIZE( window_statics_faces ),
+};
+static const struct winrt_flat_face_entry win_factory_faces[] =
+{
+    { &IID_IWindowFactory_WinUI, offsetof( struct window_statics, IActivationFactory_iface ) },
+};
+static const struct winrt_type win_factory_type =
+{
+    "Microsoft.UI.Xaml.Window",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    win_factory_faces,
+    ARRAY_SIZE( win_factory_faces ),
+};
 
 static HRESULT WINAPI xaml_window_nd_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
@@ -2126,10 +2174,19 @@ static HRESULT WINAPI window_statics_CreateInstance( void *iface, void *outer, v
 static HRESULT WINAPI window_statics_QueryInterface( IActivationFactory *iface, REFIID iid, void **out );
 static HRESULT WINAPI win_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IWindowFactory_WinUI ))
+        return winrt_obj_qi( &win_factory_core, iface, iid, out );
     return window_statics_QueryInterface( &window_statics_obj.IActivationFactory_iface, iid, out );
 }
-static ULONG WINAPI win_factory_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI win_factory_Release( IActivationFactory *iface ) { return 1; }
+static ULONG WINAPI win_factory_AddRef( IActivationFactory *iface )
+{
+    return winrt_obj_addref( &win_factory_core );
+}
+static ULONG WINAPI win_factory_Release( IActivationFactory *iface )
+{
+    return winrt_obj_release( &win_factory_core );
+}
 
 static HRESULT WINAPI window_statics_GetIids( IActivationFactory *iface, ULONG *count, IID **iids );
 static HRESULT WINAPI window_statics_GetRuntimeClassName( IActivationFactory *iface, HSTRING *name );
@@ -2149,33 +2206,22 @@ static struct window_statics win_factory_instance = { {(const struct IActivation
 
 static HRESULT WINAPI window_statics_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
+    HRESULT hr;
+
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ) ||
-        IsEqualGUID( iid, &IID_IWindowStatics ) ||
-        IsEqualGUID( iid, &IID_IWindowStatics2 ) ||
-        IsEqualGUID( iid, &IID_IWindowStatics_WinUI ))
+    if (iface == &window_statics_obj.IActivationFactory_iface)
     {
-        *out = iface;
-        IActivationFactory_AddRef( iface );
-        return S_OK;
-    }
+        hr = winrt_obj_qi( &window_statics_core, iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
 
-    if (IsEqualGUID( iid, &IID_IWindowFactory_WinUI ))
-    {
-        *out = &win_factory_instance.IActivationFactory_iface;
-        IActivationFactory_AddRef( (IActivationFactory *)*out );
-        return S_OK;
+        if (IsEqualGUID( iid, &IID_IWindowFactory_WinUI ))
+        {
+            *out = &win_factory_instance.IActivationFactory_iface;
+            IActivationFactory_AddRef( (IActivationFactory *)*out );
+            return S_OK;
+        }
     }
-
-    /* CoreRT's RCW: failing the {11d3b13a} (IReferenceTracker) query makes the
-     * projection glue store the raw pointer as a managed reference and the GC
-     * walks into the Wine vtable (failfast c0000005 at mrt100_app+0x727d0). */
-    if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
-        return RoapiGetTrackerFace( iface, 20, 0, out );
 
     FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
     *out = NULL;
@@ -2185,12 +2231,16 @@ static HRESULT WINAPI window_statics_QueryInterface( IActivationFactory *iface, 
 static ULONG WINAPI window_statics_AddRef( IActivationFactory *iface )
 {
     struct window_statics *impl = CONTAINING_RECORD( iface, struct window_statics, IActivationFactory_iface );
+    if (impl == &window_statics_obj)
+        return winrt_obj_addref( &window_statics_core );
     return InterlockedIncrement( &impl->ref );
 }
 
 static ULONG WINAPI window_statics_Release( IActivationFactory *iface )
 {
     struct window_statics *impl = CONTAINING_RECORD( iface, struct window_statics, IActivationFactory_iface );
+    if (impl == &window_statics_obj)
+        return winrt_obj_release( &window_statics_core );
     return InterlockedDecrement( &impl->ref );
 }
 
@@ -2261,3 +2311,12 @@ static struct window_statics window_statics_obj =
 
 IActivationFactory *window_factory = &window_statics_obj.IActivationFactory_iface;
 IActivationFactory *win_factory = &win_factory_instance.IActivationFactory_iface;
+
+/* Phase A4d: initialize the Window statics/factory flat cores. */
+void xaml_window_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &window_statics_core, &window_statics_type,
+                              &window_statics_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &win_factory_core, &win_factory_type,
+                              &win_factory_instance.IActivationFactory_iface, 1 );
+}

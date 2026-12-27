@@ -2547,6 +2547,8 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
         core_input_objects_init();
         text_grid_objects_init();
         frame_objects_init();
+        application_objects_init();
+        xaml_window_objects_init();
         winui_controls_objects_init();
         resource_dict_objects_init();
         swapchain_panel_objects_init();

@@ -9305,6 +9305,505 @@ static void test_WinrtCoreStaticFactoryTable(void)
         "factory IMarshal FTM arm hr %#lx face %p\n", hr, face );
     if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef)
         IUnknown_Release( (IUnknown *)face );
+
+    /* ---- Phase A4d: Frame/Page/Application singleton factories and the
+     * UIElement-statics / SolidColorBrush-factory stub objects ---- */
+    {
+        static const GUID IID_IFrameFactory_UWP =
+            { 0x02ee93d4, 0x448e, 0x469e, { 0x97, 0x99, 0x0a, 0x8a, 0x1f, 0x70, 0xf1, 0x71 } };
+        static const GUID IID_IPageFactory_UWP =
+            { 0xdfa149ac, 0x1849, 0x445e, { 0x93, 0x7c, 0x40, 0xa9, 0x59, 0x0c, 0xc0, 0x76 } };
+        static const GUID IID_IPageFactory_WinUI =
+            { 0xff4357d5, 0xddcd, 0x5129, { 0x9d, 0x0f, 0xd8, 0xae, 0xd2, 0xad, 0xc1, 0xa9 } };
+        static const GUID IID_IGridStatics =
+            { 0xef9cf81d, 0xa431, 0x50f4, { 0xab, 0xf5, 0x30, 0x23, 0xfe, 0x44, 0x77, 0x04 } };
+        static const GUID IID_IUIElementStatics_WinUI3 =
+            { 0xd2921d87, 0x3584, 0x5e22, { 0x8a, 0x3a, 0xc2, 0xc7, 0x8d, 0xab, 0x4f, 0x6e } };
+        static const GUID IID_ISolidColorBrushFactory_WinUI3 =
+            { 0x7b559384, 0x4daa, 0x54f4, { 0x91, 0xef, 0x33, 0xa2, 0x3f, 0xd8, 0x16, 0xca } };
+        static const GUID IID_IReferenceTrackerTarget =
+            { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+        static const GUID IID_IWeakReferenceSource =
+            { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+        static const GUID IID_Windows_UI_Xaml_Application =
+            { 0x06499997, 0xf7b4, 0x45fe, { 0xb7, 0x63, 0x75, 0x77, 0xd1, 0xd3, 0xcb, 0x4a } };
+        static const GUID IID_IApplicationStatics =
+            { 0x06499997, 0xf7b4, 0x45fe, { 0xb7, 0x63, 0x75, 0x77, 0xd1, 0xd3, 0xcb, 0x4a } };
+        static const GUID IID_IApplicationStatics_WinUI =
+            { 0x4e0d09f5, 0x4358, 0x512c, { 0xa9, 0x87, 0x50, 0x3b, 0x52, 0x84, 0x8e, 0x95 } };
+        static const GUID IID_IApplicationFactory_WinUI =
+            { 0x93bbe361, 0xbe5a, 0x4ee3, { 0xb4, 0xa3, 0x95, 0x11, 0x8d, 0xc9, 0x7a, 0x89 } };
+        static const GUID IID_IApplicationFactory_WinUI3 =
+            { 0x9fd96657, 0x5294, 0x5a65, { 0xa1, 0xdb, 0x4f, 0xea, 0x14, 0x35, 0x97, 0xda } };
+        static const GUID IID_IApplication_WinUI =
+            { 0x74b861a1, 0x7487, 0x46a9, { 0x9a, 0x6e, 0xc7, 0x8b, 0x51, 0x27, 0x26, 0xc5 } };
+        static const GUID IID_IFrameworkViewSource =
+            { 0xcd770614, 0x65c4, 0x426c, { 0x94, 0x94, 0x34, 0xfc, 0x43, 0x55, 0x48, 0x62 } };
+        static const GUID IID_IWindowStatics =
+            { 0x93bbe361, 0xbe5a, 0x4ee3, { 0xb4, 0xa3, 0x95, 0x11, 0x8d, 0xc9, 0x7a, 0x89 } };
+        static const GUID IID_IWindowStatics2 =
+            { 0x93328409, 0x4ea1, 0x4afa, { 0x83, 0xdc, 0x0c, 0x4e, 0x73, 0xe8, 0x8b, 0xb1 } };
+        static const GUID IID_IWindowStatics_WinUI =
+            { 0x8cc985e3, 0xa41a, 0x5df4, { 0xb5, 0x31, 0xd3, 0xa1, 0x78, 0x8d, 0x86, 0xc5 } };
+        static const GUID IID_IWindowFactory_WinUI =
+            { 0xf0441536, 0xafef, 0x5222, { 0x91, 0x8f, 0x32, 0x4a, 0x9b, 0x2d, 0xec, 0x75 } };
+        static const GUID bogus_a4d =
+            { 0x5e1a7b33, 0xc4d0, 0x4f26, { 0xa2, 0x91, 0x60, 0x3d, 0x88, 0x0f, 0x7c, 0x52 } };
+        struct test_uie_vtbl7_a4d
+        {
+            struct test_factory_vtbl base;
+            HRESULT (WINAPI *get_field)( void *, void ** );
+        };
+        struct test_scb_vtbl7_a4d
+        {
+            struct test_factory_vtbl base;
+            HRESULT (WINAPI *create_color)( void *, UINT32, void ** );
+        };
+        typedef void * (WINAPI *p_dp_token_fn)( void );
+        HMODULE hmod2 = GetModuleHandleW( L"windows.ui.xaml.dll" );
+        p_dp_token_fn p_tok, p_frame_hook, p_page_hook;
+        HSTRING cls2;
+        IActivationFactory *frame_af = NULL, *page_af = NULL, *app1 = NULL, *app2 = NULL, *win_f = NULL;
+        const struct test_factory_vtbl *fvt = NULL, *pvt = NULL, *uvt = NULL, *cvt = NULL,
+                                        *mvt = NULL, *afv = NULL, *svt2 = NULL;
+        const struct test_uie_vtbl7_a4d *uie7;
+        const struct test_scb_vtbl7_a4d *scb7;
+        void *uie_obj = NULL, *scb_obj = NULL, *comp = NULL, *face = NULL, *back = NULL;
+        void *msface = NULL, *appfac = NULL, *src = NULL, *instance = NULL, *tok = NULL;
+        ULONG add1, add2, rel_one, rel_two;
+        HSTRING rcn = NULL;
+        const WCHAR *rcnraw;
+        TrustLevel tlvl = 0xdeadbeef;
+        HRESULT hr2;
+
+        /* ---- Static Frame factory singleton (uwp class factories intercept
+         * Frame/Page via the dynamic per-class path, so the hook reaches the
+         * migrated statics directly) ---- */
+        p_frame_hook = (p_dp_token_fn)GetProcAddress( hmod2, "uwp_test_frame_factory" );
+        p_page_hook = (p_dp_token_fn)GetProcAddress( hmod2, "uwp_test_page_factory" );
+        ok( !!p_frame_hook && !!p_page_hook,
+            "frame/page factory hooks %p/%p.\n", (void *)p_frame_hook, (void *)p_page_hook );
+        frame_af = p_frame_hook ? p_frame_hook() : NULL;
+        ok( frame_af != NULL, "Frame static factory %p.\n", frame_af );
+        if (!frame_af) goto a4d_done;
+
+        fvt = *(const struct test_factory_vtbl * const *)frame_af;
+        {
+            static const GUID *arms[] = { &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory };
+            unsigned int k;
+            for (k = 0; k < ARRAY_SIZE(arms); k++)
+            {
+                face = (void *)0xdeadbeef;
+                hr2 = fvt->QueryInterface( frame_af, arms[k], &face );
+                ok( hr2 == S_OK && face == (void *)frame_af,
+                    "Frame canonical arm %u hr %#lx face %p af %p.\n", k, hr2, face, (void *)frame_af );
+                if (SUCCEEDED( hr2 )) fvt->Release( face );
+            }
+        }
+        face = (void *)0xdeadbeef;
+        hr2 = fvt->QueryInterface( frame_af, &IID_IGridStatics, &face );
+        ok( hr2 == S_OK && face == (void *)frame_af, "Frame IGridStatics hr %#lx face %p.\n", hr2, face );
+        if (SUCCEEDED( hr2 )) fvt->Release( face );
+
+        hr2 = fvt->QueryInterface( frame_af, &IID_IFrameFactory_UWP, &comp );
+        ok( hr2 == S_OK && comp != NULL && comp != (void *)0xdeadbeef && comp != (void *)frame_af,
+            "Frame composable QI hr %#lx comp %p.\n", hr2, comp );
+        if (SUCCEEDED( hr2 ) && comp)
+        {
+            pvt = *(const struct test_factory_vtbl * const *)comp;
+            back = (void *)0xdeadbeef;
+            hr2 = pvt->QueryInterface( comp, &IID_IUnknown, &back );
+            ok( hr2 == S_OK && back == (void *)frame_af, "Frame comp->IUnknown hr %#lx back %p.\n", hr2, back );
+            if (SUCCEEDED( hr2 )) fvt->Release( back );
+        }
+        face = (void *)0xdeadbeef;
+        hr2 = fvt->QueryInterface( frame_af, &IID_IPageFactory_UWP, &face );
+        ok( hr2 == S_OK && face == comp, "Frame IPageFactory alias hr %#lx face %p comp %p.\n", hr2, face, comp );
+        if (SUCCEEDED( hr2 ) && face)
+        {
+            const struct test_factory_vtbl *fv = *(const struct test_factory_vtbl * const *)face;
+            fv->Release( face );
+        }
+
+        hr2 = fvt->QueryInterface( frame_af, &IID_IUIElementStatics_WinUI3, &uie_obj );
+        ok( hr2 == S_OK && uie_obj != NULL && uie_obj != (void *)0xdeadbeef &&
+            uie_obj != (void *)frame_af, "Frame UIElementStatics QI hr %#lx obj %p.\n", hr2, uie_obj );
+        hr2 = fvt->QueryInterface( frame_af, &IID_ISolidColorBrushFactory_WinUI3, &scb_obj );
+        ok( hr2 == S_OK && scb_obj != NULL && scb_obj != (void *)0xdeadbeef &&
+            scb_obj != (void *)frame_af && scb_obj != uie_obj,
+            "Frame SolidColorBrushFactory QI hr %#lx obj %p.\n", hr2, scb_obj );
+
+        face = (void *)0xdeadbeef;
+        hr2 = fvt->QueryInterface( frame_af, &IID_IReferenceTracker_wine, &face );
+        ok( hr2 == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "Frame tracker arm hr %#lx face %p.\n", hr2, face );
+        if (SUCCEEDED( hr2 ) && face && face != (void *)0xdeadbeef)
+            IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr2 = fvt->QueryInterface( frame_af, &IID_IReferenceTrackerTarget, &face );
+        ok( hr2 == E_NOINTERFACE && face == NULL, "Frame tracker target hr %#lx face %p.\n", hr2, face );
+        face = (void *)0xdeadbeef;
+        hr2 = fvt->QueryInterface( frame_af, &IID_IWeakReferenceSource, &face );
+        ok( hr2 == E_NOINTERFACE && face == NULL, "Frame weak source hr %#lx face %p.\n", hr2, face );
+        face = (void *)0xdeadbeef;
+        hr2 = fvt->QueryInterface( frame_af, &IID_IMarshal, &face );
+        ok( hr2 == E_NOINTERFACE && face == NULL, "Frame marshal hr %#lx face %p.\n", hr2, face );
+        face = (void *)0xdeadbeef;
+        hr2 = fvt->QueryInterface( frame_af, &bogus_a4d, &face );
+        ok( hr2 == E_NOINTERFACE && face == NULL, "Frame unknown hr %#lx face %p.\n", hr2, face );
+        hr2 = fvt->QueryInterface( frame_af, &IID_IUnknown, NULL );
+        ok( hr2 == E_POINTER, "Frame null-out hr %#lx.\n", hr2 );
+
+        add1 = fvt->AddRef( frame_af ); add2 = fvt->AddRef( frame_af );
+        rel_one = fvt->Release( frame_af ); rel_two = fvt->Release( frame_af );
+        ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+            "Frame fixed refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+        cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr2 = fvt->GetIids( frame_af, &cnt, &iids );
+        ok( hr2 == S_OK && cnt == 0 && iids == NULL, "Frame GetIids hr %#lx cnt %lu iids %p.\n",
+            hr2, cnt, (void *)iids );
+        rcn = NULL;
+        hr2 = fvt->GetRuntimeClassName( frame_af, &rcn );
+        rcnraw = rcn ? WindowsGetStringRawBuffer( rcn, NULL ) : NULL;
+        ok( hr2 == S_OK && rcnraw && !wcscmp( rcnraw, L"Windows.UI.Xaml.Controls.Frame" ),
+            "Frame RCN hr %#lx raw %s.\n", hr2, wine_dbgstr_w( rcnraw ) );
+        if (rcn) WindowsDeleteString( rcn );
+        tlvl = 0xdeadbeef;
+        hr2 = fvt->GetTrustLevel( frame_af, &tlvl );
+        ok( hr2 == S_OK && tlvl == BaseTrust, "Frame TL hr %#lx lvl %d.\n", hr2, tlvl );
+
+        /* ---- Static Page factory singleton ---- */
+        page_af = p_page_hook ? p_page_hook() : NULL;
+        ok( page_af != NULL && page_af != frame_af,
+            "Page static factory af %p frame %p.\n", page_af, frame_af );
+        if (page_af)
+        {
+            pvt = *(const struct test_factory_vtbl * const *)page_af;
+            face = (void *)0xdeadbeef;
+            hr2 = pvt->QueryInterface( page_af, &IID_IUnknown, &face );
+            ok( hr2 == S_OK && face == (void *)page_af, "Page IUnknown hr %#lx face %p.\n", hr2, face );
+            if (SUCCEEDED( hr2 )) pvt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr2 = pvt->QueryInterface( page_af, &IID_IPageFactory_UWP, &face );
+            ok( hr2 == S_OK && face == (void *)page_af, "Page UWP factory alias hr %#lx face %p.\n", hr2, face );
+            if (SUCCEEDED( hr2 )) pvt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr2 = pvt->QueryInterface( page_af, &IID_IPageFactory_WinUI, &face );
+            ok( hr2 == S_OK && face == (void *)page_af, "Page WinUI factory alias hr %#lx face %p.\n", hr2, face );
+            if (SUCCEEDED( hr2 )) pvt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr2 = pvt->QueryInterface( page_af, &IID_IReferenceTracker_wine, &face );
+            ok( hr2 == S_OK && face != NULL && face != (void *)0xdeadbeef,
+                "Page tracker arm hr %#lx face %p.\n", hr2, face );
+            if (SUCCEEDED( hr2 ) && face && face != (void *)0xdeadbeef)
+                IUnknown_Release( (IUnknown *)face );
+            face = (void *)0xdeadbeef;
+            hr2 = pvt->QueryInterface( page_af, &IID_IReferenceTrackerTarget, &face );
+            ok( hr2 == E_NOINTERFACE && face == NULL, "Page tracker target hr %#lx face %p.\n", hr2, face );
+            face = (void *)0xdeadbeef;
+            hr2 = pvt->QueryInterface( page_af, &IID_IWeakReferenceSource, &face );
+            ok( hr2 == E_NOINTERFACE && face == NULL, "Page weak source hr %#lx face %p.\n", hr2, face );
+            face = (void *)0xdeadbeef;
+            hr2 = pvt->QueryInterface( page_af, &bogus_a4d, &face );
+            ok( hr2 == E_NOINTERFACE && face == NULL, "Page unknown hr %#lx face %p.\n", hr2, face );
+            add1 = pvt->AddRef( page_af ); add2 = pvt->AddRef( page_af );
+            rel_one = pvt->Release( page_af ); rel_two = pvt->Release( page_af );
+            ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+                "Page fixed refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+            cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr2 = pvt->GetIids( page_af, &cnt, &iids );
+            ok( hr2 == S_OK && cnt == 0 && iids == NULL, "Page GetIids hr %#lx cnt %lu.\n", hr2, cnt );
+            rcn = NULL;
+            hr2 = pvt->GetRuntimeClassName( page_af, &rcn );
+            rcnraw = rcn ? WindowsGetStringRawBuffer( rcn, NULL ) : NULL;
+            ok( hr2 == S_OK && rcnraw && !wcscmp( rcnraw, L"Windows.UI.Xaml.Controls.Page" ),
+                "Page RCN hr %#lx raw %s.\n", hr2, wine_dbgstr_w( rcnraw ) );
+            if (rcn) WindowsDeleteString( rcn );
+        }
+
+        /* ---- xaml_uielem_statics_obj catch-all stub ---- */
+        if (uie_obj)
+        {
+            uvt = *(const struct test_factory_vtbl * const *)uie_obj;
+            {
+                static const GUID *arms[] =
+                { &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IUIElementStatics_WinUI3, &bogus_a4d };
+                unsigned int k;
+                for (k = 0; k < ARRAY_SIZE(arms); k++)
+                {
+                    face = (void *)0xdeadbeef;
+                    hr2 = uvt->QueryInterface( uie_obj, arms[k], &face );
+                    ok( hr2 == S_OK && face == uie_obj,
+                        "UIElementStatics catch-all arm %u hr %#lx face %p.\n", k, hr2, face );
+                }
+            }
+            face = (void *)0xdeadbeef;
+            hr2 = uvt->QueryInterface( uie_obj, &IID_IReferenceTracker_wine, &face );
+            ok( hr2 == E_NOINTERFACE && face == NULL, "UIElementStatics tracker hr %#lx face %p.\n", hr2, face );
+            hr2 = uvt->QueryInterface( uie_obj, &IID_IUnknown, NULL );
+            ok( hr2 == E_POINTER, "UIElementStatics null-out hr %#lx.\n", hr2 );
+            add1 = uvt->AddRef( uie_obj ); add2 = uvt->AddRef( uie_obj );
+            rel_one = uvt->Release( uie_obj ); rel_two = uvt->Release( uie_obj );
+            ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+                "UIElementStatics fixed refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+            cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr2 = uvt->GetIids( uie_obj, &cnt, &iids );
+            ok( hr2 == S_OK && cnt == 0 && iids == NULL, "UIElementStatics GetIids hr %#lx cnt %lu.\n", hr2, cnt );
+            rcn = NULL;
+            hr2 = uvt->GetRuntimeClassName( uie_obj, &rcn );
+            rcnraw = rcn ? WindowsGetStringRawBuffer( rcn, NULL ) : NULL;
+            ok( hr2 == S_OK && rcnraw && !wcscmp( rcnraw, L"Microsoft.UI.Xaml.DependencyProperty" ),
+                "UIElementStatics RCN quirk hr %#lx raw %s.\n", hr2, wine_dbgstr_w( rcnraw ) );
+            if (rcn) WindowsDeleteString( rcn );
+            tlvl = 0xdeadbeef;
+            hr2 = uvt->GetTrustLevel( uie_obj, &tlvl );
+            ok( hr2 == S_OK && tlvl == BaseTrust, "UIElementStatics TL hr %#lx lvl %d.\n", hr2, tlvl );
+            uie7 = *(const struct test_uie_vtbl7_a4d * const *)uie_obj;
+            p_tok = (p_dp_token_fn)GetProcAddress( hmod2, "uwp_test_xaml_dp_token" );
+            tok = NULL;
+            hr2 = p_tok ? uie7->get_field( uie_obj, &tok ) : E_FAIL;
+            ok( hr2 == S_OK && tok == p_tok(),
+                "UIElementStatics getter slot6 hr %#lx tok %p.\n", hr2, tok );
+        }
+
+        /* ---- winui_scb_factory_obj catch-all stub ---- */
+        if (scb_obj)
+        {
+            cvt = *(const struct test_factory_vtbl * const *)scb_obj;
+            {
+                static const GUID *arms[] =
+                { &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_ISolidColorBrushFactory_WinUI3, &bogus_a4d };
+                unsigned int k;
+                for (k = 0; k < ARRAY_SIZE(arms); k++)
+                {
+                    face = (void *)0xdeadbeef;
+                    hr2 = cvt->QueryInterface( scb_obj, arms[k], &face );
+                    ok( hr2 == S_OK && face == scb_obj,
+                        "SCB factory catch-all arm %u hr %#lx face %p.\n", k, hr2, face );
+                }
+            }
+            face = (void *)0xdeadbeef;
+            hr2 = cvt->QueryInterface( scb_obj, &IID_IReferenceTracker_wine, &face );
+            ok( hr2 == E_NOINTERFACE && face == NULL, "SCB factory tracker hr %#lx face %p.\n", hr2, face );
+            hr2 = cvt->QueryInterface( scb_obj, &IID_IUnknown, NULL );
+            ok( hr2 == E_POINTER, "SCB factory null-out hr %#lx.\n", hr2 );
+            add1 = cvt->AddRef( scb_obj ); add2 = cvt->AddRef( scb_obj );
+            rel_one = cvt->Release( scb_obj ); rel_two = cvt->Release( scb_obj );
+            ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+                "SCB factory fixed refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+            cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr2 = cvt->GetIids( scb_obj, &cnt, &iids );
+            ok( hr2 == S_OK && cnt == 0 && iids == NULL, "SCB factory GetIids hr %#lx cnt %lu.\n", hr2, cnt );
+            rcn = NULL;
+            hr2 = cvt->GetRuntimeClassName( scb_obj, &rcn );
+            rcnraw = rcn ? WindowsGetStringRawBuffer( rcn, NULL ) : NULL;
+            ok( hr2 == S_OK && rcnraw && !wcscmp( rcnraw, L"Microsoft.UI.Xaml.DependencyProperty" ),
+                "SCB factory RCN quirk hr %#lx raw %s.\n", hr2, wine_dbgstr_w( rcnraw ) );
+            if (rcn) WindowsDeleteString( rcn );
+            scb7 = *(const struct test_scb_vtbl7_a4d * const *)scb_obj;
+            instance = NULL;
+            hr2 = scb7->create_color( scb_obj, 0xff112233, &instance );
+            ok( hr2 == S_OK && instance != NULL && instance != (void *)0xdeadbeef,
+                "SCB factory CreateInstanceWithColor hr %#lx inst %p.\n", hr2, instance );
+            if (SUCCEEDED( hr2 ) && instance && instance != (void *)0xdeadbeef)
+                IUnknown_Release( (IUnknown *)instance );
+        }
+
+        /* ---- Windows.UI.Xaml.Application factory ---- */
+        hr2 = WindowsCreateString( L"Windows.UI.Xaml.Application",
+                                   wcslen( L"Windows.UI.Xaml.Application" ), &cls2 );
+        hr2 = RoGetActivationFactory( cls2, &IID_IActivationFactory, (void **)&app1 );
+        hr2 = RoGetActivationFactory( cls2, &IID_IActivationFactory, (void **)&app2 );
+        WindowsDeleteString( cls2 );
+        ok( hr2 == S_OK && app1 != NULL && app2 == app1,
+            "Application factory hr %#lx app1 %p app2 %p.\n", hr2, app1, app2 );
+        if (SUCCEEDED( hr2 ) && app2) IActivationFactory_Release( app2 );
+        if (app1)
+        {
+            afv = *(const struct test_factory_vtbl * const *)app1;
+            {
+                static const GUID *arms[] =
+                {
+                    &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory,
+                    &IID_Windows_UI_Xaml_Application, &IID_IApplicationStatics,
+                };
+                unsigned int k;
+                for (k = 0; k < ARRAY_SIZE(arms); k++)
+                {
+                    face = (void *)0xdeadbeef;
+                    hr2 = afv->QueryInterface( app1, arms[k], &face );
+                    ok( hr2 == S_OK && face == (void *)app1,
+                        "Application factory arm %u hr %#lx face %p app %p.\n", k, hr2, face, app1 );
+                    if (SUCCEEDED( hr2 )) afv->Release( face );
+                }
+            }
+            face = (void *)0xdeadbeef;
+            hr2 = afv->QueryInterface( app1, &IID_IApplicationStatics_WinUI, &msface );
+            ok( hr2 == S_OK && msface != NULL && msface != (void *)0xdeadbeef &&
+                msface != (void *)app1, "Application WinUI statics QI hr %#lx face %p.\n", hr2, msface );
+            if (SUCCEEDED( hr2 ) && msface)
+            {
+                mvt = *(const struct test_factory_vtbl * const *)msface;
+                back = (void *)0xdeadbeef;
+                hr2 = mvt->QueryInterface( msface, &IID_IUnknown, &back );
+                ok( hr2 == S_OK && back == (void *)app1, "Application ms statics->IUnknown hr %#lx back %p.\n", hr2, back );
+                if (SUCCEEDED( hr2 )) afv->Release( back );
+                face = (void *)0xdeadbeef;
+                hr2 = mvt->QueryInterface( msface, &IID_IApplicationStatics_WinUI, &face );
+                ok( hr2 == S_OK && face == msface, "Application ms statics self QI hr %#lx face %p.\n", hr2, face );
+                if (SUCCEEDED( hr2 )) mvt->Release( face );
+                add1 = mvt->AddRef( msface ); add2 = mvt->AddRef( msface );
+                rel_one = mvt->Release( msface ); rel_two = mvt->Release( msface );
+                ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+                    "Application ms statics fixed refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+                cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+                hr2 = mvt->GetIids( msface, &cnt, &iids );
+                ok( hr2 == E_NOTIMPL, "Application ms statics GetIids hr %#lx.\n", hr2 );
+                rcn = NULL;
+                hr2 = mvt->GetRuntimeClassName( msface, &rcn );
+                rcnraw = rcn ? WindowsGetStringRawBuffer( rcn, NULL ) : NULL;
+                ok( hr2 == S_OK && rcnraw && !wcscmp( rcnraw, L"Microsoft.UI.Xaml.Applicatio" ),
+                    "Application ms statics RCN quirk hr %#lx raw %s.\n", hr2, wine_dbgstr_w( rcnraw ) );
+                if (rcn) WindowsDeleteString( rcn );
+                tlvl = 0xdeadbeef;
+                hr2 = mvt->GetTrustLevel( msface, &tlvl );
+                ok( hr2 == E_NOTIMPL, "Application ms statics TL hr %#lx.\n", hr2 );
+            }
+
+            face = (void *)0xdeadbeef;
+            hr2 = afv->QueryInterface( app1, &IID_IApplicationFactory_WinUI, &appfac );
+            ok( hr2 == S_OK && appfac != NULL && appfac != (void *)0xdeadbeef &&
+                appfac != (void *)app1 && appfac != msface,
+                "Application factory face QI hr %#lx face %p app %p.\n", hr2, appfac, app1 );
+            if (SUCCEEDED( hr2 ) && appfac)
+            {
+                svt2 = *(const struct test_factory_vtbl * const *)appfac;
+                back = (void *)0xdeadbeef;
+                hr2 = svt2->QueryInterface( appfac, &IID_IUnknown, &back );
+                ok( hr2 == S_OK && back == (void *)app1, "Application factory face->IUnknown hr %#lx back %p.\n", hr2, back );
+                if (SUCCEEDED( hr2 )) afv->Release( back );
+                face = (void *)0xdeadbeef;
+                hr2 = svt2->QueryInterface( appfac, &IID_IApplicationFactory_WinUI3, &face );
+                ok( hr2 == S_OK && face == appfac, "Application factory WinUI3 alias hr %#lx face %p.\n", hr2, face );
+                if (SUCCEEDED( hr2 )) svt2->Release( face );
+                add1 = svt2->AddRef( appfac ); add2 = svt2->AddRef( appfac );
+                rel_one = svt2->Release( appfac ); rel_two = svt2->Release( appfac );
+                ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+                    "Application factory face refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+                cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+                hr2 = svt2->GetIids( appfac, &cnt, &iids );
+                ok( hr2 == E_NOTIMPL, "Application factory face GetIids hr %#lx.\n", hr2 );
+                rcn = NULL;
+                hr2 = svt2->GetRuntimeClassName( appfac, &rcn );
+                ok( hr2 == E_NOTIMPL, "Application factory face RCN hr %#lx.\n", hr2 );
+                tlvl = 0xdeadbeef;
+                hr2 = svt2->GetTrustLevel( appfac, &tlvl );
+                ok( hr2 == E_NOTIMPL, "Application factory face TL hr %#lx.\n", hr2 );
+            }
+
+            /* IApplication/IApplication_WinUI arm activates a fresh instance. */
+            face = (void *)0xdeadbeef;
+            hr2 = afv->QueryInterface( app1, &IID_IApplication_WinUI, &face );
+            ok( hr2 == S_OK && face != NULL && face != (void *)0xdeadbeef && face != appfac &&
+                face != msface, "Application IApplication arm hr %#lx face %p.\n", hr2, face );
+            if (SUCCEEDED( hr2 ) && face && face != (void *)0xdeadbeef)
+                IUnknown_Release( (IUnknown *)face );
+
+            /* IFrameworkViewSource face stays the embedded view_source face;
+             * its legacy ref slot is balanced by view_source_AddRef/Release. */
+            face = (void *)0xdeadbeef;
+            hr2 = afv->QueryInterface( app1, &IID_IFrameworkViewSource, &src );
+            ok( hr2 == S_OK && src != NULL && src != (void *)0xdeadbeef && src != (void *)app1,
+                "Application IFrameworkViewSource QI hr %#lx src %p.\n", hr2, src );
+            if (SUCCEEDED( hr2 ) && src)
+            {
+                back = (void *)0xdeadbeef;
+                hr2 = ((const struct test_factory_vtbl *)*(const void * const *)src)->QueryInterface(
+                    src, &IID_IUnknown, &back );
+                ok( hr2 == S_OK && back == src, "Application view source->IUnknown hr %#lx back %p.\n", hr2, back );
+                if (SUCCEEDED( hr2 )) IUnknown_Release( (IUnknown *)back );
+                IFrameworkViewSource_Release( (IFrameworkViewSource *)src );
+            }
+
+            /* Window statics/factory aliases off the Application factory. */
+            face = (void *)0xdeadbeef;
+            hr2 = afv->QueryInterface( app1, &IID_IWindowStatics, &face );
+            ok( hr2 == S_OK && face == appfac,
+                "Application IWindowStatics(shared GUID) hr %#lx face %p appfac %p.\n", hr2, face, appfac );
+            if (SUCCEEDED( hr2 ) && face != (void *)0xdeadbeef && face)
+                IUnknown_Release( (IUnknown *)face );
+
+            hr2 = WindowsCreateString( L"Windows.UI.Xaml.Window", wcslen( L"Windows.UI.Xaml.Window" ), &cls2 );
+            hr2 = RoGetActivationFactory( cls2, &IID_IActivationFactory, (void **)&win_f );
+            WindowsDeleteString( cls2 );
+            ok( hr2 == S_OK && win_f != NULL, "Window factory for app aliases hr %#lx af %p.\n", hr2, win_f );
+            if (SUCCEEDED( hr2 ) && win_f)
+            {
+                face = (void *)0xdeadbeef;
+                hr2 = afv->QueryInterface( app1, &IID_IWindowStatics2, &face );
+                ok( hr2 == S_OK && face == (void *)win_f,
+                    "Application IWindowStatics2 hr %#lx face %p win_f %p.\n", hr2, face, win_f );
+                if (SUCCEEDED( hr2 ) && face && face != (void *)0xdeadbeef)
+                    IUnknown_Release( (IUnknown *)face );
+                face = (void *)0xdeadbeef;
+                hr2 = afv->QueryInterface( app1, &IID_IWindowStatics_WinUI, &face );
+                ok( hr2 == S_OK && face == (void *)win_f,
+                    "Application IWindowStatics_WinUI hr %#lx face %p.\n", hr2, face );
+                if (SUCCEEDED( hr2 ) && face && face != (void *)0xdeadbeef)
+                    IUnknown_Release( (IUnknown *)face );
+                face = (void *)0xdeadbeef;
+                hr2 = afv->QueryInterface( app1, &IID_IWindowFactory_WinUI, &face );
+                ok( hr2 == S_OK && face != NULL && face != (void *)0xdeadbeef &&
+                    face != (void *)win_f, "Application IWindowFactory_WinUI hr %#lx face %p.\n", hr2, face );
+                if (SUCCEEDED( hr2 ) && face && face != (void *)0xdeadbeef)
+                    IUnknown_Release( (IUnknown *)face );
+            }
+
+            face = (void *)0xdeadbeef;
+            hr2 = afv->QueryInterface( app1, &IID_IReferenceTracker_wine, &face );
+            ok( hr2 == S_OK && face != NULL && face != (void *)0xdeadbeef,
+                "Application tracker arm hr %#lx face %p.\n", hr2, face );
+            if (SUCCEEDED( hr2 ) && face && face != (void *)0xdeadbeef)
+                IUnknown_Release( (IUnknown *)face );
+            face = (void *)0xdeadbeef;
+            hr2 = afv->QueryInterface( app1, &IID_IReferenceTrackerTarget, &face );
+            ok( hr2 == E_NOINTERFACE && face == NULL, "Application tracker target hr %#lx face %p.\n", hr2, face );
+            face = (void *)0xdeadbeef;
+            hr2 = afv->QueryInterface( app1, &bogus_a4d, &face );
+            ok( hr2 == E_NOINTERFACE && face == NULL, "Application unknown hr %#lx face %p.\n", hr2, face );
+            hr2 = afv->QueryInterface( app1, &IID_IUnknown, NULL );
+            ok( hr2 == E_POINTER, "Application null-out hr %#lx.\n", hr2 );
+
+            add1 = afv->AddRef( app1 ); add2 = afv->AddRef( app1 );
+            rel_one = afv->Release( app1 ); rel_two = afv->Release( app1 );
+            ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+                "Application factory fixed refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+            cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr2 = afv->GetIids( app1, &cnt, &iids );
+            ok( hr2 == E_NOTIMPL, "Application factory GetIids hr %#lx.\n", hr2 );
+            rcn = NULL;
+            hr2 = afv->GetRuntimeClassName( app1, &rcn );
+            ok( hr2 == E_NOTIMPL, "Application factory RCN hr %#lx.\n", hr2 );
+            tlvl = 0xdeadbeef;
+            hr2 = afv->GetTrustLevel( app1, &tlvl );
+            ok( hr2 == E_NOTIMPL, "Application factory TL hr %#lx.\n", hr2 );
+        }
+
+a4d_done:
+        if (comp)
+        {
+            pvt = *(const struct test_factory_vtbl * const *)comp;
+            pvt->Release( comp );
+        }
+        if (frame_af) fvt->Release( frame_af );
+        if (page_af)
+        {
+            pvt = *(const struct test_factory_vtbl * const *)page_af;
+            pvt->Release( page_af );
+        }
+        if (app1) IActivationFactory_Release( app1 );
+        if (win_f) IActivationFactory_Release( win_f );
+    }
 }
 
 static HRESULT test_main_get_factory( const WCHAR *cls, IActivationFactory **factory )
@@ -9324,6 +9823,172 @@ static HRESULT test_main_get_factory( const WCHAR *cls, IActivationFactory **fac
     hr = pGetFactory( str, factory );
     WindowsDeleteString( str );
     return hr;
+}
+
+/* Phase A4d: Window statics/factory singletons on winrt_object.h flat cores.
+ * Pins fixed 2/1 refs, canonical alias identity, the historical
+ * win_factory_instance delegation (canonical answers Window statics, only
+ * IWindowFactory_WinUI answers itself), tracker arms/declines, empty GetIids
+ * and the truncated Windows.UI.Xaml.Windo RCN quirk. */
+static void test_WindowStaticsFactoryQIs(void)
+{
+    static const GUID IID_IWindowStatics =
+        { 0x93bbe361, 0xbe5a, 0x4ee3, { 0xb4, 0xa3, 0x95, 0x11, 0x8d, 0xc9, 0x7a, 0x89 } };
+    static const GUID IID_IWindowStatics2 =
+        { 0x93328409, 0x4ea1, 0x4afa, { 0x83, 0xdc, 0x0c, 0x4e, 0x73, 0xe8, 0x8b, 0xb1 } };
+    static const GUID IID_IWindowStatics_WinUI =
+        { 0x8cc985e3, 0xa41a, 0x5df4, { 0xb5, 0x31, 0xd3, 0xa1, 0x78, 0x8d, 0x86, 0xc5 } };
+    static const GUID IID_IWindowFactory_WinUI =
+        { 0xf0441536, 0xafef, 0x5222, { 0x91, 0x8f, 0x32, 0x4a, 0x9b, 0x2d, 0xec, 0x75 } };
+    static const GUID IID_IReferenceTrackerTarget =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IWeakReferenceSource =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID bogus_win =
+        { 0x2f9c6a11, 0xb0d4, 0x4e57, { 0x96, 0x31, 0x7e, 0xd2, 0x0a, 0x45, 0xc8, 0x63 } };
+    static const GUID *canon_arms[] =
+    {
+        &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory,
+        &IID_IWindowStatics, &IID_IWindowStatics2, &IID_IWindowStatics_WinUI,
+    };
+    struct test_ws_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *get_Current)( void *, void ** );
+    };
+    HSTRING cls, rcn;
+    const WCHAR *rcnraw;
+    IActivationFactory *wf = NULL, *wf2 = NULL;
+    IInspectable *win_inst = NULL;
+    const struct test_ws_vtbl *wt, *wt2;
+    void *face;
+    ULONG cnt, add1, add2, rel_one, rel_two;
+    IID *iids;
+    TrustLevel lvl;
+    HRESULT hr;
+    unsigned int k;
+
+    hr = WindowsCreateString( L"Windows.UI.Xaml.Window", wcslen( L"Windows.UI.Xaml.Window" ), &cls );
+    ok( hr == S_OK, "Window create string hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&wf );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && wf != NULL, "Window factory hr %#lx wf %p.\n", hr, wf );
+    if (FAILED( hr ) || !wf) return;
+    wt = *(const struct test_ws_vtbl * const *)wf;
+
+    for (k = 0; k < ARRAY_SIZE(canon_arms); k++)
+    {
+        face = (void *)0xdeadbeef;
+        hr = wt->QueryInterface( wf, canon_arms[k], &face );
+        ok( hr == S_OK && face == (void *)wf,
+            "Window factory arm %u hr %#lx face %p wf %p.\n", k, hr, face, (void *)wf );
+        if (SUCCEEDED( hr )) wt->Release( face );
+    }
+    face = (void *)0xdeadbeef;
+    hr = wt->QueryInterface( wf, &IID_IWindowFactory_WinUI, (void **)&wf2 );
+    ok( hr == S_OK && wf2 != NULL && wf2 != (void *)0xdeadbeef && wf2 != wf,
+        "Window IWindowFactory_WinUI hr %#lx wf2 %p.\n", hr, wf2 );
+    if (SUCCEEDED( hr ) && wf2)
+    {
+        wt2 = *(const struct test_ws_vtbl * const *)wf2;
+        /* Historical delegation: canonical/statics queries off win_factory
+         * answer the Window statics object; only IWindowFactory_WinUI echoes. */
+        for (k = 0; k < 3; k++)
+        {
+            static const GUID *deleg_arms[3] = { &IID_IUnknown, &IID_IWindowStatics, &IID_IWindowStatics2 };
+            face = (void *)0xdeadbeef;
+            hr = wt2->QueryInterface( wf2, deleg_arms[k], &face );
+            ok( hr == S_OK && face == (void *)wf,
+                "win_factory delegated arm %u hr %#lx face %p wf %p.\n", k, hr, face, (void *)wf );
+            if (SUCCEEDED( hr )) wt->Release( face );
+        }
+        face = (void *)0xdeadbeef;
+        hr = wt2->QueryInterface( wf2, &IID_IWindowFactory_WinUI, &face );
+        ok( hr == S_OK && face == (void *)wf2,
+            "win_factory self IWindowFactory_WinUI hr %#lx face %p wf2 %p.\n", hr, face, (void *)wf2 );
+        if (SUCCEEDED( hr )) wt2->Release( face );
+
+        add1 = wt2->AddRef( wf2 ); add2 = wt2->AddRef( wf2 );
+        rel_one = wt2->Release( wf2 ); rel_two = wt2->Release( wf2 );
+        ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+            "win_factory fixed refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+        cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = wt2->GetIids( wf2, &cnt, &iids );
+        ok( hr == S_OK && cnt == 0 && iids == NULL, "win_factory GetIids hr %#lx cnt %lu.\n", hr, cnt );
+        rcn = NULL;
+        hr = wt2->GetRuntimeClassName( wf2, &rcn );
+        rcnraw = rcn ? WindowsGetStringRawBuffer( rcn, NULL ) : NULL;
+        ok( hr == S_OK && rcnraw && !wcscmp( rcnraw, L"Windows.UI.Xaml.Windo" ),
+            "win_factory RCN quirk hr %#lx raw %s.\n", hr, wine_dbgstr_w( rcnraw ) );
+        if (rcn) WindowsDeleteString( rcn );
+        lvl = 0xdeadbeef;
+        hr = wt2->GetTrustLevel( wf2, &lvl );
+        ok( hr == S_OK && lvl == BaseTrust, "win_factory TL hr %#lx lvl %d.\n", hr, lvl );
+        face = (void *)0xdeadbeef;
+        hr = wt2->QueryInterface( wf2, &IID_IReferenceTracker_wine, &face );
+        ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "win_factory tracker arm hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef)
+            IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr = wt2->QueryInterface( wf2, &bogus_win, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "win_factory unknown hr %#lx face %p.\n", hr, face );
+        hr = wt2->QueryInterface( wf2, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "win_factory null-out hr %#lx.\n", hr );
+    }
+
+    face = (void *)0xdeadbeef;
+    hr = wt->QueryInterface( wf, &IID_IReferenceTracker_wine, &face );
+    ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+        "Window tracker arm hr %#lx face %p.\n", hr, face );
+    if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef)
+        IUnknown_Release( (IUnknown *)face );
+    face = (void *)0xdeadbeef;
+    hr = wt->QueryInterface( wf, &IID_IReferenceTrackerTarget, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "Window tracker target hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wt->QueryInterface( wf, &IID_IWeakReferenceSource, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "Window weak source hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wt->QueryInterface( wf, &IID_IMarshal, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "Window marshal hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wt->QueryInterface( wf, &bogus_win, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "Window unknown hr %#lx face %p.\n", hr, face );
+    hr = wt->QueryInterface( wf, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "Window null-out hr %#lx.\n", hr );
+
+    add1 = wt->AddRef( wf ); add2 = wt->AddRef( wf );
+    rel_one = wt->Release( wf ); rel_two = wt->Release( wf );
+    ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+        "Window factory fixed refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+    cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = wt->GetIids( wf, &cnt, &iids );
+    ok( hr == S_OK && cnt == 0 && iids == NULL, "Window factory GetIids hr %#lx cnt %lu.\n", hr, cnt );
+    rcn = NULL;
+    hr = wt->GetRuntimeClassName( wf, &rcn );
+    rcnraw = rcn ? WindowsGetStringRawBuffer( rcn, NULL ) : NULL;
+    ok( hr == S_OK && rcnraw && !wcscmp( rcnraw, L"Windows.UI.Xaml.Windo" ),
+        "Window factory RCN quirk hr %#lx raw %s.\n", hr, wine_dbgstr_w( rcnraw ) );
+    if (rcn) WindowsDeleteString( rcn );
+    lvl = 0xdeadbeef;
+    hr = wt->GetTrustLevel( wf, &lvl );
+    ok( hr == S_OK && lvl == BaseTrust, "Window factory TL hr %#lx lvl %d.\n", hr, lvl );
+
+    win_inst = (void *)0xdeadbeef;
+    hr = wt->get_Current( wf, (void **)&win_inst );
+    ok( hr == S_OK && win_inst != NULL && win_inst != (void *)0xdeadbeef,
+        "Window factory get_Current hr %#lx win %p.\n", hr, win_inst );
+    if (SUCCEEDED( hr ) && win_inst && win_inst != (void *)0xdeadbeef)
+        IInspectable_Release( win_inst );
+
+    if (wf2) wt2->Release( wf2 );
+    wt->Release( wf );
 }
 
 /* Phase A4c: main.c factories/statics/inner event args run through
@@ -10621,6 +11286,7 @@ START_TEST(xaml)
     test_WinrtCoreBoxedValueQIs();
     test_WinrtCoreStaticsControlsQIs();
     test_WinrtCoreStaticFactoryTable();
+    test_WindowStaticsFactoryQIs();
     test_WinrtCoreMainFactories();
 
     RoUninitialize();
