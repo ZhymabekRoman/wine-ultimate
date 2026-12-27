@@ -11218,6 +11218,581 @@ static void test_WinrtCoreMainFactories(void)
     }
 }
 
+/* Phase A4e: dynamic activation-factory registry (FNV static hash, excluded
+ * names, WinUI3 allowlist, 512-bucket dynamic chain) and the flat cores the
+ * dynamically created class factories carry. */
+struct reg_factory_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+};
+
+static void test_WinrtCoreActivationRegistry(void)
+{
+    static const GUID IID_IThicknessHelperStatics_t =
+        { 0xc0991a7c, 0x070c, 0x4da6, { 0x87, 0x84, 0x01, 0xca, 0x80, 0x0e, 0xb7, 0x3a } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID bogus_iid =
+        { 0x6f1c8b27, 0x93da, 0x4e65, { 0xb4, 0x19, 0x52, 0xc7, 0x8e, 0x30, 0xa5, 0xd1 } };
+    static const GUID * const canonical_arms[] =
+    {
+        &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory,
+    };
+    static const WCHAR * const excluded_names[] =
+    {
+        L"Windows.UI.Xaml.Application",
+        L"Microsoft.UI.Xaml.Application",
+        L"Windows.UI.Xaml.Window",
+        L"Microsoft.UI.Xaml.Window",
+        L"Windows.UI.Xaml.PropertyMetadata",
+        L"Windows.UI.Xaml.DependencyProperty",
+        L"Windows.UI.Xaml.ResourceDictionary",
+        L"Microsoft.UI.Xaml.ResourceDictionary",
+        L"Windows.UI.Xaml.SizeHelper",
+        L"Windows.UI.Xaml.Data.PropertyChangedEventArgs",
+        L"Microsoft.UI.Xaml.Data.PropertyChangedEventArgs",
+        L"Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs",
+        L"Microsoft.UI.Xaml.Interop.NotifyCollectionChangedEventArgs",
+        L"Windows.UI.Xaml.Data.CollectionViewSource",
+        L"Windows.UI.Xaml.PropertyPath",
+        L"Microsoft.UI.Xaml.PropertyPath",
+        L"Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider",
+    };
+    static const struct { const WCHAR *cls; BOOL allowed; } winui3_cases[] =
+    {
+        { L"Windows.UI.Xaml.Controls.Grid", TRUE },
+        { L"Windows.UI.Xaml.Controls.StackPanel", TRUE },
+        { L"Windows.UI.Xaml.Controls.Border", TRUE },
+        { L"Microsoft.UI.Xaml.Controls.Grid", TRUE },
+        { L"Microsoft.UI.Xaml.Controls.Page", TRUE },
+        { L"Microsoft.UI.Xaml.Controls.Primitives.Popup", TRUE },
+        { L"Microsoft.UI.Xaml.DispatcherTimer", TRUE },
+        { L"Microsoft.UI.Xaml.Automation.Peers.AutomationPeer", TRUE },
+        { L"Windows.UI.Xaml.Controls.Frame", FALSE },
+        { L"Windows.UI.Xaml.Controls.Page", FALSE },
+        { L"Windows.UI.Xaml.Data.Binding", FALSE },
+        { L"Microsoft.UI.Xaml.Application", FALSE },
+        { L"Microsoft.UI.Xaml.Controls.NavigationView", FALSE },
+        { L"Windows.UI.Xaml.Media.Animation.Storyboard", FALSE },
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    UINT32 (WINAPI *p_count)( void ) = NULL;
+    IActivationFactory * (WINAPI *p_entry)( UINT32 ) = NULL;
+    const WCHAR * (WINAPI *p_name)( UINT32 ) = NULL;
+    IActivationFactory * (WINAPI *p_static_lookup)( const WCHAR * ) = NULL;
+    HRESULT (WINAPI *p_dyn_lookup)( const WCHAR *, IActivationFactory ** ) = NULL;
+    HRESULT (WINAPI *p_raw_lookup)( const WCHAR *, IActivationFactory ** ) = NULL;
+    BOOL (WINAPI *p_excluded)( const WCHAR * ) = NULL;
+    BOOL (WINAPI *p_allowed)( const WCHAR * ) = NULL;
+    UINT32 (WINAPI *p_stats)( UINT64 * ) = NULL;
+    UINT32 (WINAPI *p_core_info)( const void *, UINT64 * ) = NULL;
+    IActivationFactory *af = NULL, *entry, *probe = NULL, *col1 = NULL, *col2 = NULL;
+    const struct reg_factory_vtbl *pvt;
+    const WCHAR *nm, *raw;
+    HSTRING hstr = NULL;
+    IID *iids;
+    ULONG cnt, added, released;
+    TrustLevel level;
+    UINT64 st[16], st2[16], info[16];
+    UINT32 count, i, b, j, cnt_before, cap_cur, target, needed;
+    void *face, *back;
+    HRESULT hr;
+    static WCHAR rnames[512][80];
+    static IActivationFactory *rptrs[512];
+    static UINT32 colhash[512];
+    static WCHAR col_tmp[96], col1_name[96], col2_name[96];
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_count = (void *)GetProcAddress( hmod, "uwp_test_static_factory_count" );
+    p_entry = (void *)GetProcAddress( hmod, "uwp_test_static_factory_entry" );
+    p_name = (void *)GetProcAddress( hmod, "uwp_test_static_factory_name" );
+    p_static_lookup = (void *)GetProcAddress( hmod, "uwp_test_static_factory_lookup" );
+    p_dyn_lookup = (void *)GetProcAddress( hmod, "uwp_test_dynamic_factory_lookup" );
+    p_raw_lookup = (void *)GetProcAddress( hmod, "uwp_test_get_activation_factory_raw" );
+    p_excluded = (void *)GetProcAddress( hmod, "uwp_test_dyn_factory_excluded" );
+    p_allowed = (void *)GetProcAddress( hmod, "uwp_test_winui3_class_allowed" );
+    p_stats = (void *)GetProcAddress( hmod, "uwp_test_activation_registry_stats" );
+    p_core_info = (void *)GetProcAddress( hmod, "uwp_test_dynamic_factory_core_info" );
+    ok( !!p_count && !!p_entry && !!p_name && !!p_static_lookup &&
+        !!p_dyn_lookup && !!p_raw_lookup && !!p_excluded && !!p_allowed &&
+        !!p_stats && !!p_core_info,
+        "activation-registry hooks %p/%p/%p/%p/%p/%p/%p/%p/%p/%p\n",
+        (void *)p_count, (void *)p_entry, (void *)p_name, (void *)p_static_lookup,
+        (void *)p_dyn_lookup, (void *)p_raw_lookup, (void *)p_excluded, (void *)p_allowed,
+        (void *)p_stats, (void *)p_core_info );
+    if (!p_count || !p_entry || !p_name || !p_static_lookup || !p_dyn_lookup ||
+        !p_raw_lookup || !p_excluded || !p_allowed || !p_stats || !p_core_info)
+        return;
+
+    /* DllMain init hook: dynamic vtbl copies must be wired before any
+     * activation request, and every cached dynamic factory must carry its
+     * flat core. */
+    memset( st, 0, sizeof(st) );
+    ok( p_stats( st ) == 7, "registry stats slot count\n" );
+    ok( st[2] == 1, "dynamic vtbl copies initialized before activation (%llu)\n",
+        (unsigned long long)st[2] );
+    ok( st[3] == st[0], "all %llu dynamic factories carry flat cores (%llu)\n",
+        (unsigned long long)st[0], (unsigned long long)st[3] );
+    cnt_before = (UINT32)st[0];
+
+    /* Hash parity: every static table entry resolves through the FNV-1a
+     * index to its exact table pointer; unknown names miss; static lookups
+     * never allocate dynamic factories (static-before-dynamic precedence). */
+    count = p_count();
+    ok( count == 30, "static factory table count %u\n", count );
+    for (i = 0; i < count; i++)
+    {
+        entry = p_entry( i );
+        nm = p_name( i );
+        ok( entry != NULL && nm != NULL && p_static_lookup( nm ) == entry,
+            "static hash lookup[%u] %s -> %p entry %p\n",
+            i, debugstr_w( nm ), (void *)p_static_lookup( nm ? nm : L"" ), (void *)entry );
+    }
+    ok( p_static_lookup( L"Bogus.Static.Missing" ) == NULL,
+        "unknown static lookup must miss\n" );
+    memset( st2, 0, sizeof(st2) );
+    p_stats( st2 );
+    ok( st2[0] == cnt_before, "static lookup must not grow dynamic registry %llu -> %llu\n",
+        (unsigned long long)cnt_before, (unsigned long long)st2[0] );
+
+    /* Static precedence through the activation path plus fixed-singleton
+     * core readiness before any activation of that class in this test. */
+    entry = p_entry( 0 );
+    af = NULL;
+    hr = p_raw_lookup( L"Windows.UI.Xaml.ThicknessHelper", &af );
+    ok( hr == S_OK && af == entry, "static precedence raw lookup hr %#lx af %p entry %p\n",
+        hr, (void *)af, (void *)entry );
+    if (SUCCEEDED(hr) && af)
+    {
+        pvt = *(const struct reg_factory_vtbl * const *)af;
+        for (i = 0; i < ARRAY_SIZE(canonical_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = pvt->QueryInterface( af, canonical_arms[i], &face );
+            ok( hr == S_OK && face == af,
+                "static canonical arm %u hr %#lx face %p af %p\n", i, hr, face, (void *)af );
+            if (SUCCEEDED(hr)) pvt->Release( face );
+        }
+        added = pvt->AddRef( af );
+        released = pvt->Release( af );
+        ok( added == 2 && released == 1, "static fixed refs %lu/%lu\n", added, released );
+        memset( info, 0, sizeof(info) );
+        ok( p_core_info( af, info ) == 0,
+            "static factory must not resolve as a dynamic registry core\n" );
+    }
+
+    /* WinUI3 allowlist predicate and the dynamic registry exclusion hash. */
+    for (i = 0; i < ARRAY_SIZE(winui3_cases); i++)
+    {
+        ok( p_allowed( winui3_cases[i].cls ) == winui3_cases[i].allowed,
+            "winui3 allowlist %s -> %d expected %d\n",
+            debugstr_w( winui3_cases[i].cls ), p_allowed( winui3_cases[i].cls ),
+            winui3_cases[i].allowed );
+    }
+    for (i = 0; i < ARRAY_SIZE(excluded_names); i++)
+    {
+        ok( p_excluded( excluded_names[i] ) == TRUE,
+            "excluded-name hash miss %s\n", debugstr_w( excluded_names[i] ) );
+        af = NULL;
+        hr = p_dyn_lookup( excluded_names[i], &af );
+        ok( hr == E_NOINTERFACE && af == NULL,
+            "dynamic lookup of excluded %s hr %#lx af %p\n",
+            debugstr_w( excluded_names[i] ), hr, (void *)af );
+    }
+    ok( p_excluded( L"Windows.UI.Xaml.Controls.Grid" ) == FALSE,
+        "Grid must not be in the excluded-name hash\n" );
+    ok( p_excluded( L"Microsoft.UI.Xaml.Media.SolidColorBrush" ) == FALSE,
+        "SolidColorBrush must not be in the excluded-name hash\n" );
+    af = NULL;
+    hr = p_raw_lookup( L"Windows.UI.Xaml.Application", &af );
+    ok( hr == E_NOINTERFACE && af == NULL,
+        "excluded Application raw lookup hr %#lx af %p\n", hr, (void *)af );
+    af = NULL;
+    hr = p_dyn_lookup( L"Bogus.Namespace.UnknownRegistryClass", &af );
+    ok( hr == E_NOINTERFACE && af == NULL,
+        "unknown dynamic prefix lookup hr %#lx af %p\n", hr, (void *)af );
+    af = NULL;
+    hr = p_raw_lookup( L"Bogus.Namespace.UnknownRegistryClass", &af );
+    ok( hr == E_NOINTERFACE && af == NULL,
+        "unknown activation lookup hr %#lx af %p\n", hr, (void *)af );
+    memset( st2, 0, sizeof(st2) );
+    p_stats( st2 );
+    ok( st2[0] == cnt_before, "excluded/unknown lookups must not grow registry\n" );
+
+    /* Dynamic factory descriptor + flat core wrappers. */
+    af = NULL;
+    hr = p_dyn_lookup( L"Windows.UI.Xaml.Controls.A4eRegistryProbe", &af );
+    ok( hr == S_OK && af != NULL && af != (void *)0xdeadbeef,
+        "dynamic probe lookup hr %#lx af %p\n", hr, (void *)af );
+    if (!SUCCEEDED(hr) || !af) return;
+    probe = af;
+    memset( info, 0, sizeof(info) );
+    ok( p_core_info( probe, info ) == 1, "dynamic probe core presence\n" );
+    ok( info[0] == (0xbu /* FLAT|AGILE|FIXED */), "core flags %#llx\n",
+        (unsigned long long)info[0] );
+    ok( info[1] == 1, "core initial refs %llu\n", (unsigned long long)info[1] );
+    ok( info[2] == 1, "core base is canonical activation slot\n" );
+    ok( info[3] == 4, "core reject IID count %llu\n", (unsigned long long)info[3] );
+    ok( info[4] == 1, "core flat face count %llu\n", (unsigned long long)info[4] );
+    ok( info[5] == 1, "core type descriptor identity\n" );
+    ok( info[6] == 1, "flat face 0 is slot 0\n" );
+    ok( info[7] == 1 && info[8] == 1, "core base set and tracker hook left to fallback\n" );
+
+    pvt = *(const struct reg_factory_vtbl * const *)probe;
+    for (i = 0; i < ARRAY_SIZE(canonical_arms); i++)
+    {
+        face = (void *)0xdeadbeef;
+        hr = pvt->QueryInterface( probe, canonical_arms[i], &face );
+        ok( hr == S_OK && face == probe,
+            "dynamic canonical arm %u hr %#lx face %p probe %p\n", i, hr, face, (void *)probe );
+        if (SUCCEEDED(hr)) pvt->Release( face );
+    }
+    face = (void *)0xdeadbeef;
+    hr = pvt->QueryInterface( probe, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "dynamic unknown QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = pvt->QueryInterface( probe, &IID_IReferenceTrackerTarget_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "dynamic tracker target QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = pvt->QueryInterface( probe, &IID_IReferenceTracker_wine, &face );
+    ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+        "dynamic tracker arm fallback hr %#lx face %p\n", hr, face );
+    if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+    check_interface( (void *)probe, &IID_IMarshal, FALSE );
+    hr = pvt->QueryInterface( probe, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "dynamic null-out QI hr %#lx\n", hr );
+    added = pvt->AddRef( probe );
+    released = pvt->Release( probe );
+    ok( added == 2 && released == 1, "dynamic fixed refs %lu/%lu\n", added, released );
+    cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = pvt->GetIids( probe, &cnt, &iids );
+    ok( hr == S_OK && cnt == 0 && iids == NULL,
+        "dynamic GetIids hr %#lx cnt %lu iids %p\n", hr, cnt, (void *)iids );
+    hstr = NULL;
+    hr = pvt->GetRuntimeClassName( probe, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw &&
+        !wcscmp( raw, L"Windows.UI.Xaml.Controls.A4eRegistryProbe" ),
+        "dynamic RCN hr %#lx raw %s\n", hr, debugstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+    level = 0xdeadbeef;
+    hr = pvt->GetTrustLevel( probe, &level );
+    ok( hr == S_OK && level == BaseTrust, "dynamic TL hr %#lx level %d\n", hr, level );
+
+    /* Class-specific statics face uses the copied vtbl: its canonical arm
+     * resolves back to the activation identity and its refs are fixed. */
+    face = NULL;
+    hr = pvt->QueryInterface( probe, &IID_IThicknessHelperStatics_t, &face );
+    ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef && face != (void *)probe,
+        "dynamic statics QI hr %#lx face %p probe %p\n", hr, face, (void *)probe );
+    if (SUCCEEDED(hr) && face)
+    {
+        const struct reg_factory_vtbl *svt = *(const struct reg_factory_vtbl * const *)face;
+        memset( info, 0, sizeof(info) );
+        ok( p_core_info( face, info ) == 1, "statics face resolves to dynamic core\n" );
+        ok( info[0] == (0xbu /* FLAT|AGILE|FIXED */),
+            "statics face core flags %#llx\n", (unsigned long long)info[0] );
+        back = (void *)0xdeadbeef;
+        hr = svt->QueryInterface( face, &IID_IUnknown, &back );
+        ok( hr == S_OK && back == (void *)probe,
+            "statics face canonical QI hr %#lx back %p probe %p\n", hr, back, (void *)probe );
+        if (SUCCEEDED(hr)) svt->Release( back );
+        added = svt->AddRef( face );
+        released = svt->Release( face );
+        ok( added == 2 && released == 1, "statics face fixed refs %lu/%lu\n", added, released );
+        svt->Release( face );
+    }
+
+    memset( st, 0, sizeof(st) );
+    p_stats( st );
+    ok( st[0] == cnt_before + 1, "registry grew by one probe (%llu -> %llu)\n",
+        (unsigned long long)cnt_before, (unsigned long long)st[0] );
+    ok( st[3] == st[0], "every registry entry carries its flat core\n" );
+    ok( st[4] == 1, "dynamic hash chain built\n" );
+    ok( st[6] == st[0], "hash chain covers all %llu entries (%llu)\n",
+        (unsigned long long)st[0], (unsigned long long)st[6] );
+    af = NULL;
+    hr = p_dyn_lookup( L"Windows.UI.Xaml.Controls.A4eRegistryProbe", &af );
+    ok( hr == S_OK && af == probe, "dynamic probe cache hit hr %#lx af %p probe %p\n",
+        hr, (void *)af, (void *)probe );
+
+    /* 512-bucket chain collision: two class names landing in the same bucket
+     * must both stay reachable after insertion. */
+    for (i = 0; i < 512; i++)
+    {
+        UINT32 h = 2166136261u;
+        const WCHAR *p;
+        swprintf( col_tmp, ARRAY_SIZE(col_tmp), L"Windows.UI.Xaml.Controls.A4eCol%u", i );
+        for (p = col_tmp; *p; p++) { h ^= (UINT32)*p; h *= 16777619u; }
+        colhash[i] = h & 511;
+    }
+    b = 512; j = 512;
+    for (i = 0; i < 512; i++)
+        for (b = i + 1; b < 512; b++)
+            if (colhash[i] == colhash[b]) { j = i; i = 512; break; }
+    ok( j != 512, "no 512-bucket collision found among probe suffixes\n" );
+    if (j != 512)
+    {
+        swprintf( col1_name, ARRAY_SIZE(col1_name), L"Windows.UI.Xaml.Controls.A4eCol%u", j );
+        swprintf( col2_name, ARRAY_SIZE(col2_name), L"Windows.UI.Xaml.Controls.A4eCol%u", b );
+        hr = p_dyn_lookup( col1_name, &col1 );
+        ok( hr == S_OK && col1 != NULL, "collision name 1 create hr %#lx\n", hr );
+        hr = p_dyn_lookup( col2_name, &col2 );
+        ok( hr == S_OK && col2 != NULL, "collision name 2 create hr %#lx\n", hr );
+        ok( col1 != col2, "collision entries are distinct %p/%p\n", (void *)col1, (void *)col2 );
+        af = NULL; hr = p_dyn_lookup( col1_name, &af );
+        ok( hr == S_OK && af == col1, "collision name 1 lookup hr %#lx af %p col %p\n",
+            hr, (void *)af, (void *)col1 );
+        af = NULL; hr = p_dyn_lookup( col2_name, &af );
+        ok( hr == S_OK && af == col2, "collision name 2 lookup hr %#lx af %p col %p\n",
+            hr, (void *)af, (void *)col2 );
+    }
+
+    /* Dynamic cache resize: grow past the current capacity; old and new
+     * entries must stay reachable and the chain must cover every entry. */
+    memset( st, 0, sizeof(st) );
+    p_stats( st );
+    cap_cur = (UINT32)st[1];
+    cnt_before = (UINT32)st[0];
+    target = cap_cur + 4;
+    needed = target - cnt_before;
+    ok( cap_cur >= cnt_before && needed > 0 && needed <= 512,
+        "resize plan cap %u cnt %u needed %u\n", cap_cur, cnt_before, needed );
+    if (needed > 0 && needed <= 512)
+    {
+        for (i = 0; i < needed; i++)
+        {
+            swprintf( rnames[i], ARRAY_SIZE(rnames[i]),
+                      L"Windows.UI.Xaml.Controls.A4eResize%04u", i );
+            af = NULL;
+            hr = p_dyn_lookup( rnames[i], &af );
+            ok( hr == S_OK && af != NULL, "resize create[%u] hr %#lx af %p\n", i, hr, (void *)af );
+            rptrs[i] = af;
+        }
+        memset( st2, 0, sizeof(st2) );
+        p_stats( st2 );
+        ok( st2[0] == cnt_before + needed, "resize count %llu expected %u\n",
+            (unsigned long long)st2[0], cnt_before + needed );
+        ok( st2[1] > cap_cur, "capacity must grow: %llu -> %llu\n",
+            (unsigned long long)cap_cur, (unsigned long long)st2[1] );
+        ok( st2[1] >= st2[0], "capacity covers count %llu/%llu\n",
+            (unsigned long long)st2[1], (unsigned long long)st2[0] );
+        ok( st2[3] == st2[0], "resized entries all carry cores %llu/%llu\n",
+            (unsigned long long)st2[3], (unsigned long long)st2[0] );
+        ok( st2[6] == st2[0], "resized hash chain covers every entry %llu/%llu\n",
+            (unsigned long long)st2[6], (unsigned long long)st2[0] );
+        for (i = 0; i < needed; i++)
+        {
+            af = NULL;
+            hr = p_dyn_lookup( rnames[i], &af );
+            ok( hr == S_OK && af == rptrs[i],
+                "resize lookup[%u] hr %#lx af %p created %p\n",
+                i, hr, (void *)af, (void *)rptrs[i] );
+        }
+        af = NULL;
+        hr = p_dyn_lookup( L"Windows.UI.Xaml.Controls.A4eRegistryProbe", &af );
+        ok( hr == S_OK && af == probe, "pre-resize entry survives resize hr %#lx af %p\n",
+            hr, (void *)af );
+    }
+}
+
+/* Phase A4e: FontFamily factory/composable vtbl wrappers route slots 0..2
+ * through the dynamic factory flat core; the slot 6/7 composable layout and
+ * GetIids/RCN/TL quirks stay historical. */
+static void test_WinrtCoreFontFactoryWrappers(void)
+{
+    static const GUID IID_IFontFamilyFactory_t =
+        { 0xd5603377, 0x3dae, 0x4dcd, { 0xaf, 0x09, 0xf9, 0x49, 0x8e, 0x9e, 0xc6, 0x59 } };
+    static const GUID IID_IFontFamilyFactory_WinUI3_t =
+        { 0x52ad7af9, 0x37e6, 0x4297, { 0xa2, 0x38, 0x97, 0xfb, 0x6a, 0x40, 0x8d, 0x9e } };
+    static const GUID IID_IFontFamily_t =
+        { 0x92467e64, 0xd66a, 0x4cf4, { 0x93, 0x22, 0x3d, 0x23, 0xb3, 0xc0, 0xc3, 0x61 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID bogus_iid =
+        { 0x3d8a6f15, 0xc207, 0x4b9e, { 0x88, 0x61, 0xd4, 0x72, 0x05, 0xeb, 0x2c, 0x9f } };
+    static const GUID * const canonical_arms[] =
+    {
+        &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory,
+    };
+    struct font_fac_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *ActivateInstance)( void *, IInspectable ** );
+        HRESULT (WINAPI *CreateInstanceWithName)( void *, HSTRING, IInspectable *, IInspectable **, void ** );
+    };
+    struct font_fac_iface { const struct font_fac_vtbl *lpVtbl; };
+    struct font_elem_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *get_Source)( void *, HSTRING * );
+    };
+    struct font_elem_iface { const struct font_elem_vtbl *lpVtbl; };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    UINT32 (WINAPI *p_core_info)( const void *, UINT64 * ) = NULL;
+    struct font_fac_iface *fac = NULL, *canon = NULL;
+    const struct font_fac_vtbl *vt;
+    IInspectable *inst;
+    HSTRING cls = NULL, hstr = NULL, in_h = NULL, out_h = NULL;
+    const WCHAR *raw;
+    ULONG cnt, added, released;
+    IID *iids;
+    TrustLevel level;
+    UINT64 info[16];
+    UINT32 i;
+    void *face, *back;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_core_info = (void *)GetProcAddress( hmod, "uwp_test_dynamic_factory_core_info" );
+    ok( !!p_core_info, "uwp_test_dynamic_factory_core_info not exported\n" );
+    if (!p_core_info) return;
+
+    WindowsCreateString( L"Windows.UI.Xaml.Media.FontFamily", 32, &cls );
+    ok( cls != NULL, "create FontFamily class string\n" );
+    hr = RoGetActivationFactory( cls, &IID_IFontFamilyFactory_t, (void **)&fac );
+    ok( hr == S_OK && fac != NULL && fac != (void *)0xdeadbeef,
+        "FontFamily factory (IFontFamilyFactory) hr %#lx fac %p\n", hr, (void *)fac );
+    if (!SUCCEEDED(hr) || !fac) { WindowsDeleteString( cls ); return; }
+    vt = fac->lpVtbl;
+
+    memset( info, 0, sizeof(info) );
+    ok( p_core_info( fac, info ) == 1, "font factory face resolves to dynamic core\n" );
+    ok( info[0] == (0xbu /* FLAT|AGILE|FIXED */),
+        "font core flags %#llx\n", (unsigned long long)info[0] );
+    ok( info[1] == 1, "font core initial refs %llu\n", (unsigned long long)info[1] );
+    ok( info[2] == 1, "font core base is canonical activation slot\n" );
+    ok( info[3] == 4, "font core reject IID count %llu\n", (unsigned long long)info[3] );
+    ok( info[4] == 1, "font core flat face count %llu\n", (unsigned long long)info[4] );
+    ok( info[5] == 1 && info[6] == 1 && info[7] == 1 && info[8] == 1,
+        "font core descriptor/base/tracker hook layout\n" );
+
+    face = NULL;
+    back = NULL;
+    hr = vt->QueryInterface( fac, &IID_IActivationFactory, &back );
+    ok( hr == S_OK && back != NULL && back != (void *)0xdeadbeef && back != (void *)fac,
+        "font face -> IActivationFactory hr %#lx back %p fac %p\n", hr, back, (void *)fac );
+    canon = back;
+    for (i = 0; i < ARRAY_SIZE(canonical_arms); i++)
+    {
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( fac, canonical_arms[i], &face );
+        ok( hr == S_OK && face == (void *)canon,
+            "font canonical arm %u hr %#lx face %p canon %p\n",
+            i, hr, face, (void *)canon );
+        if (SUCCEEDED(hr)) vt->Release( face );
+    }
+    if (canon)
+    {
+        memset( info, 0, sizeof(info) );
+        ok( p_core_info( canon, info ) == 1 &&
+            info[0] == (0xbu /* FLAT|AGILE|FIXED */),
+            "canonical font activation face shares the dynamic core\n" );
+    }
+    face = NULL;
+    hr = vt->QueryInterface( fac, &IID_IFontFamilyFactory_WinUI3_t, &face );
+    ok( hr == S_OK && face == (void *)fac,
+        "font WinUI3 factory alias hr %#lx face %p fac %p\n", hr, face, (void *)fac );
+    if (canon)
+    {
+        face = NULL;
+        hr = canon->lpVtbl->QueryInterface( canon, &IID_IFontFamilyFactory_t, &face );
+        ok( hr == S_OK && face == (void *)fac,
+            "canonical->IFontFamilyFactory hr %#lx face %p fac %p\n", hr, face, (void *)fac );
+    }
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( fac, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "font unknown QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( fac, &IID_IReferenceTrackerTarget_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "font tracker target QI hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( fac, &IID_IReferenceTracker_wine, &face );
+    ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+        "font tracker arm fallback hr %#lx face %p\n", hr, face );
+    if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+    check_interface( (void *)fac, &IID_IMarshal, FALSE );
+    hr = vt->QueryInterface( fac, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "font null-out QI hr %#lx\n", hr );
+    added = vt->AddRef( fac );
+    released = vt->Release( fac );
+    ok( added == 2 && released == 1, "font fixed refs %lu/%lu\n", added, released );
+    cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( fac, &cnt, &iids );
+    ok( hr == S_OK && cnt == 0 && iids == NULL,
+        "font GetIids hr %#lx cnt %lu iids %p\n", hr, cnt, (void *)iids );
+    hstr = NULL;
+    hr = vt->GetRuntimeClassName( fac, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Media.FontFamily" ),
+        "font RCN hr %#lx raw %s\n", hr, debugstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+    level = 0xdeadbeef;
+    hr = vt->GetTrustLevel( fac, &level );
+    ok( hr == S_OK && level == BaseTrust, "font TL hr %#lx level %d\n", hr, level );
+
+    /* Historical slot 6 ActivateInstance and slot 7 named CreateInstance. */
+    inst = (void *)0xdeadbeef;
+    hr = vt->ActivateInstance( fac, &inst );
+    ok( hr == S_OK && inst != NULL && (ULONG_PTR)inst >= 0x10000,
+        "font ActivateInstance hr %#lx inst %p\n", hr, inst );
+    if (SUCCEEDED(hr) && inst)
+    {
+        struct font_elem_iface *ff = NULL;
+        hr = ((struct font_elem_iface *)inst)->lpVtbl->QueryInterface( inst, &IID_IFontFamily_t, (void **)&ff );
+        ok( hr == S_OK && ff != NULL, "font instance QI IFontFamily hr %#lx\n", hr );
+        if (ff) ff->lpVtbl->Release( ff );
+        IUnknown_Release( (IUnknown *)inst );
+    }
+    hr = WindowsCreateString( L"Segoe UI", 8, &in_h );
+    ok( hr == S_OK && in_h != NULL, "font create name string hr %#lx\n", hr );
+    if (in_h)
+    {
+        struct font_elem_iface *ff = NULL;
+        hr = vt->CreateInstanceWithName( fac, in_h, NULL, NULL, (void **)&ff );
+        WindowsDeleteString( in_h );
+        ok( hr == S_OK && ff != NULL, "font CreateInstanceWithName hr %#lx ff %p\n", hr, (void *)ff );
+        if (ff)
+        {
+            struct font_elem_iface *ff2 = NULL;
+            hr = ff->lpVtbl->QueryInterface( ff, &IID_IFontFamily_t, (void **)&ff2 );
+            ok( hr == S_OK && ff2 != NULL, "font CreateInstanceWithName QI IFontFamily hr %#lx\n", hr );
+            if (ff2)
+            {
+                hr = ff2->lpVtbl->get_Source( ff2, &out_h );
+                raw = out_h ? WindowsGetStringRawBuffer( out_h, NULL ) : NULL;
+                ok( hr == S_OK && raw && !wcscmp( raw, L"Segoe UI" ),
+                    "font CreateInstanceWithName Source hr %#lx raw %s\n", hr, debugstr_w( raw ) );
+                if (out_h) WindowsDeleteString( out_h );
+                ff2->lpVtbl->Release( ff2 );
+            }
+            ff->lpVtbl->Release( ff );
+        }
+    }
+
+    WindowsDeleteString( cls );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -11288,6 +11863,8 @@ START_TEST(xaml)
     test_WinrtCoreStaticFactoryTable();
     test_WindowStaticsFactoryQIs();
     test_WinrtCoreMainFactories();
+    test_WinrtCoreActivationRegistry();
+    test_WinrtCoreFontFactoryWrappers();
 
     RoUninitialize();
 }

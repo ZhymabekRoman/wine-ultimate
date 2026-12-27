@@ -88,6 +88,7 @@ void swapchain_panel_objects_init( void );
 void uwp_statics_objects_init( void );
 void uwp_statics_controls_objects_init( void );
 void dp_storyboard_objects_init( void );
+void uwp_factories_objects_init( void );
 /* Phase A4a: migrated storyboard/VSM static class factory vtbl slots.  The
  * shared act/comp tables are copied from uwp_cf_act/comp_vtbl in
  * dp_storyboard_objects_init() and their first six slots route the selected
@@ -299,6 +300,9 @@ BOOL uwp_handle_overlay_mouse_input( HWND hwnd, UINT msg, int x, int y, int whee
 BOOL uwp_handle_mouse_input( HWND hwnd, UINT msg, int x, int y, int width, int height, IInspectable *root_content );
 HRESULT uwp_get_activation_factory( HSTRING classid, IActivationFactory **factory );
 HRESULT uwp_get_dynamic_activation_factory( const WCHAR *buf, IActivationFactory **factory );
+struct uwp_class_factory;
+struct winrt_obj;
+struct winrt_obj *uwp_dyn_factory_core( struct uwp_class_factory *factory );
 BOOL xaml_is_winui3( void );
 const WCHAR *xaml_dialect_window_class( void );
 const WCHAR *xaml_dialect_resource_dict_class( void );

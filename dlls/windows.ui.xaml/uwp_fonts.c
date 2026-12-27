@@ -471,11 +471,43 @@ static HRESULT WINAPI uwp_ff_factory_CreateInstanceWithName( void *iface, HSTRIN
     return hr;
 }
 
+/* Phase A4e: the FontFamily factory/composable vtbl wrappers route slots
+ * 0..2 through the dynamic factory's winrt_object flat core (canonical
+ * identity/agile arms, fixed 2/1 refs); class-specific IIDs, tracker arms,
+ * FTM and unknown IIDs fall back to uwp_cf_QI.  GetIids/RCN/TL quirks and
+ * the slot-6/slot-7 composable layout stay in the historical callbacks. */
+static HRESULT WINAPI uwp_ff_factory_QI( void *iface, REFIID iid, void **out )
+{
+    struct uwp_class_factory *f = uwp_cf_from_any( iface );
+    struct winrt_obj *core = uwp_dyn_factory_core( f );
+    HRESULT hr;
+
+    if (!out) return E_POINTER;
+    if (!core) return uwp_cf_QI( (IActivationFactory *)iface, iid, out );
+    hr = winrt_obj_qi( core, iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
+    return uwp_cf_QI( (IActivationFactory *)iface, iid, out );
+}
+
+static ULONG WINAPI uwp_ff_factory_AddRef( void *iface )
+{
+    struct winrt_obj *core = uwp_dyn_factory_core( uwp_cf_from_any( iface ) );
+    if (!core) return uwp_cf_AddRef( (IActivationFactory *)iface );
+    return winrt_obj_addref( core );
+}
+
+static ULONG WINAPI uwp_ff_factory_Release( void *iface )
+{
+    struct winrt_obj *core = uwp_dyn_factory_core( uwp_cf_from_any( iface ) );
+    if (!core) return uwp_cf_Release( (IActivationFactory *)iface );
+    return winrt_obj_release( core );
+}
+
 const void *uwp_font_family_factory_vtbl[16] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
+    [0] = uwp_ff_factory_QI,
+    [1] = uwp_ff_factory_AddRef,
+    [2] = uwp_ff_factory_Release,
     [3] = uwp_cf_GetIids,
     [4] = uwp_cf_GetRuntimeClassName,
     [5] = uwp_cf_GetTrustLevel,
@@ -492,9 +524,9 @@ const void *uwp_font_family_factory_vtbl[16] =
  * inner/instance registers (camera failfast exit 7 @4s). */
 const void *uwp_font_family_comp_act_vtbl[64] =
 {
-    [0] = uwp_cf_QI,
-    [1] = uwp_cf_AddRef,
-    [2] = uwp_cf_Release,
+    [0] = uwp_ff_factory_QI,
+    [1] = uwp_ff_factory_AddRef,
+    [2] = uwp_ff_factory_Release,
     [3] = uwp_cf_GetIids,
     [4] = uwp_cf_GetRuntimeClassName,
     [5] = uwp_cf_GetTrustLevel,
