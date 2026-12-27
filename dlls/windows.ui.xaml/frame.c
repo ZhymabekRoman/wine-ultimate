@@ -335,92 +335,112 @@ static inline struct xaml_frame *impl_from_frame( void *iface )
     return CONTAINING_RECORD( iface, struct xaml_frame, IInspectable_iface );
 }
 
+/* Phase D3: the frozen struct xaml_frame layout stays untouched; the dynamic
+ * frame instances run their QI/refcount through a trailing winrt_object.h flat
+ * core inside a file-local container.  Slot 0 is the canonical IInspectable
+ * face, the DependencyObject helper slot is served at its raw vtbl-pointer
+ * field offset, and the combase tracker arm keeps serving the wine tracker IID
+ * while tracker target, weak source and IMarshal stay rejected. */
+struct xaml_frame_ext
+{
+    struct xaml_frame frame;
+    struct winrt_obj core;
+};
+
+static inline struct xaml_frame_ext *frame_ext_from_frame( struct xaml_frame *impl )
+{
+    return CONTAINING_RECORD( impl, struct xaml_frame_ext, frame );
+}
+
+static void WINAPI frame_destroy( struct winrt_obj *obj )
+{
+    struct xaml_frame_ext *ext = CONTAINING_RECORD( obj, struct xaml_frame_ext, core );
+    struct xaml_frame *impl = &ext->frame;
+    int i;
+
+    for (i = 0; i < impl->prop_count; i++)
+        if (impl->props[i].value) IInspectable_Release( impl->props[i].value );
+    if (impl->visual) IDCompositionVisual_Release( impl->visual );
+    if (impl->content) IInspectable_Release( impl->content );
+    free( ext );
+}
+
+static const struct winrt_flat_face_entry frame_faces[] =
+{
+    { &IID_IFrame_UWP, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_INavigate_UWP, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IUIElement_UWP, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IUIElement_WinUI, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IFrameworkElement_UWP, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IFrameworkElement_WinUI, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IContentControl_UWP, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IContentControl_WinUI, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IUserControl, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IControl_g, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IControl_WinUI, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IGrid, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IPanel, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_ICanvas, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IStackPanel, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IBorder, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IButton, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IButtonBase, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IRowDefinition, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IColumnDefinition, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IDataTemplate_UWP, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IProgressRing, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IImage_WinUI, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IStyle, offsetof( struct xaml_frame, IInspectable_iface ) },
+    { &IID_IDependencyObject_UWP, offsetof( struct xaml_frame, IDependencyObject_iface ) },
+    { &IID_IDependencyObject_WinUI, offsetof( struct xaml_frame, IDependencyObject_iface ) },
+};
+static const GUID *const frame_reject_iids[] =
+{
+    &IID_IReferenceTrackerTarget,
+    &IID_IWeakReferenceSource,
+    &IID_IMarshal,
+};
+static const struct winrt_type frame_type =
+{
+    "Windows.UI.Xaml.Controls.Frame",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,
+    frame_destroy,
+    frame_reject_iids,
+    ARRAY_SIZE( frame_reject_iids ),
+    frame_faces,
+    ARRAY_SIZE( frame_faces ),
+};
+
 static HRESULT WINAPI frame_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
     struct xaml_frame *impl = impl_from_frame( iface );
+    struct xaml_frame_ext *ext = frame_ext_from_frame( impl );
+    HRESULT hr;
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
+    if (!out) return E_POINTER;
+    hr = winrt_obj_qi( &ext->core, iface, iid, out );
+    if (hr == E_NOINTERFACE &&
+        (IsEqualGUID( iid, &IID_IDCompositionVisual ) ||
+         IsEqualGUID( iid, &IID_IDCompositionVisual2 )) &&
+        impl->visual)
     {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_WinUI ) ||
-        IsEqualGUID( iid, &IID_IWeakReferenceSource ) ||
-        IsEqualGUID( iid, &IID_IMarshal ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDependencyObject_UWP ) ||
-        IsEqualGUID( iid, &IID_IDependencyObject_WinUI ))
-    {
-        *out = &impl->IDependencyObject_iface;
-        IInspectable_AddRef( &impl->IInspectable_iface );
+        *out = impl->visual;
+        IDCompositionVisual_AddRef( impl->visual );
         return S_OK;
     }
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IFrame_UWP ) ||
-        IsEqualGUID( iid, &IID_INavigate_UWP ) ||
-        IsEqualGUID( iid, &IID_IUIElement_UWP ) ||
-        IsEqualGUID( iid, &IID_IUIElement_WinUI ) ||
-        IsEqualGUID( iid, &IID_IFrameworkElement_UWP ) ||
-        IsEqualGUID( iid, &IID_IFrameworkElement_WinUI ) ||
-        IsEqualGUID( iid, &IID_IContentControl_UWP ) ||
-        IsEqualGUID( iid, &IID_IContentControl_WinUI ) ||
-        IsEqualGUID( iid, &IID_IUserControl ) ||
-        IsEqualGUID( iid, &IID_IControl_g ) ||
-        IsEqualGUID( iid, &IID_IControl_WinUI ) ||
-        IsEqualGUID( iid, &IID_IGrid ) ||
-        IsEqualGUID( iid, &IID_IPanel ) ||
-        IsEqualGUID( iid, &IID_ICanvas ) ||
-        IsEqualGUID( iid, &IID_IStackPanel ) ||
-        IsEqualGUID( iid, &IID_IBorder ) ||
-        IsEqualGUID( iid, &IID_IButton ) ||
-        IsEqualGUID( iid, &IID_IButtonBase ) ||
-        IsEqualGUID( iid, &IID_IRowDefinition ) ||
-        IsEqualGUID( iid, &IID_IColumnDefinition ) ||
-        IsEqualGUID( iid, &IID_IDataTemplate_UWP ) ||
-        IsEqualGUID( iid, &IID_IProgressRing ) ||
-        IsEqualGUID( iid, &IID_IImage_WinUI ) ||
-        IsEqualGUID( iid, &IID_IStyle ))
-    {
-        *out = &impl->IInspectable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDCompositionVisual ) ||
-        IsEqualGUID( iid, &IID_IDCompositionVisual2 ))
-    {
-        if (impl->visual)
-        {
-            *out = impl->visual;
-            IDCompositionVisual_AddRef( impl->visual );
-            return S_OK;
-        }
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return hr;
 }
 
 static ULONG WINAPI frame_AddRef( IInspectable *iface )
 {
     struct xaml_frame *impl = impl_from_frame( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    struct xaml_frame_ext *ext = frame_ext_from_frame( impl );
+    ULONG ref = winrt_obj_addref( &ext->core );
     TRACE( "iface %p ref %lu.\n", iface, ref );
     return ref;
 }
@@ -428,17 +448,9 @@ static ULONG WINAPI frame_AddRef( IInspectable *iface )
 static ULONG WINAPI frame_Release( IInspectable *iface )
 {
     struct xaml_frame *impl = impl_from_frame( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    struct xaml_frame_ext *ext = frame_ext_from_frame( impl );
+    ULONG ref = winrt_obj_release( &ext->core );
     TRACE( "iface %p ref %lu.\n", iface, ref );
-    if (!ref)
-    {
-        int i;
-        for (i = 0; i < impl->prop_count; i++)
-            if (impl->props[i].value) IInspectable_Release( impl->props[i].value );
-        if (impl->visual) IDCompositionVisual_Release( impl->visual );
-        if (impl->content) IInspectable_Release( impl->content );
-        free( impl );
-    }
     return ref;
 }
 
@@ -747,15 +759,18 @@ static const void *frame_depobj_vtbl[] =
 
 static HRESULT frame_create( IInspectable *outer, IInspectable **inner, void **instance )
 {
+    struct xaml_frame_ext *ext;
     struct xaml_frame *impl;
 
     if (!instance) return E_POINTER;
-    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
+    if (!(ext = calloc( 1, sizeof(*ext) ))) return E_OUTOFMEMORY;
+    impl = &ext->frame;
 
     impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)frame_vtbl;
     impl->IDependencyObject_iface = frame_depobj_vtbl;
     impl->ref = 1;
     impl->outer = outer;
+    winrt_obj_init_flat_refs( &ext->core, &frame_type, &impl->IInspectable_iface, 1 );
     xaml_create_dcomp_visual( &impl->visual );
 
     if (inner)
@@ -1115,6 +1130,88 @@ struct xaml_page
     int prop_count;
 };
 
+/* Phase D3: struct xaml_page keeps its frozen layout; heap page instances run
+ * through a trailing winrt_object.h flat core in a file-local container.
+ * Slot 0 is the canonical IInspectable face, IDependencyObject_iface and the
+ * embedded weak-source face are served at their frozen field offsets, and the
+ * wine tracker IID / tracker target / IMarshal stay rejected (no tracker arm
+ * on Page).  page_ws/page_wr keep their custom WeakReference vtbls and outer
+ * Resolve forwarding, now sharing the winrt core refcount. */
+struct xaml_page_ext
+{
+    struct xaml_page page;
+    struct winrt_obj core;
+};
+
+static inline struct xaml_page_ext *page_ext_from_page( struct xaml_page *impl )
+{
+    return CONTAINING_RECORD( impl, struct xaml_page_ext, page );
+}
+
+static void WINAPI page_destroy( struct winrt_obj *obj )
+{
+    struct xaml_page_ext *ext = CONTAINING_RECORD( obj, struct xaml_page_ext, core );
+    struct xaml_page *impl = &ext->page;
+    int i;
+
+    for (i = 0; i < impl->prop_count; i++)
+        if (impl->props[i].value) IInspectable_Release( impl->props[i].value );
+    if (impl->visual) IDCompositionVisual_Release( impl->visual );
+    if (impl->content) IInspectable_Release( impl->content );
+    free( ext );
+}
+
+static const struct winrt_flat_face_entry page_faces[] =
+{
+    { &IID_IFrame_UWP, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_INavigate_UWP, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IUIElement_UWP, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IUIElement_WinUI, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IFrameworkElement_UWP, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IFrameworkElement_WinUI, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IContentControl_UWP, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IContentControl_WinUI, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IUserControl, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IControl_g, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IControl_WinUI, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IGrid, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IPanel, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_ICanvas, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IStackPanel, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IBorder, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IButton, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IButtonBase, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IRowDefinition, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IColumnDefinition, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IDataTemplate_UWP, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IProgressRing, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IImage_WinUI, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IStyle, offsetof( struct xaml_page, IInspectable_iface ) },
+    { &IID_IDependencyObject_UWP, offsetof( struct xaml_page, IDependencyObject_iface ) },
+    { &IID_IDependencyObject_WinUI, offsetof( struct xaml_page, IDependencyObject_iface ) },
+    { &IID_IWeakReferenceSource, offsetof( struct xaml_page, IWeakReferenceSource_iface ) },
+};
+static const GUID *const page_reject_iids[] =
+{
+    &IID_IReferenceTracker,
+    &IID_IReferenceTrackerTarget,
+    &IID_IReferenceTrackerTarget_WinUI,
+    &IID_IMarshal,
+};
+static const struct winrt_type page_type =
+{
+    "Windows.UI.Xaml.Controls.Page",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,
+    page_destroy,
+    page_reject_iids,
+    ARRAY_SIZE( page_reject_iids ),
+    page_faces,
+    ARRAY_SIZE( page_faces ),
+};
+
 static inline struct xaml_page *impl_from_page( void *iface )
 {
     return CONTAINING_RECORD( iface, struct xaml_page, IInspectable_iface );
@@ -1258,100 +1355,37 @@ static const void *page_depobj_vtbl[] =
 static HRESULT WINAPI page_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
     struct xaml_page *impl = impl_from_page( iface );
+    struct xaml_page_ext *ext = page_ext_from_page( impl );
+    HRESULT hr;
+
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_WinUI ) ||
-        IsEqualGUID( iid, &IID_IMarshal ))
+    if (!out) return E_POINTER;
+    hr = winrt_obj_qi( &ext->core, iface, iid, out );
+    if (hr == E_NOINTERFACE &&
+        (IsEqualGUID( iid, &IID_IDCompositionVisual ) ||
+         IsEqualGUID( iid, &IID_IDCompositionVisual2 )) &&
+        impl->visual)
     {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-
-    if (IsEqualGUID( iid, &IID_IWeakReferenceSource ))
-    {
-        *out = &impl->IWeakReferenceSource_iface;
-        IInspectable_AddRef( &impl->IInspectable_iface );
+        *out = impl->visual;
+        IDCompositionVisual_AddRef( impl->visual );
         return S_OK;
     }
-
-    if (IsEqualGUID( iid, &IID_IDependencyObject_UWP ) ||
-        IsEqualGUID( iid, &IID_IDependencyObject_WinUI ))
-    {
-        *out = &impl->IDependencyObject_iface;
-        IInspectable_AddRef( &impl->IInspectable_iface );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IFrame_UWP ) ||
-        IsEqualGUID( iid, &IID_INavigate_UWP ) ||
-        IsEqualGUID( iid, &IID_IUIElement_UWP ) ||
-        IsEqualGUID( iid, &IID_IUIElement_WinUI ) ||
-        IsEqualGUID( iid, &IID_IFrameworkElement_UWP ) ||
-        IsEqualGUID( iid, &IID_IFrameworkElement_WinUI ) ||
-        IsEqualGUID( iid, &IID_IContentControl_UWP ) ||
-        IsEqualGUID( iid, &IID_IContentControl_WinUI ) ||
-        IsEqualGUID( iid, &IID_IUserControl ) ||
-        IsEqualGUID( iid, &IID_IControl_g ) ||
-        IsEqualGUID( iid, &IID_IControl_WinUI ) ||
-        IsEqualGUID( iid, &IID_IGrid ) ||
-        IsEqualGUID( iid, &IID_IPanel ) ||
-        IsEqualGUID( iid, &IID_ICanvas ) ||
-        IsEqualGUID( iid, &IID_IStackPanel ) ||
-        IsEqualGUID( iid, &IID_IBorder ) ||
-        IsEqualGUID( iid, &IID_IButton ) ||
-        IsEqualGUID( iid, &IID_IButtonBase ) ||
-        IsEqualGUID( iid, &IID_IRowDefinition ) ||
-        IsEqualGUID( iid, &IID_IColumnDefinition ) ||
-        IsEqualGUID( iid, &IID_IDataTemplate_UWP ) ||
-        IsEqualGUID( iid, &IID_IProgressRing ) ||
-        IsEqualGUID( iid, &IID_IImage_WinUI ) ||
-        IsEqualGUID( iid, &IID_IStyle ))
-    {
-        *out = &impl->IInspectable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_IDCompositionVisual ) ||
-        IsEqualGUID( iid, &IID_IDCompositionVisual2 ))
-    {
-        if (impl->visual)
-        {
-            *out = impl->visual;
-            IDCompositionVisual_AddRef( impl->visual );
-            return S_OK;
-        }
-    }
-
-    *out = NULL;
-    return E_NOINTERFACE;
+    return hr;
 }
 
 static ULONG WINAPI page_AddRef( IInspectable *iface )
 {
     struct xaml_page *impl = impl_from_page( iface );
-    return InterlockedIncrement( &impl->ref );
+    struct xaml_page_ext *ext = page_ext_from_page( impl );
+    return winrt_obj_addref( &ext->core );
 }
 
 static ULONG WINAPI page_Release( IInspectable *iface )
 {
     struct xaml_page *impl = impl_from_page( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        int i;
-        for (i = 0; i < impl->prop_count; i++)
-            if (impl->props[i].value) IInspectable_Release( impl->props[i].value );
-        if (impl->visual) IDCompositionVisual_Release( impl->visual );
-        if (impl->content) IInspectable_Release( impl->content );
-        free( impl );
-    }
-    return ref;
+    struct xaml_page_ext *ext = page_ext_from_page( impl );
+    return winrt_obj_release( &ext->core );
 }
 
 static HRESULT WINAPI page_GetIids( IInspectable *iface, ULONG *count, IID **iids )
@@ -1462,10 +1496,12 @@ static const IWeakReferenceVtbl page_wr_vtbl =
 
 static HRESULT page_create( IInspectable *outer, IInspectable **inner, void **instance )
 {
+    struct xaml_page_ext *ext;
     struct xaml_page *impl;
 
     if (!instance) return E_POINTER;
-    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
+    if (!(ext = calloc( 1, sizeof(*ext) ))) return E_OUTOFMEMORY;
+    impl = &ext->page;
 
     impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)page_vtbl;
     impl->IDependencyObject_iface = page_depobj_vtbl;
@@ -1473,6 +1509,7 @@ static HRESULT page_create( IInspectable *outer, IInspectable **inner, void **in
     impl->IWeakReference_iface.lpVtbl = &page_wr_vtbl;
     impl->ref = 1;
     impl->outer = outer;
+    winrt_obj_init_flat_refs( &ext->core, &page_type, &impl->IInspectable_iface, 1 );
     xaml_create_dcomp_visual( &impl->visual );
 
     if (inner)
@@ -1661,6 +1698,31 @@ static struct page_factory page_factory_obj =
 };
 
 IActivationFactory *page_factory = &page_factory_obj.IActivationFactory_iface;
+
+/* Phase D3 test hook: exposes fresh Frame/Page instances for face-QI parity
+ * tests.  kind 0 creates a Frame, kind 1 a Page, kind 2 a Page aggregated
+ * onto the static DependencyProperty token object as its outer. */
+void * WINAPI uwp_test_xaml_frame_helper( UINT32 kind )
+{
+    IInspectable *inst = NULL;
+    HRESULT hr;
+
+    switch (kind)
+    {
+    case 0:
+        hr = frame_create( NULL, NULL, (void **)&inst );
+        break;
+    case 1:
+        hr = page_create( NULL, NULL, (void **)&inst );
+        break;
+    case 2:
+        hr = page_create( &xaml_dp_token_obj.IInspectable_iface, NULL, (void **)&inst );
+        break;
+    default:
+        return NULL;
+    }
+    return SUCCEEDED(hr) ? inst : NULL;
+}
 
 /* Phase A4d: initialize the frame/page/statics flat cores. */
 void frame_objects_init( void )

@@ -18076,6 +18076,496 @@ static void test_WinrtCoreApplicationQi(void)
     }
 }
 
+static void test_WinrtCoreFramePageQi(void)
+{
+    static const GUID IID_IFrame_UWP_t =
+        { 0x68ea500b, 0x3fe9, 0x4735, { 0xb6, 0xa0, 0xe7, 0x60, 0x19, 0x33, 0xb0, 0x89 } };
+    static const GUID IID_INavigate_UWP_t =
+        { 0xbf2195a9, 0xf4ea, 0x4336, { 0x97, 0x7c, 0xf8, 0xfc, 0xf7, 0x8b, 0x0d, 0x9e } };
+    static const GUID IID_IDependencyObject_UWP_t =
+        { 0x5c526665, 0xf60e, 0x4912, { 0xaf, 0x59, 0x5f, 0xe0, 0x68, 0x0f, 0x08, 0x9d } };
+    static const GUID IID_IDependencyObject_WinUI_t =
+        { 0xe7beaee7, 0x160e, 0x50f7, { 0x87, 0x89, 0xd6, 0x34, 0x63, 0xf9, 0x79, 0xfa } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IWeakReference_t =
+        { 0x00000037, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IDCompositionVisual_t =
+        { 0x4d93059d, 0x097b, 0x4651, { 0x9a, 0x60, 0xf0, 0xf2, 0x51, 0x16, 0xe2, 0xf3 } };
+    static const GUID IID_IDCompositionVisual2_t =
+        { 0xe8de1639, 0x4331, 0x4b26, { 0xbc, 0x5f, 0x6a, 0x32, 0x1d, 0x34, 0x7a, 0x85 } };
+    static const GUID bogus_app_iid =
+        { 0x7c2a5d14, 0x9e88, 0x4b37, { 0x95, 0x60, 0xd4, 0x1a, 0x2f, 0x0e, 0x73, 0xc9 } };
+    struct test_fp_head
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    struct test_fp_ws_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetWeakReference)( void *, void ** );
+    };
+    struct test_fp_wr_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *Resolve)( void *, REFIID, void ** );
+    };
+    typedef void * (WINAPI *p_frame_helper_fn)( UINT32 );
+    typedef void * (WINAPI *p_void_fn)( void );
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    p_frame_helper_fn p_helper;
+    p_void_fn p_frame_hook, p_page_hook, p_token_hook;
+    void *frame = NULL, *page = NULL, *page2 = NULL, *token = NULL;
+    void *face = NULL, *dep = NULL, *dep2 = NULL, *ws = NULL, *wr = NULL, *resolved = NULL;
+    const struct test_fp_head *hvt = NULL, *dvt = NULL;
+    const struct test_fp_ws_vtbl *wsvt = NULL;
+    const struct test_fp_wr_vtbl *wrvt = NULL;
+    const void *vtbl;
+    ULONG add1, add2, rel1, rel2, count;
+    IID *iids;
+    HSTRING name;
+    const WCHAR *raw;
+    TrustLevel level;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_helper = (p_frame_helper_fn)GetProcAddress( hmod, "uwp_test_xaml_frame_helper" );
+    ok( !!p_helper, "uwp_test_xaml_frame_helper not exported\n" );
+    p_frame_hook = (p_void_fn)GetProcAddress( hmod, "uwp_test_frame_factory" );
+    p_page_hook = (p_void_fn)GetProcAddress( hmod, "uwp_test_page_factory" );
+    p_token_hook = (p_void_fn)GetProcAddress( hmod, "uwp_test_xaml_dp_token" );
+    ok( !!p_frame_hook && !!p_page_hook && !!p_token_hook,
+        "frame/page/token hooks %p/%p/%p.\n", (void *)p_frame_hook, (void *)p_page_hook,
+        (void *)p_token_hook );
+    if (!p_helper) return;
+
+    /* ---- Frame instance: FLAT|AGILE dynamic core, frozen layout ---- */
+    frame = p_helper( 0 );
+    ok( frame != NULL, "frame helper NULL.\n" );
+    if (frame)
+    {
+        static const GUID *served[] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject,
+            &IID_IFrame_UWP_t, &IID_INavigate_UWP_t,
+        };
+        unsigned int i;
+
+        hvt = *(const struct test_fp_head * const *)frame;
+        ok( hvt && hvt->QueryInterface && hvt->AddRef && hvt->Release &&
+            hvt->GetIids && hvt->GetRuntimeClassName && hvt->GetTrustLevel,
+            "frame head vtbl %p.\n", (void *)hvt );
+        vtbl = *(const void * const **)frame;
+        ok( vtbl && ((const void * const *)vtbl)[0] && ((const void * const *)vtbl)[1] &&
+            ((const void * const *)vtbl)[2] && ((const void * const *)vtbl)[3] &&
+            ((const void * const *)vtbl)[4] && ((const void * const *)vtbl)[5],
+            "frame head slot map %p.\n", vtbl );
+        if (!hvt || !hvt->QueryInterface) goto frame_done;
+
+        for (i = 0; i < ARRAY_SIZE(served); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = hvt->QueryInterface( frame, served[i], &face );
+            ok( hr == S_OK && face == frame, "frame arm %u hr %#lx face %p.\n", i, hr, face );
+            if (SUCCEEDED( hr ) && face == frame) hvt->Release( face );
+        }
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( frame, &IID_IReferenceTracker_wine, &face );
+        ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "frame tracker arm hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( frame, &IID_IReferenceTrackerTarget_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "frame tracker target hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( frame, &IID_IWeakReferenceSource_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "frame weak source reject hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( frame, &IID_IMarshal, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "frame marshal reject hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( frame, &bogus_app_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "frame bogus hr %#lx face %p.\n", hr, face );
+        hr = hvt->QueryInterface( frame, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "frame null-out hr %#lx.\n", hr );
+
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( frame, &IID_IDCompositionVisual_t, &face );
+        ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "frame visual arm hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( frame, &IID_IDCompositionVisual2_t, &face );
+        ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "frame visual2 arm hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = hvt->GetIids( frame, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "frame GetIids hr %#lx cnt %lu.\n", hr, count );
+        name = NULL;
+        hr = hvt->GetRuntimeClassName( frame, &name );
+        raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+        ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Controls.Frame" ),
+            "frame RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( raw ) );
+        if (name) WindowsDeleteString( name );
+        level = 0xdeadbeef;
+        hr = hvt->GetTrustLevel( frame, &level );
+        ok( hr == S_OK && level == BaseTrust, "frame TL hr %#lx lvl %d.\n", hr, level );
+
+        /* DependencyObject helper face keeps its raw vtbl-pointer slot. */
+        dep = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( frame, &IID_IDependencyObject_UWP_t, &dep );
+        ok( hr == S_OK && dep != NULL && dep != (void *)0xdeadbeef && dep != frame,
+            "frame depobj QI hr %#lx dep %p.\n", hr, dep );
+        if (SUCCEEDED( hr ) && dep && dep != (void *)0xdeadbeef)
+        {
+            dep2 = (void *)0xdeadbeef;
+            hr = hvt->QueryInterface( frame, &IID_IDependencyObject_WinUI_t, &dep2 );
+            ok( hr == S_OK && dep2 == dep, "frame depobj WinUI alias hr %#lx dep %p.\n", hr, dep );
+            if (SUCCEEDED( hr ) && dep2 == dep)
+            {
+                dvt = *(const struct test_fp_head * const *)dep;
+                ok( dvt && dvt->QueryInterface && dvt->AddRef && dvt->Release &&
+                    dvt->GetIids && dvt->GetRuntimeClassName && dvt->GetTrustLevel,
+                    "frame depobj vtbl %p.\n", (void *)dvt );
+                vtbl = *(const void * const **)dep;
+                ok( vtbl && ((const void * const *)vtbl)[5] && ((const void * const *)vtbl)[13],
+                    "frame depobj slot map %p.\n", vtbl );
+                if (dvt && dvt->Release)
+                {
+                    face = (void *)0xdeadbeef;
+                    hr = dvt->QueryInterface( dep, &IID_IUnknown, &face );
+                    ok( hr == S_OK && face == frame, "frame depobj->IUnknown hr %#lx face %p.\n", hr, face );
+                    if (SUCCEEDED( hr ) && face) hvt->Release( face );
+                    add1 = dvt->AddRef( dep );
+                    rel1 = dvt->Release( dep );
+                    ok( add1 == rel1 + 1, "frame depobj shared refs %lu/%lu.\n", add1, rel1 );
+                    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+                    hr = dvt->GetIids( dep, &count, &iids );
+                    ok( hr == S_OK && count == 0 && iids == NULL,
+                        "frame depobj GetIids hr %#lx cnt %lu.\n", hr, count );
+                    name = NULL;
+                    hr = dvt->GetRuntimeClassName( dep, &name );
+                    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+                    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Controls.Frame" ),
+                        "frame depobj RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( raw ) );
+                    if (name) WindowsDeleteString( name );
+                    level = 0xdeadbeef;
+                    hr = dvt->GetTrustLevel( dep, &level );
+                    ok( hr == S_OK && level == BaseTrust, "frame depobj TL hr %#lx lvl %d.\n", hr, level );
+                }
+                dvt->Release( dep2 );
+            }
+            dvt = *(const struct test_fp_head * const *)dep;
+            if (dvt && dvt->Release) dvt->Release( dep );
+        }
+
+        /* refcount contract: dynamic refs 1, balanced AddRef/Release. */
+        add1 = hvt->AddRef( frame );
+        add2 = hvt->AddRef( frame );
+        rel1 = hvt->Release( frame );
+        rel2 = hvt->Release( frame );
+        ok( add1 == 2 && add2 == 3 && rel1 == 2 && rel2 == 1,
+            "frame refs %lu/%lu/%lu/%lu.\n", add1, add2, rel1, rel2 );
+    }
+frame_done:
+    if (frame)
+    {
+        hvt = *(const struct test_fp_head * const *)frame;
+        if (hvt && hvt->Release) hvt->Release( frame );
+    }
+
+    /* ---- Page instance: frozen layout + flat core + weak helpers ---- */
+    page = p_helper( 1 );
+    ok( page != NULL, "page helper NULL.\n" );
+    if (page)
+    {
+        static const GUID *served[] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject,
+            &IID_IFrame_UWP_t, &IID_INavigate_UWP_t,
+        };
+        unsigned int i;
+
+        hvt = *(const struct test_fp_head * const *)page;
+        ok( hvt && hvt->QueryInterface && hvt->AddRef && hvt->Release &&
+            hvt->GetIids && hvt->GetRuntimeClassName && hvt->GetTrustLevel,
+            "page head vtbl %p.\n", (void *)hvt );
+        vtbl = *(const void * const **)page;
+        ok( vtbl && ((const void * const *)vtbl)[0] && ((const void * const *)vtbl)[1] &&
+            ((const void * const *)vtbl)[2] && ((const void * const *)vtbl)[3] &&
+            ((const void * const *)vtbl)[4] && ((const void * const *)vtbl)[5],
+            "page head slot map %p.\n", vtbl );
+        if (!hvt || !hvt->QueryInterface) goto page_done;
+
+        for (i = 0; i < ARRAY_SIZE(served); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = hvt->QueryInterface( page, served[i], &face );
+            ok( hr == S_OK && face == page, "page arm %u hr %#lx face %p.\n", i, hr, face );
+            if (SUCCEEDED( hr ) && face == page) hvt->Release( face );
+        }
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( page, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "page tracker reject hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( page, &IID_IReferenceTrackerTarget_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "page tracker target hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( page, &IID_IMarshal, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "page marshal reject hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( page, &IID_IWeakReference_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "page weakref reject hr %#lx face %p.\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( page, &bogus_app_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "page bogus hr %#lx face %p.\n", hr, face );
+        hr = hvt->QueryInterface( page, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "page null-out hr %#lx.\n", hr );
+
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( page, &IID_IDCompositionVisual_t, &face );
+        ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "page visual arm hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( page, &IID_IDCompositionVisual2_t, &face );
+        ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "page visual2 arm hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = hvt->GetIids( page, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "page GetIids hr %#lx cnt %lu.\n", hr, count );
+        name = NULL;
+        hr = hvt->GetRuntimeClassName( page, &name );
+        raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+        ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Controls.Page" ),
+            "page RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( raw ) );
+        if (name) WindowsDeleteString( name );
+        level = 0xdeadbeef;
+        hr = hvt->GetTrustLevel( page, &level );
+        ok( hr == S_OK && level == BaseTrust, "page TL hr %#lx lvl %d.\n", hr, level );
+
+        dep = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( page, &IID_IDependencyObject_UWP_t, &dep );
+        ok( hr == S_OK && dep != NULL && dep != (void *)0xdeadbeef && dep != page,
+            "page depobj QI hr %#lx dep %p.\n", hr, dep );
+        if (SUCCEEDED( hr ) && dep && dep != (void *)0xdeadbeef)
+        {
+            dvt = *(const struct test_fp_head * const *)dep;
+            ok( dvt && dvt->QueryInterface && dvt->AddRef && dvt->Release &&
+                dvt->GetIids && dvt->GetRuntimeClassName && dvt->GetTrustLevel,
+                "page depobj vtbl %p.\n", (void *)dvt );
+            if (dvt && dvt->QueryInterface)
+            {
+                dep2 = (void *)0xdeadbeef;
+                hr = dvt->QueryInterface( dep, &IID_IDependencyObject_WinUI_t, &dep2 );
+                ok( hr == S_OK && dep2 == dep, "page depobj WinUI alias hr %#lx dep %p.\n", hr, dep );
+                if (SUCCEEDED( hr ) && dep2 == dep)
+                {
+                    face = (void *)0xdeadbeef;
+                    hr = dvt->QueryInterface( dep, &IID_IUnknown, &face );
+                    ok( hr == S_OK && face == page, "page depobj->IUnknown hr %#lx face %p.\n", hr, face );
+                    if (SUCCEEDED( hr ) && face) hvt->Release( face );
+                }
+                add1 = dvt->AddRef( dep );
+                rel1 = dvt->Release( dep );
+                ok( add1 == rel1 + 1, "page depobj shared refs %lu/%lu.\n", add1, rel1 );
+                count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+                hr = dvt->GetIids( dep, &count, &iids );
+                ok( hr == S_OK && count == 0 && iids == NULL,
+                    "page depobj GetIids hr %#lx cnt %lu.\n", hr, count );
+                name = NULL;
+                hr = dvt->GetRuntimeClassName( dep, &name );
+                raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+                ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Controls.Page" ),
+                    "page depobj RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( raw ) );
+                if (name) WindowsDeleteString( name );
+                level = 0xdeadbeef;
+                hr = dvt->GetTrustLevel( dep, &level );
+                ok( hr == S_OK && level == BaseTrust, "page depobj TL hr %#lx lvl %d.\n", hr, level );
+            }
+            if (dep2 && dep2 == dep) dvt->Release( dep2 );
+            dvt->Release( dep );
+        }
+
+        /* Weak-source helper face (page_ws) shares the page core refcount. */
+        ws = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( page, &IID_IWeakReferenceSource_t, &ws );
+        ok( hr == S_OK && ws != NULL && ws != (void *)0xdeadbeef && ws != page,
+            "page weak source QI hr %#lx ws %p.\n", hr, ws );
+        if (SUCCEEDED( hr ) && ws && ws != (void *)0xdeadbeef)
+        {
+            wsvt = *(const struct test_fp_ws_vtbl * const *)ws;
+            ok( wsvt && wsvt->QueryInterface && wsvt->AddRef &&
+                wsvt->Release && wsvt->GetWeakReference,
+                "page ws vtbl %p.\n", (void *)wsvt );
+            vtbl = *(const void * const **)ws;
+            ok( vtbl && ((const void * const *)vtbl)[3],
+                "page ws slot map %p.\n", vtbl );
+            if (wsvt && wsvt->QueryInterface)
+            {
+                face = (void *)0xdeadbeef;
+                hr = wsvt->QueryInterface( ws, &IID_IUnknown, &face );
+                ok( hr == S_OK && face == page, "page ws->IUnknown hr %#lx face %p.\n", hr, face );
+                if (SUCCEEDED( hr ) && face) hvt->Release( face );
+                face = (void *)0xdeadbeef;
+                hr = wsvt->QueryInterface( ws, &bogus_app_iid, &face );
+                ok( hr == E_NOINTERFACE && face == NULL, "page ws bogus hr %#lx face %p.\n", hr, face );
+                add1 = wsvt->AddRef( ws );
+                rel1 = wsvt->Release( ws );
+                ok( add1 == rel1 + 1, "page ws shared refs %lu/%lu.\n", add1, rel1 );
+
+                wr = NULL;
+                hr = wsvt->GetWeakReference( ws, &wr );
+                ok( hr == S_OK && wr != NULL && wr != page && wr != ws,
+                    "page ws GetWeakReference hr %#lx wr %p.\n", hr, wr );
+                if (SUCCEEDED( hr ) && wr)
+                {
+                    wrvt = *(const struct test_fp_wr_vtbl * const *)wr;
+                    ok( wrvt && wrvt->QueryInterface && wrvt->AddRef &&
+                        wrvt->Release && wrvt->Resolve,
+                        "page wr vtbl %p.\n", (void *)wrvt );
+                    vtbl = *(const void * const **)wr;
+                    ok( vtbl && ((const void * const *)vtbl)[3],
+                        "page wr slot map %p.\n", vtbl );
+                    if (wrvt && wrvt->QueryInterface && wrvt->Resolve)
+                    {
+                        static const GUID *warm[] = { &IID_IUnknown, &IID_IWeakReference_t };
+                        unsigned int k;
+                        for (k = 0; k < ARRAY_SIZE(warm); k++)
+                        {
+                            face = (void *)0xdeadbeef;
+                            hr = wrvt->QueryInterface( wr, warm[k], &face );
+                            ok( hr == S_OK && face == wr, "page wr arm %u hr %#lx face %p.\n",
+                                k, hr, face );
+                            if (SUCCEEDED( hr ) && face == wr) wrvt->Release( face );
+                        }
+                        face = (void *)0xdeadbeef;
+                        hr = wrvt->QueryInterface( wr, &bogus_app_iid, &face );
+                        ok( hr == E_NOINTERFACE && face == NULL, "page wr bogus hr %#lx face %p.\n",
+                            hr, face );
+
+                        resolved = (void *)0xdeadbeef;
+                        hr = wrvt->Resolve( wr, &IID_IInspectable, &resolved );
+                        ok( hr == S_OK && resolved == page,
+                            "page wr Resolve IInspectable hr %#lx res %p.\n", hr, resolved );
+                        if (SUCCEEDED( hr ) && resolved && resolved != (void *)0xdeadbeef)
+                            hvt->Release( resolved );
+                        resolved = (void *)0xdeadbeef;
+                        hr = wrvt->Resolve( wr, &IID_IFrame_UWP_t, &resolved );
+                        ok( hr == S_OK && resolved == page,
+                            "page wr Resolve Frame hr %#lx res %p.\n", hr, resolved );
+                        if (SUCCEEDED( hr ) && resolved && resolved != (void *)0xdeadbeef)
+                            hvt->Release( resolved );
+                        resolved = (void *)0xdeadbeef;
+                        hr = wrvt->Resolve( wr, &IID_IWeakReferenceSource_t, &resolved );
+                        ok( hr == S_OK && resolved == ws,
+                            "page wr Resolve weak source hr %#lx res %p.\n", hr, resolved );
+                        if (SUCCEEDED( hr ) && resolved && resolved != (void *)0xdeadbeef)
+                            wsvt->Release( resolved );
+                        resolved = (void *)0xdeadbeef;
+                        hr = wrvt->Resolve( wr, &bogus_app_iid, &resolved );
+                        ok( hr == E_NOINTERFACE && resolved == NULL,
+                            "page wr Resolve bogus hr %#lx res %p.\n", hr, resolved );
+                    }
+                    wrvt->Release( wr );
+                }
+            }
+            wsvt->Release( ws );
+        }
+
+        /* refcount contract after weak-source/weak-ref balances: ref 1. */
+        add1 = hvt->AddRef( page );
+        add2 = hvt->AddRef( page );
+        rel1 = hvt->Release( page );
+        rel2 = hvt->Release( page );
+        ok( add1 == 2 && add2 == 3 && rel1 == 2 && rel2 == 1,
+            "page refs %lu/%lu/%lu/%lu.\n", add1, add2, rel1, rel2 );
+    }
+page_done:
+    if (page)
+    {
+        hvt = *(const struct test_fp_head * const *)page;
+        if (hvt && hvt->Release) hvt->Release( page );
+    }
+
+    /* ---- Page with static outer: weak Resolve forwards to outer QI ---- */
+    page2 = p_helper( 2 );
+    ok( page2 != NULL, "page2 helper NULL.\n" );
+    token = p_token_hook ? p_token_hook() : NULL;
+    ok( token != NULL, "dp token hook result %p.\n", token );
+    if (page2 && token)
+    {
+        hvt = *(const struct test_fp_head * const *)page2;
+        ws = NULL;
+        hr = hvt->QueryInterface( page2, &IID_IWeakReferenceSource_t, &ws );
+        ok( hr == S_OK && ws != NULL && ws != page2, "page2 ws QI hr %#lx ws %p.\n", hr, ws );
+        if (SUCCEEDED( hr ) && ws)
+        {
+            wsvt = *(const struct test_fp_ws_vtbl * const *)ws;
+            wr = NULL;
+            hr = wsvt->GetWeakReference( ws, &wr );
+            ok( hr == S_OK && wr != NULL, "page2 wr hr %#lx wr %p.\n", hr, wr );
+            if (SUCCEEDED( hr ) && wr)
+            {
+                wrvt = *(const struct test_fp_wr_vtbl * const *)wr;
+                resolved = (void *)0xdeadbeef;
+                hr = wrvt->Resolve( wr, &bogus_app_iid, &resolved );
+                ok( hr == S_OK && resolved == token,
+                    "page2 outer Resolve bogus hr %#lx res %p token %p.\n", hr, resolved, token );
+                resolved = (void *)0xdeadbeef;
+                hr = wrvt->Resolve( wr, &IID_IFrame_UWP_t, &resolved );
+                ok( hr == S_OK && resolved == token,
+                    "page2 outer Resolve Frame hr %#lx res %p token %p.\n", hr, resolved, token );
+                wrvt->Release( wr );
+            }
+            wsvt->Release( ws );
+        }
+        hvt->Release( page2 );
+    }
+
+    /* ---- Factory hooks stay fixed 2/1 with empty GetIids ---- */
+    if (p_frame_hook && p_page_hook)
+    {
+        void *factories[2];
+        unsigned int i;
+        factories[0] = p_frame_hook();
+        factories[1] = p_page_hook();
+        for (i = 0; i < 2; i++)
+        {
+            void *fac = factories[i];
+            ok( fac != NULL, "factory hook %u NULL.\n", i );
+            if (!fac) continue;
+            hvt = *(const struct test_fp_head * const *)fac;
+            add1 = hvt->AddRef( fac );
+            add2 = hvt->AddRef( fac );
+            rel1 = hvt->Release( fac );
+            rel2 = hvt->Release( fac );
+            ok( add1 == 2 && add2 == 2 && rel1 == 1 && rel2 == 1,
+                "factory %u fixed refs %lu/%lu/%lu/%lu.\n", i, add1, add2, rel1, rel2 );
+            count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr = hvt->GetIids( fac, &count, &iids );
+            ok( hr == S_OK && count == 0 && iids == NULL, "factory %u GetIids hr %#lx cnt %lu.\n",
+                i, hr, count );
+        }
+    }
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -18147,6 +18637,7 @@ START_TEST(xaml)
     test_WindowStaticsFactoryQIs();
     test_WinrtCoreWindowRootQi();
     test_WinrtCoreApplicationQi();
+    test_WinrtCoreFramePageQi();
     test_WinrtCoreMainFactories();
     test_WinrtCoreActivationRegistry();
     test_WinrtCoreFontFactoryWrappers();

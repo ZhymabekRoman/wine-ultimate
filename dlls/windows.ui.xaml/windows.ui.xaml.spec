@@ -128,3 +128,4 @@
 @ stdcall uwp_test_xaml_window_helper(long)
 # test hook: Application/view helper objects (Phase D2)
 @ stdcall uwp_test_xaml_app_helper(long)
+@ stdcall uwp_test_xaml_frame_helper(long)
