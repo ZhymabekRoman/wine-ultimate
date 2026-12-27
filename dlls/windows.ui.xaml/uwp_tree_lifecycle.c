@@ -61,13 +61,11 @@ void uwp_propagate_data_context( struct uwp_element *impl, IInspectable *dc )
         void *dte = NULL;
         if (SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)bc_src, &IID_IDTE, &dte )) && dte)
         {
-            struct uwp_ccc_args *ccc = calloc( 1, sizeof(*ccc) );
+            struct uwp_ccc_args *ccc = uwp_ccc_args_create();
             if (ccc)
             {
                 const struct abi_data_template_extension *adte = (const struct abi_data_template_extension *)dte;
                 INT32 next_phase = -1;
-                ccc->vtbl = uwp_ccc_vtbl;
-                ccc->ref = 1;
                 ccc->item = dc;
                 IInspectable_AddRef( dc );
                 ccc->item_container = &impl->IInspectable_iface;

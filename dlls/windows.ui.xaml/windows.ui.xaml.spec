@@ -108,3 +108,5 @@
 @ stdcall uwp_test_general_transform_args(long long)
 @ stdcall uwp_test_cmd_handler(ptr)
 @ stdcall uwp_test_ink_presenter_args(ptr ptr)
+# test hook: element event-args objects (Phase B3)
+@ stdcall uwp_test_event_args(long ptr ptr)

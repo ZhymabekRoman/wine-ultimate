@@ -13181,6 +13181,528 @@ static void test_WinrtCorePageBindingArgs(void)
     }
 }
 
+struct test_b3_ccc_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_ItemContainer)( void *, IInspectable ** );
+    HRESULT (WINAPI *get_InRecycleQueue)( void *, boolean * );
+    HRESULT (WINAPI *get_ItemIndex)( void *, INT32 * );
+    HRESULT (WINAPI *get_Item)( void *, IInspectable ** );
+    HRESULT (WINAPI *get_Phase)( void *, UINT32 * );
+    HRESULT (WINAPI *put_Handled)( void *, boolean );
+    HRESULT (WINAPI *get_Handled)( void *, boolean * );
+};
+struct test_b3_routed_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_OriginalSource)( void *, IInspectable ** );
+};
+struct test_b3_sc_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_PreviousSize)( void *, Size * );
+    HRESULT (WINAPI *get_NewSize)( void *, Size * );
+};
+struct test_b3_tap_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_PointerDeviceType)( void *, INT32 * );
+    HRESULT (WINAPI *get_Handled)( void *, boolean * );
+    HRESULT (WINAPI *put_Handled)( void *, boolean );
+    HRESULT (WINAPI *GetPosition)( void *, void *, Point * );
+};
+struct test_b3_ptr_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_PointerId)( void *, UINT32 * );
+    HRESULT (WINAPI *get_PointerDeviceType)( void *, PointerDeviceType * );
+    HRESULT (WINAPI *get_IsInContact)( void *, boolean * );
+    HRESULT (WINAPI *get_IsInRange)( void *, boolean * );
+};
+struct test_b3_pra_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_Pointer)( void *, void ** );
+    HRESULT (WINAPI *get_KeyModifiers)( void *, UINT32 * );
+    HRESULT (WINAPI *get_Handled)( void *, boolean * );
+    HRESULT (WINAPI *put_Handled)( void *, boolean );
+    HRESULT (WINAPI *GetCurrentPoint)( void *, void *, IPointerPoint ** );
+    HRESULT (WINAPI *GetIntermediatePoints)( void *, void *, void ** );
+};
+
+/* Phase B3: element event-args objects (ContainerContentChangingEventArgs,
+ * RoutedEventArgs, fixed SizeChangedEventArgs singleton, TappedRoutedEventArgs,
+ * Pointer, PointerRoutedEventArgs) migrated to winrt_object.h flat slots. */
+static void test_WinrtCoreElementEventArgs(void)
+{
+    static const GUID IID_IContainerContentChangingEventArgs_t =
+        { 0x13922481, 0x41f3, 0x4e20, { 0xb6, 0x3a, 0x3f, 0x53, 0x63, 0x2e, 0x10, 0x85 } };
+    static const GUID IID_IRoutedEventArgs_QI_UWP_t =
+        { 0x5c985ac6, 0xd802, 0x4b38, { 0xa2, 0x23, 0xbf, 0x07, 0x0c, 0x43, 0xfe, 0xdf } };
+    static const GUID IID_IRoutedEventArgs_Clone_UWP_t =
+        { 0x443ecc75, 0x7e5d, 0x48a5, { 0x93, 0x1a, 0x30, 0x0e, 0x46, 0xa4, 0x91, 0x6a } };
+    static const GUID IID_IRoutedEventArgs2_UWP_t =
+        { 0xfd1d67ae, 0xeafb, 0x4079, { 0xbe, 0x80, 0x6d, 0xc9, 0x2a, 0x03, 0xae, 0xdf } };
+    static const GUID IID_IRoutedEventArgs_WinUI3_t =
+        { 0x0908c407, 0x1c7d, 0x5de3, { 0x9c, 0x50, 0xd9, 0x71, 0xc6, 0x2e, 0xc8, 0xec } };
+    static const GUID IID_ISizeChangedEventArgs_UWP_t =
+        { 0xd5312e60, 0x5cc1, 0x42a1, { 0x92, 0x0c, 0x1a, 0xf4, 0x6b, 0xe2, 0xf9, 0x86 } };
+    static const GUID IID_ITappedRoutedEventArgs_UWP_t =
+        { 0xa099e6be, 0xe624, 0x459a, { 0xbb, 0x1d, 0xe0, 0x5c, 0x73, 0xe2, 0xcc, 0x66 } };
+    static const GUID IID_IPointerRoutedEventArgs_UWP_t =
+        { 0xda628f0a, 0x9752, 0x49e2, { 0xbd, 0xe2, 0x49, 0xec, 0xca, 0xb9, 0x19, 0x4d } };
+    static const GUID IID_IPointer_UWP_t =
+        { 0x5ee8f39f, 0x747d, 0x4171, { 0x90, 0xe6, 0xcd, 0x37, 0xa9, 0xdf, 0xfb, 0x11 } };
+    static const GUID IID_IReferenceTrackerTarget_UWP2_t =
+        { 0x64e71ddf, 0x2424, 0x4ec5, { 0x86, 0x27, 0x15, 0x05, 0x08, 0x96, 0xd9, 0xb6 } };
+    static const GUID IID_IReferenceTrackerTarget_UWP_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID bogus_iid =
+        { 0x2a9b3f41, 0x6c17, 0x4d08, { 0x8e, 0x44, 0x91, 0x73, 0xd2, 0x0a, 0x5f, 0x1b } };
+    static const WCHAR rcn_ccc[] = L"Windows.UI.Xaml.Controls.ContainerContentChangingEventArgs";
+    static const WCHAR rcn_routed[] = L"Windows.UI.Xaml.RoutedEventArgs";
+    static const WCHAR rcn_sc[] = L"Windows.UI.Xaml.SizeChangedEventArgs";
+    static const WCHAR rcn_tap[] = L"Windows.UI.Xaml.Input.TappedRoutedEventArgs";
+    static const WCHAR rcn_ptr[] = L"Windows.UI.Xaml.Input.Pointer";
+    static const WCHAR rcn_pra[] = L"Windows.UI.Xaml.Input.PointerRoutedEventArgs";
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_args)( long, void *, void * ) = NULL;
+    void *obj, *face, *obj2;
+    ULONG rel;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_args = (void *)GetProcAddress( hmod, "uwp_test_event_args" );
+    ok( !!p_args, "uwp_test_event_args not exported\n" );
+    if (!p_args) return;
+
+    /* ---- ContainerContentChangingEventArgs (dynamic, owned refs) ---- */
+    {
+        struct test_agg_outer owned, owned2;
+        const struct test_b3_ccc_vtbl *cvt;
+        const struct test_winui_ev_vtbl *vt;
+        IInspectable *item = NULL, *cont = NULL;
+        boolean handled = TRUE, recycle = TRUE;
+        UINT32 phase = 0xdeadbeef;
+        INT32 index = -1;
+
+        test_b2a_init_owned( &owned );
+        test_b2a_init_owned( &owned2 );
+        obj = p_args( 0, &owned.IInspectable_iface, &owned2.IInspectable_iface );
+        ok( obj != NULL, "ccc args %p.\n", obj );
+        if (!obj) return;
+        cvt = *(const struct test_b3_ccc_vtbl * const *)obj;
+        vt = (const struct test_winui_ev_vtbl *)cvt;
+        test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "ccc IUnknown" );
+        test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "ccc IInspectable" );
+        test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "ccc IAgileObject" );
+        test_winui_ev_check_qi( vt, obj, &IID_IContainerContentChangingEventArgs_t, obj, "ccc own iid" );
+        test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "ccc bogus" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "ccc tracker wine" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP_t, "ccc tracker target" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP2_t, "ccc tracker target2" );
+        test_b2a_check_null_out( vt, obj, "ccc" );
+        test_b2a_check_empty_iids( vt, obj, "ccc" );
+        test_b2a_check_rcn( vt, obj, rcn_ccc, "ccc" );
+        test_b2a_check_tl( vt, obj, "ccc" );
+
+        ok( owned.ref == 2 && owned2.ref == 2,
+            "ccc initial owned refs %ld/%ld.\n", owned.ref, owned2.ref );
+        hr = cvt->get_Item( obj, &item );
+        ok( hr == S_OK && item == &owned.IInspectable_iface,
+            "ccc get_Item hr %#lx item %p.\n", hr, (void *)item );
+        if (item) IInspectable_Release( item );
+        hr = cvt->get_ItemContainer( obj, &cont );
+        ok( hr == S_OK && cont == &owned2.IInspectable_iface,
+            "ccc get_ItemContainer hr %#lx cont %p.\n", hr, (void *)cont );
+        if (cont) IInspectable_Release( cont );
+        ok( owned.ref == 2 && owned2.ref == 2,
+            "ccc getter released refs %ld/%ld.\n", owned.ref, owned2.ref );
+        hr = cvt->get_InRecycleQueue( obj, &recycle );
+        ok( hr == S_OK && recycle == FALSE, "ccc get_InRecycleQueue hr %#lx v %d.\n", hr, recycle );
+        hr = cvt->get_Phase( obj, &phase );
+        ok( hr == S_OK && phase == 0, "ccc get_Phase hr %#lx phase %u.\n", hr, phase );
+        hr = cvt->get_ItemIndex( obj, &index );
+        ok( hr == S_OK && index == 0, "ccc get_ItemIndex hr %#lx idx %d.\n", hr, index );
+        hr = cvt->put_Handled( obj, TRUE );
+        ok( hr == S_OK, "ccc put_Handled hr %#lx.\n", hr );
+        handled = FALSE;
+        hr = cvt->get_Handled( obj, &handled );
+        ok( hr == S_OK && handled == TRUE, "ccc get_Handled hr %#lx v %d.\n", hr, handled );
+
+        rel = vt->AddRef( obj );
+        ok( rel == 2, "ccc AddRef rel %lu.\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 1, "ccc Release rel %lu.\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 0, "ccc final Release rel %lu.\n", rel );
+        ok( owned.ref == 1 && owned.release_cnt == 2 &&
+            owned2.ref == 1 && owned2.release_cnt == 2,
+            "ccc destroy owned refs %ld/%ld releases %u/%u.\n",
+            owned.ref, owned2.ref, owned.release_cnt, owned2.release_cnt );
+    }
+
+    /* ---- RoutedEventArgs (dynamic IInspectable-headed, 4 routed IIDs) ---- */
+    {
+        struct test_agg_outer owned;
+        const struct test_b3_routed_vtbl *rvt;
+        const struct test_winui_ev_vtbl *vt;
+        IInspectable *orig = NULL;
+
+        test_b2a_init_owned( &owned );
+        obj = p_args( 1, &owned.IInspectable_iface, NULL );
+        ok( obj != NULL, "routed args %p.\n", obj );
+        if (!obj) return;
+        rvt = *(const struct test_b3_routed_vtbl * const *)obj;
+        vt = (const struct test_winui_ev_vtbl *)rvt;
+        test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "routed IUnknown" );
+        test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "routed IInspectable" );
+        test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "routed IAgileObject" );
+        test_winui_ev_check_qi( vt, obj, &IID_IRoutedEventArgs_QI_UWP_t, obj, "routed QI iid" );
+        test_winui_ev_check_qi( vt, obj, &IID_IRoutedEventArgs_Clone_UWP_t, obj, "routed Clone iid" );
+        test_winui_ev_check_qi( vt, obj, &IID_IRoutedEventArgs2_UWP_t, obj, "routed v2 iid" );
+        test_winui_ev_check_qi( vt, obj, &IID_IRoutedEventArgs_WinUI3_t, obj, "routed WinUI3 iid" );
+        test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "routed bogus" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "routed tracker wine" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP_t, "routed tracker target" );
+        test_b2a_check_null_out( vt, obj, "routed" );
+        test_b2a_check_empty_iids( vt, obj, "routed" );
+        test_b2a_check_rcn( vt, obj, rcn_routed, "routed" );
+        test_b2a_check_tl( vt, obj, "routed" );
+
+        hr = rvt->get_OriginalSource( obj, &orig );
+        ok( hr == S_OK && orig == &owned.IInspectable_iface,
+            "routed get_OriginalSource hr %#lx orig %p.\n", hr, (void *)orig );
+        if (orig) IInspectable_Release( orig );
+        ok( owned.ref == 2, "routed owned ref after getter %ld.\n", owned.ref );
+
+        rel = vt->AddRef( obj );
+        ok( rel == 2, "routed AddRef rel %lu.\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 1, "routed Release rel %lu.\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 0, "routed final Release rel %lu.\n", rel );
+        ok( owned.ref == 1 && owned.release_cnt == 2,
+            "routed destroy owned ref %ld release_cnt %u.\n", owned.ref, owned.release_cnt );
+    }
+
+    /* ---- SizeChangedEventArgs (fixed singleton, AddRef 2 / Release 1) ---- */
+    {
+        const struct test_b3_sc_vtbl *svt;
+        const struct test_winui_ev_vtbl *vt;
+        Size prev = { 1.0f, 1.0f }, next = { 0.0f, 0.0f };
+
+        obj = p_args( 2, NULL, NULL );
+        obj2 = p_args( 2, NULL, NULL );
+        ok( obj != NULL && obj == obj2, "sc args %p/%p.\n", obj, obj2 );
+        if (!obj) return;
+        svt = *(const struct test_b3_sc_vtbl * const *)obj;
+        vt = (const struct test_winui_ev_vtbl *)svt;
+        test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "sc IUnknown" );
+        test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "sc IInspectable" );
+        test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "sc IAgileObject" );
+        test_winui_ev_check_qi( vt, obj, &IID_IRoutedEventArgs_QI_UWP_t, obj, "sc routed iid" );
+        test_winui_ev_check_qi( vt, obj, &IID_ISizeChangedEventArgs_UWP_t, obj, "sc own iid" );
+        test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "sc bogus" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "sc tracker wine" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP_t, "sc tracker target" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP2_t, "sc tracker target2" );
+        test_b2a_check_null_out( vt, obj, "sc" );
+        test_b2a_check_empty_iids( vt, obj, "sc" );
+        test_b2a_check_rcn( vt, obj, rcn_sc, "sc" );
+        test_b2a_check_tl( vt, obj, "sc" );
+
+        hr = svt->get_PreviousSize( obj, &prev );
+        ok( hr == S_OK && prev.Width == 0.0f && prev.Height == 0.0f,
+            "sc get_PreviousSize hr %#lx %.1fx%.1f.\n", hr, prev.Width, prev.Height );
+        hr = svt->get_NewSize( obj, &next );
+        ok( hr == S_OK && next.Width > 0.0f && next.Height > 0.0f,
+            "sc get_NewSize hr %#lx %.1fx%.1f.\n", hr, next.Width, next.Height );
+
+        rel = vt->AddRef( obj );
+        ok( rel == 2, "sc AddRef rel %lu.\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 1, "sc Release rel %lu.\n", rel );
+        rel = vt->AddRef( obj );
+        ok( rel == 2, "sc repeated AddRef rel %lu.\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 1, "sc repeated Release rel %lu.\n", rel );
+        obj2 = p_args( 2, NULL, NULL );
+        ok( obj2 == obj, "sc singleton identity %p/%p.\n", obj2, obj );
+    }
+
+    /* ---- TappedRoutedEventArgs (two leading slots, shared ref) ---- */
+    {
+        struct test_agg_outer owned;
+        const struct test_b3_tap_vtbl *tvt;
+        const struct test_b3_routed_vtbl *rvt;
+        const struct test_winui_ev_vtbl *vt, *rvt6;
+        IInspectable *orig = NULL;
+        boolean handled = TRUE;
+        INT32 dev = 0;
+
+        test_b2a_init_owned( &owned );
+        obj = p_args( 3, &owned.IInspectable_iface, NULL );
+        ok( obj != NULL, "tap args %p.\n", obj );
+        if (!obj) return;
+        tvt = *(const struct test_b3_tap_vtbl * const *)obj;
+        vt = (const struct test_winui_ev_vtbl *)tvt;
+        test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "tap IUnknown" );
+        test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "tap IInspectable" );
+        test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "tap IAgileObject" );
+        test_winui_ev_check_qi( vt, obj, &IID_ITappedRoutedEventArgs_UWP_t, obj, "tap own iid" );
+        test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "tap bogus" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IRoutedEventArgs_Clone_UWP_t, "tap clone" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IRoutedEventArgs2_UWP_t, "tap v2" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IRoutedEventArgs_WinUI3_t, "tap WinUI3" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "tap tracker wine" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP_t, "tap tracker target" );
+        test_b2a_check_null_out( vt, obj, "tap" );
+        test_b2a_check_empty_iids( vt, obj, "tap" );
+        test_b2a_check_rcn( vt, obj, rcn_tap, "tap" );
+        test_b2a_check_tl( vt, obj, "tap" );
+
+        face = NULL;
+        hr = vt->QueryInterface( obj, &IID_IRoutedEventArgs_QI_UWP_t, &face );
+        ok( hr == S_OK && face && face != obj, "tap routed QI hr %#lx face %p obj %p.\n",
+            hr, face, obj );
+        if (face)
+        {
+            rvt = *(const struct test_b3_routed_vtbl * const *)face;
+            rvt6 = (const struct test_winui_ev_vtbl *)rvt;
+            test_winui_ev_check_qi( rvt6, face, &IID_IUnknown, obj, "tap-faced IUnknown" );
+            test_winui_ev_check_qi( rvt6, face, &IID_IInspectable, obj, "tap-faced IInspectable" );
+            test_winui_ev_check_qi( rvt6, face, &IID_IAgileObject, obj, "tap-faced IAgileObject" );
+            test_winui_ev_check_qi( rvt6, face, &IID_ITappedRoutedEventArgs_UWP_t, obj, "tap-faced own iid" );
+            test_winui_ev_check_qi( rvt6, face, &IID_IRoutedEventArgs_QI_UWP_t, face, "tap-faced routed iid" );
+            test_winui_ev_check_no_iid( rvt6, face, &IID_IRoutedEventArgs2_UWP_t, "tap-faced v2" );
+            test_b2a_check_empty_iids( rvt6, face, "tap-faced" );
+            test_b2a_check_rcn( rvt6, face, rcn_tap, "tap-faced" );
+            test_b2a_check_tl( rvt6, face, "tap-faced" );
+
+            orig = NULL;
+            hr = rvt->get_OriginalSource( face, &orig );
+            ok( hr == S_OK && orig == &owned.IInspectable_iface,
+                "tap-faced get_OriginalSource hr %#lx orig %p.\n", hr, (void *)orig );
+            if (orig) IInspectable_Release( orig );
+
+            rel = rvt6->AddRef( face );
+            ok( rel == 3, "tap-faced AddRef rel %lu.\n", rel );
+            rel = rvt6->Release( face );
+            ok( rel == 2, "tap-faced Release rel %lu.\n", rel );
+            rel = rvt6->Release( face );
+            ok( rel == 1, "tap-faced final Release rel %lu.\n", rel );
+        }
+        hr = tvt->get_PointerDeviceType( obj, &dev );
+        ok( hr == S_OK && dev == 2, "tap get_PointerDeviceType hr %#lx dev %d.\n", hr, dev );
+        hr = tvt->put_Handled( obj, TRUE );
+        ok( hr == S_OK, "tap put_Handled hr %#lx.\n", hr );
+        handled = FALSE;
+        hr = tvt->get_Handled( obj, &handled );
+        ok( hr == S_OK && handled == TRUE, "tap get_Handled hr %#lx v %d.\n", hr, handled );
+        {
+            Point pt = { 0.0f, 0.0f };
+            hr = tvt->GetPosition( obj, NULL, &pt );
+            ok( hr == S_OK && pt.X == 12.0f && pt.Y == 34.0f,
+                "tap GetPosition hr %#lx %.1f,%.1f.\n", hr, pt.X, pt.Y );
+        }
+        ok( owned.ref == 2, "tap owned ref before final release %ld.\n", owned.ref );
+        rel = vt->AddRef( obj );
+        ok( rel == 2, "tap AddRef rel %lu.\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 1, "tap Release rel %lu.\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 0, "tap final Release rel %lu.\n", rel );
+        ok( owned.ref == 1 && owned.release_cnt == 2,
+            "tap destroy owned ref %ld release_cnt %u.\n", owned.ref, owned.release_cnt );
+    }
+
+    /* ---- Pointer (dynamic flat single-slot) ---- */
+    {
+        const struct test_b3_ptr_vtbl *pvt;
+        const struct test_winui_ev_vtbl *vt;
+        UINT32 id = 0;
+        PointerDeviceType type = (PointerDeviceType)-1;
+        boolean contact = FALSE, range = TRUE;
+
+        obj = p_args( 4, NULL, NULL );
+        ok( obj != NULL, "pointer obj %p.\n", obj );
+        if (!obj) return;
+        pvt = *(const struct test_b3_ptr_vtbl * const *)obj;
+        vt = (const struct test_winui_ev_vtbl *)pvt;
+        test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "ptr IUnknown" );
+        test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "ptr IInspectable" );
+        test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "ptr IAgileObject" );
+        test_winui_ev_check_qi( vt, obj, &IID_IPointer_UWP_t, obj, "ptr own iid" );
+        test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "ptr bogus" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "ptr tracker wine" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP_t, "ptr tracker target" );
+        test_b2a_check_null_out( vt, obj, "ptr" );
+        test_b2a_check_empty_iids( vt, obj, "ptr" );
+        test_b2a_check_rcn( vt, obj, rcn_ptr, "ptr" );
+        test_b2a_check_tl( vt, obj, "ptr" );
+        hr = pvt->get_PointerId( obj, &id );
+        ok( hr == S_OK && id == 7, "ptr get_PointerId hr %#lx id %u.\n", hr, id );
+        hr = pvt->get_PointerDeviceType( obj, &type );
+        ok( hr == S_OK && type == PointerDeviceType_Mouse,
+            "ptr get_PointerDeviceType hr %#lx type %d.\n", hr, type );
+        hr = pvt->get_IsInContact( obj, &contact );
+        ok( hr == S_OK && contact == TRUE, "ptr get_IsInContact hr %#lx v %d.\n", hr, contact );
+        hr = pvt->get_IsInRange( obj, &range );
+        ok( hr == S_OK && range == FALSE, "ptr get_IsInRange hr %#lx v %d.\n", hr, range );
+        rel = vt->AddRef( obj );
+        ok( rel == 2, "ptr AddRef rel %lu.\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 1, "ptr Release rel %lu.\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 0, "ptr final Release rel %lu.\n", rel );
+    }
+
+    /* ---- PointerRoutedEventArgs + lazy IPointer (two slots, shared ref) ---- */
+    {
+        struct test_agg_outer owned;
+        const struct test_b3_pra_vtbl *pvt;
+        const struct test_b3_routed_vtbl *rvt;
+        const struct test_b3_ptr_vtbl *ptvt;
+        const struct test_winui_ev_vtbl *vt, *rvt6, *ptvt6;
+        IInspectable *orig = NULL;
+        void *ptr_face = NULL;
+        UINT32 km = 0, pid = 0;
+        boolean handled = TRUE, contact = FALSE;
+
+        test_b2a_init_owned( &owned );
+        obj = p_args( 5, &owned.IInspectable_iface, NULL );
+        ok( obj != NULL, "pra args %p.\n", obj );
+        if (!obj) return;
+        pvt = *(const struct test_b3_pra_vtbl * const *)obj;
+        vt = (const struct test_winui_ev_vtbl *)pvt;
+        test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "pra IUnknown" );
+        test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "pra IInspectable" );
+        test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "pra IAgileObject" );
+        test_winui_ev_check_qi( vt, obj, &IID_IPointerRoutedEventArgs_UWP_t, obj, "pra own iid" );
+        test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "pra bogus" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IRoutedEventArgs_Clone_UWP_t, "pra clone" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IRoutedEventArgs2_UWP_t, "pra v2" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IRoutedEventArgs_WinUI3_t, "pra WinUI3" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "pra tracker wine" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP_t, "pra tracker target" );
+        test_b2a_check_null_out( vt, obj, "pra" );
+        test_b2a_check_empty_iids( vt, obj, "pra" );
+        test_b2a_check_rcn( vt, obj, rcn_pra, "pra" );
+        test_b2a_check_tl( vt, obj, "pra" );
+
+        face = NULL;
+        hr = vt->QueryInterface( obj, &IID_IRoutedEventArgs_QI_UWP_t, &face );
+        ok( hr == S_OK && face && face != obj, "pra routed QI hr %#lx face %p obj %p.\n",
+            hr, face, obj );
+        if (face)
+        {
+            rvt = *(const struct test_b3_routed_vtbl * const *)face;
+            rvt6 = (const struct test_winui_ev_vtbl *)rvt;
+            test_winui_ev_check_qi( rvt6, face, &IID_IUnknown, obj, "pra-faced IUnknown" );
+            test_winui_ev_check_qi( rvt6, face, &IID_IInspectable, obj, "pra-faced IInspectable" );
+            test_winui_ev_check_qi( rvt6, face, &IID_IAgileObject, obj, "pra-faced IAgileObject" );
+            test_winui_ev_check_qi( rvt6, face, &IID_IPointerRoutedEventArgs_UWP_t, obj, "pra-faced own iid" );
+            test_winui_ev_check_qi( rvt6, face, &IID_IRoutedEventArgs_QI_UWP_t, face, "pra-faced routed iid" );
+            test_winui_ev_check_no_iid( rvt6, face, &IID_IRoutedEventArgs2_UWP_t, "pra-faced v2" );
+            test_b2a_check_empty_iids( rvt6, face, "pra-faced" );
+            test_b2a_check_rcn( rvt6, face, rcn_pra, "pra-faced" );
+            test_b2a_check_tl( rvt6, face, "pra-faced" );
+
+            orig = NULL;
+            hr = rvt->get_OriginalSource( face, &orig );
+            ok( hr == S_OK && orig == &owned.IInspectable_iface,
+                "pra-faced get_OriginalSource hr %#lx orig %p.\n", hr, (void *)orig );
+            if (orig) IInspectable_Release( orig );
+
+            rel = rvt6->AddRef( face );
+            ok( rel == 3, "pra-faced AddRef rel %lu.\n", rel );
+            rel = rvt6->Release( face );
+            ok( rel == 2, "pra-faced Release rel %lu.\n", rel );
+            rel = rvt6->Release( face );
+            ok( rel == 1, "pra-faced final Release rel %lu.\n", rel );
+        }
+
+        hr = pvt->get_KeyModifiers( obj, &km );
+        ok( hr == S_OK && km == 17, "pra get_KeyModifiers hr %#lx km %u.\n", hr, km );
+        hr = pvt->put_Handled( obj, TRUE );
+        ok( hr == S_OK, "pra put_Handled hr %#lx.\n", hr );
+        handled = FALSE;
+        hr = pvt->get_Handled( obj, &handled );
+        ok( hr == S_OK && handled == TRUE, "pra get_Handled hr %#lx v %d.\n", hr, handled );
+
+        ptr_face = NULL;
+        hr = pvt->get_Pointer( obj, &ptr_face );
+        ok( hr == S_OK && ptr_face != NULL, "pra get_Pointer hr %#lx face %p.\n", hr, ptr_face );
+        if (ptr_face)
+        {
+            ptvt = *(const struct test_b3_ptr_vtbl * const *)ptr_face;
+            ptvt6 = (const struct test_winui_ev_vtbl *)ptvt;
+            test_winui_ev_check_qi( ptvt6, ptr_face, &IID_IUnknown, ptr_face, "pra-ptr IUnknown" );
+            test_winui_ev_check_qi( ptvt6, ptr_face, &IID_IInspectable, ptr_face, "pra-ptr IInspectable" );
+            test_winui_ev_check_qi( ptvt6, ptr_face, &IID_IAgileObject, ptr_face, "pra-ptr IAgileObject" );
+            test_winui_ev_check_qi( ptvt6, ptr_face, &IID_IPointer_UWP_t, ptr_face, "pra-ptr own iid" );
+            test_winui_ev_check_no_iid( ptvt6, ptr_face, &bogus_iid, "pra-ptr bogus" );
+            test_winui_ev_check_no_iid( ptvt6, ptr_face, &IID_IReferenceTracker_wine, "pra-ptr tracker wine" );
+            test_b2a_check_empty_iids( ptvt6, ptr_face, "pra-ptr" );
+            test_b2a_check_rcn( ptvt6, ptr_face, rcn_ptr, "pra-ptr" );
+            hr = ptvt->get_PointerId( ptr_face, &pid );
+            ok( hr == S_OK && pid == 9, "pra-ptr get_PointerId hr %#lx id %u.\n", hr, pid );
+            hr = ptvt->get_IsInContact( ptr_face, &contact );
+            ok( hr == S_OK && contact == TRUE, "pra-ptr get_IsInContact hr %#lx v %d.\n", hr, contact );
+            IUnknown_Release( (IUnknown *)ptr_face );
+        }
+
+        {
+            IPointerPoint *pt = NULL;
+            hr = pvt->GetCurrentPoint( obj, NULL, &pt );
+            ok( hr == S_OK && pt != NULL, "pra GetCurrentPoint hr %#lx pt %p.\n", hr, (void *)pt );
+            if (pt) IPointerPoint_Release( pt );
+        }
+
+        ok( owned.ref == 2, "pra owned ref before final release %ld.\n", owned.ref );
+        rel = vt->AddRef( obj );
+        ok( rel == 2, "pra AddRef rel %lu.\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 1, "pra Release rel %lu.\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 0, "pra final Release rel %lu.\n", rel );
+        ok( owned.ref == 1 && owned.release_cnt == 2,
+            "pra destroy owned ref %ld release_cnt %u.\n", owned.ref, owned.release_cnt );
+    }
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -13256,6 +13778,7 @@ START_TEST(xaml)
     test_WinrtCoreWinUIEventArgs();
     test_WinrtCoreDialogNavArgs();
     test_WinrtCorePageBindingArgs();
+    test_WinrtCoreElementEventArgs();
 
     RoUninitialize();
 }

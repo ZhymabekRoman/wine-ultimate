@@ -23,10 +23,6 @@
 #include <math.h>
 #include <excpt.h>
 #include "wine/exception.h"
-/* objbase.h (pulled by wine/winrt_object.h) conflicts with the local
- * IUnknown_* declarations this TU uses; keep the kernel header out until the
- * bridge is validated (see uwp_element_get_iids_impl). */
-#define __WINE_WINDOWS_UI_XAML_NO_WINRT_OBJECT_H
 #include "private.h"
 #include "wine/winrt_tracker_face.h"
 #include "app_private.h"
@@ -983,9 +979,6 @@ static BOOL uwp_qi_slot_serves( const struct uwp_qi_slot *s, struct uwp_element 
  * the fixed pre-map faces. */
 HRESULT uwp_element_get_iids_impl( struct uwp_element *impl, ULONG *count, IID **iids )
 {
-    /* objbase.h pulls unknwn.h declarations that conflict with the local
-     * IUnknown_* usage below; declare the allocator explicitly instead. */
-    LPVOID WINAPI CoTaskMemAlloc( SIZE_T size );
     extern const GUID IID_IUIElement_WinUI;
     extern const GUID IID_IFrameworkElement_WinUI;
     extern const GUID IID_IControl_WinUI;
@@ -1332,38 +1325,53 @@ void uwp_event_bag_destroy( struct uwp_event_bag *ev )
  * ============================================================================ */
 
 
+static const GUID *const uwp_event_args_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+
+static const GUID IID_IContainerContentChangingEventArgs_g =
+    { 0x13922481, 0x41f3, 0x4e20, { 0xb6, 0x3a, 0x3f, 0x53, 0x63, 0x2e, 0x10, 0x85 } };
+
+static void WINAPI uwp_ccc_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_ccc_args *a = CONTAINING_RECORD( obj, struct uwp_ccc_args, core );
+    if (a->item) IInspectable_Release( a->item );
+    if (a->item_container) IInspectable_Release( a->item_container );
+    free( a );
+}
+static const struct winrt_flat_face_entry uwp_ccc_faces[] =
+{
+    { &IID_IContainerContentChangingEventArgs_g, offsetof( struct uwp_ccc_args, vtbl ) },
+};
+static const struct winrt_type uwp_ccc_type =
+{
+    "Windows.UI.Xaml.Controls.ContainerContentChangingEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_ccc_args_destroy,
+    uwp_event_args_reject_iids, ARRAY_SIZE( uwp_event_args_reject_iids ),
+    uwp_ccc_faces, ARRAY_SIZE( uwp_ccc_faces ),
+};
+
 static HRESULT WINAPI uwp_ccc_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IContainerContentChangingEventArgs_g =
-        { 0x13922481, 0x41f3, 0x4e20, { 0xb6, 0x3a, 0x3f, 0x53, 0x63, 0x2e, 0x10, 0x85 } };
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IContainerContentChangingEventArgs_g ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct uwp_ccc_args *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_ccc_args *a = CONTAINING_RECORD( iface, struct uwp_ccc_args, vtbl );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
 
 static ULONG WINAPI uwp_ccc_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_ccc_args *)iface)->ref );
+    struct uwp_ccc_args *a = CONTAINING_RECORD( iface, struct uwp_ccc_args, vtbl );
+    return winrt_obj_addref( &a->core );
 }
 
 ULONG WINAPI uwp_ccc_Release( void *iface )
 {
-    struct uwp_ccc_args *a = (struct uwp_ccc_args *)iface;
-    LONG r = InterlockedDecrement( &a->ref );
-    if (r == 0)
-    {
-        if (a->item) IInspectable_Release( a->item );
-        if (a->item_container) IInspectable_Release( a->item_container );
-        free( a );
-    }
-    return r;
+    struct uwp_ccc_args *a = CONTAINING_RECORD( iface, struct uwp_ccc_args, vtbl );
+    return winrt_obj_release( &a->core );
 }
 
 static HRESULT WINAPI uwp_ccc_GetIids( void *iface, ULONG *cnt, IID **iids )
@@ -1427,6 +1435,16 @@ const void *uwp_ccc_vtbl[] =
     uwp_ccc_RegisterUpdateCallbackWithPhase,
 };
 
+struct uwp_ccc_args *uwp_ccc_args_create( void )
+{
+    struct uwp_ccc_args *a = calloc( 1, sizeof(*a) );
+    if (!a) return NULL;
+    a->vtbl = uwp_ccc_vtbl;
+    a->ref = 1;
+    winrt_obj_init_flat_refs( &a->core, &uwp_ccc_type, (void *)&a->vtbl, 1 );
+    return a;
+}
+
 
 /* Loaded/Click/Navigation callbacks receive this: McgMarshal ComInterfaceToObject
  * calls GetRuntimeClassName on it, so it must be an element face naming
@@ -1437,42 +1455,45 @@ struct uwp_routed_args
     IInspectable IInspectable_iface;
     LONG ref;
     IInspectable *orig_source;
+    struct winrt_obj core;
 };
 
-static HRESULT WINAPI uwp_routed_args_QI( IInspectable *iface, REFIID iid, void **out )
+static const struct winrt_flat_face_entry uwp_routed_args_faces[] =
 {
-    struct uwp_routed_args *a = CONTAINING_RECORD( iface, struct uwp_routed_args, IInspectable_iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IRoutedEventArgs_QI_UWP ) ||
-        IsEqualGUID( iid, &IID_IRoutedEventArgs_Clone_UWP ) ||
-        IsEqualGUID( iid, &IID_IRoutedEventArgs2_UWP ) ||
-        IsEqualGUID( iid, &IID_IRoutedEventArgs_WinUI3 ))
-    {
-        *out = iface;
-        InterlockedIncrement( &a->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    { &IID_IRoutedEventArgs_QI_UWP, offsetof( struct uwp_routed_args, IInspectable_iface ) },
+    { &IID_IRoutedEventArgs_Clone_UWP, offsetof( struct uwp_routed_args, IInspectable_iface ) },
+    { &IID_IRoutedEventArgs2_UWP, offsetof( struct uwp_routed_args, IInspectable_iface ) },
+    { &IID_IRoutedEventArgs_WinUI3, offsetof( struct uwp_routed_args, IInspectable_iface ) },
+};
+static void WINAPI uwp_routed_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_routed_args *a = CONTAINING_RECORD( obj, struct uwp_routed_args, core );
+    if (a->orig_source) IInspectable_Release( a->orig_source );
+    free( a );
 }
-static ULONG WINAPI uwp_routed_args_AddRef( IInspectable *iface )
+static const struct winrt_type uwp_routed_args_type =
+{
+    "Windows.UI.Xaml.RoutedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_routed_args_destroy,
+    uwp_event_args_reject_iids, ARRAY_SIZE( uwp_event_args_reject_iids ),
+    uwp_routed_args_faces, ARRAY_SIZE( uwp_routed_args_faces ),
+};
+static HRESULT WINAPI uwp_routed_args_QI( void *iface, REFIID iid, void **out )
 {
     struct uwp_routed_args *a = CONTAINING_RECORD( iface, struct uwp_routed_args, IInspectable_iface );
-    return InterlockedIncrement( &a->ref );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
-static ULONG WINAPI uwp_routed_args_Release( IInspectable *iface )
+static ULONG WINAPI uwp_routed_args_AddRef( void *iface )
 {
     struct uwp_routed_args *a = CONTAINING_RECORD( iface, struct uwp_routed_args, IInspectable_iface );
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->orig_source) IInspectable_Release( a->orig_source );
-        free( a );
-    }
-    return r;
+    return winrt_obj_addref( &a->core );
+}
+static ULONG WINAPI uwp_routed_args_Release( void *iface )
+{
+    struct uwp_routed_args *a = CONTAINING_RECORD( iface, struct uwp_routed_args, IInspectable_iface );
+    return winrt_obj_release( &a->core );
 }
 static HRESULT WINAPI uwp_routed_args_GetIids( IInspectable *iface, ULONG *c, IID **i )
 {
@@ -1523,22 +1544,29 @@ static const void *const uwp_routed_args_vtbl[16] =
     [7 ... 15] = uwp_generic_noop,
 };
 
+static struct uwp_routed_args *uwp_routed_args_alloc( IInspectable *orig_source )
+{
+    struct uwp_routed_args *a = malloc( sizeof(*a) );
+    if (!a) return NULL;
+    a->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_routed_args_vtbl;
+    a->ref = 1;
+    a->orig_source = orig_source;
+    if (orig_source) IInspectable_AddRef( orig_source );
+    winrt_obj_init_flat_refs( &a->core, &uwp_routed_args_type,
+                              (void *)&a->IInspectable_iface, 1 );
+    return a;
+}
+
 /* McgMarshal caches the RCW (__ComObject) per IUnknown pointer and pins its
  * interop type at the first crossing.  Handlers registered on one element
  * often use distinct delegate args types (RoutedEventArgs vs RoutedEventArgs2),
  * so each fire allocates its own lightweight args object to keep cached RCW types matching. */
 void *g_routed_args_for( struct uwp_element *el )
 {
-    struct uwp_routed_args *a = malloc( sizeof(*a) );
+    IInspectable *orig_source = el ? (el->outer ? el->outer : &el->IInspectable_iface) : NULL;
+    struct uwp_routed_args *a = uwp_routed_args_alloc( orig_source );
+
     if (!a) return uwp_dp_routed_args_fallback();
-    a->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_routed_args_vtbl;
-    a->ref = 1;
-    a->orig_source = NULL;
-    if (el)
-    {
-        a->orig_source = el->outer ? el->outer : &el->IInspectable_iface;
-        if (a->orig_source) IInspectable_AddRef( a->orig_source );
-    }
     return &a->IInspectable_iface;
 }
 
@@ -1552,23 +1580,35 @@ void *g_routed_args(void)
 static const GUID IID_ISizeChangedEventArgs_UWP =
     { 0xd5312e60, 0x5cc1, 0x42a1, { 0x92, 0x0c, 0x1a, 0xf4, 0x6b, 0xe2, 0xf9, 0x86 } };
 
+static const struct winrt_flat_face_entry uwp_sc_args_faces[] =
+{
+    { &IID_ISizeChangedEventArgs_UWP, offsetof( struct uwp_sc_args_obj, vtbl ) },
+    { &IID_IRoutedEventArgs_QI_UWP, offsetof( struct uwp_sc_args_obj, vtbl ) },
+};
+static const struct winrt_type uwp_sc_args_type =
+{
+    "Windows.UI.Xaml.SizeChangedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, NULL,
+    uwp_event_args_reject_iids, ARRAY_SIZE( uwp_event_args_reject_iids ),
+    uwp_sc_args_faces, ARRAY_SIZE( uwp_sc_args_faces ),
+};
 static HRESULT WINAPI uwp_sc_args_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IRoutedEventArgs_QI_UWP ) ||
-        IsEqualGUID( iid, &IID_ISizeChangedEventArgs_UWP ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_sc_args_obj *a = CONTAINING_RECORD( iface, struct uwp_sc_args_obj, vtbl );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
-static ULONG WINAPI uwp_sc_args_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI uwp_sc_args_Release( void *iface ) { return 1; }
+static ULONG WINAPI uwp_sc_args_AddRef( void *iface )
+{
+    struct uwp_sc_args_obj *a = CONTAINING_RECORD( iface, struct uwp_sc_args_obj, vtbl );
+    return winrt_obj_addref( &a->core );
+}
+static ULONG WINAPI uwp_sc_args_Release( void *iface )
+{
+    struct uwp_sc_args_obj *a = CONTAINING_RECORD( iface, struct uwp_sc_args_obj, vtbl );
+    return winrt_obj_release( &a->core );
+}
 static HRESULT WINAPI uwp_sc_args_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI uwp_sc_args_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1596,10 +1636,36 @@ static const void *const uwp_sc_args_vtbl[] =
 };
 struct uwp_sc_args_obj uwp_sc_args_obj = { uwp_sc_args_vtbl };
 
+void qi_events_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &uwp_sc_args_obj.core, &uwp_sc_args_type,
+                              (void *)&uwp_sc_args_obj.vtbl, 1 );
+}
+
 
 static const GUID IID_ITappedRoutedEventArgs_UWP =
     { 0xa099e6be, 0xe624, 0x459a, { 0xbb, 0x1d, 0xe0, 0x5c, 0x73, 0xe2, 0xcc, 0x66 } };
 
+static const struct winrt_flat_face_entry uwp_tap_faces[] =
+{
+    { &IID_ITappedRoutedEventArgs_UWP, offsetof( struct uwp_tapped_args, ITappedRoutedEventArgs_iface ) },
+    { &IID_IRoutedEventArgs_QI_UWP, offsetof( struct uwp_tapped_args, IRoutedEventArgs_iface ) },
+};
+static void WINAPI uwp_tap_destroy( struct winrt_obj *obj )
+{
+    struct uwp_tapped_args *a = CONTAINING_RECORD( obj, struct uwp_tapped_args, core );
+    if (a->orig_source) IInspectable_Release( a->orig_source );
+    free( a );
+}
+static const struct winrt_type uwp_tap_type =
+{
+    "Windows.UI.Xaml.Input.TappedRoutedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_tap_destroy,
+    uwp_event_args_reject_iids, ARRAY_SIZE( uwp_event_args_reject_iids ),
+    uwp_tap_faces, ARRAY_SIZE( uwp_tap_faces ),
+};
 
 static inline struct uwp_tapped_args *impl_from_tap( void *iface )
 {
@@ -1612,34 +1678,13 @@ static inline struct uwp_tapped_args *impl_from_tap_routed( void *iface )
 static HRESULT WINAPI uwp_tap_QI( void *iface, REFIID iid, void **out )
 {
     struct uwp_tapped_args *a = impl_from_tap( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_ITappedRoutedEventArgs_UWP ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->ITappedRoutedEventArgs_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IRoutedEventArgs_QI_UWP ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->IRoutedEventArgs_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
-static ULONG WINAPI uwp_tap_AddRef( void *iface ) { return InterlockedIncrement( &impl_from_tap( iface )->ref ); }
+static ULONG WINAPI uwp_tap_AddRef( void *iface ) { return winrt_obj_addref( &impl_from_tap( iface )->core ); }
 ULONG WINAPI uwp_tap_Release( void *iface )
 {
     struct uwp_tapped_args *a = impl_from_tap( iface );
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->orig_source) IInspectable_Release( a->orig_source );
-        free( a );
-    }
-    return r;
+    return winrt_obj_release( &a->core );
 }
 static HRESULT WINAPI uwp_tap_GetIids( void *iface, ULONG *cnt, IID **iids ) { *cnt = 0; *iids = NULL; return S_OK; }
 static HRESULT WINAPI uwp_tap_GetRuntimeClassName( void *iface, HSTRING *n )
@@ -1684,6 +1729,22 @@ const void *uwp_tap_routed_vtbl[] =
     uwp_tap_routed_get_OriginalSource,
 };
 
+struct uwp_tapped_args *uwp_tapped_args_create( IInspectable *orig_source, float x, float y )
+{
+    struct uwp_tapped_args *a = calloc( 1, sizeof(*a) );
+    if (!a) return NULL;
+    a->ITappedRoutedEventArgs_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_tap_vtbl;
+    a->IRoutedEventArgs_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_tap_routed_vtbl;
+    a->ref = 1;
+    a->orig_source = orig_source;
+    if (orig_source) IInspectable_AddRef( orig_source );
+    a->x = x;
+    a->y = y;
+    winrt_obj_init_flat_refs( &a->core, &uwp_tap_type,
+                              (void *)&a->ITappedRoutedEventArgs_iface, 1 );
+    return a;
+}
+
 
 /* ============================================================================
  * 7b. Generic Pointer Hit-Testing, Capture, Bubbling & PointerRoutedEventArgs
@@ -1701,34 +1762,42 @@ struct uwp_pointer
     UINT32 pointer_id;
     BOOL is_in_contact;
     BOOL is_in_range;
+    struct winrt_obj core;
+};
+
+static void WINAPI uwp_ptr_destroy( struct winrt_obj *obj )
+{
+    struct uwp_pointer *p = CONTAINING_RECORD( obj, struct uwp_pointer, core );
+    free( p );
+}
+static const struct winrt_flat_face_entry uwp_ptr_faces[] =
+{
+    { &IID_IPointer_UWP, offsetof( struct uwp_pointer, lpVtbl ) },
+};
+static const struct winrt_type uwp_ptr_type =
+{
+    "Windows.UI.Xaml.Input.Pointer",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_ptr_destroy,
+    uwp_event_args_reject_iids, ARRAY_SIZE( uwp_event_args_reject_iids ),
+    uwp_ptr_faces, ARRAY_SIZE( uwp_ptr_faces ),
 };
 
 static HRESULT WINAPI uwp_ptr_QI( void *iface, REFIID iid, void **out )
 {
-    struct uwp_pointer *p = iface;
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IPointer_UWP ))
-    {
-        InterlockedIncrement( &p->ref );
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_pointer *p = CONTAINING_RECORD( iface, struct uwp_pointer, lpVtbl );
+    return winrt_obj_qi( &p->core, iface, iid, out );
 }
 static ULONG WINAPI uwp_ptr_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_pointer *)iface)->ref );
+    struct uwp_pointer *p = CONTAINING_RECORD( iface, struct uwp_pointer, lpVtbl );
+    return winrt_obj_addref( &p->core );
 }
 static ULONG WINAPI uwp_ptr_Release( void *iface )
 {
-    struct uwp_pointer *p = iface;
-    ULONG ref = InterlockedDecrement( &p->ref );
-    if (!ref) free( p );
-    return ref;
+    struct uwp_pointer *p = CONTAINING_RECORD( iface, struct uwp_pointer, lpVtbl );
+    return winrt_obj_release( &p->core );
 }
 static HRESULT WINAPI uwp_ptr_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -1772,49 +1841,62 @@ static const void *uwp_ptr_vtbl[] =
     uwp_ptr_get_IsInRange,
 };
 
+static struct uwp_pointer *uwp_pointer_create_with( UINT32 pointer_id, BOOL is_in_contact,
+                                                    BOOL is_in_range )
+{
+    struct uwp_pointer *p = calloc( 1, sizeof(*p) );
+    if (!p) return NULL;
+    p->lpVtbl = uwp_ptr_vtbl;
+    p->ref = 1;
+    p->pointer_id = pointer_id ? pointer_id : 1;
+    p->is_in_contact = is_in_contact;
+    p->is_in_range = is_in_range;
+    winrt_obj_init_flat_refs( &p->core, &uwp_ptr_type, (void *)&p->lpVtbl, 1 );
+    return p;
+}
+
 
 static inline struct uwp_pointer_routed_args *pra_from_routed( void *iface )
 {
     return CONTAINING_RECORD( iface, struct uwp_pointer_routed_args, IRoutedEventArgs_vtbl );
 }
 
+static const struct winrt_flat_face_entry pra_faces[] =
+{
+    { &IID_IPointerRoutedEventArgs_UWP, offsetof( struct uwp_pointer_routed_args, IPointerRoutedEventArgs_vtbl ) },
+    { &IID_IRoutedEventArgs_QI_UWP, offsetof( struct uwp_pointer_routed_args, IRoutedEventArgs_vtbl ) },
+};
+static void WINAPI pra_destroy( struct winrt_obj *obj )
+{
+    struct uwp_pointer_routed_args *a = CONTAINING_RECORD( obj, struct uwp_pointer_routed_args, core );
+    if (a->orig_source) IInspectable_Release( a->orig_source );
+    if (a->pointer) uwp_ptr_Release( a->pointer );
+    free( a );
+}
+static const struct winrt_type pra_type =
+{
+    "Windows.UI.Xaml.Input.PointerRoutedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, pra_destroy,
+    uwp_event_args_reject_iids, ARRAY_SIZE( uwp_event_args_reject_iids ),
+    pra_faces, ARRAY_SIZE( pra_faces ),
+};
+
 static HRESULT WINAPI pra_QI( void *iface, REFIID iid, void **out )
 {
-    struct uwp_pointer_routed_args *a = iface;
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IPointerRoutedEventArgs_UWP ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->IPointerRoutedEventArgs_vtbl;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IRoutedEventArgs_QI_UWP ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->IRoutedEventArgs_vtbl;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_pointer_routed_args *a = CONTAINING_RECORD( iface, struct uwp_pointer_routed_args, IPointerRoutedEventArgs_vtbl );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
 static ULONG WINAPI pra_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_pointer_routed_args *)iface)->ref );
+    struct uwp_pointer_routed_args *a = CONTAINING_RECORD( iface, struct uwp_pointer_routed_args, IPointerRoutedEventArgs_vtbl );
+    return winrt_obj_addref( &a->core );
 }
 ULONG WINAPI pra_Release( void *iface )
 {
-    struct uwp_pointer_routed_args *a = iface;
-    ULONG ref = InterlockedDecrement( &a->ref );
-    if (!ref)
-    {
-        if (a->orig_source) IInspectable_Release( a->orig_source );
-        if (a->pointer) uwp_ptr_Release( a->pointer );
-        free( a );
-    }
-    return ref;
+    struct uwp_pointer_routed_args *a = CONTAINING_RECORD( iface, struct uwp_pointer_routed_args, IPointerRoutedEventArgs_vtbl );
+    return winrt_obj_release( &a->core );
 }
 static HRESULT WINAPI pra_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -1825,17 +1907,8 @@ static HRESULT WINAPI pra_get_Pointer( void *iface, void **value )
     struct uwp_pointer_routed_args *a = iface;
     if (!value) return E_POINTER;
     if (!a->pointer)
-    {
-        a->pointer = calloc( 1, sizeof(*a->pointer) );
-        if (a->pointer)
-        {
-            a->pointer->lpVtbl = uwp_ptr_vtbl;
-            a->pointer->ref = 1;
-            a->pointer->pointer_id = a->info.pointer_id ? a->info.pointer_id : 1;
-            a->pointer->is_in_contact = a->info.is_in_contact;
-            a->pointer->is_in_range = a->info.is_in_window;
-        }
-    }
+        a->pointer = uwp_pointer_create_with( a->info.pointer_id, a->info.is_in_contact,
+                                              a->info.is_in_window );
     *value = a->pointer;
     if (*value) uwp_ptr_AddRef( *value );
     return S_OK;
@@ -1940,7 +2013,73 @@ struct uwp_pointer_routed_args *uwp_pointer_routed_args_create( const struct xam
     if (info) a->info = *info;
     a->orig_source = orig_source;
     if (orig_source) IInspectable_AddRef( orig_source );
+    winrt_obj_init_flat_refs( &a->core, &pra_type,
+                              (void *)&a->IPointerRoutedEventArgs_vtbl, 1 );
     return a;
+}
+
+/* Test hook (Phase B3): allocate one of the migrated element event-args
+ * objects and return its canonical slot-0 face.  kind 0 = ContainerContent-
+ * ChangingEventArgs (owned1=item, owned2=item_container), 1 = RoutedEventArgs
+ * (owned1=orig_source), 2 = fixed SizeChangedEventArgs singleton, 3 =
+ * TappedRoutedEventArgs (owned1=orig_source), 4 = Pointer, 5 =
+ * PointerRoutedEventArgs (owned1=orig_source). */
+void * WINAPI uwp_test_event_args( long kind, void *owned1, void *owned2 )
+{
+    switch (kind)
+    {
+    case 0:
+    {
+        struct uwp_ccc_args *a = uwp_ccc_args_create();
+        if (!a) return NULL;
+        if (owned1)
+        {
+            a->item = (IInspectable *)owned1;
+            IInspectable_AddRef( a->item );
+        }
+        if (owned2)
+        {
+            a->item_container = (IInspectable *)owned2;
+            IInspectable_AddRef( a->item_container );
+        }
+        return (void *)&a->vtbl;
+    }
+    case 1:
+    {
+        struct uwp_routed_args *a = uwp_routed_args_alloc( (IInspectable *)owned1 );
+        if (!a) return NULL;
+        return (void *)&a->IInspectable_iface;
+    }
+    case 2:
+        return (void *)&uwp_sc_args_obj;
+    case 3:
+    {
+        struct uwp_tapped_args *a = uwp_tapped_args_create( (IInspectable *)owned1, 12.0f, 34.0f );
+        if (!a) return NULL;
+        return (void *)&a->ITappedRoutedEventArgs_iface;
+    }
+    case 4:
+    {
+        struct uwp_pointer *p = uwp_pointer_create_with( 7, TRUE, FALSE );
+        if (!p) return NULL;
+        return (void *)p;
+    }
+    case 5:
+    {
+        struct xaml_pointer_info info;
+        struct uwp_pointer_routed_args *a;
+        memset( &info, 0, sizeof(info) );
+        info.pointer_id = 9;
+        info.key_modifiers = 17;
+        info.is_in_contact = TRUE;
+        info.is_in_window = TRUE;
+        a = uwp_pointer_routed_args_create( &info, (IInspectable *)owned1 );
+        if (!a) return NULL;
+        return (void *)&a->IPointerRoutedEventArgs_vtbl;
+    }
+    default:
+        return NULL;
+    }
 }
 
 

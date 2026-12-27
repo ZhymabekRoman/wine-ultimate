@@ -141,6 +141,7 @@ struct uwp_ccc_args
     UINT32 phase;
     boolean in_recycle;
     boolean handled;
+    struct winrt_obj core;
 };
 
 struct uwp_tapped_args
@@ -151,6 +152,7 @@ struct uwp_tapped_args
     IInspectable *orig_source;
     boolean handled;
     float x, y;
+    struct winrt_obj core;
 };
 
 struct uwp_pointer_routed_args
@@ -162,9 +164,10 @@ struct uwp_pointer_routed_args
     IInspectable *orig_source;
     struct uwp_pointer *pointer;
     boolean handled;
+    struct winrt_obj core;
 };
 
-struct uwp_sc_args_obj { const void *const *vtbl; };
+struct uwp_sc_args_obj { const void *const *vtbl; struct winrt_obj core; };
 
 struct uwp_nav_event_args
 {
@@ -464,6 +467,8 @@ struct uwp_pointer_routed_args *uwp_pointer_routed_args_create( const struct xam
                                                                 IInspectable *orig_source );
 ULONG WINAPI pra_Release( void *iface );
 ULONG WINAPI uwp_tap_Release( void *iface );
+struct uwp_ccc_args *uwp_ccc_args_create( void );
+struct uwp_tapped_args *uwp_tapped_args_create( IInspectable *orig_source, float x, float y );
 struct xaml_event_registry *uwp_elem_ptr_registry( struct uwp_element *el, enum xaml_pointer_event_kind kind );
 /* Unified hit-testing & helpers shared between uwp_xaml.c and uwp_input.c. */
 struct uwp_element *uwp_hit_test_deepest( struct uwp_element *root, int x, int y );

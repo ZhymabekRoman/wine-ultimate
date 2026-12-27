@@ -1814,15 +1814,8 @@ BOOL uwp_fire_tapped_bubble( struct uwp_element *target, int x, int y )
     WARN( "uwp_fire_tapped_bubble: target=%s (%s) txt=%s (%d,%d)\n",
           debugstr_w(target->class_name), debugstr_w(target->name), debugstr_w(uwp_elem_text( target )), x, y );
     orig_sender = target->outer ? target->outer : &target->IInspectable_iface;
-    args = calloc( 1, sizeof(*args) );
+    args = uwp_tapped_args_create( orig_sender, (float)x, (float)y );
     if (!args) return FALSE;
-    args->ITappedRoutedEventArgs_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_tap_vtbl;
-    args->IRoutedEventArgs_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_tap_routed_vtbl;
-    args->ref = 1;
-    args->orig_source = orig_sender;
-    if (orig_sender) IInspectable_AddRef( orig_sender );
-    args->x = (float)x;
-    args->y = (float)y;
 
     for (cur = target; cur && !args->handled; cur = cur->parent)
     {
