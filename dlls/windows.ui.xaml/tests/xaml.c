@@ -16501,6 +16501,400 @@ static void test_ElementQiMapParity(void)
     }
 }
 
+/* Phase C3: element-backed interface vtbl slot-index/face-mapping freeze for
+ * representative UIE/FE/Control/Brush/Popup/MenuFlyout/Storyboard/Animation/
+ * Resources/Page/ScrollViewer faces.  Test-only parity: no vtbl arrays,
+ * struct uwp_element fields or cache paths change. */
+static void *test_c3_qi( void *inst, const GUID *iid, const char *what )
+{
+    const struct test_c1_face_vtbl *vt = *(const struct test_c1_face_vtbl * const *)inst;
+    void *face = (void *)0xdeadbeef;
+    HRESULT hr = vt->QueryInterface( inst, iid, &face );
+
+    ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+        "%s: QI hr %#lx face %p.\n", what, hr, face );
+    if (hr != S_OK || !face || face == (void *)0xdeadbeef) return NULL;
+    return face;
+}
+
+static void test_ElementInterfaceVtblParity(void)
+{
+    static const GUID IID_IUIElement_UWP_t =
+        { 0x676d0be9, 0xb65c, 0x41c6, { 0xba, 0x40, 0x58, 0xcf, 0x87, 0xf2, 0x01, 0xc1 } };
+    static const GUID IID_IFrameworkElement_UWP_t =
+        { 0xa391d09b, 0x4a99, 0x4b7c, { 0x9d, 0x8d, 0x6f, 0xa5, 0xd0, 0x1f, 0x6f, 0xbf } };
+    static const GUID IID_IControl_UWP_t =
+        { 0xa8912263, 0x2951, 0x4f58, { 0xa9, 0xc5, 0x5a, 0x13, 0x4e, 0xaa, 0x7f, 0x07 } };
+    static const GUID IID_IBrush_UWP_t =
+        { 0x8806a321, 0x1e06, 0x422c, { 0xa1, 0xcc, 0x01, 0x69, 0x65, 0x59, 0xe0, 0x21 } };
+    static const GUID IID_IPopup_UWP_t =
+        { 0x62418240, 0xe6d3, 0x4705, { 0xa1, 0xdc, 0x39, 0x15, 0x64, 0x56, 0xee, 0x29 } };
+    static const GUID IID_IMenuFlyout_UWP_t =
+        { 0xad3210f1, 0x985b, 0x4171, { 0xbb, 0xba, 0x67, 0xbc, 0xc7, 0x29, 0x64, 0x9b } };
+    static const GUID IID_IStoryboard_Real_UWP_t =
+        { 0xd45c1e6e, 0x3594, 0x460e, { 0x98, 0x1a, 0x32, 0x27, 0x1b, 0xd3, 0xaa, 0x06 } };
+    static const GUID IID_IPage_UWP_t =
+        { 0xc4b27075, 0xe641, 0x453e, { 0x82, 0x4d, 0x01, 0x2f, 0xc7, 0xcf, 0x95, 0xcf } };
+    static const GUID IID_IScrollViewer_UWP_t =
+        { 0x64e9be00, 0x4dc1, 0x493d, { 0xab, 0xe7, 0xcb, 0xd3, 0xc5, 0x77, 0x49, 0x0d } };
+    static const GUID IID_IEasingFunctionBase_UWP_t =
+        { 0xc108383f, 0x2c02, 0x4151, { 0x8e, 0xcd, 0x68, 0xdd, 0xaa, 0x3f, 0x0d, 0x9b } };
+    static const GUID IID_IMap_Object_Object_WinUI_t =
+        { 0x1c200999, 0x1a6d, 0x5f79, { 0xb6, 0x10, 0xf8, 0x5a, 0x2c, 0xd7, 0x77, 0xd8 } };
+    struct ui_vtbl
+    {
+        void *pad0_8[9];                    /* slots 0..8 */
+        HRESULT (WINAPI *get_Opacity)( void *, double * );        /* 9 */
+        HRESULT (WINAPI *put_Opacity)( void *, double );          /* 10 */
+        void *pad11_18[8];                  /* slots 11..18 */
+        HRESULT (WINAPI *get_IsHitTestVisible)( void *, boolean * ); /* 19 */
+        HRESULT (WINAPI *put_IsHitTestVisible)( void *, boolean );   /* 20 */
+    };
+    struct fe_vtbl
+    {
+        void *pad0_26[27];                  /* slots 0..26 */
+        HRESULT (WINAPI *get_HorizontalAlignment)( void *, INT32 * ); /* 27 */
+        HRESULT (WINAPI *put_HorizontalAlignment)( void *, INT32 );   /* 28 */
+        HRESULT (WINAPI *get_VerticalAlignment)( void *, INT32 * );   /* 29 */
+        HRESULT (WINAPI *put_VerticalAlignment)( void *, INT32 );     /* 30 */
+    };
+    struct ctrl_vtbl
+    {
+        void *pad0_5[6];                    /* slots 0..5 */
+        HRESULT (WINAPI *get_FontSize)( void *, double * );          /* 6 */
+        HRESULT (WINAPI *put_FontSize)( void *, double );            /* 7 */
+        void *pad8_21[14];                  /* slots 8..21 */
+        HRESULT (WINAPI *get_IsEnabled)( void *, boolean * );        /* 22 */
+        HRESULT (WINAPI *put_IsEnabled)( void *, boolean );          /* 23 */
+    };
+    struct brush_vtbl
+    {
+        void *pad0_5[6];                    /* slots 0..5 */
+        HRESULT (WINAPI *get_Opacity)( void *, double * );           /* 6 */
+        HRESULT (WINAPI *put_Opacity)( void *, double );             /* 7 */
+    };
+    struct popup_vtbl
+    {
+        void *pad0_7[8];                    /* slots 0..7 */
+        HRESULT (WINAPI *get_IsOpen)( void *, boolean * );           /* 8 */
+        void *pad9;                         /* 9 */
+        HRESULT (WINAPI *get_HorizontalOffset)( void *, double * );  /* 10 */
+        HRESULT (WINAPI *put_HorizontalOffset)( void *, double );    /* 11 */
+    };
+    struct flyout_vtbl
+    {
+        void *pad0_5[6];                    /* slots 0..5 */
+        HRESULT (WINAPI *get_Items)( void *, void ** );              /* 6 */
+    };
+    struct sb_vtbl
+    {
+        void *pad0_5[6];                    /* slots 0..5 */
+        HRESULT (WINAPI *get_Children)( void *, void ** );           /* 6 */
+        void *pad7_8[2];                    /* slots 7..8 */
+        HRESULT (WINAPI *Begin)( void * );                           /* 9 */
+    };
+    struct page_vtbl
+    {
+        void *pad0_5[6];                    /* slots 0..5 */
+        HRESULT (WINAPI *get_Frame)( void *, void ** );              /* 6 */
+        HRESULT (WINAPI *get_NavigationCacheMode)( void *, INT32 * ); /* 7 */
+        HRESULT (WINAPI *put_NavigationCacheMode)( void *, INT32 );   /* 8 */
+    };
+    struct sv_vtbl
+    {
+        void *pad0_5[6];                    /* slots 0..5 */
+        HRESULT (WINAPI *get_HorizontalScrollMode)( void *, int * ); /* 6 */
+        void *pad7_39[33];                  /* slots 7..39 */
+        HRESULT (WINAPI *get_HorizontalOffset)( void *, double * );  /* 40 */
+    };
+    struct ease_vtbl
+    {
+        void *pad0_5[6];                    /* slots 0..5 */
+        HRESULT (WINAPI *get_EasingMode)( void *, INT32 * );         /* 6 */
+        HRESULT (WINAPI *put_EasingMode)( void *, INT32 );           /* 7 */
+        HRESULT (WINAPI *Ease)( void *, double, double * );          /* 8 */
+    };
+    struct rd_vtbl
+    {
+        void *pad0_5[6];                    /* slots 0..5 */
+        HRESULT (WINAPI *get_Source)( void *, void ** );             /* 6 */
+    };
+    struct map_vtbl
+    {
+        void *pad0_6[7];                    /* slots 0..6 */
+        HRESULT (WINAPI *get_Size)( void *, UINT32 * );              /* 7 */
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    HRESULT (WINAPI *create)( const WCHAR *, void ** ) = NULL;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    create = (void *)GetProcAddress( hmod, "uwp_element_create_typed" );
+    ok( !!create, "uwp_element_create_typed not exported\n" );
+    if (!create) return;
+
+    /* Button: IUIElement slots 9/10 opacity + 19/20 hit-test, IFrameworkElement
+     * slots 27..30 alignment, IControl slots 6/7 font size + 22/23 IsEnabled. */
+    {
+        void *inst = test_c1_create( create, L"Windows.UI.Xaml.Controls.Button", "vt button" );
+        if (inst)
+        {
+            void *face = test_c3_qi( inst, &IID_IUIElement_UWP_t, "button UIE" );
+            if (face)
+            {
+                const struct ui_vtbl *v = *(const struct ui_vtbl * const *)face;
+                double opacity = -1.0;
+                boolean hit = FALSE;
+                hr = v->put_Opacity( face, 0.4 );
+                ok( hr == S_OK, "UIE slot10 put_Opacity hr %#lx.\n", hr );
+                hr = v->get_Opacity( face, &opacity );
+                ok( hr == S_OK && opacity == 0.4, "UIE slot9 get_Opacity hr %#lx val %f.\n", hr, opacity );
+                hr = v->get_IsHitTestVisible( face, &hit );
+                ok( hr == S_OK, "UIE slot19 get_IsHitTestVisible hr %#lx.\n", hr );
+                hr = v->put_IsHitTestVisible( face, !hit );
+                ok( hr == S_OK, "UIE slot20 put_IsHitTestVisible hr %#lx.\n", hr );
+                test_c1_release_face( face );
+            }
+            face = test_c3_qi( inst, &IID_IFrameworkElement_UWP_t, "button FE" );
+            if (face)
+            {
+                const struct fe_vtbl *v = *(const struct fe_vtbl * const *)face;
+                INT32 hval = -1, vval = -1;
+                hr = v->put_HorizontalAlignment( face, 2 );
+                ok( hr == S_OK, "FE slot28 put_HorizontalAlignment hr %#lx.\n", hr );
+                hr = v->get_HorizontalAlignment( face, &hval );
+                ok( hr == S_OK && hval == 2, "FE slot27 get_HorizontalAlignment hr %#lx val %d.\n", hr, hval );
+                hr = v->put_VerticalAlignment( face, 1 );
+                ok( hr == S_OK, "FE slot30 put_VerticalAlignment hr %#lx.\n", hr );
+                hr = v->get_VerticalAlignment( face, &vval );
+                ok( hr == S_OK && vval == 1, "FE slot29 get_VerticalAlignment hr %#lx val %d.\n", hr, vval );
+                test_c1_release_face( face );
+            }
+            face = test_c3_qi( inst, &IID_IControl_UWP_t, "button Control" );
+            if (face)
+            {
+                const struct ctrl_vtbl *v = *(const struct ctrl_vtbl * const *)face;
+                double fs = -1.0;
+                boolean en = FALSE, en2 = TRUE;
+                hr = v->put_FontSize( face, 22.5 );
+                ok( hr == S_OK, "Control slot7 put_FontSize hr %#lx.\n", hr );
+                hr = v->get_FontSize( face, &fs );
+                ok( hr == S_OK && fs == 22.5, "Control slot6 get_FontSize hr %#lx val %f.\n", hr, fs );
+                hr = v->get_IsEnabled( face, &en );
+                ok( hr == S_OK, "Control slot22 get_IsEnabled hr %#lx.\n", hr );
+                hr = v->put_IsEnabled( face, !en );
+                ok( hr == S_OK, "Control slot23 put_IsEnabled hr %#lx.\n", hr );
+                hr = v->get_IsEnabled( face, &en2 );
+                ok( hr == S_OK && en2 == !en, "Control slot22 roundtrip hr %#lx val %d.\n", hr, en2 );
+                test_c1_release_face( face );
+            }
+            test_c1_release_face( inst );
+        }
+    }
+
+    /* Brush slots 6/7 Opacity. */
+    {
+        void *inst = test_c1_create( create, L"Windows.UI.Xaml.Media.SolidColorBrush", "vt brush" );
+        if (inst)
+        {
+            void *face = test_c3_qi( inst, &IID_IBrush_UWP_t, "brush IBrush" );
+            if (face)
+            {
+                const struct brush_vtbl *v = *(const struct brush_vtbl * const *)face;
+                double op = -1.0;
+                hr = v->put_Opacity( face, 0.6 );
+                ok( hr == S_OK, "Brush slot7 put_Opacity hr %#lx.\n", hr );
+                hr = v->get_Opacity( face, &op );
+                ok( hr == S_OK && op == 0.6, "Brush slot6 get_Opacity hr %#lx val %f.\n", hr, op );
+                test_c1_release_face( face );
+            }
+            test_c1_release_face( inst );
+        }
+    }
+
+    /* Popup slots 8 IsOpen, 10/11 HorizontalOffset. */
+    {
+        void *inst = test_c1_create( create, L"Windows.UI.Xaml.Controls.Primitives.Popup", "vt popup" );
+        if (inst)
+        {
+            void *face = test_c3_qi( inst, &IID_IPopup_UWP_t, "popup IPopup" );
+            if (face)
+            {
+                const struct popup_vtbl *v = *(const struct popup_vtbl * const *)face;
+                boolean open = TRUE;
+                double off = -1.0;
+                hr = v->get_IsOpen( face, &open );
+                ok( hr == S_OK && open == FALSE, "Popup slot8 get_IsOpen hr %#lx val %d.\n", hr, open );
+                hr = v->put_HorizontalOffset( face, 12.5 );
+                ok( hr == S_OK, "Popup slot11 put_HorizontalOffset hr %#lx.\n", hr );
+                hr = v->get_HorizontalOffset( face, &off );
+                ok( hr == S_OK && off == 12.5, "Popup slot10 get_HorizontalOffset hr %#lx val %f.\n", hr, off );
+                test_c1_release_face( face );
+            }
+            test_c1_release_face( inst );
+        }
+    }
+
+    /* MenuFlyout slot 6 get_Items. */
+    {
+        void *inst = test_c1_create( create, L"Windows.UI.Xaml.Controls.MenuFlyout", "vt menuflyout" );
+        if (inst)
+        {
+            void *face = test_c3_qi( inst, &IID_IMenuFlyout_UWP_t, "menuflyout IMenuFlyout" );
+            if (face)
+            {
+                const struct flyout_vtbl *v = *(const struct flyout_vtbl * const *)face;
+                void *items = (void *)0xdeadbeef;
+                hr = v->get_Items( face, &items );
+                ok( hr == S_OK && items != NULL && items != (void *)0xdeadbeef,
+                    "MenuFlyout slot6 get_Items hr %#lx out %p.\n", hr, items );
+                if (SUCCEEDED(hr) && items && items != (void *)0xdeadbeef)
+                    IUnknown_Release( (IUnknown *)items );
+                test_c1_release_face( face );
+            }
+            test_c1_release_face( inst );
+        }
+    }
+
+    /* Storyboard slots 6 get_Children, 9 Begin. */
+    {
+        void *inst = test_c1_create( create, L"Windows.UI.Xaml.Media.Animation.Storyboard", "vt storyboard" );
+        if (inst)
+        {
+            void *face = test_c3_qi( inst, &IID_IStoryboard_Real_UWP_t, "storyboard IStoryboard" );
+            if (face)
+            {
+                const struct sb_vtbl *v = *(const struct sb_vtbl * const *)face;
+                void *children = (void *)0xdeadbeef;
+                hr = v->get_Children( face, &children );
+                ok( hr == S_OK && children != NULL && children != (void *)0xdeadbeef,
+                    "Storyboard slot6 get_Children hr %#lx out %p.\n", hr, children );
+                if (SUCCEEDED(hr) && children && children != (void *)0xdeadbeef)
+                    IUnknown_Release( (IUnknown *)children );
+                hr = v->Begin( face );
+                ok( hr == S_OK, "Storyboard slot9 Begin hr %#lx.\n", hr );
+                test_c1_release_face( face );
+            }
+            test_c1_release_face( inst );
+        }
+    }
+
+    /* Animation easing slots 6/7 EasingMode + 8 Ease. */
+    {
+        void *inst = test_c1_create( create, L"Windows.UI.Xaml.Media.Animation.QuadraticEase", "vt ease" );
+        if (inst)
+        {
+            void *face = test_c3_qi( inst, &IID_IEasingFunctionBase_UWP_t, "ease IEasingFunctionBase" );
+            if (face)
+            {
+                const struct ease_vtbl *v = *(const struct ease_vtbl * const *)face;
+                INT32 mode = -1;
+                double val = -1.0;
+                hr = v->put_EasingMode( face, 1 );
+                ok( hr == S_OK, "Ease slot7 put_EasingMode hr %#lx.\n", hr );
+                hr = v->get_EasingMode( face, &mode );
+                ok( hr == S_OK && mode == 1, "Ease slot6 get_EasingMode hr %#lx val %d.\n", hr, mode );
+                hr = v->Ease( face, 0.5, &val );
+                ok( hr == S_OK && val == 0.25, "Ease slot8 Ease hr %#lx val %f.\n", hr, val );
+                test_c1_release_face( face );
+            }
+            test_c1_release_face( inst );
+        }
+    }
+
+    /* Page slots 6 Frame, 7/8 NavigationCacheMode. */
+    {
+        void *inst = test_c1_create( create, L"Windows.UI.Xaml.Controls.Page", "vt page" );
+        if (inst)
+        {
+            void *face = test_c3_qi( inst, &IID_IPage_UWP_t, "page IPage" );
+            if (face)
+            {
+                const struct page_vtbl *v = *(const struct page_vtbl * const *)face;
+                void *frame = (void *)0xdeadbeef;
+                INT32 mode = -1;
+                hr = v->get_Frame( face, &frame );
+                ok( hr == S_OK && frame == NULL, "Page slot6 get_Frame hr %#lx out %p.\n", hr, frame );
+                hr = v->get_NavigationCacheMode( face, &mode );
+                ok( hr == S_OK && mode == 0, "Page slot7 get_NavigationCacheMode hr %#lx val %d.\n", hr, mode );
+                hr = v->put_NavigationCacheMode( face, 2 );
+                ok( hr == S_OK, "Page slot8 put_NavigationCacheMode hr %#lx.\n", hr );
+                test_c1_release_face( face );
+            }
+            test_c1_release_face( inst );
+        }
+    }
+
+    /* ScrollViewer slots 6 horizontal mode + 40 horizontal offset. */
+    {
+        void *inst = test_c1_create( create, L"Windows.UI.Xaml.Controls.ScrollViewer", "vt scrollviewer" );
+        if (inst)
+        {
+            void *face = test_c3_qi( inst, &IID_IScrollViewer_UWP_t, "scrollviewer IScrollViewer" );
+            if (face)
+            {
+                const struct sv_vtbl *v = *(const struct sv_vtbl * const *)face;
+                int mode = -1;
+                double off = -1.0;
+                hr = v->get_HorizontalScrollMode( face, &mode );
+                ok( hr == S_OK && mode == 1, "ScrollViewer slot6 get_HorizontalScrollMode hr %#lx val %d.\n", hr, mode );
+                hr = v->get_HorizontalOffset( face, &off );
+                ok( hr == S_OK && off == 0.0, "ScrollViewer slot40 get_HorizontalOffset hr %#lx val %f.\n", hr, off );
+                test_c1_release_face( face );
+            }
+            test_c1_release_face( inst );
+        }
+    }
+
+    /* ResourceDictionary: rd_vtbl slot 6 get_Source and IMap face slot 7
+     * get_Size (256-slot static vtbl layout preserved). */
+    {
+        static const WCHAR cls[] = L"Windows.UI.Xaml.ResourceDictionary";
+        IActivationFactory *fac = (void *)0xdeadbeef;
+        IInspectable *inst = (void *)0xdeadbeef;
+        HSTRING str = NULL;
+        void *mapface = (void *)0xdeadbeef, *source = (void *)0xdeadbeef;
+        UINT32 size = 0xdeadbeef;
+
+        hr = WindowsCreateString( cls, wcslen( cls ), &str );
+        ok( hr == S_OK, "RD create string hr %#lx.\n", hr );
+        if (hr == S_OK)
+        {
+            hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&fac );
+            WindowsDeleteString( str );
+            ok( hr == S_OK && fac != NULL, "RD factory hr %#lx fac %p.\n", hr, fac );
+            if (SUCCEEDED(hr) && fac && fac != (void *)0xdeadbeef)
+            {
+                hr = IActivationFactory_ActivateInstance( fac, &inst );
+                ok( hr == S_OK && inst != NULL, "RD ActivateInstance hr %#lx inst %p.\n", hr, inst );
+                if (SUCCEEDED(hr) && inst && inst != (void *)0xdeadbeef)
+                {
+                    const struct rd_vtbl *rvt = *(const struct rd_vtbl * const *)inst;
+                    const struct test_c1_face_vtbl *ivt = *(const struct test_c1_face_vtbl * const *)inst;
+
+                    hr = rvt->get_Source( inst, &source );
+                    ok( hr == S_OK && source == NULL, "RD slot6 get_Source hr %#lx out %p.\n", hr, source );
+
+                    hr = ivt->QueryInterface( inst, &IID_IMap_Object_Object_WinUI_t, &mapface );
+                    ok( hr == S_OK && mapface != NULL && mapface != inst,
+                        "RD IMap QI hr %#lx map %p inst %p.\n", hr, mapface, inst );
+                    if (SUCCEEDED(hr) && mapface && mapface != (void *)0xdeadbeef)
+                    {
+                        const struct map_vtbl *mvt = *(const struct map_vtbl * const *)mapface;
+                        hr = mvt->get_Size( mapface, &size );
+                        ok( hr == S_OK && size == 0, "RD IMap slot7 get_Size hr %#lx size %u.\n",
+                            hr, (unsigned)size );
+                        test_c1_release_face( mapface );
+                    }
+                    IUnknown_Release( (IUnknown *)inst );
+                }
+                IActivationFactory_Release( fac );
+            }
+        }
+    }
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -16582,6 +16976,7 @@ START_TEST(xaml)
     test_WinrtCoreStoryboardAuxObjects();
     test_WinrtCoreLegacyFactoryRootHelpers();
     test_ElementQiMapParity();
+    test_ElementInterfaceVtblParity();
 
     RoUninitialize();
 }
