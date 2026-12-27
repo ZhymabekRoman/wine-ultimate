@@ -16059,9 +16059,9 @@ static void test_c1_getiids_has( void *inst, const GUID *iid, BOOL expect, const
 
 static void test_ElementQiMapParity(void)
 {
-    static const GUID IID_IDependencyObject_UWP_t =
+    static const GUID IID_IDependencyObject_test =
         { 0x5c526665, 0xf60e, 0x4912, { 0xaf, 0x59, 0x5f, 0xe0, 0x68, 0x0f, 0x08, 0x9d } };
-    static const GUID IID_IUIElement_UWP_t =
+    static const GUID IID_IUIElement_test =
         { 0x676d0be9, 0xb65c, 0x41c6, { 0xba, 0x40, 0x58, 0xcf, 0x87, 0xf2, 0x01, 0xc1 } };
     static const GUID IID_IFrameworkElement_UWP_t =
         { 0xa391d09b, 0x4a99, 0x4b7c, { 0x9d, 0x8d, 0x6f, 0xa5, 0xd0, 0x1f, 0x6f, 0xbf } };
@@ -16105,7 +16105,7 @@ static void test_ElementQiMapParity(void)
         { 0xce5eb4c8, 0x2f10, 0x4b88, { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88 } };
     static const GUID IID_INavigationView_UWP_t =
         { 0xf209ce15, 0x391a, 0x42ca, { 0x9f, 0xc6, 0xf7, 0x9d, 0xa6, 0x5a, 0xca, 0x32 } };
-    static const GUID IID_IContentControl_UWP_t =
+    static const GUID IID_IContentControl_check =
         { 0xa26dd1dc, 0xcd44, 0x435c, { 0xbe, 0x94, 0x01, 0xd6, 0x24, 0x1c, 0x23, 0x1c } };
     static const GUID IID_IUIElement2_UWP_t =
         { 0x676d0bf9, 0xb66c, 0x41d6, { 0xba, 0x50, 0x58, 0xcf, 0x87, 0xf2, 0x01, 0xd1 } };
@@ -16113,24 +16113,24 @@ static void test_ElementQiMapParity(void)
         { 0xad3ec0c7, 0x12bb, 0x5a73, { 0xb7, 0x8e, 0x10, 0x51, 0x92, 0xca, 0x73, 0xd6 } };
     static const GUID IID_IAutoSuggestBox2_Real_UWP_t =
         { 0xaa87ddde, 0xe679, 0x45b2, { 0xa7, 0xc9, 0x9a, 0xed, 0xc3, 0x9d, 0xb8, 0x86 } };
-    static const GUID IID_ITextBlock_UWP_t =
+    static const GUID IID_ITextBlock_test =
         { 0xae2d9271, 0x3b4a, 0x45fc, { 0x84, 0x68, 0xf7, 0x94, 0x95, 0x48, 0xf4, 0xd5 } };
     static const GUID g_iframe3_uwp = { 0x648a2b4d, 0x53ca, 0x4b5a, { 0xaa, 0x8e, 0x3c, 0xc7, 0x44, 0x0f, 0x4a, 0x67 } };
-    static const GUID g_iicm_uwp = { 0x53c9f23a, 0xf25d, 0x446a, { 0x99, 0xb8, 0xc7, 0xae, 0xb8, 0x39, 0x05, 0x0f } };
+    static const GUID IID_IItemContainerMapping_t = { 0x53c9f23a, 0xf25d, 0x446a, { 0x99, 0xb8, 0xc7, 0xae, 0xb8, 0x39, 0x05, 0x0f } };
     static const GUID g_imp_uwp = { 0x3b4ca526, 0x2e25, 0x4598, { 0xbc, 0x71, 0xd4, 0x91, 0xf8, 0xe8, 0xde, 0x39 } };
-    static const GUID g_its_uwp = { 0x331d8f00, 0xc5f9, 0x46a5, { 0xb6, 0xc8, 0xed, 0xe5, 0x39, 0x30, 0x45, 0x67 } };
+    static const GUID IID_IToggleSwitch_t = { 0x331d8f00, 0xc5f9, 0x46a5, { 0xb6, 0xc8, 0xed, 0xe5, 0x39, 0x30, 0x45, 0x67 } };
     static const GUID g_imfi_uwp = { 0x160775cf, 0xb598, 0x44af, { 0xa4, 0x88, 0xc3, 0xce, 0x2a, 0xf6, 0xd3, 0xf0 } };
     static const GUID g_imfsi_uwp = { 0xe5386550, 0xfe2c, 0x43e2, { 0xa7, 0x3f, 0x62, 0x16, 0x8f, 0x61, 0x99, 0x73 } };
-    static const GUID g_itabview = { 0x6aa787ab, 0x5a30, 0x5ea2, { 0xbe, 0x5b, 0xae, 0xd8, 0x68, 0x38, 0x17, 0x56 } };
+    static const GUID IID_ITabView_t = { 0x6aa787ab, 0x5a30, 0x5ea2, { 0xbe, 0x5b, 0xae, 0xd8, 0x68, 0x38, 0x17, 0x56 } };
     static const GUID g_idatatemplate = { 0x9910aec7, 0x8ab5, 0x4118, { 0x9b, 0xc6, 0x09, 0xf4, 0x5a, 0x35, 0x07, 0x3d } };
-    static const GUID g_ife6 = { 0x792a5d91, 0x62a1, 0x40bf, { 0xa0, 0xce, 0xf9, 0xc1, 0x31, 0xfc, 0xb7, 0xa7 } };
-    static const GUID g_iease = { 0xc108383f, 0x2c02, 0x4151, { 0x8e, 0xcd, 0x68, 0xdd, 0xaa, 0x3f, 0x0d, 0x9b } };
+    static const GUID IID_IFrameworkElement6_t = { 0x792a5d91, 0x62a1, 0x40bf, { 0xa0, 0xce, 0xf9, 0xc1, 0x31, 0xfc, 0xb7, 0xa7 } };
+    static const GUID IID_IEasingFunctionBase_UWP_t = { 0xc108383f, 0x2c02, 0x4151, { 0x8e, 0xcd, 0x68, 0xdd, 0xaa, 0x3f, 0x0d, 0x9b } };
     static const GUID g_iimage2 = { 0xf445119e, 0x881f, 0x48bb, { 0x87, 0x3a, 0x64, 0x41, 0x7c, 0xa4, 0xf0, 0x02 } };
-    static const GUID g_iscrollanchor = { 0x6ae99a0f, 0x478c, 0x5440, { 0xb2, 0xc6, 0xea, 0xd4, 0x37, 0x8e, 0xf8, 0xe4 } };
-    static const GUID g_itwopane = { 0x85edc585, 0x1481, 0x5477, { 0xbb, 0x12, 0x2a, 0x18, 0xa3, 0x2b, 0x83, 0x4e } };
-    static const GUID g_ianimicon = { 0xf705dfda, 0x8196, 0x56d0, { 0x8d, 0xcf, 0x2b, 0x66, 0xc2, 0xae, 0xd7, 0x91 } };
-    static const GUID g_ianimvr = { 0x1a3b53a7, 0xa8fe, 0x59a1, { 0xb5, 0x44, 0x43, 0xa4, 0xd9, 0xc8, 0x1e, 0xf2 } };
-    static const GUID g_inavitem_winui2 = { 0x143324cb, 0xbb4c, 0x5261, { 0xad, 0x98, 0xa3, 0x1b, 0x4b, 0x57, 0xa0, 0xcc } };
+    static const GUID IID_IScrollAnchorProvider_UWP_t = { 0x6ae99a0f, 0x478c, 0x5440, { 0xb2, 0xc6, 0xea, 0xd4, 0x37, 0x8e, 0xf8, 0xe4 } };
+    static const GUID IID_ITwoPaneView_WinUI_t = { 0x85edc585, 0x1481, 0x5477, { 0xbb, 0x12, 0x2a, 0x18, 0xa3, 0x2b, 0x83, 0x4e } };
+    static const GUID IID_IAnimatedIcon_WinUI_t = { 0xf705dfda, 0x8196, 0x56d0, { 0x8d, 0xcf, 0x2b, 0x66, 0xc2, 0xae, 0xd7, 0x91 } };
+    static const GUID IID_IAnimatedVisualSource_WinUI_t = { 0x1a3b53a7, 0xa8fe, 0x59a1, { 0xb5, 0x44, 0x43, 0xa4, 0xd9, 0xc8, 0x1e, 0xf2 } };
+    static const GUID IID_INavigationViewItem_WinUI2_t = { 0x143324cb, 0xbb4c, 0x5261, { 0xad, 0x98, 0xa3, 0x1b, 0x4b, 0x57, 0xa0, 0xcc } };
     static const GUID IID_IToggleMenuFlyoutItem_t =
         { 0x49841edd, 0x88e9, 0x4663, { 0xa7, 0x01, 0xcd, 0x4f, 0xd2, 0x5e, 0x39, 0x8f } };
     static const GUID bogus_iid =
@@ -16161,37 +16161,37 @@ static void test_ElementQiMapParity(void)
     } guards[] =
     {
         { L"Windows.UI.Xaml.Controls.Frame", &g_iframe3_uwp, TRUE, "Frame IFrame3 served" },
-        { L"Windows.UI.Xaml.Controls.Frame", &g_iicm_uwp, FALSE, "Frame not-frame declined" },
+        { L"Windows.UI.Xaml.Controls.Frame", &IID_IItemContainerMapping_t, FALSE, "Frame not-frame declined" },
         { L"Windows.UI.Xaml.Controls.Button", &g_iframe3_uwp, FALSE, "Button IFrame3 declined" },
-        { L"Windows.UI.Xaml.Controls.Button", &g_iicm_uwp, TRUE, "Button not-frame served" },
+        { L"Windows.UI.Xaml.Controls.Button", &IID_IItemContainerMapping_t, TRUE, "Button not-frame served" },
         { L"Windows.UI.Xaml.Controls.MediaPlayerElement", &g_imp_uwp, TRUE, "MPE guard served" },
         { L"Windows.UI.Xaml.Controls.Button", &g_imp_uwp, FALSE, "Button MPE declined" },
-        { L"Windows.UI.Xaml.Controls.ToggleSwitch", &g_its_uwp, TRUE, "ToggleSwitch guard served" },
-        { L"Windows.UI.Xaml.Controls.Button", &g_its_uwp, FALSE, "Button ToggleSwitch declined" },
+        { L"Windows.UI.Xaml.Controls.ToggleSwitch", &IID_IToggleSwitch_t, TRUE, "ToggleSwitch guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &IID_IToggleSwitch_t, FALSE, "Button ToggleSwitch declined" },
         { L"Windows.UI.Xaml.Controls.MenuFlyoutItem", &g_imfi_uwp, TRUE, "MFI guard served" },
         { L"Windows.UI.Xaml.Controls.Button", &g_imfi_uwp, FALSE, "Button MFI declined" },
         { L"Windows.UI.Xaml.Controls.MenuFlyoutSubItem", &g_imfsi_uwp, TRUE, "MFSI guard served" },
         { L"Windows.UI.Xaml.Controls.Button", &g_imfsi_uwp, FALSE, "Button MFSI declined" },
-        { L"Microsoft.UI.Xaml.Controls.TabView", &g_itabview, TRUE, "TabView guard served" },
-        { L"Windows.UI.Xaml.Controls.Button", &g_itabview, FALSE, "Button TabView declined" },
+        { L"Microsoft.UI.Xaml.Controls.TabView", &IID_ITabView_t, TRUE, "TabView guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &IID_ITabView_t, FALSE, "Button TabView declined" },
         { L"Windows.UI.Xaml.DataTemplate", &g_idatatemplate, TRUE, "DataTemplate served" },
         { L"Windows.UI.Xaml.DataTemplateSelector", &g_idatatemplate, FALSE, "TemplateSelector declined" },
-        { L"Windows.UI.Xaml.Media.LoadedImageSurface", &g_ife6, FALSE, "LoadedImageSurface guard declined" },
-        { L"Windows.UI.Xaml.Controls.Button", &g_ife6, TRUE, "Button IFE6 served" },
-        { L"Windows.UI.Xaml.Media.Animation.QuadraticEase", &g_iease, TRUE, "Ease guard served" },
-        { L"Windows.UI.Xaml.Controls.Button", &g_iease, FALSE, "Button Ease declined" },
+        { L"Windows.UI.Xaml.Media.LoadedImageSurface", &IID_IFrameworkElement6_t, FALSE, "LoadedImageSurface guard declined" },
+        { L"Windows.UI.Xaml.Controls.Button", &IID_IFrameworkElement6_t, TRUE, "Button IFE6 served" },
+        { L"Windows.UI.Xaml.Media.Animation.QuadraticEase", &IID_IEasingFunctionBase_UWP_t, TRUE, "Ease guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &IID_IEasingFunctionBase_UWP_t, FALSE, "Button Ease declined" },
         { L"Windows.UI.Xaml.Controls.Image", &g_iimage2, TRUE, "Image guard served" },
         { L"Windows.UI.Xaml.Controls.Button", &g_iimage2, FALSE, "Button Image2 declined" },
-        { L"Windows.UI.Xaml.Controls.ScrollViewer", &g_iscrollanchor, TRUE, "ScrollViewer guard served" },
-        { L"Windows.UI.Xaml.Controls.Button", &g_iscrollanchor, FALSE, "Button ScrollAnchor declined" },
-        { L"Microsoft.UI.Xaml.Controls.TwoPaneView", &g_itwopane, TRUE, "TwoPane guard served" },
-        { L"Windows.UI.Xaml.Controls.Button", &g_itwopane, FALSE, "Button TwoPane declined" },
-        { L"Microsoft.UI.Xaml.Controls.AnimatedIcon", &g_ianimicon, TRUE, "AnimatedIcon guard served" },
-        { L"Windows.UI.Xaml.Controls.Button", &g_ianimicon, FALSE, "Button AnimatedIcon declined" },
-        { L"Microsoft.UI.Xaml.Controls.AnimatedVisuals.AnimatedVisualSource", &g_ianimvr, TRUE, "AnimatedVisualSource served" },
-        { L"Windows.UI.Xaml.Controls.Button", &g_ianimvr, FALSE, "Button AnimVisualSource declined" },
-        { L"Microsoft.UI.Xaml.Controls.NavigationViewItem", &g_inavitem_winui2, TRUE, "NavViewItem WinUI2 served" },
-        { L"Windows.UI.Xaml.Controls.Button", &g_inavitem_winui2, FALSE, "Button NavViewItem declined" },
+        { L"Windows.UI.Xaml.Controls.ScrollViewer", &IID_IScrollAnchorProvider_UWP_t, TRUE, "ScrollViewer guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &IID_IScrollAnchorProvider_UWP_t, FALSE, "Button ScrollAnchor declined" },
+        { L"Microsoft.UI.Xaml.Controls.TwoPaneView", &IID_ITwoPaneView_WinUI_t, TRUE, "TwoPane guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &IID_ITwoPaneView_WinUI_t, FALSE, "Button TwoPane declined" },
+        { L"Microsoft.UI.Xaml.Controls.AnimatedIcon", &IID_IAnimatedIcon_WinUI_t, TRUE, "AnimatedIcon guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &IID_IAnimatedIcon_WinUI_t, FALSE, "Button AnimatedIcon declined" },
+        { L"Microsoft.UI.Xaml.Controls.AnimatedVisuals.AnimatedVisualSource", &IID_IAnimatedVisualSource_WinUI_t, TRUE, "AnimatedVisualSource served" },
+        { L"Windows.UI.Xaml.Controls.Button", &IID_IAnimatedVisualSource_WinUI_t, FALSE, "Button AnimVisualSource declined" },
+        { L"Microsoft.UI.Xaml.Controls.NavigationViewItem", &IID_INavigationViewItem_WinUI2_t, TRUE, "NavViewItem WinUI2 served" },
+        { L"Windows.UI.Xaml.Controls.Button", &IID_INavigationViewItem_WinUI2_t, FALSE, "Button NavViewItem declined" },
         { L"Windows.UI.Xaml.Controls.ToggleMenuFlyoutItem", &IID_IToggleMenuFlyoutItem_t, TRUE, "ToggleMFI guard served" },
         { L"Windows.UI.Xaml.Controls.Button", &IID_IToggleMenuFlyoutItem_t, FALSE, "Button ToggleMFI declined" },
     };
@@ -16279,7 +16279,7 @@ static void test_ElementQiMapParity(void)
             void *alt = (void *)0xdeadbeef, *cc = (void *)0xdeadbeef;
             hr = vt->QueryInterface( nv, &IID_INavigationView_UWP_t, &alt );
             ok( hr == S_OK && alt != NULL, "navview UWP alt QI hr %#lx face %p.\n", hr, alt );
-            hr = vt->QueryInterface( nv, &IID_IContentControl_UWP_t, &cc );
+            hr = vt->QueryInterface( nv, &IID_IContentControl_check, &cc );
             ok( hr == S_OK && alt == cc, "navview UWP alt==contentcontrol %p %p.\n", alt, cc );
             if (alt && alt != (void *)0xdeadbeef) vt->Release( nv );
             if (cc && cc != (void *)0xdeadbeef) vt->Release( nv );
@@ -16331,7 +16331,7 @@ static void test_ElementQiMapParity(void)
             void *asb2 = (void *)0xdeadbeef, *tbface = (void *)0xdeadbeef;
             hr = vt->QueryInterface( nv, &IID_IAutoSuggestBox2_Real_UWP_t, &asb2 );
             ok( hr == S_OK && asb2 != NULL, "non-asb alt asb2 QI hr %#lx face %p.\n", hr, asb2 );
-            hr = vt->QueryInterface( nv, &IID_ITextBlock_UWP_t, &tbface );
+            hr = vt->QueryInterface( nv, &IID_ITextBlock_test, &tbface );
             ok( hr == S_OK && asb2 == tbface, "non-asb alt picks ITextBlock %p %p.\n", asb2, tbface );
             if (asb2 && asb2 != (void *)0xdeadbeef) vt->Release( nv );
             if (tbface && tbface != (void *)0xdeadbeef) vt->Release( nv );
@@ -16383,16 +16383,16 @@ static void test_ElementQiMapParity(void)
             test_c1_qi_counter( vt, cc, baseline, &IID_IAgileObject, S_OK, 1, 1, 0, 0, "IAgileObject inline" );
             test_c1_qi_counter( vt, cc, baseline, &IID_IWeakReferenceSource_t, S_OK, 0, 0, 0, 0, "weak source local arm" );
             test_c1_qi_counter( vt, cc, baseline, &IID_IReferenceTracker_wine, S_OK, 1, 1, 0, 0, "tracker inline" );
-            test_c1_qi_counter( vt, cc, baseline, &IID_IDependencyObject_UWP_t, S_OK, 1, 0, 1, 0, "DO UWP fixed arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IDependencyObject_test, S_OK, 1, 0, 1, 0, "DO UWP fixed arm" );
             test_c1_qi_counter( vt, cc, baseline, &IID_IDependencyObject_WinUI_t, S_OK, 1, 0, 1, 0, "DO WinUI fixed arm" );
-            test_c1_qi_counter( vt, cc, baseline, &IID_IUIElement_UWP_t, S_OK, 1, 0, 1, 0, "UIE UWP fixed arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IUIElement_test, S_OK, 1, 0, 1, 0, "UIE UWP fixed arm" );
             test_c1_qi_counter( vt, cc, baseline, &IID_IUIElement_WinUI_t, S_OK, 1, 0, 1, 0, "UIE WinUI fixed arm" );
             test_c1_qi_counter( vt, cc, baseline, &IID_IFrameworkElement_UWP_t, S_OK, 1, 0, 1, 0, "FE UWP fixed arm" );
             test_c1_qi_counter( vt, cc, baseline, &IID_IFrameworkElement_WinUI_t, S_OK, 1, 0, 1, 0, "FE WinUI fixed arm" );
             test_c1_qi_counter( vt, cc, baseline, &IID_IControl_WinUI_t, S_OK, 1, 0, 1, 0, "Control WinUI fixed arm" );
             test_c1_qi_counter( vt, cc, baseline, &IID_IUIElementProtected_WinUI3_t, S_OK, 1, 0, 1, 0, "UIEProt fixed arm" );
             test_c1_qi_counter( vt, cc, baseline, &IID_IFrameworkElement2_UWP_t, S_OK, 1, 0, 1, 0, "FE2 map arm" );
-            test_c1_qi_counter( vt, cc, baseline, &IID_IContentControl_UWP_t, S_OK, 1, 0, 1, 0, "CC map arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IContentControl_check, S_OK, 1, 0, 1, 0, "CC map arm" );
             test_c1_qi_counter( vt, cc, baseline, &IID_IReferenceTrackerTarget_t, E_NOINTERFACE, 1, 0, 0, 1, "tracker target declined" );
             test_c1_qi_counter( vt, cc, baseline, &IID_IDCompositionVisual_t, S_OK, 1, 0, 1, 0, "visual served arm" );
             test_c1_qi_counter( vt, cc, baseline, &bogus_iid, E_NOINTERFACE, 1, 0, 0, 1, "bogus miss" );
@@ -16519,7 +16519,7 @@ static void *test_c3_qi( void *inst, const GUID *iid, const char *what )
 
 static void test_ElementInterfaceVtblParity(void)
 {
-    static const GUID IID_IUIElement_UWP_t =
+    static const GUID IID_IUIElement_test =
         { 0x676d0be9, 0xb65c, 0x41c6, { 0xba, 0x40, 0x58, 0xcf, 0x87, 0xf2, 0x01, 0xc1 } };
     static const GUID IID_IFrameworkElement_UWP_t =
         { 0xa391d09b, 0x4a99, 0x4b7c, { 0x9d, 0x8d, 0x6f, 0xa5, 0xd0, 0x1f, 0x6f, 0xbf } };
@@ -16640,7 +16640,7 @@ static void test_ElementInterfaceVtblParity(void)
         void *inst = test_c1_create( create, L"Windows.UI.Xaml.Controls.Button", "vt button" );
         if (inst)
         {
-            void *face = test_c3_qi( inst, &IID_IUIElement_UWP_t, "button UIE" );
+            void *face = test_c3_qi( inst, &IID_IUIElement_test, "button UIE" );
             if (face)
             {
                 const struct ui_vtbl *v = *(const struct ui_vtbl * const *)face;
