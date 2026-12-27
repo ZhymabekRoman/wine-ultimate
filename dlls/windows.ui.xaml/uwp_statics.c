@@ -1113,34 +1113,113 @@ static SRWLOCK g_cxrl_lock = SRWLOCK_INIT;
 static const void *cxrl_stat_obj;
 static const void *cxrl_fac_obj;
 
+/* Phase D5: the statics/factory fixed singletons dispatch through
+ * winrt_object.h descriptors, and the dynamic aggregation object runs its
+ * shared refcount and outer-pin destruction through a trailing flat core +
+ * destroy hook.  The cxrl_obj QI chains stay hand-written: canonical QI
+ * answers differ per face (IInspectable/IAgileObject return vt_loader while
+ * IUnknown returns vt_nd) and loader/ovr forward every query to the
+ * aggregation outer; the core destroy hook releases the outer hold exactly
+ * once on the last release, preserving the frozen inner/outer balance. */
+static struct winrt_obj cxrl_stat_core;
+static struct winrt_obj cxrl_fac_core;
+
 struct cxrl_obj
 {
     const void *vt_nd;
     const void *vt_loader;
     const void *vt_ovr;
     IInspectable *outer;
-    LONG ref;
+    struct winrt_obj core;
 };
+
+static void WINAPI cxrl_obj_destroy( struct winrt_obj *core )
+{
+    struct cxrl_obj *obj = CONTAINING_RECORD( core, struct cxrl_obj, core );
+
+    /* drop the hold taken on the aggregation outer in cxrl_fac_CreateInstance */
+    if (obj->outer) IInspectable_Release( obj->outer );
+    free( obj );
+}
+static const struct winrt_flat_face_entry cxrl_obj_faces[] =
+{
+    { &IID_IUnknown, 0 },
+    { &IID_ICustomXamlResourceLoader_UWP, sizeof(void *) },
+    { &IID_ICustomXamlResourceLoaderOverrides_UWP, 2 * sizeof(void *) },
+};
+static const struct winrt_type cxrl_obj_type =
+{
+    "Windows.UI.Xaml.Resources.CustomXamlResourceLoader instance",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,
+    cxrl_obj_destroy,
+    NULL,
+    0,
+    cxrl_obj_faces,
+    ARRAY_SIZE( cxrl_obj_faces ),
+};
+
+static const struct winrt_face_entry cxrl_stat_faces[] =
+{
+    { &IID_ICustomXamlResourceLoaderStatics_UWP, (void *)&cxrl_stat_obj },
+    { &IID_ICustomXamlResourceLoaderFactory_UWP, (void *)&cxrl_fac_obj },
+};
+static const struct winrt_type cxrl_stat_type =
+{
+    "Windows.UI.Xaml.Resources.CustomXamlResourceLoader statics",
+    cxrl_stat_faces,
+    ARRAY_SIZE( cxrl_stat_faces ),
+    WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    NULL,
+    0,
+};
+static const struct winrt_face_entry cxrl_fac_faces[] =
+{
+    { &IID_ICustomXamlResourceLoaderFactory_UWP, (void *)&cxrl_fac_obj },
+    { &IID_ICustomXamlResourceLoaderStatics_UWP, (void *)&cxrl_stat_obj },
+};
+static const struct winrt_type cxrl_fac_type =
+{
+    "Windows.UI.Xaml.Resources.CustomXamlResourceLoader factory",
+    cxrl_fac_faces,
+    ARRAY_SIZE( cxrl_fac_faces ),
+    WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    NULL,
+    0,
+};
+
+static struct winrt_obj *cxrl_fixed_core_from_iface( void *iface )
+{
+    if (iface == (void *)&cxrl_stat_obj) return &cxrl_stat_core;
+    if (iface == (void *)&cxrl_fac_obj) return &cxrl_fac_core;
+    return NULL;
+}
 
 static HRESULT WINAPI cxrl_stat_QI( void *iface, REFIID riid, void **p )
 {
     if (!p) return E_POINTER;
-    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
-        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_ICustomXamlResourceLoaderStatics_UWP ))
-    {
-        *p = &cxrl_stat_obj;
-        return S_OK;
-    }
-    if (IsEqualGUID( riid, &IID_ICustomXamlResourceLoaderFactory_UWP ))
-    {
-        *p = &cxrl_fac_obj;
-        return S_OK;
-    }
-    *p = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &cxrl_stat_core, iface, riid, p );
 }
-static ULONG WINAPI cxrl_stat_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI cxrl_stat_Release( void *iface ) { return 1; }
+static ULONG WINAPI cxrl_stat_AddRef( void *iface )
+{
+    struct winrt_obj *core = cxrl_fixed_core_from_iface( iface );
+    return core ? winrt_obj_addref( core ) : 2;
+}
+static ULONG WINAPI cxrl_stat_Release( void *iface )
+{
+    struct winrt_obj *core = cxrl_fixed_core_from_iface( iface );
+    return core ? winrt_obj_release( core ) : 1;
+}
 static HRESULT WINAPI cxrl_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI cxrl_GetRCN( void *iface, HSTRING *n )
 {
@@ -1196,24 +1275,19 @@ static HRESULT WINAPI cxrl_nd_QI( void *iface, REFIID riid, void **p )
         *p = NULL;
         return E_NOINTERFACE;
     }
-    InterlockedIncrement( &obj->ref );
+    winrt_obj_addref( &obj->core );
     return S_OK;
 }
 static ULONG WINAPI cxrl_nd_AddRef( void *iface )
 {
-    return InterlockedIncrement( &CONTAINING_RECORD( iface, struct cxrl_obj, vt_nd )->ref );
+    struct cxrl_obj *obj = CONTAINING_RECORD( iface, struct cxrl_obj, vt_nd );
+    return winrt_obj_addref( &obj->core );
 }
 static ULONG WINAPI cxrl_nd_Release( void *iface )
 {
     struct cxrl_obj *obj = CONTAINING_RECORD( iface, struct cxrl_obj, vt_nd );
-    ULONG r = InterlockedDecrement( &obj->ref );
+    ULONG r = winrt_obj_release( &obj->core );
     TRACE( "cxrl_nd_Release obj=%p ref=%lu\n", obj, r );
-    if (!r)
-    {
-        /* drop the hold taken on the aggregation outer in cxrl_fac_CreateInstance */
-        if (obj->outer) IInspectable_Release( obj->outer );
-        free( obj );
-    }
     return r;
 }
 static HRESULT WINAPI cxrl_loader_QI( void *iface, REFIID riid, void **p )
@@ -1263,19 +1337,7 @@ static const void *cxrl_ovr_vtbl[] = { cxrl_ovr_QI, cxrl_ovr_AddRef, cxrl_ovr_Re
 static HRESULT WINAPI cxrl_fac_QI( void *iface, REFIID riid, void **p )
 {
     if (!p) return E_POINTER;
-    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IInspectable ) ||
-        IsEqualGUID( riid, &IID_IAgileObject ) || IsEqualGUID( riid, &IID_ICustomXamlResourceLoaderFactory_UWP ))
-    {
-        *p = &cxrl_fac_obj;
-        return S_OK;
-    }
-    if (IsEqualGUID( riid, &IID_ICustomXamlResourceLoaderStatics_UWP ))
-    {
-        *p = &cxrl_stat_obj;
-        return S_OK;
-    }
-    *p = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &cxrl_fac_core, iface, riid, p );
 }
 static HRESULT WINAPI cxrl_fac_CreateInstance( void *iface, IInspectable *outer,
                                                IInspectable **inner, IInspectable **inst )
@@ -1293,9 +1355,11 @@ static HRESULT WINAPI cxrl_fac_CreateInstance( void *iface, IInspectable *outer,
     /* one ref for each face handed out: the delegating instance and (when
      * aggregating) the non-delegating inner the caller keeps.  Previously the
      * outer path gave the instance no ref of its own, so the caller's release
-     * of the inner freed the object while the instance face was outstanding. */
-    obj->ref = 1;
-    if (inner) { *inner = (IInspectable *)&obj->vt_nd; InterlockedIncrement( &obj->ref ); }
+     * of the inner freed the object while the instance face was outstanding.
+     * The shared refcount and outer-pin release on the last Release run
+     * through the trailing winrt_obj core destroy hook. */
+    winrt_obj_init_flat_refs( &obj->core, &cxrl_obj_type, (void *)&obj->vt_nd, 1 );
+    if (inner) { *inner = (IInspectable *)&obj->vt_nd; winrt_obj_addref( &obj->core ); }
     *inst = (IInspectable *)&obj->vt_loader;
     if (outer) IInspectable_AddRef( outer );
     TRACE( "cxrl_fac_CreateInstance outer=%p inner=%p inst=%p obj=%p\n", outer, inner ? *inner : NULL, *inst, obj );
@@ -2221,6 +2285,13 @@ void uwp_statics_objects_init( void )
     winrt_obj_init_flat_refs( &pse_fac_core, &pse_fac_type,
                               (void *)&pse_fac_obj, 1 );
     pse_fac_core.tracker_face = statics_decline_tracker;
+
+    /* Phase D5: cxrl statics/factory fixed singletons; the historical QI
+     * chains never consulted the combase tracker face, so decline it. */
+    winrt_obj_init_refs( &cxrl_stat_core, &cxrl_stat_type, 1 );
+    cxrl_stat_core.tracker_face = statics_decline_tracker;
+    winrt_obj_init_refs( &cxrl_fac_core, &cxrl_fac_type, 1 );
+    cxrl_fac_core.tracker_face = statics_decline_tracker;
 }
 
 void * WINAPI uwp_test_statics_object( UINT32 kind )
@@ -2238,6 +2309,22 @@ void * WINAPI uwp_test_statics_object( UINT32 kind )
     case 8: return (void *)&uwp_gl_helper_statics_obj;
     case 9: return (void *)&uwp_flyout_base_statics_obj;
     case 10: return (void *)&pse_fac_obj;
+    default: return NULL;
+    }
+}
+
+void * WINAPI uwp_test_xaml_cxrl_helper( UINT32 kind )
+{
+    IInspectable *inst = NULL;
+    HRESULT hr;
+
+    switch (kind)
+    {
+    case 0: return (void *)&cxrl_stat_obj;
+    case 1: return (void *)&cxrl_fac_obj;
+    case 2:
+        hr = cxrl_fac_CreateInstance( NULL, NULL, NULL, &inst );
+        return SUCCEEDED( hr ) ? (void *)inst : NULL;
     default: return NULL;
     }
 }

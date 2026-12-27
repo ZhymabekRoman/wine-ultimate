@@ -275,6 +275,7 @@ void * WINAPI uwp_test_xaml_app_helper( UINT32 kind );
 void * WINAPI uwp_test_xaml_frame_helper( UINT32 kind );
 void * WINAPI uwp_test_xaml_rd_helper( UINT32 kind );
 void * WINAPI uwp_test_xaml_swapchain_helper( UINT32 kind );
+void * WINAPI uwp_test_xaml_cxrl_helper( UINT32 kind );
 BOOL xaml_winmd_get_base_type( const WCHAR *full_name, WCHAR *out, DWORD cch, BOOL *abstract );
 struct uwp_element;
 HRESULT uwp_vec_create( struct uwp_element *owner, IInspectable **out );

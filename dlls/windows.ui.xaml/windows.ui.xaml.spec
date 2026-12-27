@@ -131,3 +131,5 @@
 @ stdcall uwp_test_xaml_frame_helper(long)
 @ stdcall uwp_test_xaml_rd_helper(long)
 @ stdcall uwp_test_xaml_swapchain_helper(long)
+# test hook: cxrl statics/factory fixed singletons and standalone instance (Phase D5)
+@ stdcall uwp_test_xaml_cxrl_helper(long)

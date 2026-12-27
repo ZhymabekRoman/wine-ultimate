@@ -4848,24 +4848,223 @@ static void test_GetIidsListsServedFaces(void)
  * Native pattern) and then holds the delegating loader face (put_Current).  The
  * instance face must hold its own ref so the inner release does not free the
  * object out from under it; AddRef/Release on the loader face must never touch
- * the (possibly gone) outer. */
+ * the (possibly gone) outer.
+ * Phase D5: the statics/factory fixed singletons now run through winrt_object
+ * descriptors (AGILE|FIXED, 2/1 refs, tracker decline) and the aggregation
+ * object runs its shared refcount + outer-pin destroy hook through a trailing
+ * flat core; this test pins QI/GetIids/RCN/TL/reject parity, fixed refs,
+ * shared loader/ovr/nd refcounts, both inner/instance release orders and the
+ * exact outer AddRef/Release balance. */
 static void test_CxrlLoaderLifetime(void)
 {
     static const GUID IID_CxrlFactory = { 0x5bfd7e49, 0x7886, 0x44f3, { 0x8e, 0xd3, 0x6f, 0xec, 0x04, 0x63, 0xed, 0x69 } };
+    static const GUID IID_ICustomXamlResourceLoaderStatics_t =
+        { 0x224ff617, 0xe4dc, 0x4c27, { 0xad, 0x32, 0xdb, 0x93, 0xd5, 0xd0, 0xe5, 0xda } };
+    static const GUID IID_ICustomXamlResourceLoader_t =
+        { 0x511a84ab, 0x4a88, 0x419f, { 0x85, 0x2e, 0x54, 0x08, 0x3b, 0x90, 0xb0, 0x78 } };
+    static const GUID IID_ICustomXamlResourceLoaderOverrides_t =
+        { 0xf851e991, 0xaf02, 0x46e8, { 0x9a, 0xf8, 0x42, 0x7b, 0x7e, 0xbf, 0xe9, 0xf8 } };
+    static const GUID IID_bogus_cxrl =
+        { 0x4c7a91e2, 0xb30d, 0x4f66, { 0x9d, 0x51, 0x2a, 0x87, 0xc3, 0x60, 0x14, 0xe5 } };
     static const WCHAR *cls = L"Windows.UI.Xaml.Resources.CustomXamlResourceLoader";
+    static const GUID *stat_arms[] =
+    {
+        &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_ICustomXamlResourceLoaderStatics_t,
+    };
+    static const GUID *fac_arms[] =
+    {
+        &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_CxrlFactory,
+    };
+    struct cxrl_loader_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    struct cxrl_stat_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *get_Current)( void *, IInspectable ** );
+        HRESULT (WINAPI *put_Current)( void *, IInspectable * );
+    };
+    struct cxrl_ovr_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *GetResource)( void *, HSTRING, HSTRING, HSTRING, HSTRING, IInspectable ** );
+    };
     struct cxrl_fac_vtbl
     {
-        void *pad[6];
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
         HRESULT (WINAPI *CreateInstance)( void *, IInspectable *, IInspectable **, void ** );
-    } *fac;
+    };
+    const struct cxrl_stat_vtbl *svt = NULL;
+    const struct cxrl_fac_vtbl *fvt = NULL;
+    const struct cxrl_loader_vtbl *lvt = NULL, *ndvt = NULL;
+    const struct cxrl_ovr_vtbl *ovt = NULL;
+    struct cxrl_fac_vtbl *fac;
     struct test_agg_outer outer;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_helper)( UINT32 kind ) = NULL;
     IActivationFactory *factory = (void *)0xdeadbeef;
     IInspectable *inner = (void *)0xdeadbeef;
+    IInspectable *val = (void *)0xdeadbeef;
+    IInspectable *res = (void *)0xdeadbeef;
     void *instance = (void *)0xdeadbeef;
     void *face = (void *)0xdeadbeef;
+    void *statobj, *facobj;
+    void *statface = (void *)0xdeadbeef;
+    void *inst = NULL, *nd = NULL, *ovr = NULL, *same = (void *)0xdeadbeef;
+    void *qface = (void *)0xdeadbeef;
     IUnknown *unk = (void *)0xdeadbeef;
-    HSTRING str;
+    HSTRING str, name;
+    const WCHAR *raw;
+    ULONG count, i, added, added2, rel;
+    IID *iids;
+    TrustLevel level;
     HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_helper = (void *)GetProcAddress( hmod, "uwp_test_xaml_cxrl_helper" );
+    ok( !!p_helper, "uwp_test_xaml_cxrl_helper not exported\n" );
+    if (!p_helper) return;
+
+    statobj = p_helper( 0 );
+    facobj = p_helper( 1 );
+    ok( statobj != NULL && statobj != (void *)0xdeadbeef, "cxrl statics object %p.\n", statobj );
+    ok( facobj != NULL && facobj != (void *)0xdeadbeef && facobj != statobj,
+        "cxrl factory object %p.\n", facobj );
+    if (!statobj || statobj == (void *)0xdeadbeef ||
+        !facobj || facobj == (void *)0xdeadbeef || facobj == statobj) return;
+
+    svt = *(const struct cxrl_stat_vtbl **)statobj;
+    fvt = *(const struct cxrl_fac_vtbl **)facobj;
+    ok( svt && svt->QueryInterface && svt->AddRef && svt->Release && svt->GetIids &&
+        svt->GetRuntimeClassName && svt->GetTrustLevel && svt->get_Current && svt->put_Current,
+        "cxrl statics vtbl %p.\n", (void *)svt );
+    ok( fvt && fvt->QueryInterface && fvt->AddRef && fvt->Release && fvt->GetIids &&
+        fvt->GetRuntimeClassName && fvt->GetTrustLevel && fvt->CreateInstance,
+        "cxrl factory vtbl %p.\n", (void *)fvt );
+    if (!svt || !fvt) return;
+
+    /* Fixed statics/factory singleton arms: canonical identity echoes the object,
+     * AGILE serves IAgileObject, and the statics <-> factory IIDs cross-serve
+     * the two fixed objects exactly like the old hand-written QI chains. */
+    for (i = 0; i < ARRAY_SIZE(stat_arms); i++)
+    {
+        face = (void *)0xdeadbeef;
+        hr = svt->QueryInterface( statobj, stat_arms[i], &face );
+        ok( hr == S_OK && face == statobj,
+            "cxrl statics arm %lu QI hr %#lx face %p obj %p.\n",
+            (unsigned long)i, hr, face, statobj );
+        if (SUCCEEDED( hr )) svt->Release( face );
+    }
+    face = (void *)0xdeadbeef;
+    hr = svt->QueryInterface( statobj, &IID_CxrlFactory, &face );
+    ok( hr == S_OK && face == facobj, "cxrl statics->factory QI hr %#lx face %p fac %p.\n",
+        hr, face, facobj );
+    for (i = 0; i < ARRAY_SIZE(fac_arms); i++)
+    {
+        face = (void *)0xdeadbeef;
+        hr = fvt->QueryInterface( facobj, fac_arms[i], &face );
+        ok( hr == S_OK && face == facobj,
+            "cxrl factory arm %lu QI hr %#lx face %p obj %p.\n",
+            (unsigned long)i, hr, face, facobj );
+        if (SUCCEEDED( hr )) fvt->Release( face );
+    }
+    face = (void *)0xdeadbeef;
+    hr = fvt->QueryInterface( facobj, &IID_ICustomXamlResourceLoaderStatics_t, &face );
+    ok( hr == S_OK && face == statobj, "cxrl factory->statics QI hr %#lx face %p stat %p.\n",
+        hr, face, statobj );
+
+    /* Unknown and tracker IIDs are declined with *out NULL (the historical
+     * chains never consulted the combase tracker arm); null-out is E_POINTER. */
+    face = (void *)0xdeadbeef;
+    hr = svt->QueryInterface( statobj, &IID_bogus_cxrl, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "cxrl statics unknown QI hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = svt->QueryInterface( statobj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "cxrl statics tracker QI hr %#lx face %p.\n", hr, face );
+    hr = svt->QueryInterface( statobj, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "cxrl statics null-out QI hr %#lx.\n", hr );
+    face = (void *)0xdeadbeef;
+    hr = fvt->QueryInterface( facobj, &IID_bogus_cxrl, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "cxrl factory unknown QI hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = fvt->QueryInterface( facobj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "cxrl factory tracker QI hr %#lx face %p.\n", hr, face );
+    hr = fvt->QueryInterface( facobj, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "cxrl factory null-out QI hr %#lx.\n", hr );
+
+    /* Fixed singleton refs stay constant 2/1. */
+    added = svt->AddRef( statobj );
+    added2 = svt->AddRef( statobj );
+    rel = svt->Release( statobj );
+    ok( added == 2 && added2 == 2, "cxrl statics AddRef %lu/%lu.\n", (unsigned long)added, (unsigned long)added2 );
+    ok( rel == 1, "cxrl statics Release -> %lu.\n", (unsigned long)rel );
+    rel = svt->Release( statobj );
+    ok( rel == 1, "cxrl statics second Release -> %lu.\n", (unsigned long)rel );
+    added = fvt->AddRef( facobj );
+    rel = fvt->Release( facobj );
+    ok( added == 2 && rel == 1, "cxrl factory AddRef/Release %lu/%lu.\n",
+        (unsigned long)added, (unsigned long)rel );
+
+    /* Empty GetIids on both fixed objects, shared class name and trust level. */
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = svt->GetIids( statobj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "cxrl statics GetIids hr %#lx count %lu iids %p.\n",
+        hr, (unsigned long)count, iids );
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = fvt->GetIids( facobj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "cxrl factory GetIids hr %#lx count %lu iids %p.\n",
+        hr, (unsigned long)count, iids );
+    name = NULL;
+    hr = svt->GetRuntimeClassName( statobj, &name );
+    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, cls ), "cxrl statics RCN hr %#lx raw %s.\n",
+        hr, wine_dbgstr_w( raw ) );
+    if (name) WindowsDeleteString( name );
+    name = NULL;
+    hr = fvt->GetRuntimeClassName( facobj, &name );
+    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, cls ), "cxrl factory RCN hr %#lx raw %s.\n",
+        hr, wine_dbgstr_w( raw ) );
+    if (name) WindowsDeleteString( name );
+    level = 0xdeadbeef;
+    hr = svt->GetTrustLevel( statobj, &level );
+    ok( hr == S_OK && level == BaseTrust, "cxrl statics TL hr %#lx level %d.\n", hr, level );
+    hr = svt->GetTrustLevel( statobj, NULL );
+    ok( hr == S_OK, "cxrl statics TL NULL hr %#lx.\n", hr );
+    level = 0xdeadbeef;
+    hr = fvt->GetTrustLevel( facobj, &level );
+    ok( hr == S_OK && level == BaseTrust, "cxrl factory TL hr %#lx level %d.\n", hr, level );
+
+    /* Statics Current property still runs the SRW-protected global slot. */
+    val = (void *)0xdeadbeef;
+    hr = svt->get_Current( statobj, &val );
+    ok( hr == S_OK, "cxrl statics get_Current hr %#lx.\n", hr );
+    if (hr == S_OK && val && (void *)val != (void *)0xdeadbeef)
+        IInspectable_Release( val );
+    hr = svt->get_Current( statobj, NULL );
+    ok( hr == E_POINTER, "cxrl statics get_Current NULL hr %#lx.\n", hr );
 
     hr = WindowsCreateString( cls, wcslen( cls ), &str );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
@@ -4875,14 +5074,19 @@ static void test_CxrlLoaderLifetime(void)
     if (hr != S_OK) return;
 
     hr = IActivationFactory_QueryInterface( factory, &IID_CxrlFactory, &face );
-    ok( hr == S_OK, "factory QI got hr %#lx.\n", hr );
+    ok( hr == S_OK && face == facobj, "factory QI got hr %#lx face %p facobj %p.\n", hr, face, facobj );
     if (hr != S_OK) { IActivationFactory_Release( factory ); return; }
+    statface = (void *)0xdeadbeef;
+    hr = IActivationFactory_QueryInterface( factory, &IID_ICustomXamlResourceLoaderStatics_t, &statface );
+    ok( hr == S_OK && statface == statobj, "factory statics QI hr %#lx face %p statobj %p.\n",
+        hr, statface, statobj );
 
     outer.IInspectable_iface.lpVtbl = (const IInspectableVtbl *)&test_agg_outer_vtbl;
     outer.ref = 1;
     outer.addref_cnt = outer.release_cnt = outer.qi_cnt = 0;
 
     fac = *(struct cxrl_fac_vtbl **)face;
+    ok( fac && fac->CreateInstance, "cxrl factory vtbl via QI %p.\n", (void *)fac );
     hr = fac->CreateInstance( face, &outer.IInspectable_iface, &inner, &instance );
     ok( hr == S_OK, "CreateInstance got hr %#lx.\n", hr );
     ok( inner != NULL && (ULONG_PTR)inner >= 0x10000, "inner = %p.\n", inner );
@@ -4891,6 +5095,42 @@ static void test_CxrlLoaderLifetime(void)
 
     if (SUCCEEDED( hr ))
     {
+        /* Aggregated instance forwards every query to the outer (including
+         * unknown IIDs), while the non-delegating inner stays local and serves
+         * the delegating loader/overrides faces with a shared refcount. */
+        unk = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)instance, &IID_bogus_cxrl, (void **)&unk );
+        ok( hr == E_NOINTERFACE && unk == NULL, "aggregated unknown QI hr %#lx unk %p.\n", hr, unk );
+
+        qface = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)inner, &IID_ICustomXamlResourceLoader_t, &qface );
+        ok( hr == S_OK && qface == instance, "inner loader QI hr %#lx face %p inst %p.\n",
+            hr, qface, instance );
+        if (SUCCEEDED( hr ) && qface && qface != (void *)0xdeadbeef)
+            IUnknown_Release( (IUnknown *)qface );
+
+        qface = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)inner, &IID_ICustomXamlResourceLoaderOverrides_t, &qface );
+        ok( hr == S_OK && qface && qface != (void *)0xdeadbeef && qface != inner && qface != instance,
+            "inner overrides QI hr %#lx face %p.\n", hr, qface );
+        if (SUCCEEDED( hr ) && qface && qface != (void *)0xdeadbeef)
+        {
+            ovt = *(const struct cxrl_ovr_vtbl **)qface;
+            ok( ovt && ovt->GetResource, "overrides vtbl %p.\n", (void *)ovt );
+            if (ovt && ovt->GetResource)
+            {
+                res = (IInspectable *)0xdeadbeef;
+                hr = ovt->GetResource( qface, NULL, NULL, NULL, NULL, &res );
+                ok( hr == S_OK && (void *)res == NULL, "GetResource stub hr %#lx res %p.\n", hr, (void *)res );
+            }
+            IUnknown_Release( (IUnknown *)qface );
+        }
+
+        unk = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)inner, &IID_test_agg_outer_only, (void **)&unk );
+        ok( hr == E_NOINTERFACE && unk == NULL, "inner non-delegating unknown QI hr %#lx unk %p.\n",
+            hr, unk );
+
         /* the app pattern: drop the inner first, then keep using the instance */
         IUnknown_Release( (IUnknown *)inner );
 
@@ -4910,6 +5150,150 @@ static void test_CxrlLoaderLifetime(void)
         IUnknown_Release( (IUnknown *)instance );
         ok( outer.release_cnt == 2, "outer release count %u.\n", outer.release_cnt );
         ok( outer.ref == 1, "outer ref not restored.\n" );
+    }
+
+    /* Reverse release order: release the delegating instance first while the
+     * non-delegating inner is still held; the outer pin must survive until the
+     * last inner release, then drop exactly once. */
+    outer.IInspectable_iface.lpVtbl = (const IInspectableVtbl *)&test_agg_outer_vtbl;
+    outer.ref = 1;
+    outer.addref_cnt = outer.release_cnt = outer.qi_cnt = 0;
+    inner = (IInspectable *)0xdeadbeef;
+    instance = (void *)0xdeadbeef;
+    hr = fac->CreateInstance( face, &outer.IInspectable_iface, &inner, &instance );
+    ok( hr == S_OK, "CreateInstance reverse got hr %#lx.\n", hr );
+    ok( inner != NULL && (ULONG_PTR)inner >= 0x10000 &&
+        instance != NULL && (ULONG_PTR)instance >= 0x10000 &&
+        outer.addref_cnt == 1, "reverse create inner %p instance %p addref %u.\n",
+        inner, instance, outer.addref_cnt );
+    if (SUCCEEDED( hr ))
+    {
+        IUnknown_Release( (IUnknown *)instance );
+        ok( outer.release_cnt == 0 && outer.ref == 2,
+            "outer pin dropped while inner held: releases %u ref %ld.\n",
+            outer.release_cnt, (long)outer.ref );
+        IUnknown_Release( (IUnknown *)inner );
+        ok( outer.release_cnt == 1 && outer.ref == 1,
+            "outer pin not balanced on last inner release: releases %u ref %ld.\n",
+            outer.release_cnt, (long)outer.ref );
+    }
+
+    /* Standalone (outer-less) instance: shared refcount across nd/loader/ovr
+     * faces, non-delegating QI answers, empty GetIids/TL quirk and the
+     * overrides GetResource stub; every acquired face release balances. */
+    inst = p_helper( 2 );
+    ok( inst != NULL && inst != (void *)0xdeadbeef, "standalone cxrl instance %p.\n", inst );
+    if (inst && inst != (void *)0xdeadbeef)
+    {
+        lvt = *(const struct cxrl_loader_vtbl **)inst;
+        ok( lvt && lvt->QueryInterface && lvt->AddRef && lvt->Release && lvt->GetIids &&
+            lvt->GetRuntimeClassName && lvt->GetTrustLevel,
+            "standalone loader vtbl %p.\n", (void *)lvt );
+        if (lvt && lvt->QueryInterface && lvt->AddRef && lvt->Release)
+        {
+            nd = NULL;
+            hr = lvt->QueryInterface( inst, &IID_IUnknown, &nd );
+            ok( hr == S_OK && nd && nd != (void *)0xdeadbeef && nd != inst,
+                "standalone IUnknown QI hr %#lx nd %p inst %p.\n", hr, nd, inst );
+
+            same = (void *)0xdeadbeef;
+            hr = lvt->QueryInterface( inst, &IID_ICustomXamlResourceLoader_t, &same );
+            ok( hr == S_OK && same == inst, "standalone loader QI hr %#lx same %p inst %p.\n",
+                hr, same, inst );
+            same = (void *)0xdeadbeef;
+            hr = lvt->QueryInterface( inst, &IID_IInspectable, &same );
+            ok( hr == S_OK && same == inst, "standalone IInspectable QI hr %#lx same %p inst %p.\n",
+                hr, same, inst );
+            same = (void *)0xdeadbeef;
+            hr = lvt->QueryInterface( inst, &IID_IAgileObject, &same );
+            ok( hr == S_OK && same == inst, "standalone IAgileObject QI hr %#lx same %p inst %p.\n",
+                hr, same, inst );
+            same = (void *)0xdeadbeef;
+            hr = lvt->QueryInterface( inst, &IID_bogus_cxrl, &same );
+            ok( hr == E_NOINTERFACE && same == NULL, "standalone unknown QI hr %#lx same %p.\n",
+                hr, same );
+            same = (void *)0xdeadbeef;
+            hr = lvt->QueryInterface( inst, &IID_IReferenceTracker_wine, &same );
+            ok( hr == E_NOINTERFACE && same == NULL, "standalone tracker QI hr %#lx same %p.\n",
+                hr, same );
+            hr = lvt->QueryInterface( inst, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "standalone null-out QI hr %#lx.\n", hr );
+
+            ovr = NULL;
+            hr = lvt->QueryInterface( inst, &IID_ICustomXamlResourceLoaderOverrides_t, &ovr );
+            ok( hr == S_OK && ovr && ovr != (void *)0xdeadbeef && ovr != inst && ovr != nd,
+                "standalone overrides QI hr %#lx ovr %p inst %p.\n", hr, ovr, inst );
+            if (nd && nd != (void *)0xdeadbeef)
+                ndvt = *(const struct cxrl_loader_vtbl **)nd;
+            if (ovr && ovr != (void *)0xdeadbeef)
+                ovt = *(const struct cxrl_ovr_vtbl **)ovr;
+            ok( ndvt && ndvt->QueryInterface && ndvt->AddRef && ndvt->Release && ndvt->GetIids,
+                "standalone nd vtbl %p.\n", (void *)ndvt );
+            ok( ovt && ovt->QueryInterface && ovt->AddRef && ovt->Release && ovt->GetIids &&
+                ovt->GetRuntimeClassName && ovt->GetTrustLevel && ovt->GetResource,
+                "standalone ovr vtbl %p.\n", (void *)ovt );
+            if (ndvt && ovt)
+            {
+                count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+                hr = ovt->GetIids( ovr, &count, &iids );
+                ok( hr == S_OK && count == 0 && iids == NULL,
+                    "standalone ovr GetIids hr %#lx count %lu iids %p.\n",
+                    hr, (unsigned long)count, iids );
+                level = 0xdeadbeef;
+                hr = ovt->GetTrustLevel( ovr, &level );
+                ok( hr == S_OK && level == BaseTrust, "standalone ovr TL hr %#lx level %d.\n",
+                    hr, level );
+                res = (IInspectable *)0xdeadbeef;
+                hr = ovt->GetResource( ovr, NULL, NULL, NULL, NULL, &res );
+                ok( hr == S_OK && (void *)res == NULL, "standalone ovr GetResource hr %#lx res %p.\n",
+                    hr, (void *)res );
+
+                /* Ref transitions: initial 1 + five QI refs = 6; +2 AddRefs = 8,
+                 * -2 Releases = 6; ovr QI -> ovr (7), ovr QI IUnknown -> nd (8,
+                 * released -> 7); then release each acquired face in turn. */
+                added = lvt->AddRef( inst );
+                ok( added == 7, "standalone loader AddRef -> %lu.\n", (unsigned long)added );
+                added2 = ovt->AddRef( ovr );
+                ok( added2 == 8, "standalone ovr AddRef -> %lu.\n", (unsigned long)added2 );
+                rel = ovt->Release( ovr );
+                ok( rel == 7, "standalone ovr Release -> %lu.\n", (unsigned long)rel );
+                rel = lvt->Release( inst );
+                ok( rel == 6, "standalone loader Release -> %lu.\n", (unsigned long)rel );
+
+                qface = (void *)0xdeadbeef;
+                hr = ovt->QueryInterface( ovr, &IID_ICustomXamlResourceLoaderOverrides_t, &qface );
+                ok( hr == S_OK && qface == ovr, "ovr->overrides QI hr %#lx face %p ovr %p.\n",
+                    hr, qface, ovr );
+                qface = (void *)0xdeadbeef;
+                hr = ovt->QueryInterface( ovr, &IID_IUnknown, &qface );
+                ok( hr == S_OK && qface == nd, "ovr->IUnknown QI hr %#lx face %p nd %p.\n",
+                    hr, qface, nd );
+                if (SUCCEEDED( hr ) && qface && qface != (void *)0xdeadbeef && ndvt)
+                    ndvt->Release( qface );
+
+                rel = ovt->Release( ovr );
+                ok( rel == 6, "standalone ovr extra release -> %lu.\n", (unsigned long)rel );
+                rel = lvt->Release( inst );
+                ok( rel == 5, "standalone IInspectable release -> %lu.\n", (unsigned long)rel );
+                rel = lvt->Release( inst );
+                ok( rel == 4, "standalone IAgileObject release -> %lu.\n", (unsigned long)rel );
+                rel = lvt->Release( inst );
+                ok( rel == 3, "standalone loader release -> %lu.\n", (unsigned long)rel );
+                rel = ovt->Release( ovr );
+                ok( rel == 2, "standalone overrides release -> %lu.\n", (unsigned long)rel );
+                rel = ndvt->Release( nd );
+                ok( rel == 1, "standalone nd release -> %lu.\n", (unsigned long)rel );
+                rel = lvt->Release( inst );
+                ok( rel == 0, "standalone final Release -> %lu.\n", (unsigned long)rel );
+            }
+            else
+            {
+                if (nd && nd != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)nd );
+                if (ovr && ovr != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)ovr );
+                IUnknown_Release( (IUnknown *)inst );
+            }
+        }
+        else if (inst != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)inst );
     }
 
     IUnknown_Release( (IUnknown *)face );
