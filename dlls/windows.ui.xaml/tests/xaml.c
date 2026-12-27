@@ -15909,6 +15909,598 @@ static void test_WinrtCoreLegacyFactoryRootHelpers(void)
     (void)rel; (void)res; (void)face;
 }
 
+/* Phase C1/C2 parity freeze for the element core: fixed pre-map arm descriptor,
+ * QI map guards/alt/partials, fake tracker manager and dispatch counters.  The
+ * element struct/layout and its custom QI/release paths stay untouched. */
+struct test_c1_face_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+};
+struct test_c1_rt_vtbl
+{
+    void *qi, *addref, *release, *connect, *disconnect, *find;
+    HRESULT (WINAPI *GetReferenceTrackerManager)( void *, void ** );
+};
+struct test_c1_rtm_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *ReferenceTrackingStarted)( void * );
+    HRESULT (WINAPI *FindTrackerTargetsCompleted)( void *, BOOL );
+    HRESULT (WINAPI *ReferenceTrackingCompleted)( void * );
+    HRESULT (WINAPI *SetReferenceTrackerHost)( void *, void * );
+};
+
+static void *test_c1_create( HRESULT (WINAPI *create)( const WCHAR *, void ** ),
+                             const WCHAR *cls, const char *what )
+{
+    void *inst = (void *)0xdeadbeef;
+    HRESULT hr = create( cls, &inst );
+
+    ok( hr == S_OK && inst != NULL && inst != (void *)0xdeadbeef &&
+        (ULONG_PTR)inst >= 0x10000, "%s: create hr %#lx inst %p.\n", what, hr, inst );
+    if (hr != S_OK || !inst || inst == (void *)0xdeadbeef || (ULONG_PTR)inst < 0x10000)
+        return NULL;
+    return inst;
+}
+
+static void test_c1_release_face( void *face )
+{
+    const struct test_c1_face_vtbl *fvt;
+
+    if (!face || face == (void *)0xdeadbeef) return;
+    fvt = *(const struct test_c1_face_vtbl * const *)face;
+    fvt->Release( face );
+}
+
+static void test_c1_qi_counter( const struct test_c1_face_vtbl *vt, void *inst,
+                                void (WINAPI *baseline)( UINT64 * ), const GUID *iid,
+                                HRESULT expect, UINT64 calls, UINT64 inline_hits,
+                                UINT64 generic_hits, UINT64 misses, const char *what )
+{
+    UINT64 before[11], after[11];
+    void *face = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    baseline( before );
+    hr = vt->QueryInterface( inst, iid, &face );
+    baseline( after );
+
+    ok( hr == expect, "%s: QI hr %#lx (expected %#lx).\n", what, hr, expect );
+    if (SUCCEEDED(expect))
+    {
+        ok( face != NULL && face != (void *)0xdeadbeef, "%s: QI face %p.\n", what, face );
+        if (face && face != (void *)0xdeadbeef) test_c1_release_face( face );
+    }
+    else
+        ok( face == NULL, "%s: QI decline out %p.\n", what, face );
+    ok( after[7] == before[7] + calls && after[8] == before[8] + inline_hits &&
+        after[9] == before[9] + generic_hits && after[10] == before[10] + misses,
+        "%s: counters calls %llu inline %llu generic %llu misses %llu.\n", what,
+        (unsigned long long)(after[7] - before[7]),
+        (unsigned long long)(after[8] - before[8]),
+        (unsigned long long)(after[9] - before[9]),
+        (unsigned long long)(after[10] - before[10]) );
+}
+
+static void test_c1_getiids_parity( HRESULT (WINAPI *create)( const WCHAR *, void ** ),
+                                    const WCHAR *cls, const char *what )
+{
+    const struct test_c1_face_vtbl *vt;
+    void *inst = test_c1_create( create, cls, what );
+    ULONG count = 0xdeadbeef, filled = 0, j, k;
+    IID *iids = (IID *)0xdeadbeef;
+    HRESULT hr;
+    BOOL dup;
+
+    if (!inst) return;
+    vt = *(const struct test_c1_face_vtbl * const *)inst;
+    hr = vt->GetIids( inst, &count, &iids );
+    ok( hr == S_OK && count > 0 && count < 1024 && iids != NULL &&
+        iids != (IID *)0xdeadbeef, "%s: GetIids hr %#lx count %lu iids %p.\n",
+        what, hr, (unsigned long)count, (void *)iids );
+    if (hr != S_OK || !iids || iids == (IID *)0xdeadbeef || !count)
+    {
+        vt->Release( inst );
+        return;
+    }
+
+    dup = FALSE;
+    for (j = 0; j < count; j++)
+    {
+        BOOL seen = FALSE;
+        for (k = 0; k < filled; k++)
+            if (IsEqualGUID( &iids[k], &iids[j] )) { seen = TRUE; break; }
+        if (seen) dup = TRUE;
+        else iids[filled++] = iids[j];
+    }
+    ok( !dup && filled == count, "%s: GetIids dedupe filled %lu count %lu dup %d.\n",
+        what, (unsigned long)filled, (unsigned long)count, dup );
+    /* Restore original list? we overwrote later entries with compacted earlier
+     * ones only after checking duplicates; still every original IID appears in
+     * first `filled` slots because first occurrence stayed at its position. */
+    for (j = 0; j < filled; j++)
+    {
+        void *face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( inst, &iids[j], &face );
+        ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "%s: listed IID %lu QI hr %#lx face %p.\n", what, (unsigned long)j,
+            hr, face );
+        if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+            test_c1_release_face( face );
+    }
+    CoTaskMemFree( iids );
+    vt->Release( inst );
+}
+
+static void test_c1_getiids_has( void *inst, const GUID *iid, BOOL expect, const char *what )
+{
+    const struct test_c1_face_vtbl *vt = *(const struct test_c1_face_vtbl * const *)inst;
+    ULONG count = 0, j;
+    IID *iids = NULL;
+    HRESULT hr = vt->GetIids( inst, &count, &iids );
+    BOOL found = FALSE;
+
+    ok( hr == S_OK && iids != NULL, "%s: GetIids hr %#lx iids %p.\n", what, hr, iids );
+    if (hr == S_OK && iids)
+    {
+        for (j = 0; j < count; j++)
+            if (IsEqualGUID( &iids[j], iid )) found = TRUE;
+        CoTaskMemFree( iids );
+    }
+    ok( found == expect, "%s: GetIids listed %d (expected %d).\n", what, found, expect );
+}
+
+static void test_ElementQiMapParity(void)
+{
+    static const GUID IID_IDependencyObject_UWP_t =
+        { 0x5c526665, 0xf60e, 0x4912, { 0xaf, 0x59, 0x5f, 0xe0, 0x68, 0x0f, 0x08, 0x9d } };
+    static const GUID IID_IUIElement_UWP_t =
+        { 0x676d0be9, 0xb65c, 0x41c6, { 0xba, 0x40, 0x58, 0xcf, 0x87, 0xf2, 0x01, 0xc1 } };
+    static const GUID IID_IFrameworkElement_UWP_t =
+        { 0xa391d09b, 0x4a99, 0x4b7c, { 0x9d, 0x8d, 0x6f, 0xa5, 0xd0, 0x1f, 0x6f, 0xbf } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IDependencyObject_WinUI_t =
+        { 0xe7beaee7, 0x160e, 0x50f7, { 0x87, 0x89, 0xd6, 0x34, 0x63, 0xf9, 0x79, 0xfa } };
+    static const GUID IID_IUIElement_WinUI_t =
+        { 0xc3c01020, 0x320c, 0x5cf6, { 0x9d, 0x24, 0xd3, 0x96, 0xbb, 0xfa, 0x4d, 0x8b } };
+    static const GUID IID_IFrameworkElement_WinUI_t =
+        { 0xfe08f13d, 0xdc6a, 0x5495, { 0xad, 0x44, 0xc2, 0xd8, 0xd2, 0x18, 0x63, 0xb0 } };
+    static const GUID IID_IControl_WinUI_t =
+        { 0x857d6e8a, 0xd45a, 0x5c69, { 0xa9, 0x9c, 0xbf, 0x6a, 0x5c, 0x54, 0xfb, 0x38 } };
+    static const GUID IID_IUIElementProtected_WinUI3_t =
+        { 0x8f69b9e9, 0x1f00, 0x5834, { 0x9b, 0xf1, 0xa9, 0x25, 0x7b, 0xed, 0x39, 0xf0 } };
+    static const GUID IID_IFrameworkElement2_UWP_t =
+        { 0xf19104be, 0x422a, 0x4904, { 0xa5, 0x2f, 0xee, 0x72, 0x01, 0x04, 0x29, 0xe5 } };
+    static const GUID IID_UWP_ELEM_SELF_t =
+        { 0x7a1b2c3d, 0x4e5f, 0x4678, { 0x9a, 0xbc, 0xde, 0xf0, 0x12, 0x34, 0x56, 0x79 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IReferenceTrackerManager_local_t =
+        { 0x3cf184b4, 0x7ccb, 0x4dda, { 0x84, 0x55, 0x7e, 0x6c, 0xe9, 0x9a, 0x32, 0x98 } };
+    static const GUID IID_IThemeShadow_local_t =
+        { 0x3eccad09, 0x7985, 0x5f39, { 0x8b, 0x62, 0x6c, 0x10, 0x69, 0x6d, 0xca, 0x6f } };
+    static const GUID IID_IViewbox_local_t =
+        { 0x510683e8, 0xd0fe, 0x5ef4, { 0x85, 0xbd, 0xe1, 0x13, 0x10, 0x76, 0xac, 0x22 } };
+    static const GUID IID_IXamlRootNative_t =
+        { 0xf88a52af, 0x87d6, 0x4f58, { 0x87, 0x58, 0x55, 0xed, 0x42, 0xbd, 0xcc, 0xf3 } };
+    static const GUID IID_IDCompositionVisual_t =
+        { 0x4d93059d, 0x097b, 0x4651, { 0x9a, 0x60, 0xf0, 0xf2, 0x51, 0x16, 0xe2, 0xf3 } };
+    static const GUID IID_IStyle_UWP_t =
+        { 0xc4a9f225, 0x9db7, 0x4a7d, { 0xb6, 0xd1, 0xf7, 0x4e, 0xdb, 0x92, 0x93, 0xc2 } };
+    static const GUID IID_ITextBlock6_UWP_t =
+        { 0x31816cd9, 0x0404, 0x410f, { 0x91, 0xec, 0x33, 0xb0, 0xa0, 0xbb, 0x92, 0xb2 } };
+    static const GUID p_ITextBlock6_t =
+        { 0xce5eb4c8, 0x2f10, 0x4b88, { 0, 0, 0, 0, 0, 0, 0, 0 } };
+    static const GUID p_IRichTextBlock6_t =
+        { 0x394b0030, 0x9f4e, 0x41e6, { 0, 0, 0, 0, 0, 0, 0, 0 } };
+    static const GUID p_ITextBlock6_anydata_t =
+        { 0xce5eb4c8, 0x2f10, 0x4b88, { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88 } };
+    static const GUID IID_INavigationView_UWP_t =
+        { 0xf209ce15, 0x391a, 0x42ca, { 0x9f, 0xc6, 0xf7, 0x9d, 0xa6, 0x5a, 0xca, 0x32 } };
+    static const GUID IID_IContentControl_UWP_t =
+        { 0xa26dd1dc, 0xcd44, 0x435c, { 0xbe, 0x94, 0x01, 0xd6, 0x24, 0x1c, 0x23, 0x1c } };
+    static const GUID IID_IUIElement2_UWP_t =
+        { 0x676d0bf9, 0xb66c, 0x41d6, { 0xba, 0x50, 0x58, 0xcf, 0x87, 0xf2, 0x01, 0xd1 } };
+    static const GUID IID_IFlyoutBase5_UWP_t =
+        { 0xad3ec0c7, 0x12bb, 0x5a73, { 0xb7, 0x8e, 0x10, 0x51, 0x92, 0xca, 0x73, 0xd6 } };
+    static const GUID IID_IAutoSuggestBox2_Real_UWP_t =
+        { 0xaa87ddde, 0xe679, 0x45b2, { 0xa7, 0xc9, 0x9a, 0xed, 0xc3, 0x9d, 0xb8, 0x86 } };
+    static const GUID IID_ITextBlock_UWP_t =
+        { 0xae2d9271, 0x3b4a, 0x45fc, { 0x84, 0x68, 0xf7, 0x94, 0x95, 0x48, 0xf4, 0xd5 } };
+    static const GUID g_iframe3_uwp = { 0x648a2b4d, 0x53ca, 0x4b5a, { 0xaa, 0x8e, 0x3c, 0xc7, 0x44, 0x0f, 0x4a, 0x67 } };
+    static const GUID g_iicm_uwp = { 0x53c9f23a, 0xf25d, 0x446a, { 0x99, 0xb8, 0xc7, 0xae, 0xb8, 0x39, 0x05, 0x0f } };
+    static const GUID g_imp_uwp = { 0x3b4ca526, 0x2e25, 0x4598, { 0xbc, 0x71, 0xd4, 0x91, 0xf8, 0xe8, 0xde, 0x39 } };
+    static const GUID g_its_uwp = { 0x331d8f00, 0xc5f9, 0x46a5, { 0xb6, 0xc8, 0xed, 0xe5, 0x39, 0x30, 0x45, 0x67 } };
+    static const GUID g_imfi_uwp = { 0x160775cf, 0xb598, 0x44af, { 0xa4, 0x88, 0xc3, 0xce, 0x2a, 0xf6, 0xd3, 0xf0 } };
+    static const GUID g_imfsi_uwp = { 0xe5386550, 0xfe2c, 0x43e2, { 0xa7, 0x3f, 0x62, 0x16, 0x8f, 0x61, 0x99, 0x73 } };
+    static const GUID g_itabview = { 0x6aa787ab, 0x5a30, 0x5ea2, { 0xbe, 0x5b, 0xae, 0xd8, 0x68, 0x38, 0x17, 0x56 } };
+    static const GUID g_idatatemplate = { 0x9910aec7, 0x8ab5, 0x4118, { 0x9b, 0xc6, 0x09, 0xf4, 0x5a, 0x35, 0x07, 0x3d } };
+    static const GUID g_ife6 = { 0x792a5d91, 0x62a1, 0x40bf, { 0xa0, 0xce, 0xf9, 0xc1, 0x31, 0xfc, 0xb7, 0xa7 } };
+    static const GUID g_iease = { 0xc108383f, 0x2c02, 0x4151, { 0x8e, 0xcd, 0x68, 0xdd, 0xaa, 0x3f, 0x0d, 0x9b } };
+    static const GUID g_iimage2 = { 0xf445119e, 0x881f, 0x48bb, { 0x87, 0x3a, 0x64, 0x41, 0x7c, 0xa4, 0xf0, 0x02 } };
+    static const GUID g_iscrollanchor = { 0x6ae99a0f, 0x478c, 0x5440, { 0xb2, 0xc6, 0xea, 0xd4, 0x37, 0x8e, 0xf8, 0xe4 } };
+    static const GUID g_itwopane = { 0x85edc585, 0x1481, 0x5477, { 0xbb, 0x12, 0x2a, 0x18, 0xa3, 0x2b, 0x83, 0x4e } };
+    static const GUID g_ianimicon = { 0xf705dfda, 0x8196, 0x56d0, { 0x8d, 0xcf, 0x2b, 0x66, 0xc2, 0xae, 0xd7, 0x91 } };
+    static const GUID g_ianimvr = { 0x1a3b53a7, 0xa8fe, 0x59a1, { 0xb5, 0x44, 0x43, 0xa4, 0xd9, 0xc8, 0x1e, 0xf2 } };
+    static const GUID g_inavitem_winui2 = { 0x143324cb, 0xbb4c, 0x5261, { 0xad, 0x98, 0xa3, 0x1b, 0x4b, 0x57, 0xa0, 0xcc } };
+    static const GUID IID_IToggleMenuFlyoutItem_t =
+        { 0x49841edd, 0x88e9, 0x4663, { 0xa7, 0x01, 0xcd, 0x4f, 0xd2, 0x5e, 0x39, 0x8f } };
+    static const GUID bogus_iid =
+        { 0x7c3e1a55, 0x9b2d, 0x4f08, { 0xa6, 0x1f, 0x43, 0xce, 0x70, 0x22, 0xdf, 0x19 } };
+    static const WCHAR *const getiids_classes[] =
+    {
+        L"Windows.UI.Xaml.DependencyObject",
+        L"Windows.UI.Xaml.FrameworkElement",
+        L"Windows.UI.Xaml.Controls.ContentControl",
+        L"Windows.UI.Xaml.Controls.Button",
+        L"Windows.UI.Xaml.Controls.Grid",
+        L"Windows.UI.Xaml.Controls.TextBlock",
+        L"Windows.UI.Xaml.Controls.RichTextBlock",
+        L"Windows.UI.Xaml.Controls.NavigationView",
+        L"Microsoft.UI.Xaml.Controls.NavigationView",
+        L"Microsoft.UI.Xaml.Controls.TabView",
+        L"Windows.UI.Xaml.Media.ThemeShadow",
+        L"Microsoft.UI.Xaml.Controls.Viewbox",
+        L"Windows.UI.Xaml.Media.Animation.Storyboard",
+        L"Windows.UI.Xaml.Controls.ScrollViewer",
+    };
+    static const struct test_c1_guard_case
+    {
+        const WCHAR *cls;
+        const GUID *iid;
+        BOOL served;
+        const char *what;
+    } guards[] =
+    {
+        { L"Windows.UI.Xaml.Controls.Frame", &g_iframe3_uwp, TRUE, "Frame IFrame3 served" },
+        { L"Windows.UI.Xaml.Controls.Frame", &g_iicm_uwp, FALSE, "Frame not-frame declined" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_iframe3_uwp, FALSE, "Button IFrame3 declined" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_iicm_uwp, TRUE, "Button not-frame served" },
+        { L"Windows.UI.Xaml.Controls.MediaPlayerElement", &g_imp_uwp, TRUE, "MPE guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_imp_uwp, FALSE, "Button MPE declined" },
+        { L"Windows.UI.Xaml.Controls.ToggleSwitch", &g_its_uwp, TRUE, "ToggleSwitch guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_its_uwp, FALSE, "Button ToggleSwitch declined" },
+        { L"Windows.UI.Xaml.Controls.MenuFlyoutItem", &g_imfi_uwp, TRUE, "MFI guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_imfi_uwp, FALSE, "Button MFI declined" },
+        { L"Windows.UI.Xaml.Controls.MenuFlyoutSubItem", &g_imfsi_uwp, TRUE, "MFSI guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_imfsi_uwp, FALSE, "Button MFSI declined" },
+        { L"Microsoft.UI.Xaml.Controls.TabView", &g_itabview, TRUE, "TabView guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_itabview, FALSE, "Button TabView declined" },
+        { L"Windows.UI.Xaml.DataTemplate", &g_idatatemplate, TRUE, "DataTemplate served" },
+        { L"Windows.UI.Xaml.DataTemplateSelector", &g_idatatemplate, FALSE, "TemplateSelector declined" },
+        { L"Windows.UI.Xaml.Media.LoadedImageSurface", &g_ife6, FALSE, "LoadedImageSurface guard declined" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_ife6, TRUE, "Button IFE6 served" },
+        { L"Windows.UI.Xaml.Media.Animation.QuadraticEase", &g_iease, TRUE, "Ease guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_iease, FALSE, "Button Ease declined" },
+        { L"Windows.UI.Xaml.Controls.Image", &g_iimage2, TRUE, "Image guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_iimage2, FALSE, "Button Image2 declined" },
+        { L"Windows.UI.Xaml.Controls.ScrollViewer", &g_iscrollanchor, TRUE, "ScrollViewer guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_iscrollanchor, FALSE, "Button ScrollAnchor declined" },
+        { L"Microsoft.UI.Xaml.Controls.TwoPaneView", &g_itwopane, TRUE, "TwoPane guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_itwopane, FALSE, "Button TwoPane declined" },
+        { L"Microsoft.UI.Xaml.Controls.AnimatedIcon", &g_ianimicon, TRUE, "AnimatedIcon guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_ianimicon, FALSE, "Button AnimatedIcon declined" },
+        { L"Microsoft.UI.Xaml.Controls.AnimatedVisuals.AnimatedVisualSource", &g_ianimvr, TRUE, "AnimatedVisualSource served" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_ianimvr, FALSE, "Button AnimVisualSource declined" },
+        { L"Microsoft.UI.Xaml.Controls.NavigationViewItem", &g_inavitem_winui2, TRUE, "NavViewItem WinUI2 served" },
+        { L"Windows.UI.Xaml.Controls.Button", &g_inavitem_winui2, FALSE, "Button NavViewItem declined" },
+        { L"Windows.UI.Xaml.Controls.ToggleMenuFlyoutItem", &IID_IToggleMenuFlyoutItem_t, TRUE, "ToggleMFI guard served" },
+        { L"Windows.UI.Xaml.Controls.Button", &IID_IToggleMenuFlyoutItem_t, FALSE, "Button ToggleMFI declined" },
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    HRESULT (WINAPI *create)( const WCHAR *, void ** ) = NULL;
+    void (WINAPI *baseline)( UINT64 * ) = NULL;
+    unsigned int i;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    create = (void *)GetProcAddress( hmod, "uwp_element_create_typed" );
+    baseline = (void *)GetProcAddress( hmod, "uwp_test_xaml_baseline" );
+    ok( !!create, "uwp_element_create_typed not exported\n" );
+    ok( !!baseline, "uwp_test_xaml_baseline not exported\n" );
+    if (!create || !baseline) return;
+
+    /* GetIids list matches QI for every sample class; dedupe holds. */
+    for (i = 0; i < ARRAY_SIZE(getiids_classes); i++)
+        test_c1_getiids_parity( create, getiids_classes[i], "getiids sample" );
+
+    /* Guarded map entries: served/declined per class. */
+    for (i = 0; i < ARRAY_SIZE(guards); i++)
+    {
+        void *inst = test_c1_create( create, guards[i].cls, guards[i].what );
+        void *face = (void *)0xdeadbeef;
+        const struct test_c1_face_vtbl *vt;
+
+        if (!inst) continue;
+        vt = *(const struct test_c1_face_vtbl * const *)inst;
+        hr = vt->QueryInterface( inst, guards[i].iid, &face );
+        ok( hr == (guards[i].served ? S_OK : E_NOINTERFACE) &&
+            (guards[i].served ? (face != NULL && face != (void *)0xdeadbeef) : face == NULL),
+            "%s: hr %#lx face %p.\n", guards[i].what, hr, face );
+        if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef) vt->Release( inst );
+        vt->Release( inst );
+    }
+
+    /* Partial GUID match (Data1-3 only) and its face alias. */
+    {
+        static const WCHAR text_cls[] = L"Windows.UI.Xaml.Controls.TextBlock";
+        static const WCHAR rich_cls[] = L"Windows.UI.Xaml.Controls.RichTextBlock";
+        void *tb = test_c1_create( create, text_cls, "partial TextBlock" );
+        void *rtb = test_c1_create( create, rich_cls, "partial RichTextBlock" );
+        const struct test_c1_face_vtbl *vt;
+        void *p1 = (void *)0xdeadbeef, *full = (void *)0xdeadbeef, *any = (void *)0xdeadbeef;
+        void *r1 = (void *)0xdeadbeef;
+
+        if (tb)
+        {
+            vt = *(const struct test_c1_face_vtbl * const *)tb;
+            hr = vt->QueryInterface( tb, &p_ITextBlock6_t, &p1 );
+            ok( hr == S_OK && p1 != NULL && p1 != (void *)0xdeadbeef,
+                "p_ITextBlock6 partial QI hr %#lx face %p.\n", hr, p1 );
+            hr = vt->QueryInterface( tb, &IID_ITextBlock6_UWP_t, &full );
+            ok( hr == S_OK && full != NULL && p1 == full,
+                "p_ITextBlock6 alias hr %#lx p %p full %p.\n", hr, p1, full );
+            hr = vt->QueryInterface( tb, &p_ITextBlock6_anydata_t, &any );
+            ok( hr == S_OK && any == full,
+                "p_ITextBlock6 Data4-independent hr %#lx face %p.\n", hr, any );
+            if (p1 != NULL && p1 != (void *)0xdeadbeef) vt->Release( tb );
+            if (full != NULL && full != (void *)0xdeadbeef) vt->Release( tb );
+            if (any != NULL && any != (void *)0xdeadbeef) vt->Release( tb );
+            test_c1_getiids_has( tb, &p_ITextBlock6_t, TRUE, "TextBlock GetIids partial" );
+            vt->Release( tb );
+        }
+        if (rtb)
+        {
+            vt = *(const struct test_c1_face_vtbl * const *)rtb;
+            hr = vt->QueryInterface( rtb, &p_IRichTextBlock6_t, &r1 );
+            ok( hr == S_OK && r1 != NULL && r1 != (void *)0xdeadbeef,
+                "p_IRichTextBlock6 partial QI hr %#lx face %p.\n", hr, r1 );
+            if (r1) vt->Release( rtb );
+            test_c1_getiids_has( rtb, &p_IRichTextBlock6_t, TRUE, "RichTextBlock GetIids partial" );
+            vt->Release( rtb );
+        }
+    }
+
+    /* Alt guards select the documented face offsets. */
+    {
+        void *nv = test_c1_create( create, L"Windows.UI.Xaml.Controls.NavigationView", "navview UWP" );
+        if (nv)
+        {
+            const struct test_c1_face_vtbl *vt = *(const struct test_c1_face_vtbl * const *)nv;
+            void *alt = (void *)0xdeadbeef, *cc = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( nv, &IID_INavigationView_UWP_t, &alt );
+            ok( hr == S_OK && alt != NULL, "navview UWP alt QI hr %#lx face %p.\n", hr, alt );
+            hr = vt->QueryInterface( nv, &IID_IContentControl_UWP_t, &cc );
+            ok( hr == S_OK && alt == cc, "navview UWP alt==contentcontrol %p %p.\n", alt, cc );
+            if (alt && alt != (void *)0xdeadbeef) vt->Release( nv );
+            if (cc && cc != (void *)0xdeadbeef) vt->Release( nv );
+            vt->Release( nv );
+        }
+        nv = test_c1_create( create, L"Microsoft.UI.Xaml.Controls.NavigationView", "navview WinUI" );
+        if (nv)
+        {
+            const struct test_c1_face_vtbl *vt = *(const struct test_c1_face_vtbl * const *)nv;
+            void *alt = (void *)0xdeadbeef, *st = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( nv, &IID_INavigationView_UWP_t, &alt );
+            ok( hr == S_OK && alt != NULL, "navview WinUI alt QI hr %#lx face %p.\n", hr, alt );
+            hr = vt->QueryInterface( nv, &IID_IUIElement2_UWP_t, &st );
+            ok( hr == S_OK && alt == st, "navview WinUI alt==style %p %p.\n", alt, st );
+            if (alt && alt != (void *)0xdeadbeef) vt->Release( nv );
+            if (st && st != (void *)0xdeadbeef) vt->Release( nv );
+            vt->Release( nv );
+        }
+        nv = test_c1_create( create, L"Windows.UI.Xaml.Controls.Button", "button flyout alt" );
+        if (nv)
+        {
+            const struct test_c1_face_vtbl *vt = *(const struct test_c1_face_vtbl * const *)nv;
+            void *fb = (void *)0xdeadbeef, *st = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( nv, &IID_IFlyoutBase5_UWP_t, &fb );
+            ok( hr == S_OK && fb != NULL, "non-flyout FlyoutBase5 alt QI hr %#lx face %p.\n", hr, fb );
+            hr = vt->QueryInterface( nv, &IID_IUIElement2_UWP_t, &st );
+            ok( hr == S_OK && fb == st, "non-flyout alt==style %p %p.\n", fb, st );
+            if (fb && fb != (void *)0xdeadbeef) vt->Release( nv );
+            if (st && st != (void *)0xdeadbeef) vt->Release( nv );
+            vt->Release( nv );
+        }
+        nv = test_c1_create( create, L"Windows.UI.Xaml.Controls.Flyout", "flyout alt" );
+        if (nv)
+        {
+            const struct test_c1_face_vtbl *vt = *(const struct test_c1_face_vtbl * const *)nv;
+            void *fb = (void *)0xdeadbeef, *st = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( nv, &IID_IFlyoutBase5_UWP_t, &fb );
+            ok( hr == S_OK && fb != NULL, "flyout FlyoutBase5 QI hr %#lx face %p.\n", hr, fb );
+            hr = vt->QueryInterface( nv, &IID_IUIElement2_UWP_t, &st );
+            ok( hr == S_OK && fb != NULL && fb != st, "flyout picks IFlyout5 %p != style %p.\n", fb, st );
+            if (fb && fb != (void *)0xdeadbeef) vt->Release( nv );
+            if (st && st != (void *)0xdeadbeef) vt->Release( nv );
+            vt->Release( nv );
+        }
+        nv = test_c1_create( create, L"Windows.UI.Xaml.Controls.Button", "autosuggest alt" );
+        if (nv)
+        {
+            const struct test_c1_face_vtbl *vt = *(const struct test_c1_face_vtbl * const *)nv;
+            void *asb2 = (void *)0xdeadbeef, *tbface = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( nv, &IID_IAutoSuggestBox2_Real_UWP_t, &asb2 );
+            ok( hr == S_OK && asb2 != NULL, "non-asb alt asb2 QI hr %#lx face %p.\n", hr, asb2 );
+            hr = vt->QueryInterface( nv, &IID_ITextBlock_UWP_t, &tbface );
+            ok( hr == S_OK && asb2 == tbface, "non-asb alt picks ITextBlock %p %p.\n", asb2, tbface );
+            if (asb2 && asb2 != (void *)0xdeadbeef) vt->Release( nv );
+            if (tbface && tbface != (void *)0xdeadbeef) vt->Release( nv );
+            vt->Release( nv );
+        }
+    }
+
+    /* Special arms: inline Viewbox, ThemeShadow Style, IXamlRootNative (no
+     * element ref bump), IDispatch/IMarshal/weak/tracker, and counters. */
+    {
+        void *vb = test_c1_create( create, L"Microsoft.UI.Xaml.Controls.Viewbox", "viewbox special" );
+        if (vb)
+        {
+            const struct test_c1_face_vtbl *vt = *(const struct test_c1_face_vtbl * const *)vb;
+            test_c1_qi_counter( vt, vb, baseline, &IID_IViewbox_local_t, S_OK, 1, 1, 0, 0,
+                                "IViewbox inline" );
+            test_c1_getiids_has( vb, &IID_IViewbox_local_t, TRUE, "Viewbox GetIids viewbox" );
+            vt->Release( vb );
+        }
+        vb = test_c1_create( create, L"Windows.UI.Xaml.Media.ThemeShadow", "themeshadow special" );
+        if (vb)
+        {
+            const struct test_c1_face_vtbl *vt = *(const struct test_c1_face_vtbl * const *)vb;
+            void *ts = (void *)0xdeadbeef, *st = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( vb, &IID_IThemeShadow_local_t, &ts );
+            ok( hr == S_OK && ts != NULL, "ThemeShadow special QI hr %#lx face %p.\n", hr, ts );
+            hr = vt->QueryInterface( vb, &IID_IStyle_UWP_t, &st );
+            ok( hr == S_OK && ts == st, "ThemeShadow special==IStyle %p %p.\n", ts, st );
+            if (ts && ts != (void *)0xdeadbeef) vt->Release( vb );
+            if (st && st != (void *)0xdeadbeef) vt->Release( vb );
+            test_c1_getiids_has( vb, &IID_IThemeShadow_local_t, TRUE, "ThemeShadow GetIids" );
+            vt->Release( vb );
+        }
+    }
+
+    {
+        void *cc = test_c1_create( create, L"Windows.UI.Xaml.Controls.ContentControl", "counter cc" );
+        if (cc)
+        {
+            const struct test_c1_face_vtbl *vt = *(const struct test_c1_face_vtbl * const *)cc;
+            void *canon = (void *)0xdeadbeef, *canon2 = (void *)0xdeadbeef;
+            void *face = (void *)0xdeadbeef;
+            UINT64 before[11], after[11];
+
+            test_c1_qi_counter( vt, cc, baseline, &IID_IUnknown, S_OK, 1, 1, 0, 0, "IUnknown inline" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IInspectable, S_OK, 1, 1, 0, 0, "IInspectable inline" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_UWP_ELEM_SELF_t, S_OK, 0, 0, 0, 0, "self IID local arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IDispatch, S_OK, 1, 1, 0, 0, "IDispatch inline" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IAgileObject, S_OK, 1, 1, 0, 0, "IAgileObject inline" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IWeakReferenceSource_t, S_OK, 0, 0, 0, 0, "weak source local arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IReferenceTracker_wine, S_OK, 1, 1, 0, 0, "tracker inline" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IDependencyObject_UWP_t, S_OK, 1, 0, 1, 0, "DO UWP fixed arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IDependencyObject_WinUI_t, S_OK, 1, 0, 1, 0, "DO WinUI fixed arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IUIElement_UWP_t, S_OK, 1, 0, 1, 0, "UIE UWP fixed arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IUIElement_WinUI_t, S_OK, 1, 0, 1, 0, "UIE WinUI fixed arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IFrameworkElement_UWP_t, S_OK, 1, 0, 1, 0, "FE UWP fixed arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IFrameworkElement_WinUI_t, S_OK, 1, 0, 1, 0, "FE WinUI fixed arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IControl_WinUI_t, S_OK, 1, 0, 1, 0, "Control WinUI fixed arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IUIElementProtected_WinUI3_t, S_OK, 1, 0, 1, 0, "UIEProt fixed arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IFrameworkElement2_UWP_t, S_OK, 1, 0, 1, 0, "FE2 map arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IContentControl_UWP_t, S_OK, 1, 0, 1, 0, "CC map arm" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IReferenceTrackerTarget_t, E_NOINTERFACE, 1, 0, 0, 1, "tracker target declined" );
+            test_c1_qi_counter( vt, cc, baseline, &IID_IDCompositionVisual_t, S_OK, 1, 0, 1, 0, "visual served arm" );
+            test_c1_qi_counter( vt, cc, baseline, &bogus_iid, E_NOINTERFACE, 1, 0, 0, 1, "bogus miss" );
+
+            /* IUnknown and IInspectable canonical identity agree. */
+            hr = vt->QueryInterface( cc, &IID_IUnknown, &canon );
+            ok( hr == S_OK && canon != NULL, "canonical IUnknown hr %#lx %p.\n", hr, canon );
+            hr = vt->QueryInterface( cc, &IID_IInspectable, &canon2 );
+            ok( hr == S_OK && canon == canon2, "canonical identity %p %p.\n", canon, canon2 );
+            if (canon && canon != (void *)0xdeadbeef) vt->Release( cc );
+            if (canon2 && canon2 != (void *)0xdeadbeef) vt->Release( cc );
+
+            /* IXamlRootNative special arm counts as generic hit and carries no
+             * element ref bump (static interface pointer). */
+            baseline( before );
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( cc, &IID_IXamlRootNative_t, &face );
+            baseline( after );
+            ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+                "IXamlRootNative QI hr %#lx face %p.\n", hr, face );
+            ok( after[7] == before[7] + 1 && after[8] == before[8] &&
+                after[9] == before[9] + 1 && after[10] == before[10],
+                "IXamlRootNative counters calls %llu inline %llu generic %llu misses %llu.\n",
+                (unsigned long long)(after[7] - before[7]),
+                (unsigned long long)(after[8] - before[8]),
+                (unsigned long long)(after[9] - before[9]),
+                (unsigned long long)(after[10] - before[10]) );
+
+            /* IMarshal early-return arm: FTM returned without hit/miss bump. */
+            baseline( before );
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( cc, &IID_IMarshal, &face );
+            baseline( after );
+            ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+                "IMarshal FTM QI hr %#lx face %p.\n", hr, face );
+            ok( after[7] == before[7] + 1 && after[8] == before[8] &&
+                after[9] == before[9] && after[10] == before[10],
+                "IMarshal counters calls %llu inline %llu generic %llu misses %llu.\n",
+                (unsigned long long)(after[7] - before[7]),
+                (unsigned long long)(after[8] - before[8]),
+                (unsigned long long)(after[9] - before[9]),
+                (unsigned long long)(after[10] - before[10]) );
+            if (face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+
+            /* Element fake tracker face and fixed manager singleton. */
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( cc, &IID_IReferenceTracker_wine, &face );
+            ok( hr == S_OK && face != NULL && face != cc,
+                "element tracker face QI hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+            {
+                const struct test_c1_rt_vtbl *rtv =
+                    *(const struct test_c1_rt_vtbl * const *)face;
+                void *mgr = (void *)0xdeadbeef;
+
+                hr = rtv->GetReferenceTrackerManager( face, &mgr );
+                ok( hr == S_OK && mgr != NULL && mgr != (void *)0xdeadbeef,
+                    "GetReferenceTrackerManager hr %#lx mgr %p.\n", hr, mgr );
+                hr = rtv->GetReferenceTrackerManager( face, NULL );
+                ok( hr == E_POINTER, "GetReferenceTrackerManager null hr %#lx.\n", hr );
+                if (SUCCEEDED(hr) && mgr && mgr != (void *)0xdeadbeef)
+                {
+                    const struct test_c1_rtm_vtbl *rmv =
+                        *(const struct test_c1_rtm_vtbl * const *)mgr;
+                    void *mface = (void *)0xdeadbeef;
+                    ULONG added, released;
+
+                    hr = rmv->QueryInterface( mgr, &IID_IUnknown, &mface );
+                    ok( hr == S_OK && mface == mgr, "manager IUnknown hr %#lx face %p.\n", hr, mface );
+                    hr = rmv->QueryInterface( mgr, &IID_IReferenceTrackerManager_local_t, &mface );
+                    ok( hr == S_OK && mface == mgr, "manager IID hr %#lx face %p.\n", hr, mface );
+                    mface = (void *)0xdeadbeef;
+                    hr = rmv->QueryInterface( mgr, &IID_IInspectable, &mface );
+                    ok( hr == E_NOINTERFACE && mface == NULL, "manager IInspectable decline hr %#lx face %p.\n", hr, mface );
+                    mface = (void *)0xdeadbeef;
+                    hr = rmv->QueryInterface( mgr, &IID_IAgileObject, &mface );
+                    ok( hr == E_NOINTERFACE && mface == NULL, "manager IAgileObject decline hr %#lx face %p.\n", hr, mface );
+                    mface = (void *)0xdeadbeef;
+                    hr = rmv->QueryInterface( mgr, &IID_IReferenceTracker_wine, &mface );
+                    ok( hr == E_NOINTERFACE && mface == NULL, "manager tracker decline hr %#lx face %p.\n", hr, mface );
+                    mface = (void *)0xdeadbeef;
+                    hr = rmv->QueryInterface( mgr, &IID_IReferenceTrackerTarget_t, &mface );
+                    ok( hr == E_NOINTERFACE && mface == NULL, "manager tracker target decline hr %#lx face %p.\n", hr, mface );
+                    mface = (void *)0xdeadbeef;
+                    hr = rmv->QueryInterface( mgr, &bogus_iid, &mface );
+                    ok( hr == E_NOINTERFACE && mface == NULL, "manager bogus decline hr %#lx face %p.\n", hr, mface );
+                    hr = rmv->QueryInterface( mgr, &IID_IUnknown, NULL );
+                    ok( hr == E_POINTER, "manager null-out hr %#lx.\n", hr );
+
+                    added = rmv->AddRef( mgr );
+                    released = rmv->Release( mgr );
+                    ok( added == 2 && released == 1, "manager fixed refs %lu/%lu.\n", added, released );
+                    added = rmv->AddRef( mgr );
+                    released = rmv->Release( mgr );
+                    ok( added == 2 && released == 1, "manager repeated fixed refs %lu/%lu.\n", added, released );
+
+                    ok( rmv->ReferenceTrackingStarted( mgr ) == S_OK, "manager Started S_OK.\n" );
+                    ok( rmv->FindTrackerTargetsCompleted( mgr, TRUE ) == S_OK, "manager Completed S_OK.\n" );
+                    ok( rmv->ReferenceTrackingCompleted( mgr ) == S_OK, "manager TrackingCompleted S_OK.\n" );
+                    ok( rmv->SetReferenceTrackerHost( mgr, NULL ) == S_OK, "manager SetHost S_OK.\n" );
+                }
+                vt->Release( cc );
+            }
+            vt->Release( cc );
+        }
+    }
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -15989,6 +16581,7 @@ START_TEST(xaml)
     test_WinrtCoreCollectionsParameterized();
     test_WinrtCoreStoryboardAuxObjects();
     test_WinrtCoreLegacyFactoryRootHelpers();
+    test_ElementQiMapParity();
 
     RoUninitialize();
 }

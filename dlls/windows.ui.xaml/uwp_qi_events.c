@@ -1079,6 +1079,47 @@ HRESULT uwp_element_get_iids_impl( struct uwp_element *impl, ULONG *count, IID *
     return S_OK;
 }
 
+/* Fixed pre-map element QI arms, kept in descriptor form so the hot path stays
+ * a single table walk.  Behaviour is identical to the historical if/else chain:
+ * eight exact IIDs map to their inline interface slots; ThemeShadow is the one
+ * conditional face after the table. */
+struct uwp_qi_fixed_arm
+{
+    const GUID *iid;
+    size_t offset;
+};
+
+static void *uwp_qi_fixed_arm_lookup( struct uwp_element *impl, REFIID iid )
+{
+    extern const GUID IID_IUIElement_WinUI;
+    extern const GUID IID_IFrameworkElement_WinUI;
+    extern const GUID IID_IControl_WinUI;
+    static const GUID IID_IUIElementProtected_WinUI3 =
+        { 0x8f69b9e9, 0x1f00, 0x5834, { 0x9b, 0xf1, 0xa9, 0x25, 0x7b, 0xed, 0x39, 0xf0 } };
+    static const GUID IID_IThemeShadow_local =
+        { 0x3eccad09, 0x7985, 0x5f39, { 0x8b, 0x62, 0x6c, 0x10, 0x69, 0x6d, 0xca, 0x6f } };
+    static const struct uwp_qi_fixed_arm arms[] =
+    {
+        { &IID_IDependencyObject_UWP,       offsetof( struct uwp_element, IDependencyObject_iface ) },
+        { &IID_IDependencyObject_WinUI,     offsetof( struct uwp_element, IDependencyObject_WinUI_iface ) },
+        { &IID_IUIElement_UWP,              offsetof( struct uwp_element, IUIElement_iface ) },
+        { &IID_IUIElement_WinUI,            offsetof( struct uwp_element, IUIElement_WinUI_iface ) },
+        { &IID_IFrameworkElement_UWP,       offsetof( struct uwp_element, IFrameworkElement_iface ) },
+        { &IID_IFrameworkElement_WinUI,     offsetof( struct uwp_element, IFrameworkElement_WinUI_iface ) },
+        { &IID_IControl_WinUI,              offsetof( struct uwp_element, IControl_iface ) },
+        { &IID_IUIElementProtected_WinUI3,  offsetof( struct uwp_element, IUIElementProtected_iface ) },
+    };
+    size_t i;
+
+    for (i = 0; i < ARRAY_SIZE( arms ); i++)
+        if (IsEqualGUID( iid, arms[i].iid ))
+            return (BYTE *)impl + arms[i].offset;
+    if ((impl->class_flags2 & UWP_CF2_THEME_SHADOW_EXACT) &&
+        IsEqualGUID( iid, &IID_IThemeShadow_local ))
+        return &impl->IStyle_iface;
+    return NULL;
+}
+
 HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
     struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, nondelegating_iface );
@@ -1170,36 +1211,8 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
         return S_OK;
     }
 
-    {
-        extern const GUID IID_IUIElement_WinUI;
-        extern const GUID IID_IFrameworkElement_WinUI;
-        extern const GUID IID_IControl_WinUI;
-        static const GUID IID_IUIElementProtected_WinUI3 =
-            { 0x8f69b9e9, 0x1f00, 0x5834, { 0x9b, 0xf1, 0xa9, 0x25, 0x7b, 0xed, 0x39, 0xf0 } };
-        if (IsEqualGUID( iid, &IID_IDependencyObject_UWP ))
-            *out = &impl->IDependencyObject_iface;
-        else if (IsEqualGUID( iid, &IID_IDependencyObject_WinUI ))
-            *out = &impl->IDependencyObject_WinUI_iface;
-        else if (IsEqualGUID( iid, &IID_IUIElement_UWP ))
-            *out = &impl->IUIElement_iface;
-        else if (IsEqualGUID( iid, &IID_IUIElement_WinUI ))
-            *out = &impl->IUIElement_WinUI_iface;
-        else if (IsEqualGUID( iid, &IID_IFrameworkElement_UWP ))
-            *out = &impl->IFrameworkElement_iface;
-        else if (IsEqualGUID( iid, &IID_IFrameworkElement_WinUI ))
-            *out = &impl->IFrameworkElement_WinUI_iface;
-        else if (IsEqualGUID( iid, &IID_IControl_WinUI ))
-            *out = &impl->IControl_iface;
-        else if (IsEqualGUID( iid, &IID_IUIElementProtected_WinUI3 ))
-            *out = &impl->IUIElementProtected_iface;
-        else if (impl->class_flags2 & UWP_CF2_THEME_SHADOW_EXACT)
-        {
-            static const GUID IID_IThemeShadow_local =
-                { 0x3eccad09, 0x7985, 0x5f39, { 0x8b, 0x62, 0x6c, 0x10, 0x69, 0x6d, 0xca, 0x6f } };
-            if (IsEqualGUID( iid, &IID_IThemeShadow_local ))
-                *out = &impl->IStyle_iface;
-        }
-    }
+    if (!*out)
+        *out = uwp_qi_fixed_arm_lookup( impl, iid );
     if (!*out)
     {
         InitOnceExecuteOnce( &g_qi_map_once, init_qi_map, NULL, NULL );
