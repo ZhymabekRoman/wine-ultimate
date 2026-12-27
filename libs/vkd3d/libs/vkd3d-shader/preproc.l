@@ -237,21 +237,31 @@ static void preproc_func_state_cleanup(struct preproc_func_state *f)
 static void update_location(struct preproc_ctx *ctx)
 {
     struct preproc_buffer *buffer = &preproc_get_top_file(ctx)->buffer;
-    unsigned int i, leng = yyget_leng(ctx->scanner);
-    const char *text = yyget_text(ctx->scanner);
+    unsigned int leng = yyget_leng(ctx->scanner);
+    const char *text = yyget_text(ctx->scanner), *nl, *end = text + leng;
 
     /* We want to do this here, rather than before calling yylex(), because
      * some tokens are skipped by the lexer. */
 
     *yyget_lloc(ctx->scanner) = buffer->location;
 
-    for (i = 0; i < leng; ++i)
+    /* most tokens have no newline: advance the column as a block */
+    if (!(nl = memchr(text, '\n', leng)))
     {
-        ++buffer->location.column;
-        if (text[i] == '\n')
+        buffer->location.column += leng;
+        return;
+    }
+
+    buffer->location.column += nl - text;
+    for (;;)
+    {
+        ++buffer->location.line;
+        buffer->location.column = 1;
+        if (++nl == end) break;
+        if (!(nl = memchr(nl, '\n', end - nl)))
         {
-            buffer->location.column = 1;
-            ++buffer->location.line;
+            buffer->location.column += end - nl;
+            break;
         }
     }
 }

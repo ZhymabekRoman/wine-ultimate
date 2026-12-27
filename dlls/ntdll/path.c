@@ -27,6 +27,9 @@
 #include "winioctl.h"
 #include "wine/debug.h"
 #include "ntdll_misc.h"
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
 
 WINE_DEFAULT_DEBUG_CHANNEL(file);
 
@@ -431,17 +434,52 @@ ULONG WINAPI RtlDosSearchPath_U(LPCWSTR paths, LPCWSTR search, LPCWSTR ext,
  * Helper for RtlGetFullPathName_UEx.
  * Get rid of . and .. components in the path.
  */
+static inline const WCHAR *next_separator( const WCHAR *p )
+{
+#if defined(__SSE2__)
+    const __m128i sep = _mm_set1_epi16('\\');
+    const __m128i zero = _mm_setzero_si128();
+    unsigned int mask;
+
+    /* keep the 16-byte load inside a page */
+    while (((ULONG_PTR)p & 0xfff) > 0xfe0)
+    {
+        if (!*p || *p == '\\') return p;
+        p++;
+    }
+    for (;;)
+    {
+        __m128i v = _mm_loadu_si128( (const __m128i *)p );
+        mask = _mm_movemask_epi8( _mm_or_si128( _mm_cmpeq_epi16( v, sep ),
+                                                  _mm_cmpeq_epi16( v, zero ) ) );
+        if (mask) return p + (__builtin_ctz( mask ) >> 1);
+        p += 8;
+        if (((ULONG_PTR)p & 0xfff) > 0xfe0)
+        {
+            while (*p && *p != '\\') p++;
+            return p;
+        }
+    }
+#else
+    while (*p && *p != '\\') p++;
+    return p;
+#endif
+}
+
 static inline void collapse_path( WCHAR *path, UINT mark )
 {
-    WCHAR *p, *next;
+    WCHAR *p, *next, *src, *dst, *dedup_start;
 
-    /* convert every / into a \ */
-    for (p = path; *p; p++) if (*p == '/') *p = '\\';
-
-    /* collapse duplicate backslashes */
-    next = path + max( 1, mark );
-    for (p = next; *p; p++) if (*p != '\\' || next[-1] != '\\') *next++ = *p;
-    *next = 0;
+    /* convert every / into a \ and collapse duplicate backslashes in one pass */
+    dedup_start = path + max( 1, mark );
+    for (src = dst = path; *src; src++)
+    {
+        WCHAR c = *src;
+        if (c == '/') c = '\\';
+        if (src >= dedup_start && c == '\\' && dst[-1] == '\\') continue;
+        *dst++ = c;
+    }
+    *dst = 0;
 
     p = path + mark;
     while (*p)
@@ -485,7 +523,7 @@ static inline void collapse_path( WCHAR *path, UINT mark )
             }
         }
         /* skip to the next component */
-        while (*p && *p != '\\') p++;
+        p = (WCHAR *)next_separator( p );
         if (*p == '\\')
         {
             /* remove last dot in previous dir name */
