@@ -33,26 +33,58 @@ WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
 struct application *current_application;
 
+/* Phase D2: the fixed activated-event handler singleton runs a winrt_object.h
+ * flat core (FLAT|AGILE|FIXED, refs 2/1).  Its legacy QI served only IUnknown,
+ * IAgileObject and the typed handler IID (never IInspectable, no tracker arm),
+ * so IInspectable and the combase tracker IID are rejected before the core
+ * arms and still answer E_NOINTERFACE. */
+struct xaml_handler_obj
+{
+    __FITypedEventHandler_2_Windows__CApplicationModel__CCore__CCoreApplicationView_Windows__CApplicationModel__CActivation__CIActivatedEventArgs iface;
+    struct winrt_obj core;
+};
+static const GUID * const app_view_activated_rejects[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_flat_face_entry app_view_activated_faces[] =
+{
+    { &IID___FITypedEventHandler_2_Windows__CApplicationModel__CCore__CCoreApplicationView_Windows__CApplicationModel__CActivation__CIActivatedEventArgs, 0 },
+};
+static const struct winrt_type app_view_activated_type =
+{
+    "Windows.UI.Xaml.ApplicationViewActivatedHandler",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    app_view_activated_rejects,
+    ARRAY_SIZE( app_view_activated_rejects ),
+    app_view_activated_faces,
+    ARRAY_SIZE( app_view_activated_faces ),
+};
+
 static HRESULT WINAPI app_view_activated_QueryInterface(
     __FITypedEventHandler_2_Windows__CApplicationModel__CCore__CCoreApplicationView_Windows__CApplicationModel__CActivation__CIActivatedEventArgs *iface,
     REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID___FITypedEventHandler_2_Windows__CApplicationModel__CCore__CCoreApplicationView_Windows__CApplicationModel__CActivation__CIActivatedEventArgs ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct xaml_handler_obj *obj = CONTAINING_RECORD( iface, struct xaml_handler_obj, iface );
+    return winrt_obj_qi( &obj->core, iface, iid, out );
 }
 static ULONG WINAPI app_view_activated_AddRef(
     __FITypedEventHandler_2_Windows__CApplicationModel__CCore__CCoreApplicationView_Windows__CApplicationModel__CActivation__CIActivatedEventArgs *iface )
-{ return 2; }
+{
+    struct xaml_handler_obj *obj = CONTAINING_RECORD( iface, struct xaml_handler_obj, iface );
+    return winrt_obj_addref( &obj->core );
+}
 static ULONG WINAPI app_view_activated_Release(
     __FITypedEventHandler_2_Windows__CApplicationModel__CCore__CCoreApplicationView_Windows__CApplicationModel__CActivation__CIActivatedEventArgs *iface )
-{ return 1; }
+{
+    struct xaml_handler_obj *obj = CONTAINING_RECORD( iface, struct xaml_handler_obj, iface );
+    return winrt_obj_release( &obj->core );
+}
 
 /* WinUI 3 (Microsoft.UI.Xaml) interface GUIDs */
 static const GUID IID_IApplicationStatics_WinUI =
@@ -196,8 +228,7 @@ app_view_activated_vtbl =
     app_view_activated_Invoke,
 };
 
-static __FITypedEventHandler_2_Windows__CApplicationModel__CCore__CCoreApplicationView_Windows__CApplicationModel__CActivation__CIActivatedEventArgs
-app_view_activated_handler = { &app_view_activated_vtbl };
+static struct xaml_handler_obj app_view_activated_handler = { { &app_view_activated_vtbl } };
 
 
 /* ---- Shared WinRT Event Registry (token-based, twinapi bg_events pattern) ---- */
@@ -279,7 +310,7 @@ enum view_state
 struct framework_view
 {
     IFrameworkView IFrameworkView_iface;
-    LONG ref;
+    struct winrt_obj core;
     ICoreWindow *window;
     DWORD owner_tid;
     enum view_state state;
@@ -290,35 +321,58 @@ static inline struct framework_view *impl_from_IFrameworkView( IFrameworkView *i
     return CONTAINING_RECORD( iface, struct framework_view, IFrameworkView_iface );
 }
 
+/* Phase D2: the heap framework view wrapper runs a winrt_object.h flat core
+ * (FLAT|AGILE, dynamic refs 1 + destroy).  The legacy QI arms and the combase
+ * tracker resolver arm are served by the core; the destroy hook keeps the
+ * former last-release CoreWindow cleanup and free. */
+static void WINAPI framework_view_destroy( struct winrt_obj *obj )
+{
+    struct framework_view *impl = CONTAINING_RECORD( obj, struct framework_view, core );
+
+    if (impl->window)
+    {
+        struct xaml_core_window *cw = as_xaml_core_window( global_xaml_window.core_window );
+        if ((global_xaml_window.core_window == impl->window || (cw && cw->inner == impl->window)) &&
+            !global_xaml_window.target_hwnd)
+        {
+            ICoreWindow_Release( global_xaml_window.core_window );
+            global_xaml_window.core_window = NULL;
+        }
+        ICoreWindow_Release( impl->window );
+    }
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry framework_view_faces[] =
+{
+    { &IID_IFrameworkView, 0 },
+};
+static const struct winrt_type framework_view_type =
+{
+    "Windows.UI.Xaml.FrameworkView",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,
+    framework_view_destroy,
+    NULL,
+    0,
+    framework_view_faces,
+    ARRAY_SIZE( framework_view_faces ),
+};
+
 static HRESULT WINAPI view_QueryInterface( IFrameworkView *iface, REFIID iid, void **out )
 {
     struct framework_view *impl = impl_from_IFrameworkView( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IFrameworkView ))
-    {
-        *out = &impl->IFrameworkView_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI view_AddRef( IFrameworkView *iface )
 {
     struct framework_view *impl = impl_from_IFrameworkView( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -326,23 +380,8 @@ static ULONG WINAPI view_AddRef( IFrameworkView *iface )
 static ULONG WINAPI view_Release( IFrameworkView *iface )
 {
     struct framework_view *impl = impl_from_IFrameworkView( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!ref)
-    {
-        if (impl->window)
-        {
-            struct xaml_core_window *cw = as_xaml_core_window( global_xaml_window.core_window );
-            if ((global_xaml_window.core_window == impl->window || (cw && cw->inner == impl->window)) &&
-                !global_xaml_window.target_hwnd)
-            {
-                ICoreWindow_Release( global_xaml_window.core_window );
-                global_xaml_window.core_window = NULL;
-            }
-            ICoreWindow_Release( impl->window );
-        }
-        free( impl );
-    }
     return ref;
 }
 
@@ -376,7 +415,7 @@ static HRESULT WINAPI view_Initialize( IFrameworkView *iface, ICoreApplicationVi
 
     if (application_view)
     {
-        ICoreApplicationView_add_Activated( application_view, &app_view_activated_handler, &token );
+        ICoreApplicationView_add_Activated( application_view, &app_view_activated_handler.iface, &token );
     }
     return S_OK;
 }
@@ -559,10 +598,14 @@ static const struct IFrameworkViewVtbl view_vtbl =
     view_Uninitialize,
 };
 
+/* Phase D2: the heap framework view source wrapper runs a winrt_object.h flat
+ * core (FLAT|AGILE, dynamic refs 1 + destroy).  The static application_factory
+ * embeds its own IFrameworkViewSource face sharing the legacy ref slot and
+ * keeps a dedicated custom vtbl (factory_view_source_*) below. */
 struct view_source
 {
     IFrameworkViewSource IFrameworkViewSource_iface;
-    LONG ref;
+    struct winrt_obj core;
 };
 
 static inline struct view_source *impl_from_IFrameworkViewSource( IFrameworkViewSource *iface )
@@ -570,35 +613,42 @@ static inline struct view_source *impl_from_IFrameworkViewSource( IFrameworkView
     return CONTAINING_RECORD( iface, struct view_source, IFrameworkViewSource_iface );
 }
 
+static void WINAPI view_source_destroy( struct winrt_obj *obj )
+{
+    struct view_source *impl = CONTAINING_RECORD( obj, struct view_source, core );
+    free( impl );
+}
+
+static const struct winrt_flat_face_entry view_source_faces[] =
+{
+    { &IID_IFrameworkViewSource, 0 },
+};
+static const struct winrt_type view_source_type =
+{
+    "Windows.UI.Xaml.FrameworkViewSource",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,
+    view_source_destroy,
+    NULL,
+    0,
+    view_source_faces,
+    ARRAY_SIZE( view_source_faces ),
+};
+
 static HRESULT WINAPI view_source_QueryInterface( IFrameworkViewSource *iface, REFIID iid, void **out )
 {
     struct view_source *impl = impl_from_IFrameworkViewSource( iface );
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
-
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IFrameworkViewSource ))
-    {
-        *out = &impl->IFrameworkViewSource_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI view_source_AddRef( IFrameworkViewSource *iface )
 {
     struct view_source *impl = impl_from_IFrameworkViewSource( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -606,9 +656,8 @@ static ULONG WINAPI view_source_AddRef( IFrameworkViewSource *iface )
 static ULONG WINAPI view_source_Release( IFrameworkViewSource *iface )
 {
     struct view_source *impl = impl_from_IFrameworkViewSource( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = winrt_obj_release( &impl->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!ref) free( impl );
     return ref;
 }
 
@@ -642,7 +691,7 @@ static HRESULT WINAPI view_source_CreateView( IFrameworkViewSource *iface, IFram
     if (!impl) return E_OUTOFMEMORY;
 
     impl->IFrameworkView_iface.lpVtbl = &view_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat( &impl->core, &framework_view_type, &impl->IFrameworkView_iface );
 
     *view = &impl->IFrameworkView_iface;
     return S_OK;
@@ -1283,6 +1332,59 @@ struct application_factory
     struct winrt_obj core;  /* Phase A4d flat core for the factory faces */
 };
 
+/* Phase D2: the fixed factory's embedded IFrameworkViewSource face keeps its
+ * legacy arms and the shared LONG ref slot (not a heap view_source winrt
+ * core); the static factory can never be freed, so Release only decrements. */
+static HRESULT WINAPI factory_view_source_QueryInterface( IFrameworkViewSource *iface, REFIID iid, void **out )
+{
+    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
+
+    if (IsEqualGUID( iid, &IID_IUnknown ) ||
+        IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IAgileObject ) ||
+        IsEqualGUID( iid, &IID_IFrameworkViewSource ))
+    {
+        *out = iface;
+        IInspectable_AddRef( (IInspectable *)*out );
+        return S_OK;
+    }
+
+    {
+        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
+    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI factory_view_source_AddRef( IFrameworkViewSource *iface )
+{
+    struct application_factory *impl = CONTAINING_RECORD( iface, struct application_factory, IFrameworkViewSource_iface );
+    ULONG ref = InterlockedIncrement( &impl->ref );
+    TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
+    return ref;
+}
+
+static ULONG WINAPI factory_view_source_Release( IFrameworkViewSource *iface )
+{
+    struct application_factory *impl = CONTAINING_RECORD( iface, struct application_factory, IFrameworkViewSource_iface );
+    ULONG ref = InterlockedDecrement( &impl->ref );
+    TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
+    return ref;
+}
+
+static const struct IFrameworkViewSourceVtbl factory_view_source_vtbl =
+{
+    factory_view_source_QueryInterface,
+    factory_view_source_AddRef,
+    factory_view_source_Release,
+    view_source_GetIids,
+    view_source_GetRuntimeClassName,
+    view_source_GetTrustLevel,
+    view_source_CreateView,
+};
+
 static inline struct application_factory *impl_from_IActivationFactory( IActivationFactory *iface )
 {
     return CONTAINING_RECORD( iface, struct application_factory, IActivationFactory_iface );
@@ -1688,7 +1790,7 @@ static HRESULT application_statics_start_impl( IApplicationInitializationCallbac
         return E_OUTOFMEMORY;
     }
     source->IFrameworkViewSource_iface.lpVtbl = &view_source_vtbl;
-    source->ref = 1;
+    winrt_obj_init_flat( &source->core, &view_source_type, &source->IFrameworkViewSource_iface );
 
     hr = WindowsCreateString( L"Windows.ApplicationModel.Core.CoreApplication",
                               wcslen( L"Windows.ApplicationModel.Core.CoreApplication" ),
@@ -2020,17 +2122,50 @@ static struct application_factory application_factory_obj =
     {(const struct IApplicationStaticsVtbl *)application_statics_vtbl},
     {(const struct IApplicationStaticsVtbl *)ms_application_statics_vtbl},
     {(const struct IApplicationFactoryVtbl *)&application_factory_vtbl},
-    {&view_source_vtbl},
+    {&factory_view_source_vtbl},
     1,
 };
 
 IActivationFactory *application_factory = &application_factory_obj.IActivationFactory_iface;
 
-/* Phase A4d: initialize the Application factory flat core. */
+/* Phase D2 test hook: Application/view helper objects by kind. */
+void * WINAPI uwp_test_xaml_app_helper( UINT32 kind )
+{
+    switch (kind)
+    {
+    case 0:
+        return (void *)&app_view_activated_handler.iface;
+    case 1:
+    {
+        struct view_source *source = calloc( 1, sizeof(*source) );
+
+        if (!source) return NULL;
+        source->IFrameworkViewSource_iface.lpVtbl = &view_source_vtbl;
+        winrt_obj_init_flat( &source->core, &view_source_type, &source->IFrameworkViewSource_iface );
+        return (void *)&source->IFrameworkViewSource_iface;
+    }
+    case 2:
+    {
+        struct framework_view *view = calloc( 1, sizeof(*view) );
+
+        if (!view) return NULL;
+        view->IFrameworkView_iface.lpVtbl = &view_vtbl;
+        winrt_obj_init_flat( &view->core, &framework_view_type, &view->IFrameworkView_iface );
+        return (void *)&view->IFrameworkView_iface;
+    }
+    default:
+        return NULL;
+    }
+}
+
+/* Phase A4d/D2: initialize the Application factory flat core and the fixed
+ * activated-event handler core. */
 void application_objects_init( void )
 {
     winrt_obj_init_flat_refs( &application_factory_obj.core, &application_factory_type,
                               &application_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &app_view_activated_handler.core, &app_view_activated_type,
+                              &app_view_activated_handler.iface, 1 );
 }
 
 HRESULT xaml_create_page( void *type_name_ptr, IInspectable **out )

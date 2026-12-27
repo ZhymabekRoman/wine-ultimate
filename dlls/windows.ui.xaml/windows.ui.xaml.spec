@@ -126,3 +126,5 @@
 @ stdcall uwp_test_legacy_ext_object(long)
 # test hook: Window dummy/root helper objects (Phase D1)
 @ stdcall uwp_test_xaml_window_helper(long)
+# test hook: Application/view helper objects (Phase D2)
+@ stdcall uwp_test_xaml_app_helper(long)
