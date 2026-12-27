@@ -1038,12 +1038,10 @@ BOOL uwp_dispatch_keydown( HWND hwnd, UINT vk, LPARAM lparam, void *island_root_
         struct uwp_element *pk_root = island_root ? island_root : g_navigated_page_el;
         if (pk_root)
         {
-            struct uwp_key_routed_args *kargs = calloc( 1, sizeof(*kargs) );
+            struct uwp_key_routed_args *kargs = uwp_key_args_create();
             if (kargs)
             {
                 BOOL pk_handled;
-                kargs->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_key_args_vtbl;
-                kargs->ref = 1;
                 kargs->vk = vk;
                 kargs->handled = FALSE;
                 kargs->status.RepeatCount = (UINT32)(lparam & 0xffff) ? (UINT32)(lparam & 0xffff) : 1;

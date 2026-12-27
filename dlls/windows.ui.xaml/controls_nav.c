@@ -27,6 +27,13 @@
 #include "controls_nav_private.h"
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
+static const GUID *const uwp_nav_args_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+
 struct uwp_nav_args
 {
     const void **vtbl;
@@ -634,46 +641,50 @@ static HRESULT WINAPI uwp_tabview_put_TabItemsSource( void *iface, void *src )
     return S_OK;
 }
 
+static const GUID IID_ITabViewTabCloseRequestedEventArgs =
+    { 0xba8ef6c1, 0x2084, 0x5c36, { 0x89, 0x2d, 0x3b, 0x05, 0x2e, 0x26, 0xeb, 0x38 } };
+
 struct uwp_tab_close_args
 {
     IInspectable IInspectable_iface;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     IInspectable *item;
     IInspectable *tab;
+    struct winrt_obj core;
 };
 
+static void WINAPI uwp_tab_close_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_tab_close_args *a = CONTAINING_RECORD( obj, struct uwp_tab_close_args, core );
+    if (a->item) IInspectable_Release( a->item );
+    if (a->tab) IInspectable_Release( a->tab );
+    free( a );
+}
+static const struct winrt_flat_face_entry uwp_tab_close_args_faces[] =
+{
+    { &IID_ITabViewTabCloseRequestedEventArgs, offsetof( struct uwp_tab_close_args, IInspectable_iface ) },
+};
+static const struct winrt_type uwp_tab_close_args_type =
+{
+    "Microsoft.UI.Xaml.Controls.TabViewTabCloseRequestedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_tab_close_args_destroy,
+    uwp_nav_args_reject_iids, ARRAY_SIZE( uwp_nav_args_reject_iids ),
+    uwp_tab_close_args_faces, ARRAY_SIZE( uwp_tab_close_args_faces ),
+};
 static HRESULT WINAPI uwp_tab_close_args_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_ITabViewTabCloseRequestedEventArgs =
-        { 0xba8ef6c1, 0x2084, 0x5c36, { 0x89, 0x2d, 0x3b, 0x05, 0x2e, 0x26, 0xeb, 0x38 } };
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ITabViewTabCloseRequestedEventArgs ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct uwp_tab_close_args *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_tab_close_args *a = CONTAINING_RECORD( iface, struct uwp_tab_close_args, IInspectable_iface );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
 static ULONG WINAPI uwp_tab_close_args_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_tab_close_args *)iface)->ref );
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct uwp_tab_close_args, IInspectable_iface )->core );
 }
 static ULONG WINAPI uwp_tab_close_args_Release( void *iface )
 {
-    struct uwp_tab_close_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->item) IInspectable_Release( a->item );
-        if (a->tab) IInspectable_Release( a->tab );
-        free( a );
-    }
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct uwp_tab_close_args, IInspectable_iface )->core );
 }
 static HRESULT WINAPI uwp_tab_close_args_get_Item( void *iface, void **out )
 {
@@ -703,6 +714,11 @@ static const void *uwp_tab_close_args_vtbl[12] =
     [7] = uwp_tab_close_args_get_Tab,
     [8 ... 11] = uwp_generic_noop,
 };
+static void uwp_tab_close_args_init( struct uwp_tab_close_args *args )
+{
+    args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_tab_close_args_vtbl;
+    winrt_obj_init_flat_refs( &args->core, &uwp_tab_close_args_type, &args->IInspectable_iface, 1 );
+}
 
 static HRESULT WINAPI uwp_tabview2_get_Items( void *iface, void **out );
 
@@ -1068,8 +1084,7 @@ void uwp_tabview_fire_close_tab( struct uwp_element *tv, IInspectable *item )
     {
         args = calloc( 1, sizeof(*args) );
         if (!args) return;
-        args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_tab_close_args_vtbl;
-        args->ref = 1;
+        uwp_tab_close_args_init( args );
         args->item = item;
         IInspectable_AddRef( item );
         if (item_el)
@@ -1095,40 +1110,42 @@ void uwp_tabview_select_item( struct uwp_element *tv, IInspectable *item )
         uwp_selector_set_selection( tlv, -1, item, FALSE, TRUE );
 }
 
+static const GUID IID_ISelectionChangedEventArgs_local =
+    { 0xc972d2dc, 0xb609, 0x4758, { 0x85, 0x1e, 0xa7, 0x99, 0xc2, 0x1d, 0xe9, 0x7d } };
+
+static void WINAPI uwp_sel_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_sel_changed_args *a = CONTAINING_RECORD( obj, struct uwp_sel_changed_args, core );
+    if (a->removed_items) IInspectable_Release( a->removed_items );
+    if (a->added_items) IInspectable_Release( a->added_items );
+    free( a );
+}
+static const struct winrt_flat_face_entry uwp_sel_args_faces[] =
+{
+    { &IID_IRoutedEventArgs_QI_UWP, offsetof( struct uwp_sel_changed_args, IInspectable_iface ) },
+    { &IID_ISelectionChangedEventArgs_local, offsetof( struct uwp_sel_changed_args, IInspectable_iface ) },
+};
+static const struct winrt_type uwp_sel_args_type =
+{
+    "Windows.UI.Xaml.Controls.SelectionChangedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_sel_args_destroy,
+    uwp_nav_args_reject_iids, ARRAY_SIZE( uwp_nav_args_reject_iids ),
+    uwp_sel_args_faces, ARRAY_SIZE( uwp_sel_args_faces ),
+};
 static HRESULT WINAPI uwp_sel_args_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_ISelectionChangedEventArgs_local =
-        { 0xc972d2dc, 0xb609, 0x4758, { 0x85, 0x1e, 0xa7, 0x99, 0xc2, 0x1d, 0xe9, 0x7d } };
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IRoutedEventArgs_QI_UWP ) ||
-        IsEqualGUID( iid, &IID_ISelectionChangedEventArgs_local ))
-    {
-        struct uwp_sel_changed_args *a = iface;
-        *out = iface;
-        InterlockedIncrement( &a->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_sel_changed_args *a = CONTAINING_RECORD( iface, struct uwp_sel_changed_args, IInspectable_iface );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
 static ULONG WINAPI uwp_sel_args_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_sel_changed_args *)iface)->ref );
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct uwp_sel_changed_args, IInspectable_iface )->core );
 }
 ULONG WINAPI uwp_sel_args_Release( void *iface )
 {
-    struct uwp_sel_changed_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->removed_items) IInspectable_Release( a->removed_items );
-        if (a->added_items) IInspectable_Release( a->added_items );
-        free( a );
-    }
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct uwp_sel_changed_args, IInspectable_iface )->core );
 }
 static HRESULT WINAPI uwp_sel_args_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -1179,13 +1196,17 @@ static const void *uwp_sel_args_vtbl[16] =
     [7] = uwp_sel_args_get_AddedItems,
     [8 ... 15] = uwp_generic_noop,
 };
+static void uwp_sel_args_init( struct uwp_sel_changed_args *args )
+{
+    args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_sel_args_vtbl;
+    winrt_obj_init_flat_refs( &args->core, &uwp_sel_args_type, &args->IInspectable_iface, 1 );
+}
 
 struct uwp_sel_changed_args *uwp_sel_args_create( IInspectable *old_item, IInspectable *new_item )
 {
     struct uwp_sel_changed_args *a = calloc( 1, sizeof(*a) );
     if (!a) return NULL;
-    a->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_sel_args_vtbl;
-    a->ref = 1;
+    uwp_sel_args_init( a );
     uwp_vec_create( NULL, &a->removed_items );
     uwp_vec_create( NULL, &a->added_items );
     if (a->removed_items)
@@ -1634,3 +1655,33 @@ const void *uwp_tabview_vtbl_uwp2[128] =
     [68 ... 71] = tabview_probe,        /* SelectionMode, SelectionChanged */
     [72 ... 127] = tabview_probe,
 };
+
+/* Test hook (Phase B2a): allocate one of the migrated dialog/nav argument
+ * objects and return its canonical slot-0 face with refs 1.  kind 0 =
+ * TabViewTabCloseRequestedEventArgs (owned1=item, owned2=tab), 1 =
+ * SelectionChangedEventArgs via uwp_sel_args_create(owned1=old, owned2=new). */
+void * WINAPI uwp_test_nav_args( long kind, void *owned1, void *owned2 )
+{
+    switch (kind)
+    {
+    case 0:
+    {
+        struct uwp_tab_close_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        uwp_tab_close_args_init( a );
+        a->item = (IInspectable *)owned1;
+        if (a->item) IInspectable_AddRef( a->item );
+        a->tab = (IInspectable *)owned2;
+        if (a->tab) IInspectable_AddRef( a->tab );
+        return &a->IInspectable_iface;
+    }
+    case 1:
+    {
+        struct uwp_sel_changed_args *a = uwp_sel_args_create( (IInspectable *)owned1,
+                                                              (IInspectable *)owned2 );
+        return a ? &a->IInspectable_iface : NULL;
+    }
+    default:
+        return NULL;
+    }
+}

@@ -27,6 +27,13 @@
 #include "controls_nav_private.h"
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
+static const GUID *const uwp_selector_args_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+
 int uwp_selector_get_items( struct uwp_element *el, IInspectable **out_items, int max_items )
 {
     int count = 0;
@@ -1084,43 +1091,48 @@ BOOL uwp_cdp_compute_popup_rect( struct uwp_element *cdp, int win_w, int win_h, 
 struct uwp_cdp_args
 {
     IInspectable IInspectable_iface;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     IInspectable *new_date;
     IInspectable *old_date;
+    struct winrt_obj core;
 };
 
+static void WINAPI uwp_cdp_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_cdp_args *a = CONTAINING_RECORD( obj, struct uwp_cdp_args, core );
+    if (a->new_date) IInspectable_Release( a->new_date );
+    if (a->old_date) IInspectable_Release( a->old_date );
+    free( a );
+}
+static const struct winrt_flat_face_entry uwp_cdp_args_faces[] =
+{
+    { &IID_ICalendarDatePickerDateChangedEventArgs_UWP, offsetof( struct uwp_cdp_args, IInspectable_iface ) },
+};
+static const struct winrt_type uwp_cdp_args_type =
+{
+    "Windows.UI.Xaml.Controls.CalendarDatePickerDateChangedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_cdp_args_destroy,
+    uwp_selector_args_reject_iids, ARRAY_SIZE( uwp_selector_args_reject_iids ),
+    uwp_cdp_args_faces, ARRAY_SIZE( uwp_cdp_args_faces ),
+};
 static HRESULT WINAPI uwp_cdp_args_QI( void *iface, REFIID iid, void **out )
 {
-    struct uwp_cdp_args *a = iface;
+    struct uwp_cdp_args *a = CONTAINING_RECORD( iface, struct uwp_cdp_args, IInspectable_iface );
+    HRESULT hr;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICalendarDatePickerDateChangedEventArgs_UWP ))
-    {
-        *out = iface;
-        InterlockedIncrement( &a->ref );
-        return S_OK;
-    }
-    TRACE( "uwp_cdp_args_QI: unmatched iid %s -> E_NOINTERFACE\n", debugstr_guid(iid) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    hr = winrt_obj_qi( &a->core, iface, iid, out );
+    if (hr != S_OK) TRACE( "uwp_cdp_args_QI: unmatched iid %s -> E_NOINTERFACE\n", debugstr_guid(iid) );
+    return hr;
 }
 static ULONG WINAPI uwp_cdp_args_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_cdp_args *)iface)->ref );
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct uwp_cdp_args, IInspectable_iface )->core );
 }
 static ULONG WINAPI uwp_cdp_args_Release( void *iface )
 {
-    struct uwp_cdp_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->new_date) IInspectable_Release( a->new_date );
-        if (a->old_date) IInspectable_Release( a->old_date );
-        free( a );
-    }
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct uwp_cdp_args, IInspectable_iface )->core );
 }
 static HRESULT WINAPI uwp_cdp_args_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -1155,6 +1167,11 @@ static const void *uwp_cdp_args_vtbl[12] =
     [7] = uwp_cdp_args_get_OldDate,
     [8 ... 11] = uwp_generic_noop,
 };
+static void uwp_cdp_args_init( struct uwp_cdp_args *args )
+{
+    args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cdp_args_vtbl;
+    winrt_obj_init_flat_refs( &args->core, &uwp_cdp_args_type, &args->IInspectable_iface, 1 );
+}
 
 void uwp_cdp_set_open( struct uwp_element *cdp, BOOL open )
 {
@@ -1228,8 +1245,7 @@ void uwp_cdp_set_date( struct uwp_element *cdp, INT64 ticks, BOOL has_date, BOOL
         if (args)
         {
             IInspectable *sender = cdp->outer ? cdp->outer : &cdp->IInspectable_iface;
-            args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_cdp_args_vtbl;
-            args->ref = 1;
+            uwp_cdp_args_init( args );
             args->new_date = has_date ? uwp_box_datetime_ref( ticks ) : NULL;
             args->old_date = old_has ? uwp_box_datetime_ref( old_ticks ) : NULL;
             uwp_fire_event_registry( &cdp->events->cdp_date_changed_reg, sender,
@@ -1631,49 +1647,61 @@ static void uwp_items_ctrl_append_item( struct uwp_element *impl, void *item )
     }
 }
 
+static const GUID IID_BindableVectorChangedHandler_UWP =
+    { 0x624cd4e1, 0xd007, 0x43b1, { 0x9c, 0x03, 0xaf, 0x4d, 0x3e, 0x62, 0x58, 0xc4 } };
+static const GUID IID_NotifyCollectionChangedHandler_UWP =
+    { 0xca10b37c, 0xf382, 0x4591, { 0x85, 0x57, 0x5e, 0x24, 0x96, 0x52, 0x79, 0xb0 } };
+static const GUID IID_VectorChangedHandler_Obj =
+    { 0xb423a801, 0xd35e, 0x56b9, { 0x81, 0x3b, 0x00, 0x88, 0x95, 0x36, 0xcb, 0x98 } };
+
 struct uwp_obsvec_cb
 {
     const void *vtbl;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     IWeakReference *weak_ctrl;
+    struct winrt_obj core;
 };
 
+static const GUID *const obsvec_cb_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static void WINAPI obsvec_cb_destroy( struct winrt_obj *obj )
+{
+    struct uwp_obsvec_cb *c = CONTAINING_RECORD( obj, struct uwp_obsvec_cb, core );
+    if (c->weak_ctrl) IWeakReference_Release( c->weak_ctrl );
+    free( c );
+}
+static const struct winrt_flat_face_entry obsvec_cb_faces[] =
+{
+    { &IID_BindableVectorChangedHandler_UWP, offsetof( struct uwp_obsvec_cb, vtbl ) },
+    { &IID_NotifyCollectionChangedHandler_UWP, offsetof( struct uwp_obsvec_cb, vtbl ) },
+    { &IID_VectorChangedHandler_Obj, offsetof( struct uwp_obsvec_cb, vtbl ) },
+};
+static const struct winrt_type obsvec_cb_type =
+{
+    "Windows.UI.Xaml.Data.NotificationHandler",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, obsvec_cb_destroy,
+    obsvec_cb_reject_iids, ARRAY_SIZE( obsvec_cb_reject_iids ),
+    obsvec_cb_faces, ARRAY_SIZE( obsvec_cb_faces ),
+};
 static HRESULT WINAPI obsvec_cb_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_BindableVectorChangedHandler_UWP =
-        { 0x624cd4e1, 0xd007, 0x43b1, { 0x9c, 0x03, 0xaf, 0x4d, 0x3e, 0x62, 0x58, 0xc4 } };
-    static const GUID IID_NotifyCollectionChangedHandler_UWP =
-        { 0xca10b37c, 0xf382, 0x4591, { 0x85, 0x57, 0x5e, 0x24, 0x96, 0x52, 0x79, 0xb0 } };
-    static const GUID IID_VectorChangedHandler_Obj =
-        { 0xb423a801, 0xd35e, 0x56b9, { 0x81, 0x3b, 0x00, 0x88, 0x95, 0x36, 0xcb, 0x98 } };
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_BindableVectorChangedHandler_UWP ) ||
-        IsEqualGUID( iid, &IID_NotifyCollectionChangedHandler_UWP ) ||
-        IsEqualGUID( iid, &IID_VectorChangedHandler_Obj ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct uwp_obsvec_cb *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_obsvec_cb *c = CONTAINING_RECORD( iface, struct uwp_obsvec_cb, vtbl );
+    return winrt_obj_qi( &c->core, iface, iid, out );
 }
 static ULONG WINAPI obsvec_cb_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_obsvec_cb *)iface)->ref );
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct uwp_obsvec_cb, vtbl )->core );
 }
 static ULONG WINAPI obsvec_cb_Release( void *iface )
 {
-    struct uwp_obsvec_cb *c = iface;
-    ULONG r = InterlockedDecrement( &c->ref );
-    if (!r)
-    {
-        if (c->weak_ctrl) IWeakReference_Release( c->weak_ctrl );
-        free( c );
-    }
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct uwp_obsvec_cb, vtbl )->core );
 }
 static HRESULT WINAPI obsvec_cb_Invoke( void *iface, void *sender, void *args )
 {
@@ -1693,6 +1721,11 @@ static HRESULT WINAPI obsvec_cb_Invoke( void *iface, void *sender, void *args )
     return S_OK;
 }
 static const void *g_obsvec_cb_vtbl[] = { obsvec_cb_QI, obsvec_cb_AddRef, obsvec_cb_Release, obsvec_cb_Invoke };
+static void obsvec_cb_init( struct uwp_obsvec_cb *cb )
+{
+    cb->vtbl = g_obsvec_cb_vtbl;
+    winrt_obj_init_flat_refs( &cb->core, &obsvec_cb_type, &cb->vtbl, 1 );
+}
 
 void uwp_items_ctrl_hook_source( struct uwp_element *impl, IInspectable *src )
 {
@@ -1718,8 +1751,7 @@ void uwp_items_ctrl_hook_source( struct uwp_element *impl, IInspectable *src )
         if (cb)
         {
             const struct abi_observable_vector *ov = (const struct abi_observable_vector *)obs;
-            cb->vtbl = g_obsvec_cb_vtbl;
-            cb->ref = 1;
+            obsvec_cb_init( cb );
             cb->weak_ctrl = wr;
             if (ov->lpVtbl->add_VectorChanged)
             {
@@ -1991,31 +2023,52 @@ const void *uwp_icm_vtbl[12] =
 static const GUID IID_ICharacterReceivedRoutedEventArgs_UWP =
     { 0x7849fd82, 0x48e4, 0x444d, { 0x94, 0x19, 0x93, 0xab, 0x88, 0x92, 0xc1, 0x07 } };
 
+struct uwp_key_args_wrap
+{
+    struct uwp_key_routed_args args;
+    struct winrt_obj core;
+};
+static struct winrt_obj *uwp_key_args_core( struct uwp_key_routed_args *a )
+{
+    return &CONTAINING_RECORD( a, struct uwp_key_args_wrap, args )->core;
+}
+static void WINAPI uwp_key_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_key_args_wrap *w = CONTAINING_RECORD( obj, struct uwp_key_args_wrap, core );
+    free( w );
+}
+static const struct winrt_flat_face_entry uwp_key_args_faces[] =
+{
+    { &IID_IKeyRoutedEventArgs_UWP, offsetof( struct uwp_key_routed_args, IInspectable_iface ) },
+    { &IID_ICharacterReceivedRoutedEventArgs_UWP, offsetof( struct uwp_key_routed_args, IInspectable_iface ) },
+};
+static const struct winrt_type uwp_key_args_type =
+{
+    "Windows.UI.Xaml.Input.KeyRoutedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_key_args_destroy,
+    uwp_selector_args_reject_iids, ARRAY_SIZE( uwp_selector_args_reject_iids ),
+    uwp_key_args_faces, ARRAY_SIZE( uwp_key_args_faces ),
+};
 static HRESULT WINAPI uwp_key_args_QI( void *iface, REFIID iid, void **out )
 {
+    struct uwp_key_routed_args *a = CONTAINING_RECORD( iface, struct uwp_key_routed_args, IInspectable_iface );
+    HRESULT hr;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IKeyRoutedEventArgs_UWP ) ||
-        IsEqualGUID( iid, &IID_ICharacterReceivedRoutedEventArgs_UWP ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct uwp_key_routed_args *)iface)->ref );
-        return S_OK;
-    }
-    TRACE( "uwp_key_args_QI miss %s\n", debugstr_guid(iid) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    hr = winrt_obj_qi( uwp_key_args_core( a ), iface, iid, out );
+    if (hr != S_OK) TRACE( "uwp_key_args_QI miss %s\n", debugstr_guid(iid) );
+    return hr;
 }
 static ULONG WINAPI uwp_key_args_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_key_routed_args *)iface)->ref );
+    struct uwp_key_routed_args *a = CONTAINING_RECORD( iface, struct uwp_key_routed_args, IInspectable_iface );
+    return winrt_obj_addref( uwp_key_args_core( a ) );
 }
 ULONG WINAPI uwp_key_args_Release( void *iface )
 {
-    struct uwp_key_routed_args *a = (struct uwp_key_routed_args *)iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r) free( a );
-    return r;
+    struct uwp_key_routed_args *a = CONTAINING_RECORD( iface, struct uwp_key_routed_args, IInspectable_iface );
+    return winrt_obj_release( uwp_key_args_core( a ) );
 }
 static HRESULT WINAPI uwp_key_args_get_Key( void *iface, UINT *out )
 {
@@ -2070,3 +2123,48 @@ const void *uwp_key_args_vtbl[16] =
     [9] = uwp_key_args_put_Handled,
     [10 ... 15] = uwp_generic_noop,
 };
+struct uwp_key_routed_args *uwp_key_args_create( void )
+{
+    struct uwp_key_args_wrap *w = calloc( 1, sizeof(*w) );
+    if (!w) return NULL;
+    w->args.IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_key_args_vtbl;
+    winrt_obj_init_flat_refs( &w->core, &uwp_key_args_type, &w->args.IInspectable_iface, 1 );
+    return &w->args;
+}
+
+/* Test hook (Phase B2a): allocate one of the migrated selector argument
+ * objects and return its canonical slot-0 face with refs 1.  kind 0 =
+ * CalendarDatePickerDateChangedEventArgs (owned1=new_date, owned2=old_date,
+ * ownership transferred like the event path), 1 = observable-vector observer
+ * callback (owned1=weak_ctrl owned IWeakReference ref), 2 = KeyRoutedEventArgs. */
+void * WINAPI uwp_test_selector_args( long kind, void *owned1, void *owned2 )
+{
+    switch (kind)
+    {
+    case 0:
+    {
+        struct uwp_cdp_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        uwp_cdp_args_init( a );
+        a->new_date = (IInspectable *)owned1;
+        a->old_date = (IInspectable *)owned2;
+        return &a->IInspectable_iface;
+    }
+    case 1:
+    {
+        struct uwp_obsvec_cb *cb = calloc( 1, sizeof(*cb) );
+        if (!cb) return NULL;
+        obsvec_cb_init( cb );
+        cb->weak_ctrl = (IWeakReference *)owned1;
+        return &cb->vtbl;
+    }
+    case 2:
+    {
+        struct uwp_key_routed_args *k = uwp_key_args_create();
+        if (!k) return NULL;
+        return &k->IInspectable_iface;
+    }
+    default:
+        return NULL;
+    }
+}

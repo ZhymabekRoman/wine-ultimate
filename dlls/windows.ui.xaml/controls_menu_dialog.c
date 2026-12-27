@@ -30,33 +30,55 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
+static const GUID *const uwp_dialog_args_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+
+struct uwp_ka_args_wrap
+{
+    struct uwp_ka_invoked_args args;
+    struct winrt_obj core;
+};
+static struct winrt_obj *uwp_ka_args_core( struct uwp_ka_invoked_args *a )
+{
+    return &CONTAINING_RECORD( a, struct uwp_ka_args_wrap, args )->core;
+}
+static void WINAPI uwp_ka_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_ka_args_wrap *w = CONTAINING_RECORD( obj, struct uwp_ka_args_wrap, core );
+    if (w->args.element) IInspectable_Release( w->args.element );
+    free( w );
+}
+static const struct winrt_flat_face_entry uwp_ka_args_faces[] =
+{
+    { &IID_IKeyboardAcceleratorInvokedEventArgs_UWP, offsetof( struct uwp_ka_invoked_args, IInspectable_iface ) },
+};
+static const struct winrt_type uwp_ka_args_type =
+{
+    "Windows.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_ka_args_destroy,
+    uwp_dialog_args_reject_iids, ARRAY_SIZE( uwp_dialog_args_reject_iids ),
+    uwp_ka_args_faces, ARRAY_SIZE( uwp_ka_args_faces ),
+};
 static HRESULT WINAPI uwp_ka_args_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IKeyboardAcceleratorInvokedEventArgs_UWP ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct uwp_ka_invoked_args *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_ka_invoked_args *a = CONTAINING_RECORD( iface, struct uwp_ka_invoked_args, IInspectable_iface );
+    return winrt_obj_qi( uwp_ka_args_core( a ), iface, iid, out );
 }
 static ULONG WINAPI uwp_ka_args_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_ka_invoked_args *)iface)->ref );
+    struct uwp_ka_invoked_args *a = CONTAINING_RECORD( iface, struct uwp_ka_invoked_args, IInspectable_iface );
+    return winrt_obj_addref( uwp_ka_args_core( a ) );
 }
 ULONG WINAPI uwp_ka_args_Release( void *iface )
 {
-    struct uwp_ka_invoked_args *a = (struct uwp_ka_invoked_args *)iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->element) IInspectable_Release( a->element );
-        free( a );
-    }
-    return r;
+    struct uwp_ka_invoked_args *a = CONTAINING_RECORD( iface, struct uwp_ka_invoked_args, IInspectable_iface );
+    return winrt_obj_release( uwp_ka_args_core( a ) );
 }
 static HRESULT WINAPI uwp_ka_args_get_Handled( void *iface, boolean *out )
 {
@@ -89,6 +111,15 @@ const void *uwp_ka_args_vtbl[16] =
     [8] = uwp_ka_args_get_Element,
     [9 ... 15] = uwp_generic_noop,
 };
+
+struct uwp_ka_invoked_args *uwp_ka_args_create( void )
+{
+    struct uwp_ka_args_wrap *w = calloc( 1, sizeof(*w) );
+    if (!w) return NULL;
+    w->args.IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ka_args_vtbl;
+    winrt_obj_init_flat_refs( &w->core, &uwp_ka_args_type, &w->args.IInspectable_iface, 1 );
+    return &w->args;
+}
 
 static HRESULT WINAPI uwp_ka_get_Key( void *iface, UINT *out )
 {
@@ -195,36 +226,41 @@ const void *uwp_ka_vtbl[32] =
 struct uwp_exec_req_args
 {
     IInspectable IInspectable_iface;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     IInspectable *param;
+    struct winrt_obj core;
+};
+static void WINAPI uwp_exec_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_exec_req_args *a = CONTAINING_RECORD( obj, struct uwp_exec_req_args, core );
+    if (a->param) IInspectable_Release( a->param );
+    free( a );
+}
+static const struct winrt_flat_face_entry uwp_exec_args_faces[] =
+{
+    { &IID_IExecuteRequestedEventArgs_UWP, offsetof( struct uwp_exec_req_args, IInspectable_iface ) },
+};
+static const struct winrt_type uwp_exec_args_type =
+{
+    "Windows.UI.Xaml.Input.ExecuteRequestedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_exec_args_destroy,
+    uwp_dialog_args_reject_iids, ARRAY_SIZE( uwp_dialog_args_reject_iids ),
+    uwp_exec_args_faces, ARRAY_SIZE( uwp_exec_args_faces ),
 };
 static HRESULT WINAPI uwp_exec_args_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IExecuteRequestedEventArgs_UWP ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct uwp_exec_req_args *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_exec_req_args *a = CONTAINING_RECORD( iface, struct uwp_exec_req_args, IInspectable_iface );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
 static ULONG WINAPI uwp_exec_args_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_exec_req_args *)iface)->ref );
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct uwp_exec_req_args, IInspectable_iface )->core );
 }
 static ULONG WINAPI uwp_exec_args_Release( void *iface )
 {
-    struct uwp_exec_req_args *a = (struct uwp_exec_req_args *)iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->param) IInspectable_Release( a->param );
-        free( a );
-    }
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct uwp_exec_req_args, IInspectable_iface )->core );
 }
 static HRESULT WINAPI uwp_exec_args_get_Parameter( void *iface, void **out )
 {
@@ -245,6 +281,12 @@ static const void *uwp_exec_args_vtbl[16] =
     [6] = uwp_exec_args_get_Parameter,
     [7 ... 15] = uwp_generic_noop,
 };
+
+static void uwp_exec_args_init( struct uwp_exec_req_args *args )
+{
+    args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_exec_args_vtbl;
+    winrt_obj_init_flat_refs( &args->core, &uwp_exec_args_type, &args->IInspectable_iface, 1 );
+}
 
 static HRESULT WINAPI uwp_xaml_cmd_add_ExecuteRequested( void *iface, void *handler, EventRegistrationToken *tok )
 {
@@ -306,8 +348,7 @@ static HRESULT WINAPI uwp_icmd_Execute( void *iface, void *param )
     {
         args = calloc( 1, sizeof(*args) );
         if (!args) return E_OUTOFMEMORY;
-        args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_exec_args_vtbl;
-        args->ref = 1;
+        uwp_exec_args_init( args );
         args->param = (IInspectable *)param;
         if (args->param) IInspectable_AddRef( args->param );
         sender = impl->outer ? impl->outer : &impl->IXamlUICommand_iface;
@@ -532,35 +573,40 @@ const void *uwp_mf2_vtbl[16] =
 struct uwp_cd_closed_args
 {
     const void *vtbl;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     int result;
+    struct winrt_obj core;
 };
-
+static void WINAPI cd_closed_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_cd_closed_args *a = CONTAINING_RECORD( obj, struct uwp_cd_closed_args, core );
+    free( a );
+}
+static const struct winrt_flat_face_entry cd_closed_args_faces[] =
+{
+    { &IID_IContentDialogClosedEventArgs_UWP, offsetof( struct uwp_cd_closed_args, vtbl ) },
+};
+static const struct winrt_type cd_closed_args_type =
+{
+    "Windows.UI.Xaml.Controls.ContentDialogClosedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, cd_closed_args_destroy,
+    uwp_dialog_args_reject_iids, ARRAY_SIZE( uwp_dialog_args_reject_iids ),
+    cd_closed_args_faces, ARRAY_SIZE( cd_closed_args_faces ),
+};
 static HRESULT WINAPI cd_closed_args_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IContentDialogClosedEventArgs_UWP ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct uwp_cd_closed_args *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_cd_closed_args *a = CONTAINING_RECORD( iface, struct uwp_cd_closed_args, vtbl );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
 static ULONG WINAPI cd_closed_args_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_cd_closed_args *)iface)->ref );
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct uwp_cd_closed_args, vtbl )->core );
 }
 static ULONG WINAPI cd_closed_args_Release( void *iface )
 {
-    struct uwp_cd_closed_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r) free( a );
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct uwp_cd_closed_args, vtbl )->core );
 }
 static HRESULT WINAPI cd_closed_args_get_Result( void *iface, int *out )
 {
@@ -579,15 +625,21 @@ static const void *uwp_cd_closed_args_vtbl[8] =
     cd_closed_args_get_Result,
     uwp_generic_noop,
 };
+static void cd_closed_args_init( struct uwp_cd_closed_args *args )
+{
+    args->vtbl = uwp_cd_closed_args_vtbl;
+    winrt_obj_init_flat_refs( &args->core, &cd_closed_args_type, &args->vtbl, 1 );
+}
 
 struct cd_async_op
 {
     const void *lpVtbl_op;
     const void *lpVtbl_info;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     void *handler;
     INT32 result;
     UINT32 status;
+    struct winrt_obj core;
 };
 
 static void cd_op_complete( struct cd_async_op *op, INT32 result );
@@ -615,8 +667,7 @@ static void uwp_cd_fire_closed( struct uwp_element *impl, int result )
     {
         args = calloc( 1, sizeof(*args) );
         if (!args) return;
-        args->vtbl = uwp_cd_closed_args_vtbl;
-        args->ref = 1;
+        cd_closed_args_init( args );
         args->result = result;
         sender = impl->outer ? impl->outer : &impl->IContentDialog_iface;
         uwp_fire_event_registry( &impl->events->flyout_closed_reg, sender, (IInspectable *)args, "ContentDialog::Closed" );
@@ -885,40 +936,38 @@ static const GUID IID_IAsyncOperation_ContentDialogResult_UWP =
 static const GUID IID_IAsyncInfo_cd =
     { 0x00000036, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
 
+static void WINAPI cd_op_destroy( struct winrt_obj *obj )
+{
+    struct cd_async_op *impl = CONTAINING_RECORD( obj, struct cd_async_op, core );
+    if (impl->handler) IUnknown_Release( (IUnknown *)impl->handler );
+    free( impl );
+}
+static const struct winrt_flat_face_entry cd_op_faces[] =
+{
+    { &IID_IAsyncOperation_ContentDialogResult_UWP, offsetof( struct cd_async_op, lpVtbl_op ) },
+    { &IID_IAsyncInfo_cd, offsetof( struct cd_async_op, lpVtbl_info ) },
+};
+static const struct winrt_type cd_op_type =
+{
+    "Windows.Foundation.IAsyncOperation`1<Windows.UI.Xaml.Controls.ContentDialogResult>",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, cd_op_destroy,
+    uwp_dialog_args_reject_iids, ARRAY_SIZE( uwp_dialog_args_reject_iids ),
+    cd_op_faces, ARRAY_SIZE( cd_op_faces ),
+};
 static HRESULT WINAPI cd_op_QI( void *iface, REFIID iid, void **out )
 {
     struct cd_async_op *impl = CONTAINING_RECORD( iface, struct cd_async_op, lpVtbl_op );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncOperation_ContentDialogResult_UWP ))
-    {
-        *out = &impl->lpVtbl_op;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo_cd ))
-    {
-        *out = &impl->lpVtbl_info;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI cd_op_AddRef( void *iface )
 {
-    return InterlockedIncrement( &CONTAINING_RECORD( iface, struct cd_async_op, lpVtbl_op )->ref );
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct cd_async_op, lpVtbl_op )->core );
 }
 static ULONG WINAPI cd_op_Release( void *iface )
 {
-    struct cd_async_op *impl = CONTAINING_RECORD( iface, struct cd_async_op, lpVtbl_op );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->handler) IUnknown_Release( (IUnknown *)impl->handler );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct cd_async_op, lpVtbl_op )->core );
 }
 static void cd_op_complete( struct cd_async_op *op, INT32 result )
 {
@@ -1016,7 +1065,7 @@ static HRESULT WINAPI uwp_cd_ShowAsync( void *iface, void **out )
     {
         op->lpVtbl_op = cd_op_vtbl;
         op->lpVtbl_info = cd_info_vtbl;
-        op->ref = 1;
+        winrt_obj_init_flat_refs( &op->core, &cd_op_type, &op->lpVtbl_op, 1 );
         op->status = 0; /* Started */
         op->result = 0;
     }
@@ -1197,36 +1246,46 @@ static const GUID IID_IAutoSuggestBoxSuggestionChosenEventArgs_UWP =
 struct asb_tc_args
 {
     const void **lpVtbl;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     INT32 reason;
+    struct winrt_obj core;
 };
-
+static void WINAPI asb_tc_args_destroy( struct winrt_obj *obj )
+{
+    struct asb_tc_args *a = CONTAINING_RECORD( obj, struct asb_tc_args, core );
+    free( a );
+}
+static const struct winrt_flat_face_entry asb_tc_args_faces[] =
+{
+    { &IID_IAutoSuggestBoxTextChangedEventArgs_UWP, offsetof( struct asb_tc_args, lpVtbl ) },
+    { &IID_IAutoSuggestBoxTextChangedEventArgs_Alt_UWP, offsetof( struct asb_tc_args, lpVtbl ) },
+};
+static const struct winrt_type asb_tc_args_type =
+{
+    "Windows.UI.Xaml.Controls.AutoSuggestBoxTextChangedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, asb_tc_args_destroy,
+    uwp_dialog_args_reject_iids, ARRAY_SIZE( uwp_dialog_args_reject_iids ),
+    asb_tc_args_faces, ARRAY_SIZE( asb_tc_args_faces ),
+};
 static HRESULT WINAPI asb_tc_QI( void *iface, REFIID iid, void **out )
 {
-    struct asb_tc_args *a = iface;
+    struct asb_tc_args *a = CONTAINING_RECORD( iface, struct asb_tc_args, lpVtbl );
+    HRESULT hr;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAutoSuggestBoxTextChangedEventArgs_UWP ) ||
-        IsEqualGUID( iid, &IID_IAutoSuggestBoxTextChangedEventArgs_Alt_UWP ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = iface;
-        return S_OK;
-    }
-    if (!IsEqualGUID( iid, &IID_IReferenceTracker ))
+    hr = winrt_obj_qi( &a->core, iface, iid, out );
+    if (hr != S_OK && !IsEqualGUID( iid, &IID_IReferenceTracker ))
         FIXME( "asb_tc_args unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return hr;
 }
-static ULONG WINAPI asb_tc_AddRef( void *iface ) { return InterlockedIncrement( &((struct asb_tc_args *)iface)->ref ); }
+static ULONG WINAPI asb_tc_AddRef( void *iface )
+{
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct asb_tc_args, lpVtbl )->core );
+}
 static ULONG WINAPI asb_tc_Release( void *iface )
 {
-    struct asb_tc_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r) free( a );
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct asb_tc_args, lpVtbl )->core );
 }
 static HRESULT WINAPI asb_tc_GetIids( void *iface, ULONG *cnt, IID **iids )
 {
@@ -1272,46 +1331,58 @@ static const void *asb_tc_vtbl[] =
     asb_tc_GetIids, asb_tc_GetRuntimeClassName, asb_tc_GetTrustLevel,
     asb_tc_get_Reason, asb_tc_put_Reason, asb_tc_CheckCurrent,
 };
+static void asb_tc_args_init( struct asb_tc_args *args )
+{
+    args->lpVtbl = asb_tc_vtbl;
+    winrt_obj_init_flat_refs( &args->core, &asb_tc_args_type, &args->lpVtbl, 1 );
+}
 
 struct asb_qs_args
 {
     const void **lpVtbl;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     HSTRING query_text;
     IInspectable *chosen_suggestion;
+    struct winrt_obj core;
 };
-
+static void WINAPI asb_qs_args_destroy( struct winrt_obj *obj )
+{
+    struct asb_qs_args *a = CONTAINING_RECORD( obj, struct asb_qs_args, core );
+    if (a->query_text) WindowsDeleteString( a->query_text );
+    if (a->chosen_suggestion) IInspectable_Release( a->chosen_suggestion );
+    free( a );
+}
+static const struct winrt_flat_face_entry asb_qs_args_faces[] =
+{
+    { &IID_IAutoSuggestBoxQuerySubmittedEventArgs_UWP, offsetof( struct asb_qs_args, lpVtbl ) },
+    { &IID_IAutoSuggestBoxQuerySubmittedEventArgs_Alt_UWP, offsetof( struct asb_qs_args, lpVtbl ) },
+};
+static const struct winrt_type asb_qs_args_type =
+{
+    "Windows.UI.Xaml.Controls.AutoSuggestBoxQuerySubmittedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, asb_qs_args_destroy,
+    uwp_dialog_args_reject_iids, ARRAY_SIZE( uwp_dialog_args_reject_iids ),
+    asb_qs_args_faces, ARRAY_SIZE( asb_qs_args_faces ),
+};
 static HRESULT WINAPI asb_qs_QI( void *iface, REFIID iid, void **out )
 {
-    struct asb_qs_args *a = iface;
+    struct asb_qs_args *a = CONTAINING_RECORD( iface, struct asb_qs_args, lpVtbl );
+    HRESULT hr;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAutoSuggestBoxQuerySubmittedEventArgs_UWP ) ||
-        IsEqualGUID( iid, &IID_IAutoSuggestBoxQuerySubmittedEventArgs_Alt_UWP ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = iface;
-        return S_OK;
-    }
-    if (!IsEqualGUID( iid, &IID_IReferenceTracker ))
+    hr = winrt_obj_qi( &a->core, iface, iid, out );
+    if (hr != S_OK && !IsEqualGUID( iid, &IID_IReferenceTracker ))
         FIXME( "asb_qs_args unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return hr;
 }
-static ULONG WINAPI asb_qs_AddRef( void *iface ) { return InterlockedIncrement( &((struct asb_qs_args *)iface)->ref ); }
+static ULONG WINAPI asb_qs_AddRef( void *iface )
+{
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct asb_qs_args, lpVtbl )->core );
+}
 static ULONG WINAPI asb_qs_Release( void *iface )
 {
-    struct asb_qs_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->query_text) WindowsDeleteString( a->query_text );
-        if (a->chosen_suggestion) IInspectable_Release( a->chosen_suggestion );
-        free( a );
-    }
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct asb_qs_args, lpVtbl )->core );
 }
 static HRESULT WINAPI asb_qs_GetIids( void *iface, ULONG *cnt, IID **iids )
 {
@@ -1354,41 +1425,50 @@ static const void *asb_qs_vtbl[] =
     asb_qs_GetIids, asb_qs_GetRuntimeClassName, asb_qs_GetTrustLevel,
     asb_qs_get_QueryText, asb_qs_get_ChosenSuggestion,
 };
+static void asb_qs_args_init( struct asb_qs_args *args )
+{
+    args->lpVtbl = asb_qs_vtbl;
+    winrt_obj_init_flat_refs( &args->core, &asb_qs_args_type, &args->lpVtbl, 1 );
+}
 
 struct asb_sc_args
 {
     const void **lpVtbl;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     IInspectable *selected_item;
+    struct winrt_obj core;
 };
-
+static void WINAPI asb_sc_args_destroy( struct winrt_obj *obj )
+{
+    struct asb_sc_args *a = CONTAINING_RECORD( obj, struct asb_sc_args, core );
+    if (a->selected_item) IInspectable_Release( a->selected_item );
+    free( a );
+}
+static const struct winrt_flat_face_entry asb_sc_args_faces[] =
+{
+    { &IID_IAutoSuggestBoxSuggestionChosenEventArgs_UWP, offsetof( struct asb_sc_args, lpVtbl ) },
+};
+static const struct winrt_type asb_sc_args_type =
+{
+    "Windows.UI.Xaml.Controls.AutoSuggestBoxSuggestionChosenEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, asb_sc_args_destroy,
+    uwp_dialog_args_reject_iids, ARRAY_SIZE( uwp_dialog_args_reject_iids ),
+    asb_sc_args_faces, ARRAY_SIZE( asb_sc_args_faces ),
+};
 static HRESULT WINAPI asb_sc_QI( void *iface, REFIID iid, void **out )
 {
-    struct asb_sc_args *a = iface;
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAutoSuggestBoxSuggestionChosenEventArgs_UWP ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct asb_sc_args *a = CONTAINING_RECORD( iface, struct asb_sc_args, lpVtbl );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
-static ULONG WINAPI asb_sc_AddRef( void *iface ) { return InterlockedIncrement( &((struct asb_sc_args *)iface)->ref ); }
+static ULONG WINAPI asb_sc_AddRef( void *iface )
+{
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct asb_sc_args, lpVtbl )->core );
+}
 static ULONG WINAPI asb_sc_Release( void *iface )
 {
-    struct asb_sc_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->selected_item) IInspectable_Release( a->selected_item );
-        free( a );
-    }
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct asb_sc_args, lpVtbl )->core );
 }
 static HRESULT WINAPI asb_sc_GetIids( void *iface, ULONG *cnt, IID **iids )
 {
@@ -1420,6 +1500,11 @@ static const void *asb_sc_vtbl[] =
     asb_sc_GetIids, asb_sc_GetRuntimeClassName, asb_qs_GetTrustLevel,
     asb_sc_get_SelectedItem,
 };
+static void asb_sc_args_init( struct asb_sc_args *args )
+{
+    args->lpVtbl = asb_sc_vtbl;
+    winrt_obj_init_flat_refs( &args->core, &asb_sc_args_type, &args->lpVtbl, 1 );
+}
 
 static HRESULT WINAPI uwp_asb_add_SuggestionChosen( void *iface, void *handler, EventRegistrationToken *tok )
 {
@@ -1518,8 +1603,7 @@ void uwp_asb_fire_text_changed( struct uwp_element *el )
         free( handlers );
         return;
     }
-    args->lpVtbl = asb_tc_vtbl;
-    args->ref = 1;
+    asb_tc_args_init( args );
     args->reason = 0; /* UserInput */
     sender = el->outer ? el->outer : &el->IInspectable_iface;
     for (i = 0; i < cnt; i++)
@@ -1551,8 +1635,7 @@ void uwp_asb_fire_suggestion_chosen( struct uwp_element *el, IInspectable *chose
         free( handlers );
         return;
     }
-    args->lpVtbl = asb_sc_vtbl;
-    args->ref = 1;
+    asb_sc_args_init( args );
     args->selected_item = chosen;
     IInspectable_AddRef( chosen );
     sender = el->outer ? el->outer : &el->IInspectable_iface;
@@ -1585,8 +1668,7 @@ void uwp_asb_fire_query_submitted_ex( struct uwp_element *el, IInspectable *chos
         free( handlers );
         return;
     }
-    args->lpVtbl = asb_qs_vtbl;
-    args->ref = 1;
+    asb_qs_args_init( args );
     {
         const WCHAR *qt = uwp_elem_text( el );
         WindowsCreateString( qt, (UINT32)wcslen( qt ), &args->query_text );
@@ -1815,27 +1897,54 @@ const void *uwp_asb2_vtbl[16] =
 struct uwp_sv_closing_args
 {
     IInspectable IInspectable_iface;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     boolean cancel;
+    struct winrt_obj core;
+};
+static HRESULT WINAPI sv_closing_decline_tracker( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    (void)obj; (void)iid; (void)out;
+    return E_NOINTERFACE;
+}
+static void WINAPI uwp_sv_closing_destroy( struct winrt_obj *obj )
+{
+    struct uwp_sv_closing_args *a = CONTAINING_RECORD( obj, struct uwp_sv_closing_args, core );
+    free( a );
+}
+static const struct winrt_flat_face_entry uwp_sv_closing_faces[] =
+{
+    { NULL, offsetof( struct uwp_sv_closing_args, IInspectable_iface ) },
+};
+static const struct winrt_type uwp_sv_closing_type =
+{
+    "Windows.UI.Xaml.Controls.SplitViewPaneClosingEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_sv_closing_destroy,
+    NULL, 0,
+    uwp_sv_closing_faces, ARRAY_SIZE( uwp_sv_closing_faces ),
 };
 static HRESULT WINAPI uwp_sv_closing_QI( IInspectable *iface, REFIID iid, void **out )
 {
+    struct uwp_sv_closing_args *a = CONTAINING_RECORD( iface, struct uwp_sv_closing_args, IInspectable_iface );
+    HRESULT hr;
     if (!out) return E_POINTER;
-    *out = iface;
-    IInspectable_AddRef( iface );
-    return S_OK;
+    hr = winrt_obj_qi( &a->core, iface, iid, out );
+    if (hr == E_NOINTERFACE)
+    {
+        *out = iface;
+        winrt_obj_addref( &a->core );
+        return S_OK;
+    }
+    return hr;
 }
 static ULONG WINAPI uwp_sv_closing_AddRef( IInspectable *iface )
 {
-    struct uwp_sv_closing_args *a = CONTAINING_RECORD( iface, struct uwp_sv_closing_args, IInspectable_iface );
-    return InterlockedIncrement( &a->ref );
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct uwp_sv_closing_args, IInspectable_iface )->core );
 }
 static ULONG WINAPI uwp_sv_closing_Release( IInspectable *iface )
 {
-    struct uwp_sv_closing_args *a = CONTAINING_RECORD( iface, struct uwp_sv_closing_args, IInspectable_iface );
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r) free( a );
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct uwp_sv_closing_args, IInspectable_iface )->core );
 }
 static HRESULT WINAPI uwp_sv_closing_get_Cancel( void *iface, boolean *val )
 {
@@ -1861,6 +1970,12 @@ static const void *uwp_sv_closing_vtbl[10] =
     [7] = uwp_sv_closing_put_Cancel,
     [8 ... 9] = uwp_generic_noop,
 };
+static void uwp_sv_closing_args_init( struct uwp_sv_closing_args *args )
+{
+    args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_sv_closing_vtbl;
+    winrt_obj_init_flat_refs( &args->core, &uwp_sv_closing_type, &args->IInspectable_iface, 1 );
+    args->core.tracker_face = sv_closing_decline_tracker;
+}
 
 void uwp_sv_set_pane_open( struct uwp_element *sv, BOOL open )
 {
@@ -1878,8 +1993,7 @@ void uwp_sv_set_pane_open( struct uwp_element *sv, BOOL open )
             struct uwp_sv_closing_args *args = calloc( 1, sizeof(*args) );
             if (args)
             {
-                args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_sv_closing_vtbl;
-                args->ref = 1;
+                uwp_sv_closing_args_init( args );
                 uwp_fire_event_registry( &sv->events->sv_pane_closing_reg, sender,
                                          &args->IInspectable_iface, "SplitView.PaneClosing" );
                 if (args->cancel)
@@ -2158,34 +2272,65 @@ BOOL uwp_has_open_teachingtip( struct uwp_element *el )
 struct uwp_tt_event_args
 {
     const void **vtbl;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     boolean cancel;
+    struct winrt_obj core;
+};
+static const GUID *const uwp_tt_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static void WINAPI uwp_tt_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_tt_event_args *a = CONTAINING_RECORD( obj, struct uwp_tt_event_args, core );
+    free( a );
+}
+static const struct winrt_flat_face_entry uwp_tt_args_faces[] =
+{
+    { NULL, offsetof( struct uwp_tt_event_args, vtbl ) },
+};
+static const struct winrt_type uwp_tt_args_type =
+{
+    "Windows.UI.Xaml.Controls.TeachingTipClosingEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_tt_args_destroy,
+    uwp_tt_reject_iids, ARRAY_SIZE( uwp_tt_reject_iids ),
+    uwp_tt_args_faces, ARRAY_SIZE( uwp_tt_args_faces ),
 };
 static HRESULT WINAPI uwp_tt_args_QI( void *iface, REFIID iid, void **out )
 {
+    struct uwp_tt_event_args *a = CONTAINING_RECORD( iface, struct uwp_tt_event_args, vtbl );
+    size_t i;
+    HRESULT hr;
     if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IMarshal ) ||
-        IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ))
+    for (i = 0; i < ARRAY_SIZE( uwp_tt_reject_iids ); i++)
     {
-        *out = NULL;
-        return E_NOINTERFACE;
+        if (IsEqualGUID( iid, uwp_tt_reject_iids[i] ))
+        {
+            *out = NULL;
+            return E_NOINTERFACE;
+        }
     }
-    *out = iface;
-    InterlockedIncrement( &((struct uwp_tt_event_args *)iface)->ref );
-    return S_OK;
+    hr = winrt_obj_qi( &a->core, iface, iid, out );
+    if (hr == E_NOINTERFACE)
+    {
+        *out = iface;
+        winrt_obj_addref( &a->core );
+        return S_OK;
+    }
+    return hr;
 }
 static ULONG WINAPI uwp_tt_args_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_tt_event_args *)iface)->ref );
+    return winrt_obj_addref( &CONTAINING_RECORD( iface, struct uwp_tt_event_args, vtbl )->core );
 }
 static ULONG WINAPI uwp_tt_args_Release( void *iface )
 {
-    struct uwp_tt_event_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r) free( a );
-    return r;
+    return winrt_obj_release( &CONTAINING_RECORD( iface, struct uwp_tt_event_args, vtbl )->core );
 }
 static HRESULT WINAPI uwp_tt_args_get_Cancel( void *iface, boolean *val )
 {
@@ -2228,6 +2373,12 @@ static const void *uwp_tt_closed_args_vtbl[16] =
     [6] = uwp_tt_args_get_Reason,
     [7 ... 15] = uwp_generic_noop,
 };
+static void uwp_tt_args_init( struct uwp_tt_event_args *args, const void *vtbl )
+{
+    args->vtbl = vtbl;
+    winrt_obj_init_flat_refs( &args->core, &uwp_tt_args_type, &args->vtbl, 1 );
+    args->core.tracker_face = sv_closing_decline_tracker;
+}
 
 static HRESULT WINAPI uwp_tt_put_IsOpen( void *iface, boolean val )
 {
@@ -2258,15 +2409,13 @@ static HRESULT WINAPI uwp_tt_put_IsOpen( void *iface, boolean val )
         struct uwp_tt_event_args *closed_args = calloc( 1, sizeof(*closed_args) );
         if (closing_args)
         {
-            closing_args->vtbl = uwp_tt_closing_args_vtbl;
-            closing_args->ref = 1;
+            uwp_tt_args_init( closing_args, uwp_tt_closing_args_vtbl );
             uwp_fire_event_registry( &impl->events->tip_closing_reg, sender, (IInspectable *)closing_args, "TeachingTip::Closing" );
             uwp_tt_args_Release( closing_args );
         }
         if (closed_args)
         {
-            closed_args->vtbl = uwp_tt_closed_args_vtbl;
-            closed_args->ref = 1;
+            uwp_tt_args_init( closed_args, uwp_tt_closed_args_vtbl );
             uwp_fire_event_registry( &impl->events->tip_closed_reg, sender, (IInspectable *)closed_args, "TeachingTip::Closed" );
             uwp_tt_args_Release( closed_args );
         }
@@ -2324,3 +2473,99 @@ const void *uwp_teachingtip_vtbl[64] =
     [54] = uwp_tt_remove_Closed,
     [55 ... 63] = uwp_generic_noop,
 };
+
+/* Test hook (Phase B2a): allocate one of the migrated dialog/command argument
+ * objects and return its canonical slot-0 face with refs 1.  kind 0 = KA
+ * invoked args (owned1=element), 1 = ExecuteRequested args (owned1=param),
+ * 2 = ContentDialogClosed args, 3 = cd_async_op (owned1=Completed handler),
+ * 4 = SplitViewPaneClosing args, 5 = TeachingTip Closing args, 6 = TeachingTip
+ * Closed args, 7 = ASB TextChanged args, 8 = ASB QuerySubmitted args
+ * (owned1=chosen suggestion), 9 = ASB SuggestionChosen args (owned1=item). */
+void * WINAPI uwp_test_dialog_args( long kind, void *owned1, void *owned2 )
+{
+    (void)owned2;
+    switch (kind)
+    {
+    case 0:
+    {
+        struct uwp_ka_invoked_args *a = uwp_ka_args_create();
+        if (!a) return NULL;
+        a->element = (IInspectable *)owned1;
+        if (a->element) IInspectable_AddRef( a->element );
+        return &a->IInspectable_iface;
+    }
+    case 1:
+    {
+        struct uwp_exec_req_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        uwp_exec_args_init( a );
+        a->param = (IInspectable *)owned1;
+        if (a->param) IInspectable_AddRef( a->param );
+        return &a->IInspectable_iface;
+    }
+    case 2:
+    {
+        struct uwp_cd_closed_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        cd_closed_args_init( a );
+        return &a->vtbl;
+    }
+    case 3:
+    {
+        struct cd_async_op *op = calloc( 1, sizeof(*op) );
+        if (!op) return NULL;
+        op->lpVtbl_op = cd_op_vtbl;
+        op->lpVtbl_info = cd_info_vtbl;
+        winrt_obj_init_flat_refs( &op->core, &cd_op_type, &op->lpVtbl_op, 1 );
+        if (owned1)
+        {
+            op->handler = owned1;
+            IUnknown_AddRef( (IUnknown *)owned1 );
+        }
+        return &op->lpVtbl_op;
+    }
+    case 4:
+    {
+        struct uwp_sv_closing_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        uwp_sv_closing_args_init( a );
+        return &a->IInspectable_iface;
+    }
+    case 5:
+    case 6:
+    {
+        struct uwp_tt_event_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        uwp_tt_args_init( a, kind == 5 ? uwp_tt_closing_args_vtbl : uwp_tt_closed_args_vtbl );
+        return &a->vtbl;
+    }
+    case 7:
+    {
+        struct asb_tc_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        asb_tc_args_init( a );
+        return &a->lpVtbl;
+    }
+    case 8:
+    {
+        struct asb_qs_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        asb_qs_args_init( a );
+        WindowsCreateString( L"query", 5, &a->query_text );
+        a->chosen_suggestion = (IInspectable *)owned1;
+        if (a->chosen_suggestion) IInspectable_AddRef( a->chosen_suggestion );
+        return &a->lpVtbl;
+    }
+    case 9:
+    {
+        struct asb_sc_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        asb_sc_args_init( a );
+        a->selected_item = (IInspectable *)owned1;
+        if (a->selected_item) IInspectable_AddRef( a->selected_item );
+        return &a->lpVtbl;
+    }
+    default:
+        return NULL;
+    }
+}

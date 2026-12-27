@@ -98,3 +98,7 @@
 @ stdcall uwp_test_ceol_instance(ptr)
 # test hook: WinUI event-args objects (Phase B1)
 @ stdcall uwp_test_winui_event_args(long)
+# test hooks: dialog/nav/selector argument objects (Phase B2a)
+@ stdcall uwp_test_dialog_args(long ptr ptr)
+@ stdcall uwp_test_nav_args(long ptr ptr)
+@ stdcall uwp_test_selector_args(long ptr ptr)

@@ -85,7 +85,7 @@ struct uwp_accel_entry
 struct uwp_key_routed_args
 {
     IInspectable IInspectable_iface;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; wrapper tail owns lifetime */
     UINT vk;
     boolean handled;
     struct { UINT32 RepeatCount; UINT32 ScanCode; boolean IsExtendedKey; boolean IsMenuKeyDown; boolean WasKeyDown; boolean IsKeyReleased; } status;
@@ -94,7 +94,7 @@ struct uwp_key_routed_args
 struct uwp_ka_invoked_args
 {
     IInspectable IInspectable_iface;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; wrapper tail owns lifetime */
     boolean handled;
     IInspectable *element;
 };
@@ -445,6 +445,8 @@ void uwp_apply_template_force( struct uwp_element *el );
 void uwp_accel_register( struct uwp_element *accel_el, struct uwp_element *target_el,
                          UINT vk, UINT mods, BOOL enabled );
 BOOL uwp_invoke_accel_entry( const struct uwp_accel_entry *e );
+struct uwp_ka_invoked_args *uwp_ka_args_create( void );
+struct uwp_key_routed_args *uwp_key_args_create( void );
 ULONG WINAPI uwp_ka_args_Release( void *iface );
 ULONG WINAPI uwp_key_args_Release( void *iface );
 HRESULT WINAPI uwp_ui7_get_KeyboardAccelerators( void *iface, void **out );

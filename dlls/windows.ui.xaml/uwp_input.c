@@ -375,10 +375,8 @@ BOOL uwp_fire_key_bubble( BOOL is_down, UINT32 vk, LPARAM lparam )
     BOOL fired = FALSE;
 
     if (!target || !vk) return FALSE;
-    kargs = calloc( 1, sizeof(*kargs) );
+    kargs = uwp_key_args_create();
     if (!kargs) return FALSE;
-    kargs->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_key_args_vtbl;
-    kargs->ref = 1;
     kargs->vk = vk;
     kargs->handled = FALSE;
     kargs->status.RepeatCount = (UINT32)(lparam & 0xffff) ? (UINT32)(lparam & 0xffff) : 1;
@@ -429,10 +427,8 @@ BOOL uwp_fire_char_received( struct uwp_element *root_el, WCHAR ch, LPARAM lpara
     BOOL fired = FALSE;
 
     if (!target || !ch) return FALSE;
-    kargs = calloc( 1, sizeof(*kargs) );
+    kargs = uwp_key_args_create();
     if (!kargs) return FALSE;
-    kargs->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_key_args_vtbl;
-    kargs->ref = 1;
     kargs->vk = (UINT32)ch;
     kargs->handled = FALSE;
     kargs->status.RepeatCount = (UINT32)(lparam & 0xffff) ? (UINT32)(lparam & 0xffff) : 1;
@@ -491,13 +487,11 @@ BOOL uwp_invoke_accel_entry( const struct uwp_accel_entry *e )
 
     if (accel && UWP_EV_CNT( accel, accel_invoked_reg ) > 0)
     {
-        struct uwp_ka_invoked_args *args = calloc( 1, sizeof(*args) );
+        struct uwp_ka_invoked_args *args = uwp_ka_args_create();
         if (args)
         {
             IInspectable *sender = accel->outer ? accel->outer : &accel->IKeyboardAccelerator_iface;
             boolean handled = FALSE;
-            args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_ka_args_vtbl;
-            args->ref = 1;
             args->handled = FALSE;
             if (target)
             {

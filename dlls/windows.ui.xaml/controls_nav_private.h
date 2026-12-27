@@ -25,9 +25,10 @@
 struct uwp_sel_changed_args
 {
     IInspectable IInspectable_iface;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     IInspectable *removed_items;
     IInspectable *added_items;
+    struct winrt_obj core;
 };
 
 struct uwp_sel_changed_args *uwp_sel_args_create( IInspectable *old_item, IInspectable *new_item );
