@@ -112,9 +112,9 @@ static inline BOOL UXINI_eof(PUXINI_FILE uf)
  */
 static inline BOOL UXINI_isspace(WCHAR c)
 {
-    if (isspace(c)) return TRUE;
-    if (c=='\r') return TRUE;
-    return FALSE;
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f') return TRUE;
+    if (c < 0x80) return FALSE;
+    return isspace(c) ? TRUE : FALSE;
 }
 
 /**********************************************************************
@@ -132,28 +132,44 @@ static inline BOOL UXINI_isspace(WCHAR c)
  */
 static LPCWSTR UXINI_GetNextLine(PUXINI_FILE uf, DWORD *dwLen)
 {
-    LPCWSTR lpLineEnd;
-    LPCWSTR lpLineStart;
+    LPCWSTR p, lpLineStart, lpLineEnd;
     DWORD len;
-    do {
-        if(UXINI_eof(uf)) return NULL;
-        /* Skip whitespace and empty lines */
-        while(!UXINI_eof(uf) && (UXINI_isspace(*uf->lpCurLoc) || *uf->lpCurLoc == '\n')) uf->lpCurLoc++;
-        lpLineStart = uf->lpCurLoc;
-        lpLineEnd = uf->lpCurLoc;
-        while(!UXINI_eof(uf) && *uf->lpCurLoc != '\n' && *uf->lpCurLoc != ';') lpLineEnd = ++uf->lpCurLoc;
-        /* If comment was found, skip the rest of the line */
-        if(*uf->lpCurLoc == ';')
-            while(!UXINI_eof(uf) && *uf->lpCurLoc != '\n') uf->lpCurLoc++;
-        len = (lpLineEnd - lpLineStart);
-        if(*lpLineStart != ';' && len == 0)
-            return NULL;
-    } while(*lpLineStart == ';');
-    /* Remove whitespace from end of line */
-    while(UXINI_isspace(lpLineStart[len-1])) len--;
-    *dwLen = len;
 
-    return lpLineStart;
+    for (;;) {
+        if (UXINI_eof(uf)) return NULL;
+        p = uf->lpCurLoc;
+        /* Skip whitespace and empty lines */
+        while (p < uf->lpEnd && (UXINI_isspace(*p) || *p == '\n')) p++;
+        uf->lpCurLoc = p;
+        if (p == uf->lpEnd) return NULL;
+        if (*p == ';') {
+            /* comment line: skip the rest of the line */
+            while (p < uf->lpEnd && *p != '\n') p++;
+            uf->lpCurLoc = p;
+            continue;
+        }
+        lpLineStart = p;
+        lpLineEnd = p;
+        while (p < uf->lpEnd) {
+            WCHAR c = *p;
+            if (c == '\n') break;
+            if (c == ';') {
+                /* If comment was found, skip the rest of the line */
+                while (p < uf->lpEnd && *p != '\n') p++;
+                uf->lpCurLoc = p;
+                break;
+            }
+            p++;
+            if (!UXINI_isspace(c)) lpLineEnd = p;
+        }
+        uf->lpCurLoc = p;
+        len = lpLineEnd - lpLineStart;
+        if (len) {
+            *dwLen = len;
+            return lpLineStart;
+        }
+        return NULL;
+    }
 }
 
 static inline void UXINI_UnGetToLine(PUXINI_FILE uf, LPCWSTR lpLine)
@@ -292,4 +308,30 @@ BOOL UXINI_FindValue(PUXINI_FILE uf, LPCWSTR lpName, LPCWSTR *lpValue, DWORD *dw
         }
     }
     return FALSE;
+}
+
+/**********************************************************************
+ *      WINE_uxtheme_test_ini_lines
+ *
+ * Test helper: parse a buffer through UXINI_GetNextLine and record the
+ * offset/length of each returned line.
+ */
+int WINAPI WINE_uxtheme_test_ini_lines(const WCHAR *text, UINT len, UINT *offsets, UINT *lengths, UINT max)
+{
+    UXINI_FILE uf;
+    LPCWSTR line;
+    DWORD dwLen;
+    UINT count = 0;
+
+    uf.lpIni = text;
+    uf.lpCurLoc = text;
+    uf.lpEnd = text + len;
+    while ((line = UXINI_GetNextLine(&uf, &dwLen))) {
+        if (count < max) {
+            offsets[count] = (UINT)(line - text);
+            lengths[count] = dwLen;
+        }
+        count++;
+    }
+    return count;
 }

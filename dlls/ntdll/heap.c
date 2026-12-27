@@ -2155,37 +2155,13 @@ void heap_thread_detach(void)
 /***********************************************************************
  *           RtlAllocateHeap   (NTDLL.@)
  */
-void *WINAPI DECLSPEC_HOTPATCH RtlAllocateHeap( HANDLE handle, ULONG flags, SIZE_T size )
+static void * __attribute__((noinline)) heap_allocate_slow( HANDLE handle, ULONG flags, SIZE_T size )
 {
     struct heap *heap;
     SIZE_T block_size;
     void *ptr = NULL;
     ULONG heap_flags;
     NTSTATUS status;
-
-    if (handle == process_heap && process_heap && size <= MAG_MAX_SIZE &&
-        !(flags & ~(HEAP_ZERO_MEMORY | HEAP_NO_SERIALIZE)) &&
-        !(process_heap->flags & HEAP_MAG_DISALLOWED_FLAGS) &&
-        !process_heap->pending_free && !RUNNING_ON_VALGRIND)
-    {
-        struct thread_heap_cache *cache = NtCurrentTeb()->ReservedForPerf;
-        if (cache)
-        {
-            unsigned int cls = mag_size_to_class( size );
-            struct heap_mag_bucket *bucket = &cache->buckets[cls];
-            if (bucket->count)
-            {
-                struct heap_mag_entry *entry = bucket->head;
-                struct block *block = (struct block *)entry - 1;
-                bucket->head = entry->next;
-                bucket->count--;
-                block->tail_size = (UINT)block->block_size * BLOCK_ALIGN - sizeof(*block) - size;
-                if (flags & HEAP_ZERO_MEMORY) memset( entry, 0, ROUND_SIZE( size, sizeof(void *) - 1 ) );
-                TRACE( "handle %p, flags %#lx, size %#Ix, return %p (mag).\n", handle, flags, size, entry );
-                return entry;
-            }
-        }
-    }
 
     heap = unsafe_heap_from_handle( handle, flags, &heap_flags );
     if ((block_size = heap_get_block_size( heap, heap_flags, size )) == ~0U)
@@ -2215,17 +2191,75 @@ void *WINAPI DECLSPEC_HOTPATCH RtlAllocateHeap( HANDLE handle, ULONG flags, SIZE
     return ptr;
 }
 
+void *WINAPI DECLSPEC_HOTPATCH RtlAllocateHeap( HANDLE handle, ULONG flags, SIZE_T size )
+{
+    if (handle == process_heap && process_heap && size <= MAG_MAX_SIZE &&
+        !(flags & ~(HEAP_ZERO_MEMORY | HEAP_NO_SERIALIZE)) &&
+        !(process_heap->flags & HEAP_MAG_DISALLOWED_FLAGS) &&
+        !process_heap->pending_free && !RUNNING_ON_VALGRIND)
+    {
+        struct thread_heap_cache *cache = NtCurrentTeb()->ReservedForPerf;
+        if (cache)
+        {
+            unsigned int cls = mag_size_to_class( size );
+            struct heap_mag_bucket *bucket = &cache->buckets[cls];
+            if (bucket->count)
+            {
+                struct heap_mag_entry *entry = bucket->head;
+                struct block *block = (struct block *)entry - 1;
+                bucket->head = entry->next;
+                bucket->count--;
+                block->tail_size = (UINT)block->block_size * BLOCK_ALIGN - sizeof(*block) - size;
+                if (flags & HEAP_ZERO_MEMORY) memset( entry, 0, ROUND_SIZE( size, sizeof(void *) - 1 ) );
+                TRACE( "handle %p, flags %#lx, size %#Ix, return %p (mag).\n", handle, flags, size, entry );
+                return entry;
+            }
+        }
+    }
+    return heap_allocate_slow( handle, flags, size );
+}
+
 
 /***********************************************************************
  *           RtlFreeHeap   (NTDLL.@)
  */
-BOOLEAN WINAPI DECLSPEC_HOTPATCH RtlFreeHeap( HANDLE handle, ULONG flags, void *ptr )
+static BOOLEAN __attribute__((noinline)) heap_free_slow( HANDLE handle, ULONG flags, void *ptr )
 {
     struct block *block;
     struct heap *heap;
     ULONG heap_flags;
     NTSTATUS status;
 
+    valgrind_notify_free( ptr );
+
+    if (!(heap = unsafe_heap_from_handle( handle, flags, &heap_flags )))
+        status = STATUS_INVALID_PARAMETER;
+    else if (!(block = unsafe_block_from_ptr( heap, heap_flags, ptr )))
+        status = STATUS_INVALID_PARAMETER;
+    else if (block_get_flags( block ) & BLOCK_FLAG_LARGE)
+        status = heap_free_large( heap, heap_flags, block );
+    else if (!(block = heap_delay_free( heap, heap_flags, block )))
+        status = STATUS_SUCCESS;
+    else if (!heap_free_block_lfh( heap, heap_flags, block ))
+        status = STATUS_SUCCESS;
+    else
+    {
+        SIZE_T block_size = block_get_size( block ), bin = BLOCK_SIZE_BIN( block_size );
+
+        heap_lock( heap, heap_flags );
+        status = heap_free_block( heap, heap_flags, block );
+        heap_unlock( heap, heap_flags );
+
+        if (!status && heap->bins) InterlockedIncrement( &heap->bins[bin].count_freed );
+    }
+
+    TRACE( "handle %p, flags %#lx, ptr %p, return %u, status %#lx.\n", handle, flags, ptr, !status, status );
+    heap_set_status( heap, flags, status );
+    return !status;
+}
+
+BOOLEAN WINAPI DECLSPEC_HOTPATCH RtlFreeHeap( HANDLE handle, ULONG flags, void *ptr )
+{
     if (!ptr) return TRUE;
 
     if (handle == process_heap && process_heap &&
@@ -2273,33 +2307,7 @@ BOOLEAN WINAPI DECLSPEC_HOTPATCH RtlFreeHeap( HANDLE handle, ULONG flags, void *
             }
         }
     }
-
-    valgrind_notify_free( ptr );
-
-    if (!(heap = unsafe_heap_from_handle( handle, flags, &heap_flags )))
-        status = STATUS_INVALID_PARAMETER;
-    else if (!(block = unsafe_block_from_ptr( heap, heap_flags, ptr )))
-        status = STATUS_INVALID_PARAMETER;
-    else if (block_get_flags( block ) & BLOCK_FLAG_LARGE)
-        status = heap_free_large( heap, heap_flags, block );
-    else if (!(block = heap_delay_free( heap, heap_flags, block )))
-        status = STATUS_SUCCESS;
-    else if (!heap_free_block_lfh( heap, heap_flags, block ))
-        status = STATUS_SUCCESS;
-    else
-    {
-        SIZE_T block_size = block_get_size( block ), bin = BLOCK_SIZE_BIN( block_size );
-
-        heap_lock( heap, heap_flags );
-        status = heap_free_block( heap, heap_flags, block );
-        heap_unlock( heap, heap_flags );
-
-        if (!status && heap->bins) InterlockedIncrement( &heap->bins[bin].count_freed );
-    }
-
-    TRACE( "handle %p, flags %#lx, ptr %p, return %u, status %#lx.\n", handle, flags, ptr, !status, status );
-    heap_set_status( heap, flags, status );
-    return !status;
+    return heap_free_slow( handle, flags, ptr );
 }
 
 static NTSTATUS heap_resize_large( struct heap *heap, ULONG flags, struct block *block, SIZE_T block_size,

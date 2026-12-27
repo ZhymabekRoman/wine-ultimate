@@ -516,6 +516,134 @@ static void test_image_protection_restored(void)
     }
 }
 
+#ifdef _WIN64
+/* A DLL whose preferred base collides with the main module must be relocated;
+ * DIR64, HIGHLOW, HIGH, LOW and ABSOLUTE entries are all applied in one block. */
+static void test_relocation_types(void)
+{
+    BYTE image[0xa00];
+    IMAGE_DOS_HEADER *dos;
+    IMAGE_NT_HEADERS64 *nt;
+    IMAGE_SECTION_HEADER *sec;
+    IMAGE_BASE_RELOCATION *block;
+    USHORT *entries;
+    BYTE *data;
+    ULONGLONG preferred = (ULONGLONG)(UINT_PTR)GetModuleHandleW( NULL );
+    WCHAR tmpdir[MAX_PATH], path[MAX_PATH];
+    HANDLE file;
+    DWORD written;
+    HMODULE mod;
+    INT_PTR delta;
+    BYTE *relocated;
+    INT64 dir64_a, dir64_b;
+    INT32 highlow;
+    INT16 high, low;
+    UINT32 absolute_value;
+
+    memset( image, 0, sizeof(image) );
+    dos = (IMAGE_DOS_HEADER *)image;
+    dos->e_magic = IMAGE_DOS_SIGNATURE;
+    dos->e_lfanew = 0x100;
+
+    nt = (IMAGE_NT_HEADERS64 *)(image + 0x100);
+    nt->Signature = IMAGE_NT_SIGNATURE;
+    nt->FileHeader.Machine = IMAGE_FILE_MACHINE_AMD64;
+    nt->FileHeader.NumberOfSections = 2;
+    nt->FileHeader.SizeOfOptionalHeader = sizeof(IMAGE_OPTIONAL_HEADER64);
+    nt->FileHeader.Characteristics = IMAGE_FILE_EXECUTABLE_IMAGE | IMAGE_FILE_DLL |
+                                     IMAGE_FILE_LARGE_ADDRESS_AWARE;
+    nt->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+    nt->OptionalHeader.ImageBase = preferred;
+    nt->OptionalHeader.SectionAlignment = 0x1000;
+    nt->OptionalHeader.FileAlignment = 0x200;
+    nt->OptionalHeader.SizeOfImage = 0x3000;
+    nt->OptionalHeader.SizeOfHeaders = 0x400;
+    nt->OptionalHeader.Subsystem = IMAGE_SUBSYSTEM_WINDOWS_CUI;
+    nt->OptionalHeader.NumberOfRvaAndSizes = IMAGE_NUMBEROF_DIRECTORY_ENTRIES;
+    nt->OptionalHeader.SizeOfStackReserve = 0x100000;
+    nt->OptionalHeader.SizeOfStackCommit = 0x1000;
+    nt->OptionalHeader.SizeOfHeapReserve = 0x100000;
+    nt->OptionalHeader.SizeOfHeapCommit = 0x1000;
+
+    sec = IMAGE_FIRST_SECTION( nt );
+    memcpy( sec[0].Name, ".text", 6 );
+    sec[0].Misc.VirtualSize = 0x200;
+    sec[0].VirtualAddress = 0x1000;
+    sec[0].SizeOfRawData = 0x200;
+    sec[0].PointerToRawData = 0x400;
+    sec[0].Characteristics = IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ;
+    memcpy( sec[1].Name, ".data", 6 );
+    sec[1].Misc.VirtualSize = 0x400;
+    sec[1].VirtualAddress = 0x2000;
+    sec[1].SizeOfRawData = 0x400;
+    sec[1].PointerToRawData = 0x600;
+    sec[1].Characteristics = IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
+
+    data = image + 0x600;
+    *(INT64 *)(data + 0x00) = 0;
+    *(INT64 *)(data + 0x08) = 0;
+    *(INT32 *)(data + 0x10) = 0;
+    *(INT16 *)(data + 0x18) = 5;
+    *(INT16 *)(data + 0x1a) = 9;
+    *(UINT32 *)(data + 0x20) = 0x12345678;
+
+    block = (IMAGE_BASE_RELOCATION *)(data + 0x40);
+    block->VirtualAddress = 0x2000;
+    block->SizeOfBlock = sizeof(*block) + 8 * sizeof(USHORT);
+    entries = (USHORT *)(block + 1);
+    entries[0] = (IMAGE_REL_BASED_ABSOLUTE << 12) | 0x020;
+    entries[1] = (IMAGE_REL_BASED_DIR64 << 12) | 0x000;
+    entries[2] = (IMAGE_REL_BASED_DIR64 << 12) | 0x008;
+    entries[3] = (IMAGE_REL_BASED_HIGHLOW << 12) | 0x010;
+    entries[4] = (IMAGE_REL_BASED_HIGH << 12) | 0x018;
+    entries[5] = (IMAGE_REL_BASED_LOW << 12) | 0x01a;
+    entries[6] = 0;
+    entries[7] = 0;
+
+    nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC].VirtualAddress = 0x2040;
+    nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC].Size = block->SizeOfBlock;
+
+    GetTempPathW( ARRAY_SIZE(tmpdir), tmpdir );
+    GetTempFileNameW( tmpdir, L"rel", 0, path );
+    file = CreateFileW( path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
+    ok( file != INVALID_HANDLE_VALUE, "CreateFileW(%s) failed, error %lu\n",
+        debugstr_w(path), GetLastError() );
+    if (file == INVALID_HANDLE_VALUE) return;
+    ok( WriteFile( file, image, sizeof(image), &written, NULL ) && written == sizeof(image),
+        "WriteFile failed, error %lu\n", GetLastError() );
+    CloseHandle( file );
+
+    mod = LoadLibraryW( path );
+    ok( mod != NULL, "LoadLibraryW(%s) failed, error %lu\n", debugstr_w(path), GetLastError() );
+    if (mod)
+    {
+        delta = (INT_PTR)mod - (INT_PTR)preferred;
+        ok( (ULONG_PTR)mod != (ULONG_PTR)preferred, "DLL loaded at preferred base %p\n", (void *)mod );
+        relocated = (BYTE *)mod + 0x2000;
+
+        memcpy( &dir64_a, relocated + 0x00, sizeof(dir64_a) );
+        memcpy( &dir64_b, relocated + 0x08, sizeof(dir64_b) );
+        memcpy( &highlow, relocated + 0x10, sizeof(highlow) );
+        memcpy( &high, relocated + 0x18, sizeof(high) );
+        memcpy( &low, relocated + 0x1a, sizeof(low) );
+        memcpy( &absolute_value, relocated + 0x20, sizeof(absolute_value) );
+
+        ok( dir64_a == (INT64)delta, "DIR64 slot 0 = %I64d, expected delta %Id\n", dir64_a, delta );
+        ok( dir64_b == (INT64)delta, "DIR64 slot 1 = %I64d, expected delta %Id\n", dir64_b, delta );
+        ok( highlow == (INT32)(INT_PTR)(DWORD)delta, "HIGHLOW slot = %d, expected %d\n",
+            highlow, (INT32)(INT_PTR)(DWORD)delta );
+        ok( high == (INT16)(5 + HIWORD(delta)), "HIGH slot = %d, expected %d\n",
+            high, (INT16)(5 + HIWORD(delta)) );
+        ok( low == (INT16)(9 + LOWORD(delta)), "LOW slot = %d, expected %d\n",
+            low, (INT16)(9 + LOWORD(delta)) );
+        ok( absolute_value == 0x12345678, "ABSOLUTE slot modified to %#x\n", absolute_value );
+
+        FreeLibrary( mod );
+    }
+    DeleteFileW( path );
+}
+#endif
+
 START_TEST( loader )
 {
     char **argv;
@@ -533,6 +661,9 @@ START_TEST( loader )
 
     test_sxs_path_builtin_redirect();
     test_image_protection_restored();
+#ifdef _WIN64
+    test_relocation_types();
+#endif
 
     pLdrResolveDelayLoadedAPI = (void *)GetProcAddress( hntdll, "LdrResolveDelayLoadedAPI" );
     if (!pLdrResolveDelayLoadedAPI)

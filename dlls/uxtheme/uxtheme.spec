@@ -127,4 +127,5 @@
 @ stdcall SetThemeAppProperties(long)
 @ stdcall SetWindowTheme(ptr wstr wstr)
 @ stdcall SetWindowThemeAttribute(ptr long ptr long)
+@ stdcall WINE_uxtheme_test_ini_lines(wstr long ptr ptr long)
 @ stdcall WINE_uxtheme_test_parse_section(wstr long ptr ptr ptr ptr)

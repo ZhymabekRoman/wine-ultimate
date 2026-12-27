@@ -3066,6 +3066,41 @@ static void test_parse_section(void)
     }
 }
 
+static void test_ini_lines(void)
+{
+    int (WINAPI *pIniLines)(const WCHAR *, UINT, UINT *, UINT *, UINT);
+    HMODULE module = GetModuleHandleW(L"uxtheme.dll");
+    static const WCHAR buf[] =
+        L"   \t; full comment\r\n"
+        L"  [Section]  \r\n"
+        L"  key = value  ; inline comment\n"
+        L";another comment\n"
+        L"\n"
+        L"   plain \t \r\n"
+        L"last";
+    static const WCHAR *expect[] = { L"[Section]", L"key = value", L"plain", L"last" };
+    UINT offsets[8], lengths[8], i;
+    int count;
+
+    if (!module) module = LoadLibraryW(L"uxtheme.dll");
+    if (!module) return;
+
+    pIniLines = (void *)GetProcAddress(module, "WINE_uxtheme_test_ini_lines");
+    ok(!!pIniLines, "ini-lines test hook missing\n");
+    if (!pIniLines) return;
+
+    count = pIniLines(buf, ARRAY_SIZE(buf) - 1, offsets, lengths, ARRAY_SIZE(offsets));
+    ok(count == ARRAY_SIZE(expect), "line count %d, expected %u\n", count, (unsigned)ARRAY_SIZE(expect));
+    for (i = 0; i < ARRAY_SIZE(expect) && i < count; i++)
+    {
+        ok(lengths[i] == lstrlenW(expect[i]), "line %u length %u, expected %d\n",
+           i, lengths[i], lstrlenW(expect[i]));
+        ok(!wcsncmp(buf + offsets[i], expect[i], lengths[i]) && lengths[i] == lstrlenW(expect[i]),
+           "line %u '%.*s', expected '%s'\n", i, (int)lengths[i], debugstr_wn(buf + offsets[i], lengths[i]),
+           debugstr_w(expect[i]));
+    }
+}
+
 START_TEST(system)
 {
     ULONG_PTR ctx_cookie;
@@ -3075,6 +3110,7 @@ START_TEST(system)
     init_msg_sequences(sequences, NUM_MSG_SEQUENCES);
 
     test_parse_section();
+    test_ini_lines();
     test_IsThemed();
     test_IsThemePartDefined();
     test_GetWindowTheme();

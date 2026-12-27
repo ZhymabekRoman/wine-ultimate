@@ -623,7 +623,7 @@ void WINAPI RtlAcquireSRWLockExclusive( RTL_SRWLOCK *lock )
  *   Do not call this function recursively - it will only succeed when
  *   there are no threads waiting for an exclusive lock!
  */
-void WINAPI RtlAcquireSRWLockShared( RTL_SRWLOCK *lock )
+static void __attribute__((noinline)) acquire_srwlock_shared_slow( RTL_SRWLOCK *lock )
 {
     union { RTL_SRWLOCK *rtl; struct srw_lock *s; LONG *l; } u = { lock };
 
@@ -679,6 +679,22 @@ void WINAPI RtlAcquireSRWLockShared( RTL_SRWLOCK *lock )
     }
 }
 
+void WINAPI RtlAcquireSRWLockShared( RTL_SRWLOCK *lock )
+{
+    union { RTL_SRWLOCK *rtl; struct srw_lock *s; LONG *l; } u = { lock };
+    union { struct srw_lock s; LONG l; } old, new;
+
+    old.l = *(volatile LONG *)u.l;
+    if (__builtin_expect( !old.s.exclusive_waiters, 1 ))
+    {
+        new.l = old.l;
+        ++new.s.owners;
+        if (__builtin_expect( InterlockedCompareExchange( u.l, new.l, old.l ) == old.l, 1 ))
+            return;
+    }
+    acquire_srwlock_shared_slow( lock );
+}
+
 /***********************************************************************
  *              RtlReleaseSRWLockExclusive (NTDLL.@)
  */
@@ -707,7 +723,7 @@ void WINAPI RtlReleaseSRWLockExclusive( RTL_SRWLOCK *lock )
 /***********************************************************************
  *              RtlReleaseSRWLockShared (NTDLL.@)
  */
-void WINAPI RtlReleaseSRWLockShared( RTL_SRWLOCK *lock )
+static void __attribute__((noinline)) release_srwlock_shared_slow( RTL_SRWLOCK *lock )
 {
     union { RTL_SRWLOCK *rtl; struct srw_lock *s; LONG *l; } u = { lock };
     union { struct srw_lock s; LONG l; } old, new;
@@ -725,6 +741,26 @@ void WINAPI RtlReleaseSRWLockShared( RTL_SRWLOCK *lock )
 
     if (!new.s.owners)
         RtlWakeAddressSingle( &u.s->owners );
+}
+
+void WINAPI RtlReleaseSRWLockShared( RTL_SRWLOCK *lock )
+{
+    union { RTL_SRWLOCK *rtl; struct srw_lock *s; LONG *l; } u = { lock };
+    union { struct srw_lock s; LONG l; } old, new;
+
+    old.l = *(volatile LONG *)u.l;
+    if (__builtin_expect( !(old.s.exclusive_waiters & 1) && old.s.owners, 1 ))
+    {
+        new.l = old.l;
+        --new.s.owners;
+        if (__builtin_expect( InterlockedCompareExchange( u.l, new.l, old.l ) == old.l, 1 ))
+        {
+            if (__builtin_expect( !new.s.owners, 0 ))
+                RtlWakeAddressSingle( &u.s->owners );
+            return;
+        }
+    }
+    release_srwlock_shared_slow( lock );
 }
 
 /***********************************************************************
@@ -1397,12 +1433,12 @@ PSLIST_ENTRY WINAPI RtlInterlockedPushEntrySList(PSLIST_HEADER list, PSLIST_ENTR
 /*************************************************************************
  *           RtlInterlockedPopEntrySList (NTDLL.@)
  */
-PSLIST_ENTRY WINAPI RtlInterlockedPopEntrySList(PSLIST_HEADER list)
+#ifdef _WIN64
+static PSLIST_ENTRY __attribute__((noinline)) slist_pop_entry_slow( PSLIST_HEADER list )
 {
     SLIST_HEADER old, new;
     PSLIST_ENTRY entry;
 
-#ifdef _WIN64
     do
     {
         old = *list;
@@ -1419,7 +1455,34 @@ PSLIST_ENTRY WINAPI RtlInterlockedPopEntrySList(PSLIST_HEADER list)
         }
         __ENDTRY
     } while (!InterlockedCompareExchange128((__int64 *)list, new.Region, new.Alignment, (__int64 *)&old));
+    return entry;
+}
+#endif
+
+PSLIST_ENTRY WINAPI RtlInterlockedPopEntrySList(PSLIST_HEADER list)
+{
+#ifdef _WIN64
+    SLIST_HEADER old, new;
+    PSLIST_ENTRY entry;
+
+    old = *list;
+    if (!(entry = (SLIST_ENTRY *)((ULONG_PTR)old.Header16.NextEntry << 4))) return NULL;
+    /* A singleton list needs no out-of-band dereference of entry->Next, so it
+     * can avoid the SEH setup; the generic path protects a possibly stale entry. */
+    if (__builtin_expect( old.Header16.Depth == 1, 1 ))
+    {
+        new = old;
+        new.Header16.NextEntry = 0;
+        new.Header16.Depth = 0;
+        new.Header16.Sequence = old.Header16.Sequence + 1;
+        if (InterlockedCompareExchange128((__int64 *)list, new.Region, new.Alignment, (__int64 *)&old))
+            return entry;
+    }
+    return slist_pop_entry_slow( list );
 #else
+    SLIST_HEADER old, new;
+    PSLIST_ENTRY entry;
+
     do
     {
         old = *list;
@@ -1437,8 +1500,8 @@ PSLIST_ENTRY WINAPI RtlInterlockedPopEntrySList(PSLIST_HEADER list)
         __ENDTRY
     } while (InterlockedCompareExchange64((__int64 *)&list->Alignment, new.Alignment,
                                           old.Alignment) != old.Alignment);
-#endif
     return entry;
+#endif
 }
 
 /*************************************************************************

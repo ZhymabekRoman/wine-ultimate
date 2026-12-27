@@ -3269,11 +3269,21 @@ static IMAGE_BASE_RELOCATION *process_relocation_block( char *page, IMAGE_BASE_R
 
     for (count = (rel->SizeOfBlock - sizeof(*rel)) / sizeof(USHORT); count; count--, reloc++)
     {
-        USHORT offset = *reloc & 0xfff;
-        switch (*reloc >> 12)
+        USHORT entry = *reloc;
+        USHORT offset = entry & 0xfff;
+        USHORT type = entry >> 12;
+
+        /* DIR64 and ABSOLUTE padding dominate PE/PE64 images; handle them
+         * directly instead of going through the jump-table dispatch. */
+        if (__builtin_expect( type == IMAGE_REL_BASED_DIR64, 1 ))
         {
-        case IMAGE_REL_BASED_ABSOLUTE:
-            break;
+            *(INT64 *)(page + offset) += delta;
+            continue;
+        }
+        if (__builtin_expect( type == IMAGE_REL_BASED_ABSOLUTE, 1 )) continue;
+
+        switch (type)
+        {
         case IMAGE_REL_BASED_HIGH:
             *(short *)(page + offset) += HIWORD(delta);
             break;
@@ -3282,9 +3292,6 @@ static IMAGE_BASE_RELOCATION *process_relocation_block( char *page, IMAGE_BASE_R
             break;
         case IMAGE_REL_BASED_HIGHLOW:
             *(int *)(page + offset) += delta;
-            break;
-        case IMAGE_REL_BASED_DIR64:
-            *(INT64 *)(page + offset) += delta;
             break;
         case IMAGE_REL_BASED_THUMB_MOV32:
         {
@@ -3304,7 +3311,7 @@ static IMAGE_BASE_RELOCATION *process_relocation_block( char *page, IMAGE_BASE_R
             break;
         }
         default:
-            FIXME( "Unknown/unsupported relocation %x\n", *reloc );
+            FIXME( "Unknown/unsupported relocation %x\n", entry );
             return NULL;
         }
     }
