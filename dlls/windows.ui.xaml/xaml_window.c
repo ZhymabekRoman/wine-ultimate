@@ -997,6 +997,16 @@ static const GUID IID_IWindowActivatedEventArgs_app =
 static const GUID IID_IWindowActivatedEventArgs_winui3 =
     { 0xc723a5ea, 0x82c4, 0x5dd6, { 0x86, 0x1b, 0x70, 0xef, 0x57, 0x3b, 0x88, 0xd6 } };
 
+/* Phase D1: the fixed WindowActivated/Visibility dummy event-args objects
+ * run through winrt_object.h flat cores (FLAT|AGILE|FIXED, refs 2/1).  The
+ * legacy 64-slot vtbl arrays stay untouched; the flat face tables serve the
+ * event-args IIDs and the kernel keeps the tracker resolver arm. */
+struct xaml_dummy_obj
+{
+    const void **vtbl;
+    struct winrt_obj core;
+};
+
 static HRESULT WINAPI dummy_wa_noop( void *iface, void *a1, void *a2 )
 {
     if (a1) *(void **)a1 = NULL;
@@ -1004,44 +1014,68 @@ static HRESULT WINAPI dummy_wa_noop( void *iface, void *a1, void *a2 )
     return S_OK;
 }
 
-static ULONG WINAPI dummy_wa_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI dummy_wa_Release( void *iface ) { return 1; }
+static ULONG WINAPI dummy_wa_AddRef( void *iface )
+{
+    struct xaml_dummy_obj *obj = iface;
+    return winrt_obj_addref( &obj->core );
+}
+static ULONG WINAPI dummy_wa_Release( void *iface )
+{
+    struct xaml_dummy_obj *obj = iface;
+    return winrt_obj_release( &obj->core );
+}
 
 static const void *dummy_wa_app_vtbl[64];
 static const void *dummy_wa_winui3_vtbl[64];
-static struct { const void **vtbl; } dummy_wa_app_obj = { dummy_wa_app_vtbl };
-static struct { const void **vtbl; } dummy_wa_winui3_obj = { dummy_wa_winui3_vtbl };
+static struct xaml_dummy_obj dummy_wa_app_obj = { dummy_wa_app_vtbl };
+static struct xaml_dummy_obj dummy_wa_winui3_obj = { dummy_wa_winui3_vtbl };
+static const struct winrt_flat_face_entry dummy_wa_app_faces[] =
+{
+    { &IID_IWindowActivatedEventArgs_app, 0 },
+};
+static const struct winrt_flat_face_entry dummy_wa_winui3_faces[] =
+{
+    { &IID_IWindowActivatedEventArgs_winui3, 0 },
+};
+static const struct winrt_type dummy_wa_app_type =
+{
+    "Windows.UI.Core.WindowActivatedEventArgs",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    dummy_wa_app_faces,
+    ARRAY_SIZE( dummy_wa_app_faces ),
+};
+static const struct winrt_type dummy_wa_winui3_type =
+{
+    "Microsoft.UI.Xaml.WindowActivatedEventArgs",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    dummy_wa_winui3_faces,
+    ARRAY_SIZE( dummy_wa_winui3_faces ),
+};
 
 static HRESULT WINAPI dummy_wa_QueryInterface( void *iface, REFIID iid, void **out )
 {
+    struct xaml_dummy_obj *obj = iface;
     if (!out) return E_POINTER;
     TRACE( "dummy_wa_QueryInterface iid %s\n", debugstr_guid( iid ) );
+    /* Historical cross-object arms: either dummy answers both event-args
+     * aliases, with the matching object's vtbl/RCN. */
     if (IsEqualGUID( iid, &IID_IWindowActivatedEventArgs_app ))
-    {
-        *out = &dummy_wa_app_obj;
-        dummy_wa_AddRef( *out );
-        return S_OK;
-    }
+        return winrt_obj_qi( &dummy_wa_app_obj.core, (void *)&dummy_wa_app_obj, iid, out );
     if (IsEqualGUID( iid, &IID_IWindowActivatedEventArgs_winui3 ))
-    {
-        *out = &dummy_wa_winui3_obj;
-        dummy_wa_AddRef( *out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = iface;
-        dummy_wa_AddRef( iface );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+        return winrt_obj_qi( &dummy_wa_winui3_obj.core, (void *)&dummy_wa_winui3_obj, iid, out );
+    return winrt_obj_qi( &obj->core, iface, iid, out );
 }
 static HRESULT WINAPI dummy_wa_GetIids( void *iface, ULONG *count, IID **iids )
 {
@@ -1167,42 +1201,45 @@ static const GUID IID_IVisibilityChangedEventArgs_app =
 static const GUID IID_IWindowVisibilityChangedEventArgs_winui3 =
     { 0x7bb24a6d, 0x070c, 0x5cb6, { 0x8e, 0x9c, 0x54, 0x79, 0x05, 0xbe, 0x82, 0x65 } };
 
-static ULONG WINAPI dummy_vis_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI dummy_vis_Release( void *iface ) { return 1; }
+static ULONG WINAPI dummy_vis_AddRef( void *iface )
+{
+    struct xaml_dummy_obj *obj = iface;
+    return winrt_obj_addref( &obj->core );
+}
+static ULONG WINAPI dummy_vis_Release( void *iface )
+{
+    struct xaml_dummy_obj *obj = iface;
+    return winrt_obj_release( &obj->core );
+}
+
+static const struct winrt_flat_face_entry dummy_vis_faces[] =
+{
+    { &IID_IWindowVisibilityChangedEventArgs_winui3, 0 },
+    { &IID_IVisibilityChangedEventArgs_app, 0 },
+};
+static const struct winrt_type dummy_vis_type =
+{
+    "Microsoft.UI.Xaml.WindowVisibilityChangedEventArgs",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    NULL,
+    0,
+    dummy_vis_faces,
+    ARRAY_SIZE( dummy_vis_faces ),
+};
 
 static HRESULT WINAPI dummy_vis_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
+    struct xaml_dummy_obj *obj = iface;
     TRACE( "dummy_vis_QueryInterface iid %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IVisibilityChangedEventArgs_app ) ||
-        IsEqualGUID( iid, &IID_IWindowVisibilityChangedEventArgs_winui3 ))
-    {
-        *out = iface;
-        dummy_vis_AddRef( iface );
-        return S_OK;
-    }
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &obj->core, iface, iid, out );
 }
 static HRESULT WINAPI dummy_vis_GetIids( void *iface, ULONG *c, IID **i )
 {
-    IID *array;
-
-    if (!c || !i) return E_POINTER;
-    array = CoTaskMemAlloc( sizeof(IID) * 2 );
-    if (!array) return E_OUTOFMEMORY;
-    array[0] = IID_IWindowVisibilityChangedEventArgs_winui3;
-    array[1] = IID_IVisibilityChangedEventArgs_app;
-    *c = 2;
-    *i = array;
-    return S_OK;
+    return winrt_obj_get_iids( &dummy_vis_type, c, i );
 }
 static HRESULT WINAPI dummy_vis_GetRuntimeClassName( void *iface, HSTRING *n )
 {
@@ -1225,7 +1262,7 @@ static const void *dummy_vis_vtbl[] =
     dummy_vis_put_Handled,
     dummy_vis_get_Visible,
 };
-static struct { const void **vtbl; } dummy_vis_obj = { dummy_vis_vtbl };
+static struct xaml_dummy_obj dummy_vis_obj = { dummy_vis_vtbl };
 
 static HRESULT WINAPI xaml_window_add_VisibilityChanged( IInspectable *iface, void *handler, EventRegistrationToken *token )
 {
@@ -1890,18 +1927,37 @@ static const struct IWindowNativeVtbl xaml_window_native_vtbl =
     xaml_window_native_GetWindowHandle,
 };
 
+static HRESULT WINAPI xaml_window_wr_decline_tracker( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    return E_NOINTERFACE;
+}
+static const struct winrt_face_entry xaml_window_wr_faces[] =
+{
+    { &IID_IWeakReference_local, NULL },
+};
+static const GUID * const xaml_window_wr_reject_iids[] = { &IID_IInspectable };
+/* Phase D1: fixed weak-reference helper described by a shared winrt kernel
+ * core (AGILE|FIXED, refs 2/1).  Faces answer the queried weakref itself;
+ * IInspectable and the tracker face stay declined.  The embedded weakref
+ * layout in struct xaml_window is unchanged, so Resolve stays custom. */
+static const struct winrt_type xaml_window_wr_type =
+{
+    "Windows.UI.Xaml.WindowWeakReference",
+    xaml_window_wr_faces,
+    ARRAY_SIZE( xaml_window_wr_faces ),
+    WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    xaml_window_wr_reject_iids,
+    ARRAY_SIZE( xaml_window_wr_reject_iids ),
+    NULL,
+    0,
+};
+static struct winrt_obj xaml_window_wr_core;
+
 static HRESULT WINAPI xaml_window_wr_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IWeakReference_local ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &xaml_window_wr_core, iface, iid, out );
 }
 struct xaml_window_wr
 {
@@ -1909,8 +1965,14 @@ struct xaml_window_wr
     struct xaml_window *win;
 };
 
-static ULONG WINAPI xaml_window_wr_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI xaml_window_wr_Release( void *iface ) { return 1; }
+static ULONG WINAPI xaml_window_wr_AddRef( void *iface )
+{
+    return winrt_obj_addref( &xaml_window_wr_core );
+}
+static ULONG WINAPI xaml_window_wr_Release( void *iface )
+{
+    return winrt_obj_release( &xaml_window_wr_core );
+}
 static HRESULT WINAPI xaml_window_wr_Resolve( void *iface, REFIID iid, IInspectable **out )
 {
     struct xaml_window_wr *wr = iface;
@@ -2030,24 +2092,44 @@ void xaml_window_bind_coreview_root( void )
 const GUID IID_IXamlRootNative =
     { 0xf88a52af, 0x87d6, 0x4f58, { 0x87, 0x58, 0x55, 0xed, 0x42, 0xbd, 0xcc, 0xf3 } };
 
+static HRESULT WINAPI xamlroot_native_decline_tracker( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    return E_NOINTERFACE;
+}
+static const struct winrt_flat_face_entry xamlroot_native_faces[] =
+{
+    { &IID_IXamlRootNative, 0 },
+};
+static const GUID * const xamlroot_native_reject_iids[] = { &IID_IInspectable };
+/* Phase D1: the shared XamlRoot native singleton runs through a winrt kernel
+ * flat core (FLAT|FIXED, refs 2/1).  IUnknown/IXamlRootNative answer This;
+ * IInspectable, the tracker face and unknown IIDs stay declined. */
+static const struct winrt_type xamlroot_native_type =
+{
+    "Microsoft.UI.Xaml.XamlRoot",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    xamlroot_native_reject_iids,
+    ARRAY_SIZE( xamlroot_native_reject_iids ),
+    xamlroot_native_faces,
+    ARRAY_SIZE( xamlroot_native_faces ),
+};
+static struct winrt_obj xamlroot_native_core;
+
 static HRESULT WINAPI xamlroot_native_QueryInterface( IXamlRootNative *This, REFIID riid, void **ppvObject )
 {
-    if (!ppvObject) return E_POINTER;
-    *ppvObject = NULL;
-    if (IsEqualGUID( riid, &IID_IUnknown ) || IsEqualGUID( riid, &IID_IXamlRootNative ))
-    {
-        *ppvObject = This;
-        return S_OK;
-    }
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &xamlroot_native_core, This, riid, ppvObject );
 }
 static ULONG WINAPI xamlroot_native_AddRef( IXamlRootNative *This )
 {
-    return 2;  /* static singleton, pinned for the process lifetime */
+    return winrt_obj_addref( &xamlroot_native_core );
 }
 static ULONG WINAPI xamlroot_native_Release( IXamlRootNative *This )
 {
-    return 1;
+    return winrt_obj_release( &xamlroot_native_core );
 }
 static HRESULT WINAPI xamlroot_native_GetHostWindow( IXamlRootNative *This, HWND *hwnd )
 {
@@ -2312,11 +2394,36 @@ static struct window_statics window_statics_obj =
 IActivationFactory *window_factory = &window_statics_obj.IActivationFactory_iface;
 IActivationFactory *win_factory = &win_factory_instance.IActivationFactory_iface;
 
-/* Phase A4d: initialize the Window statics/factory flat cores. */
+/* Phase D1 test hook: Window helper/dummy/root objects by kind. */
+void * WINAPI uwp_test_xaml_window_helper( UINT32 kind )
+{
+    switch (kind)
+    {
+    case 0: return (void *)&dummy_wa_app_obj;
+    case 1: return (void *)&dummy_wa_winui3_obj;
+    case 2: return (void *)&dummy_vis_obj;
+    case 3: return (void *)&xamlroot_native_iface;
+    default: return NULL;
+    }
+}
+
+/* Phase A4d/D1: initialize the Window statics/factory flat cores and the
+ * D1 weak-reference/dummy/root helper cores. */
 void xaml_window_objects_init( void )
 {
     winrt_obj_init_flat_refs( &window_statics_core, &window_statics_type,
                               &window_statics_obj.IActivationFactory_iface, 1 );
     winrt_obj_init_flat_refs( &win_factory_core, &win_factory_type,
                               &win_factory_instance.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &dummy_wa_app_obj.core, &dummy_wa_app_type,
+                              (void *)&dummy_wa_app_obj, 1 );
+    winrt_obj_init_flat_refs( &dummy_wa_winui3_obj.core, &dummy_wa_winui3_type,
+                              (void *)&dummy_wa_winui3_obj, 1 );
+    winrt_obj_init_flat_refs( &dummy_vis_obj.core, &dummy_vis_type,
+                              (void *)&dummy_vis_obj, 1 );
+    winrt_obj_init( &xaml_window_wr_core, &xaml_window_wr_type );
+    xaml_window_wr_core.tracker_face = xaml_window_wr_decline_tracker;
+    winrt_obj_init_flat_refs( &xamlroot_native_core, &xamlroot_native_type,
+                              (void *)&xamlroot_native_iface, 1 );
+    xamlroot_native_core.tracker_face = xamlroot_native_decline_tracker;
 }

@@ -9991,6 +9991,396 @@ static void test_WindowStaticsFactoryQIs(void)
     wt->Release( wf );
 }
 
+/* Phase D1: Window weak helper / dummy event-args and XamlRoot native
+ * singleton on winrt_object.h cores.  Pins QI parity (including the dummy
+ * WA cross-object arms), fixed 2/1 refcounts, GetIids order, RCN/TL and the
+ * unchanged custom main-window QI/tracker/outer path. */
+static void test_WinrtCoreWindowRootQi(void)
+{
+    static const GUID IID_IWindowActivatedEventArgs_app =
+        { 0x179d65e7, 0x4658, 0x4cb6, { 0xaa, 0x13, 0x41, 0xd0, 0x94, 0xea, 0x25, 0x5e } };
+    static const GUID IID_IWindowActivatedEventArgs_winui3 =
+        { 0xc723a5ea, 0x82c4, 0x5dd6, { 0x86, 0x1b, 0x70, 0xef, 0x57, 0x3b, 0x88, 0xd6 } };
+    static const GUID IID_IVisibilityChangedEventArgs_app =
+        { 0xbf9918ea, 0xd801, 0x4564, { 0xa4, 0x95, 0xb1, 0xe8, 0x4f, 0x8a, 0xd0, 0x85 } };
+    static const GUID IID_IWindowVisibilityChangedEventArgs_winui3 =
+        { 0x7bb24a6d, 0x070c, 0x5cb6, { 0x8e, 0x9c, 0x54, 0x79, 0x05, 0xbe, 0x82, 0x65 } };
+    static const GUID IID_IXamlRootNative_t =
+        { 0xf88a52af, 0x87d6, 0x4f58, { 0x87, 0x58, 0x55, 0xed, 0x42, 0xbd, 0xcc, 0xf3 } };
+    static const GUID IID_IWindowPrivate_t =
+        { 0x06636c29, 0x5a17, 0x458d, { 0x8e, 0xa2, 0x24, 0x22, 0xd9, 0x97, 0xa9, 0x22 } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IWeakReference_t =
+        { 0x00000037, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID bogus_iid =
+        { 0x4d22a6c7, 0x1c88, 0x4b53, { 0x9f, 0x21, 0x6e, 0x0c, 0xd4, 0x53, 0x77, 0xb8 } };
+    struct test_common_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    struct test_wa_app_vtbl
+    {
+        struct test_common_vtbl head;
+        HRESULT (WINAPI *get_WindowActivationState)( void *, int * );
+        HRESULT (WINAPI *get_Handled)( void *, boolean * );
+        HRESULT (WINAPI *put_Handled)( void *, boolean );
+    };
+    struct test_wa_winui_vtbl
+    {
+        struct test_common_vtbl head;
+        HRESULT (WINAPI *get_Handled)( void *, boolean * );
+        HRESULT (WINAPI *put_Handled)( void *, boolean );
+        HRESULT (WINAPI *get_WindowActivationState)( void *, int * );
+    };
+    struct test_vis_vtbl
+    {
+        struct test_common_vtbl head;
+        HRESULT (WINAPI *get_Handled)( void *, boolean * );
+        HRESULT (WINAPI *put_Handled)( void *, boolean );
+        HRESULT (WINAPI *get_Visible)( void *, boolean * );
+    };
+    struct test_root_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetHostWindow)( void *, HWND * );
+    };
+    struct test_win_head_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+    };
+    struct test_priv_vtbl
+    {
+        struct test_common_vtbl head;
+        HRESULT (WINAPI *get_TransparentBackground)( void *, boolean * );
+        HRESULT (WINAPI *put_TransparentBackground)( void *, boolean );
+    };
+    struct test_weak_src_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetWeakReference)( void *, void ** );
+    };
+    struct test_weak_ref_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *Resolve)( void *, REFIID, void ** );
+    };
+    struct simple_iface { const void *lpVtbl; };
+    void * (WINAPI *p_helper)( UINT32 ) = NULL;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    const struct simple_iface *wa_app, *wa_winui, *vis, *root;
+    const struct test_wa_app_vtbl *wa_app_vt;
+    const struct test_wa_winui_vtbl *wa_winui_vt;
+    const struct test_vis_vtbl *vis_vt;
+    const struct test_root_vtbl *root_vt;
+    const struct simple_iface *winst = NULL;
+    const struct test_win_head_vtbl *wvt = NULL;
+    HSTRING cls, rcn;
+    const WCHAR *rcnraw;
+    IActivationFactory *waf = NULL;
+    IInspectable *win = NULL;
+    void *face, *canon;
+    ULONG cnt, add1, add2, rel_one, rel_two;
+    IID *iids;
+    TrustLevel lvl;
+    boolean flag;
+    int state = -1;
+    HWND hwnd = NULL;
+    HRESULT hr;
+    unsigned int k;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_helper = (void *)GetProcAddress( hmod, "uwp_test_xaml_window_helper" );
+    ok( !!p_helper, "uwp_test_xaml_window_helper not exported\n" );
+    if (!p_helper) return;
+    wa_app = p_helper( 0 );
+    wa_winui = p_helper( 1 );
+    vis = p_helper( 2 );
+    root = p_helper( 3 );
+    ok( wa_app && wa_winui && vis && root && wa_app != wa_winui,
+        "helper pointers %p/%p/%p/%p.\n", wa_app, wa_winui, vis, root );
+    if (!wa_app || !wa_winui || !vis || !root) return;
+    wa_app_vt = (const void *)wa_app->lpVtbl;
+    wa_winui_vt = (const void *)wa_winui->lpVtbl;
+    vis_vt = (const void *)vis->lpVtbl;
+    root_vt = (const void *)root->lpVtbl;
+    ok( wa_app_vt->head.QueryInterface && wa_winui_vt->head.QueryInterface &&
+        vis_vt->head.QueryInterface && root_vt->QueryInterface,
+        "helper vtbls %p/%p/%p/%p.\n", (void *)wa_app_vt, (void *)wa_winui_vt,
+        (void *)vis_vt, (void *)root_vt );
+
+    /* Dummy WindowActivated event args: cross-object event-args arms. */
+    face = (void *)0xdeadbeef;
+    hr = wa_app_vt->head.QueryInterface( wa_app, &IID_IWindowActivatedEventArgs_app, &face );
+    ok( hr == S_OK && face == (void *)wa_app, "wa app self arm hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wa_app_vt->head.QueryInterface( wa_app, &IID_IWindowActivatedEventArgs_winui3, &face );
+    ok( hr == S_OK && face == (void *)wa_winui, "wa app winui arm hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wa_winui_vt->head.QueryInterface( wa_winui, &IID_IWindowActivatedEventArgs_winui3, &face );
+    ok( hr == S_OK && face == (void *)wa_winui, "wa winui self arm hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wa_winui_vt->head.QueryInterface( wa_winui, &IID_IWindowActivatedEventArgs_app, &face );
+    ok( hr == S_OK && face == (void *)wa_app, "wa winui app arm hr %#lx face %p.\n", hr, face );
+    canon = NULL;
+    for (k = 0; k < 3; k++)
+    {
+        static const GUID *wa_canon[] = { &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject };
+        face = (void *)0xdeadbeef;
+        hr = wa_app_vt->head.QueryInterface( wa_app, wa_canon[k], &face );
+        ok( hr == S_OK && face == (void *)wa_app, "wa canon arm %u hr %#lx face %p.\n", k, hr, face );
+        if (k == 0) canon = face;
+        else ok( face == canon, "wa canon arm %u %p != %p.\n", k, face, canon );
+    }
+    face = (void *)0xdeadbeef;
+    hr = wa_app_vt->head.QueryInterface( wa_app, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "wa bogus hr %#lx face %p.\n", hr, face );
+    hr = wa_app_vt->head.QueryInterface( wa_app, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "wa null-out hr %#lx.\n", hr );
+    face = (void *)0xdeadbeef;
+    hr = wa_app_vt->head.QueryInterface( wa_app, &IID_IReferenceTracker_wine, &face );
+    ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+        "wa tracker arm hr %#lx face %p.\n", hr, face );
+    if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+    face = (void *)0xdeadbeef;
+    hr = wa_app_vt->head.QueryInterface( wa_app, &IID_IReferenceTrackerTarget_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "wa tracker target hr %#lx face %p.\n", hr, face );
+    add1 = wa_app_vt->head.AddRef( (void *)wa_app );
+    add2 = wa_app_vt->head.AddRef( (void *)wa_app );
+    rel_one = wa_app_vt->head.Release( (void *)wa_app );
+    rel_two = wa_app_vt->head.Release( (void *)wa_app );
+    ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+        "wa fixed refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+    cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = wa_app_vt->head.GetIids( (void *)wa_app, &cnt, &iids );
+    ok( hr == S_OK && cnt == 2 && iids && !memcmp( &iids[0], &IID_IWindowActivatedEventArgs_winui3, sizeof(GUID) ) &&
+        !memcmp( &iids[1], &IID_IWindowActivatedEventArgs_app, sizeof(GUID) ),
+        "wa GetIids hr %#lx cnt %lu iids %p.\n", hr, cnt, (void *)iids );
+    if (iids && iids != (IID *)0xdeadbeef) CoTaskMemFree( iids );
+    rcn = NULL;
+    hr = wa_app_vt->head.GetRuntimeClassName( (void *)wa_app, &rcn );
+    rcnraw = rcn ? WindowsGetStringRawBuffer( rcn, NULL ) : NULL;
+    ok( hr == S_OK && rcnraw && !wcscmp( rcnraw, L"Windows.UI.Core.WindowActivatedEventArgs" ),
+        "wa app RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( rcnraw ) );
+    if (rcn) WindowsDeleteString( rcn );
+    rcn = NULL;
+    hr = wa_winui_vt->head.GetRuntimeClassName( (void *)wa_winui, &rcn );
+    rcnraw = rcn ? WindowsGetStringRawBuffer( rcn, NULL ) : NULL;
+    ok( hr == S_OK && rcnraw && !wcscmp( rcnraw, L"Microsoft.UI.Xaml.WindowActivatedEventArgs" ),
+        "wa winui RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( rcnraw ) );
+    if (rcn) WindowsDeleteString( rcn );
+    lvl = (TrustLevel)-1;
+    hr = wa_app_vt->head.GetTrustLevel( (void *)wa_app, &lvl );
+    ok( hr == S_OK && lvl == BaseTrust, "wa TL hr %#lx lvl %d.\n", hr, lvl );
+    state = -1; flag = TRUE;
+    hr = wa_app_vt->get_WindowActivationState( (void *)wa_app, &state );
+    ok( hr == S_OK && state == 0 && wa_app_vt->get_Handled( (void *)wa_app, &flag ) == S_OK && flag == FALSE &&
+        wa_app_vt->put_Handled( (void *)wa_app, TRUE ) == S_OK,
+        "wa app slots hr %#lx state %d handled %d.\n", hr, state, flag );
+    state = -1; flag = TRUE;
+    hr = wa_winui_vt->get_Handled( (void *)wa_winui, &flag );
+    ok( hr == S_OK && flag == FALSE && wa_winui_vt->put_Handled( (void *)wa_winui, TRUE ) == S_OK &&
+        wa_winui_vt->get_WindowActivationState( (void *)wa_winui, &state ) == S_OK && state == 0,
+        "wa winui slots hr %#lx state %d handled %d.\n", hr, state, flag );
+
+    /* Dummy WindowVisibilityChanged event args. */
+    for (k = 0; k < 5; k++)
+    {
+        static const GUID *vis_arms[] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject,
+            &IID_IWindowVisibilityChangedEventArgs_winui3, &IID_IVisibilityChangedEventArgs_app,
+        };
+        face = (void *)0xdeadbeef;
+        hr = vis_vt->head.QueryInterface( (void *)vis, vis_arms[k], &face );
+        ok( hr == S_OK && face == (void *)vis, "vis arm %u hr %#lx face %p vis %p.\n", k, hr, face, vis );
+    }
+    face = (void *)0xdeadbeef;
+    hr = vis_vt->head.QueryInterface( (void *)vis, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "vis bogus hr %#lx face %p.\n", hr, face );
+    add1 = vis_vt->head.AddRef( (void *)vis );
+    add2 = vis_vt->head.AddRef( (void *)vis );
+    rel_one = vis_vt->head.Release( (void *)vis );
+    rel_two = vis_vt->head.Release( (void *)vis );
+    ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+        "vis fixed refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+    cnt = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vis_vt->head.GetIids( (void *)vis, &cnt, &iids );
+    ok( hr == S_OK && cnt == 2 && iids &&
+        !memcmp( &iids[0], &IID_IWindowVisibilityChangedEventArgs_winui3, sizeof(GUID) ) &&
+        !memcmp( &iids[1], &IID_IVisibilityChangedEventArgs_app, sizeof(GUID) ),
+        "vis GetIids hr %#lx cnt %lu iids %p.\n", hr, cnt, (void *)iids );
+    if (iids && iids != (IID *)0xdeadbeef) CoTaskMemFree( iids );
+    rcn = NULL;
+    hr = vis_vt->head.GetRuntimeClassName( (void *)vis, &rcn );
+    rcnraw = rcn ? WindowsGetStringRawBuffer( rcn, NULL ) : NULL;
+    ok( hr == S_OK && rcnraw && !wcscmp( rcnraw, L"Microsoft.UI.Xaml.WindowVisibilityChangedEventArgs" ),
+        "vis RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( rcnraw ) );
+    if (rcn) WindowsDeleteString( rcn );
+    lvl = (TrustLevel)-1; flag = TRUE;
+    hr = vis_vt->get_Handled( (void *)vis, &flag );
+    ok( hr == S_OK && flag == FALSE && vis_vt->put_Handled( (void *)vis, TRUE ) == S_OK &&
+        vis_vt->get_Visible( (void *)vis, &flag ) == S_OK && flag == TRUE &&
+        vis_vt->head.GetTrustLevel( (void *)vis, &lvl ) == S_OK && lvl == BaseTrust,
+        "vis slots/TL hr %#lx lvl %d flag %d.\n", hr, lvl, flag );
+
+    /* XamlRoot native singleton: IUnknown/IXamlRootNative only. */
+    face = (void *)0xdeadbeef;
+    hr = root_vt->QueryInterface( (void *)root, &IID_IUnknown, &face );
+    ok( hr == S_OK && face == (void *)root, "root IUnknown hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = root_vt->QueryInterface( (void *)root, &IID_IXamlRootNative_t, &face );
+    ok( hr == S_OK && face == (void *)root, "root native hr %#lx face %p.\n", hr, face );
+    for (k = 0; k < 3; k++)
+    {
+        static const GUID *root_rejects[] = { &IID_IInspectable, &IID_IAgileObject, &IID_IReferenceTracker_wine };
+        face = (void *)0xdeadbeef;
+        hr = root_vt->QueryInterface( (void *)root, root_rejects[k], &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "root reject %u hr %#lx face %p.\n", k, hr, face );
+    }
+    face = (void *)0xdeadbeef;
+    hr = root_vt->QueryInterface( (void *)root, &bogus_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "root bogus hr %#lx face %p.\n", hr, face );
+    hr = root_vt->QueryInterface( (void *)root, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "root null-out hr %#lx.\n", hr );
+    add1 = root_vt->AddRef( (void *)root );
+    add2 = root_vt->AddRef( (void *)root );
+    rel_one = root_vt->Release( (void *)root );
+    rel_two = root_vt->Release( (void *)root );
+    ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+        "root fixed refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+    hwnd = (HWND)0xdeadbeef;
+    hr = root_vt->GetHostWindow( (void *)root, &hwnd );
+    ok( hr == S_OK && hwnd != (HWND)0xdeadbeef, "root GetHostWindow hr %#lx hwnd %p.\n", hr, hwnd );
+
+    /* Main window stays custom QI/refcount; its weak helper runs on the
+     * shared D1 kernel core. */
+    hr = WindowsCreateString( L"Windows.UI.Xaml.Window", 22, &cls );
+    ok( hr == S_OK, "Window class string hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( cls, &IID_IActivationFactory, (void **)&waf );
+    WindowsDeleteString( cls );
+    ok( hr == S_OK && waf != NULL, "Window factory hr %#lx waf %p.\n", hr, waf );
+    if (SUCCEEDED( hr ) && waf)
+    {
+        hr = IActivationFactory_ActivateInstance( waf, &win );
+        IActivationFactory_Release( waf );
+        ok( hr == S_OK && win != NULL, "Window ActivateInstance hr %#lx win %p.\n", hr, win );
+    }
+    if (win)
+    {
+        const struct test_weak_src_vtbl *src_vt;
+        const struct test_weak_ref_vtbl *wr_vt;
+        void *src = (void *)0xdeadbeef, *wr = (void *)0xdeadbeef, *resolved = (void *)0xdeadbeef;
+
+        winst = (const struct simple_iface *)win;
+        wvt = (const void *)winst->lpVtbl;
+        ok( wvt && wvt->QueryInterface && wvt->Release, "window vtbl %p.\n", (void *)wvt );
+
+        canon = NULL;
+        for (k = 0; k < 3; k++)
+        {
+            static const GUID *win_canon[] = { &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject };
+            face = (void *)0xdeadbeef;
+            hr = wvt->QueryInterface( win, win_canon[k], &face );
+            ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+                "window canon arm %u hr %#lx face %p.\n", k, hr, face );
+            if (k == 0) canon = face;
+            else ok( face == canon, "window canon arm %u %p != %p.\n", k, face, canon );
+            if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) wvt->Release( face );
+        }
+        face = (void *)0xdeadbeef;
+        hr = wvt->QueryInterface( win, &IID_IReferenceTracker_wine, &face );
+        ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "window tracker arm hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr = wvt->QueryInterface( win, &IID_IReferenceTrackerTarget_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "window tracker target hr %#lx face %p.\n", hr, face );
+
+        {
+            const struct test_priv_vtbl *priv_vt;
+            face = (void *)0xdeadbeef;
+            hr = wvt->QueryInterface( win, &IID_IWindowPrivate_t, &face );
+            ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+                "window private QI hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef)
+            {
+                priv_vt = *(const struct test_priv_vtbl * const *)face;
+                flag = TRUE;
+                hr = priv_vt->get_TransparentBackground( face, &flag );
+                ok( hr == S_OK && flag == FALSE, "window private transparent hr %#lx flag %d.\n", hr, flag );
+                priv_vt->head.Release( face );
+            }
+        }
+
+        face = (void *)0xdeadbeef;
+        hr = wvt->QueryInterface( win, &IID_IWeakReferenceSource_t, &src );
+        ok( hr == S_OK && src != NULL && src != (void *)0xdeadbeef,
+            "window weak source QI hr %#lx src %p.\n", hr, src );
+        if (SUCCEEDED( hr ) && src && src != (void *)0xdeadbeef)
+        {
+            src_vt = *(const struct test_weak_src_vtbl * const *)src;
+            wr = (void *)0xdeadbeef;
+            hr = src_vt->GetWeakReference( src, &wr );
+            ok( hr == S_OK && wr != NULL && wr != (void *)0xdeadbeef && wr != src,
+                "window GetWeakReference hr %#lx wr %p.\n", hr, wr );
+            if (SUCCEEDED( hr ) && wr && wr != (void *)0xdeadbeef)
+            {
+                wr_vt = *(const struct test_weak_ref_vtbl * const *)wr;
+                for (k = 0; k < 2; k++)
+                {
+                    static const GUID *wr_arms[] = { &IID_IUnknown, &IID_IWeakReference_t };
+                    face = (void *)0xdeadbeef;
+                    hr = wr_vt->QueryInterface( wr, wr_arms[k], &face );
+                    ok( hr == S_OK && face == wr, "wr arm %u hr %#lx face %p wr %p.\n", k, hr, face, wr );
+                }
+                face = (void *)0xdeadbeef;
+                hr = wr_vt->QueryInterface( wr, &IID_IAgileObject, &face );
+                ok( hr == S_OK && face == wr, "wr agile hr %#lx face %p wr %p.\n", hr, face, wr );
+                face = (void *)0xdeadbeef;
+                hr = wr_vt->QueryInterface( wr, &IID_IInspectable, &face );
+                ok( hr == E_NOINTERFACE && face == NULL, "wr inspectable reject hr %#lx face %p.\n", hr, face );
+                face = (void *)0xdeadbeef;
+                hr = wr_vt->QueryInterface( wr, &bogus_iid, &face );
+                ok( hr == E_NOINTERFACE && face == NULL, "wr bogus hr %#lx face %p.\n", hr, face );
+                hr = wr_vt->QueryInterface( wr, &IID_IUnknown, NULL );
+                ok( hr == E_POINTER, "wr null-out hr %#lx.\n", hr );
+                add1 = wr_vt->AddRef( wr );
+                add2 = wr_vt->AddRef( wr );
+                rel_one = wr_vt->Release( wr );
+                rel_two = wr_vt->Release( wr );
+                ok( add1 == 2 && add2 == 2 && rel_one == 1 && rel_two == 1,
+                    "wr fixed refs %lu/%lu/%lu/%lu.\n", add1, add2, rel_one, rel_two );
+                hr = wr_vt->Resolve( wr, &IID_IUnknown, &resolved );
+                ok( hr == S_OK && resolved != NULL && resolved != (void *)0xdeadbeef && resolved != wr,
+                    "wr Resolve IUnknown hr %#lx out %p.\n", hr, resolved );
+                if (SUCCEEDED( hr ) && resolved && resolved != (void *)0xdeadbeef)
+                    wvt->Release( resolved );
+                hr = wr_vt->Resolve( wr, &IID_IUnknown, NULL );
+                ok( hr == E_POINTER, "wr Resolve null-out hr %#lx.\n", hr );
+            }
+            src_vt->Release( src );
+        }
+        wvt->Release( win );
+    }
+}
+
 /* Phase A4c: main.c factories/statics/inner event args run through
  * winrt_object.h flat cores.  Pins the per-class faces, fixed 2/1 singleton
  * refs, factory_rt tracker shims, GetIids/RCN/TL quirks and the dynamic
@@ -17096,6 +17486,7 @@ START_TEST(xaml)
     test_WinrtCoreStaticsControlsQIs();
     test_WinrtCoreStaticFactoryTable();
     test_WindowStaticsFactoryQIs();
+    test_WinrtCoreWindowRootQi();
     test_WinrtCoreMainFactories();
     test_WinrtCoreActivationRegistry();
     test_WinrtCoreFontFactoryWrappers();
