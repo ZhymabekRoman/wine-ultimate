@@ -60,10 +60,30 @@ static const unsigned int utf8_minval[4] = { 0x0, 0x80, 0x800, 0x10000 };
 
 static unsigned short *casemap;
 
+static inline int ascii_isdigit( char ch )
+{
+    return (unsigned char)ch >= '0' && (unsigned char)ch <= '9';
+}
+
+static inline int ascii_isxdigit( char ch )
+{
+    unsigned char c = (unsigned char)ch;
+
+    return (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'f');
+}
+
+static inline char ascii_tolower( char ch )
+{
+    unsigned char c = (unsigned char)ch;
+
+    if (c >= 'A' && c <= 'Z') return (char)(c + ('a' - 'A'));
+    return ch;
+}
+
 static inline char to_hex( char ch )
 {
-    if (isdigit(ch)) return ch - '0';
-    return tolower(ch) - 'a' + 10;
+    if (ascii_isdigit(ch)) return ch - '0';
+    return ascii_tolower(ch) - 'a' + 10;
 }
 
 static inline WCHAR to_lower( WCHAR ch )
@@ -71,12 +91,27 @@ static inline WCHAR to_lower( WCHAR ch )
     return ch + casemap[casemap[casemap[ch >> 8] + ((ch >> 4) & 0x0f)] + (ch & 0x0f)];
 }
 
+static inline WCHAR to_lower_fast( WCHAR ch )
+{
+    if (ch < 0x80)
+    {
+        if (ch >= 'A' && ch <= 'Z') return ch + ('a' - 'A');
+        return ch;
+    }
+    return to_lower( ch );
+}
+
 int memicmp_strW( const WCHAR *str1, const WCHAR *str2, data_size_t len )
 {
     int ret = 0;
 
     for (len /= sizeof(WCHAR); len; str1++, str2++, len--)
-        if ((ret = to_lower(*str1) - to_lower(*str2))) break;
+    {
+        WCHAR ch1 = *str1, ch2 = *str2;
+
+        if (ch1 == ch2) continue;
+        if ((ret = (int)to_lower_fast(ch1) - (int)to_lower_fast(ch2))) break;
+    }
     return ret;
 }
 
@@ -84,7 +119,7 @@ unsigned int hash_strW( const WCHAR *str, data_size_t len, unsigned int hash_siz
 {
     unsigned int i, hash = 0;
 
-    for (i = 0; i < len / sizeof(WCHAR); i++) hash = hash * 65599 + to_lower( str[i] );
+    for (i = 0; i < len / sizeof(WCHAR); i++) hash = hash * 65599 + to_lower_fast( str[i] );
     return hash % hash_size;
 }
 
@@ -108,6 +143,9 @@ int parse_strW( WCHAR *buffer, data_size_t *len, const char *src, char endchar )
     const char *p = src;
     unsigned char ch;
 
+    while (dest < end && *p && *p != endchar && *p != '\\' && (unsigned char)*p < 0x80)
+        *dest++ = *p++;
+
     while (*p && *p != endchar && dest < end)
     {
         if (*p == '\\')
@@ -126,13 +164,13 @@ int parse_strW( WCHAR *buffer, data_size_t *len, const char *src, char endchar )
             case 'v': *dest++ = '\v'; p++; continue;
             case 'x':  /* hex escape */
                 p++;
-                if (!isxdigit(*p)) *dest = 'x';
+                if (!ascii_isxdigit(*p)) *dest = 'x';
                 else
                 {
                     *dest = to_hex(*p++);
-                    if (isxdigit(*p)) *dest = (*dest * 16) + to_hex(*p++);
-                    if (isxdigit(*p)) *dest = (*dest * 16) + to_hex(*p++);
-                    if (isxdigit(*p)) *dest = (*dest * 16) + to_hex(*p++);
+                    if (ascii_isxdigit(*p)) *dest = (*dest * 16) + to_hex(*p++);
+                    if (ascii_isxdigit(*p)) *dest = (*dest * 16) + to_hex(*p++);
+                    if (ascii_isxdigit(*p)) *dest = (*dest * 16) + to_hex(*p++);
                 }
                 dest++;
                 continue;
@@ -214,7 +252,7 @@ int dump_strW( const WCHAR *str, data_size_t len, FILE *f, const char escape[2] 
         }
         if (*str > 127)  /* hex escape */
         {
-            if (len > 1 && str[1] < 128 && isxdigit((char)str[1]))
+            if (len > 1 && str[1] < 128 && ascii_isxdigit((char)str[1]))
                 pos += snprintf( pos, sizeof(buffer) - (pos - buffer), "\\x%04x", *str );
             else
                 pos += snprintf( pos, sizeof(buffer) - (pos - buffer), "\\x%x", *str );

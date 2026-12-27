@@ -65,6 +65,28 @@ struct notify
     struct process   *process;  /* process in which the hkey is valid */
 };
 
+static inline int ascii_isspace( char ch )
+{
+    return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' ||
+           ch == '\v' || ch == '\f';
+}
+
+static inline int ascii_isxdigit( char ch )
+{
+    unsigned char c = (unsigned char)ch;
+
+    return (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'f');
+}
+
+static inline unsigned int hex_value( char ch )
+{
+    unsigned char c = (unsigned char)ch;
+
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return c - 'a' + 10;
+}
+
 static const WCHAR key_name[] = {'K','e','y'};
 
 #define REG_SHM_MAGIC          0x52475348u
@@ -2126,18 +2148,25 @@ static int parse_hex( unsigned char *dest, data_size_t *len, const char *buffer 
 {
     const char *p = buffer;
     data_size_t count = 0;
-    char *end;
 
-    while (isxdigit(*p))
+    while (ascii_isxdigit(*p))
     {
-        unsigned int val = strtoul( p, &end, 16 );
-        if (end == p || val > 0xff) return -1;
+        unsigned int val = 0;
+        const char *q = p;
+
+        if (q[0] == '0' && (q[1] == 'x' || q[1] == 'X') && ascii_isxdigit(q[2])) q += 2;
+        do
+        {
+            val = (val << 4) | hex_value(*q);
+            q++;
+            if (val > 0xff) return -1;
+        } while (ascii_isxdigit(*q));
         if (count++ >= *len) return -1;  /* dest buffer overflow */
         *dest++ = val;
-        p = end;
-        while (isspace(*p)) p++;
+        p = q;
+        while (ascii_isspace(*p)) p++;
         if (*p == ',') p++;
-        while (isspace(*p)) p++;
+        while (ascii_isspace(*p)) p++;
     }
     *len = count;
     return p - buffer;
@@ -2166,10 +2195,10 @@ static struct key_value *parse_value_name( struct key *key, const char *buffer, 
         *len = r + 1; /* for initial quote */
         name.len -= sizeof(WCHAR);  /* terminating null */
     }
-    while (isspace(buffer[*len])) (*len)++;
+    while (ascii_isspace(buffer[*len])) (*len)++;
     if (buffer[*len] != '=') goto error;
     (*len)++;
-    while (isspace(buffer[*len])) (*len)++;
+    while (ascii_isspace(buffer[*len])) (*len)++;
     if (!(value = find_value( key, name, &index ))) value = insert_value( key, name, index );
     return value;
 
@@ -2213,12 +2242,12 @@ static int load_value( struct key *key, const char *buffer, struct file_load_inf
             if ((res = parse_hex( (unsigned char *)info->tmp + len, &maxlen, buffer )) == -1) goto error;
             len += maxlen;
             buffer += res;
-            while (isspace(*buffer)) buffer++;
+            while (ascii_isspace(*buffer)) buffer++;
             if (!*buffer) break;
             if (*buffer != '\\') goto error;
             if (read_next_line( info) != 1) goto error;
             buffer = info->buffer;
-            while (isspace(*buffer)) buffer++;
+            while (ascii_isspace(*buffer)) buffer++;
         }
         ptr = info->tmp;
         break;
@@ -2304,7 +2333,7 @@ static void load_keys( struct key *key, const char *filename, FILE *f, int prefi
     while (read_next_line( &info ) == 1)
     {
         p = info.buffer;
-        while (*p && isspace(*p)) p++;
+        while (*p && ascii_isspace(*p)) p++;
         switch(*p)
         {
         case '[':   /* new key */

@@ -377,9 +377,17 @@ struct object *lookup_named_object( struct object *root, struct unicode_str name
 /* return length of first path element in name */
 data_size_t get_path_element( const WCHAR *name, data_size_t len )
 {
-    data_size_t i;
+    data_size_t i = 0, count = len / sizeof(WCHAR);
 
-    for (i = 0; i < len / sizeof(WCHAR); i++) if (name[i] == '\\') break;
+    while (i + 4 <= count)
+    {
+        if (name[i]     == '\\') return i * sizeof(WCHAR);
+        if (name[i + 1] == '\\') return (i + 1) * sizeof(WCHAR);
+        if (name[i + 2] == '\\') return (i + 2) * sizeof(WCHAR);
+        if (name[i + 3] == '\\') return (i + 3) * sizeof(WCHAR);
+        i += 4;
+    }
+    for (; i < count; i++) if (name[i] == '\\') return i * sizeof(WCHAR);
     return i * sizeof(WCHAR);
 }
 
