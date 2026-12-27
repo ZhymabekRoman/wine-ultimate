@@ -7468,6 +7468,426 @@ static void test_WinrtCoreSwapChainFactoryFaces(void)
     ok( hr == E_NOTIMPL, "SwapChain factory TL stub hr %#lx.\n", hr );
 }
 
+/* Phase D4: ResourceDictionary object and SwapChainPanel object flat cores
+ * behind file-local trailing containers.  Pins the RD 256-slot vtbl slot
+ * dispatch, IMap/IIterable cross-face identity and shared refcount, empty
+ * GetIids/RCN/TL, tracker decline vs factory tracker arm, fixed factory 2/1
+ * refs and empty-iterator catch-all; SwapChain primary/native faces, tracker
+ * arm ordering, RCN/TL quirks and dynamic refcount/destroy. */
+static void test_WinrtCoreResourceDictQi(void)
+{
+    static const GUID IID_IResourceDictionary_WinUI_t =
+        { 0x1b690975, 0xa710, 0x5783, { 0xa6, 0xe1, 0x15, 0x83, 0x6f, 0x61, 0x86, 0xc2 } };
+    static const GUID IID_IResourceDictionary_Mcg_t =
+        { 0xc1ea4f24, 0xd6de, 0x4191, { 0x8e, 0x3a, 0xf4, 0x86, 0x01, 0xf7, 0x48, 0x9c } };
+    static const GUID IID_IResourceDictionaryFactory_UWP_t =
+        { 0xea3639b5, 0x31b7, 0x4271, { 0x92, 0xc9, 0x7c, 0x95, 0x84, 0xa9, 0x1c, 0x22 } };
+    static const GUID IID_IResourceDictionaryFactory_WinUI_t =
+        { 0xea22a48f, 0xab71, 0x56f6, { 0xa3, 0x92, 0xd8, 0x23, 0x10, 0xc8, 0xaa, 0x7b } };
+    static const GUID IID_IMap_Object_Object_WinUI_t =
+        { 0x1c200999, 0x1a6d, 0x5f79, { 0xb6, 0x10, 0xf8, 0x5a, 0x2c, 0xd7, 0x77, 0xd8 } };
+    static const GUID IID_IMapView_Object_Object_WinUI_t =
+        { 0x8e411a90, 0x5410, 0x5dd2, { 0x9b, 0x64, 0x25, 0xb5, 0xc5, 0xf0, 0xfc, 0x9f } };
+    static const GUID IID_IDictionary_Object_Object_t =
+        { 0xf5f69427, 0x55ed, 0x5512, { 0x84, 0x29, 0xd4, 0xf6, 0x62, 0x6d, 0xfc, 0xdd } };
+    static const GUID IID_IMap_Object_Object_Old_t =
+        { 0x9f03235a, 0xf3e2, 0x5cbe, { 0x81, 0x22, 0x21, 0xf7, 0xf4, 0xda, 0xd6, 0xf6 } };
+    static const GUID IID_IMapView_Object_Object_Old_t =
+        { 0x28cb687b, 0xca64, 0x5c58, { 0xa0, 0xc5, 0xee, 0x73, 0x50, 0x15, 0x10, 0xc2 } };
+    static const GUID IID_IIterable_KVP_Object_Object_t =
+        { 0x33ac68f0, 0x1084, 0x529a, { 0x8a, 0x17, 0x4e, 0x7c, 0x8a, 0xdb, 0x7a, 0x0c } };
+    static const GUID IID_IPropertySet_t =
+        { 0x8a43ed9f, 0xf4e6, 0x4421, { 0xac, 0xf9, 0x1d, 0xab, 0x29, 0x86, 0x82, 0x0c } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID bogus_rd_iid =
+        { 0x3f9a7c51, 0x6d24, 0x4e08, { 0xb1, 0x62, 0xc8, 0x05, 0x97, 0x33, 0x2a, 0xd4 } };
+    struct test_rd_head
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    typedef void *(WINAPI *p_void_fn)( void );
+    typedef void *(WINAPI *p_rd_helper_fn)( UINT32 );
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    p_rd_helper_fn p_helper = NULL;
+    p_void_fn p_rd_factory = NULL, p_empty_iter = NULL;
+    void *inst = NULL, *inst2 = NULL, *cf = NULL, *empty_iter = NULL;
+    void *face = (void *)0xdeadbeef, *mapface = NULL, *iterface = NULL;
+    void *out = (void *)0xdeadbeef, *iter_out = (void *)0xdeadbeef;
+    const struct test_rd_head *hvt;
+    const void * const *rawvt;
+    const void * const *rawmap = NULL;
+    const void * const *rawiter = NULL;
+    const WCHAR *raw;
+    ULONG count, added, released, i;
+    IID *iids;
+    HSTRING name;
+    TrustLevel level;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_helper = (p_rd_helper_fn)GetProcAddress( hmod, "uwp_test_xaml_rd_helper" );
+    p_rd_factory = (p_void_fn)GetProcAddress( hmod, "uwp_test_rd_factory" );
+    p_empty_iter = (p_void_fn)GetProcAddress( hmod, "uwp_test_rd_empty_iter" );
+    ok( !!p_helper && !!p_rd_factory && !!p_empty_iter,
+        "RD hooks helper=%p factory=%p iter=%p.\n",
+        (void *)p_helper, (void *)p_rd_factory, (void *)p_empty_iter );
+    if (!p_helper || !p_rd_factory || !p_empty_iter) return;
+
+    cf = p_rd_factory();
+    empty_iter = p_empty_iter();
+    ok( !!cf && !!empty_iter, "RD factory %p empty_iter %p.\n", cf, empty_iter );
+    if (!cf || !empty_iter) return;
+
+    /* ---- ResourceDictionary object: flat core behind frozen 256-slot vtbls ---- */
+    inst = p_helper( 0 );
+    ok( inst != NULL, "RD helper instance %p.\n", inst );
+    if (!inst) return;
+    hvt = *(const struct test_rd_head * const *)inst;
+    rawvt = *(const void * const * const *)inst;
+    ok( hvt && hvt->QueryInterface && hvt->AddRef && hvt->Release &&
+        hvt->GetIids && hvt->GetRuntimeClassName && hvt->GetTrustLevel,
+        "RD head vtbl %p.\n", (void *)hvt );
+    ok( rawvt && rawvt[0] && rawvt[1] && rawvt[2] && rawvt[3] &&
+        rawvt[4] && rawvt[5] && rawvt[6] && rawvt[7] && rawvt[8] &&
+        rawvt[9] && rawvt[10] && rawvt[255],
+        "RD 256-slot vtbl map %p.\n", (const void *)rawvt );
+    if (!hvt || !hvt->QueryInterface) return;
+
+    /* Primary identity arms: IUnknown / IInspectable / IAgileObject plus the
+     * IPropertySet and ResourceDictionary dialect aliases all echo slot 0. */
+    {
+        static const GUID *primary_arms[] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject,
+            &IID_IPropertySet_t, &IID_IResourceDictionary_Mcg_t,
+            &IID_IResourceDictionary_WinUI_t,
+        };
+        for (i = 0; i < ARRAY_SIZE(primary_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = hvt->QueryInterface( inst, primary_arms[i], &face );
+            ok( hr == S_OK && face == inst, "RD primary arm %lu hr %#lx face %p inst %p.\n",
+                (unsigned long)i, hr, face, inst );
+            if (SUCCEEDED( hr ) && face == inst) hvt->Release( face );
+        }
+    }
+
+    /* IMap face aliases share one distinct interface pointer and refcount. */
+    {
+        static const GUID *map_arms[] =
+        {
+            &IID_IDictionary_Object_Object_t, &IID_IMap_Object_Object_WinUI_t,
+            &IID_IMapView_Object_Object_WinUI_t, &IID_IMap_Object_Object_Old_t,
+            &IID_IMapView_Object_Object_Old_t,
+        };
+        for (i = 0; i < ARRAY_SIZE(map_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = hvt->QueryInterface( inst, map_arms[i], &face );
+            ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef && face != inst,
+                "RD map arm %lu hr %#lx face %p inst %p.\n",
+                (unsigned long)i, hr, face, inst );
+            if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef)
+            {
+                if (!mapface)
+                {
+                    mapface = face;
+                    rawmap = *(const void * const * const *)mapface;
+                }
+                else ok( face == mapface, "RD map arm %lu same face %p/%p.\n",
+                         (unsigned long)i, face, mapface );
+                IUnknown_Release( (IUnknown *)face );
+            }
+        }
+    }
+    ok( mapface != NULL && rawmap && rawmap[7] && rawmap[10],
+        "RD IMap face %p slot map %p.\n", mapface, (const void *)rawmap );
+    if (mapface && rawmap && rawmap[7])
+    {
+        face = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)mapface, &IID_IUnknown, &face );
+        ok( hr == S_OK && face == inst, "RD IMap->IUnknown hr %#lx face %p inst %p.\n",
+            hr, face, inst );
+        if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+        /* Slot 7 get_Size stays at its custom vtbl index. */
+        {
+            UINT32 size = 0xdeadbeef;
+            hr = ((HRESULT (WINAPI *)(void *, UINT32 *))rawmap[7])( mapface, &size );
+            ok( hr == S_OK && size == 0, "RD IMap slot7 get_Size hr %#lx size %u.\n",
+                hr, (unsigned)size );
+        }
+        /* Slot 6 get_Source on the primary vtbl stays at its custom index. */
+        {
+            void *source = (void *)0xdeadbeef;
+            hr = ((HRESULT (WINAPI *)(void *, void **))rawvt[6])( inst, &source );
+            ok( hr == S_OK && source == NULL, "RD slot6 get_Source hr %#lx out %p.\n",
+                hr, source );
+        }
+    }
+
+    /* IIterable face: distinct slot sharing the object refcount, First hands
+     * back the fixed empty iterator singleton. */
+    face = (void *)0xdeadbeef;
+    hr = hvt->QueryInterface( inst, &IID_IIterable_KVP_Object_Object_t, &face );
+    ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef && face != inst,
+        "RD IIterable QI hr %#lx face %p inst %p.\n", hr, face, inst );
+    if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef)
+    {
+        iterface = face;
+        rawiter = *(const void * const * const *)iterface;
+        ok( rawiter && rawiter[6], "RD IIterable slot6 First %p.\n", (const void *)rawiter );
+        face = (void *)0xdeadbeef;
+        hr = IUnknown_QueryInterface( (IUnknown *)iterface, &IID_IUnknown, (void **)&face );
+        ok( hr == S_OK && face == inst, "RD IIterable->IUnknown hr %#lx face %p inst %p.\n",
+            hr, face, inst );
+        if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+        if (rawiter && rawiter[6])
+        {
+            iter_out = (void *)0xdeadbeef;
+            hr = ((HRESULT (WINAPI *)(void *, void **))rawiter[6])( iterface, &iter_out );
+            ok( hr == S_OK && iter_out == empty_iter,
+                "RD IIterable First hr %#lx out %p empty %p.\n", hr, iter_out, empty_iter );
+        }
+        IUnknown_Release( (IUnknown *)iterface );
+    }
+
+    /* Tracker decline: no combase tracker arm, tracker target and unknown stay
+     * rejected; null-out follows the kernel E_POINTER fallthrough. */
+    face = (void *)0xdeadbeef;
+    hr = hvt->QueryInterface( inst, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "RD tracker decline hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = hvt->QueryInterface( inst, &IID_IReferenceTrackerTarget_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "RD tracker target decline hr %#lx face %p.\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = hvt->QueryInterface( inst, &bogus_rd_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "RD unknown QI hr %#lx face %p.\n", hr, face );
+    hr = hvt->QueryInterface( inst, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "RD null-out QI hr %#lx.\n", hr );
+
+    /* GetIids empty list, dialect RCN, BaseTrust. */
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = hvt->GetIids( inst, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "RD GetIids hr %#lx count %lu iids %p.\n",
+        hr, count, (void *)iids );
+    name = NULL;
+    hr = hvt->GetRuntimeClassName( inst, &name );
+    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.ResourceDictionary" ),
+        "RD RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( raw ) );
+    if (name) WindowsDeleteString( name );
+    level = 0xdeadbeef;
+    hr = hvt->GetTrustLevel( inst, &level );
+    ok( hr == S_OK && level == BaseTrust, "RD TL hr %#lx level %d.\n", hr, level );
+
+    /* Refcount contract: dynamic non-fixed core, shared across all faces. */
+    added = hvt->AddRef( inst );
+    ok( added == 2, "RD AddRef -> %lu.\n", added );
+    released = hvt->Release( inst );
+    ok( released == 1, "RD Release -> %lu.\n", released );
+
+    /* Second instance reuses the same static 256-slot vtbl arrays. */
+    inst2 = p_helper( 0 );
+    ok( inst2 != NULL, "RD second instance %p.\n", inst2 );
+    if (inst2)
+    {
+        const void * const *vt2 = *(const void * const * const *)inst2;
+        ok( vt2 == rawvt, "RD second instance vtbl %p/%p.\n",
+            (const void *)vt2, (const void *)rawvt );
+        IUnknown_Release( (IUnknown *)inst2 );
+    }
+    IUnknown_Release( (IUnknown *)inst );
+
+    /* Factory tracker arm vs RD object decline, fixed 2/1 refs and factory
+     * IResourceDictionary QI create-on-request path stay live. */
+    {
+        const struct test_rd_head *fvt = *(const struct test_rd_head * const *)cf;
+        face = (void *)0xdeadbeef;
+        hr = fvt->QueryInterface( cf, &IID_IReferenceTracker_wine, &face );
+        ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+            "RD factory tracker arm hr %#lx face %p.\n", hr, face );
+        if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+
+        added = fvt->AddRef( cf );
+        released = fvt->Release( cf );
+        ok( added == 2 && released == 1, "RD factory refs AddRef %lu Release %lu.\n",
+            added, released );
+
+        inst2 = (void *)0xdeadbeef;
+        hr = fvt->QueryInterface( cf, &IID_IResourceDictionary_Mcg_t, &inst2 );
+        ok( hr == S_OK && inst2 != NULL && inst2 != (void *)0xdeadbeef,
+            "RD factory create-on-QI hr %#lx inst %p.\n", hr, inst2 );
+        if (SUCCEEDED( hr ) && inst2 && inst2 != (void *)0xdeadbeef)
+        {
+            const struct test_rd_head *ovt = *(const struct test_rd_head * const *)inst2;
+            face = (void *)0xdeadbeef;
+            hr = ovt->QueryInterface( inst2, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && face == NULL,
+                "RD factory-created object tracker decline hr %#lx face %p.\n", hr, face );
+            IUnknown_Release( (IUnknown *)inst2 );
+        }
+    }
+
+    /* Empty iterator fixed singleton keeps its catch-all QI and 2/1 refs. */
+    {
+        const struct test_rd_head *ivt = *(const struct test_rd_head * const *)empty_iter;
+        out = (void *)0xdeadbeef;
+        hr = ivt->QueryInterface( empty_iter, &bogus_rd_iid, &out );
+        ok( hr == S_OK && out == empty_iter, "RD empty iter catch-all hr %#lx out %p.\n",
+            hr, out );
+        added = ivt->AddRef( empty_iter );
+        released = ivt->Release( empty_iter );
+        ok( added == 2 && released == 1, "RD empty iter refs AddRef %lu Release %lu.\n",
+            added, released );
+    }
+}
+
+static void test_WinrtCoreSwapChainPanelQi(void)
+{
+    static const GUID IID_ISwapChainPanelNative_t =
+        { 0xf92f19d2, 0x3ade, 0x45a6, { 0xa2, 0x0c, 0xf6, 0xf1, 0xea, 0x90, 0x55, 0x4b } };
+    static const GUID IID_ISwapChainPanelNative2_t =
+        { 0xd2521730, 0x6d90, 0x4ae7, { 0xaf, 0x63, 0x40, 0x09, 0x49, 0xbf, 0x6b, 0x9d } };
+    static const GUID bogus_scp_iid =
+        { 0x91c4e07f, 0x2b65, 0x4d19, { 0x86, 0xa3, 0x54, 0x07, 0xde, 0x2c, 0x70, 0x18 } };
+    struct test_scp_head
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    struct test_scp_native
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *SetSwapChain)( void *, void * );
+        HRESULT (WINAPI *SetSwapChainHandle)( void *, HANDLE );
+    };
+    typedef void *(WINAPI *p_sc_helper_fn)( UINT32 );
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    p_sc_helper_fn p_helper = NULL;
+    void *inst = NULL, *face = (void *)0xdeadbeef;
+    void *native1 = NULL, *native2 = NULL;
+    const struct test_scp_head *hvt;
+    const struct test_scp_native *nvt;
+    const WCHAR *raw;
+    ULONG count, added, released, i;
+    IID *iids;
+    HSTRING name;
+    TrustLevel level;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_helper = (p_sc_helper_fn)GetProcAddress( hmod, "uwp_test_xaml_swapchain_helper" );
+    ok( !!p_helper, "uwp_test_xaml_swapchain_helper not exported\n" );
+    if (!p_helper) return;
+    inst = p_helper( 0 );
+    ok( inst != NULL, "SwapChain helper instance %p.\n", inst );
+    if (!inst) return;
+    hvt = *(const struct test_scp_head * const *)inst;
+    ok( hvt && hvt->QueryInterface && hvt->AddRef && hvt->Release &&
+        hvt->GetIids && hvt->GetRuntimeClassName && hvt->GetTrustLevel,
+        "SwapChain object vtbl %p.\n", (void *)hvt );
+    if (!hvt || !hvt->QueryInterface) return;
+
+    /* Primary arms echo slot 0; AGILE serves IAgileObject. */
+    {
+        static const GUID *arms[] = { &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject };
+        for (i = 0; i < ARRAY_SIZE(arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = hvt->QueryInterface( inst, arms[i], &face );
+            ok( hr == S_OK && face == inst, "SwapChain arm %lu hr %#lx face %p inst %p.\n",
+                (unsigned long)i, hr, face, inst );
+            if (SUCCEEDED( hr ) && face == inst) hvt->Release( face );
+        }
+    }
+
+    /* Shared native slot: ISwapChainPanelNative and Native2 are one face. */
+    hr = hvt->QueryInterface( inst, &IID_ISwapChainPanelNative_t, &native1 );
+    ok( hr == S_OK && native1 && native1 != (void *)0xdeadbeef && native1 != inst,
+        "SwapChain native QI hr %#lx native %p inst %p.\n", hr, native1, inst );
+    hr = hvt->QueryInterface( inst, &IID_ISwapChainPanelNative2_t, &native2 );
+    ok( hr == S_OK && native2 && native2 != (void *)0xdeadbeef && native2 != inst,
+        "SwapChain native2 QI hr %#lx native2 %p inst %p.\n", hr, native2, inst );
+    ok( native1 == native2, "SwapChain native/native2 shared %p/%p.\n", native1, native2 );
+    if (native1 && native1 != (void *)0xdeadbeef)
+    {
+        nvt = *(const struct test_scp_native * const *)native1;
+        ok( nvt && nvt->QueryInterface && nvt->AddRef && nvt->Release &&
+            nvt->SetSwapChain && nvt->SetSwapChainHandle,
+            "SwapChain native vtbl %p.\n", (void *)nvt );
+        if (nvt && nvt->QueryInterface)
+        {
+            face = (void *)0xdeadbeef;
+            hr = nvt->QueryInterface( native1, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == inst, "SwapChain native->IUnknown hr %#lx face %p.\n",
+                hr, face );
+            if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+            face = (void *)0xdeadbeef;
+            hr = nvt->QueryInterface( native1, &IID_ISwapChainPanelNative_t, &face );
+            ok( hr == S_OK && face == native1, "SwapChain native->native hr %#lx face %p.\n",
+                hr, face );
+            if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+            hr = nvt->SetSwapChain( native1, NULL );
+            ok( hr == S_OK, "SwapChain SetSwapChain NULL hr %#lx.\n", hr );
+            hr = nvt->SetSwapChainHandle( native1, (HANDLE)0x1234 );
+            ok( hr == S_OK, "SwapChain SetSwapChainHandle hr %#lx.\n", hr );
+        }
+        IUnknown_Release( (IUnknown *)native1 );
+    }
+    if (native2 && native2 != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)native2 );
+
+    /* Tracker arm stays after primary/native arms and answers the combase
+     * tracker IID; unknown IIDs still fall through to E_NOINTERFACE. */
+    face = (void *)0xdeadbeef;
+    hr = hvt->QueryInterface( inst, &IID_IReferenceTracker_wine, &face );
+    ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+        "SwapChain object tracker arm hr %#lx face %p.\n", hr, face );
+    if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+    face = (void *)0xdeadbeef;
+    hr = hvt->QueryInterface( inst, &bogus_scp_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "SwapChain unknown QI hr %#lx face %p.\n", hr, face );
+    hr = hvt->QueryInterface( inst, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "SwapChain null-out QI hr %#lx.\n", hr );
+
+    /* GetIids stub, class name and trust-level quirks. */
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = hvt->GetIids( inst, &count, &iids );
+    ok( hr == E_NOTIMPL, "SwapChain object GetIids stub hr %#lx.\n", hr );
+    name = NULL;
+    hr = hvt->GetRuntimeClassName( inst, &name );
+    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Controls.SwapChainPanel" ),
+        "SwapChain RCN hr %#lx raw %s.\n", hr, wine_dbgstr_w( raw ) );
+    if (name) WindowsDeleteString( name );
+    level = 0xdeadbeef;
+    hr = hvt->GetTrustLevel( inst, &level );
+    ok( hr == S_OK && level == BaseTrust, "SwapChain TL hr %#lx level %d.\n", hr, level );
+    hr = hvt->GetTrustLevel( inst, NULL );
+    ok( hr == E_POINTER, "SwapChain TL NULL hr %#lx.\n", hr );
+
+    /* Dynamic refcount: 1 -> AddRef 2 -> Release 1 -> final Release frees. */
+    added = hvt->AddRef( inst );
+    ok( added == 2, "SwapChain AddRef -> %lu.\n", added );
+    released = hvt->Release( inst );
+    ok( released == 1, "SwapChain Release -> %lu.\n", released );
+    released = hvt->Release( inst );
+    ok( released == 0, "SwapChain final Release -> %lu.\n", released );
+}
+
 /* Phase A2b: core_input.c mouse_dev, controls_text_grid.c uwp_tdoc and
  * uwp_brush.c uwp_lis_args fixed singletons moved to winrt_object.h flat
  * slots.  Pins arms, declinature, GetIids stub, RCN/TL, fixed 2/1 refs and
@@ -18630,6 +19050,8 @@ START_TEST(xaml)
     test_WinrtCoreFixedSingletons();
     test_WinrtCoreResourceDictFactory();
     test_WinrtCoreSwapChainFactoryFaces();
+    test_WinrtCoreResourceDictQi();
+    test_WinrtCoreSwapChainPanelQi();
     test_WinrtCorePointerAndTextDocQIs();
     test_WinrtCoreBoxedValueQIs();
     test_WinrtCoreStaticsControlsQIs();

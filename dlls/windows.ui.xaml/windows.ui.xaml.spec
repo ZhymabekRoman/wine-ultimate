@@ -129,3 +129,5 @@
 # test hook: Application/view helper objects (Phase D2)
 @ stdcall uwp_test_xaml_app_helper(long)
 @ stdcall uwp_test_xaml_frame_helper(long)
+@ stdcall uwp_test_xaml_rd_helper(long)
+@ stdcall uwp_test_xaml_swapchain_helper(long)

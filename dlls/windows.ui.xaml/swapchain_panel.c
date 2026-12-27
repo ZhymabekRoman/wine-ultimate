@@ -30,6 +30,18 @@ struct swapchain_panel
     HANDLE swapchain_handle;
 };
 
+/* Phase D4: the SwapChainPanel object keeps its frozen face layout; its dynamic
+ * instances run QI/refcount through a trailing winrt_object.h flat core inside
+ * a file-local container.  Slot 0 is the canonical IInspectable face and the
+ * shared ISwapChainPanelNative/Native2 slot is served at its raw vtbl-pointer
+ * field offset, so the combase tracker arm keeps its historical position after
+ * the primary/native arms. */
+struct swapchain_panel_ext
+{
+    struct swapchain_panel panel;
+    struct winrt_obj core;
+};
+
 static inline struct swapchain_panel *impl_from_IInspectable( IInspectable *iface )
 {
     return CONTAINING_RECORD( iface, struct swapchain_panel, IInspectable_iface );
@@ -39,43 +51,60 @@ static inline struct swapchain_panel *impl_from_ISwapChainPanelNative2( ISwapCha
 {
     return CONTAINING_RECORD( iface, struct swapchain_panel, ISwapChainPanelNative2_iface );
 }
+static inline struct swapchain_panel_ext *swapchain_panel_ext_from_panel( struct swapchain_panel *impl )
+{
+    return CONTAINING_RECORD( impl, struct swapchain_panel_ext, panel );
+}
+
+static void WINAPI swapchain_panel_destroy( struct winrt_obj *obj )
+{
+    struct swapchain_panel_ext *ext = CONTAINING_RECORD( obj, struct swapchain_panel_ext, core );
+    struct swapchain_panel *impl = &ext->panel;
+
+    if (impl->swapchain)
+        IDXGISwapChain_Release( impl->swapchain );
+    free( ext );
+}
+
+static const struct winrt_flat_face_entry swapchain_panel_faces[] =
+{
+    { &IID_IInspectable, offsetof( struct swapchain_panel, IInspectable_iface ) },
+    { &IID_ISwapChainPanelNative, offsetof( struct swapchain_panel, ISwapChainPanelNative2_iface ) },
+    { &IID_ISwapChainPanelNative2, offsetof( struct swapchain_panel, ISwapChainPanelNative2_iface ) },
+};
+static const struct winrt_type swapchain_panel_type =
+{
+    "Windows.UI.Xaml.Controls.SwapChainPanel",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate: factory ActivateInstance stays hand-written */
+    swapchain_panel_destroy,
+    NULL,   /* reject_iids: historical combase tracker arm preserved */
+    0,
+    swapchain_panel_faces,
+    ARRAY_SIZE( swapchain_panel_faces ),
+};
 
 static HRESULT WINAPI swapchain_panel_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
     struct swapchain_panel *impl = impl_from_IInspectable( iface );
+    struct swapchain_panel_ext *ext = swapchain_panel_ext_from_panel( impl );
+    HRESULT hr;
 
     TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
 
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = &impl->IInspectable_iface;
-        IInspectable_AddRef( *out );
-        return S_OK;
-    }
-
-    if (IsEqualGUID( iid, &IID_ISwapChainPanelNative ) ||
-        IsEqualGUID( iid, &IID_ISwapChainPanelNative2 ))
-    {
-        *out = &impl->ISwapChainPanelNative2_iface;
-        IInspectable_AddRef( (IInspectable *)&impl->IInspectable_iface );
-        return S_OK;
-    }
-
-    {
-        HRESULT hr = winrt_tracker_face_qi( iface, iid, out );
-        if (hr != E_NOINTERFACE) return hr;
-    }
-    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    hr = winrt_obj_qi( &ext->core, iface, iid, out );
+    if (hr == E_NOINTERFACE)
+        FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
+    return hr;
 }
 
 static ULONG WINAPI swapchain_panel_AddRef( IInspectable *iface )
 {
     struct swapchain_panel *impl = impl_from_IInspectable( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    struct swapchain_panel_ext *ext = swapchain_panel_ext_from_panel( impl );
+    ULONG ref = winrt_obj_addref( &ext->core );
     TRACE( "iface %p increasing refcount to %lu.\n", iface, ref );
     return ref;
 }
@@ -83,14 +112,9 @@ static ULONG WINAPI swapchain_panel_AddRef( IInspectable *iface )
 static ULONG WINAPI swapchain_panel_Release( IInspectable *iface )
 {
     struct swapchain_panel *impl = impl_from_IInspectable( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    struct swapchain_panel_ext *ext = swapchain_panel_ext_from_panel( impl );
+    ULONG ref = winrt_obj_release( &ext->core );
     TRACE( "iface %p decreasing refcount to %lu.\n", iface, ref );
-    if (!ref)
-    {
-        if (impl->swapchain)
-            IDXGISwapChain_Release( impl->swapchain );
-        free( impl );
-    }
     return ref;
 }
 
@@ -175,6 +199,25 @@ static const struct ISwapChainPanelNative2Vtbl panel_native_vtbl =
     panel_native_SetSwapChain,
     panel_native_SetSwapChainHandle,
 };
+
+static HRESULT swapchain_panel_create( IInspectable **instance )
+{
+    struct swapchain_panel_ext *ext;
+    struct swapchain_panel *impl;
+
+    if (!instance) return E_POINTER;
+
+    ext = calloc( 1, sizeof(*ext) );
+    if (!ext) return E_OUTOFMEMORY;
+
+    impl = &ext->panel;
+    impl->IInspectable_iface.lpVtbl = &swapchain_panel_vtbl;
+    impl->ISwapChainPanelNative2_iface.lpVtbl = &panel_native_vtbl;
+    winrt_obj_init_flat_refs( &ext->core, &swapchain_panel_type, &impl->IInspectable_iface, 1 );
+
+    *instance = &impl->IInspectable_iface;
+    return S_OK;
+}
 
 struct swapchain_panel_factory
 {
@@ -263,21 +306,9 @@ static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLev
 
 static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
 {
-    struct swapchain_panel *impl;
-
     TRACE( "iface %p, instance %p.\n", iface, instance );
 
-    if (!instance) return E_POINTER;
-
-    impl = calloc( 1, sizeof(*impl) );
-    if (!impl) return E_OUTOFMEMORY;
-
-    impl->IInspectable_iface.lpVtbl = &swapchain_panel_vtbl;
-    impl->ISwapChainPanelNative2_iface.lpVtbl = &panel_native_vtbl;
-    impl->ref = 1;
-
-    *instance = &impl->IInspectable_iface;
-    return S_OK;
+    return swapchain_panel_create( instance );
 }
 
 static const struct IActivationFactoryVtbl factory_vtbl =
@@ -347,4 +378,14 @@ void swapchain_panel_objects_init( void )
 void * WINAPI uwp_test_swapchain_panel_factory( void )
 {
     return (void *)&swapchain_panel_factory_obj.IActivationFactory_iface;
+}
+
+void * WINAPI uwp_test_xaml_swapchain_helper( UINT32 kind )
+{
+    IInspectable *inst = NULL;
+    HRESULT hr;
+
+    if (kind) return NULL;
+    hr = swapchain_panel_create( &inst );
+    return SUCCEEDED(hr) ? inst : NULL;
 }

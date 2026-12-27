@@ -43,6 +43,8 @@ static const GUID IID_IMap_Object_Object_Old =
     { 0x9f03235a, 0xf3e2, 0x5cbe, { 0x81, 0x22, 0x21, 0xf7, 0xf4, 0xda, 0xd6, 0xf6 } };
 static const GUID IID_IMapView_Object_Object_Old =
     { 0x28cb687b, 0xca64, 0x5c58, { 0xa0, 0xc5, 0xee, 0x73, 0x50, 0x15, 0x10, 0xc2 } };
+static const GUID IID_IIterable_KVP_Object_Object =
+    { 0x33ac68f0, 0x1084, 0x529a, { 0x8a, 0x17, 0x4e, 0x7c, 0x8a, 0xdb, 0x7a, 0x0c } };
 
 struct xaml_resource_dictionary
 {
@@ -55,6 +57,19 @@ struct xaml_resource_dictionary
     IInspectable *merged_dicts;
     IInspectable *theme_dicts;
     IInspectable *source_uri;
+};
+
+/* Phase D4: the ResourceDictionary object keeps its frozen face layout and
+ * 256-slot custom vtbls; its dynamic instances run QI/refcount through a
+ * trailing winrt_object.h flat core inside a file-local container.  The flat
+ * slots are the three embedded IInspectable faces (primary IInspectable,
+ * IMap, IIterable); the per-instance tracker hook declines every tracker arm,
+ * preserving the historical no-tracker behavior, while the factory keeps its
+ * combase tracker arm. */
+struct xaml_resource_dictionary_ext
+{
+    struct xaml_resource_dictionary rd;
+    struct winrt_obj core;
 };
 
 static WCHAR *rd_key_to_wstr( void *key )
@@ -109,6 +124,59 @@ static inline struct xaml_resource_dictionary *impl_from_rd_iter( void *iface )
 {
     return CONTAINING_RECORD( iface, struct xaml_resource_dictionary, IIterable_iface );
 }
+static inline struct xaml_resource_dictionary_ext *rd_ext_from_rd( struct xaml_resource_dictionary *impl )
+{
+    return CONTAINING_RECORD( impl, struct xaml_resource_dictionary_ext, rd );
+}
+
+static HRESULT WINAPI rd_tracker_face( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    /* No winrt_tracker_face_qi arm on the resource dictionary object: the combase
+     * tracker face handed to the app's RCW failfasts 0x80004005 (cycle 54,
+     * c54v2gate1: rd_QueryInterface {11d3b13a} then RaiseFailFastException). */
+    (void)obj;
+    (void)iid;
+    (void)out;
+    return E_NOINTERFACE;
+}
+
+static void WINAPI rd_destroy( struct winrt_obj *obj )
+{
+    struct xaml_resource_dictionary_ext *ext = CONTAINING_RECORD( obj, struct xaml_resource_dictionary_ext, core );
+    struct xaml_resource_dictionary *impl = &ext->rd;
+
+    if (impl->merged_dicts) IInspectable_Release( impl->merged_dicts );
+    if (impl->theme_dicts) IInspectable_Release( impl->theme_dicts );
+    if (impl->source_uri) IInspectable_Release( impl->source_uri );
+    free( ext );
+}
+
+static const struct winrt_flat_face_entry rd_faces[] =
+{
+    { &IID_IResourceDictionary_UWP, offsetof( struct xaml_resource_dictionary, IInspectable_iface ) },
+    { &IID_IResourceDictionary_WinUI, offsetof( struct xaml_resource_dictionary, IInspectable_iface ) },
+    { &IID_IResourceDictionary_Mcg, offsetof( struct xaml_resource_dictionary, IInspectable_iface ) },
+    { &IID_IPropertySet, offsetof( struct xaml_resource_dictionary, IInspectable_iface ) },
+    { &IID_IDictionary_Object_Object, offsetof( struct xaml_resource_dictionary, IMap_iface ) },
+    { &IID_IMap_Object_Object_WinUI, offsetof( struct xaml_resource_dictionary, IMap_iface ) },
+    { &IID_IMapView_Object_Object_WinUI, offsetof( struct xaml_resource_dictionary, IMap_iface ) },
+    { &IID_IMap_Object_Object_Old, offsetof( struct xaml_resource_dictionary, IMap_iface ) },
+    { &IID_IMapView_Object_Object_Old, offsetof( struct xaml_resource_dictionary, IMap_iface ) },
+    { &IID_IIterable_KVP_Object_Object, offsetof( struct xaml_resource_dictionary, IIterable_iface ) },
+};
+static const struct winrt_type rd_type =
+{
+    "Windows.UI.Xaml.ResourceDictionary",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate: factory helpers keep their create bodies */
+    rd_destroy,
+    NULL,   /* reject_iids: the per-instance tracker hook declines all arms */
+    0,
+    rd_faces,
+    ARRAY_SIZE( rd_faces ),
+};
 
 static HRESULT WINAPI rd_generic_slot( void *iface, ... )
 {
@@ -162,61 +230,26 @@ static ULONG WINAPI rd_iter_Release( void *iface )
 static HRESULT WINAPI rd_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
     struct xaml_resource_dictionary *impl = impl_from_rd( iface );
-    static const GUID IID_IIterable_KVP_Object_Object =
-        { 0x33ac68f0, 0x1084, 0x529a, { 0x8a, 0x17, 0x4e, 0x7c, 0x8a, 0xdb, 0x7a, 0x0c } };
+    struct xaml_resource_dictionary_ext *ext = rd_ext_from_rd( impl );
+    HRESULT hr;
+
     TRACE( "rd_QueryInterface %p, iid %s\n", iface, debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IPropertySet ) ||
-        IsEqualGUID( iid, &IID_IResourceDictionary_WinUI ) ||
-        IsEqualGUID( iid, &IID_IResourceDictionary_UWP ) ||
-        IsEqualGUID( iid, &IID_IResourceDictionary_Mcg ))
-    {
-        *out = &impl->IInspectable_iface;
-        rd_AddRef( iface );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IDictionary_Object_Object ) ||
-        IsEqualGUID( iid, &IID_IMap_Object_Object_WinUI ) ||
-        IsEqualGUID( iid, &IID_IMapView_Object_Object_WinUI ) ||
-        IsEqualGUID( iid, &IID_IMap_Object_Object_Old ) ||
-        IsEqualGUID( iid, &IID_IMapView_Object_Object_Old ))
-    {
-        *out = &impl->IMap_iface;
-        rd_AddRef( iface );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IIterable_KVP_Object_Object ))
-    {
-        *out = &impl->IIterable_iface;
-        rd_AddRef( iface );
-        return S_OK;
-    }
-    /* No winrt_tracker_face_qi arm on the resource dictionary object: the combase
-     * tracker face handed to the app's RCW failfasts 0x80004005 (cycle 54,
-     * c54v2gate1: rd_QueryInterface {11d3b13a} then RaiseFailFastException). */
-    TRACE( "rd_QueryInterface iid %s not implemented, returning E_NOINTERFACE\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    hr = winrt_obj_qi( &ext->core, iface, iid, out );
+    if (hr == E_NOINTERFACE)
+        TRACE( "rd_QueryInterface iid %s not implemented, returning E_NOINTERFACE\n", debugstr_guid( iid ) );
+    return hr;
 }
 static ULONG WINAPI rd_AddRef( IInspectable *iface )
 {
     struct xaml_resource_dictionary *impl = impl_from_rd( iface );
-    return InterlockedIncrement( &impl->ref );
+    struct xaml_resource_dictionary_ext *ext = rd_ext_from_rd( impl );
+    return winrt_obj_addref( &ext->core );
 }
 static ULONG WINAPI rd_Release( IInspectable *iface )
 {
     struct xaml_resource_dictionary *impl = impl_from_rd( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->merged_dicts) IInspectable_Release( impl->merged_dicts );
-        if (impl->theme_dicts) IInspectable_Release( impl->theme_dicts );
-        if (impl->source_uri) IInspectable_Release( impl->source_uri );
-        free( impl );
-    }
-    return ref;
+    struct xaml_resource_dictionary_ext *ext = rd_ext_from_rd( impl );
+    return winrt_obj_release( &ext->core );
 }
 
 static HRESULT WINAPI rd_get_MergedDictionaries( void *iface, void **value )
@@ -478,13 +511,16 @@ static const void *rd_iter_vtbl[] =
 
 HRESULT xaml_resource_dictionary_create( void **out )
 {
+    struct xaml_resource_dictionary_ext *ext;
     struct xaml_resource_dictionary *impl;
     if (!out) return E_POINTER;
-    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
+    if (!(ext = calloc( 1, sizeof(*ext) ))) return E_OUTOFMEMORY;
+    impl = &ext->rd;
     impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)rd_vtbl;
     impl->IMap_iface.lpVtbl = (const struct IInspectableVtbl *)rd_map_vtbl;
     impl->IIterable_iface.lpVtbl = (const struct IInspectableVtbl *)rd_iter_vtbl;
-    impl->ref = 1;
+    winrt_obj_init_flat_refs( &ext->core, &rd_type, &impl->IInspectable_iface, 1 );
+    ext->core.tracker_face = rd_tracker_face;
     *out = &impl->IInspectable_iface;
     return S_OK;
 }
@@ -621,4 +657,20 @@ void * WINAPI uwp_test_rd_factory( void )
 void * WINAPI uwp_test_rd_empty_iter( void )
 {
     return (void *)&rd_empty_iter_obj.lpVtbl;
+}
+
+void * WINAPI uwp_test_xaml_rd_helper( UINT32 kind )
+{
+    IInspectable *inst = NULL;
+    HRESULT hr;
+
+    switch (kind)
+    {
+    case 0:
+        hr = xaml_resource_dictionary_create( (void **)&inst );
+        break;
+    default:
+        return NULL;
+    }
+    return SUCCEEDED(hr) ? inst : NULL;
 }
