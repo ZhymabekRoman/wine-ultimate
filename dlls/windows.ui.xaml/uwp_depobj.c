@@ -1607,11 +1607,9 @@ static void uwp_setval_fire_metadata_cb( struct uwp_element *impl, void *dp,
     }
     if (!cb || (!*old_val && !val)) return;
 
-    args = calloc( 1, sizeof(*args) );
+    args = uwp_dp_changed_args_create();
     if (!args) return;
     sender = impl->outer ? impl->outer : &impl->IInspectable_iface;
-    args->vtbl = dp_changed_args_vtbl;
-    args->ref = 1;
     args->dp = dp;
     xaml_dp_addref( dp );
     args->old_val = *old_val;

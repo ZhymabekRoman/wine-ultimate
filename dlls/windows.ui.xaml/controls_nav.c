@@ -37,25 +37,47 @@ static const GUID *const uwp_nav_args_reject_iids[] =
 struct uwp_nav_args
 {
     const void **vtbl;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     IInspectable *item;
+};
+
+/* Hidden tail wrapper: the catch-all projected face (uwp_nav_args_QI in
+ * uwp_framework_element.c) keeps its historical S_OK-for-anything behavior;
+ * only the refcount/destroy move to the winrt_object control block. */
+struct uwp_nav_args_wrap
+{
+    struct uwp_nav_args args;
+    struct winrt_obj core;
+};
+static struct winrt_obj *nav_args_core( struct uwp_nav_args *a )
+{
+    return &CONTAINING_RECORD( a, struct uwp_nav_args_wrap, args )->core;
+}
+static void WINAPI uwp_nav_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_nav_args_wrap *w = CONTAINING_RECORD( obj, struct uwp_nav_args_wrap, core );
+    if (w->args.item) IInspectable_Release( w->args.item );
+    free( w );
+}
+static const struct winrt_type uwp_nav_args_type =
+{
+    "Windows.UI.Xaml.Controls.NavigationViewItemInvokedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_nav_args_destroy,
+    NULL, 0,
+    NULL, 0,
 };
 
 ULONG WINAPI uwp_nav_args_AddRef( void *iface )
 {
-    struct uwp_nav_args *a = iface;
-    return InterlockedIncrement( &a->ref );
+    struct uwp_nav_args *a = (struct uwp_nav_args *)iface;
+    return winrt_obj_addref( nav_args_core( a ) );
 }
 static ULONG WINAPI uwp_nav_args_Release( void *iface )
 {
-    struct uwp_nav_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->item) IInspectable_Release( a->item );
-        free( a );
-    }
-    return r;
+    struct uwp_nav_args *a = (struct uwp_nav_args *)iface;
+    return winrt_obj_release( nav_args_core( a ) );
 }
 static HRESULT WINAPI uwp_nav_args_get_IsSettingsSelected( void *iface, boolean *val )
 {
@@ -98,6 +120,18 @@ static const void *uwp_nav_args_vtbl[16] =
     [10 ... 15] = uwp_generic_noop,
 };
 
+static struct uwp_nav_args *uwp_nav_args_create( IInspectable *item )
+{
+    struct uwp_nav_args_wrap *w = calloc( 1, sizeof(*w) );
+    if (!w) return NULL;
+    w->args.vtbl = uwp_nav_args_vtbl;
+    w->args.ref = 1;
+    winrt_obj_init_flat_refs( &w->core, &uwp_nav_args_type, (void *)&w->args.vtbl, 1 );
+    w->args.item = item;
+    if (item) IInspectable_AddRef( item );
+    return &w->args;
+}
+
 struct uwp_element *uwp_nav_find_item( struct uwp_element *el, int depth );
 
 void uwp_nav_fire( struct uwp_element *el, struct xaml_event_registry *reg,
@@ -110,12 +144,8 @@ void uwp_nav_fire( struct uwp_element *el, struct xaml_event_registry *reg,
 
     n = xaml_event_registry_snapshot_alloc( reg, &handlers );
     if (!n) return;
-    args = calloc( 1, sizeof(*args) );
+    args = uwp_nav_args_create( item );
     if (!args) { free( handlers ); return; }
-    args->vtbl = uwp_nav_args_vtbl;
-    args->ref = 1;
-    args->item = item;
-    if (args->item) IInspectable_AddRef( args->item );
     for (i = 0; i < n; i++)
     {
         struct xaml_event_handler *h = (struct xaml_event_handler *)handlers[i];
@@ -1680,6 +1710,11 @@ void * WINAPI uwp_test_nav_args( long kind, void *owned1, void *owned2 )
         struct uwp_sel_changed_args *a = uwp_sel_args_create( (IInspectable *)owned1,
                                                               (IInspectable *)owned2 );
         return a ? &a->IInspectable_iface : NULL;
+    }
+    case 2:
+    {
+        struct uwp_nav_args *a = uwp_nav_args_create( (IInspectable *)owned1 );
+        return a ? (void *)a : NULL;
     }
     default:
         return NULL;

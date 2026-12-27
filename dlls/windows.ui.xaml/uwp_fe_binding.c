@@ -462,43 +462,53 @@ IInspectable *uwp_invoke_value_converter( struct uwp_element *bel, IInspectable 
 struct uwp_cmd_can_exec_handler
 {
     const void *vtbl;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     IWeakReference *weak_btn;
+    struct winrt_obj core;
 };
-
+static const GUID IID_EventHandler_UWP =
+    { 0x9de1c535, 0x6ae1, 0x11e0, { 0x84, 0xe1, 0x18, 0xa9, 0x05, 0xbc, 0xc5, 0x3f } };
+static const GUID *const cmd_ce_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static void WINAPI cmd_ce_destroy( struct winrt_obj *obj )
+{
+    struct uwp_cmd_can_exec_handler *h = CONTAINING_RECORD( obj, struct uwp_cmd_can_exec_handler, core );
+    if (h->weak_btn) IWeakReference_Release( h->weak_btn );
+    free( h );
+}
+static const struct winrt_flat_face_entry cmd_ce_faces[] =
+{
+    { &IID_IEventHandler_IInspectable, offsetof( struct uwp_cmd_can_exec_handler, vtbl ) },
+    { &IID_EventHandler_UWP, offsetof( struct uwp_cmd_can_exec_handler, vtbl ) },
+};
+static const struct winrt_type cmd_ce_type =
+{
+    "Windows.UI.Xaml.EventHandler",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, cmd_ce_destroy,
+    cmd_ce_reject_iids, ARRAY_SIZE( cmd_ce_reject_iids ),
+    cmd_ce_faces, ARRAY_SIZE( cmd_ce_faces ),
+};
 static HRESULT WINAPI cmd_ce_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IEventHandler_IInspectable =
-        { 0xc50898f6, 0xc536, 0x5f47, { 0x85, 0x83, 0x8b, 0x2c, 0x24, 0x38, 0xa1, 0x3b } };
-    static const GUID IID_EventHandler_UWP =
-        { 0x9de1c535, 0x6ae1, 0x11e0, { 0x84, 0xe1, 0x18, 0xa9, 0x05, 0xbc, 0xc5, 0x3f } };
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IEventHandler_IInspectable ) ||
-        IsEqualGUID( iid, &IID_EventHandler_UWP ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct uwp_cmd_can_exec_handler *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_cmd_can_exec_handler *h = CONTAINING_RECORD( iface, struct uwp_cmd_can_exec_handler, vtbl );
+    return winrt_obj_qi( &h->core, iface, iid, out );
 }
 static ULONG WINAPI cmd_ce_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_cmd_can_exec_handler *)iface)->ref );
+    struct uwp_cmd_can_exec_handler *h = CONTAINING_RECORD( iface, struct uwp_cmd_can_exec_handler, vtbl );
+    return winrt_obj_addref( &h->core );
 }
 static ULONG WINAPI cmd_ce_Release( void *iface )
 {
-    struct uwp_cmd_can_exec_handler *h = iface;
-    ULONG r = InterlockedDecrement( &h->ref );
-    if (!r)
-    {
-        if (h->weak_btn) IWeakReference_Release( h->weak_btn );
-        free( h );
-    }
-    return r;
+    struct uwp_cmd_can_exec_handler *h = CONTAINING_RECORD( iface, struct uwp_cmd_can_exec_handler, vtbl );
+    return winrt_obj_release( &h->core );
 }
 static HRESULT WINAPI cmd_ce_Invoke( void *iface, void *sender, void *args )
 {
@@ -513,6 +523,16 @@ static HRESULT WINAPI cmd_ce_Invoke( void *iface, void *sender, void *args )
     return S_OK;
 }
 static const void *g_cmd_ce_vtbl[] = { cmd_ce_QI, cmd_ce_AddRef, cmd_ce_Release, cmd_ce_Invoke };
+
+void * WINAPI uwp_test_cmd_handler( void *weak )
+{
+    struct uwp_cmd_can_exec_handler *h = calloc( 1, sizeof(*h) );
+    if (!h) return NULL;
+    h->vtbl = g_cmd_ce_vtbl;
+    winrt_obj_init_flat_refs( &h->core, &cmd_ce_type, (void *)&h->vtbl, 1 );
+    h->weak_btn = (IWeakReference *)weak;
+    return (void *)h;
+}
 
 void uwp_sync_command_can_execute( struct uwp_element *btn )
 {
@@ -534,7 +554,7 @@ void uwp_sync_command_can_execute( struct uwp_element *btn )
             {
                 const struct abi_command_full *acf = (const struct abi_command_full *)cmd_iface;
                 h->vtbl = g_cmd_ce_vtbl;
-                h->ref = 1;
+                winrt_obj_init_flat_refs( &h->core, &cmd_ce_type, (void *)&h->vtbl, 1 );
                 h->weak_btn = wr;
                 sa->cmd_can_exec_handler = (IInspectable *)h;
                 if (acf->lpVtbl->add_CanExecuteChanged)

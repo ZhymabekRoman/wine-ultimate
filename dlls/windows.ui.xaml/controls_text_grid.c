@@ -1294,7 +1294,7 @@ struct uwp_ink_presenter
     const void *vtbl_stroke_in;
     const void *vtbl_proc_cfg;
     const void *vtbl_sync;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     boolean is_input_enabled;
     UINT32 input_device_types;
     INT32 proc_mode;
@@ -1302,6 +1302,32 @@ struct uwp_ink_presenter
     INT32 high_contrast;
     IInspectable *stroke_container;
     IInspectable *default_attrs;
+    struct winrt_obj core;
+};
+static void WINAPI uwp_inkp_destroy( struct winrt_obj *obj )
+{
+    struct uwp_ink_presenter *p = CONTAINING_RECORD( obj, struct uwp_ink_presenter, core );
+    if (p->stroke_container) IInspectable_Release( p->stroke_container );
+    if (p->default_attrs) IInspectable_Release( p->default_attrs );
+    free( p );
+}
+static const struct winrt_flat_face_entry uwp_inkp_faces[] =
+{
+    { &IID_IInkPresenter_UWP, offsetof( struct uwp_ink_presenter, vtbl1 ) },
+    { &IID_IInkPresenter2_UWP, offsetof( struct uwp_ink_presenter, vtbl2 ) },
+    { &IID_IInkUnprocessedInput_UWP, offsetof( struct uwp_ink_presenter, vtbl_unproc ) },
+    { &IID_IInkStrokeInput_UWP, offsetof( struct uwp_ink_presenter, vtbl_stroke_in ) },
+    { &IID_IInkInputProcessingConfiguration_UWP, offsetof( struct uwp_ink_presenter, vtbl_proc_cfg ) },
+    { &IID_IInkSynchronizer_UWP, offsetof( struct uwp_ink_presenter, vtbl_sync ) },
+};
+static const struct winrt_type uwp_inkp_type =
+{
+    "Windows.UI.Input.Inking.InkPresenter",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_inkp_destroy,
+    NULL, 0,
+    uwp_inkp_faces, ARRAY_SIZE( uwp_inkp_faces ),
 };
 
 static const void *uwp_inkp1_vtbl[];
@@ -1326,10 +1352,11 @@ static HRESULT WINAPI uwp_inkp_QI( void *iface, REFIID iid, void **out )
 {
     struct uwp_ink_presenter *p = uwp_inkp_from_iface( iface );
     const void *vt = *(const void **)iface;
+    if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IAgileObject ))
     {
-        *out = iface;
+        *out = winrt_obj_primary_face( &p->core, iface );
     }
     else if (IsEqualGUID( iid, &IID_IInkPresenter_UWP ))
         *out = &p->vtbl1;
@@ -1348,21 +1375,18 @@ static HRESULT WINAPI uwp_inkp_QI( void *iface, REFIID iid, void **out )
         *out = NULL;
         return E_NOINTERFACE;
     }
-    InterlockedIncrement( &p->ref );
+    winrt_obj_addref( &p->core );
     return S_OK;
 }
-static ULONG WINAPI uwp_inkp_AddRef( void *iface ) { return InterlockedIncrement( &uwp_inkp_from_iface( iface )->ref ); }
+static ULONG WINAPI uwp_inkp_AddRef( void *iface )
+{
+    struct uwp_ink_presenter *p = uwp_inkp_from_iface( iface );
+    return winrt_obj_addref( &p->core );
+}
 static ULONG WINAPI uwp_inkp_Release( void *iface )
 {
     struct uwp_ink_presenter *p = uwp_inkp_from_iface( iface );
-    ULONG r = InterlockedDecrement( &p->ref );
-    if (!r)
-    {
-        if (p->stroke_container) IInspectable_Release( p->stroke_container );
-        if (p->default_attrs) IInspectable_Release( p->default_attrs );
-        free( p );
-    }
-    return r;
+    return winrt_obj_release( &p->core );
 }
 static HRESULT WINAPI uwp_inkp_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI uwp_inkp_GetRCN( void *iface, HSTRING *n )
@@ -1379,7 +1403,7 @@ static HRESULT WINAPI uwp_inkp_get_UnprocessedInput( void *iface, void **out )
 {
     struct uwp_ink_presenter *p = uwp_inkp_from_iface( iface );
     if (!out) return E_POINTER;
-    InterlockedIncrement( &p->ref );
+    winrt_obj_addref( &p->core );
     *out = &p->vtbl_unproc;
     return S_OK;
 }
@@ -1387,7 +1411,7 @@ static HRESULT WINAPI uwp_inkp_get_StrokeInput( void *iface, void **out )
 {
     struct uwp_ink_presenter *p = uwp_inkp_from_iface( iface );
     if (!out) return E_POINTER;
-    InterlockedIncrement( &p->ref );
+    winrt_obj_addref( &p->core );
     *out = &p->vtbl_stroke_in;
     return S_OK;
 }
@@ -1395,7 +1419,7 @@ static HRESULT WINAPI uwp_inkp_get_InputProcessingConfiguration( void *iface, vo
 {
     struct uwp_ink_presenter *p = uwp_inkp_from_iface( iface );
     if (!out) return E_POINTER;
-    InterlockedIncrement( &p->ref );
+    winrt_obj_addref( &p->core );
     *out = &p->vtbl_proc_cfg;
     return S_OK;
 }
@@ -1455,7 +1479,7 @@ static HRESULT WINAPI uwp_inkp_ActivateCustomDrying( void *iface, void **out )
 {
     struct uwp_ink_presenter *p = uwp_inkp_from_iface( iface );
     if (!out) return E_POINTER;
-    InterlockedIncrement( &p->ref );
+    winrt_obj_addref( &p->core );
     *out = &p->vtbl_sync;
     return S_OK;
 }
@@ -1466,7 +1490,7 @@ static HRESULT WINAPI uwp_inkp2_get_InputConfiguration( void *iface, void **out 
 {
     struct uwp_ink_presenter *p = uwp_inkp_from_iface( iface );
     if (!out) return E_POINTER;
-    InterlockedIncrement( &p->ref );
+    winrt_obj_addref( &p->core );
     *out = &p->vtbl_proc_cfg;
     return S_OK;
 }
@@ -1474,7 +1498,7 @@ static HRESULT WINAPI uwp_inkp_sub_get_InkPresenter( void *iface, void **out )
 {
     struct uwp_ink_presenter *p = uwp_inkp_from_iface( iface );
     if (!out) return E_POINTER;
-    InterlockedIncrement( &p->ref );
+    winrt_obj_addref( &p->core );
     *out = &p->vtbl1;
     return S_OK;
 }
@@ -1560,6 +1584,7 @@ static HRESULT WINAPI uwp_inkcanvas_get_InkPresenter( void *iface, void **out )
         p->vtbl_proc_cfg = uwp_inkp_proccfg_vtbl;
         p->vtbl_sync = uwp_inkp_sync_vtbl;
         p->ref = 1;
+        winrt_obj_init_flat_refs( &p->core, &uwp_inkp_type, (void *)&p->vtbl1, 1 );
         p->is_input_enabled = TRUE;
         p->input_device_types = 4; /* Pen */
         p->proc_mode = 1; /* Inking */
@@ -1581,3 +1606,31 @@ const void *uwp_inkcanvas_vtbl[16] =
     [6] = uwp_inkcanvas_get_InkPresenter,
     [7 ... 15] = uwp_generic_noop,
 };
+
+void * WINAPI uwp_test_ink_presenter_args( void *owned_stroke, void *owned_attrs )
+{
+    struct uwp_ink_presenter *p = calloc( 1, sizeof(*p) );
+    if (!p) return NULL;
+    p->vtbl1 = uwp_inkp1_vtbl;
+    p->vtbl2 = uwp_inkp2_vtbl;
+    p->vtbl_unproc = uwp_inkp_unproc_vtbl;
+    p->vtbl_stroke_in = uwp_inkp_strokein_vtbl;
+    p->vtbl_proc_cfg = uwp_inkp_proccfg_vtbl;
+    p->vtbl_sync = uwp_inkp_sync_vtbl;
+    p->ref = 1;
+    winrt_obj_init_flat_refs( &p->core, &uwp_inkp_type, (void *)&p->vtbl1, 1 );
+    p->is_input_enabled = TRUE;
+    p->input_device_types = 4;
+    p->proc_mode = 1;
+    if (owned_stroke)
+    {
+        p->stroke_container = (IInspectable *)owned_stroke;
+        IInspectable_AddRef( p->stroke_container );
+    }
+    if (owned_attrs)
+    {
+        p->default_attrs = (IInspectable *)owned_attrs;
+        IInspectable_AddRef( p->default_attrs );
+    }
+    return (void *)&p->vtbl1;
+}

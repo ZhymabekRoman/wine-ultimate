@@ -565,6 +565,41 @@ HRESULT WINAPI uwp_fe_get_Parent( void *iface, void **out )
 }
 
 /* DataContextChangedEventArgs (slot 6 = get_NewValue, slot 7 = get_Handled, slot 8 = put_Handled) */
+struct uwp_dc_args_wrap
+{
+    struct uwp_dc_args args;
+    struct winrt_obj core;
+};
+static const GUID *const dc_args_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static struct winrt_obj *dc_args_core( struct uwp_dc_args *a )
+{
+    return &CONTAINING_RECORD( a, struct uwp_dc_args_wrap, args )->core;
+}
+static void WINAPI dc_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_dc_args_wrap *w = CONTAINING_RECORD( obj, struct uwp_dc_args_wrap, core );
+    struct uwp_dc_args *a = &w->args;
+    if (a->new_val) IInspectable_Release( a->new_val );
+    free( w );
+}
+static const struct winrt_flat_face_entry dc_args_faces[] =
+{
+    { &IID_IDataContextChangedEventArgs_UWP, offsetof( struct uwp_dc_args, vtbl ) },
+};
+static const struct winrt_type dc_args_type =
+{
+    "Windows.UI.Xaml.DataContextChangedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, dc_args_destroy,
+    dc_args_reject_iids, ARRAY_SIZE( dc_args_reject_iids ),
+    dc_args_faces, ARRAY_SIZE( dc_args_faces ),
+};
 static HRESULT WINAPI dc_args_get_NewValue( void *iface, IInspectable **out )
 {
     struct uwp_dc_args *a = iface;
@@ -587,29 +622,18 @@ static HRESULT WINAPI dc_args_put_Handled( void *iface, boolean h )
 }
 static HRESULT WINAPI dc_args_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IDataContextChangedEventArgs_UWP ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct uwp_dc_args *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_dc_args *a = CONTAINING_RECORD( iface, struct uwp_dc_args, vtbl );
+    return winrt_obj_qi( dc_args_core( a ), iface, iid, out );
+}
+static ULONG WINAPI dc_args_AddRef( void *iface )
+{
+    struct uwp_dc_args *a = CONTAINING_RECORD( iface, struct uwp_dc_args, vtbl );
+    return winrt_obj_addref( dc_args_core( a ) );
 }
 ULONG WINAPI dc_args_Release( void *iface )
 {
-    struct uwp_dc_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->new_val) IInspectable_Release( a->new_val );
-        free( a );
-    }
-    return r;
+    struct uwp_dc_args *a = CONTAINING_RECORD( iface, struct uwp_dc_args, vtbl );
+    return winrt_obj_release( dc_args_core( a ) );
 }
 static HRESULT WINAPI dc_args_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -619,7 +643,7 @@ static HRESULT WINAPI dc_args_GetRuntimeClassName( void *iface, HSTRING *name )
 const void *dc_args_vtbl[] =
 {
     dc_args_QI,
-    dp_args_AddRef,
+    dc_args_AddRef,
     dc_args_Release,
     dp_args_GetIids,
     dc_args_GetRuntimeClassName,
@@ -628,6 +652,36 @@ const void *dc_args_vtbl[] =
     dc_args_get_Handled,
     dc_args_put_Handled,
 };
+
+struct uwp_dc_args *uwp_dc_args_create( void )
+{
+    struct uwp_dc_args_wrap *w = calloc( 1, sizeof(*w) );
+    if (!w) return NULL;
+    w->args.vtbl = dc_args_vtbl;
+    w->args.ref = 1;
+    winrt_obj_init_flat_refs( &w->core, &dc_args_type, (void *)&w->args.vtbl, 1 );
+    return &w->args;
+}
+
+void * WINAPI uwp_test_framework_args( long kind, void *owned1 )
+{
+    switch (kind)
+    {
+    case 0:
+    {
+        struct uwp_dc_args *a = uwp_dc_args_create();
+        if (!a) return NULL;
+        if (owned1)
+        {
+            a->new_val = (IInspectable *)owned1;
+            IInspectable_AddRef( a->new_val );
+        }
+        return (void *)&a->vtbl;
+    }
+    default:
+        return NULL;
+    }
+}
 
 HRESULT WINAPI uwp_fe_get_DataContext( void *iface, void **out )
 {
@@ -1173,13 +1227,11 @@ HRESULT WINAPI uwp_fe3_add_DataContextChanged( void *iface, void *handler, Event
         uwp_fe_get_DataContext( iface, &cur_dc );
         if (cur_dc)
         {
-            struct uwp_dc_args *args = calloc( 1, sizeof(*args) );
+            struct uwp_dc_args *args = uwp_dc_args_create();
             if (args)
             {
                 IInspectable *sender = impl->outer ? impl->outer : &impl->IInspectable_iface;
                 struct xaml_event_handler *h = (struct xaml_event_handler *)handler;
-                args->vtbl = dc_args_vtbl;
-                args->ref = 1;
                 args->new_val = (IInspectable *)cur_dc;
                 __TRY
                 {

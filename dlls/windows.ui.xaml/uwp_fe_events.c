@@ -409,35 +409,50 @@ static HRESULT WINAPI uwp_ui_AddHandler( void *iface, void *routed_event, void *
 struct uwp_general_transform
 {
     IInspectable IGeneralTransform_iface;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     float dx, dy;
+    struct winrt_obj core;
 };
 static const GUID IID_IGeneralTransform_UWP =
     { 0xa06798b7, 0xa2ec, 0x415f, { 0xad, 0xe2, 0xea, 0xde, 0x93, 0x33, 0xf2, 0xc7 } };
+static const GUID *const uwp_fe_args_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static void WINAPI uwp_gt_destroy( struct winrt_obj *obj )
+{
+    struct uwp_general_transform *gt = CONTAINING_RECORD( obj, struct uwp_general_transform, core );
+    free( gt );
+}
+static const struct winrt_flat_face_entry uwp_gt_faces[] =
+{
+    { &IID_IGeneralTransform_UWP, offsetof( struct uwp_general_transform, IGeneralTransform_iface ) },
+};
+static const struct winrt_type uwp_gt_type =
+{
+    "Windows.UI.Xaml.Media.GeneralTransform",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_gt_destroy,
+    uwp_fe_args_reject_iids, ARRAY_SIZE( uwp_fe_args_reject_iids ),
+    uwp_gt_faces, ARRAY_SIZE( uwp_gt_faces ),
+};
 static HRESULT WINAPI uwp_gt_QI( IInspectable *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IGeneralTransform_UWP ))
-    {
-        *out = iface;
-        IInspectable_AddRef( iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_general_transform *gt = CONTAINING_RECORD( iface, struct uwp_general_transform, IGeneralTransform_iface );
+    return winrt_obj_qi( &gt->core, iface, iid, out );
 }
 static ULONG WINAPI uwp_gt_AddRef( IInspectable *iface )
 {
     struct uwp_general_transform *gt = CONTAINING_RECORD( iface, struct uwp_general_transform, IGeneralTransform_iface );
-    return InterlockedIncrement( &gt->ref );
+    return winrt_obj_addref( &gt->core );
 }
 static ULONG WINAPI uwp_gt_Release( IInspectable *iface )
 {
     struct uwp_general_transform *gt = CONTAINING_RECORD( iface, struct uwp_general_transform, IGeneralTransform_iface );
-    ULONG r = InterlockedDecrement( &gt->ref );
-    if (!r) free( gt );
-    return r;
+    return winrt_obj_release( &gt->core );
 }
 static HRESULT WINAPI uwp_gt_GetIids( IInspectable *iface, ULONG *cnt, IID **iids )
 {
@@ -463,7 +478,7 @@ static HRESULT WINAPI uwp_gt_get_Inverse( void *iface, void **out )
     inv = calloc( 1, sizeof(*inv) );
     if (!inv) return E_OUTOFMEMORY;
     inv->IGeneralTransform_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_gt_vtbl;
-    inv->ref = 1;
+    winrt_obj_init_flat_refs( &inv->core, &uwp_gt_type, &inv->IGeneralTransform_iface, 1 );
     inv->dx = -gt->dx;
     inv->dy = -gt->dy;
     *out = &inv->IGeneralTransform_iface;
@@ -512,6 +527,16 @@ static const void *uwp_gt_vtbl[] =
     uwp_gt_TryTransform,
     uwp_gt_TransformBounds,
 };
+void * WINAPI uwp_test_general_transform_args( long dx, long dy )
+{
+    struct uwp_general_transform *gt = calloc( 1, sizeof(*gt) );
+    if (!gt) return NULL;
+    gt->IGeneralTransform_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_gt_vtbl;
+    winrt_obj_init_flat_refs( &gt->core, &uwp_gt_type, &gt->IGeneralTransform_iface, 1 );
+    gt->dx = (float)dx;
+    gt->dy = (float)dy;
+    return &gt->IGeneralTransform_iface;
+}
 static HRESULT WINAPI uwp_ui_TransformToVisual( void *iface, void *visual, void **out )
 {
     struct uwp_element *src = uwp_elem_from_any( iface );
@@ -521,7 +546,7 @@ static HRESULT WINAPI uwp_ui_TransformToVisual( void *iface, void *visual, void 
     gt = calloc( 1, sizeof(*gt) );
     if (!gt) return E_OUTOFMEMORY;
     gt->IGeneralTransform_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_gt_vtbl;
-    gt->ref = 1;
+    winrt_obj_init_flat_refs( &gt->core, &uwp_gt_type, &gt->IGeneralTransform_iface, 1 );
     if (src && dst)
     {
         gt->dx = (float)(src->bounds.left - dst->bounds.left);

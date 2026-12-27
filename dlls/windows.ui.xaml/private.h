@@ -76,6 +76,7 @@ extern IActivationFactory *size_helper_factory;
 void color_helper_objects_init( void );
 void xbh_objects_init( void );
 void fe_binding_objects_init( void );
+void controls_page_objects_init( void );
 void uwp_brush_objects_init( void );
 void core_input_objects_init( void );
 void text_grid_objects_init( void );

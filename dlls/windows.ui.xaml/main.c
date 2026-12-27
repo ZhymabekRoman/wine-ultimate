@@ -2543,6 +2543,7 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
         color_helper_objects_init();
         xbh_objects_init();
         fe_binding_objects_init();
+        controls_page_objects_init();
         uwp_brush_objects_init();
         core_input_objects_init();
         text_grid_objects_init();

@@ -112,12 +112,10 @@ void uwp_propagate_data_context( struct uwp_element *impl, IInspectable *dc )
 
     if (dc != old_dc && UWP_EV_CNT( impl, dc_reg ) > 0)
     {
-        struct uwp_dc_args *args = calloc( 1, sizeof(*args) );
+        struct uwp_dc_args *args = uwp_dc_args_create();
         if (args)
         {
             IInspectable *sender = impl->outer ? impl->outer : &impl->IInspectable_iface;
-            args->vtbl = dc_args_vtbl;
-            args->ref = 1;
             args->new_val = dc;
             if (dc) IInspectable_AddRef( dc );
             uwp_fire_event_registry( &impl->events->dc_reg, sender, (IInspectable *)args, "DataContextChanged" );

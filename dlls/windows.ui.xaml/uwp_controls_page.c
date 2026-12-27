@@ -34,6 +34,13 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 
+static const GUID *const uwp_page_args_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+
 HRESULT WINAPI uwp_frame2_get_BackStack( void *iface, IInspectable **out )
 {
     struct uwp_element *impl = uwp_elem_from_any( iface );
@@ -596,35 +603,45 @@ const void *uwp_dts2_vtbl[] =
 struct uwp_evc_args
 {
     IInspectable IInspectable_iface;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; core.refs owns lifetime */
     float x, y, w, h;
+    struct winrt_obj core;
+};
+static void WINAPI uwp_evc_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_evc_args *a = CONTAINING_RECORD( obj, struct uwp_evc_args, core );
+    free( a );
+}
+static const struct winrt_flat_face_entry uwp_evc_args_faces[] =
+{
+    { &IID_IEffectiveViewportChangedEventArgs_UWP, offsetof( struct uwp_evc_args, IInspectable_iface ) },
+};
+static const struct winrt_type uwp_evc_args_type =
+{
+    "Windows.UI.Xaml.EffectiveViewportChangedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_evc_args_destroy,
+    uwp_page_args_reject_iids, ARRAY_SIZE( uwp_page_args_reject_iids ),
+    uwp_evc_args_faces, ARRAY_SIZE( uwp_evc_args_faces ),
 };
 
 static HRESULT WINAPI uwp_evc_args_QI( IInspectable *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IEffectiveViewportChangedEventArgs_UWP ))
-    {
-        *out = iface;
-        IInspectable_AddRef( iface );
-        return S_OK;
-    }
-    WARN( "uwp_evc_args_QI: unmatched %s\n", debugstr_guid(iid) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_evc_args *a = CONTAINING_RECORD( iface, struct uwp_evc_args, IInspectable_iface );
+    HRESULT hr = winrt_obj_qi( &a->core, iface, iid, out );
+    if (hr != S_OK) WARN( "uwp_evc_args_QI: unmatched %s\n", debugstr_guid(iid) );
+    return hr;
 }
 static ULONG WINAPI uwp_evc_args_AddRef( IInspectable *iface )
 {
     struct uwp_evc_args *a = CONTAINING_RECORD( iface, struct uwp_evc_args, IInspectable_iface );
-    return InterlockedIncrement( &a->ref );
+    return winrt_obj_addref( &a->core );
 }
 static ULONG WINAPI uwp_evc_args_Release( IInspectable *iface )
 {
     struct uwp_evc_args *a = CONTAINING_RECORD( iface, struct uwp_evc_args, IInspectable_iface );
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r) free( a );
-    return r;
+    return winrt_obj_release( &a->core );
 }
 static HRESULT WINAPI uwp_evc_args_GetIids( IInspectable *iface, ULONG *cnt, IID **iids )
 {
@@ -678,7 +695,7 @@ static void uwp_fire_evc_one( struct uwp_element *impl, IInspectable *handler )
     if (!impl || !handler) return;
     if (!(args = calloc( 1, sizeof(*args) ))) return;
     args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_evc_args_vtbl;
-    args->ref = 1;
+    winrt_obj_init_flat_refs( &args->core, &uwp_evc_args_type, &args->IInspectable_iface, 1 );
     args->x = 0.0f;
     args->y = 0.0f;
     args->w = impl->actual_w > 10.0 ? (float)impl->actual_w : 960.0f;
@@ -1074,6 +1091,14 @@ static const GUID IID_INavigationEventArgs_UWP =
     { 0xb6aa9834, 0x6691, 0x44d1, { 0xbd, 0xf7, 0x58, 0x82, 0x0c, 0x27, 0xb0, 0xd0 } };
 static const GUID IID_INavigationEventArgs2_UWP =
     { 0xdbff71d9, 0x979a, 0x4b2e, { 0xa4, 0x9b, 0x3b, 0xb1, 0x7f, 0xde, 0xf5, 0x74 } };
+static const GUID IID_INavigationEventArgs_WinUI =
+    { 0x876b70b4, 0x2923, 0x5785, { 0x9c, 0xea, 0x2e, 0x44, 0xaa, 0x07, 0x61, 0xbd } };
+static const GUID IID_IPageStackEntry_UWP =
+    { 0xef8814a6, 0x9388, 0x4aca, { 0x85, 0x72, 0x40, 0x51, 0x94, 0x06, 0x90, 0x80 } };
+
+static const void *uwp_nea_vtbl[];
+static const void *uwp_nea2_vtbl[];
+static const void *uwp_pse_vtbl[];
 
 static inline struct uwp_nav_event_args *impl_from_nav_args( void *iface )
 {
@@ -1084,46 +1109,75 @@ static inline struct uwp_nav_event_args *impl_from_nav_args2( void *iface )
     return CONTAINING_RECORD( iface, struct uwp_nav_event_args, INavigationEventArgs2_iface );
 }
 
+/* Hidden tail wrapper: struct uwp_nav_event_args lives in the shared layout
+ * header included by TUs that keep winrt_object.h out, so the control block
+ * rides after the layout struct instead of inside it. */
+struct uwp_nav_args_wrap
+{
+    struct uwp_nav_event_args args;
+    struct winrt_obj core;
+};
+static struct winrt_obj *uwp_nav_args_core( struct uwp_nav_event_args *a )
+{
+    return &CONTAINING_RECORD( a, struct uwp_nav_args_wrap, args )->core;
+}
+static void WINAPI uwp_nav_event_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_nav_args_wrap *w = CONTAINING_RECORD( obj, struct uwp_nav_args_wrap, core );
+    struct uwp_nav_event_args *a = &w->args;
+    if (a->content) IInspectable_Release( a->content );
+    if (a->parameter) IInspectable_Release( a->parameter );
+    if (a->transition_info) IInspectable_Release( a->transition_info );
+    if (a->uri) IInspectable_Release( a->uri );
+    if (a->source_page_type.Name) WindowsDeleteString( a->source_page_type.Name );
+    free( w );
+}
+static const struct winrt_flat_face_entry uwp_nea_faces[] =
+{
+    { &IID_INavigationEventArgs_UWP, offsetof( struct uwp_nav_event_args, INavigationEventArgs_iface ) },
+    { &IID_INavigationEventArgs_WinUI, offsetof( struct uwp_nav_event_args, INavigationEventArgs_iface ) },
+    { &IID_INavigationEventArgs2_UWP, offsetof( struct uwp_nav_event_args, INavigationEventArgs2_iface ) },
+};
+static const struct winrt_type uwp_nea_type =
+{
+    "Windows.UI.Xaml.Navigation.NavigationEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_nav_event_args_destroy,
+    uwp_page_args_reject_iids, ARRAY_SIZE( uwp_page_args_reject_iids ),
+    uwp_nea_faces, ARRAY_SIZE( uwp_nea_faces ),
+};
+static const struct winrt_flat_face_entry uwp_pse_faces[] =
+{
+    { &IID_IPageStackEntry_UWP, offsetof( struct uwp_nav_event_args, INavigationEventArgs_iface ) },
+    { &IID_IDependencyObject, offsetof( struct uwp_nav_event_args, INavigationEventArgs_iface ) },
+    { &IID_INavigationEventArgs_UWP, offsetof( struct uwp_nav_event_args, INavigationEventArgs_iface ) },
+    { &IID_INavigationEventArgs2_UWP, offsetof( struct uwp_nav_event_args, INavigationEventArgs2_iface ) },
+};
+static const struct winrt_type uwp_pse_type =
+{
+    "Windows.UI.Xaml.Navigation.PageStackEntry",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_nav_event_args_destroy,
+    uwp_page_args_reject_iids, ARRAY_SIZE( uwp_page_args_reject_iids ),
+    uwp_pse_faces, ARRAY_SIZE( uwp_pse_faces ),
+};
+
 static HRESULT WINAPI uwp_nea_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_INavigationEventArgs_WinUI =
-        { 0x876b70b4, 0x2923, 0x5785, { 0x9c, 0xea, 0x2e, 0x44, 0xaa, 0x07, 0x61, 0xbd } };
     struct uwp_nav_event_args *a = impl_from_nav_args( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_INavigationEventArgs_UWP ) ||
-        IsEqualGUID( iid, &IID_INavigationEventArgs_WinUI ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->INavigationEventArgs_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_INavigationEventArgs2_UWP ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->INavigationEventArgs2_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( uwp_nav_args_core( a ), iface, iid, out );
 }
-static ULONG WINAPI uwp_nea_AddRef( void *iface ) { return InterlockedIncrement( &impl_from_nav_args( iface )->ref ); }
+static ULONG WINAPI uwp_nea_AddRef( void *iface )
+{
+    struct uwp_nav_event_args *a = impl_from_nav_args( iface );
+    return winrt_obj_addref( uwp_nav_args_core( a ) );
+}
 ULONG WINAPI uwp_nea_Release( void *iface )
 {
     struct uwp_nav_event_args *a = impl_from_nav_args( iface );
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if (a->content) IInspectable_Release( a->content );
-        if (a->parameter) IInspectable_Release( a->parameter );
-        if (a->transition_info) IInspectable_Release( a->transition_info );
-        if (a->uri) IInspectable_Release( a->uri );
-        if (a->source_page_type.Name) WindowsDeleteString( a->source_page_type.Name );
-        free( a );
-    }
-    return r;
+    return winrt_obj_release( uwp_nav_args_core( a ) );
 }
 static HRESULT WINAPI uwp_nea_GetIids( void *iface, ULONG *cnt, IID **iids )
 {
@@ -1193,7 +1247,37 @@ static HRESULT WINAPI uwp_nea_put_Uri( void *iface, IInspectable *val )
     return S_OK;
 }
 
-static HRESULT WINAPI uwp_nea2_QI( void *iface, REFIID iid, void **out ) { return uwp_nea_QI( &impl_from_nav_args2(iface)->INavigationEventArgs_iface, iid, out ); }
+static HRESULT WINAPI uwp_nea2_QI( void *iface, REFIID iid, void **out )
+{
+    struct uwp_nav_event_args *a = impl_from_nav_args2( iface );
+    /* Preserve the historical PageStackEntry slot-1 quirk: its INavigationEventArgs2
+     * face routes through uwp_nea_QI, which does not serve IPageStackEntry or
+     * IDependencyObject (only the slot-0 pse face does). */
+    if (a->INavigationEventArgs_iface.lpVtbl == (const struct IInspectableVtbl *)uwp_pse_vtbl)
+    {
+        struct winrt_obj *core = uwp_nav_args_core( a );
+        if (!out) return E_POINTER;
+        *out = NULL;
+        if (IsEqualGUID( iid, &IID_IUnknown ) ||
+            IsEqualGUID( iid, &IID_IInspectable ) ||
+            IsEqualGUID( iid, &IID_IAgileObject ) ||
+            IsEqualGUID( iid, &IID_INavigationEventArgs_UWP ) ||
+            IsEqualGUID( iid, &IID_INavigationEventArgs_WinUI ))
+        {
+            *out = &a->INavigationEventArgs_iface;
+            winrt_obj_addref( core );
+            return S_OK;
+        }
+        if (IsEqualGUID( iid, &IID_INavigationEventArgs2_UWP ))
+        {
+            *out = &a->INavigationEventArgs2_iface;
+            winrt_obj_addref( core );
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    return uwp_nea_QI( &a->INavigationEventArgs_iface, iid, out );
+}
 static ULONG WINAPI uwp_nea2_AddRef( void *iface ) { return uwp_nea_AddRef( &impl_from_nav_args2(iface)->INavigationEventArgs_iface ); }
 ULONG WINAPI uwp_nea2_Release( void *iface ) { return uwp_nea_Release( &impl_from_nav_args2(iface)->INavigationEventArgs_iface ); }
 static HRESULT WINAPI uwp_nea2_GetIids( void *iface, ULONG *cnt, IID **iids ) { return uwp_nea_GetIids( &impl_from_nav_args2(iface)->INavigationEventArgs_iface, cnt, iids ); }
@@ -1226,37 +1310,10 @@ static const void *uwp_nea2_vtbl[] =
     uwp_nea2_get_NavigationTransitionInfo,
 };
 
-static const GUID IID_IPageStackEntry_UWP =
-    { 0xef8814a6, 0x9388, 0x4aca, { 0x85, 0x72, 0x40, 0x51, 0x94, 0x06, 0x90, 0x80 } };
-
 static HRESULT WINAPI uwp_pse_QI( void *iface, REFIID iid, void **out )
 {
     struct uwp_nav_event_args *a = impl_from_nav_args( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IPageStackEntry_UWP ) ||
-        IsEqualGUID( iid, &IID_IDependencyObject ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->INavigationEventArgs_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_INavigationEventArgs_UWP ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->INavigationEventArgs_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_INavigationEventArgs2_UWP ))
-    {
-        InterlockedIncrement( &a->ref );
-        *out = &a->INavigationEventArgs2_iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( uwp_nav_args_core( a ), iface, iid, out );
 }
 static HRESULT WINAPI uwp_pse_GetIids( void *iface, ULONG *cnt, IID **iids )
 {
@@ -1293,18 +1350,26 @@ struct uwp_nav_event_args *uwp_page_stack_entry_create( IInspectable *content, I
                                                         const TypeName *type, IInspectable *transition_info )
 {
     struct uwp_nav_event_args *a = uwp_nav_event_args_create( content, param, type, transition_info );
-    if (a) a->INavigationEventArgs_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_pse_vtbl;
+    if (a)
+    {
+        struct uwp_nav_args_wrap *w = CONTAINING_RECORD( a, struct uwp_nav_args_wrap, args );
+        a->INavigationEventArgs_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_pse_vtbl;
+        w->core.type = &uwp_pse_type;
+    }
     return a;
 }
 
 struct uwp_nav_event_args *uwp_nav_event_args_create( IInspectable *content, IInspectable *param,
                                                              const TypeName *type, IInspectable *transition_info )
 {
-    struct uwp_nav_event_args *a = calloc( 1, sizeof(*a) );
-    if (!a) return NULL;
+    struct uwp_nav_args_wrap *w = calloc( 1, sizeof(*w) );
+    struct uwp_nav_event_args *a;
+    if (!w) return NULL;
+    a = &w->args;
     a->INavigationEventArgs_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_nea_vtbl;
     a->INavigationEventArgs2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_nea2_vtbl;
     a->ref = 1;
+    winrt_obj_init_flat_refs( &w->core, &uwp_nea_type, &a->INavigationEventArgs_iface, 1 );
     a->content = content;
     if (content) IInspectable_AddRef( content );
     a->parameter = param;
@@ -1441,38 +1506,54 @@ BOOL uwp_fire_element_pointer( struct uwp_element *target, enum xaml_pointer_eve
 
 
 
+/* Hidden tail wrapper for struct uwp_dp_changed_args (shared header layout). */
+struct uwp_dp_args_wrap
+{
+    struct uwp_dp_changed_args args;
+    struct winrt_obj core;
+};
+static struct winrt_obj *dp_args_core( struct uwp_dp_changed_args *a )
+{
+    return &CONTAINING_RECORD( a, struct uwp_dp_args_wrap, args )->core;
+}
+static void WINAPI dp_args_destroy( struct winrt_obj *obj )
+{
+    struct uwp_dp_args_wrap *w = CONTAINING_RECORD( obj, struct uwp_dp_args_wrap, core );
+    struct uwp_dp_changed_args *a = &w->args;
+    if ((ULONG_PTR)a->dp >= 0x10000) IUnknown_Release( (IUnknown *)a->dp );
+    if (a->old_val) IInspectable_Release( a->old_val );
+    if (a->new_val) IInspectable_Release( a->new_val );
+    free( w );
+}
+static const struct winrt_flat_face_entry dp_args_faces[] =
+{
+    { &IID_IDependencyPropertyChangedEventArgs_UWP, offsetof( struct uwp_dp_changed_args, vtbl ) },
+    { &IID_IRoutedEventArgs_Clone_UWP, offsetof( struct uwp_dp_changed_args, vtbl ) },
+};
+static const struct winrt_type dp_args_type =
+{
+    "Windows.UI.Xaml.DependencyPropertyChangedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, dp_args_destroy,
+    uwp_page_args_reject_iids, ARRAY_SIZE( uwp_page_args_reject_iids ),
+    dp_args_faces, ARRAY_SIZE( dp_args_faces ),
+};
+
 HRESULT WINAPI dp_args_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IDependencyPropertyChangedEventArgs_UWP ) ||
-        IsEqualGUID( iid, &IID_IRoutedEventArgs_Clone_UWP ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct uwp_dp_changed_args *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_dp_changed_args *a = CONTAINING_RECORD( iface, struct uwp_dp_changed_args, vtbl );
+    return winrt_obj_qi( dp_args_core( a ), iface, iid, out );
 }
 ULONG WINAPI dp_args_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_dp_changed_args *)iface)->ref );
+    struct uwp_dp_changed_args *a = CONTAINING_RECORD( iface, struct uwp_dp_changed_args, vtbl );
+    return winrt_obj_addref( dp_args_core( a ) );
 }
 ULONG WINAPI dp_args_Release( void *iface )
 {
-    struct uwp_dp_changed_args *a = iface;
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r)
-    {
-        if ((ULONG_PTR)a->dp >= 0x10000) IUnknown_Release( (IUnknown *)a->dp );
-        if (a->old_val) IInspectable_Release( a->old_val );
-        if (a->new_val) IInspectable_Release( a->new_val );
-        free( a );
-    }
-    return r;
+    struct uwp_dp_changed_args *a = CONTAINING_RECORD( iface, struct uwp_dp_changed_args, vtbl );
+    return winrt_obj_release( dp_args_core( a ) );
 }
 HRESULT WINAPI dp_args_GetIids( void *iface, ULONG *count, IID **iids )
 {
@@ -1513,4 +1594,97 @@ HRESULT WINAPI dp_args_get_NewValue( void *iface, IInspectable **out )
     *out = a->new_val;
     if (*out) IInspectable_AddRef( *out );
     return S_OK;
+}
+
+struct uwp_dp_changed_args *uwp_dp_changed_args_create( void )
+{
+    struct uwp_dp_args_wrap *w = calloc( 1, sizeof(*w) );
+    if (!w) return NULL;
+    w->args.vtbl = dp_changed_args_vtbl;
+    w->args.ref = 1;
+    winrt_obj_init_flat_refs( &w->core, &dp_args_type, (void *)&w->args.vtbl, 1 );
+    return &w->args;
+}
+
+static struct uwp_dp_args_wrap g_dp_routed_args_fallback;
+
+void controls_page_objects_init( void )
+{
+    g_dp_routed_args_fallback.args.vtbl = dp_changed_args_vtbl;
+    g_dp_routed_args_fallback.args.ref = 0x100000;
+    winrt_obj_init_flat_refs( &g_dp_routed_args_fallback.core, &dp_args_type,
+                              (void *)&g_dp_routed_args_fallback.args.vtbl, 0x100000 );
+}
+
+void *uwp_dp_routed_args_fallback( void )
+{
+    return (void *)&g_dp_routed_args_fallback.args;
+}
+
+/* Test hook (Phase B2b): allocate one of the migrated page/nav argument
+ * objects and return its canonical slot-0 face with refs 1.  kind 10 =
+ * EffectiveViewportChangedEventArgs, 11 = NavigationEventArgs
+ * (owned1=content, owned2=parameter, owned3=transition_info), 12 =
+ * PageStackEntry (same ownership), 13 = NavigationEventArgs with
+ * owned3 as uri, 14 = DependencyPropertyChangedEventArgs
+ * (owned1=old_val, owned2=new_val), 15 = routed fallback static dp args. */
+void * WINAPI uwp_test_page_args( long kind, void *owned1, void *owned2, void *owned3 )
+{
+    switch (kind)
+    {
+    case 10:
+    {
+        struct uwp_evc_args *a = calloc( 1, sizeof(*a) );
+        if (!a) return NULL;
+        a->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_evc_args_vtbl;
+        winrt_obj_init_flat_refs( &a->core, &uwp_evc_args_type, &a->IInspectable_iface, 1 );
+        a->x = 1.0f; a->y = 2.0f; a->w = 3.0f; a->h = 4.0f;
+        return &a->IInspectable_iface;
+    }
+    case 11:
+    {
+        struct uwp_nav_event_args *a = uwp_nav_event_args_create( (IInspectable *)owned1,
+                                                                   (IInspectable *)owned2, NULL,
+                                                                   (IInspectable *)owned3 );
+        return a ? &a->INavigationEventArgs_iface : NULL;
+    }
+    case 12:
+    {
+        struct uwp_nav_event_args *a = uwp_page_stack_entry_create( (IInspectable *)owned1,
+                                                                     (IInspectable *)owned2, NULL,
+                                                                     (IInspectable *)owned3 );
+        return a ? &a->INavigationEventArgs_iface : NULL;
+    }
+    case 13:
+    {
+        struct uwp_nav_event_args *a = uwp_nav_event_args_create( NULL, NULL, NULL, NULL );
+        if (!a) return NULL;
+        if (owned3)
+        {
+            a->uri = (IInspectable *)owned3;
+            IInspectable_AddRef( a->uri );
+        }
+        return &a->INavigationEventArgs_iface;
+    }
+    case 14:
+    {
+        struct uwp_dp_changed_args *a = uwp_dp_changed_args_create();
+        if (!a) return NULL;
+        if (owned1)
+        {
+            a->old_val = (IInspectable *)owned1;
+            IInspectable_AddRef( a->old_val );
+        }
+        if (owned2)
+        {
+            a->new_val = (IInspectable *)owned2;
+            IInspectable_AddRef( a->new_val );
+        }
+        return (void *)&a->vtbl;
+    }
+    case 15:
+        return uwp_dp_routed_args_fallback();
+    default:
+        return NULL;
+    }
 }

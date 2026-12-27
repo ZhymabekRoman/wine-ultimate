@@ -1428,7 +1428,6 @@ const void *uwp_ccc_vtbl[] =
 };
 
 
-static struct uwp_dp_changed_args g_dp_routed_args = { (const void *)dp_changed_args_vtbl, 0x100000, NULL, NULL, NULL };
 /* Loaded/Click/Navigation callbacks receive this: McgMarshal ComInterfaceToObject
  * calls GetRuntimeClassName on it, so it must be an element face naming
  * RoutedEventArgs. */
@@ -1531,7 +1530,7 @@ static const void *const uwp_routed_args_vtbl[16] =
 void *g_routed_args_for( struct uwp_element *el )
 {
     struct uwp_routed_args *a = malloc( sizeof(*a) );
-    if (!a) return &g_dp_routed_args;
+    if (!a) return uwp_dp_routed_args_fallback();
     a->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_routed_args_vtbl;
     a->ref = 1;
     a->orig_source = NULL;
