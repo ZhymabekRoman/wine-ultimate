@@ -89,6 +89,7 @@ void uwp_statics_controls_objects_init( void );
 void dp_storyboard_objects_init( void );
 void uwp_factories_objects_init( void );
 void uwp_xaml_objects_init( void );
+void uwp_depobj_objects_init( void );
 /* Phase A4a: migrated storyboard/VSM static class factory vtbl slots.  The
  * shared act/comp tables are copied from uwp_cf_act/comp_vtbl in
  * dp_storyboard_objects_init() and their first six slots route the selected
@@ -268,6 +269,7 @@ HRESULT xaml_metadata_cache_get_type_hstring( HSTRING full_name, void **out );
 BOOL uwp_test_cached_xaml_type_qis( const WCHAR *full_name, REFIID iid );
 BOOL WINAPI uwp_test_iid_canonical( unsigned int index, GUID *out );
 void WINAPI uwp_test_xaml_baseline( UINT64 *out );
+void * WINAPI uwp_test_fallback_dispatcher( void );
 BOOL xaml_winmd_get_base_type( const WCHAR *full_name, WCHAR *out, DWORD cch, BOOL *abstract );
 struct uwp_element;
 HRESULT uwp_vec_create( struct uwp_element *owner, IInspectable **out );

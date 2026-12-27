@@ -2560,6 +2560,7 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
         uwp_factories_objects_init();
         main_factory_objects_init();
         uwp_xaml_objects_init();
+        uwp_depobj_objects_init();
     }
     else if (reason == DLL_PROCESS_DETACH)
         xaml_dispatch_stats_dump();

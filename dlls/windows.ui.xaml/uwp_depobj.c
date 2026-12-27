@@ -1866,12 +1866,44 @@ HRESULT WINAPI uwp_do_ClearValue( void *iface, void *dp )
 
 #define WM_XAML_DISP_RUN (WM_APP + 101)
 
+/* Phase C4: fallback CoreDispatcher auxiliary on the winrt_object kernel.
+ * Flat slot 0 is the historical ICoreDispatcher face; the type serves the
+ * same IUnknown/IInspectable/IAgileObject/ICoreDispatcher/ICoreDispatcher2/
+ * WithTaskPriority set, declines the combase tracker face, and keeps the
+ * legacy Release-always-1 quirk while AddRef still increments from refs=1. */
 struct uwp_fallback_dispatcher
 {
     ICoreDispatcher ICoreDispatcher_iface;
-    LONG ref;
+    struct winrt_obj core;
     DWORD ui_tid;
     HWND msg_hwnd;
+};
+static const GUID IID_ICoreDispatcher2_loc =
+    { 0x6f5e63c7, 0xe3aa, 0x4eae, { 0xb0, 0xe0, 0xdc, 0xf3, 0x21, 0xca, 0x4b, 0x2f } };
+static const GUID IID_ICoreDispatcherWithTaskPriority_loc =
+    { 0xbaafa942, 0x054c, 0x4c3c, { 0xa2, 0xc3, 0xa9, 0xb8, 0x0c, 0x0d, 0x68, 0xc7 } };
+static const struct winrt_flat_face_entry uwp_core_disp_faces[] =
+{
+    { &IID_ICoreDispatcher, offsetof( struct uwp_fallback_dispatcher, ICoreDispatcher_iface ) },
+    { &IID_ICoreDispatcher2_loc, offsetof( struct uwp_fallback_dispatcher, ICoreDispatcher_iface ) },
+    { &IID_ICoreDispatcherWithTaskPriority_loc, offsetof( struct uwp_fallback_dispatcher, ICoreDispatcher_iface ) },
+};
+static const GUID *const uwp_core_disp_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type uwp_core_disp_type =
+{
+    "Windows.UI.Core.CoreDispatcher",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    NULL,   /* destroy: window-owned singleton lives for process lifetime */
+    uwp_core_disp_reject_iids,
+    ARRAY_SIZE( uwp_core_disp_reject_iids ),
+    uwp_core_disp_faces,
+    ARRAY_SIZE( uwp_core_disp_faces ),
 };
 
 static LRESULT CALLBACK uwp_core_disp_wndproc( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp )
@@ -1896,34 +1928,23 @@ static LRESULT CALLBACK uwp_core_disp_wndproc( HWND hwnd, UINT msg, WPARAM wp, L
 
 static HRESULT WINAPI uwp_core_disp_QueryInterface( ICoreDispatcher *iface, REFIID iid, void **out )
 {
-    static const GUID IID_ICoreDispatcher2_loc =
-        { 0x6f5e63c7, 0xe3aa, 0x4eae, { 0xb0, 0xe0, 0xdc, 0xf3, 0x21, 0xca, 0x4b, 0x2f } };
-    static const GUID IID_ICoreDispatcherWithTaskPriority_loc =
-        { 0xbaafa942, 0x054c, 0x4c3c, { 0xa2, 0xc3, 0xa9, 0xb8, 0x0c, 0x0d, 0x68, 0xc7 } };
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICoreDispatcher ) ||
-        IsEqualGUID( iid, &IID_ICoreDispatcher2_loc ) ||
-        IsEqualGUID( iid, &IID_ICoreDispatcherWithTaskPriority_loc ))
-    {
-        *out = iface;
-        ICoreDispatcher_AddRef( iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_fallback_dispatcher *impl =
+        CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreDispatcher_iface );
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 
 static ULONG WINAPI uwp_core_disp_AddRef( ICoreDispatcher *iface )
 {
-    struct uwp_fallback_dispatcher *impl = CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreDispatcher_iface );
-    return InterlockedIncrement( &impl->ref );
+    struct uwp_fallback_dispatcher *impl =
+        CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreDispatcher_iface );
+    return winrt_obj_addref( &impl->core );
 }
 
 static ULONG WINAPI uwp_core_disp_Release( ICoreDispatcher *iface )
 {
+    /* Historical quirk preserved: Release answers 1 without decrementing the
+     * dynamically incrementing refs counter (fixed helper would answer 2 on
+     * AddRef). */
     return 1;
 }
 
@@ -2010,8 +2031,19 @@ static const ICoreDispatcherVtbl uwp_core_disp_vtbl =
     uwp_core_disp_RunIdleAsync,
 };
 
-static struct uwp_fallback_dispatcher g_fallback_disp = { { &uwp_core_disp_vtbl }, 1, 0, NULL };
+static struct uwp_fallback_dispatcher g_fallback_disp = { { &uwp_core_disp_vtbl } };
 static CRITICAL_SECTION g_fallback_disp_cs = { NULL, -1, 0, 0, 0, 0 };
+
+void uwp_depobj_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &g_fallback_disp.core, &uwp_core_disp_type,
+                              (void *)&g_fallback_disp.ICoreDispatcher_iface, 1 );
+}
+
+void * WINAPI uwp_test_fallback_dispatcher( void )
+{
+    return &g_fallback_disp.ICoreDispatcher_iface;
+}
 
 HRESULT uwp_get_fallback_dispatcher( ICoreDispatcher **value )
 {

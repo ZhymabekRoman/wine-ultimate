@@ -16895,6 +16895,138 @@ static void test_ElementInterfaceVtblParity(void)
     }
 }
 
+/* Phase C4: fallback CoreDispatcher auxiliary descriptor parity (DP dispatch
+ * map/init stays untouched and its counters do not move). */
+static void test_WinrtCoreDpAuxArgs(void)
+{
+    static const GUID IID_ICoreDispatcher2_loc_t =
+        { 0x6f5e63c7, 0xe3aa, 0x4eae, { 0xb0, 0xe0, 0xdc, 0xf3, 0x21, 0xca, 0x4b, 0x2f } };
+    static const GUID IID_ICoreDispatcherWithTaskPriority_loc_t =
+        { 0xbaafa942, 0x054c, 0x4c3c, { 0xa2, 0xc3, 0xa9, 0xb8, 0x0c, 0x0d, 0x68, 0xc7 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID bogus_iid =
+        { 0xd14a6c28, 0x5f0b, 0x4ba7, { 0x93, 0x55, 0x1e, 0xc6, 0x07, 0x9a, 0xe2, 0x33 } };
+    static const WCHAR rcn_disp[] = L"Windows.UI.Core.CoreDispatcher";
+    struct disp_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *get_HasThreadAccess)( void *, boolean * );
+    };
+    static const GUID *const serve_arms[] =
+    {
+        &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_ICoreDispatcher,
+        &IID_ICoreDispatcher2_loc_t, &IID_ICoreDispatcherWithTaskPriority_loc_t,
+    };
+    static const GUID *const decline_iids[] =
+    {
+        &IID_IReferenceTracker_wine, &IID_IReferenceTrackerTarget_t,
+        &IID_IWeakReferenceSource_t, &IID_IMarshal, &bogus_iid,
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_disp)( void ) = NULL;
+    void (CDECL *p_stats)( UINT64 * ) = NULL;
+    const struct disp_vtbl *vt;
+    void *disp;
+    UINT64 before[3], after[3];
+    ULONG added1, added2, rel1, rel2;
+    unsigned int i;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_disp = (void *)GetProcAddress( hmod, "uwp_test_fallback_dispatcher" );
+    p_stats = (void *)GetProcAddress( hmod, "uwp_test_dp_name_stats" );
+    ok( !!p_disp, "uwp_test_fallback_dispatcher not exported\n" );
+    ok( !!p_stats, "uwp_test_dp_name_stats not exported\n" );
+    if (!p_disp || !p_stats) return;
+
+    memset( before, 0, sizeof(before) );
+    p_stats( before );
+
+    disp = p_disp();
+    ok( disp != NULL && disp != (void *)0xdeadbeef, "fallback dispatcher %p.\n", disp );
+    if (!disp || disp == (void *)0xdeadbeef) { p_stats( after ); return; }
+    vt = *(const struct disp_vtbl * const *)disp;
+
+    /* Legacy refcount shape: AddRef increments from 1 (2 then 3), Release
+     * answers 1 without decrementing. */
+    added1 = vt->AddRef( disp );
+    rel1 = vt->Release( disp );
+    added2 = vt->AddRef( disp );
+    rel2 = vt->Release( disp );
+    ok( added1 == 2 && rel1 == 1 && added2 == 3 && rel2 == 1,
+        "dispatcher refs %lu/%lu %lu/%lu.\n", added1, rel1, added2, rel2 );
+
+    for (i = 0; i < ARRAY_SIZE(serve_arms); i++)
+    {
+        void *face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( disp, serve_arms[i], &face );
+        ok( hr == S_OK && face == disp, "dispatcher arm %lu QI hr %#lx face %p disp %p.\n",
+            (unsigned long)i, hr, face, disp );
+        if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+            ok( vt->Release( face ) == 1, "dispatcher arm %lu Release 1.\n", (unsigned long)i );
+    }
+    for (i = 0; i < ARRAY_SIZE(decline_iids); i++)
+    {
+        void *face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( disp, decline_iids[i], &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "dispatcher decline %lu hr %#lx face %p.\n",
+            (unsigned long)i, hr, face );
+    }
+    hr = vt->QueryInterface( disp, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "dispatcher null-out QI hr %#lx.\n", hr );
+
+    {
+        ULONG count = 0xdeadbeef;
+        IID *iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( disp, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL,
+            "dispatcher GetIids hr %#lx count %lu iids %p.\n", hr, (unsigned long)count, (void *)iids );
+        hr = vt->GetIids( disp, NULL, &iids );
+        ok( hr == E_POINTER, "dispatcher GetIids null count hr %#lx.\n", hr );
+        hr = vt->GetIids( disp, &count, NULL );
+        ok( hr == E_POINTER, "dispatcher GetIids null iids hr %#lx.\n", hr );
+    }
+    {
+        HSTRING name = (void *)0xdeadbeef;
+        const WCHAR *buf;
+        unsigned int len = 0xdeadbeef;
+        hr = vt->GetRuntimeClassName( disp, &name );
+        ok( hr == S_OK && name != NULL && name != (void *)0xdeadbeef,
+            "dispatcher RCN hr %#lx name %p.\n", hr, name );
+        if (SUCCEEDED(hr) && name && name != (void *)0xdeadbeef)
+        {
+            buf = WindowsGetStringRawBuffer( name, &len );
+            ok( len == wcslen( rcn_disp ) && buf && !wcscmp( buf, rcn_disp ),
+                "dispatcher RCN got %s len %u.\n", wine_dbgstr_w( buf ), len );
+            WindowsDeleteString( name );
+        }
+    }
+    {
+        TrustLevel level = (TrustLevel)-1;
+        boolean access = TRUE;
+        hr = vt->GetTrustLevel( disp, &level );
+        ok( hr == S_OK && level == BaseTrust, "dispatcher trust hr %#lx level %d.\n", hr, level );
+        hr = vt->get_HasThreadAccess( disp, &access );
+        ok( hr == S_OK && access == FALSE, "dispatcher HasThreadAccess hr %#lx val %d.\n", hr, access );
+    }
+
+    memset( after, 0, sizeof(after) );
+    p_stats( after );
+    ok( after[0] == before[0] && after[1] == before[1] && after[2] == before[2],
+        "DP dispatch stats moved during dispatcher checks: %llu/%llu/%llu -> %llu/%llu/%llu.\n",
+        (unsigned long long)before[0], (unsigned long long)before[1], (unsigned long long)before[2],
+        (unsigned long long)after[0], (unsigned long long)after[1], (unsigned long long)after[2] );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -16977,6 +17109,7 @@ START_TEST(xaml)
     test_WinrtCoreLegacyFactoryRootHelpers();
     test_ElementQiMapParity();
     test_ElementInterfaceVtblParity();
+    test_WinrtCoreDpAuxArgs();
 
     RoUninitialize();
 }
