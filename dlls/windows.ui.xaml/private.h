@@ -88,6 +88,7 @@ void uwp_statics_objects_init( void );
 void uwp_statics_controls_objects_init( void );
 void dp_storyboard_objects_init( void );
 void uwp_factories_objects_init( void );
+void uwp_xaml_objects_init( void );
 /* Phase A4a: migrated storyboard/VSM static class factory vtbl slots.  The
  * shared act/comp tables are copied from uwp_cf_act/comp_vtbl in
  * dp_storyboard_objects_init() and their first six slots route the selected

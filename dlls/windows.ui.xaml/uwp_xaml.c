@@ -2040,19 +2040,53 @@ struct uwp_rt_manager_vtbl
     HRESULT (WINAPI *SetReferenceTrackerHost)( IUnknown *iface, void *host );
 };
 
+/* Phase C2: fixed tracker-manager singleton on the winrt_object kernel.  The
+ * historical QueryInterface served only IUnknown and the local manager IID,
+ * declining IInspectable, IAgileObject and the combase tracker face; those
+ * declines stay pinned in reject_iids and the type intentionally has no AGILE
+ * flag.  AddRef 2 / Release 1 are WINRT_FLAG_FIXED semantics. */
+struct uwp_rtm_obj
+{
+    const void *lpVtbl;
+    struct winrt_obj core;
+};
+static const struct winrt_flat_face_entry uwp_rtm_faces[] =
+{
+    { &IID_IReferenceTrackerManager_local, 0 },
+};
+static const GUID *const uwp_rtm_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+static const struct winrt_type uwp_rtm_type =
+{
+    "Windows.Foundation.IReferenceTrackerManager",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_FIXED,
+    NULL,   /* activate */
+    NULL,   /* destroy: fixed singleton stays allocated */
+    uwp_rtm_reject_iids,
+    ARRAY_SIZE( uwp_rtm_reject_iids ),
+    uwp_rtm_faces,
+    ARRAY_SIZE( uwp_rtm_faces ),
+};
 static HRESULT WINAPI uwp_rtm_QI( IUnknown *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IReferenceTrackerManager_local ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_rtm_obj *impl = CONTAINING_RECORD( iface, struct uwp_rtm_obj, lpVtbl );
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
-static ULONG WINAPI uwp_rtm_AddRef( IUnknown *iface ) { return 2; }
-static ULONG WINAPI uwp_rtm_Release( IUnknown *iface ) { return 1; }
+static ULONG WINAPI uwp_rtm_AddRef( IUnknown *iface )
+{
+    struct uwp_rtm_obj *impl = CONTAINING_RECORD( iface, struct uwp_rtm_obj, lpVtbl );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI uwp_rtm_Release( IUnknown *iface )
+{
+    struct uwp_rtm_obj *impl = CONTAINING_RECORD( iface, struct uwp_rtm_obj, lpVtbl );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI uwp_rtm_Started( IUnknown *iface ) { return S_OK; }
 static HRESULT WINAPI uwp_rtm_Completed( IUnknown *iface, BOOL walk_failed ) { return S_OK; }
 static HRESULT WINAPI uwp_rtm_TrackingCompleted( IUnknown *iface ) { return S_OK; }
@@ -2068,7 +2102,12 @@ static const struct uwp_rt_manager_vtbl uwp_rtm_vtbl =
     uwp_rtm_TrackingCompleted,
     uwp_rtm_SetHost,
 };
-static IUnknown g_uwp_rt_manager = { (const IUnknownVtbl *)&uwp_rtm_vtbl };
+static struct uwp_rtm_obj g_uwp_rt_manager = { (const void *)&uwp_rtm_vtbl };
+void uwp_xaml_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &g_uwp_rt_manager.core, &uwp_rtm_type,
+                              &g_uwp_rt_manager.lpVtbl, 1 );
+}
 
 struct uwp_rt_vtbl_s
 {
