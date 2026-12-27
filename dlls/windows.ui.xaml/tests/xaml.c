@@ -14364,6 +14364,757 @@ static void test_WinrtCorePointerObjects(void)
     }
 }
 
+struct test_b5_uwp_iterable_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *First)( void *, void ** );
+};
+struct test_b5_uwp_iter_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_Current)( void *, void ** );
+    HRESULT (WINAPI *get_HasCurrent)( void *, boolean * );
+    HRESULT (WINAPI *MoveNext)( void *, boolean * );
+    HRESULT (WINAPI *GetMany)( void *, unsigned int, void **, unsigned int * );
+};
+struct test_b5_vec_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *GetAt)( void *, unsigned int, void ** );
+    HRESULT (WINAPI *get_Size)( void *, unsigned int * );
+    HRESULT (WINAPI *GetView)( void *, void ** );
+    HRESULT (WINAPI *IndexOf)( void *, void *, unsigned int *, boolean * );
+    HRESULT (WINAPI *SetAt)( void *, unsigned int, void * );
+    HRESULT (WINAPI *InsertAt)( void *, unsigned int, void * );
+    HRESULT (WINAPI *RemoveAt)( void *, unsigned int );
+    HRESULT (WINAPI *Append)( void *, void * );
+    void *slot14;
+    HRESULT (WINAPI *RemoveAtEnd)( void * );
+    HRESULT (WINAPI *Clear)( void * );
+    HRESULT (WINAPI *GetMany)( void *, unsigned int, unsigned int, void **, unsigned int * );
+};
+struct test_b5_vca_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_CollectionChange)( void *, int * );
+    HRESULT (WINAPI *get_Index)( void *, unsigned int * );
+};
+struct test_b5_winui_coll_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *GetAt)( void *, ULONG_PTR, void ** );
+    HRESULT (WINAPI *get_Size)( void *, unsigned int * );
+    HRESULT (WINAPI *GetView)( void *, void ** );
+    HRESULT (WINAPI *IndexOf)( void *, void *, unsigned int *, boolean * );
+    HRESULT (WINAPI *SetAt)( void *, unsigned int, void * );
+    HRESULT (WINAPI *InsertAt)( void *, unsigned int, void * );
+    HRESULT (WINAPI *RemoveAt)( void *, unsigned int );
+    HRESULT (WINAPI *Append)( void *, void * );
+    void *slot14;
+    HRESULT (WINAPI *Clear)( void * );
+    HRESULT (WINAPI *GetMany)( void *, unsigned int, unsigned int, void **, unsigned int * );
+};
+struct test_b5_winui_view_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *GetAt)( void *, ULONG_PTR, void ** );
+    HRESULT (WINAPI *get_Size)( void *, unsigned int * );
+    HRESULT (WINAPI *GetView)( void *, void ** );
+    HRESULT (WINAPI *IndexOf)( void *, void *, unsigned int *, boolean * );
+    HRESULT (WINAPI *GetMany)( void *, unsigned int, void **, unsigned int * );
+};
+struct test_b5_winui_iterable_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *First)( void *, void ** );
+};
+struct test_b5_winui_iter_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *MoveNext)( void *, boolean * );
+    HRESULT (WINAPI *get_Current)( void *, void ** );
+    HRESULT (WINAPI *get_HasCurrent)( void *, boolean * );
+    HRESULT (WINAPI *GetMany)( void *, unsigned int, void **, unsigned int * );
+};
+
+/* Phase B5: UWP collection/parameterized objects + changed args and legacy
+ * WinUI collections migrated to winrt_object.h flat slots. */
+static const struct test_winui_ev_vtbl *test_b5_face_vt( void *face )
+{
+    return *(const struct test_winui_ev_vtbl * const *)face;
+}
+static void test_WinrtCoreCollectionsParameterized(void)
+{
+    static const GUID IID_IIterable_IInspectable_UWP_t =
+        { 0x092b849b, 0x60b1, 0x52be, { 0xa4, 0x4a, 0x6f, 0xe8, 0xe9, 0x33, 0xcb, 0xe4 } };
+    static const GUID IID_IBindableIterable_UWP_t =
+        { 0x036d2c08, 0xdf29, 0x41af, { 0x8a, 0xa2, 0xd7, 0x74, 0xbe, 0x62, 0xba, 0x6f } };
+    static const GUID IID_IIterable_PageStackEntry_UWP_t =
+        { 0xdd2278a5, 0x4c14, 0x5967, { 0x8a, 0x41, 0x9a, 0x47, 0xc3, 0xc5, 0xc4, 0xa7 } };
+    static const GUID IID_IIterable_UIElement_UWP_t =
+        { 0x1d1f9d60, 0xd53b, 0x57f7, { 0xb1, 0x44, 0x8f, 0x7c, 0x48, 0x78, 0x46, 0xe8 } };
+    static const GUID IID_IIterable_RowDef_UWP_t =
+        { 0x11fdab6b, 0x6769, 0x5c78, { 0x93, 0x21, 0x1c, 0x29, 0x30, 0x25, 0x38, 0x7d } };
+    static const GUID IID_IIterable_GradientStop_UWP_t =
+        { 0x9105bb93, 0xac26, 0x5bae, { 0x8c, 0x1e, 0xdf, 0x8e, 0xcf, 0x00, 0xde, 0xe6 } };
+    static const GUID IID_IIterator_PageStackEntry_UWP_t =
+        { 0xb89ca96c, 0xded1, 0x53bd, { 0x87, 0x44, 0xca, 0xa8, 0x4e, 0x87, 0xba, 0x87 } };
+    static const GUID IID_IIterator_IInspectable_UWP_t =
+        { 0x44a94f2d, 0x04f8, 0x5091, { 0xb3, 0x36, 0xbe, 0x78, 0x92, 0xdd, 0x10, 0xbe } };
+    static const GUID IID_IIterator_UIElement_UWP_t =
+        { 0x42614e61, 0xb0aa, 0x5e72, { 0x93, 0x54, 0x27, 0x71, 0xf4, 0x32, 0x90, 0x78 } };
+    static const GUID IID_IIterator_DO_UWP_t =
+        { 0x9247b89e, 0xd40f, 0x54c3, { 0xa7, 0xfe, 0x14, 0xfe, 0xe9, 0x37, 0x61, 0xc5 } };
+    static const GUID IID_IIterator_GradientStop_UWP_t =
+        { 0x01dca32b, 0x0938, 0x5e4a, { 0x94, 0xad, 0xbb, 0x49, 0x06, 0xf6, 0x51, 0xed } };
+    static const GUID IID_IIterator_MenuFlyoutItemBase_WinUI_t =
+        { 0x64dc6e15, 0x7649, 0x563f, { 0x9a, 0xbc, 0x05, 0x3e, 0x01, 0x0b, 0xc9, 0xaf } };
+    static const GUID IID_IVectorView_Object_UWP_t =
+        { 0xa6487363, 0xb074, 0x5c60, { 0xab, 0x16, 0x86, 0x6d, 0xce, 0x4e, 0xe5, 0x4d } };
+    static const GUID IID_IVectorView_IInspectable_WinUI_t =
+        { 0xe6f2fef0, 0x0712, 0x587f, { 0x8b, 0x13, 0x48, 0x21, 0x24, 0x9a, 0x20, 0xb5 } };
+    static const GUID IID_IBindableVector_UWP_t =
+        { 0x393de7de, 0x6fd0, 0x4c0d, { 0xbb, 0x71, 0x47, 0x24, 0x4a, 0x11, 0x3e, 0x93 } };
+    static const GUID IID_IBindableObservableVector_UWP_t =
+        { 0xfe1eb536, 0x7e7f, 0x4f90, { 0xac, 0x9a, 0x47, 0x49, 0x84, 0xaa, 0xe5, 0x12 } };
+    static const GUID IID_INotifyCollectionChanged_UWP_t =
+        { 0x28b167d5, 0x1a31, 0x465b, { 0x9b, 0x25, 0xd5, 0xc3, 0xae, 0x68, 0x6c, 0x40 } };
+    static const GUID IID_IVector_Inline_UWP_t =
+        { 0x7b81c56a, 0x0985, 0x518d, { 0xba, 0xa9, 0x0d, 0xa9, 0xae, 0x00, 0x9f, 0x65 } };
+    static const GUID IID_IVectorChangedEventArgs_UWP_t =
+        { 0x575933df, 0x34fe, 0x4480, { 0xaf, 0x15, 0x07, 0x69, 0x1f, 0x3d, 0x5d, 0x9b } };
+    static const GUID IID_IIterable_RowDef_WinUI_t =
+        { 0x5ddd9577, 0x3f94, 0x567f, { 0xbe, 0xef, 0x54, 0x05, 0x68, 0x52, 0x22, 0x89 } };
+    static const GUID IID_IVectorView_RowDef_WinUI_t =
+        { 0x94ea2b94, 0xe9cc, 0x49e0, { 0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IReferenceTrackerTarget_UWP2_t =
+        { 0x64e71ddf, 0x2424, 0x4ec5, { 0x86, 0x27, 0x15, 0x05, 0x08, 0x96, 0xd9, 0xb6 } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID bogus_iid =
+        { 0x2a9b3f41, 0x6c17, 0x4d08, { 0x8e, 0x44, 0x91, 0x73, 0xd2, 0x0a, 0x5f, 0x1b } };
+    static const WCHAR rcn_vec_default[] = L"Windows.UI.Xaml.Controls.UIElementCollection";
+    static const WCHAR rcn_vec_obj[] = L"Windows.Foundation.Collections.IVector`1<Object>";
+    static const WCHAR rcn_rowdef[] = L"Windows.UI.Xaml.Controls.RowDefinitionCollection";
+    static const WCHAR rcn_iter[] = L"Windows.Foundation.Collections.IIterator";
+    static const WCHAR rcn_dep_iter[] = L"Windows.Foundation.Collections.IIterator`1<Windows.UI.Xaml.DependencyObject>";
+    static const WCHAR rcn_vca[] = L"Windows.Foundation.Collections.VectorChangedEventArgs";
+    static const WCHAR rcn_rowdef_coll[] =
+        L"Windows.Foundation.Collections.IVector`1<Windows.UI.Xaml.Controls.RowDefinition>";
+    static const WCHAR rcn_rowdef_iter[] =
+        L"Windows.Foundation.Collections.IIterator`1<Windows.UI.Xaml.Controls.RowDefinition>";
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_uwp)( long, long, long ) = NULL;
+    void * (WINAPI *p_winui)( long, void *, void * ) = NULL;
+    HRESULT (WINAPI *p_append)( void *, void * ) = NULL;
+    struct test_dummy_handler item1 = { test_dh_vtbl, 1, 0 };
+    struct test_dummy_handler item2 = { test_dh_vtbl, 1, 0 };
+    struct test_dummy_handler item3 = { test_dh_vtbl, 1, 0 };
+    void *obj, *face, *iter, *iter2, *item, *coll, *coll2, *view, *view2, *iterface, *iterface2;
+    void **rawvt, **rawvt2;
+    const struct test_winui_ev_vtbl *vt;
+    const struct test_b5_uwp_iterable_vtbl *uwp_iterable_vt;
+    const struct test_b5_uwp_iter_vtbl *uwp_iter_vt;
+    const struct test_b5_vec_vtbl *vec_vt;
+    const struct test_b5_vca_vtbl *vca_vt;
+    const struct test_b5_winui_coll_vtbl *winui_coll_vt;
+    const struct test_b5_winui_view_vtbl *winui_view_vt;
+    const struct test_b5_winui_iterable_vtbl *winui_iterable_vt;
+    const struct test_b5_winui_iter_vtbl *winui_iter_vt;
+    unsigned int size = 0, idx = 0, actual = 0;
+    boolean found = FALSE, has = TRUE;
+    int change = 0;
+    ULONG rel;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_uwp = (void *)GetProcAddress( hmod, "uwp_test_collection_objects" );
+    p_winui = (void *)GetProcAddress( hmod, "uwp_test_winui_collection" );
+    p_append = (void *)GetProcAddress( hmod, "uwp_test_winui_collection_append" );
+    ok( !!p_uwp && !!p_winui && !!p_append,
+        "collection hooks uwp=%p winui=%p append=%p\n", p_uwp, p_winui, p_append );
+    if (!p_uwp || !p_winui || !p_append) return;
+
+    /* ---- UWP generic vector: catch-all QI, parameterized IID table,
+     * reject list, iterator, refcount/destroy ---- */
+    obj = p_uwp( 0, 0, 0 );
+    ok( obj != NULL, "uwp generic vector %p\n", obj );
+    if (!obj) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    vec_vt = *(const struct test_b5_vec_vtbl * const *)obj;
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "uwp vec IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "uwp vec IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "uwp vec IAgileObject" );
+    test_winui_ev_check_qi( vt, obj, &test_iid_ivector_object, obj, "uwp vec IVector iface" );
+    test_winui_ev_check_qi( vt, obj, &IID_IVector_Inline_UWP_t, obj, "uwp vec IVector inline" );
+    test_winui_ev_check_qi( vt, obj, &IID_IBindableObservableVector_UWP_t, obj, "uwp vec bindable obs" );
+    test_winui_ev_check_qi( vt, obj, &IID_INotifyCollectionChanged_UWP_t, obj, "uwp vec notify" );
+    test_winui_ev_check_qi( vt, obj, &bogus_iid, obj, "uwp vec catch-all unknown" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "uwp vec marshal reject" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IPropertyValue, "uwp vec propvalue reject" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "uwp vec tracker reject" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_t, "uwp vec tracker target" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP2_t, "uwp vec tracker target2" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IWeakReferenceSource_t, "uwp vec weak reject" );
+    test_b2a_check_null_out( vt, obj, "uwp vec" );
+    test_b2a_check_empty_iids( vt, obj, "uwp vec" );
+    test_b2a_check_rcn( vt, obj, rcn_vec_default, "uwp vec" );
+    test_b2a_check_tl( vt, obj, "uwp vec" );
+
+    iterface = NULL;
+    hr = vt->QueryInterface( obj, &IID_IIterable_PageStackEntry_UWP_t, &iterface );
+    ok( hr == S_OK && iterface != NULL && iterface != obj,
+        "uwp vec IIterable param QI hr %#lx face %p obj %p\n", hr, iterface, obj );
+    if (!iterface) { vt->Release( obj ); return; }
+    uwp_iterable_vt = *(const struct test_b5_uwp_iterable_vtbl * const *)iterface;
+    {
+        const struct test_winui_ev_vtbl *ivt = *(const struct test_winui_ev_vtbl * const *)iterface;
+        test_winui_ev_check_qi( ivt, iterface, &IID_IUnknown, obj, "uwp vec iterable IUnknown" );
+        test_winui_ev_check_qi( ivt, iterface, &IID_IIterable_IInspectable_UWP_t, iterface,
+                                "uwp vec iterable IInspectable param" );
+        test_winui_ev_check_qi( ivt, iterface, &IID_IIterable_UIElement_UWP_t, iterface,
+                                "uwp vec iterable UIElement param" );
+        test_winui_ev_check_qi( ivt, iterface, &IID_IIterable_RowDef_UWP_t, iterface,
+                                "uwp vec iterable RowDef param" );
+        test_winui_ev_check_qi( ivt, iterface, &IID_IBindableIterable_UWP_t, iterface,
+                                "uwp vec iterable bindable" );
+    }
+    /* Parameterized iterable IIDs all resolve to the same IIterable face. */
+    {
+        static const GUID *const param_iids[] =
+        {
+            &IID_IIterable_IInspectable_UWP_t,
+            &IID_IIterable_PageStackEntry_UWP_t,
+            &IID_IIterable_UIElement_UWP_t,
+            &IID_IIterable_RowDef_UWP_t,
+            &IID_IIterable_GradientStop_UWP_t,
+            &IID_IBindableIterable_UWP_t,
+        };
+        size_t i;
+        for (i = 0; i < ARRAY_SIZE( param_iids ); i++)
+        {
+            face = NULL;
+            hr = vt->QueryInterface( obj, param_iids[i], &face );
+            ok( hr == S_OK && face == iterface,
+                "uwp vec param iid %u hr %#lx face %p expect %p\n", (unsigned)i, hr, face, iterface );
+            if (SUCCEEDED(hr) && face) test_b5_face_vt( face )->Release( face );
+        }
+    }
+
+    /* Append item, exercise vector operations, verify destroy releases items. */
+    hr = vec_vt->Append( obj, &item1 );
+    ok( hr == S_OK && item1.ref == 2, "uwp vec Append hr %#lx item ref %ld\n", hr, item1.ref );
+    size = 0;
+    hr = vec_vt->get_Size( obj, &size );
+    ok( hr == S_OK && size == 1, "uwp vec get_Size hr %#lx size %u\n", hr, size );
+    item = NULL;
+    hr = vec_vt->GetAt( obj, 0, &item );
+    ok( hr == S_OK && item == &item1 && item1.ref == 3,
+        "uwp vec GetAt hr %#lx item %p ref %ld\n", hr, item, item1.ref );
+    if (item) IInspectable_Release( (IInspectable *)item );
+    ok( item1.ref == 2, "uwp vec GetAt released item ref %ld\n", item1.ref );
+    face = NULL;
+    hr = vec_vt->GetView( obj, &face );
+    ok( hr == S_OK && face == obj, "uwp vec GetView hr %#lx face %p obj %p\n", hr, face, obj );
+    if (face) vt->Release( face );
+
+    /* Iterator from generic vector: parameterized iterator whitelist. */
+    iter = NULL;
+    hr = uwp_iterable_vt->First( iterface, &iter );
+    ok( hr == S_OK && iter != NULL, "uwp vec First hr %#lx iter %p\n", hr, iter );
+    if (!iter) { test_b5_face_vt( iterface )->Release( iterface ); vt->Release( obj ); return; }
+    uwp_iter_vt = *(const struct test_b5_uwp_iter_vtbl * const *)iter;
+    vt = *(const struct test_winui_ev_vtbl * const *)iter;
+    test_winui_ev_check_qi( vt, iter, &IID_IUnknown, iter, "uwp iter IUnknown" );
+    test_winui_ev_check_qi( vt, iter, &IID_IInspectable, iter, "uwp iter IInspectable" );
+    test_winui_ev_check_qi( vt, iter, &IID_IAgileObject, iter, "uwp iter agile" );
+    test_winui_ev_check_qi( vt, iter, &IID_IIterator_PageStackEntry_UWP_t, iter, "uwp iter param page" );
+    test_winui_ev_check_qi( vt, iter, &IID_IIterable_UIElement_UWP_t, iter, "uwp iter odd UIElement arm" );
+    test_winui_ev_check_qi( vt, iter, &IID_IIterator_MenuFlyoutItemBase_WinUI_t, iter, "uwp iter menu winui" );
+    test_winui_ev_check_no_iid( vt, iter, &IID_IIterator_DO_UWP_t, "uwp iter not DO" );
+    test_winui_ev_check_no_iid( vt, iter, &bogus_iid, "uwp iter bogus" );
+    test_winui_ev_check_no_iid( vt, iter, &IID_IReferenceTracker_wine, "uwp iter tracker" );
+    test_b2a_check_empty_iids( vt, iter, "uwp iter" );
+    test_b2a_check_rcn( vt, iter, rcn_iter, "uwp iter" );
+    test_b2a_check_tl( vt, iter, "uwp iter" );
+
+    /* One appended item: iterator bounds semantics and held-item AddRef. */
+    has = TRUE;
+    hr = uwp_iter_vt->get_HasCurrent( iter, &has );
+    ok( hr == S_OK && has == TRUE, "uwp iter HasCurrent hr %#lx v %d\n", hr, has );
+    item = NULL;
+    hr = uwp_iter_vt->get_Current( iter, &item );
+    ok( hr == S_OK && item == &item1 && item1.ref == 3, "uwp iter Current hr %#lx item %p ref %ld\n",
+        hr, item, item1.ref );
+    if (item) IInspectable_Release( (IInspectable *)item );
+    ok( item1.ref == 2, "uwp iter Current release item ref %ld\n", item1.ref );
+    has = TRUE;
+    hr = uwp_iter_vt->MoveNext( iter, &has );
+    ok( hr == S_OK && has == FALSE, "uwp iter MoveNext hr %#lx v %d\n", hr, has );
+    item = (void *)0xdeadbeef;
+    hr = uwp_iter_vt->get_Current( iter, &item );
+    ok( hr == 0x8000000b && item == NULL, "uwp iter Current end hr %#lx item %p\n", hr, item );
+    has = TRUE;
+    hr = uwp_iter_vt->get_HasCurrent( iter, &has );
+    ok( hr == S_OK && has == FALSE, "uwp iter HasCurrent end hr %#lx v %d\n", hr, has );
+    actual = 99;
+    hr = uwp_iter_vt->GetMany( iter, 2, NULL, &actual );
+    ok( hr == S_OK && actual == 0, "uwp iter GetMany hr %#lx actual %u\n", hr, actual );
+    rel = vt->Release( iter );
+    ok( rel == 0, "uwp iter final Release rel %lu\n", rel );
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    rel = test_b5_face_vt( iterface )->Release( iterface );
+    ok( rel == 1, "uwp vec iterable release rel %lu\n", rel );
+    rel = vt->Release( obj );
+    ok( rel == 0, "uwp vec final Release rel %lu item ref %ld\n", rel, item1.ref );
+    ok( item1.ref == 1, "uwp vec destroy released item ref %ld\n", item1.ref );
+    test_dh_Release( &item1 );
+    ok( item1.ref == 0, "uwp vec item final ref %ld\n", item1.ref );
+
+    /* ---- UWP <Object> parameterized vector: restricted whitelist, no
+     * catch-all, object runtime class ---- */
+    obj = p_uwp( 1, 0, 0 );
+    ok( obj != NULL, "uwp object vector %p\n", obj );
+    if (!obj) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "obj vec IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "obj vec IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "obj vec agile" );
+    test_winui_ev_check_qi( vt, obj, &test_iid_ivector_object, obj, "obj vec IVector" );
+    test_winui_ev_check_qi( vt, obj, &IID_IVectorView_Object_UWP_t, obj, "obj vec IVectorView obj" );
+    test_winui_ev_check_qi( vt, obj, &IID_IVectorView_IInspectable_WinUI_t, obj, "obj vec IVectorView winui" );
+    test_winui_ev_check_qi( vt, obj, &IID_IBindableVector_UWP_t, obj, "obj vec bindable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IBindableObservableVector_UWP_t, obj, "obj vec bindable obs" );
+    test_winui_ev_check_qi( vt, obj, &IID_INotifyCollectionChanged_UWP_t, obj, "obj vec notify" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IIterable_PageStackEntry_UWP_t, "obj vec page param blocked" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IVector_Inline_UWP_t, "obj vec inline param blocked" );
+    test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "obj vec no catch-all" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "obj vec marshal" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IPropertyValue, "obj vec propvalue" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "obj vec tracker" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_t, "obj vec tracker target" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP2_t, "obj vec tracker target2" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IWeakReferenceSource_t, "obj vec weak" );
+    test_b2a_check_empty_iids( vt, obj, "obj vec" );
+    test_b2a_check_rcn( vt, obj, rcn_vec_obj, "obj vec" );
+    test_b2a_check_tl( vt, obj, "obj vec" );
+    iterface = NULL;
+    hr = vt->QueryInterface( obj, &IID_IIterable_IInspectable_UWP_t, &iterface );
+    ok( hr == S_OK && iterface != NULL && iterface != obj,
+        "obj vec IIterable QI hr %#lx face %p\n", hr, iterface );
+    if (iterface)
+    {
+        const struct test_winui_ev_vtbl *ivt = *(const struct test_winui_ev_vtbl * const *)iterface;
+        test_winui_ev_check_qi( ivt, iterface, &IID_IBindableIterable_UWP_t, iterface,
+                                "obj vec bindable iterable" );
+        uwp_iterable_vt = *(const struct test_b5_uwp_iterable_vtbl * const *)iterface;
+        iter = NULL;
+        hr = uwp_iterable_vt->First( iterface, &iter );
+        ok( hr == S_OK && iter != NULL, "obj vec First hr %#lx iter %p\n", hr, iter );
+        if (iter)
+        {
+            uwp_iter_vt = *(const struct test_b5_uwp_iter_vtbl * const *)iter;
+            vt = *(const struct test_winui_ev_vtbl * const *)iter;
+            test_winui_ev_check_qi( vt, iter, &IID_IUnknown, iter, "obj iter IUnknown" );
+            test_winui_ev_check_qi( vt, iter, &IID_IAgileObject, iter, "obj iter agile" );
+            test_winui_ev_check_qi( vt, iter, &IID_IIterator_IInspectable_UWP_t, iter,
+                                    "obj iter IInspectable param" );
+            test_winui_ev_check_no_iid( vt, iter, &IID_IIterator_UIElement_UWP_t, "obj iter UIElement blocked" );
+            test_winui_ev_check_no_iid( vt, iter, &IID_IIterator_PageStackEntry_UWP_t, "obj iter page blocked" );
+            test_winui_ev_check_no_iid( vt, iter, &bogus_iid, "obj iter bogus" );
+            test_winui_ev_check_no_iid( vt, iter, &IID_IReferenceTracker_wine, "obj iter tracker" );
+            test_b2a_check_empty_iids( vt, iter, "obj iter" );
+            test_b2a_check_rcn( vt, iter, rcn_iter, "obj iter" );
+            test_b2a_check_tl( vt, iter, "obj iter" );
+            has = TRUE;
+            hr = uwp_iter_vt->get_HasCurrent( iter, &has );
+            ok( hr == S_OK && has == FALSE, "obj iter HasCurrent v %d hr %#lx\n", has, hr );
+            rel = vt->Release( iter );
+            ok( rel == 0, "obj iter Release rel %lu\n", rel );
+            vt = *(const struct test_winui_ev_vtbl * const *)obj;
+        }
+        ivt->Release( iterface );
+    }
+    rel = vt->Release( obj );
+    ok( rel == 0, "obj vec final Release rel %lu\n", rel );
+
+    /* ---- named generic vector runtime class ---- */
+    obj = p_uwp( 2, 0, 0 );
+    ok( obj != NULL, "named vector %p\n", obj );
+    if (obj)
+    {
+        vt = *(const struct test_winui_ev_vtbl * const *)obj;
+        test_b2a_check_rcn( vt, obj, rcn_rowdef, "named vec" );
+        test_winui_ev_check_qi( vt, obj, &bogus_iid, obj, "named vec catch-all" );
+        iterface = NULL;
+        hr = vt->QueryInterface( obj, &IID_IIterable_RowDef_UWP_t, &iterface );
+        ok( hr == S_OK && iterface != NULL && iterface != obj,
+            "named vec IIterable RowDef hr %#lx face %p\n", hr, iterface );
+        if (iterface) test_b5_face_vt( iterface )->Release( iterface );
+        rel = vt->Release( obj );
+        ok( rel == 0, "named vec Release rel %lu\n", rel );
+    }
+
+    /* ---- vector changed args ---- */
+    obj = p_uwp( 3, 1, 42 );
+    ok( obj != NULL, "vector changed args %p\n", obj );
+    if (obj)
+    {
+        vt = *(const struct test_winui_ev_vtbl * const *)obj;
+        vca_vt = *(const struct test_b5_vca_vtbl * const *)obj;
+        test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "vca IUnknown" );
+        test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "vca IInspectable" );
+        test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "vca agile" );
+        test_winui_ev_check_qi( vt, obj, &IID_IVectorChangedEventArgs_UWP_t, obj, "vca own iid" );
+        test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "vca bogus" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "vca tracker" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_t, "vca tracker target" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "vca marshal" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IWeakReferenceSource_t, "vca weak" );
+        test_b2a_check_null_out( vt, obj, "vca" );
+        test_b2a_check_empty_iids( vt, obj, "vca" );
+        test_b2a_check_rcn( vt, obj, rcn_vca, "vca" );
+        test_b2a_check_tl( vt, obj, "vca" );
+        change = -1;
+        hr = vca_vt->get_CollectionChange( obj, &change );
+        ok( hr == S_OK && change == 1, "vca CollectionChange hr %#lx change %d\n", hr, change );
+        idx = 0;
+        hr = vca_vt->get_Index( obj, &idx );
+        ok( hr == S_OK && idx == 42, "vca Index hr %#lx idx %u\n", hr, idx );
+        rel = vt->AddRef( obj );
+        ok( rel == 2, "vca AddRef rel %lu\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 1, "vca Release rel %lu\n", rel );
+        rel = vt->Release( obj );
+        ok( rel == 0, "vca final Release rel %lu\n", rel );
+    }
+
+    /* ---- owner-backed vector: release at zero resets ref and keeps alive ---- */
+    obj = p_uwp( 4, 1, 0 );
+    ok( obj != NULL, "owned vector %p\n", obj );
+    if (obj)
+    {
+        vt = *(const struct test_winui_ev_vtbl * const *)obj;
+        rel = vt->Release( obj );
+        ok( rel == 0, "owned vec release at zero rel %lu\n", rel );
+        test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "owned vec still alive IUnknown" );
+        test_winui_ev_check_qi( vt, obj, &bogus_iid, obj, "owned vec still alive catch-all" );
+    }
+
+    /* ---- standalone element iterator (uwp_el_iter) ---- */
+    obj = p_uwp( 5, 0, 0 );
+    ok( obj != NULL, "element iterator %p\n", obj );
+    if (obj)
+    {
+        uwp_iter_vt = *(const struct test_b5_uwp_iter_vtbl * const *)obj;
+        vt = *(const struct test_winui_ev_vtbl * const *)obj;
+        test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "el iter IUnknown" );
+        test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "el iter IInspectable" );
+        test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "el iter agile" );
+        test_winui_ev_check_qi( vt, obj, &IID_IIterator_DO_UWP_t, obj, "el iter DO" );
+        test_winui_ev_check_qi( vt, obj, &IID_IIterator_GradientStop_UWP_t, obj, "el iter GradientStop" );
+        test_winui_ev_check_qi( vt, obj, &IID_IIterator_IInspectable_UWP_t, obj, "el iter IInspectable" );
+        test_winui_ev_check_qi( vt, obj, &IID_IIterator_UIElement_UWP_t, obj, "el iter UIElement" );
+        test_winui_ev_check_qi( vt, obj, &IID_IIterator_MenuFlyoutItemBase_WinUI_t, obj,
+                                "el iter MenuFlyout WinUI" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IIterator_PageStackEntry_UWP_t, "el iter page blocked" );
+        test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "el iter bogus" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "el iter tracker" );
+        test_b2a_check_empty_iids( vt, obj, "el iter" );
+        test_b2a_check_rcn( vt, obj, rcn_dep_iter, "el iter" );
+        test_b2a_check_tl( vt, obj, "el iter" );
+        has = TRUE;
+        hr = uwp_iter_vt->get_HasCurrent( obj, &has );
+        ok( hr == S_OK && has == FALSE, "el iter HasCurrent v %d hr %#lx\n", has, hr );
+        rel = vt->Release( obj );
+        ok( rel == 0, "el iter final Release rel %lu\n", rel );
+    }
+
+    /* ---- legacy WinUI collection/view/iterator: vtbl_dup 256-slot copies,
+     * catch-all QI, reject list, leak-keep refs, iterator end snapshot ---- */
+    item1.ref = 1;
+    item2.ref = 1;
+    coll = p_winui( 1, &item1, &item2 );
+    ok( coll != NULL, "winui collection %p\n", coll );
+    if (!coll) return;
+    ok( item1.ref == 2 && item2.ref == 2, "winui coll append item refs %ld/%ld\n",
+        item1.ref, item2.ref );
+    vt = *(const struct test_winui_ev_vtbl * const *)coll;
+    winui_coll_vt = *(const struct test_b5_winui_coll_vtbl * const *)coll;
+    rawvt = *(void ***)coll;
+    test_winui_ev_check_qi( vt, coll, &IID_IUnknown, coll, "winui coll IUnknown" );
+    test_winui_ev_check_qi( vt, coll, &IID_IInspectable, coll, "winui coll IInspectable" );
+    /* Historical GUID collision: IVectorView_RowDef == IAgileObject
+     * {94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90}; the special arm runs before
+     * the catch-all, so QI(IAgileObject) hands back the view shard. */
+    {
+        void *agile_face = NULL;
+        hr = vt->QueryInterface( coll, &IID_IAgileObject, &agile_face );
+        ok( hr == S_OK && agile_face != NULL && agile_face != coll,
+            "winui coll agile collision shard hr %#lx face %p coll %p\n", hr, agile_face, coll );
+        if (agile_face) test_b5_face_vt( agile_face )->Release( agile_face );
+    }
+    test_winui_ev_check_qi( vt, coll, &bogus_iid, coll, "winui coll catch-all" );
+    test_winui_ev_check_no_iid( vt, coll, &IID_IReferenceTracker_wine, "winui coll tracker" );
+    test_winui_ev_check_no_iid( vt, coll, &IID_IReferenceTrackerTarget_t, "winui coll tracker target" );
+    test_winui_ev_check_no_iid( vt, coll, &IID_IWeakReferenceSource_t, "winui coll weak" );
+    test_winui_ev_check_no_iid( vt, coll, &IID_IMarshal, "winui coll marshal" );
+    test_b2a_check_null_out( vt, coll, "winui coll" );
+    test_b2a_check_empty_iids( vt, coll, "winui coll" );
+    test_b2a_check_rcn( vt, coll, rcn_rowdef_coll, "winui coll" );
+    test_b2a_check_tl( vt, coll, "winui coll" );
+    ok( rawvt && rawvt[255] != NULL, "winui coll vtbl 256-slot copy slot255 %p\n",
+        rawvt ? rawvt[255] : NULL );
+
+    size = 0;
+    hr = winui_coll_vt->get_Size( coll, &size );
+    ok( hr == S_OK && size == 2, "winui coll size hr %#lx size %u\n", hr, size );
+    item = NULL;
+    hr = winui_coll_vt->GetAt( coll, 0, &item );
+    ok( hr == S_OK && item == &item1 && item1.ref == 3, "winui coll GetAt hr %#lx item %p ref %ld\n",
+        hr, item, item1.ref );
+    if (item) IInspectable_Release( (IInspectable *)item );
+    found = FALSE;
+    idx = 99;
+    hr = winui_coll_vt->IndexOf( coll, &item2, &idx, &found );
+    ok( hr == S_OK && idx == 1 && found == TRUE, "winui coll IndexOf hr %#lx idx %u found %d\n",
+        hr, idx, found );
+    face = NULL;
+    hr = winui_coll_vt->GetView( coll, &face );
+    ok( hr == S_OK && face == coll, "winui coll GetView hr %#lx face %p coll %p\n", hr, face, coll );
+    if (face) vt->Release( face );
+
+    /* QI IIterable<RowDefinition> cached dephased view + iterable view kind. */
+    iterface = NULL;
+    hr = vt->QueryInterface( coll, &IID_IIterable_RowDef_WinUI_t, &iterface );
+    ok( hr == S_OK && iterface != NULL && iterface != coll,
+        "winui coll IIterable QI hr %#lx iterable %p coll %p\n", hr, iterface, coll );
+    if (!iterface) { vt->Release( coll ); return; }
+    iterface2 = NULL;
+    hr = vt->QueryInterface( coll, &IID_IIterable_RowDef_WinUI_t, &iterface2 );
+    ok( hr == S_OK && iterface2 == iterface, "winui coll IIterable cached hr %#lx p %p expect %p\n",
+        hr, iterface2, iterface );
+    if (iterface2) test_b5_face_vt( iterface2 )->Release( iterface2 );
+    winui_iterable_vt = *(const struct test_b5_winui_iterable_vtbl * const *)iterface;
+    {
+        const struct test_winui_ev_vtbl *ivt = *(const struct test_winui_ev_vtbl * const *)iterface;
+        rawvt2 = *(void ***)iterface;
+        test_winui_ev_check_qi( ivt, iterface, &IID_IUnknown, iterface, "winui iterable IUnknown" );
+        test_winui_ev_check_qi( ivt, iterface, &bogus_iid, iterface, "winui iterable catch-all" );
+        test_winui_ev_check_no_iid( ivt, iterface, &IID_IMarshal, "winui iterable marshal" );
+        test_winui_ev_check_no_iid( ivt, iterface, &IID_IReferenceTracker_wine, "winui iterable tracker" );
+        test_b2a_check_empty_iids( ivt, iterface, "winui iterable" );
+        test_b2a_check_rcn( ivt, iterface, rcn_rowdef_iter, "winui iterable" );
+        test_b2a_check_tl( ivt, iterface, "winui iterable" );
+        ok( rawvt2 && rawvt2[255] != NULL && rawvt2 != rawvt,
+            "winui iterable vtbl heap copy %p coll %p slot255 %p\n",
+            rawvt2, rawvt, rawvt2 ? rawvt2[255] : NULL );
+    }
+
+    iter = NULL;
+    hr = winui_iterable_vt->First( iterface, &iter );
+    ok( hr == S_OK && iter != NULL, "winui iterable First hr %#lx iter %p\n", hr, iter );
+    if (!iter) { test_b5_face_vt( iterface )->Release( iterface ); vt->Release( coll ); return; }
+    winui_iter_vt = *(const struct test_b5_winui_iter_vtbl * const *)iter;
+    {
+        const struct test_winui_ev_vtbl *ivt = *(const struct test_winui_ev_vtbl * const *)iter;
+        rawvt2 = *(void ***)iter;
+        test_winui_ev_check_qi( ivt, iter, &IID_IUnknown, iter, "winui iter IUnknown" );
+        test_winui_ev_check_qi( ivt, iter, &IID_IInspectable, iter, "winui iter IInspectable" );
+        test_winui_ev_check_qi( ivt, iter, &IID_IAgileObject, iter, "winui iter agile" );
+        test_winui_ev_check_qi( ivt, iter, &bogus_iid, iter, "winui iter catch-all" );
+        test_winui_ev_check_no_iid( ivt, iter, &IID_IReferenceTracker_wine, "winui iter tracker" );
+        test_winui_ev_check_no_iid( ivt, iter, &IID_IMarshal, "winui iter marshal" );
+        test_b2a_check_empty_iids( ivt, iter, "winui iter" );
+        test_b2a_check_rcn( ivt, iter, rcn_rowdef_iter, "winui iter" );
+        test_b2a_check_tl( ivt, iter, "winui iter" );
+        ok( rawvt2 && rawvt2[255] != NULL && rawvt2 != rawvt && rawvt2 != *(void ***)iterface,
+            "winui iter vtbl heap copy %p slot255 %p\n", rawvt2, rawvt2 ? rawvt2[255] : NULL );
+    }
+
+    /* Iterator snapshot end semantics: iterable cached end=2, appended third
+     * item must not extend Current/MoveNext enumeration. */
+    hr = p_append( coll, &item3 );
+    ok( hr == S_OK && item3.ref == 2, "winui coll append third hr %#lx ref %ld\n", hr, item3.ref );
+    has = FALSE;
+    hr = winui_iter_vt->get_HasCurrent( iter, &has );
+    ok( hr == S_OK && has == TRUE, "winui iter HasCurrent hr %#lx v %d\n", hr, has );
+    item = NULL;
+    hr = winui_iter_vt->get_Current( iter, &item );
+    ok( hr == S_OK && item == &item1 && item1.ref == 3, "winui iter Current0 hr %#lx item %p ref %ld\n",
+        hr, item, item1.ref );
+    if (item) IInspectable_Release( (IInspectable *)item );
+    has = FALSE;
+    hr = winui_iter_vt->MoveNext( iter, &has );
+    ok( hr == S_OK && has == TRUE, "winui iter MoveNext1 hr %#lx v %d\n", hr, has );
+    item = NULL;
+    hr = winui_iter_vt->get_Current( iter, &item );
+    ok( hr == S_OK && item == &item2 && item2.ref == 3, "winui iter Current1 hr %#lx item %p ref %ld\n",
+        hr, item, item2.ref );
+    if (item) IInspectable_Release( (IInspectable *)item );
+    has = TRUE;
+    hr = winui_iter_vt->MoveNext( iter, &has );
+    ok( hr == S_OK && has == FALSE, "winui iter MoveNext end snapshot hr %#lx v %d\n", hr, has );
+    has = TRUE;
+    hr = winui_iter_vt->get_HasCurrent( iter, &has );
+    ok( hr == S_OK && has == FALSE, "winui iter HasCurrent after end v %d\n", has );
+    item = (void *)0xdeadbeef;
+    hr = winui_iter_vt->get_Current( iter, &item );
+    ok( hr == 0x8000000b && item == NULL, "winui iter Current after end hr %#lx item %p\n", hr, item );
+    /* GetMany historically reads live coll->count (not end); lock it. */
+    iter2 = NULL;
+    hr = winui_iterable_vt->First( iterface, &iter2 );
+    ok( hr == S_OK && iter2 != NULL && iter2 != iter,
+        "winui iterable First second hr %#lx iter %p first %p\n", hr, iter2, iter );
+    if (iter2)
+    {
+        void *got[5];
+        const struct test_b5_winui_iter_vtbl *ivt2 = *(const struct test_b5_winui_iter_vtbl * const *)iter2;
+        const struct test_winui_ev_vtbl *hvt2 = *(const struct test_winui_ev_vtbl * const *)iter2;
+        void **raw2 = *(void ***)iter2;
+        memset( got, 0, sizeof(got) );
+        actual = 0;
+        hr = ivt2->GetMany( iter2, 5, got, &actual );
+        ok( hr == S_OK && actual == 3 && got[0] == &item1 && got[1] == &item2 && got[2] == &item3,
+            "winui iter GetMany live count hr %#lx actual %u got %p,%p,%p\n",
+            hr, actual, got[0], got[1], got[2] );
+        ok( raw2 && raw2[255] != NULL && raw2 != *(void ***)iter,
+            "winui iter second vtbl heap copy %p distinct\n", raw2 );
+        rel = hvt2->Release( iter2 );
+        ok( rel == 1, "winui iter leak-keep Release rel %lu\n", rel );
+    }
+    /* VTbl copy distinctness across two collections, slot count width. */
+    coll2 = p_winui( 0, NULL, NULL );
+    ok( coll2 != NULL, "winui collection second %p\n", coll2 );
+    if (coll2)
+    {
+        void **raw2 = *(void ***)coll2;
+        ok( raw2 != rawvt && raw2[255] != NULL && raw2[0] == rawvt[0] && raw2[6] == rawvt[6],
+            "winui coll vtbl copies distinct raw %p/%p slot0 %p/%p slot6 %p/%p slot255 %p\n",
+            raw2, rawvt, raw2[0], rawvt[0], raw2[6], rawvt[6], raw2[255] );
+        rel = (*(const struct test_winui_ev_vtbl * const *)coll2)->Release( coll2 );
+        ok( rel == 1, "winui coll2 leak-keep Release rel %lu\n", rel );
+    }
+
+    /* VectorView<RowDefinition> shard: heap-dup vtbl, GetMany_view 3-arg
+     * slot, shared array, free at zero and parent cache cleared. */
+    view = NULL;
+    hr = vt->QueryInterface( coll, &IID_IVectorView_RowDef_WinUI_t, &view );
+    ok( hr == S_OK && view != NULL && view != coll,
+        "winui view QI hr %#lx view %p coll %p\n", hr, view, coll );
+    if (view)
+    {
+        const struct test_winui_ev_vtbl *svt = *(const struct test_winui_ev_vtbl * const *)view;
+        winui_view_vt = *(const struct test_b5_winui_view_vtbl * const *)view;
+        rawvt2 = *(void ***)view;
+        ok( rawvt2 != rawvt && rawvt2[255] != NULL, "winui view vtbl heap copy %p slot255 %p\n",
+            rawvt2, rawvt2 ? rawvt2[255] : NULL );
+        test_winui_ev_check_qi( svt, view, &IID_IUnknown, view, "winui view IUnknown" );
+        test_winui_ev_check_qi( svt, view, &bogus_iid, view, "winui view catch-all" );
+        test_winui_ev_check_no_iid( svt, view, &IID_IReferenceTracker_wine, "winui view tracker" );
+        test_winui_ev_check_no_iid( svt, view, &IID_IMarshal, "winui view marshal" );
+        test_b2a_check_empty_iids( svt, view, "winui view" );
+        test_b2a_check_rcn( svt, view, rcn_rowdef_coll, "winui view" );
+        test_b2a_check_tl( svt, view, "winui view" );
+
+        size = 0;
+        hr = winui_view_vt->get_Size( view, &size );
+        ok( hr == S_OK && size == 3, "winui view size hr %#lx size %u\n", hr, size );
+        item = NULL;
+        hr = winui_view_vt->GetAt( view, 2, &item );
+        ok( hr == S_OK && item == &item3 && item3.ref == 3, "winui view GetAt2 hr %#lx item %p ref %ld\n",
+            hr, item, item3.ref );
+        if (item) IInspectable_Release( (IInspectable *)item );
+        {
+            void *many[4];
+            memset( many, 0, sizeof(many) );
+            actual = 0;
+            hr = winui_view_vt->GetMany( view, 2, many, &actual );
+            ok( hr == S_OK && actual == 2 && many[0] == &item1 && many[1] == &item2,
+                "winui view GetMany(3-arg) hr %#lx actual %u many %p,%p\n", hr, actual, many[0], many[1] );
+        }
+        /* Cached view pointer reuse increments the shared core refcount. */
+        view2 = NULL;
+        hr = vt->QueryInterface( coll, &IID_IVectorView_RowDef_WinUI_t, &view2 );
+        ok( hr == S_OK && view2 == view, "winui view cached hr %#lx p %p expect %p\n",
+            hr, view2, view );
+        if (view2) svt->Release( view2 );
+        rel = svt->AddRef( view );
+        ok( rel == 2, "winui view AddRef rel %lu\n", rel );
+        rel = svt->Release( view );
+        ok( rel == 1, "winui view Release rel %lu\n", rel );
+        rel = svt->Release( view );
+        ok( rel == 0, "winui view free Release rel %lu\n", rel );
+        /* parent cache cleared: fresh query creates a new shard and works. */
+        view = NULL;
+        hr = vt->QueryInterface( coll, &IID_IVectorView_RowDef_WinUI_t, &view );
+        ok( hr == S_OK && view != NULL, "winui view recreate hr %#lx view %p\n", hr, view );
+        if (view)
+        {
+            svt = *(const struct test_winui_ev_vtbl * const *)view;
+            rel = svt->Release( view );
+            ok( rel == 0, "winui recreated view Release rel %lu\n", rel );
+        }
+    }
+
+    /* Iterable cached view leak-keep ref semantics. */
+    {
+        const struct test_winui_ev_vtbl *ivt = *(const struct test_winui_ev_vtbl * const *)iterface;
+        rel = ivt->Release( iterface );
+        ok( rel == 1, "winui iterable leak-keep Release rel %lu\n", rel );
+        rel = test_b5_face_vt( iter )->Release( iter );
+        ok( rel == 1, "winui iter leak-keep Release rel %lu\n", rel );
+    }
+
+    rel = vt->Release( coll );
+    ok( rel == 1, "winui coll leak-keep Release rel %lu\n", rel );
+    rel = vt->Release( coll );
+    ok( rel == 1, "winui coll repeated leak-keep Release rel %lu\n", rel );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -14441,6 +15192,7 @@ START_TEST(xaml)
     test_WinrtCorePageBindingArgs();
     test_WinrtCoreElementEventArgs();
     test_WinrtCorePointerObjects();
+    test_WinrtCoreCollectionsParameterized();
 
     RoUninitialize();
 }

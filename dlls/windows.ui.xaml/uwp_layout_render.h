@@ -103,12 +103,13 @@ struct uwp_vec_view
 {
     IInspectable IInspectable_iface;
     IInspectable IIterable_iface;
-    LONG ref;
+    LONG ref;                    /* layout slot kept; wrapper tail owns lifetime */
     IInspectable **items;
     unsigned int count;
     int cap;
     struct uwp_element *owner;
     const WCHAR *runtime_class;
+    struct winrt_obj core;
 };
 
 struct uwp_rtt_target_vtbl

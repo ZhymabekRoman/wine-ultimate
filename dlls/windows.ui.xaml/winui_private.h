@@ -20,6 +20,7 @@
 #ifndef __WINE_WINUI_PRIVATE_H
 #define __WINE_WINUI_PRIVATE_H
 
+#include "private.h"
 #include "uwp_guids.h"
 
 struct xaml_element;
@@ -51,13 +52,14 @@ HRESULT WINAPI winui_ev_remove( void *iface, EventRegistrationToken token );
 struct xaml_collection
 {
     IInspectable IInspectable_iface;
-    LONG ref;
+    LONG ref;             /* layout slot kept; wrapper tail owns lifetime */
     IInspectable **items;
     unsigned int count;
     unsigned int capacity;
     void *iterable_view;  /* cached IIterable<RowDefinition> view for IV {5ddd9577} */
     void *vector_view;    /* cached IVectorView<RowDefinition> for IV3 {94ea2b94} */
     void *parent;         /* owner collection of a view shard (back-pointer) */
+    struct winrt_obj core;
 };
 
 void **vtbl_dup( const void *src );

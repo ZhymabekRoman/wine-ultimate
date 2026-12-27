@@ -82,81 +82,134 @@ static const GUID IID_IIterable_MenuFlyoutItemBase_WinUI =
     { 0xe7f6d650, 0x84ad, 0x5559, { 0xad, 0x9d, 0x69, 0x2c, 0xec, 0xad, 0xdf, 0x59 } };
 static const GUID IID_IIterator_MenuFlyoutItemBase_UWP =
     { 0x6ed3a5ad, 0x3a4c, 0x5f3b, { 0x81, 0x2d, 0xce, 0xeb, 0x46, 0x65, 0x8d, 0x66 } };
+static const GUID IID_IIterator_MenuFlyoutItemBase_WinUI_UWP =
+    { 0x64dc6e15, 0x7649, 0x563f, { 0x9a, 0xbc, 0x05, 0x3e, 0x01, 0x0b, 0xc9, 0xaf } };
+static const GUID IID_IIterator_DO_UWP =
+    { 0x9247b89e, 0xd40f, 0x54c3, { 0xa7, 0xfe, 0x14, 0xfe, 0xe9, 0x37, 0x61, 0xc5 } };
+
+/* Phase B5: collection/parameterized objects migrated to winrt_object.h flat
+ * slots.  The historical catch-all, <Object> branch, parameterized IID tables
+ * and custom GetIids wrappers are preserved verbatim. */
+
+static HRESULT WINAPI uwp_coll_decline_tracker( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    (void)obj;
+    (void)iid;
+    if (out) *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static const GUID *const uwp_vec_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IPropertyValue_g,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+    &IID_IWeakReferenceSource_local,
+};
+
+static const struct winrt_flat_face_entry uwp_vec_faces[] =
+{
+    { NULL, offsetof( struct uwp_vec_view, IInspectable_iface ) },
+    { &IID_IIterable_PageStackEntry_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_IInspectable_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_UIElement_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_Block_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_Inline_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IBindableIterable_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_RowDef_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_ColDef_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_DO_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_GradientStop_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_Popup_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_VisualState_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_SetterBase_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_ResourceDictionary_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_StateTriggerBase_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_MenuFlyoutItemBase_UWP, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IIterable_MenuFlyoutItemBase_WinUI, offsetof( struct uwp_vec_view, IIterable_iface ) },
+    { &IID_IBindableObservableVector_UWP, offsetof( struct uwp_vec_view, IInspectable_iface ) },
+    { &IID_INotifyCollectionChanged_UWP, offsetof( struct uwp_vec_view, IInspectable_iface ) },
+    { &IID_IVector_Inline_UWP, offsetof( struct uwp_vec_view, IInspectable_iface ) },
+    { &IID_IVector_IInspectable_UWP, offsetof( struct uwp_vec_view, IInspectable_iface ) },
+    { &IID_IVectorView_Object_UWP, offsetof( struct uwp_vec_view, IInspectable_iface ) },
+    { &IID_IVectorView_IInspectable_WinUI, offsetof( struct uwp_vec_view, IInspectable_iface ) },
+    { &IID_IBindableVector_UWP, offsetof( struct uwp_vec_view, IInspectable_iface ) },
+};
+
+static void WINAPI uwp_vec_destroy( struct winrt_obj *obj )
+{
+    struct uwp_vec_view *v = CONTAINING_RECORD( obj, struct uwp_vec_view, core );
+    unsigned int i;
+
+    if (v->owner)
+    {
+        v->core.refs = 1;
+        return;
+    }
+    for (i = 0; i < v->count; i++)
+        if (v->items[i]) IInspectable_Release( v->items[i] );
+    free( v->items );
+    free( v );
+}
+
+static const struct winrt_type uwp_vec_type =
+{
+    "Windows.UI.Xaml.UIElementCollection",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_vec_destroy,
+    uwp_vec_reject_iids, ARRAY_SIZE( uwp_vec_reject_iids ),
+    uwp_vec_faces, ARRAY_SIZE( uwp_vec_faces ),
+};
+
+static BOOL uwp_vec_obj_iid_allowed( REFIID iid )
+{
+    return IsEqualGUID( iid, &IID_IIterable_IInspectable_UWP ) ||
+           IsEqualGUID( iid, &IID_IBindableIterable_UWP ) ||
+           IsEqualGUID( iid, &IID_IUnknown ) ||
+           IsEqualGUID( iid, &IID_IInspectable ) ||
+           IsEqualGUID( iid, &IID_IAgileObject ) ||
+           IsEqualGUID( iid, &IID_IVector_IInspectable_UWP ) ||
+           IsEqualGUID( iid, &IID_IVectorView_Object_UWP ) ||
+           IsEqualGUID( iid, &IID_IVectorView_IInspectable_WinUI ) ||
+           IsEqualGUID( iid, &IID_IBindableVector_UWP ) ||
+           IsEqualGUID( iid, &IID_IBindableObservableVector_UWP ) ||
+           IsEqualGUID( iid, &IID_INotifyCollectionChanged_UWP );
+}
+
+static BOOL uwp_vec_is_reject_iid( REFIID iid )
+{
+    size_t i;
+    for (i = 0; i < ARRAY_SIZE( uwp_vec_reject_iids ); i++)
+        if (IsEqualGUID( iid, uwp_vec_reject_iids[i] )) return TRUE;
+    return FALSE;
+}
 
 static HRESULT WINAPI uwp_vec_QI( IInspectable *iface, REFIID iid, void **out )
 {
     struct uwp_vec_view *v = CONTAINING_RECORD( iface, struct uwp_vec_view, IInspectable_iface );
     BOOL is_obj_only = (v && v->runtime_class && wcsstr( v->runtime_class, L"<Object>" ) != NULL);
+    HRESULT hr;
+
     if (!out) return E_POINTER;
+    *out = NULL;
     if (is_obj_only)
     {
-        if (IsEqualGUID( iid, &IID_IIterable_IInspectable_UWP ) ||
-            IsEqualGUID( iid, &IID_IBindableIterable_UWP ))
-        {
-            *out = &v->IIterable_iface;
-            IInspectable_AddRef( iface );
-            return S_OK;
-        }
-        if (IsEqualGUID( iid, &IID_IUnknown ) ||
-            IsEqualGUID( iid, &IID_IInspectable ) ||
-            IsEqualGUID( iid, &IID_IAgileObject ) ||
-            IsEqualGUID( iid, &IID_IVector_IInspectable_UWP ) ||
-            IsEqualGUID( iid, &IID_IVectorView_Object_UWP ) ||
-            IsEqualGUID( iid, &IID_IVectorView_IInspectable_WinUI ) ||
-            IsEqualGUID( iid, &IID_IBindableVector_UWP ) ||
-            IsEqualGUID( iid, &IID_IBindableObservableVector_UWP ) ||
-            IsEqualGUID( iid, &IID_INotifyCollectionChanged_UWP ))
-        {
-            *out = iface;
-            IInspectable_AddRef( iface );
-            return S_OK;
-        }
-        *out = NULL;
+        if (!uwp_vec_obj_iid_allowed( iid )) return E_NOINTERFACE;
+    }
+    else if (uwp_vec_is_reject_iid( iid ))
         return E_NOINTERFACE;
-    }
-    if (IsEqualGUID( iid, &IID_IIterable_PageStackEntry_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_IInspectable_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_UIElement_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_Block_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_Inline_UWP ) ||
-        IsEqualGUID( iid, &IID_IBindableIterable_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_RowDef_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_ColDef_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_DO_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_GradientStop_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_Popup_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_VisualState_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_SetterBase_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_ResourceDictionary_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_StateTriggerBase_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_MenuFlyoutItemBase_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_MenuFlyoutItemBase_WinUI ))
-    {
-        *out = &v->IIterable_iface;
-        IInspectable_AddRef( iface );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IBindableObservableVector_UWP ) ||
-        IsEqualGUID( iid, &IID_INotifyCollectionChanged_UWP ) ||
-        IsEqualGUID( iid, &IID_IVector_Inline_UWP ))
+
+    hr = winrt_obj_qi( &v->core, iface, iid, out );
+    if (hr == E_NOINTERFACE && !is_obj_only)
     {
         *out = iface;
-        IInspectable_AddRef( iface );
+        winrt_obj_addref( &v->core );
         return S_OK;
     }
-    if (IsEqualGUID( iid, &IID_IMarshal ) ||
-        IsEqualGUID( iid, &IID_IPropertyValue_g ) ||
-        IsEqualGUID( iid, &IID_IReferenceTracker_wine ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ) ||
-        IsEqualGUID( iid, &IID_IWeakReferenceSource_local ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
-    *out = iface;
-    IInspectable_AddRef( iface );
-    return S_OK;
+    return hr;
 }
 static HRESULT WINAPI uwp_vec_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
 {
@@ -167,26 +220,12 @@ static HRESULT WINAPI uwp_vec_GetRuntimeClassName( IInspectable *iface, HSTRING 
 static ULONG WINAPI uwp_vec_AddRef( IInspectable *iface )
 {
     struct uwp_vec_view *v = CONTAINING_RECORD( iface, struct uwp_vec_view, IInspectable_iface );
-    return InterlockedIncrement( &v->ref );
+    return winrt_obj_addref( &v->core );
 }
 static ULONG WINAPI uwp_vec_Release( IInspectable *iface )
 {
     struct uwp_vec_view *v = CONTAINING_RECORD( iface, struct uwp_vec_view, IInspectable_iface );
-    ULONG r = InterlockedDecrement( &v->ref );
-    if (!r)
-    {
-        unsigned int i;
-        if (v->owner)
-        {
-            v->ref = 1;
-            return 0;
-        }
-        for (i = 0; i < v->count; i++)
-            if (v->items[i]) IInspectable_Release( v->items[i] );
-        free( v->items );
-        free( v );
-    }
-    return r;
+    return winrt_obj_release( &v->core );
 }
 
 void uwp_vec_detach_owner( IInspectable *vec, struct uwp_element *owner )
@@ -378,71 +417,73 @@ struct uwp_vec_iter
     LONG ref;
     struct uwp_vec_view *vec;
     unsigned int idx;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry uwp_viter_faces[] =
+{
+    { NULL, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_PageStackEntry_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_IInspectable_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterable_UIElement_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_UIElement_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_Block_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_Inline_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_RowDef_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_ColDef_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_GradientStop_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_Popup_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_VisualState_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_SetterBase_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_ResourceDictionary_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_StateTriggerBase_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_MenuFlyoutItemBase_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+    { &IID_IIterator_MenuFlyoutItemBase_WinUI_UWP, offsetof( struct uwp_vec_iter, IIterator_iface ) },
+};
+
+static void WINAPI uwp_viter_destroy( struct winrt_obj *obj )
+{
+    struct uwp_vec_iter *it = CONTAINING_RECORD( obj, struct uwp_vec_iter, core );
+    if (it->vec) IInspectable_Release( &it->vec->IInspectable_iface );
+    free( it );
+}
+
+static const struct winrt_type uwp_viter_type =
+{
+    "Windows.Foundation.Collections.IIterator",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_viter_destroy,
+    NULL, 0,
+    uwp_viter_faces, ARRAY_SIZE( uwp_viter_faces ),
 };
 
 static HRESULT WINAPI uwp_viter_QI( IInspectable *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IIterator_MenuFlyoutItemBase_WinUI =
-        { 0x64dc6e15, 0x7649, 0x563f, { 0x9a, 0xbc, 0x05, 0x3e, 0x01, 0x0b, 0xc9, 0xaf } };
     struct uwp_vec_iter *it = CONTAINING_RECORD( iface, struct uwp_vec_iter, IIterator_iface );
     BOOL is_obj_only = (it->vec && it->vec->runtime_class && wcsstr( it->vec->runtime_class, L"<Object>" ) != NULL);
+
     if (!out) return E_POINTER;
+    *out = NULL;
     if (is_obj_only)
     {
-        if (IsEqualGUID( iid, &IID_IUnknown ) ||
-            IsEqualGUID( iid, &IID_IInspectable ) ||
-            IsEqualGUID( iid, &IID_IAgileObject ) ||
-            IsEqualGUID( iid, &IID_IIterator_IInspectable_UWP ))
-        {
-            *out = iface;
-            IInspectable_AddRef( iface );
-            return S_OK;
-        }
-        *out = NULL;
-        return E_NOINTERFACE;
+        if (!(IsEqualGUID( iid, &IID_IUnknown ) ||
+              IsEqualGUID( iid, &IID_IInspectable ) ||
+              IsEqualGUID( iid, &IID_IAgileObject ) ||
+              IsEqualGUID( iid, &IID_IIterator_IInspectable_UWP )))
+            return E_NOINTERFACE;
     }
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IIterator_PageStackEntry_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_IInspectable_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterable_UIElement_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_UIElement_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_Block_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_Inline_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_RowDef_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_ColDef_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_GradientStop_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_Popup_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_VisualState_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_SetterBase_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_ResourceDictionary_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_StateTriggerBase_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_MenuFlyoutItemBase_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_MenuFlyoutItemBase_WinUI ))
-    {
-        *out = iface;
-        IInspectable_AddRef( iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &it->core, iface, iid, out );
 }
 static ULONG WINAPI uwp_viter_AddRef( IInspectable *iface )
 {
     struct uwp_vec_iter *it = CONTAINING_RECORD( iface, struct uwp_vec_iter, IIterator_iface );
-    return InterlockedIncrement( &it->ref );
+    return winrt_obj_addref( &it->core );
 }
 static ULONG WINAPI uwp_viter_Release( IInspectable *iface )
 {
     struct uwp_vec_iter *it = CONTAINING_RECORD( iface, struct uwp_vec_iter, IIterator_iface );
-    ULONG r = InterlockedDecrement( &it->ref );
-    if (!r)
-    {
-        if (it->vec) IInspectable_Release( &it->vec->IInspectable_iface );
-        free( it );
-    }
-    return r;
+    return winrt_obj_release( &it->core );
 }
 static HRESULT WINAPI uwp_viter_GetRuntimeClassName( IInspectable *iface, HSTRING *name )
 {
@@ -517,6 +558,8 @@ static HRESULT WINAPI uwp_vec_iter_First( IInspectable *iface, IInspectable **ou
     it = calloc( 1, sizeof(*it) );
     if (!it) return E_OUTOFMEMORY;
     it->IIterator_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_viter_vtbl;
+    winrt_obj_init_flat_refs( &it->core, &uwp_viter_type, &it->IIterator_iface, 1 );
+    it->core.tracker_face = uwp_coll_decline_tracker;
     it->ref = 1;
     it->vec = v;
     IInspectable_AddRef( &v->IInspectable_iface );
@@ -541,6 +584,8 @@ HRESULT uwp_vec_create( struct uwp_element *owner, IInspectable **out )
     if (!v) return E_OUTOFMEMORY;
     v->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_vec_vtbl;
     v->IIterable_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_vec_iterable_vtbl;
+    winrt_obj_init_flat_refs( &v->core, &uwp_vec_type, &v->IInspectable_iface, 1 );
+    v->core.tracker_face = uwp_coll_decline_tracker;
     v->ref = 1;
     v->owner = owner;
     *out = &v->IInspectable_iface;
@@ -553,33 +598,54 @@ struct uwp_vec_changed_args
     LONG ref;
     int change;
     unsigned int index;
+    struct winrt_obj core;
 };
 static const GUID IID_IVectorChangedEventArgs_UWP =
     { 0x575933df, 0x34fe, 0x4480, { 0xaf, 0x15, 0x07, 0x69, 0x1f, 0x3d, 0x5d, 0x9b } };
+static const void *uwp_vca_vtbl[8];
+static const struct winrt_flat_face_entry uwp_vca_faces[] =
+{
+    { &IID_IVectorChangedEventArgs_UWP, offsetof( struct uwp_vec_changed_args, IVectorChangedEventArgs_iface ) },
+};
+static void WINAPI uwp_vca_destroy( struct winrt_obj *obj )
+{
+    free( CONTAINING_RECORD( obj, struct uwp_vec_changed_args, core ) );
+}
+static const struct winrt_type uwp_vca_type =
+{
+    "Windows.Foundation.Collections.VectorChangedEventArgs",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_vca_destroy,
+    NULL, 0,
+    uwp_vca_faces, ARRAY_SIZE( uwp_vca_faces ),
+};
+static struct uwp_vec_changed_args *uwp_vec_changed_args_create( int change, unsigned int index )
+{
+    struct uwp_vec_changed_args *a = calloc( 1, sizeof(*a) );
+    if (!a) return NULL;
+    a->IVectorChangedEventArgs_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_vca_vtbl;
+    winrt_obj_init_flat_refs( &a->core, &uwp_vca_type, &a->IVectorChangedEventArgs_iface, 1 );
+    a->core.tracker_face = uwp_coll_decline_tracker;
+    a->ref = 1;
+    a->change = change;
+    a->index = index;
+    return a;
+}
 static HRESULT WINAPI uwp_vca_QI( IInspectable *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IVectorChangedEventArgs_UWP ))
-    {
-        *out = iface;
-        IInspectable_AddRef( iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_vec_changed_args *a = CONTAINING_RECORD( iface, struct uwp_vec_changed_args, IVectorChangedEventArgs_iface );
+    return winrt_obj_qi( &a->core, iface, iid, out );
 }
 static ULONG WINAPI uwp_vca_AddRef( IInspectable *iface )
 {
     struct uwp_vec_changed_args *a = CONTAINING_RECORD( iface, struct uwp_vec_changed_args, IVectorChangedEventArgs_iface );
-    return InterlockedIncrement( &a->ref );
+    return winrt_obj_addref( &a->core );
 }
 static ULONG WINAPI uwp_vca_Release( IInspectable *iface )
 {
     struct uwp_vec_changed_args *a = CONTAINING_RECORD( iface, struct uwp_vec_changed_args, IVectorChangedEventArgs_iface );
-    ULONG r = InterlockedDecrement( &a->ref );
-    if (!r) free( a );
-    return r;
+    return winrt_obj_release( &a->core );
 }
 static HRESULT WINAPI uwp_vca_GetIids( IInspectable *iface, ULONG *cnt, IID **iids )
 {
@@ -629,17 +695,13 @@ static void uwp_el_fire_vector_changed( struct uwp_element *impl, int change, un
     if (!impl || !impl->events) return;
     cnt = xaml_event_registry_snapshot_alloc( &impl->events->obsvec_changed_reg, &handlers );
     if (!cnt) return;
-    args = calloc( 1, sizeof(*args) );
+    args = uwp_vec_changed_args_create( change, idx );
     if (!args)
     {
         for (i = 0; i < cnt; i++) IUnknown_Release( (IUnknown *)handlers[i] );
         free( handlers );
         return;
     }
-    args->IVectorChangedEventArgs_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_vca_vtbl;
-    args->ref = 1;
-    args->change = change;
-    args->index = idx;
     sender = impl->outer ? impl->outer : &impl->IObservableVector_iface;
     TRACE( "uwp_el_fire_vector_changed on %s change=%d idx=%u handlers=%u\n",
            debugstr_w(impl->class_name), change, idx, cnt );
@@ -836,42 +898,47 @@ struct uwp_el_iter
     LONG ref;
     struct uwp_vec_view *v;
     unsigned int idx;
+    struct winrt_obj core;
+};
+static const struct winrt_flat_face_entry uwp_el_iter_faces[] =
+{
+    { NULL, offsetof( struct uwp_el_iter, vtbl ) },
+    { &IID_IIterator_DO_UWP, offsetof( struct uwp_el_iter, vtbl ) },
+    { &IID_IIterator_GradientStop_UWP, offsetof( struct uwp_el_iter, vtbl ) },
+    { &IID_IIterator_IInspectable_UWP, offsetof( struct uwp_el_iter, vtbl ) },
+    { &IID_IIterator_UIElement_UWP, offsetof( struct uwp_el_iter, vtbl ) },
+    { &IID_IIterator_MenuFlyoutItemBase_WinUI_UWP, offsetof( struct uwp_el_iter, vtbl ) },
+};
+static void WINAPI uwp_el_iter_destroy( struct winrt_obj *obj )
+{
+    struct uwp_el_iter *it = CONTAINING_RECORD( obj, struct uwp_el_iter, core );
+    if (it->v) IInspectable_Release( &it->v->IInspectable_iface );
+    free( it );
+}
+static const struct winrt_type uwp_el_iter_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<Windows.UI.Xaml.DependencyObject>",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, uwp_el_iter_destroy,
+    NULL, 0,
+    uwp_el_iter_faces, ARRAY_SIZE( uwp_el_iter_faces ),
 };
 static HRESULT WINAPI uwp_el_iter_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IIterator_DO =
-        { 0x9247b89e, 0xd40f, 0x54c3, { 0xa7, 0xfe, 0x14, 0xfe, 0xe9, 0x37, 0x61, 0xc5 } };
-    static const GUID IID_IIterator_MenuFlyoutItemBase_WinUI =
-        { 0x64dc6e15, 0x7649, 0x563f, { 0x9a, 0xbc, 0x05, 0x3e, 0x01, 0x0b, 0xc9, 0xaf } };
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IIterator_DO ) ||
-        IsEqualGUID( iid, &IID_IIterator_GradientStop_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_IInspectable_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_UIElement_UWP ) ||
-        IsEqualGUID( iid, &IID_IIterator_MenuFlyoutItemBase_WinUI ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct uwp_el_iter *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_el_iter *it = CONTAINING_RECORD( iface, struct uwp_el_iter, vtbl );
+    return winrt_obj_qi( &it->core, iface, iid, out );
 }
 static HRESULT WINAPI uwp_el_iter_GetRuntimeClassName( void *iface, HSTRING *name )
 {
     static const WCHAR cls[] = L"Windows.Foundation.Collections.IIterator`1<Windows.UI.Xaml.DependencyObject>";
     return WindowsCreateString( cls, ARRAY_SIZE(cls) - 1, name );
 }
-static ULONG WINAPI uwp_el_iter_AddRef( void *iface ) { return InterlockedIncrement( &((struct uwp_el_iter *)iface)->ref ); }
+static ULONG WINAPI uwp_el_iter_AddRef( void *iface ) { return winrt_obj_addref( &((struct uwp_el_iter *)iface)->core ); }
 static ULONG WINAPI uwp_el_iter_Release( void *iface )
 {
     struct uwp_el_iter *it = iface;
-    ULONG r = InterlockedDecrement( &it->ref );
-    if (!r) { if (it->v) IInspectable_Release( &it->v->IInspectable_iface ); free( it ); }
-    return r;
+    return winrt_obj_release( &it->core );
 }
 static HRESULT WINAPI uwp_el_iter_get_Current( void *iface, void **out )
 {
@@ -933,6 +1000,8 @@ static HRESULT WINAPI uwp_el_iterable_First( void *iface, void **out )
     it = calloc( 1, sizeof(*it) );
     if (!it) return E_OUTOFMEMORY;
     it->vtbl = uwp_el_iter_vtbl;
+    winrt_obj_init_flat_refs( &it->core, &uwp_el_iter_type, &it->vtbl, 1 );
+    it->core.tracker_face = uwp_coll_decline_tracker;
     it->ref = 1;
     it->v = v;
     if (v) IInspectable_AddRef( &v->IInspectable_iface );
@@ -1082,5 +1151,56 @@ unsigned int uwp_winrt_vec_count( IInspectable *coll )
     }
 
     return 0;
+}
+
+/* Test hook (Phase B5): allocate migrated UWP collection objects and return
+ * the canonical slot-0 face.  kind 0 = generic vector (runtime class NULL),
+ * 1 = <Object> parameterized vector, 2 = named generic vector, 3 = vector
+ * changed args (change=arg1, index=arg2), 4 = owner-backed vector (arg1
+ * non-zero owner marker), 5 = standalone element iterator. */
+void * WINAPI uwp_test_collection_objects( long kind, long arg1, long arg2 )
+{
+    IInspectable *ivec = NULL;
+    struct uwp_vec_view *v;
+
+    switch (kind)
+    {
+    case 0:
+    case 1:
+    case 2:
+    case 4:
+        if (FAILED( uwp_vec_create( NULL, &ivec )) || !ivec) return NULL;
+        v = CONTAINING_RECORD( ivec, struct uwp_vec_view, IInspectable_iface );
+        if (kind == 1)
+            v->runtime_class = L"Windows.Foundation.Collections.IVector`1<Object>";
+        else if (kind == 2)
+            v->runtime_class = L"Windows.UI.Xaml.Controls.RowDefinitionCollection";
+        else if (kind == 4)
+            v->owner = (struct uwp_element *)(ULONG_PTR)(arg1 ? arg1 : 1);
+        return (void *)ivec;
+    case 3:
+    {
+        struct uwp_vec_changed_args *a = uwp_vec_changed_args_create( (int)arg1, (unsigned int)arg2 );
+        return a ? (void *)&a->IVectorChangedEventArgs_iface : NULL;
+    }
+    case 5:
+    {
+        struct uwp_el_iter *it;
+        if (FAILED( uwp_vec_create( NULL, &ivec )) || !ivec) return NULL;
+        v = CONTAINING_RECORD( ivec, struct uwp_vec_view, IInspectable_iface );
+        it = calloc( 1, sizeof(*it) );
+        if (!it) { IInspectable_Release( ivec ); return NULL; }
+        it->vtbl = uwp_el_iter_vtbl;
+        winrt_obj_init_flat_refs( &it->core, &uwp_el_iter_type, &it->vtbl, 1 );
+        it->core.tracker_face = uwp_coll_decline_tracker;
+        it->ref = 1;
+        it->v = v;
+        IInspectable_AddRef( ivec );
+        IInspectable_Release( ivec );
+        return (void *)it;
+    }
+    default:
+        return NULL;
+    }
 }
 

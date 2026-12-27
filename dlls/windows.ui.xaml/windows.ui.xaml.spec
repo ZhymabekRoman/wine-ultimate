@@ -115,3 +115,7 @@
 @ stdcall uwp_test_ciis_source()
 @ stdcall uwp_test_ciis_source_count()
 @ stdcall uwp_test_ciis_dispatch(long)
+# test hooks: collection/parameterized objects and legacy WinUI collections (Phase B5)
+@ stdcall uwp_test_collection_objects(long long long)
+@ stdcall uwp_test_winui_collection(long ptr ptr)
+@ stdcall uwp_test_winui_collection_append(ptr ptr)

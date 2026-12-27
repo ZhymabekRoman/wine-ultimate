@@ -46,20 +46,54 @@ static const void *collection_view_vtbl[256];
 void **vtbl_dup( const void *src );
 static HRESULT collection_iterable_view( struct xaml_collection *coll, void **out );
 
+/* Phase B5: legacy collection/iterator objects migrated to winrt_object.h
+ * flat slots.  Per-object heap vtbl copies (vtbl_dup, 256 slots) and the
+ * historical catch-all/leak-keep/GetIids behaviour are preserved. */
+static const GUID *const winui_coll_reject_iids[] =
+{
+    &IID_IReferenceTracker,
+    &IID_IReferenceTrackerTarget,
+    &IID_IReferenceTrackerTarget_WinUI,
+    &IID_IWeakReferenceSource,
+    &IID_IMarshal,
+};
+static HRESULT WINAPI winui_coll_decline_tracker( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    (void)obj;
+    (void)iid;
+    if (out) *out = NULL;
+    return E_NOINTERFACE;
+}
+static BOOL winui_coll_iid_is_reject( REFIID iid )
+{
+    size_t i;
+    for (i = 0; i < ARRAY_SIZE( winui_coll_reject_iids ); i++)
+        if (IsEqualGUID( iid, winui_coll_reject_iids[i] )) return TRUE;
+    return FALSE;
+}
+static const struct winrt_flat_face_entry collection_faces[] =
+{
+    { NULL, offsetof( struct xaml_collection, IInspectable_iface ) },
+};
+static const struct winrt_type collection_type =
+{
+    "Windows.Foundation.Collections.IVector`1<Windows.UI.Xaml.Controls.RowDefinition>",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    winui_coll_reject_iids, ARRAY_SIZE( winui_coll_reject_iids ),
+    collection_faces, ARRAY_SIZE( collection_faces ),
+};
+
 static HRESULT WINAPI collection_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
     struct xaml_collection *impl = impl_from_collection( iface );
+    HRESULT hr;
 
     TRACE( "collection_QueryInterface %p %s\n", iface, debugstr_guid(iid) );
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_WinUI ) ||
-        IsEqualGUID( iid, &IID_IWeakReferenceSource ) ||
-        IsEqualGUID( iid, &IID_IMarshal ))
-    {
-        *out = NULL;
-        return E_NOINTERFACE;
-    }
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (winui_coll_iid_is_reject( iid )) return E_NOINTERFACE;
     if (IsEqualGUID( iid, &IID_IIterable_RowDef ))
         return collection_iterable_view( impl, out );
 
@@ -70,6 +104,8 @@ static HRESULT WINAPI collection_QueryInterface( IInspectable *iface, REFIID iid
         {
             if (!(v = calloc( 1, sizeof(*v) ))) return E_OUTOFMEMORY;
             *v = *impl;                                   /* shallow: items/count shared */
+            winrt_obj_init_flat_refs( &v->core, &collection_type, &v->IInspectable_iface, 1 );
+            v->core.tracker_face = winui_coll_decline_tracker;
             v->ref = 1;
             v->capacity = ~0u;                            /* sentinel: view owns no array */
             v->vector_view = v;
@@ -80,20 +116,25 @@ static HRESULT WINAPI collection_QueryInterface( IInspectable *iface, REFIID iid
             impl->vector_view = v;
             TRACE( "collection QI %p IV3 vectorview created %p\n", iface, v );
         }
-        else InterlockedIncrement( &v->ref );
+        else winrt_obj_addref( &v->core );
         *out = (IInspectable *)v;
         return S_OK;
     }
 
-    *out = &impl->IInspectable_iface;
-    IInspectable_AddRef( (IInspectable *)*out );
-    return S_OK;
+    hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE)
+    {
+        *out = &impl->IInspectable_iface;
+        winrt_obj_addref( &impl->core );
+        return S_OK;
+    }
+    return hr;
 }
 
 static ULONG WINAPI collection_AddRef( IInspectable *iface )
 {
     struct xaml_collection *impl = impl_from_collection( iface );
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "collection_AddRef iface %p ref %lu\n", iface, ref );
     return ref;
 }
@@ -101,7 +142,7 @@ static ULONG WINAPI collection_AddRef( IInspectable *iface )
 static ULONG WINAPI collection_Release( IInspectable *iface )
 {
     struct xaml_collection *impl = impl_from_collection( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
+    ULONG ref = InterlockedDecrement( &impl->core.refs );
     if (!ref)
     {
         unsigned int i;
@@ -117,7 +158,7 @@ static ULONG WINAPI collection_Release( IInspectable *iface )
             free( impl );
             return 0;
         }
-        InterlockedIncrement( &impl->ref );               /* leak-keep: GC-strand guard */
+        InterlockedIncrement( &impl->core.refs );         /* leak-keep: GC-strand guard */
         return 1;
         for (i = 0; i < impl->count; i++)
             if (impl->items[i]) IInspectable_Release( impl->items[i] );
@@ -155,28 +196,45 @@ struct xaml_iterator
     struct xaml_collection *coll;
     unsigned int index;
     unsigned int end;    /* snapshot of coll->count at First(): appends during enumeration stop growing */
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry iterator_faces[] =
+{
+    { NULL, offsetof( struct xaml_iterator, IInspectable_iface ) },
+};
+static const struct winrt_type iterator_type =
+{
+    "Windows.Foundation.Collections.IIterator`1<Windows.UI.Xaml.Controls.RowDefinition>",
+    NULL, 0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, NULL,
+    winui_coll_reject_iids, ARRAY_SIZE( winui_coll_reject_iids ),
+    iterator_faces, ARRAY_SIZE( iterator_faces ),
 };
 
 static HRESULT WINAPI iterator_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
+    struct xaml_iterator *impl = CONTAINING_RECORD( iface, struct xaml_iterator, IInspectable_iface );
+    HRESULT hr;
+
     TRACE( "iterator_QueryInterface %p %s\n", iface, debugstr_guid(iid) );
-    if (IsEqualGUID( iid, &IID_IReferenceTracker ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget ) ||
-        IsEqualGUID( iid, &IID_IReferenceTrackerTarget_WinUI ) ||
-        IsEqualGUID( iid, &IID_IWeakReferenceSource ) ||
-        IsEqualGUID( iid, &IID_IMarshal ))
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (winui_coll_iid_is_reject( iid )) return E_NOINTERFACE;
+    hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE)
     {
-        *out = NULL;
-        return E_NOINTERFACE;
+        *out = iface;
+        winrt_obj_addref( &impl->core );
+        return S_OK;
     }
-    *out = iface;
-    IInspectable_AddRef( iface );
-    return S_OK;
+    return hr;
 }
 static ULONG WINAPI iterator_AddRef( IInspectable *iface )
 {
     struct xaml_iterator *impl = (struct xaml_iterator *)iface;
-    ULONG ref = InterlockedIncrement( &impl->ref );
+    ULONG ref = winrt_obj_addref( &impl->core );
     TRACE( "iterator_AddRef iface %p ref %lu\n", iface, ref );
     return ref;
 }
@@ -185,12 +243,12 @@ static ULONG WINAPI iterator_Release( IInspectable *iface )
     struct xaml_iterator *impl = (struct xaml_iterator *)iface;
     ULONG ref;
     TRACE( "iterator_Release iface %p\n", iface );
-    ref = InterlockedDecrement( &impl->ref );
+    ref = InterlockedDecrement( &impl->core.refs );
     if (!ref)
     {
         /* leak-keep: app caches raw ptrs in CoreRT RCWs; GC compaction
          * strands freed objects -> stale-vtbl AV in WindowEx ctor. */
-        InterlockedIncrement( &impl->ref );
+        InterlockedIncrement( &impl->core.refs );
         return 1;
     }
     return ref;
@@ -306,6 +364,8 @@ static HRESULT WINAPI iterable_First( void *iface, void **current )
     if (!current) return E_POINTER;
     if (!(it = calloc( 1, sizeof(*it) ))) return E_OUTOFMEMORY;
     it->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( iterator_vtbl );
+    winrt_obj_init_flat_refs( &it->core, &iterator_type, &it->IInspectable_iface, 1 );
+    it->core.tracker_face = winui_coll_decline_tracker;
     it->ref = 1;
     it->coll = impl->coll;
     it->index = 0;
@@ -337,6 +397,8 @@ static HRESULT collection_iterable_view( struct xaml_collection *coll, void **ou
     }
     if (!(v = calloc( 1, sizeof(*v) ))) return E_OUTOFMEMORY;
     v->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( iterable_vtbl );
+    winrt_obj_init_flat_refs( &v->core, &iterator_type, &v->IInspectable_iface, 1 );
+    v->core.tracker_face = winui_coll_decline_tracker;
     v->ref = 1;
     v->coll = coll;
     v->end = coll->count;
@@ -371,6 +433,8 @@ static HRESULT WINAPI collection_GetAt( void *iface, ULONG_PTR index, void **ite
         if (!first) return E_POINTER;
         if (!(it = calloc( 1, sizeof(*it) ))) return E_OUTOFMEMORY;
         it->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( iterator_vtbl );
+        winrt_obj_init_flat_refs( &it->core, &iterator_type, &it->IInspectable_iface, 1 );
+        it->core.tracker_face = winui_coll_decline_tracker;
         it->ref = 1;
         it->coll = impl;
         it->index = 0;
@@ -577,7 +641,29 @@ HRESULT collection_create( void **instance )
     if (!instance) return E_POINTER;
     if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
     impl->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( collection_vtbl );
+    winrt_obj_init_flat_refs( &impl->core, &collection_type, &impl->IInspectable_iface, 1 );
+    impl->core.tracker_face = winui_coll_decline_tracker;
     impl->ref = 1;
     *instance = &impl->IInspectable_iface;
     return S_OK;
+}
+
+/* Test hooks (Phase B5): legacy WinUI collection objects and append helper. */
+void * WINAPI uwp_test_winui_collection( long kind, void *owned1, void *owned2 )
+{
+    IInspectable *coll = NULL;
+
+    if (kind != 0 && kind != 1) return NULL;
+    if (FAILED( collection_create( (void **)&coll ) ) || !coll) return NULL;
+    if (kind == 1)
+    {
+        if (owned1) collection_Append( (void *)coll, owned1 );
+        if (owned2) collection_Append( (void *)coll, owned2 );
+    }
+    return (void *)coll;
+}
+
+HRESULT WINAPI uwp_test_winui_collection_append( void *coll, void *item )
+{
+    return collection_Append( coll, item );
 }
