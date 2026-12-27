@@ -533,6 +533,15 @@ static NTSTATUS __attribute__((ms_abi)) fast_leaf_NtYieldExecution(void)
     return STATUS_SUCCESS;
 }
 
+static NTSTATUS __attribute__((ms_abi)) fast_leaf_NtDelayExecution( BOOLEAN alertable,
+                                                                   const LARGE_INTEGER *timeout )
+{
+    if (!p_sched_yield || alertable) return STATUS_FAST_LEAF_FALLBACK;
+    if (!timeout || (ULONG_PTR)timeout < 0x10000) return STATUS_FAST_LEAF_FALLBACK;
+    if (timeout->QuadPart != 0) return STATUS_FAST_LEAF_FALLBACK;
+    return fast_leaf_NtYieldExecution();
+}
+
 static void init_fast_leaf_table(void)
 {
     const ULONG_PTR *funcs = KeServiceDescriptorTable[0].ServiceTable;
@@ -549,6 +558,8 @@ static void init_fast_leaf_table(void)
     {
         if (funcs[i] == (ULONG_PTR)NtYieldExecution && p_sched_yield)
             fast_leaf_ntdll[i] = fast_leaf_NtYieldExecution;
+        else if (funcs[i] == (ULONG_PTR)NtDelayExecution && p_sched_yield)
+            fast_leaf_ntdll[i] = fast_leaf_NtDelayExecution;
         else if (funcs[i] == (ULONG_PTR)NtQueryValueKey)
             fast_leaf_ntdll[i] = fast_leaf_NtQueryValueKey;
         else if (funcs[i] == (ULONG_PTR)NtAlpcQueryInformation)

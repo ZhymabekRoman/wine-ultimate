@@ -3625,7 +3625,7 @@ struct sortkey
     UINT  len;      /* current key length */
 };
 
-static void append_sortkey( struct sortkey *key, BYTE val )
+static void DECLSPEC_NOINLINE append_sortkey_slow( struct sortkey *key, BYTE val )
 {
     if (key->len >= key->max) return;
     if (key->len >= key->size)
@@ -3637,6 +3637,16 @@ static void append_sortkey( struct sortkey *key, BYTE val )
         key->size = key->max;
     }
     key->buf[key->len++] = val;
+}
+
+static inline __attribute__((always_inline)) void append_sortkey( struct sortkey *key, BYTE val )
+{
+    if (key->len < key->max && key->len < key->size)
+    {
+        key->buf[key->len++] = val;
+        return;
+    }
+    append_sortkey_slow( key, val );
 }
 
 static inline __attribute__((always_inline)) void append_sortkey2( struct sortkey *key, BYTE val1, BYTE val2 )

@@ -19,6 +19,7 @@
  */
 #include <process.h>
 #include "msvcrt.h"
+#include "winternl.h"
 #include "wine/debug.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(msvcrt);
@@ -47,7 +48,14 @@ thread_data_t *CDECL msvcrt_get_thread_data(void)
     thread_data_t *ptr;
     DWORD err = GetLastError();  /* need to preserve last error */
 
-    if (!(ptr = TlsGetValue( msvcrt_tls_index )))
+    /* Fast path reads the TEB TLS slot directly; kernelbase TlsGetValue costs a
+     * cross-module call and resets LastError on every lookup. */
+    if (msvcrt_tls_index < TLS_MINIMUM_AVAILABLE)
+        ptr = NtCurrentTeb()->TlsSlots[msvcrt_tls_index];
+    else
+        ptr = TlsGetValue( msvcrt_tls_index );
+
+    if (!ptr)
     {
         if (!(ptr = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*ptr) )))
             _amsg_exit( _RT_THREAD );

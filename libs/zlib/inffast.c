@@ -3,6 +3,7 @@
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
+#include <string.h>
 #include "zutil.h"
 #include "inftrees.h"
 #include "inflate.h"
@@ -47,6 +48,15 @@
       requires strm->avail_out >= 258 for each loop to avoid checking for
       output space.
  */
+static inline unsigned long inflate_read_pair(z_const unsigned char FAR *in) {
+    unsigned short pair;
+    memcpy(&pair, in, sizeof(pair));
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    pair = (unsigned short)((pair >> 8) | (pair << 8));
+#endif
+    return pair;
+}
+
 static inline void inflate_copy8(unsigned char FAR *out, z_const unsigned char FAR *from) {
     out[0] = from[0];
     out[1] = from[1];
@@ -86,9 +96,8 @@ static inline unsigned char FAR *inflate_copy_direct(unsigned char FAR *out, uns
     else if (len >= 8) {
         if (dist == 1) {
             unsigned char c = from[0];
-            while (len--)
-                *out++ = c;
-            return out;
+            memset(out, c, len);
+            return out + len;
         }
         if (dist == 2 || dist == 4) {
             unsigned char pattern[8];
@@ -177,10 +186,9 @@ void ZLIB_INTERNAL inflate_fast(z_streamp strm, unsigned start) {
        input data or output space */
     do {
         if (bits < 15) {
-            hold += (unsigned long)(*in++) << bits;
-            bits += 8;
-            hold += (unsigned long)(*in++) << bits;
-            bits += 8;
+            hold += inflate_read_pair(in) << bits;
+            bits += 16;
+            in += 2;
         }
         here = lcode + (hold & lmask);
       dolen:
@@ -208,10 +216,9 @@ void ZLIB_INTERNAL inflate_fast(z_streamp strm, unsigned start) {
             }
             Tracevv((stderr, "inflate:         length %u\n", len));
             if (bits < 15) {
-                hold += (unsigned long)(*in++) << bits;
-                bits += 8;
-                hold += (unsigned long)(*in++) << bits;
-                bits += 8;
+                hold += inflate_read_pair(in) << bits;
+                bits += 16;
+                in += 2;
             }
             here = dcode + (hold & dmask);
           dodist:
