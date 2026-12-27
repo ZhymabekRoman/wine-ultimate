@@ -3274,6 +3274,108 @@ static HRESULT build_element_sig( struct str_buf *buf, const WCHAR **elements, U
     return RO_E_METADATA_NAME_NOT_FOUND;
 }
 
+/*
+ * Parameterized-IID memoization cache.  Building the WDMDB signature, hashing it
+ * with SHA-1 and allocating its scratch buffers is pure work over the name-element
+ * array (meta_data_locator is ignored): the same generic instantiation is asked for
+ * repeatedly by XAML type activation.  A bounded table keyed on the element strings
+ * stores the resolved IID; lookups take a shared lock and inserts an exclusive one.
+ * Only successful resolutions are cached, so failure semantics are recomputed.
+ */
+#define PIID_CACHE_BUCKETS 128   /* power of two; masked below */
+#define PIID_CACHE_MAX     512
+
+struct piid_cache_entry
+{
+    struct piid_cache_entry *next;
+    UINT32 hash;
+    UINT32 count;
+    WCHAR **names;
+    GUID guid;
+};
+
+static RTL_SRWLOCK piid_cache_lock = RTL_SRWLOCK_INIT;
+static struct piid_cache_entry *piid_cache_buckets[PIID_CACHE_BUCKETS];
+static UINT piid_cache_count;
+
+static UINT32 piid_cache_hash( UINT32 count, const WCHAR **elements )
+{
+    UINT32 h = 2166136261u ^ count, i;
+
+    for (i = 0; i < count; i++)
+    {
+        const WCHAR *s = elements[i];
+        WCHAR c;
+        do { c = *s++; h ^= (UINT32)c; h *= 16777619u; } while (c);
+    }
+    return h;
+}
+
+static BOOL piid_cache_lookup( UINT32 count, const WCHAR **elements, UINT32 hash, GUID *out )
+{
+    struct piid_cache_entry *e;
+    UINT32 i;
+
+    RtlAcquireSRWLockShared( &piid_cache_lock );
+    for (e = piid_cache_buckets[hash & (PIID_CACHE_BUCKETS - 1)]; e; e = e->next)
+    {
+        if (e->hash != hash || e->count != count) continue;
+        for (i = 0; i < count; i++)
+            if (lstrcmpW( e->names[i], elements[i] )) break;
+        if (i == count)
+        {
+            *out = e->guid;
+            RtlReleaseSRWLockShared( &piid_cache_lock );
+            return TRUE;
+        }
+    }
+    RtlReleaseSRWLockShared( &piid_cache_lock );
+    return FALSE;
+}
+
+static void piid_cache_store( UINT32 count, const WCHAR **elements, UINT32 hash, const GUID *guid )
+{
+    struct piid_cache_entry *e;
+    UINT32 bucket = hash & (PIID_CACHE_BUCKETS - 1), i;
+
+    RtlAcquireSRWLockExclusive( &piid_cache_lock );
+    for (e = piid_cache_buckets[bucket]; e; e = e->next)
+    {
+        if (e->hash != hash || e->count != count) continue;
+        for (i = 0; i < count; i++)
+            if (lstrcmpW( e->names[i], elements[i] )) break;
+        if (i == count)
+        {
+            e->guid = *guid;
+            RtlReleaseSRWLockExclusive( &piid_cache_lock );
+            return;
+        }
+    }
+    if (piid_cache_count < PIID_CACHE_MAX && (e = malloc( sizeof(*e) )))
+    {
+        if ((e->names = calloc( count, sizeof(WCHAR *) )))
+        {
+            for (i = 0; i < count; i++)
+                if (!(e->names[i] = wcsdup( elements[i] ))) break;
+            if (i == count)
+            {
+                e->hash = hash;
+                e->count = count;
+                e->guid = *guid;
+                e->next = piid_cache_buckets[bucket];
+                piid_cache_buckets[bucket] = e;
+                piid_cache_count++;
+                RtlReleaseSRWLockExclusive( &piid_cache_lock );
+                return;
+            }
+            while (i--) free( e->names[i] );
+            free( e->names );
+        }
+        free( e );
+    }
+    RtlReleaseSRWLockExclusive( &piid_cache_lock );
+}
+
 /***********************************************************************
  *      RoGetParameterizedTypeInstanceIID (combase.@)
  *
@@ -3296,7 +3398,7 @@ HRESULT WINAPI RoGetParameterizedTypeInstanceIID(UINT32 name_element_count, cons
     static const BYTE namespace_octets[16] =
         {0x11, 0xf4, 0x7a, 0xd5, 0x7b, 0x73, 0x42, 0xc0, 0xab, 0xae, 0x87, 0x8b, 0x1e, 0x16, 0xad, 0xee};
     struct str_buf buf = { 0 };
-    UINT32 index = 0;
+    UINT32 index = 0, cache_hash;
     BYTE hash[20];
     GUID guid;
     HRESULT hr;
@@ -3306,6 +3408,13 @@ HRESULT WINAPI RoGetParameterizedTypeInstanceIID(UINT32 name_element_count, cons
     if (hiid) *hiid = INVALID_HANDLE_VALUE;
     if (!iid || !name_elements || !name_element_count) return E_INVALIDARG;
     *iid = GUID_NULL;
+
+    cache_hash = piid_cache_hash( name_element_count, name_elements );
+    if (piid_cache_lookup( name_element_count, name_elements, cache_hash, &guid ))
+    {
+        *iid = guid;
+        return S_OK;
+    }
 
     if (!(buf.data = malloc( buf.size = 128 ))) return E_OUTOFMEMORY;
 
@@ -3324,6 +3433,7 @@ HRESULT WINAPI RoGetParameterizedTypeInstanceIID(UINT32 name_element_count, cons
             if (!lstrcmpW( name_elements[0], iid_names[i].name ))
             {
                 TRACE( "%s -> %s\n", debugstr_w( name_elements[0] ), debugstr_guid( &iid_names[i].guid ) );
+                piid_cache_store( name_element_count, name_elements, cache_hash, &iid_names[i].guid );
                 *iid = iid_names[i].guid;
                 free( buf.data );
                 return S_OK;
@@ -3360,6 +3470,7 @@ HRESULT WINAPI RoGetParameterizedTypeInstanceIID(UINT32 name_element_count, cons
 
     TRACE( "%s -> %s\n", buf.data, debugstr_guid( &guid ) );
     free( buf.data );
+    piid_cache_store( name_element_count, name_elements, cache_hash, &guid );
     *iid = guid;
     return S_OK;
 }
