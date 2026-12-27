@@ -32,6 +32,129 @@ WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 static const GUID IID_ICanvasFactory =
     { 0x005ac3d1, 0xb031, 0x58ab, { 0x91, 0x8d, 0x03, 0x0f, 0xab, 0xae, 0xaf, 0x87 } };
 
+/* Phase B6: WinUI legacy frame_factory sibling class factories run through
+ * trailing flat winrt cores in frame_factory.  Face GUIDs mirror frame.c's
+ * local WinUI table (the UWP arms come from uwp_guids.h). */
+static const GUID IID_IGridFactory =
+    { 0xb16bf561, 0xfc6c, 0x57c6, { 0x8e, 0xbc, 0x0b, 0x06, 0xce, 0x45, 0x13, 0xaa } };
+static const GUID IID_IContentControlFactory =
+    { 0x3dea958e, 0x5acd, 0x5f80, { 0x89, 0x38, 0x38, 0x63, 0x4f, 0x51, 0x49, 0x3a } };
+static const GUID IID_IGridStatics =
+    { 0xef9cf81d, 0xa431, 0x50f4, { 0xab, 0xf5, 0x30, 0x23, 0xfe, 0x44, 0x77, 0x04 } };
+static const GUID IID_IStackPanelFactory_UWP =
+    { 0x63d8248a, 0x8b34, 0x445a, { 0x80, 0x8f, 0xb6, 0xec, 0xd6, 0x2a, 0x27, 0xd9 } };
+static const GUID IID_IStackPanelFactory_WinUI =
+    { 0x64c1d388, 0x47a2, 0x5a74, { 0xa7, 0x5b, 0x55, 0x9d, 0x15, 0x1e, 0xe5, 0xac } };
+static const GUID IID_IRowDefinitionStatics =
+    { 0x7317c7c5, 0xfd6f, 0x58d9, { 0x9b, 0x53, 0x49, 0x78, 0xdb, 0xac, 0xde, 0x23 } };
+static const GUID IID_IColumnDefinitionStatics =
+    { 0xaba4b755, 0xca63, 0x5ed7, { 0xae, 0x31, 0x45, 0xf9, 0xf9, 0x19, 0x20, 0xb0 } };
+static const GUID IID_IWebView2Factory =
+    { 0xfb4ec2ce, 0x3074, 0x5c42, { 0xb6, 0x55, 0x64, 0xfa, 0x72, 0x45, 0xb1, 0xc6 } };
+static const GUID IID_IWebView2Factory2 =
+    { 0xfb4ec2ce, 0x3074, 0x5c42, { 0xb6, 0x55, 0x64, 0xfb, 0x81, 0xfb, 0xd0, 0x40 } };
+static const GUID IID_IWebView2Statics =
+    { 0x7f3226d0, 0xf6d5, 0x5aa7, { 0xb1, 0x75, 0x64, 0x54, 0x51, 0xca, 0x3c, 0x85 } };
+static const GUID IID_IPanelFactory_WinUI3 =
+    { 0xf5e7e21c, 0x4c97, 0x5d20, { 0xbe, 0xe6, 0x3e, 0x4f, 0xc6, 0xab, 0x14, 0xe9 } };
+static const GUID IID_IUserControlFactory =
+    { 0x61ac9074, 0xaab3, 0x50b8, { 0x8b, 0x18, 0xd4, 0xd2, 0x57, 0x3a, 0x52, 0x35 } };
+static const GUID IID_IUserControlStatics =
+    { 0x575e8fa1, 0x2e2d, 0x5857, { 0x9a, 0x93, 0x6b, 0x11, 0xe5, 0x43, 0x16, 0xba } };
+static const GUID IID_IButtonFactory =
+    { 0xfe393422, 0xd91c, 0x57b1, { 0x9a, 0x9c, 0x2c, 0x7e, 0x3f, 0x41, 0xf7, 0x7c } };
+static const GUID IID_ITextBlockStatics_WinUI =
+    { 0x3187104b, 0x65c2, 0x5e53, { 0xb8, 0x89, 0xc8, 0x27, 0x2b, 0x13, 0x14, 0xcd } };
+static const GUID IID_IControlFactory_WinUI =
+    { 0x25159233, 0x9438, 0x5534, { 0xae, 0xb9, 0x00, 0xeb, 0x05, 0x9c, 0xf7, 0x3f } };
+static const GUID IID_IFrameworkElementFactory_WinUI =
+    { 0x894e2704, 0x14e7, 0x569a, { 0xb2, 0x1e, 0xaf, 0xc7, 0xdf, 0x71, 0x45, 0xa1 } };
+
+static const GUID *const frame_ext_reject_iids[] =
+{
+    &IID_IReferenceTrackerTarget,
+    &IID_IWeakReferenceSource_local,
+    &IID_IMarshal,
+};
+static const struct winrt_flat_face_entry frame_ext_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IGridStatics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IRowDefinitionStatics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IColumnDefinitionStatics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IWebView2Statics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IUserControlStatics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_ITextBlockStatics_WinUI, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IFrameFactory_UWP, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IPageFactory_UWP, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IGridFactory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IStackPanelFactory_UWP, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IStackPanelFactory_WinUI, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IPanelFactory_UWP, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IPanelFactory_UWP2, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IPanelFactory_WinUI3, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IRoutedEventArgsFactory_WinUI3, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IContentControlFactory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IWebView2Factory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IWebView2Factory2, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IUserControlFactory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IButtonFactory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IControlFactory_WinUI, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IFrameworkElementFactory_WinUI, offsetof( struct frame_factory, IComposableFactory_iface ) },
+};
+static const struct winrt_flat_face_entry frame_ext_webview2_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IGridStatics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IRowDefinitionStatics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IColumnDefinitionStatics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IWebView2Statics, offsetof( struct frame_factory, IStatics_iface ) },
+    { &IID_IUserControlStatics, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_ITextBlockStatics_WinUI, offsetof( struct frame_factory, IActivationFactory_iface ) },
+    { &IID_IFrameFactory_UWP, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IPageFactory_UWP, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IGridFactory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IStackPanelFactory_UWP, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IStackPanelFactory_WinUI, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IPanelFactory_UWP, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IPanelFactory_UWP2, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IPanelFactory_WinUI3, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IRoutedEventArgsFactory_WinUI3, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IContentControlFactory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IWebView2Factory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IWebView2Factory2, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IUserControlFactory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IButtonFactory, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IControlFactory_WinUI, offsetof( struct frame_factory, IComposableFactory_iface ) },
+    { &IID_IFrameworkElementFactory_WinUI, offsetof( struct frame_factory, IComposableFactory_iface ) },
+};
+static const struct winrt_type frame_ext_factory_type =
+{
+    "Windows.UI.Xaml.Controls.Frame",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    frame_ext_reject_iids,
+    ARRAY_SIZE( frame_ext_reject_iids ),
+    frame_ext_faces,
+    ARRAY_SIZE( frame_ext_faces ),
+};
+static const struct winrt_type frame_ext_webview2_factory_type =
+{
+    "Microsoft.UI.Xaml.Controls.WebView2",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    frame_ext_reject_iids,
+    ARRAY_SIZE( frame_ext_reject_iids ),
+    frame_ext_webview2_faces,
+    ARRAY_SIZE( frame_ext_webview2_faces ),
+};
+
 
 
 
@@ -129,51 +252,67 @@ static HRESULT WINAPI uie_get_ptr( void *iface, void **out )
     return S_OK;
 }
 
-static const void *xaml_root_obj;
-static const void *xaml_root2_obj;
-static const void *xaml_root_native_obj;
-static const void *xaml_root_weak_src_obj;
-static const void *xaml_root_weak_ref_obj;
+static const GUID IID_IXamlRoot_WinUI3 =
+    { 0x60cb215a, 0xad15, 0x520a, { 0x8b, 0x01, 0x44, 0x16, 0x82, 0x4f, 0x04, 0x41 } };
+static const GUID IID_IXamlRoot2_WinUI3 =
+    { 0xbdee0f42, 0x71cb, 0x50c5, { 0x82, 0x9b, 0x46, 0x14, 0xd9, 0x8c, 0x57, 0x94 } };
+static const GUID IID_IXamlRootNative =
+    { 0xf88a52af, 0x87d6, 0x4f58, { 0x87, 0x58, 0x55, 0xed, 0x42, 0xbd, 0xcc, 0xf3 } };
+
+struct xaml_root_slots_s
+{
+    const void *lpVtbl_root;
+    const void *lpVtbl_root2;
+    const void *lpVtbl_native;
+    const void *lpVtbl_weak_src;
+    const void *lpVtbl_weak_ref;
+    struct winrt_obj core;
+};
+static struct xaml_root_slots_s xaml_root_slots;
+
+static const GUID *const xaml_root_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry xaml_root_faces[] =
+{
+    { &IID_IXamlRoot_UWP, offsetof( struct xaml_root_slots_s, lpVtbl_root ) },
+    { &IID_IXamlRoot_WinUI3, offsetof( struct xaml_root_slots_s, lpVtbl_root ) },
+    { &IID_IXamlRoot2_WinUI3, offsetof( struct xaml_root_slots_s, lpVtbl_root2 ) },
+    { &IID_IXamlRootNative, offsetof( struct xaml_root_slots_s, lpVtbl_native ) },
+    { &IID_IWeakReferenceSource_local, offsetof( struct xaml_root_slots_s, lpVtbl_weak_src ) },
+};
+static const struct winrt_type xaml_root_type =
+{
+    "Microsoft.UI.Xaml.XamlRoot",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    xaml_root_reject_iids,
+    ARRAY_SIZE( xaml_root_reject_iids ),
+    xaml_root_faces,
+    ARRAY_SIZE( xaml_root_faces ),
+};
 
 static HRESULT WINAPI xaml_root_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IXamlRoot_WinUI3 =
-        { 0x60cb215a, 0xad15, 0x520a, { 0x8b, 0x01, 0x44, 0x16, 0x82, 0x4f, 0x04, 0x41 } };
-    static const GUID IID_IXamlRoot2_WinUI3 =
-        { 0xbdee0f42, 0x71cb, 0x50c5, { 0x82, 0x9b, 0x46, 0x14, 0xd9, 0x8c, 0x57, 0x94 } };
-    static const GUID IID_IXamlRootNative =
-        { 0xf88a52af, 0x87d6, 0x4f58, { 0x87, 0x58, 0x55, 0xed, 0x42, 0xbd, 0xcc, 0xf3 } };
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IXamlRoot_WinUI3 ) ||
-        IsEqualGUID( iid, &IID_IXamlRoot_UWP ))
-    {
-        *out = (void *)&xaml_root_obj;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IXamlRoot2_WinUI3 ))
-    {
-        *out = (void *)&xaml_root2_obj;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IXamlRootNative ))
-    {
-        *out = (void *)&xaml_root_native_obj;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IWeakReferenceSource_local ))
-    {
-        *out = (void *)&xaml_root_weak_src_obj;
-        return S_OK;
-    }
-    TRACE( "xaml_root_QueryInterface unsupported iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    HRESULT hr = winrt_obj_qi( &xaml_root_slots.core, iface, iid, out );
+    if (hr == E_NOINTERFACE) TRACE( "xaml_root_QueryInterface unsupported iid %s\n", debugstr_guid( iid ) );
+    return hr;
 }
-static ULONG WINAPI xaml_root_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI xaml_root_Release( void *iface ) { return 1; }
+static ULONG WINAPI xaml_root_AddRef( void *iface )
+{
+    return winrt_obj_addref( &xaml_root_slots.core );
+}
+static ULONG WINAPI xaml_root_Release( void *iface )
+{
+    return winrt_obj_release( &xaml_root_slots.core );
+}
 static HRESULT WINAPI xaml_root_weak_ref_QI( void *iface, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
@@ -181,7 +320,7 @@ static HRESULT WINAPI xaml_root_weak_ref_QI( void *iface, REFIID iid, void **out
         IsEqualGUID( iid, &IID_IAgileObject ) ||
         IsEqualGUID( iid, &IID_IWeakReference_local ))
     {
-        *out = (void *)&xaml_root_weak_ref_obj;
+        *out = (void *)&xaml_root_slots.lpVtbl_weak_ref;
         return S_OK;
     }
     *out = NULL;
@@ -189,7 +328,7 @@ static HRESULT WINAPI xaml_root_weak_ref_QI( void *iface, REFIID iid, void **out
 }
 static HRESULT WINAPI xaml_root_weak_Resolve( void *iface, REFIID iid, IInspectable **out )
 {
-    return xaml_root_QueryInterface( (void *)&xaml_root_obj, iid, (void **)out );
+    return xaml_root_QueryInterface( (void *)&xaml_root_slots.lpVtbl_root, iid, (void **)out );
 }
 static const void *xaml_root_weak_ref_vtbl[4] =
 {
@@ -198,11 +337,10 @@ static const void *xaml_root_weak_ref_vtbl[4] =
     [2] = xaml_root_Release,
     [3] = xaml_root_weak_Resolve,
 };
-static const void *xaml_root_weak_ref_obj = xaml_root_weak_ref_vtbl;
 static HRESULT WINAPI xaml_root_GetWeakReference( void *iface, void **out )
 {
     if (!out) return E_POINTER;
-    *out = (void *)&xaml_root_weak_ref_obj;
+    *out = (void *)&xaml_root_slots.lpVtbl_weak_ref;
     return S_OK;
 }
 static const void *xaml_root_weak_src_vtbl[4] =
@@ -212,7 +350,6 @@ static const void *xaml_root_weak_src_vtbl[4] =
     [2] = xaml_root_Release,
     [3] = xaml_root_GetWeakReference,
 };
-static const void *xaml_root_weak_src_obj = xaml_root_weak_src_vtbl;
 static HRESULT WINAPI xaml_root_native_get_HostWindow( void *iface, HWND *out )
 {
     if (!out) return E_POINTER;
@@ -227,7 +364,6 @@ static const void *xaml_root_native_vtbl[4] =
     [2] = xaml_root_Release,
     [3] = xaml_root_native_get_HostWindow,
 };
-static const void *xaml_root_native_obj = xaml_root_native_vtbl;
 HRESULT WINAPI xaml_root_GetIids( void *iface, ULONG *c, IID **i )
 {
     if (c) *c = 0;
@@ -293,7 +429,6 @@ static const void *xaml_root_vtbl[16] =
     [11] = element_remove_event_generic,
     [12 ... 15] = element_generic_slot,
 };
-static const void *xaml_root_obj = xaml_root_vtbl;
 
 static HRESULT WINAPI xaml_root2_get_ContentIslandEnvironment( void *iface, void **out )
 {
@@ -311,7 +446,14 @@ static const void *xaml_root2_vtbl[8] =
     [6] = xaml_root2_get_ContentIslandEnvironment,
     [7] = element_generic_slot,
 };
-static const void *xaml_root2_obj = xaml_root2_vtbl;
+static struct xaml_root_slots_s xaml_root_slots =
+{
+    xaml_root_vtbl,
+    xaml_root2_vtbl,
+    xaml_root_native_vtbl,
+    xaml_root_weak_src_vtbl,
+    xaml_root_weak_ref_vtbl,
+};
 
 struct uie_vec2 { float x, y; };
 struct uie_vec3 { float x, y, z; };
@@ -343,7 +485,7 @@ static HRESULT WINAPI uie_get_ActualSize( void *iface, struct uie_vec2 *out )
 static HRESULT WINAPI uie_get_XamlRoot( void *iface, void **out )
 {
     if (!out) return E_POINTER;
-    *out = (void *)&xaml_root_obj;
+    *out = (void *)&xaml_root_slots.lpVtbl_root;
     return S_OK;
 }
 static HRESULT WINAPI uie_get_RasterizationScale( void *iface, double *out )
@@ -351,13 +493,57 @@ static HRESULT WINAPI uie_get_RasterizationScale( void *iface, double *out )
     if (out) *out = 1.0;
     return S_OK;
 }
-static const void *general_transform_obj;
+struct general_transform_s
+{
+    const void *lpVtbl;
+    struct winrt_obj core;
+};
+static struct general_transform_s general_transform_slot;
+static const GUID *const general_transform_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry general_transform_faces[] =
+{
+    { &IID_IUnknown, offsetof( struct general_transform_s, lpVtbl ) },
+};
+static const struct winrt_type general_transform_type =
+{
+    "Microsoft.UI.Xaml.Media.GeneralTransform",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    general_transform_reject_iids,
+    ARRAY_SIZE( general_transform_reject_iids ),
+    general_transform_faces,
+    ARRAY_SIZE( general_transform_faces ),
+};
+static ULONG WINAPI general_transform_AddRef( void *iface )
+{
+    return winrt_obj_addref( &general_transform_slot.core );
+}
+static ULONG WINAPI general_transform_Release( void *iface )
+{
+    return winrt_obj_release( &general_transform_slot.core );
+}
 static HRESULT WINAPI general_transform_QI( void *iface, REFIID iid, void **out )
 {
+    HRESULT hr;
     if (!out) return E_POINTER;
     if (IsEqualGUID( iid, &IID_IMarshal )) { *out = NULL; return E_NOINTERFACE; }
-    *out = (void *)&general_transform_obj;
-    return S_OK;
+    hr = winrt_obj_qi( &general_transform_slot.core, iface, iid, out );
+    if (hr == E_NOINTERFACE)
+    {
+        /* Preserved historical catch-all: every non-marshal IID echoed the
+         * transform slot itself (including the tracker arm). */
+        *out = (void *)&general_transform_slot;
+        return S_OK;
+    }
+    return hr;
 }
 static HRESULT WINAPI general_transform_TransformPoint( void *iface, Point pt, Point *out )
 {
@@ -373,8 +559,8 @@ static HRESULT WINAPI general_transform_TryTransform( void *iface, Point in_pt, 
 static const void *general_transform_vtbl[12] =
 {
     [0] = general_transform_QI,
-    [1] = xaml_root_AddRef,
-    [2] = xaml_root_Release,
+    [1] = general_transform_AddRef,
+    [2] = general_transform_Release,
     [3] = xaml_root_GetIids,
     [4] = xaml_root_GetRuntimeClassName,
     [5] = xaml_root_GetTrustLevel,
@@ -383,12 +569,12 @@ static const void *general_transform_vtbl[12] =
     [8] = general_transform_TryTransform,
     [9 ... 11] = element_generic_slot,
 };
-static const void *general_transform_obj = general_transform_vtbl;
+static struct general_transform_s general_transform_slot = { general_transform_vtbl };
 
 static HRESULT WINAPI uie_TransformToVisual( void *iface, void *visual, void **out )
 {
     if (!out) return E_POINTER;
-    *out = (void *)&general_transform_obj;
+    *out = (void *)&general_transform_slot;
     return S_OK;
 }
 
@@ -805,6 +991,7 @@ static struct frame_factory grid_factory_obj =
     {(const struct IInspectableVtbl *)grid_composable_vtbl},
     1,
     { NULL },
+    { 0 }, /* Phase B6: trailing flat core filled by init */
 };
 IActivationFactory *grid_factory = &grid_factory_obj.IActivationFactory_iface;
 
@@ -862,6 +1049,7 @@ static struct frame_factory row_def_factory_obj =
     {(const struct IInspectableVtbl *)row_def_composable_vtbl},
     1,
     { NULL },
+    { 0 }, /* Phase B6: trailing flat core filled by init */
 };
 IActivationFactory *row_def_factory = &row_def_factory_obj.IActivationFactory_iface;
 
@@ -871,6 +1059,7 @@ static struct frame_factory col_def_factory_obj =
     {(const struct IInspectableVtbl *)col_def_composable_vtbl},
     1,
     { NULL },
+    { 0 }, /* Phase B6: trailing flat core filled by init */
 };
 IActivationFactory *col_def_factory = &col_def_factory_obj.IActivationFactory_iface;
 
@@ -1050,12 +1239,6 @@ static struct canvas_factory_s canvas_factory_obj =
 };
 IActivationFactory *canvas_factory = &canvas_factory_obj.IActivationFactory_iface;
 
-void winui_controls_objects_init( void )
-{
-    winrt_obj_init_flat_refs( &canvas_factory_obj.core, &canvas_factory_type,
-                              &canvas_factory_obj.IActivationFactory_iface, 1 );
-}
-
 void * WINAPI uwp_test_canvas_factory( void )
 {
     return canvas_factory;
@@ -1117,6 +1300,7 @@ static struct frame_factory content_control_factory_obj =
     {(const struct IInspectableVtbl *)content_control_composable_vtbl},
     1,
     { NULL },
+    { 0 }, /* Phase B6: trailing flat core filled by init */
 };
 IActivationFactory *content_control_factory = &content_control_factory_obj.IActivationFactory_iface;
 
@@ -1176,6 +1360,7 @@ static struct frame_factory element_factory_obj =
     {(const struct IInspectableVtbl *)element_composable_vtbl},
     1,
     { NULL },
+    { 0 }, /* Phase B6: trailing flat core filled by init */
 };
 IActivationFactory *element_factory = &element_factory_obj.IActivationFactory_iface;
 
@@ -1271,6 +1456,7 @@ static struct frame_factory webview2_factory_obj =
     {(const struct IInspectableVtbl *)webview2_composable_vtbl},
     1,
     {(const struct IInspectableVtbl *)webview2_statics_vtbl},
+    { 0 }, /* Phase B6: trailing flat core filled by init */
 };
 IActivationFactory *webview2_factory = &webview2_factory_obj.IActivationFactory_iface;
 
@@ -1383,6 +1569,7 @@ static struct frame_factory user_control_factory_obj =
     {(const struct IInspectableVtbl *)user_control_composable_vtbl},
     1,
     { NULL },
+    { 0 }, /* Phase B6: trailing flat core filled by init */
 };
 IActivationFactory *user_control_factory = &user_control_factory_obj.IActivationFactory_iface;
 
@@ -1446,5 +1633,57 @@ static struct frame_factory coll_factory_obj =
     {(const struct IInspectableVtbl *)coll_composable_vtbl},
     1,
     { NULL },
+    { 0 }, /* Phase B6: trailing flat core filled by init */
 };
 IActivationFactory *coll_factory = &coll_factory_obj.IActivationFactory_iface;
+
+/* Phase B6: initialize the trailing flat cores for the legacy frame_factory
+ * sibling class factories, the flat root slots and the transform slot. */
+void winui_controls_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &canvas_factory_obj.core, &canvas_factory_type,
+                              (void *)&canvas_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &grid_factory_obj.core, &frame_ext_factory_type,
+                              (void *)&grid_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &row_def_factory_obj.core, &frame_ext_factory_type,
+                              (void *)&row_def_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &col_def_factory_obj.core, &frame_ext_factory_type,
+                              (void *)&col_def_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &content_control_factory_obj.core, &frame_ext_factory_type,
+                              (void *)&content_control_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &element_factory_obj.core, &frame_ext_factory_type,
+                              (void *)&element_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &webview2_factory_obj.core, &frame_ext_webview2_factory_type,
+                              (void *)&webview2_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &user_control_factory_obj.core, &frame_ext_factory_type,
+                              (void *)&user_control_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &coll_factory_obj.core, &frame_ext_factory_type,
+                              (void *)&coll_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &xaml_root_slots.core, &xaml_root_type,
+                              (void *)&xaml_root_slots.lpVtbl_root, 1 );
+    winrt_obj_init_flat_refs( &general_transform_slot.core, &general_transform_type,
+                              (void *)&general_transform_slot.lpVtbl, 1 );
+}
+
+/* Phase B6 test hook: expose legacy factory/root helper objects. */
+void * WINAPI uwp_test_legacy_ext_object( long kind )
+{
+    switch (kind)
+    {
+    case 0: return &grid_factory_obj.IActivationFactory_iface;
+    case 1: return &row_def_factory_obj.IActivationFactory_iface;
+    case 2: return &col_def_factory_obj.IActivationFactory_iface;
+    case 3: return &content_control_factory_obj.IActivationFactory_iface;
+    case 4: return &element_factory_obj.IActivationFactory_iface;
+    case 5: return &webview2_factory_obj.IActivationFactory_iface;
+    case 6: return &user_control_factory_obj.IActivationFactory_iface;
+    case 7: return &coll_factory_obj.IActivationFactory_iface;
+    case 8: return (void *)&xaml_root_slots.lpVtbl_root;
+    case 9: return (void *)&xaml_root_slots.lpVtbl_root2;
+    case 10: return (void *)&xaml_root_slots.lpVtbl_native;
+    case 11: return (void *)&xaml_root_slots.lpVtbl_weak_src;
+    case 12: return (void *)&xaml_root_slots.lpVtbl_weak_ref;
+    case 13: return (void *)&general_transform_slot;
+    default: return NULL;
+    }
+}

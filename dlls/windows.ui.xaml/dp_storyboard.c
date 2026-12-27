@@ -464,6 +464,7 @@ struct uwp_auto_peer
     const void **lpVtbl_feap;
     LONG ref;
     struct uwp_element *target;
+    struct winrt_obj core;
 };
 
 static const GUID IID_IAutomationPeer_UWP =
@@ -477,39 +478,51 @@ static const GUID IID_IFrameworkElementAutomationPeer_UWP =
 static const GUID IID_IInvokeProvider_UWP =
     { 0xf7d1a187, 0xb13c, 0x4540, { 0xb0, 0x9e, 0x67, 0x78, 0xe2, 0xdc, 0x9b, 0xa5 } };
 
+/* Phase B6: peer faces run through a flat winrt core (four raw vtbl slots)
+ * with the historical tracker/weak/property rejections. */
+static const GUID *const uwp_peer_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+    &IID_IWeakReferenceSource_local,
+    &IID_IPropertyValue_g,
+};
+static const struct winrt_flat_face_entry uwp_peer_faces[] =
+{
+    { &IID_IAutomationPeer_UWP, offsetof( struct uwp_auto_peer, lpVtbl ) },
+    { &IID_IAutomationPeer_UWP_ALT, offsetof( struct uwp_auto_peer, lpVtbl ) },
+    { &IID_IInvokeProvider_UWP, offsetof( struct uwp_auto_peer, lpVtbl_invoke ) },
+    { &IID_IAutomationPeer7_UWP, offsetof( struct uwp_auto_peer, lpVtbl_peer7 ) },
+    { &IID_IFrameworkElementAutomationPeer_UWP, offsetof( struct uwp_auto_peer, lpVtbl_feap ) },
+};
+static void WINAPI uwp_peer_destroy( struct winrt_obj *obj )
+{
+    struct uwp_auto_peer *p = CONTAINING_RECORD( obj, struct uwp_auto_peer, core );
+    if (p->target) IInspectable_Release( &p->target->IInspectable_iface );
+    free( p );
+}
+static const struct winrt_type uwp_peer_type =
+{
+    "Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,
+    uwp_peer_destroy,
+    uwp_peer_reject_iids,
+    ARRAY_SIZE( uwp_peer_reject_iids ),
+    uwp_peer_faces,
+    ARRAY_SIZE( uwp_peer_faces ),
+};
+
 static HRESULT WINAPI uwp_peer_QI( void *iface, REFIID iid, void **out )
 {
     struct uwp_auto_peer *p = CONTAINING_RECORD( iface, struct uwp_auto_peer, lpVtbl );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAutomationPeer_UWP ) ||
-        IsEqualGUID( iid, &IID_IAutomationPeer_UWP_ALT ))
-    {
-        *out = &p->lpVtbl;
-        InterlockedIncrement( &p->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IInvokeProvider_UWP ))
-    {
-        *out = &p->lpVtbl_invoke;
-        InterlockedIncrement( &p->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAutomationPeer7_UWP ))
-    {
-        *out = &p->lpVtbl_peer7;
-        InterlockedIncrement( &p->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IFrameworkElementAutomationPeer_UWP ))
-    {
-        *out = &p->lpVtbl_feap;
-        InterlockedIncrement( &p->ref );
-        return S_OK;
-    }
-    if (!IsEqualGUID( iid, &IID_IMarshal ) &&
+    HRESULT hr = winrt_obj_qi( &p->core, iface, iid, out );
+    if (hr == E_NOINTERFACE &&
+        !IsEqualGUID( iid, &IID_IMarshal ) &&
         !IsEqualGUID( iid, &IID_IReferenceTracker_wine ) &&
         !IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP ) &&
         !IsEqualGUID( iid, &IID_IReferenceTrackerTarget_UWP2 ) &&
@@ -518,24 +531,17 @@ static HRESULT WINAPI uwp_peer_QI( void *iface, REFIID iid, void **out )
     {
         TRACE( "uwp_peer_QI: peer=%p unsupported iid %s\n", p, debugstr_guid(iid) );
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return hr;
 }
 static ULONG WINAPI uwp_peer_AddRef( void *iface )
 {
     struct uwp_auto_peer *p = CONTAINING_RECORD( iface, struct uwp_auto_peer, lpVtbl );
-    return InterlockedIncrement( &p->ref );
+    return winrt_obj_addref( &p->core );
 }
 static ULONG WINAPI uwp_peer_Release( void *iface )
 {
     struct uwp_auto_peer *p = CONTAINING_RECORD( iface, struct uwp_auto_peer, lpVtbl );
-    LONG r = InterlockedDecrement( &p->ref );
-    if (r == 0)
-    {
-        if (p->target) IInspectable_Release( &p->target->IInspectable_iface );
-        free( p );
-    }
-    return r;
+    return winrt_obj_release( &p->core );
 }
 static HRESULT WINAPI uwp_peer_GetRuntimeClassName( void *iface, HSTRING *name )
 {
@@ -548,7 +554,7 @@ static HRESULT WINAPI uwp_peer_GetPattern( void *iface, int pattern, void **out 
     if (pattern == 0 /* PatternInterface_Invoke */)
     {
         *out = &p->lpVtbl_invoke;
-        InterlockedIncrement( &p->ref );
+        winrt_obj_addref( &p->core );
         return S_OK;
     }
     *out = NULL;
@@ -562,12 +568,12 @@ static HRESULT WINAPI uwp_peer_invoke_QI( void *iface, REFIID iid, void **out )
 static ULONG WINAPI uwp_peer_invoke_AddRef( void *iface )
 {
     struct uwp_auto_peer *p = CONTAINING_RECORD( iface, struct uwp_auto_peer, lpVtbl_invoke );
-    return uwp_peer_AddRef( &p->lpVtbl );
+    return winrt_obj_addref( &p->core );
 }
 static ULONG WINAPI uwp_peer_invoke_Release( void *iface )
 {
     struct uwp_auto_peer *p = CONTAINING_RECORD( iface, struct uwp_auto_peer, lpVtbl_invoke );
-    return uwp_peer_Release( &p->lpVtbl );
+    return winrt_obj_release( &p->core );
 }
 static HRESULT WINAPI uwp_peer_Invoke( void *iface )
 {
@@ -583,12 +589,12 @@ static HRESULT WINAPI uwp_peer7_QI( void *iface, REFIID iid, void **out )
 static ULONG WINAPI uwp_peer7_AddRef( void *iface )
 {
     struct uwp_auto_peer *p = CONTAINING_RECORD( iface, struct uwp_auto_peer, lpVtbl_peer7 );
-    return uwp_peer_AddRef( &p->lpVtbl );
+    return winrt_obj_addref( &p->core );
 }
 static ULONG WINAPI uwp_peer7_Release( void *iface )
 {
     struct uwp_auto_peer *p = CONTAINING_RECORD( iface, struct uwp_auto_peer, lpVtbl_peer7 );
-    return uwp_peer_Release( &p->lpVtbl );
+    return winrt_obj_release( &p->core );
 }
 static HRESULT WINAPI uwp_peer7_RaiseNotificationEvent( void *iface, int kind, int processing,
         HSTRING display_string, HSTRING activity_id )
@@ -603,12 +609,12 @@ static HRESULT WINAPI uwp_feap_QI( void *iface, REFIID iid, void **out )
 static ULONG WINAPI uwp_feap_AddRef( void *iface )
 {
     struct uwp_auto_peer *p = CONTAINING_RECORD( iface, struct uwp_auto_peer, lpVtbl_feap );
-    return uwp_peer_AddRef( &p->lpVtbl );
+    return winrt_obj_addref( &p->core );
 }
 static ULONG WINAPI uwp_feap_Release( void *iface )
 {
     struct uwp_auto_peer *p = CONTAINING_RECORD( iface, struct uwp_auto_peer, lpVtbl_feap );
-    return uwp_peer_Release( &p->lpVtbl );
+    return winrt_obj_release( &p->core );
 }
 static HRESULT WINAPI uwp_feap_get_Owner( void *iface, void **out )
 {
@@ -700,6 +706,21 @@ static void *uwp_get_cached_auto_peer( struct uwp_element *target )
     return res;
 }
 
+static struct uwp_auto_peer *uwp_auto_peer_create( struct uwp_element *target )
+{
+    struct uwp_auto_peer *peer = calloc( 1, sizeof(*peer) );
+    if (!peer) return NULL;
+    peer->lpVtbl = uwp_peer_vtbl;
+    peer->lpVtbl_invoke = uwp_peer_invoke_vtbl;
+    peer->lpVtbl_peer7 = uwp_peer7_vtbl;
+    peer->lpVtbl_feap = uwp_feap_vtbl;
+    peer->ref = 1;
+    peer->target = target;
+    winrt_obj_init_flat_refs( &peer->core, &uwp_peer_type, &peer->lpVtbl, 1 );
+    if (target) IInspectable_AddRef( &target->IInspectable_iface );
+    return peer;
+}
+
 static HRESULT WINAPI feap_CreatePeerForElement( void *iface, void *el, void **out )
 {
     struct uwp_element *target = uwp_elem_from_any( el );
@@ -745,19 +766,10 @@ static HRESULT WINAPI feap_CreatePeerForElement( void *iface, void *el, void **o
             }
         }
     }
-    peer = calloc( 1, sizeof(*peer) );
+    peer = uwp_auto_peer_create( target );
     if (!peer) return E_OUTOFMEMORY;
-    peer->lpVtbl = uwp_peer_vtbl;
-    peer->lpVtbl_invoke = uwp_peer_invoke_vtbl;
-    peer->lpVtbl_peer7 = uwp_peer7_vtbl;
-    peer->lpVtbl_feap = uwp_feap_vtbl;
-    peer->ref = 1;
-    peer->target = target;
-    if (target)
-    {
-        IInspectable_AddRef( &target->IInspectable_iface );
-        if (dp) uwp_do_SetValue( &target->IDependencyObject_iface, dp, (IInspectable *)&peer->lpVtbl );
-    }
+    if (dp && target)
+        uwp_do_SetValue( &target->IDependencyObject_iface, dp, (IInspectable *)&peer->lpVtbl );
     *out = &peer->lpVtbl;
     return S_OK;
 }
@@ -965,30 +977,57 @@ struct xoc_factory
 {
     IActivationFactory IActivationFactory_iface;
     const void *vt_statics;
+    struct winrt_obj core;
 };
 
 static struct xoc_factory xoc_factory_inst;
 
+/* Phase B6: XamlOptionalChanges factory singleton on a flat winrt core
+ * (FLAT|AGILE|FIXED): identity at slot 0, statics slot at vt_statics, and the
+ * historical tracker/marshal declines. */
+static const GUID *const xoc_factory_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry xoc_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct xoc_factory, IActivationFactory_iface ) },
+    { &IID_IXamlOptionalChangesStatics, offsetof( struct xoc_factory, vt_statics ) },
+};
+static const struct winrt_type xoc_factory_type =
+{
+    "Microsoft.UI.Xaml.Settings.XamlOptionalChanges",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    xoc_factory_reject_iids,
+    ARRAY_SIZE( xoc_factory_reject_iids ),
+    xoc_factory_faces,
+    ARRAY_SIZE( xoc_factory_faces ),
+};
+
 static HRESULT WINAPI xoc_act_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &xoc_factory_inst.IActivationFactory_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IXamlOptionalChangesStatics ))
-    {
-        *out = &xoc_factory_inst.vt_statics;
-        return S_OK;
-    }
-    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct xoc_factory *impl = CONTAINING_RECORD( iface, struct xoc_factory, IActivationFactory_iface );
+    HRESULT hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE) TRACE( "%s not implemented\n", debugstr_guid( iid ) );
+    return hr;
 }
-static ULONG WINAPI xoc_act_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI xoc_act_Release( IActivationFactory *iface ) { return 1; }
+static ULONG WINAPI xoc_act_AddRef( IActivationFactory *iface )
+{
+    struct xoc_factory *impl = CONTAINING_RECORD( iface, struct xoc_factory, IActivationFactory_iface );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI xoc_act_Release( IActivationFactory *iface )
+{
+    struct xoc_factory *impl = CONTAINING_RECORD( iface, struct xoc_factory, IActivationFactory_iface );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI xoc_act_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
 {
     if (!c || !i) return E_POINTER;
@@ -1017,10 +1056,21 @@ static const struct IActivationFactoryVtbl xoc_act_vtbl =
 
 static HRESULT WINAPI xoc_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return xoc_act_QueryInterface( &xoc_factory_inst.IActivationFactory_iface, iid, out );
+    struct xoc_factory *impl = CONTAINING_RECORD( iface, struct xoc_factory, vt_statics );
+    HRESULT hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE) TRACE( "%s not implemented\n", debugstr_guid( iid ) );
+    return hr;
 }
-static ULONG WINAPI xoc_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI xoc_Release( void *iface ) { return 1; }
+static ULONG WINAPI xoc_AddRef( void *iface )
+{
+    struct xoc_factory *impl = CONTAINING_RECORD( iface, struct xoc_factory, vt_statics );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI xoc_Release( void *iface )
+{
+    struct xoc_factory *impl = CONTAINING_RECORD( iface, struct xoc_factory, vt_statics );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI xoc_GetIids( void *iface, ULONG *c, IID **i )
 {
     if (!c || !i) return E_POINTER;
@@ -1059,31 +1109,58 @@ struct mica_backdrop_obj
     const void *vtbl;
     LONG ref;
     INT32 kind;
+    struct winrt_obj core;
+};
+
+/* Phase B6: MicaBackdrop dynamic object on a flat winrt core (FLAT|AGILE),
+ * destroy hook frees the heap allocation; faces echo the single vtbl slot. */
+static const GUID *const mica_backdrop_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry mica_backdrop_faces[] =
+{
+    { &IID_IMicaBackdrop, offsetof( struct mica_backdrop_obj, vtbl ) },
+    { &IID_ISystemBackdrop_WinUI, offsetof( struct mica_backdrop_obj, vtbl ) },
+};
+static void WINAPI mica_backdrop_destroy( struct winrt_obj *obj )
+{
+    struct mica_backdrop_obj *impl = CONTAINING_RECORD( obj, struct mica_backdrop_obj, core );
+    HeapFree( GetProcessHeap(), 0, impl );
+}
+static const struct winrt_type mica_backdrop_type =
+{
+    "Microsoft.UI.Xaml.Media.MicaBackdrop",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,
+    mica_backdrop_destroy,
+    mica_backdrop_reject_iids,
+    ARRAY_SIZE( mica_backdrop_reject_iids ),
+    mica_backdrop_faces,
+    ARRAY_SIZE( mica_backdrop_faces ),
 };
 
 static HRESULT WINAPI mica_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    struct mica_backdrop_obj *impl = iface;
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IMicaBackdrop ) ||
-        IsEqualGUID( iid, &IID_ISystemBackdrop_WinUI ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct mica_backdrop_obj *impl = CONTAINING_RECORD( iface, struct mica_backdrop_obj, vtbl );
+    HRESULT hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE) TRACE( "%s not implemented\n", debugstr_guid( iid ) );
+    return hr;
 }
-static ULONG WINAPI mica_AddRef( void *iface ) { return InterlockedIncrement( &((struct mica_backdrop_obj *)iface)->ref ); }
+static ULONG WINAPI mica_AddRef( void *iface )
+{
+    struct mica_backdrop_obj *impl = CONTAINING_RECORD( iface, struct mica_backdrop_obj, vtbl );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI mica_Release( void *iface )
 {
-    struct mica_backdrop_obj *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) HeapFree( GetProcessHeap(), 0, impl );
-    return ref;
+    struct mica_backdrop_obj *impl = CONTAINING_RECORD( iface, struct mica_backdrop_obj, vtbl );
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI mica_GetIids( void *iface, ULONG *c, IID **i )
 {
@@ -1101,13 +1178,13 @@ static HRESULT WINAPI mica_GetTrustLevel( void *iface, TrustLevel *l )
 }
 static HRESULT WINAPI mica_get_Kind( void *iface, INT32 *kind )
 {
-    struct mica_backdrop_obj *impl = iface;
+    struct mica_backdrop_obj *impl = CONTAINING_RECORD( iface, struct mica_backdrop_obj, vtbl );
     if (kind) *kind = impl->kind;
     return S_OK;
 }
 static HRESULT WINAPI mica_put_Kind( void *iface, INT32 kind )
 {
-    struct mica_backdrop_obj *impl = iface;
+    struct mica_backdrop_obj *impl = CONTAINING_RECORD( iface, struct mica_backdrop_obj, vtbl );
     impl->kind = kind;
     return S_OK;
 }
@@ -1122,27 +1199,43 @@ struct mica_factory
 {
     IActivationFactory IActivationFactory_iface;
     const void *vt_factory;
+    struct winrt_obj core;
 };
 
 static struct mica_factory mica_factory_inst;
 
+static const GUID *const mica_factory_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry mica_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct mica_factory, IActivationFactory_iface ) },
+    { &IID_IMicaBackdropFactory, offsetof( struct mica_factory, vt_factory ) },
+};
+static const struct winrt_type mica_factory_type =
+{
+    "Microsoft.UI.Xaml.Media.MicaBackdrop",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    mica_factory_reject_iids,
+    ARRAY_SIZE( mica_factory_reject_iids ),
+    mica_factory_faces,
+    ARRAY_SIZE( mica_factory_faces ),
+};
+
 static HRESULT WINAPI mica_act_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &mica_factory_inst.IActivationFactory_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IMicaBackdropFactory ))
-    {
-        *out = &mica_factory_inst.vt_factory;
-        return S_OK;
-    }
-    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct mica_factory *impl = CONTAINING_RECORD( iface, struct mica_factory, IActivationFactory_iface );
+    HRESULT hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE) TRACE( "%s not implemented\n", debugstr_guid( iid ) );
+    return hr;
 }
 static HRESULT WINAPI mica_act_ActivateInstance( IActivationFactory *iface, IInspectable **out )
 {
@@ -1152,11 +1245,20 @@ static HRESULT WINAPI mica_act_ActivateInstance( IActivationFactory *iface, IIns
     if (!obj) return E_OUTOFMEMORY;
     obj->vtbl = mica_vtbl;
     obj->ref = 1;
+    winrt_obj_init_flat_refs( &obj->core, &mica_backdrop_type, (void *)&obj->vtbl, 1 );
     *out = (IInspectable *)obj;
     return S_OK;
 }
-static ULONG WINAPI mica_act_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI mica_act_Release( IActivationFactory *iface ) { return 1; }
+static ULONG WINAPI mica_act_AddRef( IActivationFactory *iface )
+{
+    struct mica_factory *impl = CONTAINING_RECORD( iface, struct mica_factory, IActivationFactory_iface );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI mica_act_Release( IActivationFactory *iface )
+{
+    struct mica_factory *impl = CONTAINING_RECORD( iface, struct mica_factory, IActivationFactory_iface );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI mica_act_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
 {
     if (!c || !i) return E_POINTER;
@@ -1180,7 +1282,20 @@ static const struct IActivationFactoryVtbl mica_act_vtbl =
 
 static HRESULT WINAPI mica_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return mica_act_QueryInterface( &mica_factory_inst.IActivationFactory_iface, iid, out );
+    struct mica_factory *impl = CONTAINING_RECORD( iface, struct mica_factory, vt_factory );
+    HRESULT hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE) TRACE( "%s not implemented\n", debugstr_guid( iid ) );
+    return hr;
+}
+static ULONG WINAPI mica_factory_AddRef( void *iface )
+{
+    struct mica_factory *impl = CONTAINING_RECORD( iface, struct mica_factory, vt_factory );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI mica_factory_Release( void *iface )
+{
+    struct mica_factory *impl = CONTAINING_RECORD( iface, struct mica_factory, vt_factory );
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI mica_factory_CreateInstance( void *iface, void *base, void **inner, void **out )
 {
@@ -1197,7 +1312,7 @@ static HRESULT WINAPI mica_factory_CreateInstance( void *iface, void *base, void
 }
 static const void *mica_factory_vtbl[] =
 {
-    mica_factory_QueryInterface, xoc_AddRef, xoc_Release,
+    mica_factory_QueryInterface, mica_factory_AddRef, mica_factory_Release,
     xoc_GetIids, mica_GetRuntimeClassName, xoc_GetTrustLevel,
     mica_factory_CreateInstance,
 };
@@ -1213,6 +1328,7 @@ struct print_doc_obj
     const void *vt_weak_src;
     const void *vt_weak_ref;
     LONG ref;
+    struct winrt_obj core;
 };
 
 static inline struct print_doc_obj *pdoc_from_ws( void *iface )
@@ -1224,47 +1340,79 @@ static inline struct print_doc_obj *pdoc_from_wr( void *iface )
     return CONTAINING_RECORD( iface, struct print_doc_obj, vt_weak_ref );
 }
 
+/* Phase B6: PrintDocument object keeps its leading vtbl/weak slot layout;
+ * the winrt core sits at the tail.  Faces cover the primary document slot,
+ * IWeakReferenceSource and IWeakReference (weak slot offsets preserved). */
+static const GUID *const print_doc_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry print_doc_faces[] =
+{
+    { &IID_IPrintDocument_WinUI, offsetof( struct print_doc_obj, vtbl ) },
+    { &IID_IWeakReferenceSource, offsetof( struct print_doc_obj, vt_weak_src ) },
+    { &IID_IWeakReference, offsetof( struct print_doc_obj, vt_weak_ref ) },
+};
+static void WINAPI print_doc_destroy( struct winrt_obj *obj )
+{
+    struct print_doc_obj *impl = CONTAINING_RECORD( obj, struct print_doc_obj, core );
+    HeapFree( GetProcessHeap(), 0, impl );
+}
+static const struct winrt_type print_doc_type =
+{
+    "Microsoft.UI.Xaml.Printing.PrintDocument",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,
+    print_doc_destroy,
+    print_doc_reject_iids,
+    ARRAY_SIZE( print_doc_reject_iids ),
+    print_doc_faces,
+    ARRAY_SIZE( print_doc_faces ),
+};
+
 static HRESULT WINAPI pdoc_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    struct print_doc_obj *impl = iface;
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IPrintDocument_WinUI ))
-    {
-        *out = &impl->vtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IWeakReferenceSource ))
-    {
-        *out = &impl->vt_weak_src;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct print_doc_obj *impl = CONTAINING_RECORD( iface, struct print_doc_obj, vtbl );
+    HRESULT hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE) TRACE( "%s not implemented\n", debugstr_guid( iid ) );
+    return hr;
 }
-static ULONG WINAPI pdoc_AddRef( void *iface ) { return InterlockedIncrement( &((struct print_doc_obj *)iface)->ref ); }
+static ULONG WINAPI pdoc_AddRef( void *iface )
+{
+    struct print_doc_obj *impl = CONTAINING_RECORD( iface, struct print_doc_obj, vtbl );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI pdoc_Release( void *iface )
 {
-    struct print_doc_obj *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) HeapFree( GetProcessHeap(), 0, impl );
-    return ref;
+    struct print_doc_obj *impl = CONTAINING_RECORD( iface, struct print_doc_obj, vtbl );
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI pdoc_ws_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return pdoc_QueryInterface( pdoc_from_ws( iface ), iid, out );
+    struct print_doc_obj *impl = pdoc_from_ws( iface );
+    HRESULT hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE) TRACE( "%s not implemented\n", debugstr_guid( iid ) );
+    return hr;
 }
-static ULONG WINAPI pdoc_ws_AddRef( void *iface ) { return pdoc_AddRef( pdoc_from_ws( iface ) ); }
-static ULONG WINAPI pdoc_ws_Release( void *iface ) { return pdoc_Release( pdoc_from_ws( iface ) ); }
+static ULONG WINAPI pdoc_ws_AddRef( void *iface )
+{
+    return winrt_obj_addref( &pdoc_from_ws( iface )->core );
+}
+static ULONG WINAPI pdoc_ws_Release( void *iface )
+{
+    return winrt_obj_release( &pdoc_from_ws( iface )->core );
+}
 static HRESULT WINAPI pdoc_ws_GetWeakReference( void *iface, void **out )
 {
     struct print_doc_obj *impl = pdoc_from_ws( iface );
     if (!out) return E_POINTER;
     *out = &impl->vt_weak_ref;
-    InterlockedIncrement( &impl->ref );
+    winrt_obj_addref( &impl->core );
     return S_OK;
 }
 static const void *pdoc_ws_vtbl[] =
@@ -1274,21 +1422,22 @@ static const void *pdoc_ws_vtbl[] =
 static HRESULT WINAPI pdoc_wr_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct print_doc_obj *impl = pdoc_from_wr( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IWeakReference ))
-    {
-        *out = iface;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    HRESULT hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE) TRACE( "%s not implemented\n", debugstr_guid( iid ) );
+    return hr;
 }
-static ULONG WINAPI pdoc_wr_AddRef( void *iface ) { return pdoc_AddRef( pdoc_from_wr( iface ) ); }
-static ULONG WINAPI pdoc_wr_Release( void *iface ) { return pdoc_Release( pdoc_from_wr( iface ) ); }
+static ULONG WINAPI pdoc_wr_AddRef( void *iface )
+{
+    return winrt_obj_addref( &pdoc_from_wr( iface )->core );
+}
+static ULONG WINAPI pdoc_wr_Release( void *iface )
+{
+    return winrt_obj_release( &pdoc_from_wr( iface )->core );
+}
 static HRESULT WINAPI pdoc_wr_Resolve( void *iface, REFIID iid, void **out )
 {
-    return pdoc_QueryInterface( pdoc_from_wr( iface ), iid, out );
+    struct print_doc_obj *impl = pdoc_from_wr( iface );
+    return winrt_obj_qi( &impl->core, &impl->vtbl, iid, out );
 }
 static const void *pdoc_wr_vtbl[] =
 {
@@ -1329,27 +1478,43 @@ struct pdoc_factory
 {
     IActivationFactory IActivationFactory_iface;
     const void *vt_factory;
+    struct winrt_obj core;
 };
 
 static struct pdoc_factory pdoc_factory_inst;
 
+static const GUID *const pdoc_factory_reject_iids[] =
+{
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry pdoc_factory_faces[] =
+{
+    { &IID_IActivationFactory, offsetof( struct pdoc_factory, IActivationFactory_iface ) },
+    { &IID_IPrintDocumentFactory_WinUI, offsetof( struct pdoc_factory, vt_factory ) },
+};
+static const struct winrt_type pdoc_factory_type =
+{
+    "Microsoft.UI.Xaml.Printing.PrintDocument",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    pdoc_factory_reject_iids,
+    ARRAY_SIZE( pdoc_factory_reject_iids ),
+    pdoc_factory_faces,
+    ARRAY_SIZE( pdoc_factory_faces ),
+};
+
 static HRESULT WINAPI pdoc_act_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &pdoc_factory_inst.IActivationFactory_iface;
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IPrintDocumentFactory_WinUI ))
-    {
-        *out = &pdoc_factory_inst.vt_factory;
-        return S_OK;
-    }
-    TRACE( "%s not implemented\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct pdoc_factory *impl = CONTAINING_RECORD( iface, struct pdoc_factory, IActivationFactory_iface );
+    HRESULT hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE) TRACE( "%s not implemented\n", debugstr_guid( iid ) );
+    return hr;
 }
 static HRESULT WINAPI pdoc_act_ActivateInstance( IActivationFactory *iface, IInspectable **out )
 {
@@ -1361,11 +1526,20 @@ static HRESULT WINAPI pdoc_act_ActivateInstance( IActivationFactory *iface, IIns
     obj->vt_weak_src = pdoc_ws_vtbl;
     obj->vt_weak_ref = pdoc_wr_vtbl;
     obj->ref = 1;
+    winrt_obj_init_flat_refs( &obj->core, &print_doc_type, (void *)&obj->vtbl, 1 );
     *out = (IInspectable *)obj;
     return S_OK;
 }
-static ULONG WINAPI pdoc_act_AddRef( IActivationFactory *iface ) { return 2; }
-static ULONG WINAPI pdoc_act_Release( IActivationFactory *iface ) { return 1; }
+static ULONG WINAPI pdoc_act_AddRef( IActivationFactory *iface )
+{
+    struct pdoc_factory *impl = CONTAINING_RECORD( iface, struct pdoc_factory, IActivationFactory_iface );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI pdoc_act_Release( IActivationFactory *iface )
+{
+    struct pdoc_factory *impl = CONTAINING_RECORD( iface, struct pdoc_factory, IActivationFactory_iface );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI pdoc_act_GetIids( IActivationFactory *iface, ULONG *c, IID **i )
 {
     if (!c || !i) return E_POINTER;
@@ -1389,7 +1563,20 @@ static const struct IActivationFactoryVtbl pdoc_act_vtbl =
 
 static HRESULT WINAPI pdoc_factory_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return pdoc_act_QueryInterface( &pdoc_factory_inst.IActivationFactory_iface, iid, out );
+    struct pdoc_factory *impl = CONTAINING_RECORD( iface, struct pdoc_factory, vt_factory );
+    HRESULT hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE) TRACE( "%s not implemented\n", debugstr_guid( iid ) );
+    return hr;
+}
+static ULONG WINAPI pdoc_factory_AddRef( void *iface )
+{
+    struct pdoc_factory *impl = CONTAINING_RECORD( iface, struct pdoc_factory, vt_factory );
+    return winrt_obj_addref( &impl->core );
+}
+static ULONG WINAPI pdoc_factory_Release( void *iface )
+{
+    struct pdoc_factory *impl = CONTAINING_RECORD( iface, struct pdoc_factory, vt_factory );
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI pdoc_factory_CreateInstance( void *iface, void *base, void **inner, void **out )
 {
@@ -1406,7 +1593,7 @@ static HRESULT WINAPI pdoc_factory_CreateInstance( void *iface, void *base, void
 }
 static const void *pdoc_factory_vtbl[] =
 {
-    pdoc_factory_QueryInterface, xoc_AddRef, xoc_Release,
+    pdoc_factory_QueryInterface, pdoc_factory_AddRef, pdoc_factory_Release,
     xoc_GetIids, pdoc_GetRuntimeClassName, xoc_GetTrustLevel,
     pdoc_factory_CreateInstance,
 };
@@ -1665,6 +1852,44 @@ void dp_storyboard_objects_init( void )
                               (void *)&vth_factory_obj.IActivationFactory_iface, 1 );
     winrt_obj_init_flat_refs( &mh_factory_obj.core, &mh_factory_type,
                               (void *)&mh_factory_obj.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &xoc_factory_inst.core, &xoc_factory_type,
+                              (void *)&xoc_factory_inst.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &mica_factory_inst.core, &mica_factory_type,
+                              (void *)&mica_factory_inst.IActivationFactory_iface, 1 );
+    winrt_obj_init_flat_refs( &pdoc_factory_inst.core, &pdoc_factory_type,
+                              (void *)&pdoc_factory_inst.IActivationFactory_iface, 1 );
+}
+
+/* Phase B6 test hook: expose runtime auxiliary objects for QI/lifetime tests.
+ * kind 0 peer (arg1 optional target element), 1 mica instance, 2 printdoc
+ * instance, 3 xoc factory, 4 mica factory, 5 printdoc factory. */
+void * WINAPI uwp_test_storyboard_aux_objects( long kind, void *arg1, void *arg2 )
+{
+    (void)arg2;
+    switch (kind)
+    {
+    case 0:
+        {
+            struct uwp_auto_peer *peer = uwp_auto_peer_create( (struct uwp_element *)arg1 );
+            return peer ? (void *)&peer->lpVtbl : NULL;
+        }
+    case 1:
+        {
+            IInspectable *inst = NULL;
+            if (FAILED( mica_act_ActivateInstance( &mica_factory_inst.IActivationFactory_iface, &inst ) )) return NULL;
+            return inst;
+        }
+    case 2:
+        {
+            IInspectable *inst = NULL;
+            if (FAILED( pdoc_act_ActivateInstance( &pdoc_factory_inst.IActivationFactory_iface, &inst ) )) return NULL;
+            return inst;
+        }
+    case 3: return &xoc_factory_inst.IActivationFactory_iface;
+    case 4: return &mica_factory_inst.IActivationFactory_iface;
+    case 5: return &pdoc_factory_inst.IActivationFactory_iface;
+    default: return NULL;
+    }
 }
 
 const struct xaml_static_factory xaml_static_factories[] =

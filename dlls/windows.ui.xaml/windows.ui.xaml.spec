@@ -119,3 +119,6 @@
 @ stdcall uwp_test_collection_objects(long long long)
 @ stdcall uwp_test_winui_collection(long ptr ptr)
 @ stdcall uwp_test_winui_collection_append(ptr ptr)
+# test hooks: storyboard runtime aux objects and legacy factory/root helpers (Phase B6)
+@ stdcall uwp_test_storyboard_aux_objects(long ptr ptr)
+@ stdcall uwp_test_legacy_ext_object(long)

@@ -15115,6 +15115,800 @@ static void test_WinrtCoreCollectionsParameterized(void)
     ok( rel == 1, "winui coll repeated leak-keep Release rel %lu\n", rel );
 }
 
+/* Phase B6: storyboard runtime auxiliary objects migrated to winrt_object.h
+ * flat slots.  Pins peer faces/reject list, mica/xoc/pdoc factory fixed refs
+ * and activation, printdoc weak src/ref resolve/lifetime and tracker rejects. */
+static void test_WinrtCoreStoryboardAuxObjects(void)
+{
+    static const GUID IID_IAutomationPeer_UWP_t =
+        { 0x35aac87a, 0x62ee, 0x4d3e, { 0xa2, 0x4c, 0x2b, 0xc8, 0x43, 0x2d, 0x68, 0xb7 } };
+    static const GUID IID_IAutomationPeer_UWP_ALT_t =
+        { 0x37f929b9, 0x08a5, 0x4439, { 0x90, 0x17, 0x63, 0xa9, 0x35, 0x35, 0x69, 0x0c } };
+    static const GUID IID_IAutomationPeer7_UWP_t =
+        { 0x796b3287, 0xe642, 0x48ab, { 0xb2, 0x23, 0x52, 0x08, 0xb4, 0x1d, 0xa9, 0xd6 } };
+    static const GUID IID_IFrameworkElementAutomationPeer_UWP_t =
+        { 0xb90ad781, 0xbfeb, 0x4451, { 0xbd, 0x47, 0x9f, 0x3a, 0x63, 0xeb, 0xd2, 0x4a } };
+    static const GUID IID_IInvokeProvider_UWP_t =
+        { 0xf7d1a187, 0xb13c, 0x4540, { 0xb0, 0x9e, 0x67, 0x78, 0xe2, 0xdc, 0x9b, 0xa5 } };
+    static const GUID IID_IXamlOptionalChangesStatics_t =
+        { 0xedb65323, 0x1884, 0x51c9, { 0x8b, 0x79, 0x71, 0x95, 0x54, 0xde, 0x4d, 0xd9 } };
+    static const GUID IID_IMicaBackdropFactory_t =
+        { 0x774379ce, 0x74bd, 0x59d4, { 0x84, 0x9d, 0xd9, 0x9c, 0x41, 0x84, 0xd8, 0x38 } };
+    static const GUID IID_IMicaBackdrop_t =
+        { 0x2f9d505e, 0xf386, 0x548d, { 0x98, 0x11, 0x7e, 0xbf, 0xd2, 0x73, 0xf2, 0x91 } };
+    static const GUID IID_ISystemBackdrop_WinUI_t =
+        { 0x5aeed5c4, 0x37ac, 0x5852, { 0xb7, 0x3f, 0x1b, 0x76, 0xeb, 0xc3, 0x20, 0x5f } };
+    static const GUID IID_IPrintDocumentFactory_WinUI_t =
+        { 0xc4c1bc12, 0x84d1, 0x539c, { 0xb4, 0x16, 0xd7, 0xe5, 0x4c, 0x45, 0xab, 0x58 } };
+    static const GUID IID_IPrintDocument_WinUI_t =
+        { 0x1e4d1282, 0xf345, 0x5fc9, { 0xa4, 0x8b, 0xe1, 0xeb, 0xac, 0x28, 0x56, 0x21 } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IWeakReference_t =
+        { 0x00000037, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IReferenceTrackerTarget_UWP2_t =
+        { 0x64e71ddf, 0x2424, 0x4ec5, { 0x86, 0x27, 0x15, 0x05, 0x08, 0x96, 0xd9, 0xb6 } };
+    static const GUID IID_IPropertyValue_test =
+        { 0x4bd682dd, 0x7554, 0x40e9, { 0x9a, 0x9b, 0x82, 0x65, 0x4e, 0xde, 0x7e, 0x62 } };
+    static const GUID bogus_iid =
+        { 0x5e7c2d19, 0x1f88, 0x4c43, { 0xa6, 0x22, 0x9b, 0x71, 0xe4, 0x36, 0x0d, 0x55 } };
+    static const WCHAR rcn_peer[] = L"Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer";
+    static const WCHAR rcn_mica[] = L"Microsoft.UI.Xaml.Media.MicaBackdrop";
+    static const WCHAR rcn_xoc[] = L"Microsoft.UI.Xaml.Settings.XamlOptionalChanges";
+    static const WCHAR rcn_pdoc[] = L"Microsoft.UI.Xaml.Printing.PrintDocument";
+    struct b6_peer_vtbl7
+    {
+        struct test_winui_ev_vtbl base;
+        HRESULT (WINAPI *GetPattern)( void *, int, void ** );
+    };
+    struct b6_invoke_vtbl7
+    {
+        struct test_winui_ev_vtbl base;
+        HRESULT (WINAPI *Invoke)( void * );
+    };
+    struct b6_mica_vtbl8
+    {
+        struct test_winui_ev_vtbl base;
+        HRESULT (WINAPI *get_Kind)( void *, INT32 * );
+        HRESULT (WINAPI *put_Kind)( void *, INT32 );
+    };
+    struct b6_factory_vtbl7
+    {
+        struct test_winui_ev_vtbl base;
+        HRESULT (WINAPI *ActivateInstance)( void *, IInspectable ** );
+    };
+    struct b6_comp_vtbl7
+    {
+        struct test_winui_ev_vtbl base;
+        HRESULT (WINAPI *CreateInstance)( void *, void *, void **, void ** );
+    };
+    struct b6_xoc_statics_vtbl7
+    {
+        struct test_winui_ev_vtbl base;
+        HRESULT (WINAPI *IsEnabled)( void *, INT32, boolean * );
+    };
+    struct b6_weak_src_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetWeakReference)( void *, void ** );
+    };
+    struct b6_weak_ref_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *Resolve)( void *, REFIID, void ** );
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_aux)( long, void *, void * ) = NULL;
+    void *obj = NULL, *face = NULL, *inv = NULL, *peer7 = NULL, *feap = NULL;
+    void *fac = NULL, *comp = NULL, *sf = NULL, *inst = NULL, *inner = NULL;
+    void *outinst = NULL, *ws = NULL, *wr = NULL, *res = NULL, *pat = NULL;
+    const struct test_winui_ev_vtbl *vt = NULL, *fvt = NULL, *cvt = NULL, *svt = NULL;
+    const struct b6_peer_vtbl7 *pvt = NULL;
+    const struct b6_invoke_vtbl7 *ivt = NULL;
+    const struct b6_mica_vtbl8 *mvt = NULL;
+    const struct b6_factory_vtbl7 *v7 = NULL;
+    const struct b6_comp_vtbl7 *c7 = NULL;
+    const struct b6_xoc_statics_vtbl7 *xvt = NULL;
+    const struct b6_weak_src_vtbl *wsvt = NULL;
+    const struct b6_weak_ref_vtbl *wrvt = NULL;
+    ULONG added, released, rel;
+    IID *iids;
+    ULONG count;
+    TrustLevel level;
+    INT32 kind = 0;
+    boolean enabled = FALSE;
+    HSTRING name = NULL;
+    HRESULT hr;
+    UINT32 i;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_aux = (void *)GetProcAddress( hmod, "uwp_test_storyboard_aux_objects" );
+    ok( !!p_aux, "uwp_test_storyboard_aux_objects not exported\n" );
+    if (!p_aux) return;
+
+    /* ---- FrameworkElementAutomationPeer runtime object ---- */
+    obj = p_aux( 0, NULL, NULL );
+    ok( obj != NULL, "auto peer object %p.\n", obj );
+    if (!obj) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    pvt = *(const struct b6_peer_vtbl7 * const *)obj;
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "peer IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "peer IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "peer IAgileObject" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAutomationPeer_UWP_t, obj, "peer own iid" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAutomationPeer_UWP_ALT_t, obj, "peer alt iid" );
+    test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "peer bogus" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "peer marshal" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "peer tracker wine" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_t, "peer tracker target" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_UWP2_t, "peer tracker target2" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IWeakReferenceSource_t, "peer weak src" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IPropertyValue_test, "peer property value" );
+    test_b2a_check_null_out( vt, obj, "peer" );
+    test_b2a_check_empty_iids( vt, obj, "peer" );
+    test_b2a_check_rcn( vt, obj, rcn_peer, "peer" );
+    test_b2a_check_tl( vt, obj, "peer" );
+
+    inv = NULL;
+    hr = vt->QueryInterface( obj, &IID_IInvokeProvider_UWP_t, &inv );
+    ok( hr == S_OK && inv != NULL && inv != obj, "peer invoke face hr %#lx inv %p.\n", hr, inv );
+    if (SUCCEEDED( hr ) && inv)
+    {
+        ivt = *(const struct b6_invoke_vtbl7 * const *)inv;
+        test_winui_ev_check_qi( &ivt->base, inv, &IID_IUnknown, obj, "peer invoke IUnknown" );
+        test_winui_ev_check_qi( &ivt->base, inv, &IID_IInspectable, obj, "peer invoke IInspectable" );
+        test_winui_ev_check_qi( &ivt->base, inv, &IID_IAgileObject, obj, "peer invoke IAgileObject" );
+        test_winui_ev_check_qi( &ivt->base, inv, &IID_IInvokeProvider_UWP_t, inv, "peer invoke own iid" );
+        test_winui_ev_check_no_iid( &ivt->base, inv, &bogus_iid, "peer invoke bogus" );
+        test_winui_ev_check_no_iid( &ivt->base, inv, &IID_IReferenceTracker_wine, "peer invoke tracker wine" );
+        hr = ivt->Invoke( inv );
+        ok( hr == S_OK, "peer Invoke hr %#lx.\n", hr );
+        added = ivt->base.AddRef( inv );
+        released = ivt->base.Release( inv );
+        ok( added == 3 && released == 2, "peer shared refs %lu/%lu.\n", added, released );
+    }
+    pat = (void *)0xdeadbeef;
+    hr = pvt->GetPattern( obj, 0, &pat );
+    ok( hr == S_OK && pat != NULL && pat != obj, "peer GetPattern Invoke hr %#lx pat %p.\n", hr, pat );
+    if (SUCCEEDED( hr ) && pat)
+    {
+        const struct test_winui_ev_vtbl *patvt = *(const struct test_winui_ev_vtbl * const *)pat;
+        patvt->Release( pat );
+    }
+    pat = (void *)0xdeadbeef;
+    hr = pvt->GetPattern( obj, 1, &pat );
+    ok( hr == S_OK && pat == NULL, "peer GetPattern miss hr %#lx pat %p.\n", hr, pat );
+
+    peer7 = NULL;
+    hr = vt->QueryInterface( obj, &IID_IAutomationPeer7_UWP_t, &peer7 );
+    ok( hr == S_OK && peer7 != NULL && peer7 != obj && peer7 != inv,
+        "peer7 face hr %#lx face %p.\n", hr, peer7 );
+    if (SUCCEEDED( hr ) && peer7)
+    {
+        const struct test_winui_ev_vtbl *p7vt = *(const struct test_winui_ev_vtbl * const *)peer7;
+        test_winui_ev_check_qi( p7vt, peer7, &IID_IUnknown, obj, "peer7 IUnknown" );
+        test_winui_ev_check_qi( p7vt, peer7, &IID_IAutomationPeer7_UWP_t, peer7, "peer7 own iid" );
+        p7vt->Release( peer7 );
+    }
+    feap = NULL;
+    hr = vt->QueryInterface( obj, &IID_IFrameworkElementAutomationPeer_UWP_t, &feap );
+    ok( hr == S_OK && feap != NULL && feap != obj && feap != peer7 && feap != inv,
+        "feap face hr %#lx face %p.\n", hr, feap );
+    if (SUCCEEDED( hr ) && feap)
+    {
+        const struct test_winui_ev_vtbl *fevt = *(const struct test_winui_ev_vtbl * const *)feap;
+        test_winui_ev_check_qi( fevt, feap, &IID_IUnknown, obj, "feap IUnknown" );
+        test_winui_ev_check_qi( fevt, feap, &IID_IFrameworkElementAutomationPeer_UWP_t, feap, "feap own iid" );
+        fevt->Release( feap );
+    }
+    if (inv)
+    {
+        ivt = *(const struct b6_invoke_vtbl7 * const *)inv;
+        rel = ivt->base.Release( inv );
+        ok( rel == 1, "peer invoke drop rel %lu.\n", rel );
+    }
+    added = vt->AddRef( obj );
+    released = vt->Release( obj );
+    ok( added == 2 && released == 1, "peer refs %lu/%lu.\n", added, released );
+    rel = vt->Release( obj );
+    ok( rel == 0, "peer final Release rel %lu.\n", rel );
+
+    /* ---- MicaBackdrop dynamic object ---- */
+    obj = p_aux( 1, NULL, NULL );
+    ok( obj != NULL, "mica object %p.\n", obj );
+    if (!obj) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    mvt = *(const struct b6_mica_vtbl8 * const *)obj;
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "mica IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "mica IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "mica IAgileObject" );
+    test_winui_ev_check_qi( vt, obj, &IID_IMicaBackdrop_t, obj, "mica own iid" );
+    test_winui_ev_check_qi( vt, obj, &IID_ISystemBackdrop_WinUI_t, obj, "mica backdrop iid" );
+    test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "mica bogus" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "mica tracker wine" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_t, "mica tracker target" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "mica marshal" );
+    test_b2a_check_null_out( vt, obj, "mica" );
+    test_b2a_check_empty_iids( vt, obj, "mica" );
+    test_b2a_check_rcn( vt, obj, rcn_mica, "mica" );
+    test_b2a_check_tl( vt, obj, "mica" );
+    kind = 0x12345678;
+    hr = mvt->get_Kind( obj, &kind );
+    ok( hr == S_OK && kind == 0, "mica initial Kind hr %#lx kind %d.\n", hr, kind );
+    hr = mvt->put_Kind( obj, -7 );
+    ok( hr == S_OK, "mica put_Kind hr %#lx.\n", hr );
+    hr = mvt->get_Kind( obj, &kind );
+    ok( hr == S_OK && kind == -7, "mica Kind roundtrip hr %#lx kind %d.\n", hr, kind );
+    added = vt->AddRef( obj );
+    released = vt->Release( obj );
+    ok( added == 2 && released == 1, "mica dynamic refs %lu/%lu.\n", added, released );
+    rel = vt->Release( obj );
+    ok( rel == 0, "mica final Release rel %lu.\n", rel );
+
+    /* ---- MicaBackdrop factory singleton ---- */
+    fac = p_aux( 4, NULL, NULL );
+    ok( fac != NULL, "mica factory %p.\n", fac );
+    if (!fac) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)fac;
+    v7 = *(const struct b6_factory_vtbl7 * const *)fac;
+    test_winui_ev_check_qi( vt, fac, &IID_IUnknown, fac, "mica fac IUnknown" );
+    test_winui_ev_check_qi( vt, fac, &IID_IInspectable, fac, "mica fac IInspectable" );
+    test_winui_ev_check_qi( vt, fac, &IID_IAgileObject, fac, "mica fac IAgileObject" );
+    test_winui_ev_check_qi( vt, fac, &IID_IActivationFactory, fac, "mica fac activation" );
+    test_winui_ev_check_no_iid( vt, fac, &bogus_iid, "mica fac bogus" );
+    test_winui_ev_check_no_iid( vt, fac, &IID_IReferenceTracker_wine, "mica fac tracker wine" );
+    test_winui_ev_check_no_iid( vt, fac, &IID_IReferenceTrackerTarget_t, "mica fac tracker target" );
+    test_winui_ev_check_no_iid( vt, fac, &IID_IMarshal, "mica fac marshal" );
+    test_b2a_check_null_out( vt, fac, "mica fac" );
+    test_b2a_check_empty_iids( vt, fac, "mica fac" );
+    test_b2a_check_rcn( vt, fac, rcn_mica, "mica fac" );
+    test_b2a_check_tl( vt, fac, "mica fac" );
+    comp = NULL;
+    hr = vt->QueryInterface( fac, &IID_IMicaBackdropFactory_t, &comp );
+    ok( hr == S_OK && comp != NULL && comp != fac, "mica factory face hr %#lx face %p.\n", hr, comp );
+    if (SUCCEEDED( hr ) && comp)
+    {
+        cvt = *(const struct test_winui_ev_vtbl * const *)comp;
+        test_winui_ev_check_qi( cvt, comp, &IID_IUnknown, fac, "mica fac comp IUnknown" );
+        test_winui_ev_check_qi( cvt, comp, &IID_IMicaBackdropFactory_t, comp, "mica fac comp own iid" );
+        c7 = *(const struct b6_comp_vtbl7 * const *)comp;
+        inner = NULL;
+        outinst = NULL;
+        hr = c7->CreateInstance( comp, NULL, &inner, &outinst );
+        ok( hr == S_OK && inner != NULL && outinst == inner,
+            "mica CreateInstance hr %#lx inner %p out %p.\n", hr, inner, outinst );
+        if (inner && outinst)
+        {
+            const struct test_winui_ev_vtbl *ivt2 = *(const struct test_winui_ev_vtbl * const *)inner;
+            hr = ivt2->QueryInterface( inner, &IID_IMicaBackdrop_t, &face );
+            ok( hr == S_OK && face == inner, "mica created QI hr %#lx face %p.\n", hr, face );
+            if (face) ivt2->Release( face );
+            rel = ivt2->Release( inner );
+            ok( rel == 1, "mica created inner release rel %lu.\n", rel );
+            rel = ivt2->Release( outinst );
+            ok( rel == 0, "mica created final release rel %lu.\n", rel );
+        }
+        cvt->Release( comp );
+    }
+    added = vt->AddRef( fac );
+    released = vt->Release( fac );
+    ok( added == 2 && released == 1, "mica fac fixed refs %lu/%lu.\n", added, released );
+    added = vt->AddRef( fac );
+    released = vt->Release( fac );
+    ok( added == 2 && released == 1, "mica fac repeated fixed refs %lu/%lu.\n", added, released );
+    inst = (void *)0xdeadbeef;
+    hr = v7->ActivateInstance( fac, (IInspectable **)&inst );
+    ok( hr == S_OK && inst != NULL && inst != (void *)0xdeadbeef,
+        "mica ActivateInstance hr %#lx inst %p.\n", hr, inst );
+    if (SUCCEEDED( hr ) && inst)
+    {
+        const struct test_winui_ev_vtbl *ivt2 = *(const struct test_winui_ev_vtbl * const *)inst;
+        hr = ivt2->QueryInterface( inst, &IID_IMicaBackdrop_t, &face );
+        ok( hr == S_OK && face == inst, "mica act QI hr %#lx face %p.\n", hr, face );
+        if (face) ivt2->Release( face );
+        rel = ivt2->Release( inst );
+        ok( rel == 0, "mica act release rel %lu.\n", rel );
+    }
+
+    /* ---- XamlOptionalChanges factory singleton ---- */
+    fac = p_aux( 3, NULL, NULL );
+    ok( fac != NULL, "xoc factory %p.\n", fac );
+    if (!fac) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)fac;
+    v7 = *(const struct b6_factory_vtbl7 * const *)fac;
+    test_winui_ev_check_qi( vt, fac, &IID_IUnknown, fac, "xoc IUnknown" );
+    test_winui_ev_check_qi( vt, fac, &IID_IInspectable, fac, "xoc IInspectable" );
+    test_winui_ev_check_qi( vt, fac, &IID_IAgileObject, fac, "xoc IAgileObject" );
+    test_winui_ev_check_qi( vt, fac, &IID_IActivationFactory, fac, "xoc activation" );
+    test_winui_ev_check_no_iid( vt, fac, &bogus_iid, "xoc bogus" );
+    test_winui_ev_check_no_iid( vt, fac, &IID_IReferenceTracker_wine, "xoc tracker wine" );
+    test_winui_ev_check_no_iid( vt, fac, &IID_IReferenceTrackerTarget_t, "xoc tracker target" );
+    test_winui_ev_check_no_iid( vt, fac, &IID_IMarshal, "xoc marshal" );
+    test_b2a_check_null_out( vt, fac, "xoc" );
+    test_b2a_check_empty_iids( vt, fac, "xoc" );
+    test_b2a_check_rcn( vt, fac, rcn_xoc, "xoc" );
+    test_b2a_check_tl( vt, fac, "xoc" );
+    sf = NULL;
+    hr = vt->QueryInterface( fac, &IID_IXamlOptionalChangesStatics_t, &sf );
+    ok( hr == S_OK && sf != NULL && sf != fac, "xoc statics face hr %#lx sf %p.\n", hr, sf );
+    if (SUCCEEDED( hr ) && sf)
+    {
+        svt = *(const struct test_winui_ev_vtbl * const *)sf;
+        xvt = *(const struct b6_xoc_statics_vtbl7 * const *)sf;
+        test_winui_ev_check_qi( svt, sf, &IID_IUnknown, fac, "xoc statics IUnknown" );
+        test_winui_ev_check_qi( svt, sf, &IID_IInspectable, fac, "xoc statics IInspectable" );
+        test_winui_ev_check_qi( svt, sf, &IID_IXamlOptionalChangesStatics_t, sf, "xoc statics own iid" );
+        enabled = FALSE;
+        hr = xvt->IsEnabled( sf, 5, &enabled );
+        ok( hr == S_OK && enabled == TRUE, "xoc IsEnabled hr %#lx enabled %d.\n", hr, enabled );
+        svt->Release( sf );
+    }
+    added = vt->AddRef( fac );
+    released = vt->Release( fac );
+    ok( added == 2 && released == 1, "xoc fixed refs %lu/%lu.\n", added, released );
+    added = vt->AddRef( fac );
+    released = vt->Release( fac );
+    ok( added == 2 && released == 1, "xoc repeated fixed refs %lu/%lu.\n", added, released );
+    inst = (void *)0xdeadbeef;
+    hr = v7->ActivateInstance( fac, (IInspectable **)&inst );
+    ok( hr == E_NOTIMPL && inst == NULL, "xoc ActivateInstance hr %#lx inst %p.\n", hr, inst );
+
+    /* ---- PrintDocument object + weak faces ---- */
+    obj = p_aux( 2, NULL, NULL );
+    ok( obj != NULL, "printdoc object %p.\n", obj );
+    if (!obj) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "pdoc IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "pdoc IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "pdoc IAgileObject" );
+    test_winui_ev_check_qi( vt, obj, &IID_IPrintDocument_WinUI_t, obj, "pdoc own iid" );
+    test_winui_ev_check_no_iid( vt, obj, &bogus_iid, "pdoc bogus" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "pdoc marshal" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "pdoc tracker wine" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_t, "pdoc tracker target" );
+    test_b2a_check_null_out( vt, obj, "pdoc" );
+    test_b2a_check_empty_iids( vt, obj, "pdoc" );
+    test_b2a_check_rcn( vt, obj, rcn_pdoc, "pdoc" );
+    test_b2a_check_tl( vt, obj, "pdoc" );
+    ws = NULL;
+    hr = vt->QueryInterface( obj, &IID_IWeakReferenceSource_t, &ws );
+    ok( hr == S_OK && ws != NULL && ws != obj, "pdoc weak src hr %#lx ws %p.\n", hr, ws );
+    if (SUCCEEDED( hr ) && ws)
+    {
+        wsvt = *(const struct b6_weak_src_vtbl * const *)ws;
+        face = NULL;
+        hr = wsvt->QueryInterface( ws, &IID_IUnknown, &face );
+        ok( hr == S_OK && face == obj, "pdoc ws IUnknown hr %#lx face %p.\n", hr, face );
+        if (face) vt->Release( face );
+        face = NULL;
+        hr = wsvt->QueryInterface( ws, &IID_IWeakReferenceSource_t, &face );
+        ok( hr == S_OK && face == ws, "pdoc ws own iid hr %#lx face %p.\n", hr, face );
+        if (face) wsvt->Release( face );
+        wr = NULL;
+        hr = wsvt->GetWeakReference( ws, &wr );
+        ok( hr == S_OK && wr != NULL && wr != ws && wr != obj,
+            "pdoc GetWeakReference hr %#lx wr %p.\n", hr, wr );
+        if (SUCCEEDED( hr ) && wr)
+        {
+            wrvt = *(const struct b6_weak_ref_vtbl * const *)wr;
+            face = NULL;
+            hr = wrvt->QueryInterface( wr, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == obj, "pdoc wr IUnknown hr %#lx face %p.\n", hr, face );
+            if (face) vt->Release( face );
+            face = NULL;
+            hr = wrvt->QueryInterface( wr, &IID_IWeakReference_t, &face );
+            ok( hr == S_OK && face == wr, "pdoc wr own iid hr %#lx face %p.\n", hr, face );
+            if (face) wrvt->Release( face );
+            res = NULL;
+            hr = wrvt->Resolve( wr, &IID_IPrintDocument_WinUI_t, &res );
+            ok( hr == S_OK && res == obj, "pdoc wr Resolve hr %#lx res %p.\n", hr, res );
+            if (res) rel = vt->Release( res );
+            else rel = 0;
+            ok( rel == 3, "pdoc resolve keep rel %lu.\n", rel );
+            res = (void *)0xdeadbeef;
+            hr = wrvt->Resolve( wr, &bogus_iid, &res );
+            ok( hr == E_NOINTERFACE && res == NULL, "pdoc wr Resolve bogus hr %#lx res %p.\n", hr, res );
+            added = wrvt->AddRef( wr );
+            released = wrvt->Release( wr );
+            ok( added == 4 && released == 3, "pdoc wr shared refs %lu/%lu.\n", added, released );
+        }
+    }
+    if (wr)
+    {
+        rel = wrvt->Release( wr );
+        ok( rel == 2, "pdoc wr drop rel %lu.\n", rel );
+    }
+    if (ws)
+    {
+        rel = wsvt->Release( ws );
+        ok( rel == 1, "pdoc ws drop rel %lu.\n", rel );
+    }
+    rel = vt->Release( obj );
+    ok( rel == 0, "pdoc final Release rel %lu.\n", rel );
+
+    /* ---- PrintDocument factory singleton ---- */
+    fac = p_aux( 5, NULL, NULL );
+    ok( fac != NULL, "pdoc factory %p.\n", fac );
+    if (!fac) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)fac;
+    v7 = *(const struct b6_factory_vtbl7 * const *)fac;
+    test_winui_ev_check_qi( vt, fac, &IID_IUnknown, fac, "pdoc fac IUnknown" );
+    test_winui_ev_check_qi( vt, fac, &IID_IInspectable, fac, "pdoc fac IInspectable" );
+    test_winui_ev_check_qi( vt, fac, &IID_IAgileObject, fac, "pdoc fac IAgileObject" );
+    test_winui_ev_check_qi( vt, fac, &IID_IActivationFactory, fac, "pdoc fac activation" );
+    test_winui_ev_check_no_iid( vt, fac, &bogus_iid, "pdoc fac bogus" );
+    test_winui_ev_check_no_iid( vt, fac, &IID_IReferenceTracker_wine, "pdoc fac tracker wine" );
+    test_winui_ev_check_no_iid( vt, fac, &IID_IReferenceTrackerTarget_t, "pdoc fac tracker target" );
+    test_winui_ev_check_no_iid( vt, fac, &IID_IMarshal, "pdoc fac marshal" );
+    test_b2a_check_null_out( vt, fac, "pdoc fac" );
+    test_b2a_check_empty_iids( vt, fac, "pdoc fac" );
+    test_b2a_check_rcn( vt, fac, rcn_pdoc, "pdoc fac" );
+    test_b2a_check_tl( vt, fac, "pdoc fac" );
+    comp = NULL;
+    hr = vt->QueryInterface( fac, &IID_IPrintDocumentFactory_WinUI_t, &comp );
+    ok( hr == S_OK && comp != NULL && comp != fac, "pdoc factory face hr %#lx comp %p.\n", hr, comp );
+    if (SUCCEEDED( hr ) && comp)
+    {
+        cvt = *(const struct test_winui_ev_vtbl * const *)comp;
+        test_winui_ev_check_qi( cvt, comp, &IID_IUnknown, fac, "pdoc fac comp IUnknown" );
+        test_winui_ev_check_qi( cvt, comp, &IID_IPrintDocumentFactory_WinUI_t, comp, "pdoc fac comp own iid" );
+        c7 = *(const struct b6_comp_vtbl7 * const *)comp;
+        inner = NULL;
+        outinst = NULL;
+        hr = c7->CreateInstance( comp, NULL, &inner, &outinst );
+        ok( hr == S_OK && inner != NULL && outinst == inner,
+            "pdoc CreateInstance hr %#lx inner %p out %p.\n", hr, inner, outinst );
+        if (inner && outinst)
+        {
+            const struct test_winui_ev_vtbl *ivt2 = *(const struct test_winui_ev_vtbl * const *)inner;
+            hr = ivt2->QueryInterface( inner, &IID_IPrintDocument_WinUI_t, &face );
+            ok( hr == S_OK && face == inner, "pdoc created QI hr %#lx face %p.\n", hr, face );
+            if (face) ivt2->Release( face );
+            rel = ivt2->Release( inner );
+            ok( rel == 1, "pdoc created inner release rel %lu.\n", rel );
+            rel = ivt2->Release( outinst );
+            ok( rel == 0, "pdoc created final release rel %lu.\n", rel );
+        }
+        cvt->Release( comp );
+    }
+    added = vt->AddRef( fac );
+    released = vt->Release( fac );
+    ok( added == 2 && released == 1, "pdoc fac fixed refs %lu/%lu.\n", added, released );
+    added = vt->AddRef( fac );
+    released = vt->Release( fac );
+    ok( added == 2 && released == 1, "pdoc fac repeated fixed refs %lu/%lu.\n", added, released );
+    inst = NULL;
+    hr = v7->ActivateInstance( fac, (IInspectable **)&inst );
+    ok( hr == S_OK && inst != NULL, "pdoc ActivateInstance hr %#lx inst %p.\n", hr, inst );
+    if (SUCCEEDED( hr ) && inst)
+    {
+        const struct test_winui_ev_vtbl *ivt2 = *(const struct test_winui_ev_vtbl * const *)inst;
+        hr = ivt2->QueryInterface( inst, &IID_IPrintDocument_WinUI_t, &face );
+        ok( hr == S_OK && face == inst, "pdoc act QI hr %#lx face %p.\n", hr, face );
+        if (face) ivt2->Release( face );
+        rel = ivt2->Release( inst );
+        ok( rel == 0, "pdoc act release rel %lu.\n", rel );
+    }
+    (void)i; (void)count; (void)iids; (void)name; (void)inst; (void)level;
+}
+
+/* Phase B6: legacy frame_factory sibling class factories and XamlRoot /
+ * GeneralTransform root helper slots migrated to winrt_object.h flat cores. */
+static void test_WinrtCoreLegacyFactoryRootHelpers(void)
+{
+    static const GUID IID_IGridFactory_t =
+        { 0xb16bf561, 0xfc6c, 0x57c6, { 0x8e, 0xbc, 0x0b, 0x06, 0xce, 0x45, 0x13, 0xaa } };
+    static const GUID IID_IGridStatics_t =
+        { 0xef9cf81d, 0xa431, 0x50f4, { 0xab, 0xf5, 0x30, 0x23, 0xfe, 0x44, 0x77, 0x04 } };
+    static const GUID IID_IRowDefinitionStatics_t =
+        { 0x7317c7c5, 0xfd6f, 0x58d9, { 0x9b, 0x53, 0x49, 0x78, 0xdb, 0xac, 0xde, 0x23 } };
+    static const GUID IID_IColumnDefinitionStatics_t =
+        { 0xaba4b755, 0xca63, 0x5ed7, { 0xae, 0x31, 0x45, 0xf9, 0xf9, 0x19, 0x20, 0xb0 } };
+    static const GUID IID_ITextBlockStatics_WinUI_t =
+        { 0x3187104b, 0x65c2, 0x5e53, { 0xb8, 0x89, 0xc8, 0x27, 0x2b, 0x13, 0x14, 0xcd } };
+    static const GUID IID_IContentControlFactory_t =
+        { 0x3dea958e, 0x5acd, 0x5f80, { 0x89, 0x38, 0x38, 0x63, 0x4f, 0x51, 0x49, 0x3a } };
+    static const GUID IID_IFrameworkElementFactory_WinUI_t =
+        { 0x894e2704, 0x14e7, 0x569a, { 0xb2, 0x1e, 0xaf, 0xc7, 0xdf, 0x71, 0x45, 0xa1 } };
+    static const GUID IID_IWebView2Statics_t =
+        { 0x7f3226d0, 0xf6d5, 0x5aa7, { 0xb1, 0x75, 0x64, 0x54, 0x51, 0xca, 0x3c, 0x85 } };
+    static const GUID IID_IWebView2Factory_t =
+        { 0xfb4ec2ce, 0x3074, 0x5c42, { 0xb6, 0x55, 0x64, 0xfa, 0x72, 0x45, 0xb1, 0xc6 } };
+    static const GUID IID_IUserControlFactory_WinUI_t =
+        { 0x61ac9074, 0xaab3, 0x50b8, { 0x8b, 0x18, 0xd4, 0xd2, 0x57, 0x3a, 0x52, 0x35 } };
+    static const GUID IID_IUserControlStatics_WinUI_t =
+        { 0x575e8fa1, 0x2e2d, 0x5857, { 0x9a, 0x93, 0x6b, 0x11, 0xe5, 0x43, 0x16, 0xba } };
+    static const GUID IID_IFrameFactory_UWP_t =
+        { 0x02ee93d4, 0x448e, 0x469e, { 0x97, 0x99, 0x0a, 0x8a, 0x1f, 0x70, 0xf1, 0x71 } };
+    static const GUID IID_IXamlRoot_UWP_t =
+        { 0x34b50756, 0x1696, 0x5b6d, { 0x8e, 0x9b, 0xc7, 0x14, 0x64, 0xcc, 0xad, 0x5a } };
+    static const GUID IID_IXamlRoot_WinUI3_t =
+        { 0x60cb215a, 0xad15, 0x520a, { 0x8b, 0x01, 0x44, 0x16, 0x82, 0x4f, 0x04, 0x41 } };
+    static const GUID IID_IXamlRoot2_WinUI3_t =
+        { 0xbdee0f42, 0x71cb, 0x50c5, { 0x82, 0x9b, 0x46, 0x14, 0xd9, 0x8c, 0x57, 0x94 } };
+    static const GUID IID_IXamlRootNative_t =
+        { 0xf88a52af, 0x87d6, 0x4f58, { 0x87, 0x58, 0x55, 0xed, 0x42, 0xbd, 0xcc, 0xf3 } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IWeakReference_local_t =
+        { 0x00000037, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID bogus_iid =
+        { 0x9c4e21a7, 0x3b0f, 0x4f91, { 0xa8, 0x55, 0x0c, 0xe1, 0x76, 0x4d, 0x2b, 0x90 } };
+    static const WCHAR rcn_frame[] = L"Windows.UI.Xaml.Controls.Frame";
+    static const WCHAR rcn_root[] = L"Microsoft.UI.Xaml.XamlRoot";
+    struct b6_weak_src_vtbl2
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetWeakReference)( void *, void ** );
+    };
+    struct b6_resolve_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *Resolve)( void *, REFIID, void ** );
+    };
+    struct b6_fac_case
+    {
+        long kind;
+        const GUID *comp_iid;
+        const GUID *statics_iid;
+    };
+    static const struct b6_fac_case cases[] =
+    {
+        { 0, &IID_IGridFactory_t, &IID_IGridStatics_t },
+        { 1, &IID_IFrameFactory_UWP_t, &IID_IRowDefinitionStatics_t },
+        { 2, &IID_IFrameFactory_UWP_t, &IID_IColumnDefinitionStatics_t },
+        { 3, &IID_IContentControlFactory_t, &IID_IUserControlStatics_WinUI_t },
+        { 4, &IID_IFrameworkElementFactory_WinUI_t, &IID_ITextBlockStatics_WinUI_t },
+        { 6, &IID_IUserControlFactory_WinUI_t, &IID_IUserControlStatics_WinUI_t },
+        { 7, &IID_IFrameFactory_UWP_t, &IID_IGridStatics_t },
+    };
+    static const GUID * const arms[] =
+        { &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_obj)( long ) = NULL;
+    void *fac = NULL, *comp = NULL, *face = NULL, *statics = NULL, *root = NULL;
+    void *root2, *native, *wsrc, *wref, *wrout = NULL, *ref = NULL, *res = NULL;
+    void *gt = NULL;
+    const struct test_winui_ev_vtbl *vt = NULL, *cvt = NULL, *svt = NULL, *fvt = NULL;
+    const struct b6_weak_src_vtbl2 *wsvt = NULL;
+    const struct b6_resolve_vtbl *wrvt = NULL;
+    ULONG added, released, rel;
+    unsigned int i, k;
+    boolean tracked_seen = FALSE;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_obj = (void *)GetProcAddress( hmod, "uwp_test_legacy_ext_object" );
+    ok( !!p_obj, "uwp_test_legacy_ext_object not exported\n" );
+    if (!p_obj) return;
+
+    /* ---- legacy frame_factory sibling factories (grid/row/col/content/
+         element/user_control/coll) ---- */
+    for (i = 0; i < ARRAY_SIZE(cases); i++)
+    {
+        fac = p_obj( cases[i].kind );
+        ok( fac != NULL, "legacy factory kind %ld ptr %p.\n", cases[i].kind, fac );
+        if (!fac) continue;
+        vt = *(const struct test_winui_ev_vtbl * const *)fac;
+        for (k = 0; k < ARRAY_SIZE(arms); k++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( fac, arms[k], &face );
+            ok( hr == S_OK && face == fac,
+                "legacy fac %ld arm %u hr %#lx face %p.\n",
+                cases[i].kind, k, hr, face );
+            if (SUCCEEDED( hr )) vt->Release( face );
+        }
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( fac, cases[i].statics_iid, &face );
+        ok( hr == S_OK && face == fac,
+            "legacy fac %ld statics alias hr %#lx face %p.\n", cases[i].kind, hr, face );
+        if (SUCCEEDED( hr )) vt->Release( face );
+        comp = NULL;
+        hr = vt->QueryInterface( fac, cases[i].comp_iid, &comp );
+        ok( hr == S_OK && comp != NULL && comp != (void *)0xdeadbeef && comp != fac,
+            "legacy fac %ld composable hr %#lx comp %p.\n", cases[i].kind, hr, comp );
+        if (SUCCEEDED( hr ) && comp)
+        {
+            cvt = *(const struct test_winui_ev_vtbl * const *)comp;
+            test_winui_ev_check_qi( cvt, comp, &IID_IUnknown, fac, "legacy comp IUnknown" );
+            test_winui_ev_check_qi( cvt, comp, cases[i].comp_iid, comp, "legacy comp own iid" );
+            cvt->Release( comp );
+        }
+        test_winui_ev_check_no_iid( vt, fac, &bogus_iid, "legacy fac bogus" );
+        test_winui_ev_check_no_iid( vt, fac, &IID_IReferenceTrackerTarget_t, "legacy fac tracker target" );
+        test_winui_ev_check_no_iid( vt, fac, &IID_IWeakReferenceSource_t, "legacy fac weak src" );
+        test_winui_ev_check_no_iid( vt, fac, &IID_IMarshal, "legacy fac marshal" );
+        test_b2a_check_null_out( vt, fac, "legacy fac" );
+        test_b2a_check_empty_iids( vt, fac, "legacy fac" );
+        test_b2a_check_rcn( vt, fac, rcn_frame, "legacy fac" );
+        test_b2a_check_tl( vt, fac, "legacy fac" );
+        added = vt->AddRef( fac );
+        released = vt->Release( fac );
+        ok( added == 2 && released == 1, "legacy fac %ld fixed refs %lu/%lu.\n",
+            cases[i].kind, added, released );
+        added = vt->AddRef( fac );
+        released = vt->Release( fac );
+        ok( added == 2 && released == 1, "legacy fac %ld repeated fixed refs %lu/%lu.\n",
+            cases[i].kind, added, released );
+        if (cases[i].kind == 0)
+        {
+            face = NULL;
+            hr = vt->QueryInterface( fac, &IID_IReferenceTracker_wine, &face );
+            ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef &&
+                face != fac, "legacy fac tracker arm hr %#lx face %p.\n", hr, face );
+            if (SUCCEEDED( hr ) && face && face != (void *)0xdeadbeef)
+            {
+                fvt = *(const struct test_winui_ev_vtbl * const *)face;
+                fvt->Release( face );
+            }
+        }
+    }
+
+    /* ---- WebView2 factory: statics slot is distinct from the act slot ---- */
+    fac = p_obj( 5 );
+    ok( fac != NULL, "webview2 factory ptr %p.\n", fac );
+    if (fac)
+    {
+        vt = *(const struct test_winui_ev_vtbl * const *)fac;
+        test_winui_ev_check_qi( vt, fac, &IID_IUnknown, fac, "webview2 fac IUnknown" );
+        test_winui_ev_check_qi( vt, fac, &IID_IInspectable, fac, "webview2 fac IInspectable" );
+        test_winui_ev_check_qi( vt, fac, &IID_IAgileObject, fac, "webview2 fac IAgileObject" );
+        test_winui_ev_check_qi( vt, fac, &IID_IActivationFactory, fac, "webview2 fac activation" );
+        comp = NULL;
+        hr = vt->QueryInterface( fac, &IID_IWebView2Factory_t, &comp );
+        ok( hr == S_OK && comp != NULL && comp != fac, "webview2 comp hr %#lx comp %p.\n", hr, comp );
+        statics = NULL;
+        hr = vt->QueryInterface( fac, &IID_IWebView2Statics_t, &statics );
+        ok( hr == S_OK && statics != NULL && statics != fac && statics != comp,
+            "webview2 statics hr %#lx statics %p fac %p comp %p.\n", hr, statics, fac, comp );
+        if (statics)
+        {
+            svt = *(const struct test_winui_ev_vtbl * const *)statics;
+            test_winui_ev_check_qi( svt, statics, &IID_IUnknown, fac, "webview2 statics IUnknown" );
+            test_winui_ev_check_qi( svt, statics, &IID_IWebView2Statics_t, statics,
+                                    "webview2 statics own iid" );
+            svt->Release( statics );
+        }
+        if (comp)
+        {
+            cvt = *(const struct test_winui_ev_vtbl * const *)comp;
+            test_winui_ev_check_qi( cvt, comp, &IID_IUnknown, fac, "webview2 comp IUnknown" );
+            test_winui_ev_check_qi( cvt, comp, &IID_IWebView2Factory_t, comp, "webview2 comp own iid" );
+            cvt->Release( comp );
+        }
+        test_winui_ev_check_no_iid( vt, fac, &IID_IReferenceTrackerTarget_t, "webview2 tracker target" );
+        test_winui_ev_check_no_iid( vt, fac, &IID_IWeakReferenceSource_t, "webview2 weak src" );
+        test_winui_ev_check_no_iid( vt, fac, &IID_IMarshal, "webview2 marshal" );
+        test_b2a_check_empty_iids( vt, fac, "webview2 fac" );
+        test_b2a_check_rcn( vt, fac, rcn_frame, "webview2 fac" );
+        added = vt->AddRef( fac );
+        released = vt->Release( fac );
+        ok( added == 2 && released == 1, "webview2 fixed refs %lu/%lu.\n", added, released );
+    }
+
+    /* ---- XamlRoot flat slot family ---- */
+    root = p_obj( 8 );
+    root2 = p_obj( 9 );
+    native = p_obj( 10 );
+    wsrc = p_obj( 11 );
+    wref = p_obj( 12 );
+    ok( root && root2 && native && wsrc && wref &&
+        root != root2 && root != native && root != wsrc && root != wref,
+        "root slots %p/%p/%p/%p/%p.\n", root, root2, native, wsrc, wref );
+    if (!root) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)root;
+    test_winui_ev_check_qi( vt, root, &IID_IUnknown, root, "root IUnknown" );
+    test_winui_ev_check_qi( vt, root, &IID_IInspectable, root, "root IInspectable" );
+    test_winui_ev_check_qi( vt, root, &IID_IAgileObject, root, "root IAgileObject" );
+    test_winui_ev_check_qi( vt, root, &IID_IXamlRoot_UWP_t, root, "root UWP iid" );
+    test_winui_ev_check_qi( vt, root, &IID_IXamlRoot_WinUI3_t, root, "root WinUI3 iid" );
+    test_winui_ev_check_no_iid( vt, root, &bogus_iid, "root bogus" );
+    test_winui_ev_check_no_iid( vt, root, &IID_IReferenceTrackerTarget_t, "root tracker target" );
+    test_winui_ev_check_no_iid( vt, root, &IID_IMarshal, "root marshal" );
+    test_b2a_check_null_out( vt, root, "root" );
+    test_b2a_check_empty_iids( vt, root, "root" );
+    test_b2a_check_rcn( vt, root, rcn_root, "root" );
+    test_b2a_check_tl( vt, root, "root" );
+    face = NULL;
+    hr = vt->QueryInterface( root, &IID_IXamlRoot2_WinUI3_t, &face );
+    ok( hr == S_OK && face == root2, "root2 QI hr %#lx face %p root2 %p.\n", hr, face, root2 );
+    if (face) vt->Release( face );
+    face = NULL;
+    hr = vt->QueryInterface( root, &IID_IXamlRootNative_t, &face );
+    ok( hr == S_OK && face == native, "root native QI hr %#lx face %p native %p.\n", hr, face, native );
+    if (face) vt->Release( face );
+    face = NULL;
+    hr = vt->QueryInterface( root, &IID_IWeakReferenceSource_t, &face );
+    ok( hr == S_OK && face == wsrc, "root weak src QI hr %#lx face %p wsrc %p.\n", hr, face, wsrc );
+    if (SUCCEEDED( hr ) && face)
+    {
+        wsvt = *(const struct b6_weak_src_vtbl2 * const *)wsrc;
+        face = NULL;
+        hr = wsvt->QueryInterface( wsrc, &IID_IUnknown, &face );
+        ok( hr == S_OK && face == root, "root ws IUnknown hr %#lx face %p.\n", hr, face );
+        if (face) vt->Release( face );
+        face = NULL;
+        hr = wsvt->QueryInterface( wsrc, &IID_IWeakReferenceSource_t, &face );
+        ok( hr == S_OK && face == wsrc, "root ws own iid hr %#lx face %p.\n", hr, face );
+        if (face) wsvt->Release( face );
+        wrout = NULL;
+        hr = wsvt->GetWeakReference( wsrc, &wrout );
+        ok( hr == S_OK && wrout == wref, "root GetWeakReference hr %#lx wr %p wref %p.\n",
+            hr, wrout, wref );
+        if (wrout)
+        {
+            wrvt = *(const struct b6_resolve_vtbl * const *)wrout;
+            wrvt->QueryInterface( wrout, &IID_IUnknown, &face );
+            ok( face == wrout, "root wref IUnknown face %p wr %p.\n", face, wrout );
+            wrvt->QueryInterface( wrout, &IID_IAgileObject, &face );
+            ok( face == wrout, "root wref IAgileObject face %p wr %p.\n", face, wrout );
+            wrvt->QueryInterface( wrout, &IID_IWeakReference_local_t, &face );
+            ok( face == wrout, "root wref own iid face %p wr %p.\n", face, wrout );
+            test_winui_ev_check_no_iid( (const struct test_winui_ev_vtbl *)wrvt, wrout,
+                                        &IID_IInspectable, "root wref IInspectable" );
+            test_winui_ev_check_no_iid( (const struct test_winui_ev_vtbl *)wrvt, wrout,
+                                        &bogus_iid, "root wref bogus" );
+            res = NULL;
+            hr = wrvt->Resolve( wrout, &IID_IXamlRoot_UWP_t, &res );
+            ok( hr == S_OK && res == root, "root wref Resolve hr %#lx res %p root %p.\n", hr, res, root );
+            if (res) vt->Release( res );
+        }
+    }
+    added = vt->AddRef( root );
+    released = vt->Release( root );
+    ok( added == 2 && released == 1, "root fixed refs %lu/%lu.\n", added, released );
+    added = vt->AddRef( root );
+    released = vt->Release( root );
+    ok( added == 2 && released == 1, "root repeated fixed refs %lu/%lu.\n", added, released );
+    (void)tracked_seen; (void)ref;
+
+    /* ---- GeneralTransform helper slot (catch-all preserved) ---- */
+    gt = p_obj( 13 );
+    ok( gt != NULL, "general transform obj %p.\n", gt );
+    if (gt)
+    {
+        vt = *(const struct test_winui_ev_vtbl * const *)gt;
+        test_winui_ev_check_qi( vt, gt, &IID_IUnknown, gt, "gt IUnknown" );
+        test_winui_ev_check_qi( vt, gt, &IID_IInspectable, gt, "gt IInspectable" );
+        test_winui_ev_check_qi( vt, gt, &IID_IAgileObject, gt, "gt IAgileObject" );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( gt, &bogus_iid, &face );
+        ok( hr == S_OK && face == gt, "gt catch-all hr %#lx face %p gt %p.\n", hr, face, gt );
+        if (face == gt) vt->Release( face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( gt, &IID_IReferenceTracker_wine, &face );
+        ok( hr == S_OK && face == gt, "gt tracker catch-all hr %#lx face %p gt %p.\n", hr, face, gt );
+        if (face == gt) vt->Release( face );
+        test_winui_ev_check_no_iid( vt, gt, &IID_IMarshal, "gt marshal" );
+        test_b2a_check_null_out( vt, gt, "gt" );
+        test_b2a_check_empty_iids( vt, gt, "gt" );
+        test_b2a_check_rcn( vt, gt, rcn_root, "gt" );
+        test_b2a_check_tl( vt, gt, "gt" );
+        added = vt->AddRef( gt );
+        released = vt->Release( gt );
+        ok( added == 2 && released == 1, "gt fixed refs %lu/%lu.\n", added, released );
+        added = vt->AddRef( gt );
+        released = vt->Release( gt );
+        ok( added == 2 && released == 1, "gt repeated fixed refs %lu/%lu.\n", added, released );
+    }
+    (void)rel; (void)res; (void)face;
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -15193,6 +15987,8 @@ START_TEST(xaml)
     test_WinrtCoreElementEventArgs();
     test_WinrtCorePointerObjects();
     test_WinrtCoreCollectionsParameterized();
+    test_WinrtCoreStoryboardAuxObjects();
+    test_WinrtCoreLegacyFactoryRootHelpers();
 
     RoUninitialize();
 }

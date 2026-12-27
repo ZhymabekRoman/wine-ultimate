@@ -47,6 +47,7 @@ struct frame_factory
     IInspectable IComposableFactory_iface;
     LONG ref;
     IInspectable IStatics_iface;
+    struct winrt_obj core;   /* Phase B6: trailing flat core for sibling factories */
 };
 
 HRESULT WINAPI frame_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out );

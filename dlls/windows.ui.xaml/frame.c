@@ -889,6 +889,11 @@ HRESULT WINAPI frame_factory_QueryInterface( IActivationFactory *iface, REFIID i
         HRESULT hr = winrt_obj_qi( &frame_factory_core, iface, iid, out );
         if (hr != E_NOINTERFACE) return hr;
     }
+    else if (impl->core.type)
+    {
+        HRESULT hr = winrt_obj_qi( &impl->core, iface, iid, out );
+        if (hr != E_NOINTERFACE) return hr;
+    }
 
     if (!out) return E_POINTER;
 
@@ -996,6 +1001,8 @@ ULONG WINAPI frame_factory_AddRef( IActivationFactory *iface )
     struct frame_factory *impl = impl_from_IActivationFactory( iface );
     if (impl == &frame_factory_obj)
         return winrt_obj_addref( &frame_factory_core );
+    if (impl->core.type)
+        return winrt_obj_addref( &impl->core );
     return InterlockedIncrement( &impl->ref );
 }
 
@@ -1004,6 +1011,8 @@ ULONG WINAPI frame_factory_Release( IActivationFactory *iface )
     struct frame_factory *impl = impl_from_IActivationFactory( iface );
     if (impl == &frame_factory_obj)
         return winrt_obj_release( &frame_factory_core );
+    if (impl->core.type)
+        return winrt_obj_release( &impl->core );
     return InterlockedDecrement( &impl->ref );
 }
 
@@ -1087,8 +1096,7 @@ static struct frame_factory frame_factory_obj =
     {(const struct IActivationFactoryVtbl *)frame_factory_vtbl},
     {(const struct IInspectableVtbl *)composable_factory_vtbl},
     1,
-    { NULL },
-};
+    { NULL }, { 0 } }; /* Phase B6: fill trailing flat core per-object */
 
 IActivationFactory *frame_factory = &frame_factory_obj.IActivationFactory_iface;
 
