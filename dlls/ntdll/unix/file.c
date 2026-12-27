@@ -678,17 +678,19 @@ static void *get_dir_data_space( struct dir_data *data, unsigned int size )
 /* add a string to the directory data buffer */
 static const char *add_dir_data_nameA( struct dir_data *data, const char *name )
 {
+    size_t slen = strlen( name );
     /* keep buffer data WCHAR-aligned */
-    char *ptr = get_dir_data_space( data, (strlen( name ) + sizeof(WCHAR)) & ~(sizeof(WCHAR) - 1) );
-    if (ptr) strcpy( ptr, name );
+    char *ptr = get_dir_data_space( data, ((slen + 1) + sizeof(WCHAR)) & ~(sizeof(WCHAR) - 1) );
+    if (ptr) memcpy( ptr, name, slen + 1 );
     return ptr;
 }
 
 /* add a Unicode string to the directory data buffer */
 static const WCHAR *add_dir_data_nameW( struct dir_data *data, const WCHAR *name )
 {
-    WCHAR *ptr = get_dir_data_space( data, (wcslen( name ) + 1) * sizeof(WCHAR) );
-    if (ptr) wcscpy( ptr, name );
+    size_t len = (wcslen( name ) + 1) * sizeof(WCHAR);
+    WCHAR *ptr = get_dir_data_space( data, len );
+    if (ptr) memcpy( ptr, name, len );
     return ptr;
 }
 

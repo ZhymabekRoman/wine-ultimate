@@ -570,7 +570,7 @@ static inline void FUNC_NAME(pf_integer_conv)(APICHAR *buf, pf_flags *flags, LON
     unsigned int base;
     const char *digits;
     ULONGLONG u;
-    int i, j, k;
+    int i, nd, pad, alt, pos;
 
     if(flags->Format == 'o')
         base = 8;
@@ -591,58 +591,73 @@ static inline void FUNC_NAME(pf_integer_conv)(APICHAR *buf, pf_flags *flags, LON
         u = (ULONGLONG)x;
     }
 
-    i = 0;
+    /* Compute the digit count first so the final string can be written
+       directly in forward order, avoiding the reversal pass. */
     if(u == 0) {
         flags->Alternate = FALSE;
-        if(flags->Precision)
-            buf[i++] = '0';
+        nd = flags->Precision ? 1 : 0;
+    } else if(base == 16) {
+        nd = (64 - __builtin_clzll(u) + 3) / 4;
+    } else if(base == 8) {
+        nd = (64 - __builtin_clzll(u) + 2) / 3;
+    } else if(u <= 0xffffffffULL) {
+        nd = log10i((unsigned int)u) + 1;
+    } else if(u >= 10000000000000000000ULL) {
+        nd = 20;
+    } else {
+        ULONGLONG p = 10000000000ULL;
+        nd = 10;
+        while (u >= p) { nd++; p *= 10; }
+    }
+
+    pad = flags->Precision - nd;
+    if(pad < 0) pad = 0;
+
+    alt = 0;
+    if(flags->Alternate) {
+        if(base == 16) alt = 2;
+        else if(base == 8 && !pad) alt = 1; /* leading zero only if no precision zeros */
+    }
+
+    /* Adjust precision so pf_fill won't truncate the number later */
+    i = alt + pad + nd;
+    flags->Precision = i;
+
+    buf[i] = '\0';
+    pos = i;
+    if(u == 0) {
+        if(nd) buf[--pos] = '0';
     } else if(base == 16) {
         while(u != 0) {
-            buf[i++] = digits[u & 15];
+            buf[--pos] = digits[u & 15];
             u >>= 4;
         }
     } else if(base == 8) {
         while(u != 0) {
-            buf[i++] = digits[u & 7];
+            buf[--pos] = digits[u & 7];
             u >>= 3;
         }
+    } else if(u <= 0xffffffffULL) {
+        unsigned int v = (unsigned int)u;
+        while(v != 0) {
+            unsigned int q = v / 10;
+            buf[--pos] = digits[v - q*10];
+            v = q;
+        }
     } else {
-        if(u <= 0xffffffffULL) {
-            unsigned int v = (unsigned int)u;
-            while(v != 0) {
-                unsigned int q = v / 10;
-                buf[i++] = digits[v - q*10];
-                v = q;
-            }
-        } else {
-            while(u != 0) {
-                ULONGLONG q = u / 10;
-                buf[i++] = digits[u - q*10];
-                u = q;
-            }
+        while(u != 0) {
+            ULONGLONG q = u / 10;
+            buf[--pos] = digits[u - q*10];
+            u = q;
         }
     }
-    k = flags->Precision-i;
-    while(k-- > 0)
-        buf[i++] = '0';
-    if(flags->Alternate) {
+    while(pos > alt)
+        buf[--pos] = '0';
+    if(alt) {
         if(base == 16) {
-            buf[i++] = digits[16];
-            buf[i++] = '0';
-        } else if(base==8 && buf[i-1]!='0')
-            buf[i++] = '0';
-    }
-
-    /* Adjust precision so pf_fill won't truncate the number later */
-    flags->Precision = i;
-
-    buf[i] = '\0';
-    j = 0;
-    while(--i > j) {
-        APICHAR tmp = buf[j];
-        buf[j] = buf[i];
-        buf[i] = tmp;
-        j++;
+            buf[0] = '0';
+            buf[1] = digits[16];
+        } else buf[0] = '0';
     }
 }
 
@@ -1204,19 +1219,22 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
             i = FUNC_NAME(pf_handle_string)(pf_puts, puts_ctx, str, len,
                     &flags, locale, legacy_wide);
         } else if(flags.Format == 'p') {
+            int len;
+
             flags.Format = 'X';
             flags.PadZero = TRUE;
             i = flags.Precision;
             flags.Precision = 2*sizeof(void*);
             FUNC_NAME(pf_integer_conv)(buf, &flags,
                     (ULONG_PTR)pf_args(args_ctx, pos, VT_PTR, valist).get_ptr);
+            len = flags.Precision;
             flags.PadZero = FALSE;
             flags.Precision = i;
 
 #ifdef PRINTF_WIDE
-            i = FUNC_NAME(pf_output_format_wstr)(pf_puts, puts_ctx, buf, -1, &flags, locale);
+            i = FUNC_NAME(pf_output_format_wstr)(pf_puts, puts_ctx, buf, len, &flags, locale);
 #else
-            i = FUNC_NAME(pf_output_format_str)(pf_puts, puts_ctx, buf, -1, &flags, locale);
+            i = FUNC_NAME(pf_output_format_str)(pf_puts, puts_ctx, buf, len, &flags, locale);
 #endif
         } else if(flags.Format == 'n') {
             int *used;
@@ -1259,9 +1277,9 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
                         (unsigned short)pf_args(args_ctx, pos, VT_INT, valist).get_int);
 
 #ifdef PRINTF_WIDE
-            i = FUNC_NAME(pf_output_format_wstr)(pf_puts, puts_ctx, tmp, -1, &flags, locale);
+            i = FUNC_NAME(pf_output_format_wstr)(pf_puts, puts_ctx, tmp, flags.Precision, &flags, locale);
 #else
-            i = FUNC_NAME(pf_output_format_str)(pf_puts, puts_ctx, tmp, -1, &flags, locale);
+            i = FUNC_NAME(pf_output_format_str)(pf_puts, puts_ctx, tmp, flags.Precision, &flags, locale);
 #endif
             if(tmp != buf)
                 HeapFree(GetProcessHeap(), 0, tmp);

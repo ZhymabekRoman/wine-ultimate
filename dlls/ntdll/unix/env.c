@@ -438,12 +438,19 @@ int ntdll_wcstoumbs( const WCHAR *src, DWORD srclen, char *dst, DWORD dstlen, BO
 /**********************************************************************
  *      ntdll_wcsicmp  (ntdll.so)
  */
+static inline WCHAR ntdll_towupper_ascii( WCHAR ch )
+{
+    if (ch >= 'a' && ch <= 'z') return ch - 'a' + 'A';
+    if (ch < 128) return ch;
+    return ntdll_towupper( ch );
+}
+
 int ntdll_wcsicmp( const WCHAR *str1, const WCHAR *str2 )
 {
     int ret;
     for (;;)
     {
-        if ((ret = ntdll_towupper( *str1 ) - ntdll_towupper( *str2 )) || !*str1) return ret;
+        if ((ret = ntdll_towupper_ascii( *str1 ) - ntdll_towupper_ascii( *str2 )) || !*str1) return ret;
         str1++;
         str2++;
     }
@@ -457,7 +464,7 @@ int ntdll_wcsnicmp( const WCHAR *str1, const WCHAR *str2, int n )
 {
     int ret;
     for (ret = 0; n > 0; n--, str1++, str2++)
-        if ((ret = ntdll_towupper(*str1) - ntdll_towupper(*str2)) || !*str1) break;
+        if ((ret = ntdll_towupper_ascii(*str1) - ntdll_towupper_ascii(*str2)) || !*str1) break;
     return ret;
 }
 

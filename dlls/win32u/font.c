@@ -658,8 +658,14 @@ ULONG query_reg_ascii_value( HKEY hkey, const char *name,
                              KEY_VALUE_PARTIAL_INFORMATION *info, ULONG size )
 {
     WCHAR nameW[64];
-    asciiz_to_unicode( nameW, name );
-    return query_reg_value( hkey, nameW, info, size );
+    UINT name_size = asciiz_to_unicode( nameW, name ) - sizeof(WCHAR);
+    UNICODE_STRING nameU = { name_size, name_size, nameW };
+
+    if (NtQueryValueKey( hkey, &nameU, KeyValuePartialInformation,
+                         info, size, &size ))
+        return 0;
+
+    return size - FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data);
 }
 
 static BOOL reg_enum_value( HKEY hkey, unsigned int index, KEY_VALUE_FULL_INFORMATION *info,
@@ -1001,12 +1007,16 @@ static struct gdi_font_family *create_family( const WCHAR *name, const WCHAR *se
     family->name_vert   = (family->family_name[0] == '@');
     family->second_prio = family->second_name[0] ? facename_priority( family->second_name ) : 0;
     family->second_vert = (family->second_name[0] == '@');
-    init_gdi_font_name_key( &name_key, family->family_name );
+    name_key.name = family->family_name;
+    name_key.priority = family->name_prio;
+    name_key.vertical = family->name_vert;
     name_inserted = !wine_rb_put( &family_name_tree, &name_key, &family->name_entry );
     second_inserted = FALSE;
     if (family->second_name[0])
     {
-        init_gdi_font_name_key( &second_key, family->second_name );
+        second_key.name = family->second_name;
+        second_key.priority = family->second_prio;
+        second_key.vertical = family->second_vert;
         second_inserted = !wine_rb_put( &family_second_name_tree, &second_key, &family->second_name_entry );
     }
     add_family_to_hash( family, name_inserted, second_inserted );
