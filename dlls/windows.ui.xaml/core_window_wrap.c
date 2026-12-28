@@ -661,4 +661,12 @@ ICoreWindow *wrap_core_window( ICoreWindow *inner )
     return &wrap->ICoreWindow_iface;
 }
 
+/* Phase D6 test hook: build the live wrapper around a caller-supplied inner
+ * ICoreWindow.  xaml_core_window keeps its custom QI/refcount/layout (frozen
+ * app_private.h struct, inner forwarding, per-event registries). */
+ICoreWindow * WINAPI uwp_test_core_window_wrap( ICoreWindow *inner )
+{
+    return wrap_core_window( inner );
+}
+
 

@@ -690,6 +690,7 @@ struct fake_window
     ICoreWindow ICoreWindow_iface;
     LONG ref;
     HWND hwnd;
+    int qi_calls;
 };
 
 struct fake_window_interop
@@ -744,6 +745,7 @@ static const ICoreWindowInteropVtbl fake_interop_vtbl =
 static HRESULT WINAPI fake_QueryInterface( ICoreWindow *iface, REFIID iid, void **out )
 {
     struct fake_window *window = impl_from_fake( iface );
+    window->qi_calls++;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) || IsEqualGUID( iid, &IID_ICoreWindow ))
     {
         *out = iface;
@@ -768,11 +770,30 @@ static ULONG WINAPI fake_Release( ICoreWindow *iface )
     return InterlockedDecrement( &impl_from_fake( iface )->ref );
 }
 
+static HRESULT WINAPI fake_GetIids( ICoreWindow *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI fake_get_Bounds( ICoreWindow *iface, Rect *value )
+{
+    if (!value) return E_POINTER;
+    value->X = 11.0f;
+    value->Y = 22.0f;
+    value->Width = 300.0f;
+    value->Height = 200.0f;
+    return S_OK;
+}
+
 static const ICoreWindowVtbl fake_window_vtbl =
 {
     fake_QueryInterface,
     fake_AddRef,
     fake_Release,
+    fake_GetIids,
+    NULL, NULL, NULL,
+    fake_get_Bounds,
 };
 
 static void fake_window_init( struct fake_window *w )
@@ -780,6 +801,7 @@ static void fake_window_init( struct fake_window *w )
     w->ICoreWindow_iface.lpVtbl = &fake_window_vtbl;
     w->ref = 1;
     w->hwnd = (HWND)0x1234;
+    w->qi_calls = 0;
     fake_interop.ICoreWindowInterop_iface.lpVtbl = &fake_interop_vtbl;
     fake_interop.window = w;
 }
@@ -19370,6 +19392,1012 @@ page_done:
     }
 }
 
+static void test_WinrtCoreCoreWindowWrapper(void)
+{
+    static const GUID IID_ICoreWindowInterop_t =
+        { 0x45d64a29, 0xa63e, 0x4cb6, { 0xb4, 0x98, 0x57, 0x81, 0xd2, 0x98, 0xcb, 0x4f } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID bogus_cw_iid =
+        { 0x9e4a1c77, 0x3d62, 0x4b85, { 0xa8, 0x13, 0x5f, 0xe2, 0x6c, 0x90, 0x44, 0xdb } };
+    struct fake_window w;
+    struct cw_ptr_handler h;
+    ICoreWindow *cw, *cw2, *back;
+    ICoreWindowInterop *interop;
+    const ICoreWindowVtbl *cwvt;
+    EventRegistrationToken tok1 = { 0 }, tok2 = { 0 };
+    Rect bounds;
+    HSTRING hstr = NULL;
+    const WCHAR *raw;
+    TrustLevel level;
+    ULONG count, ref, add1, add2, rel1;
+    IID *iids;
+    int qi_before;
+    HRESULT hr;
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    ICoreWindow * (WINAPI *p_wrap)( ICoreWindow * ) = NULL;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_wrap = (void *)GetProcAddress( hmod, "uwp_test_core_window_wrap" );
+    ok( !!p_wrap, "uwp_test_core_window_wrap not exported\n" );
+    if (!p_wrap) return;
+
+    ok( p_wrap( NULL ) == NULL, "wrap(NULL) must return NULL\n" );
+
+    fake_window_init( &w );
+    cw = p_wrap( &w.ICoreWindow_iface );
+    ok( cw && cw != &w.ICoreWindow_iface && cw->lpVtbl && cw->lpVtbl != w.ICoreWindow_iface.lpVtbl,
+        "wrapper created %p inner %p vtbl %p\n", (void *)cw, (void *)&w.ICoreWindow_iface,
+        cw ? (void *)cw->lpVtbl : NULL );
+    if (!cw) return;
+    cwvt = cw->lpVtbl;
+    ok( w.ref == 2, "inner ref after wrap/resolve %ld\n", (long)w.ref );
+    qi_before = w.qi_calls;
+
+    /* canonical IUnknown/IInspectable/IAgileObject/ICoreWindow all map to the
+     * wrapper's ICoreWindow slot and keep wrapper refcount balanced. */
+    {
+        static const GUID *arms[4] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_ICoreWindow,
+        };
+        ULONG i;
+        for (i = 0; i < ARRAY_SIZE(arms); i++)
+        {
+            void *face = (void *)0xdeadbeef;
+            hr = cwvt->QueryInterface( cw, arms[i], &face );
+            ok( hr == S_OK && face == cw, "cw arm %lu hr %#lx face %p cw %p\n",
+                (unsigned long)i, hr, face, (void *)cw );
+            if (SUCCEEDED(hr) && face) rel1 = cwvt->Release( face );
+            else rel1 = 0;
+            ok( rel1 == 1, "cw arm %lu release %lu\n", (unsigned long)i, rel1 );
+        }
+    }
+    ok( w.qi_calls == qi_before, "wrapper canonical arms did not forward inner qi (%d/%d)\n",
+        w.qi_calls, qi_before );
+
+    /* ICoreWindowInterop face: distinct pointer, reverse QI, refcount parity. */
+    interop = NULL;
+    hr = cwvt->QueryInterface( cw, &IID_ICoreWindowInterop_t, (void **)&interop );
+    ok( hr == S_OK && interop && (void *)interop != (void *)cw,
+        "cw interop QI hr %#lx interop %p cw %p\n", hr, (void *)interop, (void *)cw );
+    if (SUCCEEDED(hr) && interop)
+    {
+        back = NULL;
+        hr = interop->lpVtbl->QueryInterface( interop, &IID_ICoreWindow, (void **)&back );
+        ok( hr == S_OK && back == cw, "interop->ICoreWindow hr %#lx back %p cw %p\n",
+            hr, (void *)back, (void *)cw );
+        if (SUCCEEDED(hr) && back)
+        {
+            rel1 = cwvt->Release( back );
+            ok( rel1 == 2, "interop back release %lu\n", rel1 );
+        }
+        rel1 = interop->lpVtbl->Release( interop );
+        ok( rel1 == 1, "interop release %lu\n", rel1 );
+    }
+
+    /* AddRef/Release on the wrapper itself. */
+    add1 = cwvt->AddRef( cw );
+    add2 = cwvt->AddRef( cw );
+    rel1 = cwvt->Release( cw );
+    ref = cwvt->Release( cw );
+    ok( add1 == 2 && add2 == 3 && rel1 == 2 && ref == 1,
+        "wrapper refs %lu/%lu %lu/%lu\n", add1, add2, rel1, ref );
+
+    /* wrap_core_window on an already-wrapped window returns the same wrapper
+     * and AddRefs it instead of nesting. */
+    cw2 = p_wrap( cw );
+    ok( cw2 == cw, "rewrap returns same wrapper %p/%p\n", (void *)cw2, (void *)cw );
+    rel1 = cwvt->Release( cw2 );
+    ok( rel1 == 1, "rewrap release %lu\n", rel1 );
+
+    /* GetIids / get_Bounds / GetRuntimeClassName / GetTrustLevel. */
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = cwvt->GetIids( cw, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL, "cw GetIids forward hr %#lx count %lu iids %p\n",
+        hr, count, (void *)iids );
+    bounds.X = bounds.Y = bounds.Width = bounds.Height = -1.0f;
+    hr = cwvt->get_Bounds( cw, &bounds );
+    ok( hr == S_OK && bounds.X == 11.0f && bounds.Y == 22.0f &&
+        bounds.Width == 300.0f && bounds.Height == 200.0f,
+        "cw bounds forward hr %#lx rect %g/%g/%g/%g\n", hr,
+        bounds.X, bounds.Y, bounds.Width, bounds.Height );
+    hstr = NULL;
+    hr = cwvt->GetRuntimeClassName( cw, &hstr );
+    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Core.CoreWindow" ),
+        "cw RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (hstr) WindowsDeleteString( hstr );
+    level = 0xdeadbeef;
+    hr = cwvt->GetTrustLevel( cw, &level );
+    ok( hr == S_OK && level == BaseTrust, "cw TL hr %#lx level %d\n", hr, level );
+    ok( w.qi_calls == qi_before, "wrapper getters did not forward inner qi (%d/%d)\n",
+        w.qi_calls, qi_before );
+
+    /* Unknown / tracker IIDs forward to the inner window (which declines) and
+     * the wrapper has no tracker arm of its own. */
+    {
+        void *face = (void *)0xdeadbeef;
+        hr = cwvt->QueryInterface( cw, &bogus_cw_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "cw bogus QI hr %#lx face %p\n", hr, face );
+        ok( w.qi_calls == qi_before + 1, "cw bogus forwarded to inner (%d/%d)\n",
+            w.qi_calls, qi_before );
+        face = (void *)0xdeadbeef;
+        hr = cwvt->QueryInterface( cw, &IID_IReferenceTrackerTarget_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "cw tracker target hr %#lx face %p\n", hr, face );
+        ok( w.qi_calls == qi_before + 2, "cw tracker forwarded to inner (%d/%d)\n",
+            w.qi_calls, qi_before );
+        hr = cwvt->QueryInterface( cw, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "cw null-out QI hr %#lx\n", hr );
+    }
+
+    /* Interop GetWindowHandle forwards the inner HWND. */
+    {
+        HWND hwnd = NULL;
+        hr = interop->lpVtbl->GetWindowHandle( interop, &hwnd );
+        ok( hr == S_OK && hwnd == (HWND)0x1234, "cw interop handle hr %#lx hwnd %p\n",
+            hr, (void *)hwnd );
+    }
+
+    /* Event registry lifecycle: add/remove AddRef+Release the handler; the
+     * remaining registration is cleared on the wrapper's final release. */
+    memset( &h, 0, sizeof(h) );
+    h.iface.lpVtbl = &cw_ptr_handler_vtbl;
+    h.ref = 1;
+    hr = cwvt->add_PointerPressed( cw, &h.iface, &tok1 );
+    ok( hr == S_OK && tok1.value != 0 && h.ref == 2,
+        "cw pointerpressed add hr %#lx tok %lld ref %ld\n", hr, (long long)tok1.value, (long)h.ref );
+    hr = cwvt->remove_PointerPressed( cw, tok1 );
+    ok( hr == S_OK && h.ref == 1, "cw pointerpressed remove hr %#lx ref %ld\n", hr, (long)h.ref );
+    hr = cwvt->add_PointerPressed( cw, &h.iface, &tok2 );
+    ok( hr == S_OK && tok2.value != 0 && tok2.value != tok1.value && h.ref == 2,
+        "cw pointerpressed re-add hr %#lx tok %lld/%lld ref %ld\n",
+        hr, (long long)tok2.value, (long long)tok1.value, (long)h.ref );
+
+    ref = cwvt->Release( cw );
+    ok( ref == 0, "cw final release -> %lu\n", ref );
+    ok( w.ref == 1, "inner ref after wrapper death %ld\n", (long)w.ref );
+    ok( h.ref == 1, "handler ref after wrapper registry clear %ld\n", (long)h.ref );
+}
+
+static void test_WinrtCoreClassFactoryFamily(void)
+{
+    static const GUID IID_IThicknessHelperStatics_t =
+        { 0xc0991a7c, 0x070c, 0x4da6, { 0x87, 0x84, 0x01, 0xca, 0x80, 0x0e, 0xb7, 0x3a } };
+    static const GUID IID_IThicknessHelperStatics_WinUI_t =
+        { 0x0e3b81ce, 0xd278, 0x577f, { 0x98, 0xea, 0x1b, 0x60, 0x10, 0xf8, 0x6d, 0x7f } };
+    static const GUID IID_ISolidColorBrushFactory_t =
+        { 0xd935ce0c, 0x86f5, 0x4da6, { 0x8a, 0x27, 0xb1, 0x61, 0x9e, 0xf7, 0xf9, 0x2b } };
+    static const GUID IID_IButtonFactory_t =
+        { 0x80a13c19, 0x843a, 0x451c, { 0x8c, 0xf5, 0x44, 0xc7, 0x01, 0xb0, 0xe2, 0x16 } };
+    static const GUID IID_IButtonBaseStatics_t =
+        { 0x77b0fb6e, 0x2950, 0x4b42, { 0xbf, 0xae, 0xf1, 0x05, 0xaa, 0x5a, 0xa1, 0x16 } };
+    static const GUID IID_IUIElementStatics_t =
+        { 0x58d3573b, 0xf52c, 0x45be, { 0x98, 0x8b, 0xa5, 0x86, 0x95, 0x64, 0x87, 0x3c } };
+    static const GUID IID_ISymbolIconStatics_t =
+        { 0x8624fbdf, 0x952c, 0x4f76, { 0xb0, 0x3f, 0x30, 0x83, 0x3b, 0xe9, 0x95, 0x72 } };
+    static const GUID IID_IFocusManagerStatics_t =
+        { 0x1eccd326, 0x8182, 0x4482, { 0x82, 0x6a, 0x09, 0x18, 0xe9, 0xed, 0x9a, 0xf7 } };
+    static const GUID IID_IFocusManagerStatics4_t =
+        { 0x29276e9c, 0x1c6c, 0x414a, { 0xba, 0x1c, 0x96, 0xef, 0xd5, 0x96, 0x2b, 0xcd } };
+    static const GUID IID_IFocusManagerStatics6_t =
+        { 0x3546a1b6, 0x20bf, 0x5007, { 0x92, 0x9d, 0xe6, 0xd3, 0x2e, 0x16, 0xaf, 0xe4 } };
+    static const GUID IID_IFocusManagerStatics7_t =
+        { 0x95d6fa97, 0xf0fc, 0x5c32, { 0xb2, 0x9d, 0x07, 0xc0, 0x4e, 0xc9, 0x66, 0xb0 } };
+    static const GUID IID_ICompositionTargetStatics_t =
+        { 0x2b1af03d, 0x1ed2, 0x4b59, { 0xbd, 0x00, 0x75, 0x94, 0xee, 0x92, 0x83, 0x2b } };
+    static const GUID IID_ICompositionTargetStatics_WinUI3_t =
+        { 0x796f3a81, 0x6b8b, 0x5a77, { 0x94, 0xf2, 0x28, 0x6a, 0x31, 0xb4, 0xd8, 0xe2 } };
+    static const GUID IID_IFocusMovementResult_t =
+        { 0x3d6f5f61, 0x754c, 0x4399, { 0x98, 0x43, 0x7a, 0x50, 0x85, 0x31, 0xb5, 0xe0 } };
+    static const GUID IID_IAsyncOp_FocusMovementResult_t =
+        { 0xc5798ff6, 0x6406, 0x5781, { 0x86, 0x41, 0x5a, 0x02, 0x80, 0x47, 0x23, 0xd8 } };
+    static const GUID IID_IAsyncInfo_t =
+        { 0x00000036, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID bogus_cf_family_iid =
+        { 0x3f8c2d14, 0x9b57, 0x4a61, { 0x87, 0x2e, 0x61, 0xc4, 0xda, 0x05, 0x73, 0x9f } };
+    struct test_cf_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    struct test_fm_op_vtbl
+    {
+        struct test_cf_vtbl head;
+        HRESULT (WINAPI *put_Completed)( void *, void * );
+        HRESULT (WINAPI *get_Completed)( void *, void ** );
+        HRESULT (WINAPI *GetResults)( void *, void ** );
+    };
+    struct test_fm_res_vtbl
+    {
+        struct test_cf_vtbl head;
+        HRESULT (WINAPI *get_Succeeded)( void *, boolean * );
+    };
+    static const struct
+    {
+        const WCHAR *name;
+        const WCHAR *cls_name;
+    } family_static[] =
+    {
+        { L"Windows.UI.Xaml.ThicknessHelper", L"Windows.UI.Xaml.ThicknessHelper" },
+        { L"Windows.UI.Xaml.Automation.Peers.AutomationPeer", L"Windows.UI.Xaml.Automation.Peers.AutomationPeer" },
+        { L"Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer",
+          L"Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer" },
+        { L"Windows.UI.Xaml.Media.SolidColorBrush", L"Windows.UI.Xaml.Media.SolidColorBrush" },
+        { L"Windows.UI.Xaml.VisualStateManager", L"Windows.UI.Xaml.VisualStateManager" },
+        { L"Windows.UI.Xaml.Media.VisualTreeHelper", L"Windows.UI.Xaml.Media.VisualTreeHelper" },
+        { L"Windows.UI.Xaml.Automation.AutomationProperties",
+          L"Windows.UI.Xaml.Automation.AutomationProperties" },
+        { L"Windows.UI.Xaml.Media.Animation.Storyboard", L"Windows.UI.Xaml.Media.Animation.Storyboard" },
+        { L"Microsoft.UI.Xaml.Media.Animation.Storyboard", L"Microsoft.UI.Xaml.Media.Animation.Storyboard" },
+        { L"Windows.UI.Xaml.Input.AccessKeyManager", L"Windows.UI.Xaml.Input.AccessKeyManager" },
+        { L"Windows.UI.Xaml.DataTemplate", L"Windows.UI.Xaml.DataTemplate" },
+    };
+    static const WCHAR *non_family_static[] =
+    {
+        L"Windows.UI.Xaml.Media.MatrixHelper",
+        L"Windows.UI.Xaml.Markup.XamlBindingHelper",
+        L"Microsoft.UI.Xaml.Settings.XamlOptionalChanges",
+        L"Microsoft.UI.Xaml.Media.MicaBackdrop",
+        L"Microsoft.UI.Xaml.Printing.PrintDocument",
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_from)( void * ) = NULL;
+    BOOL (WINAPI *p_state)( void *, UINT64 * ) = NULL;
+    BOOL (WINAPI *p_flags)( const WCHAR *, UINT64 * ) = NULL;
+    IActivationFactory * (WINAPI *p_static_lookup)( const WCHAR * ) = NULL;
+    HRESULT (WINAPI *p_dyn_lookup)( const WCHAR *, IActivationFactory ** ) = NULL;
+    UINT32 (WINAPI *p_core_info)( const void *, UINT64 * ) = NULL;
+    void * (WINAPI *p_cobj)( UINT32 ) = NULL;
+    void * (WINAPI *p_obj)( UINT32 ) = NULL;
+    void * (WINAPI *p_fm_op)( long ) = NULL;
+    IActivationFactory *af = NULL, *af2 = NULL, *btn_af = NULL, *uie_af = NULL;
+    IActivationFactory *sym_af = NULL, *ct_af = NULL, *fm_af = NULL, *probe_af = NULL;
+    const struct test_cf_vtbl *vt, *fvt, *svt;
+    const struct test_fm_op_vtbl *opt;
+    const struct test_fm_res_vtbl *rt;
+    UINT64 st[8], flags_val, info[16];
+    const WCHAR *cls;
+    HSTRING hstr = NULL;
+    const WCHAR *raw;
+    void *face, *face2, *face3, *statics, *back, *op, *op2, *info_p, *res;
+    ULONG count, add1, add2, rel1, rel2;
+    IID *iids;
+    TrustLevel level;
+    HRESULT hr;
+    size_t i;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_from = (void *)GetProcAddress( hmod, "uwp_test_class_factory_from_any" );
+    p_state = (void *)GetProcAddress( hmod, "uwp_test_class_factory_state" );
+    p_flags = (void *)GetProcAddress( hmod, "uwp_test_class_factory_flags" );
+    p_static_lookup = (void *)GetProcAddress( hmod, "uwp_test_static_factory_lookup" );
+    p_dyn_lookup = (void *)GetProcAddress( hmod, "uwp_test_dynamic_factory_lookup" );
+    p_core_info = (void *)GetProcAddress( hmod, "uwp_test_dynamic_factory_core_info" );
+    p_cobj = (void *)GetProcAddress( hmod, "uwp_test_statics_controls_object" );
+    p_obj = (void *)GetProcAddress( hmod, "uwp_test_statics_object" );
+    p_fm_op = (void *)GetProcAddress( hmod, "uwp_test_fm_op" );
+    ok( !!p_from && !!p_state && !!p_flags && !!p_static_lookup && !!p_dyn_lookup &&
+        !!p_core_info && !!p_cobj && !!p_obj && !!p_fm_op,
+        "d6 hooks from %p state %p flags %p static %p dyn %p core %p cobj %p obj %p fm %p\n",
+        (void *)p_from, (void *)p_state, (void *)p_flags, (void *)p_static_lookup,
+        (void *)p_dyn_lookup, (void *)p_core_info, (void *)p_cobj, (void *)p_obj,
+        (void *)p_fm_op );
+    if (!p_from || !p_state || !p_flags || !p_static_lookup || !p_dyn_lookup ||
+        !p_core_info || !p_cobj || !p_obj || !p_fm_op)
+        return;
+
+    /* ---- static uwp_class_factory singleton family: pointer-range identity,
+     * flags, GetIids/RCN/TL, fixed refs and class names. ---- */
+    for (i = 0; i < ARRAY_SIZE(family_static); i++)
+    {
+        af = p_static_lookup( family_static[i].name );
+        ok( af != NULL, "static lookup %s -> %p\n", wine_dbgstr_w( family_static[i].name ), (void *)af );
+        if (!af) continue;
+        ok( p_from( af ) == (void *)af, "from_any(%s) %p expected %p\n",
+            wine_dbgstr_w( family_static[i].name ), p_from(af), (void *)af );
+        memset( st, 0xff, sizeof(st) );
+        ok( p_state( af, st ), "state(%s) resolves\n", wine_dbgstr_w( family_static[i].name ) );
+        ok( st[0] == (UINT64)(ULONG_PTR)af && st[4] == (UINT64)(ULONG_PTR)af,
+            "state base %llx canonical %llx af %p\n",
+            (unsigned long long)st[0], (unsigned long long)st[4], (void *)af );
+        ok( st[1] == 0, "static factory flags %llx for %s\n",
+            (unsigned long long)st[1], wine_dbgstr_w( family_static[i].name ) );
+        cls = (const WCHAR *)(ULONG_PTR)st[2];
+        ok( cls && !wcscmp( cls, family_static[i].cls_name ),
+            "factory class_name %s expected %s\n",
+            wine_dbgstr_w( cls ), wine_dbgstr_w( family_static[i].cls_name ) );
+        vt = *(const struct test_cf_vtbl * const *)af;
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( af, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "%s GetIids hr %#lx cnt %lu\n",
+            wine_dbgstr_w( family_static[i].name ), hr, count );
+        hstr = NULL;
+        hr = vt->GetRuntimeClassName( af, &hstr );
+        raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+        ok( hr == S_OK && raw && !wcscmp( raw, family_static[i].cls_name ),
+            "%s RCN hr %#lx raw %s\n", wine_dbgstr_w( family_static[i].name ),
+            hr, wine_dbgstr_w( raw ) );
+        if (hstr) WindowsDeleteString( hstr );
+        level = 0xdeadbeef;
+        hr = vt->GetTrustLevel( af, &level );
+        ok( hr == S_OK && level == BaseTrust, "%s TL hr %#lx level %d\n",
+            wine_dbgstr_w( family_static[i].name ), hr, level );
+        add1 = vt->AddRef( af ); add2 = vt->AddRef( af );
+        rel1 = vt->Release( af ); rel2 = vt->Release( af );
+        ok( add1 == 2 && add2 == 2 && rel1 == 1 && rel2 == 1,
+            "%s fixed refs %lu/%lu %lu/%lu\n", wine_dbgstr_w( family_static[i].name ),
+            add1, add2, rel1, rel2 );
+        hr = vt->QueryInterface( af, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "%s null-out QI hr %#lx\n", wine_dbgstr_w( family_static[i].name ), hr );
+    }
+
+    /* Non-class-factory static entries (flat core helpers with separate
+     * layouts) must not resolve through uwp_cf_from_any's pointer ranges. */
+    for (i = 0; i < ARRAY_SIZE(non_family_static); i++)
+    {
+        af = p_static_lookup( non_family_static[i] );
+        ok( af != NULL, "static non-family %s -> %p\n",
+            wine_dbgstr_w( non_family_static[i] ), (void *)af );
+        if (!af) continue;
+        ok( p_from( af ) == NULL, "from_any(%s) must be NULL got %p\n",
+            wine_dbgstr_w( non_family_static[i] ), p_from( af ) );
+        memset( st, 0xff, sizeof(st) );
+        ok( !p_state( af, st ), "state(%s) returns FALSE\n",
+            wine_dbgstr_w( non_family_static[i] ) );
+        ok( st[0] == 0 && st[1] == 0 && st[2] == 0 && st[3] == 0 && st[4] == 0,
+            "state(%s) zeroed out on false\n", wine_dbgstr_w( non_family_static[i] ) );
+    }
+    ok( p_cobj( 5 ) == p_static_lookup( L"Windows.UI.Xaml.Media.SolidColorBrush" ) &&
+        p_from( p_cobj( 5 ) ) == p_cobj( 5 ), "scb factory hook identity %p/%p\n",
+        p_cobj( 5 ), (void *)p_static_lookup( L"Windows.UI.Xaml.Media.SolidColorBrush" ) );
+    ok( p_from( p_obj( 9 ) ) == NULL && p_from( p_obj( 0 ) ) == NULL &&
+        p_from( p_cobj( 0 ) ) == NULL && p_from( NULL ) == NULL,
+        "from_any declines helper statics/NULL\n" );
+    {
+        LONG stack_probe = 0;
+        ok( p_from( &stack_probe ) == NULL, "from_any declines stack pointer %p\n",
+            (void *)&stack_probe );
+    }
+
+    /* ---- flags descriptor: uwp_cf_compute_flags parity per class name. ---- */
+    ok( !p_flags( NULL, NULL ), "flags NULL out rejected\n" );
+    ok( p_flags( NULL, &flags_val ) && flags_val == 0, "flags NULL cls -> %llx\n",
+        (unsigned long long)flags_val );
+    ok( p_flags( L"", &flags_val ) && flags_val == 0, "flags empty cls -> %llx\n",
+        (unsigned long long)flags_val );
+    ok( p_flags( L"Windows.UI.Xaml.Media.CompositionTarget", &flags_val ) && flags_val == (1ULL << 0),
+        "flags Windows CompositionTarget %llx\n", (unsigned long long)flags_val );
+    ok( p_flags( L"Microsoft.UI.Xaml.Media.CompositionTarget", &flags_val ) && flags_val == (1ULL << 0),
+        "flags Microsoft CompositionTarget %llx\n", (unsigned long long)flags_val );
+    ok( p_flags( L"Windows.UI.Xaml.PropertyPath", &flags_val ) && flags_val == (1ULL << 2),
+        "flags PropertyPath %llx\n", (unsigned long long)flags_val );
+    ok( p_flags( L"Windows.UI.Xaml.Controls.SymbolIcon", &flags_val ) &&
+        flags_val == ((1ULL << 1) | (1ULL << 3)),
+        "flags SymbolIcon %llx\n", (unsigned long long)flags_val );
+    ok( p_flags( L"Windows.UI.Xaml.UIElement", &flags_val ) && flags_val == (1ULL << 4),
+        "flags UIElement %llx\n", (unsigned long long)flags_val );
+    ok( p_flags( L"Windows.UI.Xaml.Controls.Button", &flags_val ) &&
+        flags_val == ((1ULL << 1) | (1ULL << 5)),
+        "flags Button %llx\n", (unsigned long long)flags_val );
+    ok( p_flags( L"Windows.UI.Xaml.Controls.Primitives.ToggleButton", &flags_val ) &&
+        flags_val == ((1ULL << 1) | (1ULL << 6)),
+        "flags ToggleButton %llx\n", (unsigned long long)flags_val );
+    ok( p_flags( L"Windows.UI.Xaml.Controls.ToggleMenuFlyoutItem", &flags_val ) &&
+        flags_val == ((1ULL << 1) | (1ULL << 6)),
+        "flags ToggleMenuFlyoutItem %llx\n", (unsigned long long)flags_val );
+    ok( p_flags( L"Windows.UI.Xaml.Controls.Primitives.ButtonBase", &flags_val ) &&
+        flags_val == (1ULL << 1),
+        "flags ButtonBase %llx\n", (unsigned long long)flags_val );
+    ok( p_flags( L"Windows.UI.Xaml.Controls.Control", &flags_val ) && flags_val == (1ULL << 1),
+        "flags Control %llx\n", (unsigned long long)flags_val );
+    ok( p_flags( L"Windows.UI.Xaml.Media.Animation.Storyboard", &flags_val ) && flags_val == 0,
+        "flags Storyboard %llx\n", (unsigned long long)flags_val );
+
+    /* ---- FTM lazy creation, tracker ordering, from_any identity and cached
+     * dynamic factory core descriptor on a fresh probe class. ---- */
+    probe_af = NULL;
+    hr = p_dyn_lookup( L"Windows.UI.Xaml.Media.D6ClassFactoryProbe", &probe_af );
+    ok( hr == S_OK && probe_af != NULL, "probe dynamic factory hr %#lx af %p\n",
+        hr, (void *)probe_af );
+    if (SUCCEEDED(hr) && probe_af)
+    {
+        vt = *(const struct test_cf_vtbl * const *)probe_af;
+        ok( p_from( probe_af ) == (void *)probe_af, "probe from_any %p af %p\n",
+            p_from( probe_af ), (void *)probe_af );
+        memset( st, 0, sizeof(st) );
+        ok( p_state( probe_af, st ) && st[0] == (UINT64)(ULONG_PTR)probe_af &&
+            st[1] == 0 && st[3] == 0,
+            "probe state base %llx flags %llx ftm %llx\n",
+            (unsigned long long)st[0], (unsigned long long)st[1], (unsigned long long)st[3] );
+        cls = (const WCHAR *)(ULONG_PTR)st[2];
+        ok( cls && !wcscmp( cls, L"Windows.UI.Xaml.Media.D6ClassFactoryProbe" ),
+            "probe class_name %s\n", wine_dbgstr_w( cls ) );
+        memset( info, 0, sizeof(info) );
+        ok( p_core_info( probe_af, info ) == 1, "probe dynamic core info present\n" );
+        ok( info[0] == 0xbu /* FLAT|AGILE|FIXED */,
+            "probe core flags %llx\n", (unsigned long long)info[0] );
+        ok( info[1] == 1 && info[2] == 1 && info[3] == 4 && info[4] == 1 &&
+            info[5] == 1 && info[6] == 1 && info[7] == 1 && info[8] == 1,
+            "probe core descriptor %llu/%llu/%llu/%llu/%llu/%llu/%llu/%llu\n",
+            (unsigned long long)info[1], (unsigned long long)info[2],
+            (unsigned long long)info[3], (unsigned long long)info[4],
+            (unsigned long long)info[5], (unsigned long long)info[6],
+            (unsigned long long)info[7], (unsigned long long)info[8] );
+        af2 = NULL;
+        hr = p_dyn_lookup( L"Windows.UI.Xaml.Media.D6ClassFactoryProbe", &af2 );
+        ok( hr == S_OK && af2 == probe_af, "probe dynamic lookup caching %p/%p\n",
+            (void *)af2, (void *)probe_af );
+
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( probe_af, &IID_IMarshal, &face );
+        ok( hr == S_OK && face && face != (void *)0xdeadbeef && face != (void *)probe_af,
+            "probe IMarshal FTM arm hr %#lx face %p\n", hr, face );
+        memset( st, 0, sizeof(st) );
+        p_state( probe_af, st );
+        face2 = NULL;
+        hr = vt->QueryInterface( probe_af, &IID_IMarshal, &face2 );
+        ok( hr == S_OK && face2 && face2 == face && st[3] != 0,
+            "probe FTM cached hr %#lx p1 %p p2 %p cached %llx\n",
+            hr, face, face2, (unsigned long long)st[3] );
+        if (face) IUnknown_Release( (IUnknown *)face );
+        if (face2) IUnknown_Release( (IUnknown *)face2 );
+
+        /* Shared FTM state reachable through an embedded statics face's
+         * dyn_cf_QI -> uwp_cf_QI fallback. */
+        statics = NULL;
+        hr = vt->QueryInterface( probe_af, &IID_IThicknessHelperStatics_t, &statics );
+        ok( hr == S_OK && statics && statics != (void *)probe_af,
+            "probe statics face hr %#lx face %p af %p\n", hr, statics, (void *)probe_af );
+        if (SUCCEEDED(hr) && statics)
+        {
+            svt = *(const struct test_cf_vtbl * const *)statics;
+            ok( p_from( statics ) == (void *)probe_af, "probe statics from_any %p\n",
+                p_from( statics ) );
+            face3 = NULL;
+            hr = svt->QueryInterface( statics, &IID_IMarshal, &face3 );
+            ok( hr == S_OK && face3 && face3 != (void *)0xdeadbeef && face3 != statics,
+                "probe statics IMarshal FTM hr %#lx face %p\n", hr, face3 );
+            if (SUCCEEDED(hr) && face3 && face3 != (void *)0xdeadbeef)
+                IUnknown_Release( (IUnknown *)face3 );
+            back = NULL;
+            hr = svt->QueryInterface( statics, &IID_IActivationFactory, &back );
+            ok( hr == S_OK && back == probe_af, "probe statics roundtrip IActivationFactory %p/%p\n",
+                back, (void *)probe_af );
+            if (SUCCEEDED(hr) && back) rel1 = svt->Release( back );
+            else rel1 = 0;
+            ok( rel1 == 1, "probe statics roundtrip release %lu\n", rel1 );
+        }
+
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( probe_af, &IID_IReferenceTrackerTarget_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "probe tracker target reject hr %#lx face %p\n",
+            hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( probe_af, &bogus_cf_family_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "probe unknown QI hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( probe_af, &IID_IReferenceTracker_wine, &face );
+        ok( hr == S_OK && face && face != (void *)0xdeadbeef && face != (void *)probe_af,
+            "probe tracker arm hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+            IUnknown_Release( (IUnknown *)face );
+    }
+
+    /* Activation restrictions: static-before-dynamic lookup, excluded names
+     * and non-XAML namespaces remain declined. */
+    ok( p_static_lookup( L"Windows.UI.Xaml.Controls.Button" ) == NULL,
+        "Button must not be in static table\n" );
+    af = NULL;
+    hr = p_dyn_lookup( L"Windows.UI.Xaml.PropertyPath", &af );
+    ok( hr == E_NOINTERFACE, "PropertyPath excluded dyn hr %#lx af %p\n",
+        hr, (void *)af );
+    af = NULL;
+    hr = p_dyn_lookup( L"Not.Xaml.Namespace.Class", &af );
+    ok( hr == E_NOINTERFACE, "non-xaml dyn hr %#lx af %p\n", hr, (void *)af );
+
+    /* ---- ThicknessHelper: per-class statics aliases, tracker/FTM ordering,
+     * shared face refcount and canonical identity. ---- */
+    af = p_static_lookup( L"Windows.UI.Xaml.ThicknessHelper" );
+    ok( af != NULL, "ThicknessHelper static factory %p\n", (void *)af );
+    if (af)
+    {
+        vt = *(const struct test_cf_vtbl * const *)af;
+        statics = NULL;
+        hr = vt->QueryInterface( af, &IID_IThicknessHelperStatics_t, &statics );
+        ok( hr == S_OK && statics && statics != (void *)af,
+            "ThicknessHelper UWP statics hr %#lx face %p af %p\n", hr, statics, (void *)af );
+        face2 = NULL;
+        hr = vt->QueryInterface( af, &IID_IThicknessHelperStatics_WinUI_t, &face2 );
+        ok( hr == S_OK && face2 == statics,
+            "ThicknessHelper WinUI statics alias hr %#lx face %p statics %p\n", hr, face2, statics );
+        if (statics)
+        {
+            svt = *(const struct test_cf_vtbl * const *)statics;
+            ok( p_from( statics ) == (void *)af, "ThicknessHelper statics from_any %p af %p\n",
+                p_from( statics ), (void *)af );
+            back = NULL;
+            hr = svt->QueryInterface( statics, &IID_IUnknown, &back );
+            ok( hr == S_OK && back == af, "ThicknessHelper statics IUnknown -> af %p/%p\n",
+                back, (void *)af );
+            if (SUCCEEDED(hr) && back) rel1 = svt->Release( back );
+            else rel1 = 0;
+            ok( rel1 == 1, "ThicknessHelper statics canonical release %lu\n", rel1 );
+            add1 = svt->AddRef( statics ); rel1 = svt->Release( statics );
+            ok( add1 == 2 && rel1 == 1, "ThicknessHelper statics fixed refs %lu/%lu\n",
+                add1, rel1 );
+            face = NULL;
+            hr = svt->QueryInterface( statics, &IID_IMarshal, &face );
+            ok( hr == S_OK && face && face != (void *)0xdeadbeef,
+                "ThicknessHelper statics IMarshal FTM hr %#lx face %p\n", hr, face );
+            if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+                IUnknown_Release( (IUnknown *)face );
+        }
+        {
+            void *face_a = (void *)0xdeadbeef, *face_b = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( af, &IID_IMarshal, &face_a );
+            ok( hr == S_OK && face_a && face_a != (void *)0xdeadbeef && face_a != (void *)af,
+                "ThicknessHelper FTM hr %#lx face %p\n", hr, face_a );
+            hr = vt->QueryInterface( af, &IID_IMarshal, &face_b );
+            ok( hr == S_OK && face_b == face_a, "ThicknessHelper FTM cached %p/%p\n",
+                face_b, face_a );
+            if (SUCCEEDED(hr)) IUnknown_Release( (IUnknown *)face_b );
+            if (face_a && face_a != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face_a );
+            memset( st, 0, sizeof(st) );
+            p_state( af, st );
+            ok( st[3] != 0, "ThicknessHelper ftm_marshal cached in state %llx\n",
+                (unsigned long long)st[3] );
+        }
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTrackerTarget_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "ThicknessHelper tracker target QI hr %#lx face %p\n",
+            hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &bogus_cf_family_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "ThicknessHelper unknown QI hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTracker_wine, &face );
+        ok( hr == S_OK && face && face != (void *)0xdeadbeef,
+            "ThicknessHelper tracker arm hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+            IUnknown_Release( (IUnknown *)face );
+    }
+
+    /* ---- SolidColorBrush scb_factory_obj: copied act/comp/statics vtbls. ---- */
+    af = p_static_lookup( L"Windows.UI.Xaml.Media.SolidColorBrush" );
+    ok( af != NULL, "scb factory %p\n", (void *)af );
+    if (af)
+    {
+        vt = *(const struct test_cf_vtbl * const *)af;
+        ok( p_from( af ) == (void *)af, "scb from_any %p\n", p_from( af ) );
+        face = NULL;
+        hr = vt->QueryInterface( af, &IID_ISolidColorBrushFactory_t, &face );
+        ok( hr == S_OK && face && face != (void *)0xdeadbeef && face != (void *)af,
+            "scb composable face hr %#lx face %p af %p\n", hr, face, (void *)af );
+        if (SUCCEEDED(hr) && face)
+        {
+            fvt = *(const struct test_cf_vtbl * const *)face;
+            ok( p_from( face ) == (void *)af, "scb comp from_any %p af %p\n",
+                p_from( face ), (void *)af );
+            back = NULL;
+            hr = fvt->QueryInterface( face, &IID_IUnknown, &back );
+            ok( hr == S_OK && back == af, "scb comp IUnknown -> af %p/%p\n", back, (void *)af );
+            if (SUCCEEDED(hr) && back) rel1 = fvt->Release( back );
+            else rel1 = 0;
+            ok( rel1 == 1, "scb comp canonical release %lu\n", rel1 );
+            add1 = fvt->AddRef( face ); rel1 = fvt->Release( face );
+            ok( add1 == 2 && rel1 == 1, "scb comp fixed refs %lu/%lu\n", add1, rel1 );
+        }
+        statics = NULL;
+        hr = vt->QueryInterface( af, &IID_IThicknessHelperStatics_t, &statics );
+        ok( hr == S_OK && statics && statics != (void *)0xdeadbeef && statics != (void *)af,
+            "scb statics face hr %#lx face %p af %p\n", hr, statics, (void *)af );
+        if (SUCCEEDED(hr) && statics)
+        {
+            svt = *(const struct test_cf_vtbl * const *)statics;
+            ok( p_from( statics ) == (void *)af, "scb statics from_any %p\n", p_from( statics ) );
+            back = NULL;
+            hr = svt->QueryInterface( statics, &IID_IActivationFactory, &back );
+            ok( hr == S_OK && back == af, "scb statics -> af %p/%p\n", back, (void *)af );
+            if (SUCCEEDED(hr) && back) rel1 = svt->Release( back );
+            else rel1 = 0;
+            ok( rel1 == 1, "scb statics roundtrip release %lu\n", rel1 );
+        }
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IMarshal, &face );
+        ok( hr == S_OK && face && face != (void *)0xdeadbeef && face != (void *)af,
+            "scb IMarshal FTM hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+            IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &IID_IReferenceTrackerTarget_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "scb tracker target reject hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( af, &bogus_cf_family_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "scb unknown QI hr %#lx face %p\n", hr, face );
+        add1 = vt->AddRef( af ); rel1 = vt->Release( af );
+        ok( add1 == 2 && rel1 == 1, "scb factory fixed refs %lu/%lu\n", add1, rel1 );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( af, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "scb GetIids hr %#lx cnt %lu\n", hr, count );
+    }
+
+    /* ---- Dynamic factories: computed class flags, per-class statics
+     * selection, composable fallback, tracker/FTM ordering and shared refs. ---- */
+    btn_af = NULL;
+    hr = p_dyn_lookup( L"Windows.UI.Xaml.Controls.Button", &btn_af );
+    ok( hr == S_OK && btn_af != NULL, "Button dynamic factory hr %#lx af %p\n",
+        hr, (void *)btn_af );
+    if (SUCCEEDED(hr) && btn_af)
+    {
+        vt = *(const struct test_cf_vtbl * const *)btn_af;
+        memset( st, 0, sizeof(st) );
+        ok( p_state( btn_af, st ) && st[0] == (UINT64)(ULONG_PTR)btn_af &&
+            st[1] == ((1ULL << 1) | (1ULL << 5)),
+            "Button state base %llx flags %llx\n",
+            (unsigned long long)st[0], (unsigned long long)st[1] );
+        ok( p_from( btn_af ) == (void *)btn_af, "Button from_any %p\n", p_from( btn_af ) );
+        face = NULL;
+        hr = vt->QueryInterface( btn_af, &IID_IButtonFactory_t, &face );
+        ok( hr == S_OK && face && face != (void *)btn_af,
+            "Button IButtonFactory composable hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr) && face)
+        {
+            fvt = *(const struct test_cf_vtbl * const *)face;
+            ok( p_from( face ) == (void *)btn_af, "Button comp from_any %p\n", p_from( face ) );
+            back = NULL;
+            hr = fvt->QueryInterface( face, &IID_IUnknown, &back );
+            ok( hr == S_OK && back == btn_af, "Button comp IUnknown -> af %p/%p\n",
+                back, (void *)btn_af );
+            if (SUCCEEDED(hr) && back) rel1 = fvt->Release( back );
+            else rel1 = 0;
+            ok( rel1 == 1, "Button comp canonical release %lu\n", rel1 );
+            add1 = fvt->AddRef( face ); rel1 = fvt->Release( face );
+            ok( add1 == 2 && rel1 == 1, "Button comp fixed refs %lu/%lu\n", add1, rel1 );
+        }
+        face = NULL;
+        hr = vt->QueryInterface( btn_af, &IID_IButtonBaseStatics_t, &face );
+        ok( hr == S_OK && face && face != (void *)btn_af,
+            "Button IButtonBaseStatics hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr) && face)
+        {
+            fvt = *(const struct test_cf_vtbl * const *)face;
+            ok( p_from( face ) == (void *)btn_af, "ButtonButtonBase from_any %p\n", p_from( face ) );
+            add1 = fvt->AddRef( face ); rel1 = fvt->Release( face );
+            ok( add1 == 2 && rel1 == 1, "ButtonButtonBase fixed refs %lu/%lu\n", add1, rel1 );
+        }
+        face = NULL;
+        hr = vt->QueryInterface( btn_af, &IID_IUIElementStatics_t, &face );
+        ok( hr == S_OK && face && face != (void *)btn_af,
+            "Button IUIElementStatics hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( btn_af, &bogus_cf_family_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "Button unknown QI hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( btn_af, &IID_IReferenceTrackerTarget_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "Button tracker target reject hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( btn_af, &IID_IReferenceTracker_wine, &face );
+        ok( hr == S_OK && face && face != (void *)0xdeadbeef,
+            "Button tracker arm hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+            IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( btn_af, &IID_IMarshal, &face );
+        ok( hr == S_OK && face && face != (void *)0xdeadbeef && face != (void *)btn_af,
+            "Button IMarshal FTM hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+            IUnknown_Release( (IUnknown *)face );
+        add1 = vt->AddRef( btn_af ); rel1 = vt->Release( btn_af );
+        ok( add1 == 2 && rel1 == 1, "Button dynamic fixed refs %lu/%lu\n", add1, rel1 );
+        hstr = NULL;
+        hr = vt->GetRuntimeClassName( btn_af, &hstr );
+        raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+        ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Controls.Button" ),
+            "Button RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+        if (hstr) WindowsDeleteString( hstr );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( btn_af, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "Button GetIids hr %#lx cnt %lu\n", hr, count );
+        level = 0xdeadbeef;
+        hr = vt->GetTrustLevel( btn_af, &level );
+        ok( hr == S_OK && level == BaseTrust, "Button TL hr %#lx level %d\n", hr, level );
+    }
+
+    uie_af = NULL;
+    hr = p_dyn_lookup( L"Windows.UI.Xaml.UIElement", &uie_af );
+    ok( hr == S_OK && uie_af != NULL, "UIElement dynamic factory hr %#lx af %p\n",
+        hr, (void *)uie_af );
+    if (SUCCEEDED(hr) && uie_af)
+    {
+        vt = *(const struct test_cf_vtbl * const *)uie_af;
+        memset( st, 0, sizeof(st) );
+        ok( p_state( uie_af, st ) && st[1] == (1ULL << 4),
+            "UIElement flags %llx\n", (unsigned long long)st[1] );
+        face = NULL;
+        hr = vt->QueryInterface( uie_af, &IID_IUIElementStatics_t, &face );
+        ok( hr == S_OK && face && face != (void *)uie_af,
+            "UIElement IUIElementStatics hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr) && face)
+        {
+            fvt = *(const struct test_cf_vtbl * const *)face;
+            ok( p_from( face ) == (void *)uie_af, "UIElement statics from_any %p\n", p_from( face ) );
+            add1 = fvt->AddRef( face ); rel1 = fvt->Release( face );
+            ok( add1 == 2 && rel1 == 1, "UIElement statics fixed refs %lu/%lu\n", add1, rel1 );
+        }
+    }
+
+    sym_af = NULL;
+    hr = p_dyn_lookup( L"Windows.UI.Xaml.Controls.SymbolIcon", &sym_af );
+    ok( hr == S_OK && sym_af != NULL, "SymbolIcon dynamic factory hr %#lx af %p\n",
+        hr, (void *)sym_af );
+    if (SUCCEEDED(hr) && sym_af)
+    {
+        vt = *(const struct test_cf_vtbl * const *)sym_af;
+        memset( st, 0, sizeof(st) );
+        ok( p_state( sym_af, st ) && st[1] == ((1ULL << 1) | (1ULL << 3)),
+            "SymbolIcon flags %llx\n", (unsigned long long)st[1] );
+        face = NULL;
+        hr = vt->QueryInterface( sym_af, &IID_ISymbolIconStatics_t, &face );
+        ok( hr == S_OK && face && face != (void *)sym_af,
+            "SymbolIcon ISymbolIconStatics hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr) && face)
+            ok( p_from( face ) == (void *)sym_af, "SymbolIcon statics from_any %p\n", p_from( face ) );
+    }
+
+    ct_af = NULL;
+    hr = p_dyn_lookup( L"Windows.UI.Xaml.Media.CompositionTarget", &ct_af );
+    ok( hr == S_OK && ct_af != NULL, "CompositionTarget dynamic factory hr %#lx af %p\n",
+        hr, (void *)ct_af );
+    if (SUCCEEDED(hr) && ct_af)
+    {
+        vt = *(const struct test_cf_vtbl * const *)ct_af;
+        memset( st, 0, sizeof(st) );
+        ok( p_state( ct_af, st ) && st[1] == (1ULL << 0),
+            "CompositionTarget flags %llx\n", (unsigned long long)st[1] );
+        statics = NULL;
+        hr = vt->QueryInterface( ct_af, &IID_ICompositionTargetStatics_t, &statics );
+        ok( hr == S_OK && statics == p_cobj( 3 ),
+            "CompositionTarget statics selection hr %#lx face %p obj %p\n",
+            hr, statics, p_cobj( 3 ) );
+        face2 = NULL;
+        hr = vt->QueryInterface( ct_af, &IID_ICompositionTargetStatics_WinUI3_t, &face2 );
+        ok( hr == S_OK && face2 == p_cobj( 3 ),
+            "CompositionTarget WinUI3 statics selection hr %#lx face %p\n", hr, face2 );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( ct_af, &IID_IThicknessHelperStatics_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL,
+            "CompositionTarget target-flag gate declines other statics hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( ct_af, &IID_IUnknown, &face );
+        ok( hr == S_OK && face == ct_af, "CompositionTarget canonical %p/%p\n",
+            face, (void *)ct_af );
+        if (SUCCEEDED(hr) && face) rel1 = vt->Release( face );
+        else rel1 = 0;
+        ok( rel1 == 1, "CompositionTarget canonical release %lu\n", rel1 );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( ct_af, &IID_IReferenceTracker_wine, &face );
+        ok( hr == S_OK && face && face != (void *)0xdeadbeef,
+            "CompositionTarget tracker arm hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+            IUnknown_Release( (IUnknown *)face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( ct_af, &bogus_cf_family_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "CompositionTarget unknown QI hr %#lx face %p\n",
+            hr, face );
+        add1 = vt->AddRef( ct_af ); rel1 = vt->Release( ct_af );
+        ok( add1 == 2 && rel1 == 1, "CompositionTarget fixed refs %lu/%lu\n", add1, rel1 );
+    }
+
+    fm_af = NULL;
+    hr = p_dyn_lookup( L"Windows.UI.Xaml.Input.FocusManager", &fm_af );
+    ok( hr == S_OK && fm_af != NULL, "FocusManager dynamic factory hr %#lx af %p\n",
+        hr, (void *)fm_af );
+    if (SUCCEEDED(hr) && fm_af)
+    {
+        vt = *(const struct test_cf_vtbl * const *)fm_af;
+        memset( st, 0, sizeof(st) );
+        ok( p_state( fm_af, st ) && st[1] == 0, "FocusManager flags %llx\n",
+            (unsigned long long)st[1] );
+        statics = NULL;
+        hr = vt->QueryInterface( fm_af, &IID_IFocusManagerStatics_t, &statics );
+        ok( hr == S_OK && statics && statics != (void *)fm_af,
+            "FocusManager base statics hr %#lx face %p\n", hr, statics );
+        if (SUCCEEDED(hr) && statics)
+        {
+            svt = *(const struct test_cf_vtbl * const *)statics;
+            ok( p_from( statics ) == (void *)fm_af, "FocusManager statics from_any %p\n",
+                p_from( statics ) );
+            back = NULL;
+            hr = svt->QueryInterface( statics, &IID_IUnknown, &back );
+            ok( hr == S_OK && back == fm_af, "FocusManager statics IUnknown -> af %p/%p\n",
+                back, (void *)fm_af );
+            if (SUCCEEDED(hr) && back) rel1 = svt->Release( back );
+            else rel1 = 0;
+            ok( rel1 == 1, "FocusManager statics canonical release %lu\n", rel1 );
+        }
+        face = NULL;
+        hr = vt->QueryInterface( fm_af, &IID_IFocusManagerStatics4_t, &face );
+        ok( hr == S_OK && face == p_cobj( 0 ), "FocusManager statics4 selection hr %#lx face %p\n",
+            hr, face );
+        face = NULL;
+        hr = vt->QueryInterface( fm_af, &IID_IFocusManagerStatics6_t, &face );
+        ok( hr == S_OK && face == p_cobj( 1 ), "FocusManager statics6 selection hr %#lx face %p\n",
+            hr, face );
+        face = NULL;
+        hr = vt->QueryInterface( fm_af, &IID_IFocusManagerStatics7_t, &face );
+        ok( hr == S_OK && face == p_cobj( 1 ), "FocusManager statics7 selection hr %#lx face %p\n",
+            hr, face );
+    }
+
+    /* ---- FocusMovementResult / IAsyncOperation<FocusMovementResult> flat
+     * cores: QI faces, shared refs, GetResults lifetime and destroy hook. ---- */
+    op = p_fm_op( 1 );
+    ok( op != NULL, "fm async op hook (succeeded) %p\n", op );
+    if (op)
+    {
+        opt = *(const struct test_fm_op_vtbl * const *)op;
+        {
+            static const GUID *arms[4] =
+            {
+                &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject,
+                &IID_IAsyncOp_FocusMovementResult_t,
+            };
+            ULONG i;
+            for (i = 0; i < ARRAY_SIZE(arms); i++)
+            {
+                face = (void *)0xdeadbeef;
+                hr = opt->head.QueryInterface( op, arms[i], &face );
+                ok( hr == S_OK && face == op, "fm op arm %lu hr %#lx face %p op %p\n",
+                    (unsigned long)i, hr, face, op );
+                if (SUCCEEDED(hr) && face) rel1 = opt->head.Release( face );
+                else rel1 = 0;
+                ok( rel1 == 1, "fm op arm %lu release %lu\n", (unsigned long)i, rel1 );
+            }
+        }
+        info_p = NULL;
+        hr = opt->head.QueryInterface( op, &IID_IAsyncInfo_t, &info_p );
+        ok( hr == S_OK && info_p && info_p != op, "fm op IAsyncInfo hr %#lx info %p op %p\n",
+            hr, info_p, op );
+        if (SUCCEEDED(hr) && info_p)
+        {
+            const struct test_cf_vtbl *ivt = *(const struct test_cf_vtbl * const *)info_p;
+            back = NULL;
+            hr = ivt->QueryInterface( info_p, &IID_IUnknown, &back );
+            ok( hr == S_OK && back == op, "fm info canonical -> op %p/%p\n", back, op );
+            if (SUCCEEDED(hr) && back) rel1 = opt->head.Release( back );
+            else rel1 = 0;
+            ok( rel1 == 2, "fm info canonical release %lu\n", rel1 );
+            back = NULL;
+            hr = ivt->QueryInterface( info_p, &IID_IAsyncOp_FocusMovementResult_t, &back );
+            ok( hr == S_OK && back == op, "fm info -> asyncop %p/%p\n", back, op );
+            if (SUCCEEDED(hr) && back) rel1 = opt->head.Release( back );
+            else rel1 = 0;
+            ok( rel1 == 2, "fm info asyncop release %lu\n", rel1 );
+            back = NULL;
+            hr = ivt->QueryInterface( info_p, &IID_IAsyncInfo_t, &back );
+            ok( hr == S_OK && back == info_p, "fm info self QI %p/%p\n", back, info_p );
+            if (SUCCEEDED(hr) && back) rel1 = ivt->Release( back );
+            else rel1 = 0;
+            ok( rel1 == 2, "fm info self release %lu\n", rel1 );
+            add1 = ivt->AddRef( info_p );
+            add2 = opt->head.AddRef( op );
+            rel1 = opt->head.Release( op );
+            rel2 = ivt->Release( info_p );
+            ok( add1 == 3 && add2 == 4 && rel1 == 3 && rel2 == 2,
+                "fm op/info shared refs %lu/%lu %lu/%lu\n", add1, add2, rel1, rel2 );
+            rel1 = ivt->Release( info_p );
+            ok( rel1 == 1, "fm info face release %lu\n", rel1 );
+        }
+        face = (void *)0xdeadbeef;
+        hr = opt->head.QueryInterface( op, &IID_IReferenceTrackerTarget_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "fm op tracker target decline hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = opt->head.QueryInterface( op, &IID_IMarshal, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "fm op IMarshal decline hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = opt->head.QueryInterface( op, &bogus_cf_family_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "fm op unknown QI hr %#lx face %p\n", hr, face );
+        hr = opt->head.QueryInterface( op, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "fm op null-out QI hr %#lx\n", hr );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = opt->head.GetIids( op, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL, "fm op GetIids hr %#lx cnt %lu\n", hr, count );
+        hstr = NULL;
+        hr = opt->head.GetRuntimeClassName( op, &hstr );
+        raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+        ok( hr == S_OK && raw && !wcscmp( raw,
+            L"Windows.Foundation.IAsyncOperation`1<Windows.UI.Xaml.Input.FocusMovementResult>" ),
+            "fm op RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+        if (hstr) WindowsDeleteString( hstr );
+        level = 0xdeadbeef;
+        hr = opt->head.GetTrustLevel( op, &level );
+        ok( hr == S_OK && level == BaseTrust, "fm op TL hr %#lx level %d\n", hr, level );
+
+        res = NULL;
+        hr = opt->GetResults( op, &res );
+        ok( hr == S_OK && res != NULL, "fm op GetResults hr %#lx res %p\n", hr, res );
+        if (SUCCEEDED(hr) && res)
+        {
+            boolean succ = FALSE;
+            rt = *(const struct test_fm_res_vtbl * const *)res;
+            ok( rt->get_Succeeded( res, &succ ) == S_OK && succ == TRUE,
+                "fm result Succeeded %d\n", succ );
+            {
+                static const GUID *arms[4] =
+                {
+                    &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject,
+                    &IID_IFocusMovementResult_t,
+                };
+                ULONG i;
+                for (i = 0; i < ARRAY_SIZE(arms); i++)
+                {
+                    face = (void *)0xdeadbeef;
+                    hr = rt->head.QueryInterface( res, arms[i], &face );
+                    ok( hr == S_OK && face == res, "fm res arm %lu hr %#lx face %p res %p\n",
+                        (unsigned long)i, hr, face, res );
+                    if (SUCCEEDED(hr) && face) rel1 = rt->head.Release( face );
+                    else rel1 = 0;
+                    ok( rel1 == 1, "fm res arm %lu release %lu\n", (unsigned long)i, rel1 );
+                }
+            }
+            face = (void *)0xdeadbeef;
+            hr = rt->head.QueryInterface( res, &IID_IReferenceTrackerTarget_t, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "fm res tracker decline hr %#lx face %p\n", hr, face );
+            face = (void *)0xdeadbeef;
+            hr = rt->head.QueryInterface( res, &IID_IMarshal, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "fm res IMarshal decline hr %#lx face %p\n", hr, face );
+            face = (void *)0xdeadbeef;
+            hr = rt->head.QueryInterface( res, &bogus_cf_family_iid, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "fm res unknown QI hr %#lx face %p\n", hr, face );
+            count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr = rt->head.GetIids( res, &count, &iids );
+            ok( hr == S_OK && count == 0 && iids == NULL, "fm res GetIids hr %#lx cnt %lu\n", hr, count );
+            hstr = NULL;
+            hr = rt->head.GetRuntimeClassName( res, &hstr );
+            raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+            ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Input.FocusMovementResult" ),
+                "fm res RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+            if (hstr) WindowsDeleteString( hstr );
+            add1 = rt->head.AddRef( res ); rel1 = rt->head.Release( res );
+            ok( add1 == 2 && rel1 == 1, "fm res refs %lu/%lu\n", add1, rel1 );
+            rel1 = rt->head.Release( res );
+            ok( rel1 == 0, "fm res final release %lu\n", rel1 );
+        }
+        rel1 = opt->head.Release( op );
+        ok( rel1 == 0, "fm op final release %lu\n", rel1 );
+    }
+
+    op2 = p_fm_op( 0 );
+    ok( op2 != NULL, "fm async op hook (failed) %p\n", op2 );
+    if (op2)
+    {
+        opt = *(const struct test_fm_op_vtbl * const *)op2;
+        res = NULL;
+        hr = opt->GetResults( op2, &res );
+        ok( hr == S_OK && res != NULL, "fm op2 GetResults hr %#lx res %p\n", hr, res );
+        if (SUCCEEDED(hr) && res)
+        {
+            boolean succ = TRUE;
+            rt = *(const struct test_fm_res_vtbl * const *)res;
+            ok( rt->get_Succeeded( res, &succ ) == S_OK && succ == FALSE,
+                "fm result2 Succeeded %d\n", succ );
+            rel1 = rt->head.Release( res );
+            ok( rel1 == 0, "fm res2 final release %lu\n", rel1 );
+        }
+        rel1 = opt->head.Release( op2 );
+        ok( rel1 == 0, "fm op2 final release %lu\n", rel1 );
+    }
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -19458,6 +20486,8 @@ START_TEST(xaml)
     test_ElementQiMapParity();
     test_ElementInterfaceVtblParity();
     test_WinrtCoreDpAuxArgs();
+    test_WinrtCoreCoreWindowWrapper();
+    test_WinrtCoreClassFactoryFamily();
 
     RoUninitialize();
 }

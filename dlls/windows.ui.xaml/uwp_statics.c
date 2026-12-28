@@ -2328,3 +2328,36 @@ void * WINAPI uwp_test_xaml_cxrl_helper( UINT32 kind )
     default: return NULL;
     }
 }
+
+/* Phase D6 class-factory family test hooks: expose the pointer-range identity
+ * probe, per-object flags/state and the class-name flag descriptor without
+ * altering uwp_cf_QI / uwp_cf_from_any semantics. */
+void * WINAPI uwp_test_class_factory_from_any( void *iface )
+{
+    return uwp_cf_from_any( iface );
+}
+
+/* out slots: [0] factory base pointer, [1] factory_flags, [2] class_name,
+ * [3] ftm_marshal, [4] canonical IActivationFactory_iface address.  Returns
+ * TRUE when iface resolves to a class factory, else FALSE (out zeroed). */
+BOOL WINAPI uwp_test_class_factory_state( void *iface, UINT64 *out )
+{
+    struct uwp_class_factory *f = uwp_cf_from_any( iface );
+
+    if (!out) return FALSE;
+    memset( out, 0, 5 * sizeof(*out) );
+    if (!f) return FALSE;
+    out[0] = (UINT64)(ULONG_PTR)f;
+    out[1] = f->factory_flags;
+    out[2] = (UINT64)(ULONG_PTR)f->class_name;
+    out[3] = (UINT64)(ULONG_PTR)f->ftm_marshal;
+    out[4] = (UINT64)(ULONG_PTR)&f->IActivationFactory_iface;
+    return TRUE;
+}
+
+BOOL WINAPI uwp_test_class_factory_flags( const WCHAR *cls, UINT64 *out )
+{
+    if (!out) return FALSE;
+    *out = uwp_cf_compute_flags( cls );
+    return TRUE;
+}

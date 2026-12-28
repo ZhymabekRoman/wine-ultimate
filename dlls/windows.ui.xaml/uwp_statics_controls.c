@@ -475,34 +475,62 @@ const void *uwp_focus_manager_statics_vtbl[16] =
 };
 
 /* IFocusManagerStatics4 ({280edc61-207a-4d7b-b98f-ce165e1b2015}) */
+/* Phase D6: FocusMovementResult / IAsyncOperation<FocusMovementResult>
+ * instances run their QI/refcount/destroy through winrt_object.h flat cores
+ * (leading raw vtbl slots, one core trailing).  The historical QI chains did
+ * not consult the combase tracker face, so the decline hook keeps that
+ * contract; canonical identity maps to the leading slot 0 for both faces. */
+static const GUID IID_IFocusMovementResult =
+    { 0x3d6f5f61, 0x754c, 0x4399, { 0x98, 0x43, 0x7a, 0x50, 0x85, 0x31, 0xb5, 0xe0 } };
+static const GUID IID_IAsyncOp_FocusMovementResult =
+    { 0xc5798ff6, 0x6406, 0x5781, { 0x86, 0x41, 0x5a, 0x02, 0x80, 0x47, 0x23, 0xd8 } };
+static const GUID IID_IAsyncInfo_local =
+    { 0x00000036, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+
 struct fm_focus_result
 {
     const void *lpVtbl;
     LONG ref;
     boolean succeeded;
+    struct winrt_obj core;
+};
+
+static void WINAPI fm_res_destroy( struct winrt_obj *obj )
+{
+    struct fm_focus_result *r = CONTAINING_RECORD( obj, struct fm_focus_result, core );
+    free( r );
+}
+static const struct winrt_flat_face_entry fm_res_faces[] =
+{
+    { &IID_IFocusMovementResult, offsetof( struct fm_focus_result, lpVtbl ) },
+};
+static const struct winrt_type fm_res_type =
+{
+    "Windows.UI.Xaml.Input.FocusMovementResult",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,
+    fm_res_destroy,
+    NULL,
+    0,
+    fm_res_faces,
+    ARRAY_SIZE( fm_res_faces ),
 };
 static HRESULT WINAPI fm_res_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IFocusMovementResult =
-        { 0x3d6f5f61, 0x754c, 0x4399, { 0x98, 0x43, 0x7a, 0x50, 0x85, 0x31, 0xb5, 0xe0 } };
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IFocusMovementResult ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct fm_focus_result *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct fm_focus_result *r = CONTAINING_RECORD( iface, struct fm_focus_result, lpVtbl );
+    return winrt_obj_qi( &r->core, iface, iid, out );
 }
-static ULONG WINAPI fm_res_AddRef( void *iface ) { return InterlockedIncrement( &((struct fm_focus_result *)iface)->ref ); }
+static ULONG WINAPI fm_res_AddRef( void *iface )
+{
+    struct fm_focus_result *r = CONTAINING_RECORD( iface, struct fm_focus_result, lpVtbl );
+    return winrt_obj_addref( &r->core );
+}
 static ULONG WINAPI fm_res_Release( void *iface )
 {
-    struct fm_focus_result *r = iface;
-    ULONG ref = InterlockedDecrement( &r->ref );
-    if (!ref) free( r );
-    return ref;
+    struct fm_focus_result *r = CONTAINING_RECORD( iface, struct fm_focus_result, lpVtbl );
+    return winrt_obj_release( &r->core );
 }
 static HRESULT WINAPI fm_res_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI fm_res_GetRuntimeClassName( void *iface, HSTRING *n )
@@ -510,7 +538,7 @@ static HRESULT WINAPI fm_res_GetRuntimeClassName( void *iface, HSTRING *n )
 static HRESULT WINAPI fm_res_GetTrustLevel( void *iface, TrustLevel *l ) { if (l) *l = BaseTrust; return S_OK; }
 static HRESULT WINAPI fm_res_get_Succeeded( void *iface, boolean *val )
 {
-    struct fm_focus_result *r = iface;
+    struct fm_focus_result *r = CONTAINING_RECORD( iface, struct fm_focus_result, lpVtbl );
     if (val) *val = r->succeeded;
     return S_OK;
 }
@@ -527,39 +555,47 @@ struct fm_async_op
     LONG ref;
     void *handler;
     boolean succeeded;
+    struct winrt_obj core;
+};
+
+static void WINAPI fm_op_destroy( struct winrt_obj *obj )
+{
+    struct fm_async_op *impl = CONTAINING_RECORD( obj, struct fm_async_op, core );
+    if (impl->handler) IUnknown_Release( (IUnknown *)impl->handler );
+    free( impl );
+}
+static const struct winrt_flat_face_entry fm_op_faces[] =
+{
+    { &IID_IAsyncOp_FocusMovementResult, offsetof( struct fm_async_op, lpVtbl_op ) },
+    { &IID_IAsyncInfo_local, offsetof( struct fm_async_op, lpVtbl_info ) },
+};
+static const struct winrt_type fm_op_type =
+{
+    "Windows.Foundation.IAsyncOperation`1<Windows.UI.Xaml.Input.FocusMovementResult>",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,
+    fm_op_destroy,
+    NULL,
+    0,
+    fm_op_faces,
+    ARRAY_SIZE( fm_op_faces ),
 };
 static HRESULT WINAPI fm_op_QI( void *iface, REFIID iid, void **out )
 {
     struct fm_async_op *impl = CONTAINING_RECORD( iface, struct fm_async_op, lpVtbl_op );
-    static const GUID IID_IAsyncOp_FocusMovementResult =
-        { 0xc5798ff6, 0x6406, 0x5781, { 0x86, 0x41, 0x5a, 0x02, 0x80, 0x47, 0x23, 0xd8 } };
-    static const GUID IID_IAsyncInfo_local =
-        { 0x00000036, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) || IsEqualGUID( iid, &IID_IAsyncOp_FocusMovementResult ))
-    {
-        *out = &impl->lpVtbl_op;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo_local ))
-    {
-        *out = &impl->lpVtbl_info;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI fm_op_AddRef( void *iface )
-{ return InterlockedIncrement( &CONTAINING_RECORD( iface, struct fm_async_op, lpVtbl_op )->ref ); }
+{
+    struct fm_async_op *impl = CONTAINING_RECORD( iface, struct fm_async_op, lpVtbl_op );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI fm_op_Release( void *iface )
 {
     struct fm_async_op *impl = CONTAINING_RECORD( iface, struct fm_async_op, lpVtbl_op );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r) { if (impl->handler) IUnknown_Release( (IUnknown *)impl->handler ); free( impl ); }
-    return r;
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI fm_op_GetIids( void *iface, ULONG *c, IID **i ) { if (c) *c = 0; if (i) *i = NULL; return S_OK; }
 static HRESULT WINAPI fm_op_GetRuntimeClassName( void *iface, HSTRING *n )
@@ -597,15 +633,26 @@ static HRESULT WINAPI fm_op_GetResults( void *iface, void **out )
     res->lpVtbl = fm_res_vtbl;
     res->ref = 1;
     res->succeeded = impl->succeeded;
+    winrt_obj_init_flat_refs( &res->core, &fm_res_type, (void *)&res->lpVtbl, 1 );
+    res->core.tracker_face = controls_decline_tracker;
     *out = res;
     return S_OK;
 }
 static HRESULT WINAPI fm_info_QI( void *iface, REFIID iid, void **out )
-{ return fm_op_QI( &CONTAINING_RECORD( iface, struct fm_async_op, lpVtbl_info )->lpVtbl_op, iid, out ); }
+{
+    struct fm_async_op *impl = CONTAINING_RECORD( iface, struct fm_async_op, lpVtbl_info );
+    return winrt_obj_qi( &impl->core, iface, iid, out );
+}
 static ULONG WINAPI fm_info_AddRef( void *iface )
-{ return fm_op_AddRef( &CONTAINING_RECORD( iface, struct fm_async_op, lpVtbl_info )->lpVtbl_op ); }
+{
+    struct fm_async_op *impl = CONTAINING_RECORD( iface, struct fm_async_op, lpVtbl_info );
+    return winrt_obj_addref( &impl->core );
+}
 static ULONG WINAPI fm_info_Release( void *iface )
-{ return fm_op_Release( &CONTAINING_RECORD( iface, struct fm_async_op, lpVtbl_info )->lpVtbl_op ); }
+{
+    struct fm_async_op *impl = CONTAINING_RECORD( iface, struct fm_async_op, lpVtbl_info );
+    return winrt_obj_release( &impl->core );
+}
 static HRESULT WINAPI fm_info_get_Id( void *iface, UINT32 *id ) { if (id) *id = 1; return S_OK; }
 static HRESULT WINAPI fm_info_get_Status( void *iface, UINT32 *st ) { if (st) *st = 1; return S_OK; }
 static HRESULT WINAPI fm_info_get_ErrorCode( void *iface, HRESULT *hr ) { if (hr) *hr = S_OK; return S_OK; }
@@ -632,6 +679,8 @@ static HRESULT fm_create_async_op( boolean succeeded, void **out )
     op->lpVtbl_info = fm_info_vtbl;
     op->ref = 1;
     op->succeeded = succeeded;
+    winrt_obj_init_flat_refs( &op->core, &fm_op_type, (void *)&op->lpVtbl_op, 1 );
+    op->core.tracker_face = controls_decline_tracker;
     *out = &op->lpVtbl_op;
     return S_OK;
 }
@@ -1804,4 +1853,11 @@ void * WINAPI uwp_test_statics_controls_object( UINT32 kind )
 HRESULT WINAPI uwp_test_ceol_instance( void **out )
 {
     return ceol_statics_Create( NULL, NULL, out );
+}
+
+void * WINAPI uwp_test_fm_op( long succeeded )
+{
+    void *out = NULL;
+    HRESULT hr = fm_create_async_op( succeeded ? TRUE : FALSE, &out );
+    return SUCCEEDED( hr ) ? out : NULL;
 }
