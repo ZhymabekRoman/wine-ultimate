@@ -20398,6 +20398,547 @@ static void test_WinrtCoreClassFactoryFamily(void)
     }
 }
 
+/* Phase D7: cached IXamlType and IWeakReference now route through trailing
+ * winrt_object flat cores while the three leading raw vtbl slots (UWP, WinUI3,
+ * weak source) and the member-plan cache stay untouched.  Pins QI parity
+ * (including tracker/unknown rejects and weak-IInspectable reject), slot
+ * offsets, refcounts, GetIids/RCN/TL, weak-ctrl cleanup and member-plan
+ * counter isolation.  The metadata provider/xaml_type/xaml_member faces are
+ * provider-side objects already served by app_meta_provider/main wrappers. */
+static void test_WinrtCoreReflectionQi(void)
+{
+    static const GUID IID_IXamlType_UWP_t =
+        { 0x7920eab1, 0xa2e5, 0x479a, { 0xbd, 0x50, 0x6c, 0xef, 0x3c, 0x0b, 0x49, 0x70 } };
+    static const GUID IID_IXamlType_WinUI3_t =
+        { 0xd24219df, 0x7ec9, 0x57f1, { 0xa2, 0x7b, 0x6a, 0xf2, 0x51, 0xd9, 0xc5, 0xbc } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IWeakReference_t =
+        { 0x00000037, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+
+    struct test_reflection_ct_common
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        void *slot6, *slot7;
+        HRESULT (WINAPI *get_FullName)( void *, HSTRING * );
+        void *slot9, *slot10, *slot11, *slot12, *slot13, *slot14, *slot15, *slot16, *slot17;
+    };
+    struct test_reflection_ct_uwp
+    {
+        struct test_reflection_ct_common head;
+        void *tail[6];
+    };
+    struct test_reflection_ct_winui
+    {
+        struct test_reflection_ct_common head;
+        HRESULT (WINAPI *get_Name)( void *, HSTRING * );
+        void *tail[5];
+    };
+    struct test_reflection_wrs
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetWeakReference)( void *, void ** );
+    };
+    struct test_reflection_wr
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *Resolve)( void *, REFIID, void ** );
+    };
+
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_helper)( UINT32 );
+    void (CDECL *p_stats)( UINT64 * );
+    static const GUID *ct_arms[] =
+    {
+        &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IXamlType_UWP_t,
+    };
+    UINT64 stats_before[4], stats_after[4];
+    const struct test_reflection_ct_uwp *uwp_vt;
+    const struct test_reflection_ct_winui *win_vt;
+    const struct test_reflection_wrs *wrs_vt;
+    const struct test_reflection_wr *wr_vt;
+    const struct test_reflection_wr *wr_vt2;
+    const struct test_reflection_wr *wr_vt3;
+    void *obj, *face, *face2, *win_face, *src_face, *wr, *wr1, *wr2, *wr3, *resolved;
+    void *ct_a, *ct_b, *ct_c, *obj2, *src_face2;
+    HSTRING hstr = NULL;
+    ULONG count, add1, rel1, rel2, i;
+    IID *iids;
+    TrustLevel level;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_helper = (void *)GetProcAddress( hmod, "uwp_test_xaml_reflection_helper" );
+    p_stats = (void *)GetProcAddress( hmod, "uwp_test_xaml_reflection_stats" );
+    ok( !!p_helper, "uwp_test_xaml_reflection_helper exported\n" );
+    ok( !!p_stats, "uwp_test_xaml_reflection_stats exported\n" );
+    if (!p_helper || !p_stats) return;
+
+    memset( stats_before, 0, sizeof(stats_before) );
+    p_stats( stats_before );
+
+    obj = p_helper( 0 );
+    ok( obj != NULL, "fresh cached type hook %p\n", obj );
+    if (!obj)
+    {
+        memset( stats_after, 0, sizeof(stats_after) );
+        p_stats( stats_after );
+        ok( stats_after[0] == stats_before[0] && stats_after[1] == stats_before[1],
+            "member plan counters untouched hits %llu/%llu misses %llu/%llu\n",
+            (unsigned long long)stats_after[0], (unsigned long long)stats_before[0],
+            (unsigned long long)stats_after[1], (unsigned long long)stats_before[1] );
+        return;
+    }
+
+    uwp_vt = *(const struct test_reflection_ct_uwp * const *)obj;
+    ok( uwp_vt && uwp_vt->head.QueryInterface && uwp_vt->head.AddRef &&
+        uwp_vt->head.Release && uwp_vt->head.GetIids &&
+        uwp_vt->head.GetRuntimeClassName && uwp_vt->head.GetTrustLevel &&
+        uwp_vt->head.slot6 && uwp_vt->head.slot7 &&
+        uwp_vt->head.get_FullName && uwp_vt->head.slot9 &&
+        uwp_vt->head.slot10 && uwp_vt->head.slot11 && uwp_vt->head.slot12 &&
+        uwp_vt->head.slot13 && uwp_vt->head.slot14 && uwp_vt->head.slot15 &&
+        uwp_vt->head.slot16 && uwp_vt->head.slot17,
+        "UWP cached-type vtbl slots 0..17 populated\n" );
+    ok( uwp_vt && uwp_vt->tail[0] && uwp_vt->tail[1] && uwp_vt->tail[2] &&
+        uwp_vt->tail[3] && uwp_vt->tail[4] && uwp_vt->tail[5],
+        "UWP cached-type vtbl slots 18..23 populated\n" );
+
+    for (i = 0; i < ARRAY_SIZE(ct_arms); i++)
+    {
+        face = (void *)0xdeadbeef;
+        hr = uwp_vt->head.QueryInterface( obj, ct_arms[i], &face );
+        ok( hr == S_OK && face == obj,
+            "cached type arm %lu hr %#lx face %p obj %p\n",
+            (unsigned long)i, hr, face, obj );
+        rel1 = (SUCCEEDED(hr) && face) ? uwp_vt->head.Release( face ) : 0;
+        ok( rel1 == 1, "cached type arm %lu release %lu\n", (unsigned long)i, rel1 );
+    }
+    face = (void *)0xdeadbeef;
+    hr = uwp_vt->head.QueryInterface( obj, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "cached type null-out QI hr %#lx\n", hr );
+
+    face = (void *)0xdeadbeef;
+    hr = uwp_vt->head.QueryInterface( obj, &IID_IXamlType_WinUI3_t, &face );
+    ok( hr == S_OK && face && (size_t)((BYTE *)face - (BYTE *)obj) == sizeof(void *),
+        "cached WinUI3 face hr %#lx offset %lu (slot 1)\n",
+        hr, face ? (unsigned long)((BYTE *)face - (BYTE *)obj) : 0UL );
+    win_face = face;
+    win_vt = (SUCCEEDED(hr) && win_face) ?
+             *(const struct test_reflection_ct_winui * const *)win_face : NULL;
+    ok( win_vt && win_vt->head.QueryInterface && win_vt->head.AddRef &&
+        win_vt->head.Release && win_vt->head.GetIids &&
+        win_vt->head.GetRuntimeClassName && win_vt->head.GetTrustLevel &&
+        win_vt->head.get_FullName && win_vt->get_Name && win_vt->tail[0] &&
+        win_vt->tail[1] && win_vt->tail[2] && win_vt->tail[3] && win_vt->tail[4],
+        "WinUI3 cached-type vtbl slots populated\n" );
+    ok( win_vt && (const void *)win_vt != (const void *)uwp_vt,
+        "WinUI3 vtbl distinct from UWP vtbl\n" );
+
+    if (win_vt)
+    {
+        /* Cross-face QI from the WinUI3 slot must return the same canonical
+         * primary slot for IUnknown/UWP and the WinUI3 slot for its own IID. */
+        face2 = (void *)0xdeadbeef;
+        hr = win_vt->head.QueryInterface( win_face, &IID_IUnknown, &face2 );
+        ok( hr == S_OK && face2 == obj, "win face IUnknown hr %#lx face %p obj %p\n",
+            hr, face2, obj );
+        rel1 = (SUCCEEDED(hr) && face2) ? uwp_vt->head.Release( face2 ) : 0;
+        ok( rel1 == 2, "win face IUnknown release %lu\n", rel1 );
+        face2 = (void *)0xdeadbeef;
+        hr = win_vt->head.QueryInterface( win_face, &IID_IXamlType_UWP_t, &face2 );
+        ok( hr == S_OK && face2 == obj, "win face UWP IID hr %#lx face %p obj %p\n",
+            hr, face2, obj );
+        rel1 = (SUCCEEDED(hr) && face2) ? uwp_vt->head.Release( face2 ) : 0;
+        ok( rel1 == 2, "win face UWP IID release %lu\n", rel1 );
+        face2 = (void *)0xdeadbeef;
+        hr = win_vt->head.QueryInterface( win_face, &IID_IXamlType_WinUI3_t, &face2 );
+        ok( hr == S_OK && face2 == win_face, "win face WinUI3 IID hr %#lx face %p win %p\n",
+            hr, face2, win_face );
+        rel1 = (SUCCEEDED(hr) && face2) ? win_vt->head.Release( face2 ) : 0;
+        ok( rel1 == 2, "win face WinUI3 IID release %lu\n", rel1 );
+        face2 = (void *)0xdeadbeef;
+        hr = win_vt->head.QueryInterface( win_face, &IID_IWeakReferenceSource_t, &face2 );
+        ok( hr == S_OK && face2 &&
+            (size_t)((BYTE *)face2 - (BYTE *)obj) == 2 * sizeof(void *),
+            "win face weak source hr %#lx offset %lu\n",
+            hr, face2 ? (unsigned long)((BYTE *)face2 - (BYTE *)obj) : 0UL );
+        rel1 = (SUCCEEDED(hr) && face2) ?
+               (*(const struct test_reflection_wrs * const *)face2)->Release( face2 ) : 0;
+        ok( rel1 == 2, "win face weak source release %lu\n", rel1 );
+
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = win_vt->head.GetIids( win_face, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL,
+            "win face GetIids hr %#lx count %lu iids %p\n", hr, count, (void *)iids );
+        hstr = NULL;
+        hr = win_vt->head.GetRuntimeClassName( win_face, &hstr );
+        {
+            const WCHAR *raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+            ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Markup.IXamlType" ),
+                "win face RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+        }
+        if (hstr) WindowsDeleteString( hstr );
+        level = (TrustLevel)0xdeadbeef;
+        hr = win_vt->head.GetTrustLevel( win_face, &level );
+        ok( hr == S_OK && level == BaseTrust, "win face TL hr %#lx level %d\n", hr, level );
+        hstr = NULL;
+        hr = win_vt->head.get_FullName( win_face, &hstr );
+        {
+            const WCHAR *raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+            ok( hr == S_OK && raw && !wcscmp( raw, L"Wine.Test.TypeProbe" ),
+                "win face FullName hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+        }
+        if (hstr) WindowsDeleteString( hstr );
+        hstr = NULL;
+        hr = win_vt->get_Name( win_face, &hstr );
+        {
+            const WCHAR *raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+            ok( hr == S_OK && raw && !wcscmp( raw, L"TypeProbe" ),
+                "win face Name hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+        }
+        if (hstr) WindowsDeleteString( hstr );
+
+        rel1 = win_vt->head.Release( win_face );
+        ok( rel1 == 1, "win face final release %lu\n", rel1 );
+    }
+
+    /* UWP face: GetIids empty quirks, RCN/TL and FullName dispatch. */
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = uwp_vt->head.GetIids( obj, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL,
+        "cached type GetIids hr %#lx count %lu iids %p\n", hr, count, (void *)iids );
+    hstr = NULL;
+    hr = uwp_vt->head.GetRuntimeClassName( obj, &hstr );
+    {
+        const WCHAR *raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+        ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Markup.IXamlType" ),
+            "cached type RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    }
+    if (hstr) WindowsDeleteString( hstr );
+    level = (TrustLevel)0xdeadbeef;
+    hr = uwp_vt->head.GetTrustLevel( obj, &level );
+    ok( hr == S_OK && level == BaseTrust, "cached type TL hr %#lx level %d\n", hr, level );
+    hstr = NULL;
+    hr = uwp_vt->head.get_FullName( obj, &hstr );
+    {
+        const WCHAR *raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+        ok( hr == S_OK && raw && !wcscmp( raw, L"Wine.Test.TypeProbe" ),
+            "cached type FullName hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    }
+    if (hstr) WindowsDeleteString( hstr );
+
+    /* Tracker and unknown IIDs decline (no tracker arm), out cleared. */
+    face = (void *)0xdeadbeef;
+    hr = uwp_vt->head.QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "cached type tracker decline hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = uwp_vt->head.QueryInterface( obj, &IID_IMarshal, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "cached type unknown QI hr %#lx face %p\n", hr, face );
+
+    add1 = uwp_vt->head.AddRef( obj );
+    rel1 = uwp_vt->head.Release( obj );
+    ok( add1 == 2 && rel1 == 1, "cached type refs %lu/%lu\n", add1, rel1 );
+
+    /* Weak source slot (leading slot 2): cross-face QI and weak lifecycle. */
+    face = (void *)0xdeadbeef;
+    hr = uwp_vt->head.QueryInterface( obj, &IID_IWeakReferenceSource_t, &face );
+    ok( hr == S_OK && face && (size_t)((BYTE *)face - (BYTE *)obj) == 2 * sizeof(void *),
+        "cached weak source face hr %#lx offset %lu\n",
+        hr, face ? (unsigned long)((BYTE *)face - (BYTE *)obj) : 0UL );
+    src_face = face;
+    wrs_vt = (SUCCEEDED(hr) && src_face) ?
+             *(const struct test_reflection_wrs * const *)src_face : NULL;
+    ok( wrs_vt && wrs_vt->QueryInterface && wrs_vt->AddRef &&
+        wrs_vt->Release && wrs_vt->GetWeakReference,
+        "weak-source vtbl slots populated\n" );
+
+    if (wrs_vt && src_face)
+    {
+        face2 = (void *)0xdeadbeef;
+        hr = wrs_vt->QueryInterface( src_face, &IID_IUnknown, &face2 );
+        ok( hr == S_OK && face2 == obj, "wrs IUnknown hr %#lx face %p obj %p\n",
+            hr, face2, obj );
+        rel1 = (SUCCEEDED(hr) && face2) ? uwp_vt->head.Release( face2 ) : 0;
+        ok( rel1 == 2, "wrs IUnknown release %lu\n", rel1 );
+        face2 = (void *)0xdeadbeef;
+        hr = wrs_vt->QueryInterface( src_face, &IID_IXamlType_UWP_t, &face2 );
+        ok( hr == S_OK && face2 == obj, "wrs UWP IID hr %#lx face %p obj %p\n",
+            hr, face2, obj );
+        rel1 = (SUCCEEDED(hr) && face2) ? uwp_vt->head.Release( face2 ) : 0;
+        ok( rel1 == 2, "wrs UWP IID release %lu\n", rel1 );
+        face2 = (void *)0xdeadbeef;
+        hr = wrs_vt->QueryInterface( src_face, &IID_IXamlType_WinUI3_t, &face2 );
+        ok( hr == S_OK && face2 && (size_t)((BYTE *)face2 - (BYTE *)obj) == sizeof(void *),
+            "wrs WinUI3 IID hr %#lx offset %lu\n",
+            hr, face2 ? (unsigned long)((BYTE *)face2 - (BYTE *)obj) : 0UL );
+        rel1 = (SUCCEEDED(hr) && face2) ?
+               (*(const struct test_reflection_ct_winui * const *)face2)->head.Release( face2 ) : 0;
+        ok( rel1 == 2, "wrs WinUI3 IID release %lu\n", rel1 );
+        face2 = (void *)0xdeadbeef;
+        hr = wrs_vt->QueryInterface( src_face, &IID_IWeakReferenceSource_t, &face2 );
+        ok( hr == S_OK && face2 == src_face, "wrs weak source IID hr %#lx face %p src %p\n",
+            hr, face2, src_face );
+        rel1 = (SUCCEEDED(hr) && face2) ? wrs_vt->Release( face2 ) : 0;
+        ok( rel1 == 2, "wrs weak source IID release %lu\n", rel1 );
+        face2 = (void *)0xdeadbeef;
+        hr = wrs_vt->QueryInterface( src_face, &IID_IReferenceTracker_wine, &face2 );
+        ok( hr == E_NOINTERFACE && face2 == NULL,
+            "wrs tracker decline hr %#lx face %p\n", hr, face2 );
+
+        wr = NULL;
+        hr = wrs_vt->GetWeakReference( src_face, &wr );
+        ok( hr == S_OK && wr != NULL, "GetWeakReference hr %#lx wr %p\n", hr, wr );
+        wr_vt = (SUCCEEDED(hr) && wr) ?
+                *(const struct test_reflection_wr * const *)wr : NULL;
+        ok( wr_vt && wr_vt->QueryInterface && wr_vt->AddRef &&
+            wr_vt->Release && wr_vt->Resolve,
+            "weak-ref vtbl slots populated\n" );
+        if (wr_vt && wr)
+        {
+            face2 = (void *)0xdeadbeef;
+            hr = wr_vt->QueryInterface( wr, &IID_IUnknown, &face2 );
+            ok( hr == S_OK && face2 == wr, "wr IUnknown hr %#lx face %p wr %p\n",
+                hr, face2, wr );
+            rel1 = (SUCCEEDED(hr) && face2) ? wr_vt->Release( face2 ) : 0;
+            ok( rel1 == 1, "wr IUnknown release %lu\n", rel1 );
+            face2 = (void *)0xdeadbeef;
+            hr = wr_vt->QueryInterface( wr, &IID_IWeakReference_t, &face2 );
+            ok( hr == S_OK && face2 == wr, "wr IWeakReference hr %#lx face %p wr %p\n",
+                hr, face2, wr );
+            rel1 = (SUCCEEDED(hr) && face2) ? wr_vt->Release( face2 ) : 0;
+            ok( rel1 == 1, "wr IWeakReference release %lu\n", rel1 );
+            face2 = (void *)0xdeadbeef;
+            hr = wr_vt->QueryInterface( wr, &IID_IInspectable, &face2 );
+            ok( hr == E_NOINTERFACE && face2 == NULL,
+                "wr IInspectable decline hr %#lx face %p\n", hr, face2 );
+            face2 = (void *)0xdeadbeef;
+            hr = wr_vt->QueryInterface( wr, &IID_IReferenceTracker_wine, &face2 );
+            ok( hr == E_NOINTERFACE && face2 == NULL,
+                "wr tracker decline hr %#lx face %p\n", hr, face2 );
+            face2 = (void *)0xdeadbeef;
+            hr = wr_vt->QueryInterface( wr, &IID_IMarshal, &face2 );
+            ok( hr == E_NOINTERFACE && face2 == NULL,
+                "wr unknown QI hr %#lx face %p\n", hr, face2 );
+            hr = wr_vt->QueryInterface( wr, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "wr null-out QI hr %#lx\n", hr );
+            add1 = wr_vt->AddRef( wr );
+            rel1 = wr_vt->Release( wr );
+            ok( add1 == 2 && rel1 == 1, "wr refs %lu/%lu\n", add1, rel1 );
+
+            resolved = (void *)0xdeadbeef;
+            hr = wr_vt->Resolve( wr, &IID_IUnknown, &resolved );
+            ok( hr == S_OK && resolved == obj,
+                "wr Resolve IUnknown hr %#lx resolved %p obj %p\n", hr, resolved, obj );
+            rel1 = (SUCCEEDED(hr) && resolved) ? uwp_vt->head.Release( resolved ) : 0;
+            ok( rel1 == 2, "wr Resolve IUnknown release %lu\n", rel1 );
+            resolved = (void *)0xdeadbeef;
+            hr = wr_vt->Resolve( wr, &IID_IXamlType_UWP_t, &resolved );
+            ok( hr == S_OK && resolved == obj,
+                "wr Resolve UWP hr %#lx resolved %p obj %p\n", hr, resolved, obj );
+            rel1 = (SUCCEEDED(hr) && resolved) ? uwp_vt->head.Release( resolved ) : 0;
+            ok( rel1 == 2, "wr Resolve UWP release %lu\n", rel1 );
+            resolved = (void *)0xdeadbeef;
+            hr = wr_vt->Resolve( wr, &IID_IXamlType_WinUI3_t, &resolved );
+            ok( hr == S_OK && resolved &&
+                (size_t)((BYTE *)resolved - (BYTE *)obj) == sizeof(void *),
+                "wr Resolve WinUI3 hr %#lx offset %lu\n",
+                hr, resolved ? (unsigned long)((BYTE *)resolved - (BYTE *)obj) : 0UL );
+            rel1 = (SUCCEEDED(hr) && resolved) ?
+                   (*(const struct test_reflection_ct_winui * const *)resolved)->head.Release( resolved ) : 0;
+            ok( rel1 == 2, "wr Resolve WinUI3 release %lu\n", rel1 );
+            resolved = (void *)0xdeadbeef;
+            hr = wr_vt->Resolve( wr, &IID_IMarshal, &resolved );
+            ok( hr == E_NOINTERFACE && resolved == NULL,
+                "wr Resolve unknown hr %#lx resolved %p\n", hr, resolved );
+            hr = wr_vt->Resolve( wr, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "wr Resolve null-out hr %#lx\n", hr );
+        }
+
+        rel1 = wrs_vt->Release( src_face );
+        ok( rel1 == 1, "weak source final release %lu\n", rel1 );
+        rel1 = uwp_vt->head.Release( obj );
+        ok( rel1 == 0, "cached type final release (destroy) %lu\n", rel1 );
+
+        if (wr_vt && wr)
+        {
+            resolved = (void *)0xdeadbeef;
+            hr = wr_vt->Resolve( wr, &IID_IUnknown, &resolved );
+            ok( hr == S_OK && resolved == NULL,
+                "wr Resolve after death IUnknown hr %#lx resolved %p\n", hr, resolved );
+            resolved = (void *)0xdeadbeef;
+            hr = wr_vt->Resolve( wr, &IID_IXamlType_UWP_t, &resolved );
+            ok( hr == S_OK && resolved == NULL,
+                "wr Resolve after death UWP hr %#lx resolved %p\n", hr, resolved );
+            face2 = (void *)0xdeadbeef;
+            hr = wr_vt->QueryInterface( wr, &IID_IWeakReference_t, &face2 );
+            ok( hr == S_OK && face2 == wr,
+                "wr still alive after death hr %#lx face %p wr %p\n", hr, face2, wr );
+            rel1 = (SUCCEEDED(hr) && face2) ? wr_vt->Release( face2 ) : 0;
+            ok( rel1 == 1, "wr after-death release %lu\n", rel1 );
+            rel1 = wr_vt->Release( wr );
+            ok( rel1 == 0, "wr final release %lu\n", rel1 );
+        }
+        else if (wr)
+        {
+            wrs_vt->Release( src_face );
+            uwp_vt->head.Release( obj );
+        }
+    }
+    else
+    {
+        uwp_vt->head.Release( obj );
+    }
+
+    /* Weak control shared across two/three weak refs: release while target is
+     * alive, re-acquire from the existing control, then target death clears
+     * obj to NULL and the last weak release frees the control. */
+    obj2 = p_helper( 0 );
+    ok( obj2 != NULL, "second fresh cached type hook %p\n", obj2 );
+    if (obj2)
+    {
+        const struct test_reflection_ct_uwp *uwp_vt2;
+        uwp_vt2 = *(const struct test_reflection_ct_uwp * const *)obj2;
+        src_face2 = (void *)0xdeadbeef;
+        hr = uwp_vt2->head.QueryInterface( obj2, &IID_IWeakReferenceSource_t, &src_face2 );
+        ok( hr == S_OK && src_face2, "second weak source QI hr %#lx face %p\n",
+            hr, src_face2 );
+        if (SUCCEEDED(hr) && src_face2)
+        {
+            const struct test_reflection_wrs *wrs_vt2;
+            wrs_vt2 = *(const struct test_reflection_wrs * const *)src_face2;
+            wr1 = wr2 = wr3 = NULL;
+            hr = wrs_vt2->GetWeakReference( src_face2, &wr1 );
+            ok( hr == S_OK && wr1 != NULL, "wr1 hook hr %#lx wr %p\n", hr, wr1 );
+            hr = wrs_vt2->GetWeakReference( src_face2, &wr2 );
+            ok( hr == S_OK && wr2 != NULL && wr2 != wr1,
+                "wr2 hook hr %#lx wr %p wr1 %p\n", hr, wr2, wr1 );
+            wr_vt = wr1 ? *(const struct test_reflection_wr * const *)wr1 : NULL;
+            wr_vt2 = wr2 ? *(const struct test_reflection_wr * const *)wr2 : NULL;
+            if (wr_vt && wr_vt2)
+            {
+                resolved = (void *)0xdeadbeef;
+                hr = wr_vt->Resolve( wr1, &IID_IUnknown, &resolved );
+                ok( hr == S_OK && resolved == obj2,
+                    "wr1 alive Resolve hr %#lx resolved %p obj %p\n", hr, resolved, obj2 );
+                rel1 = (SUCCEEDED(hr) && resolved) ? uwp_vt2->head.Release( resolved ) : 0;
+                if (resolved) ok( rel1 == 2, "wr1 resolve release %lu\n", rel1 );
+            }
+            if (wr_vt)
+            {
+                rel1 = wr_vt->Release( wr1 );
+                ok( rel1 == 0, "wr1 early final release %lu\n", rel1 );
+            }
+            if (wr_vt2)
+            {
+                resolved = (void *)0xdeadbeef;
+                hr = wr_vt2->Resolve( wr2, &IID_IUnknown, &resolved );
+                ok( hr == S_OK && resolved == obj2,
+                    "wr2 alive Resolve hr %#lx resolved %p obj %p\n", hr, resolved, obj2 );
+                rel1 = (SUCCEEDED(hr) && resolved) ? uwp_vt2->head.Release( resolved ) : 0;
+                if (resolved) ok( rel1 == 2, "wr2 resolve release %lu\n", rel1 );
+            }
+            hr = wrs_vt2->GetWeakReference( src_face2, &wr3 );
+            ok( hr == S_OK && wr3 != NULL && wr3 != wr2,
+                "wr3 after wr1 release hr %#lx wr %p\n", hr, wr3 );
+            wr_vt3 = wr3 ? *(const struct test_reflection_wr * const *)wr3 : NULL;
+            if (wr_vt3)
+            {
+                resolved = (void *)0xdeadbeef;
+                hr = wr_vt3->Resolve( wr3, &IID_IUnknown, &resolved );
+                ok( hr == S_OK && resolved == obj2,
+                    "wr3 alive Resolve hr %#lx resolved %p obj %p\n", hr, resolved, obj2 );
+                rel1 = (SUCCEEDED(hr) && resolved) ? uwp_vt2->head.Release( resolved ) : 0;
+                if (resolved) ok( rel1 == 2, "wr3 resolve release %lu\n", rel1 );
+            }
+            rel1 = wrs_vt2->Release( src_face2 );
+            ok( rel1 == 1, "second weak source release %lu\n", rel1 );
+            rel1 = uwp_vt2->head.Release( obj2 );
+            ok( rel1 == 0, "second cached type destroy %lu\n", rel1 );
+            if (wr_vt2)
+            {
+                resolved = (void *)0xdeadbeef;
+                hr = wr_vt2->Resolve( wr2, &IID_IUnknown, &resolved );
+                ok( hr == S_OK && resolved == NULL, "wr2 after death hr %#lx res %p\n",
+                    hr, resolved );
+                rel1 = wr_vt2->Release( wr2 );
+                ok( rel1 == 0, "wr2 final release %lu\n", rel1 );
+            }
+            if (wr_vt3)
+            {
+                resolved = (void *)0xdeadbeef;
+                hr = wr_vt3->Resolve( wr3, &IID_IUnknown, &resolved );
+                ok( hr == S_OK && resolved == NULL, "wr3 after death hr %#lx res %p\n",
+                    hr, resolved );
+                rel1 = wr_vt3->Release( wr3 );
+                ok( rel1 == 0, "wr3 final release %lu\n", rel1 );
+            }
+        }
+        else
+        {
+            uwp_vt2->head.Release( obj2 );
+        }
+    }
+
+    /* Cache path: the meta cache holds its own core reference, so releasing
+     * caller references keeps the cached object alive and re-queryable. */
+    ct_a = p_helper( 1 );
+    ct_b = p_helper( 1 );
+    ok( ct_a != NULL && ct_a == ct_b, "cached meta type hook %p/%p\n", ct_a, ct_b );
+    if (ct_a)
+    {
+        const struct test_reflection_ct_uwp *mt_vt;
+        mt_vt = *(const struct test_reflection_ct_uwp * const *)ct_a;
+        rel1 = mt_vt->head.Release( ct_a );
+        rel2 = ct_b ? mt_vt->head.Release( ct_b ) : 0;
+        ok( rel1 == rel2 + 1 && rel2 >= 1,
+            "cached meta releases %lu/%lu (cache keeps a core ref)\n", rel1, rel2 );
+        ct_c = p_helper( 1 );
+        ok( ct_c == ct_a, "cached meta type survives caller releases %p/%p\n", ct_c, ct_a );
+        if (ct_c)
+        {
+            face = (void *)0xdeadbeef;
+            hr = mt_vt->head.QueryInterface( ct_c, &IID_IXamlType_UWP_t, &face );
+            ok( hr == S_OK && face == ct_c, "cached meta UWP QI hr %#lx face %p\n",
+                hr, face );
+            if (SUCCEEDED(hr) && face) mt_vt->head.Release( face );
+            face = (void *)0xdeadbeef;
+            hr = mt_vt->head.QueryInterface( ct_c, &IID_IXamlType_WinUI3_t, &face );
+            ok( hr == S_OK && face &&
+                (size_t)((BYTE *)face - (BYTE *)ct_c) == sizeof(void *),
+                "cached meta WinUI3 QI hr %#lx offset %lu\n",
+                hr, face ? (unsigned long)((BYTE *)face - (BYTE *)ct_c) : 0UL );
+            if (SUCCEEDED(hr) && face)
+                (*(const struct test_reflection_ct_winui * const *)face)->head.Release( face );
+            rel1 = mt_vt->head.Release( ct_c );
+            ok( rel1 >= 1, "cached meta final caller release %lu\n", rel1 );
+        }
+    }
+
+    memset( stats_after, 0, sizeof(stats_after) );
+    p_stats( stats_after );
+    ok( stats_after[0] == stats_before[0] && stats_after[1] == stats_before[1] &&
+        stats_after[2] == stats_before[2] && stats_after[3] == stats_before[3],
+        "reflection QI/weak ops must not touch member plan counters "
+        "hits %llu/%llu misses %llu/%llu getmember %llu/%llu ok %llu/%llu\n",
+        (unsigned long long)stats_after[0], (unsigned long long)stats_before[0],
+        (unsigned long long)stats_after[1], (unsigned long long)stats_before[1],
+        (unsigned long long)stats_after[2], (unsigned long long)stats_before[2],
+        (unsigned long long)stats_after[3], (unsigned long long)stats_before[3] );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -20488,6 +21029,7 @@ START_TEST(xaml)
     test_WinrtCoreDpAuxArgs();
     test_WinrtCoreCoreWindowWrapper();
     test_WinrtCoreClassFactoryFamily();
+    test_WinrtCoreReflectionQi();
 
     RoUninitialize();
 }

@@ -1270,6 +1270,106 @@ static void xaml_ct_weak_ctrl_release( struct xaml_ct_weak_ctrl *ctrl )
         free( ctrl );
 }
 
+/* Phase D7: trailing winrt_object cores behind the frozen cached-type and
+ * weak-reference layouts.  The leading raw vtbl slots keep their historical
+ * offsets and the core lives after the unchanged struct, so no layout change
+ * reaches uwp_xbf.h. */
+struct xaml_ct_object
+{
+    struct xaml_cached_type type;
+    struct winrt_obj core;
+};
+
+struct xaml_ct_weak_ref_object
+{
+    struct xaml_ct_weak_ref wr;
+    struct winrt_obj core;
+};
+
+static const struct winrt_flat_face_entry xaml_cached_type_faces[] =
+{
+    { &IID_IXamlType_UWP_g, offsetof( struct xaml_cached_type, lpVtbl ) },
+    { &IID_IXamlType_WinUI3_g, offsetof( struct xaml_cached_type, lpVtbl_winui3 ) },
+    { &IID_IWeakReferenceSource_local, offsetof( struct xaml_cached_type, lpVtbl_weak_src ) },
+};
+/* The legacy cached-type QI has no tracker arm; keep declining it explicitly. */
+static const GUID *const xaml_cached_type_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+
+static void WINAPI xaml_cached_type_destroy( struct winrt_obj *obj )
+{
+    struct xaml_ct_object *o = CONTAINING_RECORD( obj, struct xaml_ct_object, core );
+    struct xaml_cached_type *t = &o->type;
+    struct xaml_ct_weak_ctrl *ctrl;
+
+    AcquireSRWLockExclusive( &g_ct_weak_lock );
+    ctrl = t->weak_ctrl;
+    t->weak_ctrl = NULL;
+    if (ctrl) ctrl->obj = NULL;
+    ReleaseSRWLockExclusive( &g_ct_weak_lock );
+    xaml_ct_weak_ctrl_release( ctrl );
+    free( t->full_name );
+    free( t->base_name );
+    free( o );
+}
+
+static const struct winrt_type xaml_cached_type_type =
+{
+    "Windows.UI.Xaml.Markup.IXamlType",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, /* activate */
+    xaml_cached_type_destroy,
+    xaml_cached_type_reject_iids, ARRAY_SIZE( xaml_cached_type_reject_iids ),
+    xaml_cached_type_faces, ARRAY_SIZE( xaml_cached_type_faces ),
+};
+
+static const struct winrt_flat_face_entry xaml_ct_weak_ref_faces[] =
+{
+    { &IID_IWeakReference_local, offsetof( struct xaml_ct_weak_ref, lpVtbl ) },
+};
+/* The weak reference is IUnknown-shaped only (no IInspectable arm) and has
+ * no tracker arm; reject both before the kernel's identity arms. */
+static const GUID *const xaml_ct_weak_ref_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+
+static void WINAPI xaml_ct_weak_ref_destroy( struct winrt_obj *obj )
+{
+    struct xaml_ct_weak_ref_object *o =
+        CONTAINING_RECORD( obj, struct xaml_ct_weak_ref_object, core );
+
+    xaml_ct_weak_ctrl_release( o->wr.ctrl );
+    free( o );
+}
+
+static const struct winrt_type xaml_ct_weak_ref_type =
+{
+    "Windows.Foundation.IWeakReference",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT,
+    NULL, /* activate */
+    xaml_ct_weak_ref_destroy,
+    xaml_ct_weak_ref_reject_iids, ARRAY_SIZE( xaml_ct_weak_ref_reject_iids ),
+    xaml_ct_weak_ref_faces, ARRAY_SIZE( xaml_ct_weak_ref_faces ),
+};
+
+static inline struct winrt_obj *xaml_ct_core_of( struct xaml_cached_type *t )
+{
+    return &CONTAINING_RECORD( t, struct xaml_ct_object, type )->core;
+}
+
+static inline struct xaml_ct_weak_ref_object *xaml_ct_wr_object( IWeakReference *iface )
+{
+    struct xaml_ct_weak_ref *wr =
+        CONTAINING_RECORD( iface, struct xaml_ct_weak_ref, lpVtbl );
+    return CONTAINING_RECORD( wr, struct xaml_ct_weak_ref_object, wr );
+}
+
 static inline struct xaml_cached_type *xaml_ct_from_uwp( void *iface )
 {
     return CONTAINING_RECORD( iface, struct xaml_cached_type, lpVtbl );
@@ -1288,106 +1388,56 @@ static inline struct xaml_cached_type *xaml_ct_from_weak_src( void *iface )
 static HRESULT WINAPI xaml_ct_QueryInterface( void *iface, REFIID iid, void **out )
 {
     struct xaml_cached_type *t = xaml_ct_from_uwp( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IXamlType_UWP_g ))
-    {
-        *out = &t->lpVtbl;
-        InterlockedIncrement( &t->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IXamlType_WinUI3_g ))
-    {
-        *out = &t->lpVtbl_winui3;
-        InterlockedIncrement( &t->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IWeakReferenceSource_local ))
-    {
-        *out = &t->lpVtbl_weak_src;
-        InterlockedIncrement( &t->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( xaml_ct_core_of( t ), iface, iid, out );
 }
 
 static ULONG WINAPI xaml_ct_AddRef( void *iface )
 {
-    return InterlockedIncrement( &xaml_ct_from_uwp( iface )->ref );
+    return winrt_obj_addref( xaml_ct_core_of( xaml_ct_from_uwp( iface ) ) );
 }
 
 static ULONG WINAPI xaml_ct_Release( void *iface )
 {
     /* Singleton-cached in xaml_meta_cache for process lifetime; ref stays >= 1 */
-    struct xaml_cached_type *t = xaml_ct_from_uwp( iface );
-    LONG r = InterlockedDecrement( &t->ref );
-    if (r == 0)
-    {
-        struct xaml_ct_weak_ctrl *ctrl;
-        AcquireSRWLockExclusive( &g_ct_weak_lock );
-        ctrl = t->weak_ctrl;
-        t->weak_ctrl = NULL;
-        if (ctrl) ctrl->obj = NULL;
-        ReleaseSRWLockExclusive( &g_ct_weak_lock );
-        xaml_ct_weak_ctrl_release( ctrl );
-        free( t->full_name );
-        free( t->base_name );
-        free( t );
-    }
-    return r;
+    return winrt_obj_release( xaml_ct_core_of( xaml_ct_from_uwp( iface ) ) );
 }
 
 static HRESULT WINAPI xaml_ct_winui3_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return xaml_ct_QueryInterface( &xaml_ct_from_winui3( iface )->lpVtbl, iid, out );
+    struct xaml_cached_type *t = xaml_ct_from_winui3( iface );
+    return winrt_obj_qi( xaml_ct_core_of( t ), iface, iid, out );
 }
 
 static ULONG WINAPI xaml_ct_winui3_AddRef( void *iface )
 {
-    return xaml_ct_AddRef( &xaml_ct_from_winui3( iface )->lpVtbl );
+    return winrt_obj_addref( xaml_ct_core_of( xaml_ct_from_winui3( iface ) ) );
 }
 
 static ULONG WINAPI xaml_ct_winui3_Release( void *iface )
 {
-    return xaml_ct_Release( &xaml_ct_from_winui3( iface )->lpVtbl );
+    return winrt_obj_release( xaml_ct_core_of( xaml_ct_from_winui3( iface ) ) );
 }
 
 static HRESULT WINAPI xaml_ct_wr_QI( IWeakReference *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IWeakReference_local ))
-    {
-        *out = iface;
-        InterlockedIncrement( &((struct xaml_ct_weak_ref *)iface)->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct xaml_ct_weak_ref_object *o = xaml_ct_wr_object( iface );
+    return winrt_obj_qi( &o->core, iface, iid, out );
 }
 
 static ULONG WINAPI xaml_ct_wr_AddRef( IWeakReference *iface )
 {
-    return InterlockedIncrement( &((struct xaml_ct_weak_ref *)iface)->ref );
+    return winrt_obj_addref( &xaml_ct_wr_object( iface )->core );
 }
 
 static ULONG WINAPI xaml_ct_wr_Release( IWeakReference *iface )
 {
-    struct xaml_ct_weak_ref *wr = (struct xaml_ct_weak_ref *)iface;
-    ULONG r = InterlockedDecrement( &wr->ref );
-    if (!r)
-    {
-        xaml_ct_weak_ctrl_release( wr->ctrl );
-        free( wr );
-    }
-    return r;
+    return winrt_obj_release( &xaml_ct_wr_object( iface )->core );
 }
 
 static HRESULT WINAPI xaml_ct_wr_Resolve( IWeakReference *iface, REFIID iid, IInspectable **out )
 {
-    struct xaml_ct_weak_ref *wr = (struct xaml_ct_weak_ref *)iface;
+    struct xaml_ct_weak_ref_object *o = xaml_ct_wr_object( iface );
+    struct xaml_ct_weak_ref *wr = &o->wr;
     struct xaml_cached_type *obj = NULL;
     HRESULT hr;
     if (!out) return E_POINTER;
@@ -1397,12 +1447,13 @@ static HRESULT WINAPI xaml_ct_wr_Resolve( IWeakReference *iface, REFIID iid, IIn
     obj = wr->ctrl->obj;
     if (obj)
     {
-        LONG cur = obj->ref;
+        struct winrt_obj *core = xaml_ct_core_of( obj );
+        LONG cur = core->refs;
         while (cur > 0)
         {
-            if (InterlockedCompareExchange( &obj->ref, cur + 1, cur ) == cur)
+            if (InterlockedCompareExchange( &core->refs, cur + 1, cur ) == cur)
                 break;
-            cur = obj->ref;
+            cur = core->refs;
         }
         if (cur <= 0) obj = NULL;
     }
@@ -1423,24 +1474,25 @@ static const struct IWeakReferenceVtbl xaml_ct_weak_ref_vtbl =
 
 static HRESULT WINAPI xaml_ct_wrs_QueryInterface( void *iface, REFIID iid, void **out )
 {
-    return xaml_ct_QueryInterface( &xaml_ct_from_weak_src( iface )->lpVtbl, iid, out );
+    struct xaml_cached_type *t = xaml_ct_from_weak_src( iface );
+    return winrt_obj_qi( xaml_ct_core_of( t ), iface, iid, out );
 }
 
 static ULONG WINAPI xaml_ct_wrs_AddRef( void *iface )
 {
-    return xaml_ct_AddRef( &xaml_ct_from_weak_src( iface )->lpVtbl );
+    return winrt_obj_addref( xaml_ct_core_of( xaml_ct_from_weak_src( iface ) ) );
 }
 
 static ULONG WINAPI xaml_ct_wrs_Release( void *iface )
 {
-    return xaml_ct_Release( &xaml_ct_from_weak_src( iface )->lpVtbl );
+    return winrt_obj_release( xaml_ct_core_of( xaml_ct_from_weak_src( iface ) ) );
 }
 
 static HRESULT WINAPI xaml_ct_wrs_GetWeakReference( void *iface, IWeakReference **out )
 {
     struct xaml_cached_type *t = xaml_ct_from_weak_src( iface );
     struct xaml_ct_weak_ctrl *ctrl;
-    struct xaml_ct_weak_ref *wr;
+    struct xaml_ct_weak_ref_object *wr;
     if (!out) return E_POINTER;
     *out = NULL;
     AcquireSRWLockExclusive( &g_ct_weak_lock );
@@ -1465,10 +1517,11 @@ static HRESULT WINAPI xaml_ct_wrs_GetWeakReference( void *iface, IWeakReference 
         xaml_ct_weak_ctrl_release( ctrl );
         return E_OUTOFMEMORY;
     }
-    wr->lpVtbl = &xaml_ct_weak_ref_vtbl;
-    wr->ref = 1;
-    wr->ctrl = ctrl;
-    *out = (IWeakReference *)wr;
+    wr->wr.lpVtbl = &xaml_ct_weak_ref_vtbl;
+    wr->wr.ref = 1;
+    wr->wr.ctrl = ctrl;
+    winrt_obj_init_flat( &wr->core, &xaml_ct_weak_ref_type, (void *)&wr->wr.lpVtbl );
+    *out = (IWeakReference *)&wr->wr;
     return S_OK;
 }
 
@@ -1663,15 +1716,16 @@ static const void *xaml_cached_type_winui3_vtbl[] =
 
 static struct xaml_cached_type *xaml_cached_type_create( const WCHAR *full_name, WORD xbf_id )
 {
-    struct xaml_cached_type *t = calloc( 1, sizeof(*t) );
+    struct xaml_ct_object *o = calloc( 1, sizeof(*o) );
+    struct xaml_cached_type *t = o ? &o->type : NULL;
     const WCHAR *dot;
-    if (!t) return NULL;
+    if (!o) return NULL;
     t->lpVtbl = xaml_cached_type_uwp_vtbl;
     t->lpVtbl_winui3 = xaml_cached_type_winui3_vtbl;
     t->lpVtbl_weak_src = xaml_cached_type_wrs_vtbl;
     t->ref = 1;
     t->full_name = wcsdup( full_name );
-    if (!t->full_name) { free( t ); return NULL; }
+    if (!t->full_name) { free( o ); return NULL; }
     dot = wcsrchr( t->full_name, '.' );
     t->short_name = dot ? dot + 1 : t->full_name;
     t->xbf_type_id = xbf_id;
@@ -1681,6 +1735,7 @@ static struct xaml_cached_type *xaml_cached_type_create( const WCHAR *full_name,
         if (xaml_winmd_get_base_type( full_name, base, ARRAY_SIZE(base), &abstract ) && base[0])
             t->base_name = wcsdup( base );
     }
+    winrt_obj_init_flat( &o->core, &xaml_cached_type_type, (void *)&t->lpVtbl );
     return t;
 }
 
@@ -1730,7 +1785,7 @@ static HRESULT xaml_metadata_cache_get_type( const WCHAR *full_name, void **out 
         if (e->full_name_hash == hash && uwp_wstr_equal( e->full_name, full_name ) && e->builtin_type)
         {
             ct = e->builtin_type;
-            InterlockedIncrement( &ct->ref );
+            winrt_obj_addref( xaml_ct_core_of( ct ) );
             ReleaseSRWLockShared( &xaml_meta_cache_lock );
             *out = ct;
             return S_OK;
@@ -1745,7 +1800,7 @@ static HRESULT xaml_metadata_cache_get_type( const WCHAR *full_name, void **out 
         if (!e->builtin_type)
             e->builtin_type = xaml_cached_type_create( full_name, e->xbf_type_id );
         ct = e->builtin_type;
-        if (ct) InterlockedIncrement( &ct->ref );
+        if (ct) winrt_obj_addref( xaml_ct_core_of( ct ) );
     }
     ReleaseSRWLockExclusive( &xaml_meta_cache_lock );
 
@@ -1826,4 +1881,32 @@ BOOL uwp_test_cached_xaml_type_qis( const WCHAR *full_name, REFIID iid )
     if (qi) IInspectable_Release( (IInspectable *)qi );
     IInspectable_Release( (IInspectable *)type );
     return SUCCEEDED(hr) && qi != NULL;
+}
+
+/* Phase D7 test hook: instantiate a cached IXamlType for the parity tests.
+ * kind 0 returns a fresh (uncached) object with one caller-owned ref so its
+ * final Release exercises destroy/weak-ctrl cleanup; kind 1 returns the cached
+ * IXamlType for SplitView with one caller-owned ref. */
+void * WINAPI uwp_test_xaml_reflection_helper( UINT32 kind )
+{
+    if (kind == 0)
+        return xaml_cached_type_create( L"Wine.Test.TypeProbe", 0 );
+    if (kind == 1)
+    {
+        void *type = NULL;
+        if (SUCCEEDED( xaml_metadata_cache_get_type( L"Windows.UI.Xaml.Controls.SplitView", &type ) ))
+            return type;
+    }
+    return NULL;
+}
+
+/* Phase D7 test hook: member plan cache/counter snapshot (untouched by the
+ * cached-type/weak-reference flat cores). */
+void uwp_test_xaml_reflection_stats( UINT64 *out )
+{
+    if (!out) return;
+    out[0] = xaml_dispatch_stats.set_member_plan_hits;
+    out[1] = xaml_dispatch_stats.set_member_plan_misses;
+    out[2] = xaml_dispatch_stats.set_member_getmember_calls;
+    out[3] = xaml_dispatch_stats.set_member_getmember_ok;
 }

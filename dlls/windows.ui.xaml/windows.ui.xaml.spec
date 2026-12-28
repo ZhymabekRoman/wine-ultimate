@@ -140,3 +140,6 @@
 @ stdcall uwp_test_class_factory_from_any(ptr)
 @ stdcall uwp_test_class_factory_state(ptr ptr)
 @ stdcall uwp_test_class_factory_flags(wstr ptr)
+# test hooks: reflection cached-type flat core and member plan cache counters (Phase D7)
+@ stdcall uwp_test_xaml_reflection_helper(long)
+@ stdcall uwp_test_xaml_reflection_stats(ptr)
