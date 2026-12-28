@@ -18536,6 +18536,194 @@ static void test_ElementQiMapDescriptorTable(void)
     }
 }
 
+/* Phase E2: GetIids enumeration parity after unifying fixed-face metadata,
+ * dedupe helper and special arms.  Pins the exact fixed-prefix order, map
+ * enumeration dedupe, guard/partial entries, ThemeShadow/Viewbox/visual tails
+ * and tracker membership without changing runtime lists or ownership. */
+static void test_ElementGetIidsParity(void)
+{
+    static const GUID fixed_order[] =
+    {
+        { 0x5c526665, 0xf60e, 0x4912, { 0xaf, 0x59, 0x5f, 0xe0, 0x68, 0x0f, 0x08, 0x9d } }, /* DO UWP */
+        { 0xe7beaee7, 0x160e, 0x50f7, { 0x87, 0x89, 0xd6, 0x34, 0x63, 0xf9, 0x79, 0xfa } }, /* DO WinUI */
+        { 0x676d0be9, 0xb65c, 0x41c6, { 0xba, 0x40, 0x58, 0xcf, 0x87, 0xf2, 0x01, 0xc1 } }, /* UIE UWP */
+        { 0xc3c01020, 0x320c, 0x5cf6, { 0x9d, 0x24, 0xd3, 0x96, 0xbb, 0xfa, 0x4d, 0x8b } }, /* UIE WinUI */
+        { 0x8f69b9e9, 0x1f00, 0x5834, { 0x9b, 0xf1, 0xa9, 0x25, 0x7b, 0xed, 0x39, 0xf0 } }, /* UIEProt WinUI3 */
+        { 0xa391d09b, 0x4a99, 0x4b7c, { 0x9d, 0x8d, 0x6f, 0xa5, 0xd0, 0x1f, 0x6f, 0xbf } }, /* FE UWP */
+        { 0xfe08f13d, 0xdc6a, 0x5495, { 0xad, 0x44, 0xc2, 0xd8, 0xd2, 0x18, 0x63, 0xb0 } }, /* FE WinUI */
+        { 0x857d6e8a, 0xd45a, 0x5c69, { 0xa9, 0x9c, 0xbf, 0x6a, 0x5c, 0x54, 0xfb, 0x38 } }, /* Control WinUI */
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } }, /* WeakSource */
+        { 0x11d3b13a, 0x180e, 0x4789, { 0xa8, 0xbe, 0x77, 0x12, 0x88, 0x28, 0x93, 0xe6 } }, /* Tracker wine */
+        { 0xf88a52af, 0x87d6, 0x4f58, { 0x87, 0x58, 0x55, 0xed, 0x42, 0xbd, 0xcc, 0xf3 } }, /* XamlRootNative */
+    };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IThemeShadow_local_t =
+        { 0x3eccad09, 0x7985, 0x5f39, { 0x8b, 0x62, 0x6c, 0x10, 0x69, 0x6d, 0xca, 0x6f } };
+    static const GUID IID_IViewbox_local_t =
+        { 0x510683e8, 0xd0fe, 0x5ef4, { 0x85, 0xbd, 0xe1, 0x13, 0x10, 0x76, 0xac, 0x22 } };
+    static const GUID IID_IUIE2_Style_t =
+        { 0x676d0bf9, 0xb66c, 0x41d6, { 0xba, 0x50, 0x58, 0xcf, 0x87, 0xf2, 0x01, 0xd1 } };
+    static const GUID IID_IDCompositionVisual_t =
+        { 0x4d93059d, 0x097b, 0x4651, { 0x9a, 0x60, 0xf0, 0xf2, 0x51, 0x16, 0xe2, 0xf3 } };
+    static const GUID IID_IDCompositionVisual2_t =
+        { 0xe8de1639, 0x4331, 0x4b26, { 0xbc, 0x5f, 0x6a, 0x32, 0x1d, 0x34, 0x7a, 0x85 } };
+    static const GUID g_iframe3_uwp =
+        { 0x648a2b4d, 0x53ca, 0x4b5a, { 0xaa, 0x8e, 0x3c, 0xc7, 0x44, 0x0f, 0x4a, 0x67 } };
+    static const GUID IID_IItemContainerMapping_t =
+        { 0x53c9f23a, 0xf25d, 0x446a, { 0x99, 0xb8, 0xc7, 0xae, 0xb8, 0x39, 0x05, 0x0f } };
+    static const GUID p_ITextBlock6_t =
+        { 0xce5eb4c8, 0x2f10, 0x4b88, { 0, 0, 0, 0, 0, 0, 0, 0 } };
+    static const GUID IID_ITextBlock6_UWP_t =
+        { 0x31816cd9, 0x0404, 0x410f, { 0x91, 0xec, 0x33, 0xb0, 0xa0, 0xbb, 0x92, 0xb2 } };
+    static const GUID p_IRichTextBlock6_t =
+        { 0x394b0030, 0x9f4e, 0x41e6, { 0, 0, 0, 0, 0, 0, 0, 0 } };
+    static const WCHAR *const classes[] =
+    {
+        L"Windows.UI.Xaml.Controls.ContentControl",
+        L"Windows.UI.Xaml.Controls.Frame",
+        L"Windows.UI.Xaml.Controls.Button",
+        L"Windows.UI.Xaml.Controls.NavigationView",
+        L"Microsoft.UI.Xaml.Controls.NavigationView",
+        L"Windows.UI.Xaml.Controls.TextBlock",
+        L"Windows.UI.Xaml.Controls.RichTextBlock",
+        L"Windows.UI.Xaml.Media.ThemeShadow",
+        L"Microsoft.UI.Xaml.Controls.Viewbox",
+        L"Windows.UI.Xaml.Controls.ScrollViewer",
+        L"Microsoft.UI.Xaml.Controls.TabView",
+        L"Windows.UI.Xaml.Controls.Grid",
+        L"Windows.UI.Xaml.Controls.MediaPlayerElement",
+    };
+    static const struct
+    {
+        const WCHAR *cls;
+        const GUID *must;
+        const GUID *must_not;
+        const char *what;
+    } guard_checks[] =
+    {
+        { L"Windows.UI.Xaml.Controls.Frame", &g_iframe3_uwp, &IID_IItemContainerMapping_t, "Frame IFrame3 list" },
+        { L"Windows.UI.Xaml.Controls.Button", &IID_IItemContainerMapping_t, &g_iframe3_uwp, "Button mapping list" },
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    HRESULT (WINAPI *create)( const WCHAR *, void ** ) = NULL;
+    unsigned int i;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    create = (void *)GetProcAddress( hmod, "uwp_element_create_typed" );
+    ok( !!create, "uwp_element_create_typed not exported\n" );
+    if (!create) return;
+
+    for (i = 0; i < ARRAY_SIZE(classes); i++)
+    {
+        void *inst = test_c1_create( create, classes[i], "getiids parity" );
+        const struct test_c1_face_vtbl *vt;
+        ULONG count = 0xdeadbeef, j, m;
+        IID *iids = (IID *)0xdeadbeef;
+        BOOL dup = FALSE, have_tracker = FALSE, have_tracker_target = FALSE;
+        BOOL have_theme = FALSE, have_viewbox = FALSE, have_v1 = FALSE, have_v2 = FALSE;
+        BOOL have_partial6 = FALSE, have_text6 = FALSE, have_rich6 = FALSE;
+        BOOL have_style = FALSE;
+
+        if (!inst) continue;
+        vt = *(const struct test_c1_face_vtbl * const *)inst;
+        hr = vt->GetIids( inst, &count, &iids );
+        ok( hr == S_OK && count > 11 && count < 1024 && iids != NULL &&
+            iids != (IID *)0xdeadbeef, "%s: GetIids hr %#lx count %lu iids %p.\n",
+            debugstr_w( classes[i] ), hr, (unsigned long)count, (void *)iids );
+        if (hr != S_OK || !iids || iids == (IID *)0xdeadbeef)
+        {
+            vt->Release( inst );
+            continue;
+        }
+        /* Exact fixed pre-map prefix order (11 entries, allocation quirk 12). */
+        for (j = 0; j < ARRAY_SIZE(fixed_order); j++)
+            ok( IsEqualGUID( &iids[j], &fixed_order[j] ),
+                "%s: fixed prefix %lu mismatch.\n", debugstr_w( classes[i] ), (unsigned long)j );
+
+        for (j = 0; j < count; j++)
+        {
+            void *face = (void *)0xdeadbeef;
+            if (IsEqualGUID( &iids[j], &IID_IReferenceTracker_wine )) have_tracker = TRUE;
+            if (IsEqualGUID( &iids[j], &IID_IReferenceTrackerTarget_t )) have_tracker_target = TRUE;
+            if (IsEqualGUID( &iids[j], &IID_IThemeShadow_local_t )) have_theme = TRUE;
+            if (IsEqualGUID( &iids[j], &IID_IViewbox_local_t )) have_viewbox = TRUE;
+            if (IsEqualGUID( &iids[j], &IID_IDCompositionVisual_t )) have_v1 = TRUE;
+            if (IsEqualGUID( &iids[j], &IID_IDCompositionVisual2_t )) have_v2 = TRUE;
+            if (IsEqualGUID( &iids[j], &p_ITextBlock6_t )) have_partial6 = TRUE;
+            if (IsEqualGUID( &iids[j], &IID_ITextBlock6_UWP_t )) have_text6 = TRUE;
+            if (IsEqualGUID( &iids[j], &p_IRichTextBlock6_t )) have_rich6 = TRUE;
+            if (IsEqualGUID( &iids[j], &IID_IUIE2_Style_t )) have_style = TRUE;
+            for (m = 0; m < j; m++)
+                if (IsEqualGUID( &iids[m], &iids[j] )) dup = TRUE;
+            hr = vt->QueryInterface( inst, &iids[j], &face );
+            ok( hr == S_OK && face != NULL && face != (void *)0xdeadbeef,
+                "%s: listed iid %lu QI hr %#lx face %p.\n", debugstr_w( classes[i] ),
+                (unsigned long)j, hr, face );
+            if (SUCCEEDED(hr) && face && face != (void *)0xdeadbeef)
+                test_c1_release_face( face );
+        }
+        ok( !dup, "%s: GetIids list contains duplicate IIDs.\n", debugstr_w( classes[i] ) );
+        ok( have_tracker, "%s: GetIids missing element tracker IID.\n", debugstr_w( classes[i] ) );
+        ok( !have_tracker_target, "%s: GetIids listed tracker target.\n", debugstr_w( classes[i] ) );
+        ok( have_partial6 && have_text6 && have_rich6,
+            "%s: GetIids partial/alias entries partial %d text6 %d rich6 %d.\n",
+            debugstr_w( classes[i] ), have_partial6, have_text6, have_rich6 );
+        ok( have_style, "%s: GetIids missing mapped IStyle alias.\n", debugstr_w( classes[i] ) );
+
+        /* Special tail arms: ContentControl carries the two visual faces last
+         * (no ThemeShadow/Viewbox bits); ThemeShadow/Viewbox add their faces. */
+        if (wcscmp( classes[i], L"Windows.UI.Xaml.Controls.ContentControl" ) == 0)
+        {
+            ok( have_v1 && have_v2 && count >= 2 &&
+                IsEqualGUID( &iids[count - 2], &IID_IDCompositionVisual_t ) &&
+                IsEqualGUID( &iids[count - 1], &IID_IDCompositionVisual2_t ),
+                "ContentControl visual tail v1 %d v2 %d last %s.\n",
+                have_v1, have_v2, count >= 2 ? "checked" : "short" );
+        }
+        if (wcscmp( classes[i], L"Windows.UI.Xaml.Media.ThemeShadow" ) == 0)
+            ok( have_theme, "ThemeShadow GetIids missing IThemeShadow.\n" );
+        if (wcscmp( classes[i], L"Microsoft.UI.Xaml.Controls.Viewbox" ) == 0)
+            ok( have_viewbox, "Viewbox GetIids missing IViewbox.\n" );
+
+        /* Null pointers keep the historical E_POINTER contract. */
+        hr = vt->GetIids( inst, NULL, NULL );
+        ok( hr == E_POINTER, "%s: GetIids NULL args hr %#lx.\n", debugstr_w( classes[i] ), hr );
+
+        CoTaskMemFree( iids );
+        vt->Release( inst );
+    }
+
+    /* Guarded map entries are listed/omitted exactly per guard. */
+    for (i = 0; i < ARRAY_SIZE(guard_checks); i++)
+    {
+        void *inst = test_c1_create( create, guard_checks[i].cls, guard_checks[i].what );
+        const struct test_c1_face_vtbl *vt;
+        ULONG count = 0, j;
+        IID *iids = NULL;
+        BOOL must = FALSE, must_not = FALSE;
+        if (!inst) continue;
+        vt = *(const struct test_c1_face_vtbl * const *)inst;
+        hr = vt->GetIids( inst, &count, &iids );
+        ok( hr == S_OK && iids != NULL, "%s: GetIids hr %#lx iids %p.\n",
+            guard_checks[i].what, hr, (void *)iids );
+        if (hr == S_OK && iids)
+        {
+            for (j = 0; j < count; j++)
+            {
+                if (IsEqualGUID( &iids[j], guard_checks[i].must )) must = TRUE;
+                if (IsEqualGUID( &iids[j], guard_checks[i].must_not )) must_not = TRUE;
+            }
+            ok( must, "%s: required IID not listed.\n", guard_checks[i].what );
+            ok( !must_not, "%s: declined guard IID was listed.\n", guard_checks[i].what );
+            CoTaskMemFree( iids );
+        }
+        vt->Release( inst );
+    }
+}
+
 /* Phase C3: element-backed interface vtbl slot-index/face-mapping freeze for
  * representative UIE/FE/Control/Brush/Popup/MenuFlyout/Storyboard/Animation/
  * Resources/Page/ScrollViewer faces.  Test-only parity: no vtbl arrays,
@@ -25089,6 +25277,7 @@ START_TEST(xaml)
     test_WinrtCoreLegacyFactoryRootHelpers();
     test_ElementQiMapParity();
     test_ElementQiMapDescriptorTable();
+    test_ElementGetIidsParity();
     test_ElementInterfaceVtblParity();
     test_WinrtCoreDpAuxArgs();
     test_WinrtCoreCoreWindowWrapper();

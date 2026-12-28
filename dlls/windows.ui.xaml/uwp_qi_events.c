@@ -1121,6 +1121,45 @@ static BOOL uwp_qi_slot_serves( const struct uwp_qi_slot *s, struct uwp_element 
     return ok;
 }
 
+extern const GUID IID_IUIElement_WinUI;
+extern const GUID IID_IFrameworkElement_WinUI;
+extern const GUID IID_IControl_WinUI;
+
+/* Phase E2: shared fixed pre-map face metadata used by both GetIids and the
+ * fixed-arm QI lookup.  Keep the exact historical GetIids order and the
+ * fixed[12]-capacity allocation quirk (11 fixed IIDs + one allocation slot). */
+static const GUID uwp_qi_iid_uie_protected_winui3 =
+    { 0x8f69b9e9, 0x1f00, 0x5834, { 0x9b, 0xf1, 0xa9, 0x25, 0x7b, 0xed, 0x39, 0xf0 } };
+static const GUID uwp_qi_iid_theme_shadow =
+    { 0x3eccad09, 0x7985, 0x5f39, { 0x8b, 0x62, 0x6c, 0x10, 0x69, 0x6d, 0xca, 0x6f } };
+static const GUID uwp_qi_iid_viewbox =
+    { 0x510683e8, 0xd0fe, 0x5ef4, { 0x85, 0xbd, 0xe1, 0x13, 0x10, 0x76, 0xac, 0x22 } };
+static const GUID *const uwp_qi_getiids_fixed[] =
+{
+    &IID_IDependencyObject_UWP,
+    &IID_IDependencyObject_WinUI,
+    &IID_IUIElement_UWP,
+    &IID_IUIElement_WinUI,
+    &uwp_qi_iid_uie_protected_winui3,
+    &IID_IFrameworkElement_UWP,
+    &IID_IFrameworkElement_WinUI,
+    &IID_IControl_WinUI,
+    &IID_IWeakReferenceSource_local,
+    &IID_IReferenceTracker_wine,
+    &IID_IXamlRootNative,
+};
+#define UWP_QI_GETIIDS_FIXED_CAP 12 /* historical fixed[12] allocation capacity */
+
+static BOOL uwp_qi_getiids_add_unique( IID *arr, ULONG *filled, const GUID *iid )
+{
+    ULONG j;
+
+    for (j = 0; j < *filled; j++)
+        if (IsEqualGUID( &arr[j], iid )) return FALSE;
+    arr[(*filled)++] = *iid;
+    return TRUE;
+}
+
 /* w125: element_GetIids must return the element's REAL served-face list.
  * .NET Native interop caches RCW projected casts from IInspectable::GetIids;
  * the old hardcoded 3-IID stub {IReferenceTracker, IWeakReferenceSource, IGrid}
@@ -1130,28 +1169,9 @@ static BOOL uwp_qi_slot_serves( const struct uwp_qi_slot *s, struct uwp_element 
  * the fixed pre-map faces. */
 HRESULT uwp_element_get_iids_impl( struct uwp_element *impl, ULONG *count, IID **iids )
 {
-    extern const GUID IID_IUIElement_WinUI;
-    extern const GUID IID_IFrameworkElement_WinUI;
-    extern const GUID IID_IControl_WinUI;
-    static const GUID IID_IUIElementProtected_WinUI3 =
-        { 0x8f69b9e9, 0x1f00, 0x5834, { 0x9b, 0xf1, 0xa9, 0x25, 0x7b, 0xed, 0x39, 0xf0 } };
-    static const GUID *fixed[12];
-    UINT32 nfixed = 0;
     IID *arr;
-    ULONG total = 0, filled = 0, i, j;
+    ULONG total = 0, filled = 0, i;
     UINT32 idx;
-
-    fixed[nfixed++] = &IID_IDependencyObject_UWP;
-    fixed[nfixed++] = &IID_IDependencyObject_WinUI;
-    fixed[nfixed++] = &IID_IUIElement_UWP;
-    fixed[nfixed++] = &IID_IUIElement_WinUI;
-    fixed[nfixed++] = &IID_IUIElementProtected_WinUI3;
-    fixed[nfixed++] = &IID_IFrameworkElement_UWP;
-    fixed[nfixed++] = &IID_IFrameworkElement_WinUI;
-    fixed[nfixed++] = &IID_IControl_WinUI;
-    fixed[nfixed++] = &IID_IWeakReferenceSource_local;
-    fixed[nfixed++] = &IID_IReferenceTracker_wine;
-    fixed[nfixed++] = &IID_IXamlRootNative;
 
     if (!count || !iids) return E_POINTER;
     *count = 0;
@@ -1160,7 +1180,7 @@ HRESULT uwp_element_get_iids_impl( struct uwp_element *impl, ULONG *count, IID *
     InitOnceExecuteOnce( &g_qi_map_once, init_qi_map, NULL, NULL );
 
     /* pass 1: count */
-    total += ARRAY_SIZE( fixed );
+    total += UWP_QI_GETIIDS_FIXED_CAP; /* historical fixed[12]-capacity quirk */
     for (idx = 0; idx < UWP_QI_MAP_SIZE; idx++)
     {
         const struct uwp_qi_slot *s = &g_qi_map[idx];
@@ -1176,52 +1196,24 @@ HRESULT uwp_element_get_iids_impl( struct uwp_element *impl, ULONG *count, IID *
     if (!arr) return E_OUTOFMEMORY;
 
     /* pass 2: fill with dedupe (nfixed slots assigned, not ARRAY_SIZE) */
-    for (i = 0; i < nfixed; i++)
-    {
-        BOOL dup = FALSE;
-        for (j = 0; j < filled; j++)
-            if (IsEqualGUID( &arr[j], fixed[i] )) { dup = TRUE; break; }
-        if (!dup) arr[filled++] = *fixed[i];
-    }
+    for (i = 0; i < ARRAY_SIZE(uwp_qi_getiids_fixed); i++)
+        uwp_qi_getiids_add_unique( arr, &filled, uwp_qi_getiids_fixed[i] );
     for (idx = 0; idx < UWP_QI_MAP_SIZE; idx++)
     {
         const struct uwp_qi_slot *s = &g_qi_map[idx];
         UINT16 chosen_off;
-        BOOL dup = FALSE;
         if (!(s->flags & UWP_QI_FLAG_OCCUPIED)) continue;
         if (!uwp_qi_slot_serves( s, impl, &chosen_off )) continue;
-        for (j = 0; j < filled; j++)
-            if (IsEqualGUID( &arr[j], &s->iid )) { dup = TRUE; break; }
-        if (!dup) arr[filled++] = s->iid;
+        uwp_qi_getiids_add_unique( arr, &filled, &s->iid );
     }
     if (impl->class_flags2 & UWP_CF2_THEME_SHADOW_EXACT)
-    {
-        static const GUID IID_IThemeShadow_local =
-            { 0x3eccad09, 0x7985, 0x5f39, { 0x8b, 0x62, 0x6c, 0x10, 0x69, 0x6d, 0xca, 0x6f } };
-        BOOL dup = FALSE;
-        for (j = 0; j < filled; j++)
-            if (IsEqualGUID( &arr[j], &IID_IThemeShadow_local )) { dup = TRUE; break; }
-        if (!dup) arr[filled++] = IID_IThemeShadow_local;
-    }
+        uwp_qi_getiids_add_unique( arr, &filled, &uwp_qi_iid_theme_shadow );
     if (impl->class_flags2 & UWP_CF2_VIEWBOX_SUB)
-    {
-        static const GUID IID_IViewbox_local =
-            { 0x510683e8, 0xd0fe, 0x5ef4, { 0x85, 0xbd, 0xe1, 0x13, 0x10, 0x76, 0xac, 0x22 } };
-        BOOL dup = FALSE;
-        for (j = 0; j < filled; j++)
-            if (IsEqualGUID( &arr[j], &IID_IViewbox_local )) { dup = TRUE; break; }
-        if (!dup) arr[filled++] = IID_IViewbox_local;
-    }
+        uwp_qi_getiids_add_unique( arr, &filled, &uwp_qi_iid_viewbox );
     if (impl->visual)
     {
-        BOOL dup1 = FALSE, dup2 = FALSE;
-        for (j = 0; j < filled; j++)
-        {
-            if (IsEqualGUID( &arr[j], &IID_IDCompositionVisual )) dup1 = TRUE;
-            if (IsEqualGUID( &arr[j], &IID_IDCompositionVisual2 )) dup2 = TRUE;
-        }
-        if (!dup1) arr[filled++] = IID_IDCompositionVisual;
-        if (!dup2) arr[filled++] = IID_IDCompositionVisual2;
+        uwp_qi_getiids_add_unique( arr, &filled, &IID_IDCompositionVisual );
+        uwp_qi_getiids_add_unique( arr, &filled, &IID_IDCompositionVisual2 );
     }
 
     *count = filled;
@@ -1242,13 +1234,6 @@ struct uwp_qi_fixed_arm
 
 static void *uwp_qi_fixed_arm_lookup( struct uwp_element *impl, REFIID iid )
 {
-    extern const GUID IID_IUIElement_WinUI;
-    extern const GUID IID_IFrameworkElement_WinUI;
-    extern const GUID IID_IControl_WinUI;
-    static const GUID IID_IUIElementProtected_WinUI3 =
-        { 0x8f69b9e9, 0x1f00, 0x5834, { 0x9b, 0xf1, 0xa9, 0x25, 0x7b, 0xed, 0x39, 0xf0 } };
-    static const GUID IID_IThemeShadow_local =
-        { 0x3eccad09, 0x7985, 0x5f39, { 0x8b, 0x62, 0x6c, 0x10, 0x69, 0x6d, 0xca, 0x6f } };
     static const struct uwp_qi_fixed_arm arms[] =
     {
         { &IID_IDependencyObject_UWP,       offsetof( struct uwp_element, IDependencyObject_iface ) },
@@ -1258,7 +1243,7 @@ static void *uwp_qi_fixed_arm_lookup( struct uwp_element *impl, REFIID iid )
         { &IID_IFrameworkElement_UWP,       offsetof( struct uwp_element, IFrameworkElement_iface ) },
         { &IID_IFrameworkElement_WinUI,     offsetof( struct uwp_element, IFrameworkElement_WinUI_iface ) },
         { &IID_IControl_WinUI,              offsetof( struct uwp_element, IControl_iface ) },
-        { &IID_IUIElementProtected_WinUI3,  offsetof( struct uwp_element, IUIElementProtected_iface ) },
+        { &uwp_qi_iid_uie_protected_winui3, offsetof( struct uwp_element, IUIElementProtected_iface ) },
     };
     size_t i;
 
@@ -1266,7 +1251,7 @@ static void *uwp_qi_fixed_arm_lookup( struct uwp_element *impl, REFIID iid )
         if (IsEqualGUID( iid, arms[i].iid ))
             return (BYTE *)impl + arms[i].offset;
     if ((impl->class_flags2 & UWP_CF2_THEME_SHADOW_EXACT) &&
-        IsEqualGUID( iid, &IID_IThemeShadow_local ))
+        IsEqualGUID( iid, &uwp_qi_iid_theme_shadow ))
         return &impl->IStyle_iface;
     return NULL;
 }
@@ -1275,8 +1260,6 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
 {
     struct uwp_element *impl = CONTAINING_RECORD( iface, struct uwp_element, nondelegating_iface );
     UINT32 idx;
-    static const GUID IID_IViewbox_local =
-        { 0x510683e8, 0xd0fe, 0x5ef4, { 0x85, 0xbd, 0xe1, 0x13, 0x10, 0x76, 0xac, 0x22 } };
     if (!out) return E_POINTER;
     xaml_dispatch_stats.xaml_qi_calls++;
     *out = NULL;
@@ -1287,7 +1270,7 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
      * GetStrongValue) and AVs inside ComWrappers.TryGetOrCreateObjectForComInstanceInternal
      * at Microsoft.UI.Xaml.Controls.Grid..ctor (WhatsApp MainWindow); leaving
      * it rejected keeps the fallback wrapper path the runtime handles fine. */
-    if (IsEqualGUID( iid, &IID_IViewbox_local ) &&
+    if (IsEqualGUID( iid, &uwp_qi_iid_viewbox ) &&
         (impl->class_flags2 & UWP_CF2_VIEWBOX_SUB))
     {
         *out = &impl->IViewbox_iface;
