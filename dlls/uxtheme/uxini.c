@@ -112,8 +112,7 @@ static inline BOOL UXINI_eof(PUXINI_FILE uf)
  */
 static inline BOOL UXINI_isspace(WCHAR c)
 {
-    if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f') return TRUE;
-    if (c < 0x80) return FALSE;
+    if (c < 0x80) return c == ' ' || (c >= '\t' && c <= '\r');
     return isspace(c) ? TRUE : FALSE;
 }
 
@@ -139,7 +138,7 @@ static LPCWSTR UXINI_GetNextLine(PUXINI_FILE uf, DWORD *dwLen)
         if (UXINI_eof(uf)) return NULL;
         p = uf->lpCurLoc;
         /* Skip whitespace and empty lines */
-        while (p < uf->lpEnd && (UXINI_isspace(*p) || *p == '\n')) p++;
+        while (p < uf->lpEnd && UXINI_isspace(*p)) p++;
         uf->lpCurLoc = p;
         if (p == uf->lpEnd) return NULL;
         if (*p == ';') {

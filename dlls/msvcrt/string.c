@@ -3781,7 +3781,19 @@ void* __cdecl memchr(const void *ptr, int c, size_t n)
 {
     const unsigned char *p = ptr;
 
-    for (p = ptr; n; n--, p++) if (*p == (unsigned char)c) return (void *)(ULONG_PTR)p;
+#if defined(__x86_64__) && !defined(__arm64ec__)
+    __m128i needle = _mm_set1_epi8((char)c);
+
+    while (n >= 16 && ((ULONG_PTR)p & 0xfff) <= 0xff0)
+    {
+        __m128i v = _mm_loadu_si128((const __m128i *)p);
+        unsigned int mask = (unsigned int)_mm_movemask_epi8(_mm_cmpeq_epi8(v, needle));
+        if (mask) return (void *)(ULONG_PTR)(p + __builtin_ctz(mask));
+        p += 16;
+        n -= 16;
+    }
+#endif
+    for (; n; n--, p++) if (*p == (unsigned char)c) return (void *)(ULONG_PTR)p;
     return NULL;
 }
 

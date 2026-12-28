@@ -8117,6 +8117,7 @@ struct file_iocp_entry
 };
 
 static struct file_iocp_entry file_iocp_cache[FILE_IOCP_CACHE_BUCKETS * FILE_IOCP_CACHE_WAYS];
+static unsigned int file_iocp_valid_count;
 static pthread_mutex_t file_iocp_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static inline unsigned int file_iocp_hash( HANDLE handle )
@@ -8149,6 +8150,7 @@ static void file_iocp_set( HANDLE handle, HANDLE iocp_port, ULONG_PTR ckey )
     empty->iocp_port = iocp_port;
     empty->ckey = ckey;
     empty->comp_flags = 0;
+    if (!empty->valid) file_iocp_valid_count++;
     empty->valid = 1;
     pthread_mutex_unlock( &file_iocp_mutex );
 }
@@ -8176,6 +8178,7 @@ static void file_iocp_set_flags( HANDLE handle, uint32_t flags )
     empty->iocp_port = NULL;
     empty->ckey = 0;
     empty->comp_flags = flags;
+    if (!empty->valid) file_iocp_valid_count++;
     empty->valid = 1;
     pthread_mutex_unlock( &file_iocp_mutex );
 }
@@ -8206,12 +8209,18 @@ static void file_iocp_remove( HANDLE handle )
     unsigned int i;
 
     pthread_mutex_lock( &file_iocp_mutex );
+    if (!file_iocp_valid_count)
+    {
+        pthread_mutex_unlock( &file_iocp_mutex );
+        return;
+    }
     for (i = 0; i < FILE_IOCP_CACHE_BUCKETS * FILE_IOCP_CACHE_WAYS; i++)
     {
         if (file_iocp_cache[i].valid &&
             (file_iocp_cache[i].handle == handle || file_iocp_cache[i].iocp_port == handle))
         {
             file_iocp_cache[i].valid = 0;
+            file_iocp_valid_count--;
         }
     }
     pthread_mutex_unlock( &file_iocp_mutex );

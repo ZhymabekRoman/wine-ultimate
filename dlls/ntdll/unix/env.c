@@ -944,7 +944,13 @@ static WCHAR *find_env_var( WCHAR *env, SIZE_T size, const WCHAR *name, SIZE_T n
 
     while (p < env + size)
     {
-        if (!wcsnicmp( p, name, namelen ) && p[namelen] == '=') return p;
+        WCHAR c1 = p[0], c2 = name[0];
+        BOOL ascii_diff = FALSE;
+
+        if (c1 >= 'a' && c1 <= 'z') c1 -= 'a' - 'A';
+        if (c2 >= 'a' && c2 <= 'z') c2 -= 'a' - 'A';
+        if (c1 < 128 && c2 < 128 && c1 != c2) ascii_diff = TRUE;
+        if (!ascii_diff && !wcsnicmp( p, name, namelen ) && p[namelen] == '=') return p;
         p += wcslen(p) + 1;
     }
     return NULL;

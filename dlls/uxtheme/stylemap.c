@@ -1531,10 +1531,17 @@ static int __cdecl msstyles_property_map_compare(const void *a, const void *b)
 BOOL MSSTYLES_LookupProperty(LPCWSTR pszPropertyName, int *dwPrimitive, int *dwId)
 {
     MSSTYLES_PROPERTY_MAP key = {{0}}, *found;
-    SIZE_T len;
+    SIZE_T i;
 
-    if ((len = wcslen(pszPropertyName)) >= ARRAY_SIZE(key.szPropertyName)) return FALSE;
-    memcpy(key.szPropertyName, pszPropertyName, len * sizeof(WCHAR));
+    for (i = 0; i < ARRAY_SIZE(key.szPropertyName); i++)
+    {
+        WCHAR c = pszPropertyName[i];
+
+        if (!c) break;
+        if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
+        key.szPropertyName[i] = c;
+    }
+    if (i >= ARRAY_SIZE(key.szPropertyName)) return FALSE;
 
     if (!(found = bsearch(&key, mapProperty, ARRAY_SIZE(mapProperty),
                           sizeof(*mapProperty), msstyles_property_map_compare)))

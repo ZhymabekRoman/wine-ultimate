@@ -111,6 +111,7 @@ struct gdi_font_face
     struct wine_rb_entry       full_name_entry;
     UINT32          full_hash;
     struct gdi_font_face       *full_hash_next;
+    BOOL            full_hash_linked;
 };
 
 static const struct font_backend_funcs *font_funcs;
@@ -903,15 +904,8 @@ static int family_second_name_compare( const void *key, const struct wine_rb_ent
                              family->second_name + family->second_vert, LF_FACESIZE - 1 );
 }
 
-static int face_full_name_compare( const void *key, const struct wine_rb_entry *entry )
-{
-    const struct gdi_font_face *face = WINE_RB_ENTRY_VALUE( entry, const struct gdi_font_face, full_name_entry );
-    return facename_compare( (const WCHAR *)key, face->full_name, LF_FULLFACESIZE - 1 );
-}
-
 static struct wine_rb_tree family_name_tree = { family_name_compare };
 static struct wine_rb_tree family_second_name_tree = { family_second_name_compare };
-static struct wine_rb_tree face_full_name_tree = { face_full_name_compare };
 
 #define FAMILY_HASH_BUCKETS 2048
 #define FACE_HASH_BUCKETS   4096
@@ -924,7 +918,7 @@ static struct gdi_font_face *face_full_name_buckets[FACE_HASH_BUCKETS];
 
 static int face_is_in_full_name_tree( const struct gdi_font_face *face )
 {
-    return face->full_name_entry.parent || face_full_name_tree.root == &face->full_name_entry;
+    return face->full_hash_linked;
 }
 
 static void add_family_to_hash( struct gdi_font_family *family, BOOL name_inserted, BOOL second_inserted )
@@ -999,6 +993,24 @@ static void add_face_to_full_name_hash( struct gdi_font_face *face )
     index = face->full_hash & FACE_HASH_MASK;
     face->full_hash_next = face_full_name_buckets[index];
     face_full_name_buckets[index] = face;
+    face->full_hash_linked = TRUE;
+}
+
+static BOOL add_face_to_full_name_hash_unique( struct gdi_font_face *face )
+{
+    UINT32 hash = facename_hash( face->full_name, LF_FULLFACESIZE - 1 );
+    UINT32 index = hash & FACE_HASH_MASK;
+    struct gdi_font_face *cur;
+
+    for (cur = face_full_name_buckets[index]; cur; cur = cur->full_hash_next)
+        if (cur->full_hash == hash && !facename_compare( face->full_name, cur->full_name, LF_FULLFACESIZE - 1 ))
+            return FALSE;
+
+    face->full_hash = hash;
+    face->full_hash_next = face_full_name_buckets[index];
+    face_full_name_buckets[index] = face;
+    face->full_hash_linked = TRUE;
+    return TRUE;
 }
 
 static void remove_face_from_full_name_hash( struct gdi_font_face *face )
@@ -1016,6 +1028,7 @@ static void remove_face_from_full_name_hash( struct gdi_font_face *face )
             break;
         }
     }
+    face->full_hash_linked = FALSE;
 }
 
 static struct gdi_font_family *create_family( const WCHAR *name, const WCHAR *second_name )
@@ -1303,10 +1316,7 @@ static void release_face( struct gdi_font_face *face )
         release_family( face->family );
     }
     if (face_is_in_full_name_tree( face ))
-    {
-        wine_rb_remove( &face_full_name_tree, &face->full_name_entry );
         remove_face_from_full_name_hash( face );
-    }
     free( face->file );
     free( face->style_name );
     free( face->full_name );
@@ -1403,10 +1413,8 @@ static BOOL insert_face_in_family_list( struct gdi_font_face *face, struct gdi_f
                 face->refcount++;
                 if (face_is_in_full_name_tree( cursor ))
                 {
-                    wine_rb_replace( &face_full_name_tree, &cursor->full_name_entry, &face->full_name_entry );
                     remove_face_from_full_name_hash( cursor );
                     add_face_to_full_name_hash( face );
-                    memset( &cursor->full_name_entry, 0, sizeof(cursor->full_name_entry) );
                 }
                 release_face( cursor );
                 return TRUE;
@@ -1418,8 +1426,8 @@ static BOOL insert_face_in_family_list( struct gdi_font_face *face, struct gdi_f
     TRACE( "Adding face %s in family %s from %s\n", debugstr_w(face->full_name),
            debugstr_w(family->family_name), debugstr_w(face->file) );
     list_add_before( &cursor->entry, &face->entry );
-    if (face->scalable && !wine_rb_put( &face_full_name_tree, face->full_name, &face->full_name_entry ))
-        add_face_to_full_name_hash( face );
+    if (face->scalable)
+        add_face_to_full_name_hash_unique( face );
     face->family = family;
     family->refcount++;
     face->refcount++;

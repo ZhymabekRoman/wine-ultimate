@@ -27,6 +27,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#if defined(__x86_64__) && !defined(__arm64ec__)
+#include <immintrin.h>
+#endif
 
 #include "windef.h"
 #include "winbase.h"
@@ -74,22 +77,40 @@ void * __cdecl memchr( const void *ptr, int c, size_t n )
 {
     const unsigned char *p = ptr;
 
-    for (p = ptr; n; n--, p++) if (*p == (unsigned char)c) return (void *)(ULONG_PTR)p;
+#if defined(__x86_64__) && !defined(__arm64ec__)
+    __m128i needle = _mm_set1_epi8( (char)c );
+
+    while (n >= 16 && ((ULONG_PTR)p & 0xfff) <= 0xff0)
+    {
+        __m128i v = _mm_loadu_si128( (const __m128i *)p );
+        unsigned int mask = (unsigned int)_mm_movemask_epi8( _mm_cmpeq_epi8( v, needle ) );
+        if (mask) return (void *)(ULONG_PTR)(p + __builtin_ctz( mask ));
+        p += 16;
+        n -= 16;
+    }
+#endif
+    for (; n; n--, p++) if (*p == (unsigned char)c) return (void *)(ULONG_PTR)p;
     return NULL;
 }
 
 
 typedef uint64_t DECLSPEC_ALIGN(1) ntdll_unaligned_ui64;
+typedef uint32_t DECLSPEC_ALIGN(1) ntdll_unaligned_ui32;
+typedef uint16_t DECLSPEC_ALIGN(1) ntdll_unaligned_ui16;
 
 /* Forward copy in 16/8-byte chunks; safe for overlapping ranges when dst <= src. */
 static inline void ntdll_copy_fwd( unsigned char *d, const unsigned char *s, size_t n )
 {
     while (n >= 16)
     {
+#if defined(__x86_64__) && !defined(__arm64ec__)
+        _mm_storeu_si128( (__m128i *)d, _mm_loadu_si128( (const __m128i *)s ) );
+#else
         uint64_t a = *(const ntdll_unaligned_ui64 *)s;
         uint64_t b = *(const ntdll_unaligned_ui64 *)(s + 8);
         *(ntdll_unaligned_ui64 *)d = a;
         *(ntdll_unaligned_ui64 *)(d + 8) = b;
+#endif
         d += 16; s += 16; n -= 16;
     }
     if (n >= 8)
@@ -97,7 +118,17 @@ static inline void ntdll_copy_fwd( unsigned char *d, const unsigned char *s, siz
         *(ntdll_unaligned_ui64 *)d = *(const ntdll_unaligned_ui64 *)s;
         d += 8; s += 8; n -= 8;
     }
-    while (n--) *d++ = *s++;
+    if (n >= 4)
+    {
+        *(ntdll_unaligned_ui32 *)d = *(const ntdll_unaligned_ui32 *)s;
+        d += 4; s += 4; n -= 4;
+    }
+    if (n >= 2)
+    {
+        *(ntdll_unaligned_ui16 *)d = *(const ntdll_unaligned_ui16 *)s;
+        d += 2; s += 2; n -= 2;
+    }
+    if (n) *d = *s;
 }
 
 /* Backward copy in 16/8-byte chunks; safe for overlapping ranges when dst > src. */
@@ -108,12 +139,15 @@ static inline void ntdll_copy_bwd( unsigned char *d, const unsigned char *s, siz
 
     while (n >= 16)
     {
-        uint64_t a, b;
         de -= 16; se -= 16;
-        a = *(const ntdll_unaligned_ui64 *)se;
-        b = *(const ntdll_unaligned_ui64 *)(se + 8);
+#if defined(__x86_64__) && !defined(__arm64ec__)
+        _mm_storeu_si128( (__m128i *)de, _mm_loadu_si128( (const __m128i *)se ) );
+#else
+        uint64_t a = *(const ntdll_unaligned_ui64 *)se;
+        uint64_t b = *(const ntdll_unaligned_ui64 *)(se + 8);
         *(ntdll_unaligned_ui64 *)(de + 8) = b;
         *(ntdll_unaligned_ui64 *)de = a;
+#endif
         n -= 16;
     }
     if (n >= 8)
@@ -122,7 +156,19 @@ static inline void ntdll_copy_bwd( unsigned char *d, const unsigned char *s, siz
         *(ntdll_unaligned_ui64 *)de = *(const ntdll_unaligned_ui64 *)se;
         n -= 8;
     }
-    while (n--) *--de = *--se;
+    if (n >= 4)
+    {
+        de -= 4; se -= 4;
+        *(ntdll_unaligned_ui32 *)de = *(const ntdll_unaligned_ui32 *)se;
+        n -= 4;
+    }
+    if (n >= 2)
+    {
+        de -= 2; se -= 2;
+        *(ntdll_unaligned_ui16 *)de = *(const ntdll_unaligned_ui16 *)se;
+        n -= 2;
+    }
+    if (n) *--de = *--se;
 }
 
 
@@ -414,9 +460,31 @@ char * __cdecl strchr( const char *str, int c )
  */
 int __cdecl strcmp( const char *str1, const char *str2 )
 {
-    while (*str1 && *str1 == *str2) { str1++; str2++; }
-    if ((unsigned char)*str1 > (unsigned char)*str2) return 1;
-    if ((unsigned char)*str1 < (unsigned char)*str2) return -1;
+    const char *s1 = str1, *s2 = str2;
+
+#if defined(__x86_64__) && !defined(__arm64ec__)
+    const __m128i zero = _mm_setzero_si128();
+    unsigned int i = 0;
+
+    while (i < 4 && s1[i] && s1[i] == s2[i]) i++;
+    if (i == 4)
+    {
+        s1 += 4;
+        s2 += 4;
+        while (((ULONG_PTR)s1 & 0xfff) <= 0xff0 && ((ULONG_PTR)s2 & 0xfff) <= 0xff0)
+        {
+            __m128i v1 = _mm_loadu_si128( (const __m128i *)s1 );
+            __m128i v2 = _mm_loadu_si128( (const __m128i *)s2 );
+            if (_mm_movemask_epi8( _mm_cmpeq_epi8( v1, v2 ) ) != 0xffff) break;
+            if (_mm_movemask_epi8( _mm_cmpeq_epi8( v1, zero ) )) return 0;
+            s1 += 16; s2 += 16;
+        }
+    }
+#endif
+
+    while (*s1 && *s1 == *s2) { s1++; s2++; }
+    if ((unsigned char)*s1 > (unsigned char)*s2) return 1;
+    if ((unsigned char)*s1 < (unsigned char)*s2) return -1;
     return 0;
 }
 
