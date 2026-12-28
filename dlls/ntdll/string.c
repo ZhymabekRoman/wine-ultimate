@@ -101,18 +101,42 @@ typedef uint16_t DECLSPEC_ALIGN(1) ntdll_unaligned_ui16;
 /* Forward copy in 16/8-byte chunks; safe for overlapping ranges when dst <= src. */
 static inline void ntdll_copy_fwd( unsigned char *d, const unsigned char *s, size_t n )
 {
+#if defined(__x86_64__) && !defined(__arm64ec__)
+    while (n >= 32)
+    {
+        __m128i v0 = _mm_loadu_si128( (const __m128i *)s );
+        __m128i v1 = _mm_loadu_si128( (const __m128i *)(s + 16) );
+        _mm_storeu_si128( (__m128i *)d, v0 );
+        _mm_storeu_si128( (__m128i *)(d + 16), v1 );
+        d += 32; s += 32; n -= 32;
+    }
+    if (n >= 16)
+    {
+        _mm_storeu_si128( (__m128i *)d, _mm_loadu_si128( (const __m128i *)s ) );
+        d += 16; s += 16; n -= 16;
+    }
+#else
+    while (n >= 32)
+    {
+        uint64_t a0 = *(const ntdll_unaligned_ui64 *)s;
+        uint64_t b0 = *(const ntdll_unaligned_ui64 *)(s + 8);
+        uint64_t a1 = *(const ntdll_unaligned_ui64 *)(s + 16);
+        uint64_t b1 = *(const ntdll_unaligned_ui64 *)(s + 24);
+        *(ntdll_unaligned_ui64 *)d = a0;
+        *(ntdll_unaligned_ui64 *)(d + 8) = b0;
+        *(ntdll_unaligned_ui64 *)(d + 16) = a1;
+        *(ntdll_unaligned_ui64 *)(d + 24) = b1;
+        d += 32; s += 32; n -= 32;
+    }
     while (n >= 16)
     {
-#if defined(__x86_64__) && !defined(__arm64ec__)
-        _mm_storeu_si128( (__m128i *)d, _mm_loadu_si128( (const __m128i *)s ) );
-#else
         uint64_t a = *(const ntdll_unaligned_ui64 *)s;
         uint64_t b = *(const ntdll_unaligned_ui64 *)(s + 8);
         *(ntdll_unaligned_ui64 *)d = a;
         *(ntdll_unaligned_ui64 *)(d + 8) = b;
-#endif
         d += 16; s += 16; n -= 16;
     }
+#endif
     if (n >= 8)
     {
         *(ntdll_unaligned_ui64 *)d = *(const ntdll_unaligned_ui64 *)s;
@@ -137,19 +161,46 @@ static inline void ntdll_copy_bwd( unsigned char *d, const unsigned char *s, siz
     unsigned char *de = d + n;
     const unsigned char *se = s + n;
 
+#if defined(__x86_64__) && !defined(__arm64ec__)
+    while (n >= 32)
+    {
+        de -= 32; se -= 32;
+        __m128i v0 = _mm_loadu_si128( (const __m128i *)se );
+        __m128i v1 = _mm_loadu_si128( (const __m128i *)(se + 16) );
+        _mm_storeu_si128( (__m128i *)de, v0 );
+        _mm_storeu_si128( (__m128i *)(de + 16), v1 );
+        n -= 32;
+    }
+    if (n >= 16)
+    {
+        de -= 16; se -= 16;
+        _mm_storeu_si128( (__m128i *)de, _mm_loadu_si128( (const __m128i *)se ) );
+        n -= 16;
+    }
+#else
+    while (n >= 32)
+    {
+        de -= 32; se -= 32;
+        uint64_t a0 = *(const ntdll_unaligned_ui64 *)se;
+        uint64_t b0 = *(const ntdll_unaligned_ui64 *)(se + 8);
+        uint64_t a1 = *(const ntdll_unaligned_ui64 *)(se + 16);
+        uint64_t b1 = *(const ntdll_unaligned_ui64 *)(se + 24);
+        *(ntdll_unaligned_ui64 *)de = a0;
+        *(ntdll_unaligned_ui64 *)(de + 8) = b0;
+        *(ntdll_unaligned_ui64 *)(de + 16) = a1;
+        *(ntdll_unaligned_ui64 *)(de + 24) = b1;
+        n -= 32;
+    }
     while (n >= 16)
     {
         de -= 16; se -= 16;
-#if defined(__x86_64__) && !defined(__arm64ec__)
-        _mm_storeu_si128( (__m128i *)de, _mm_loadu_si128( (const __m128i *)se ) );
-#else
         uint64_t a = *(const ntdll_unaligned_ui64 *)se;
         uint64_t b = *(const ntdll_unaligned_ui64 *)(se + 8);
-        *(ntdll_unaligned_ui64 *)(de + 8) = b;
         *(ntdll_unaligned_ui64 *)de = a;
-#endif
+        *(ntdll_unaligned_ui64 *)(de + 8) = b;
         n -= 16;
     }
+#endif
     if (n >= 8)
     {
         de -= 8; se -= 8;
@@ -273,13 +324,24 @@ errno_t __cdecl memmove_s( void *dst, size_t len, const void *src, size_t count 
 static inline void memset_aligned_32( unsigned char *d, uint64_t v, size_t n )
 {
     unsigned char *end = d + n;
-    while (d < end)
+    while (d + 64 <= end)
     {
         *(uint64_t *)(d + 0) = v;
         *(uint64_t *)(d + 8) = v;
         *(uint64_t *)(d + 16) = v;
         *(uint64_t *)(d + 24) = v;
-        d += 32;
+        *(uint64_t *)(d + 32) = v;
+        *(uint64_t *)(d + 40) = v;
+        *(uint64_t *)(d + 48) = v;
+        *(uint64_t *)(d + 56) = v;
+        d += 64;
+    }
+    if (d < end)
+    {
+        *(uint64_t *)(d + 0) = v;
+        *(uint64_t *)(d + 8) = v;
+        *(uint64_t *)(d + 16) = v;
+        *(uint64_t *)(d + 24) = v;
     }
 }
 

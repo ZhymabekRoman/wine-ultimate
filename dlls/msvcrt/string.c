@@ -73,8 +73,14 @@ static size_t avx2_strlen(const char *str)
     if (((ULONG_PTR)s & 0xfff) <= 0xfe0)
     {
         __m256i v = _mm256_loadu_si256((const __m256i *)s);
-        int mask = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, zero));
-        if (mask) return (size_t)__builtin_ctz((unsigned int)mask);
+        unsigned int mask = (unsigned int)_mm256_movemask_epi8(_mm256_cmpeq_epi8(v, zero));
+        if (mask)
+        {
+            unsigned int idx;
+            /* tzcnt on BMI1, rep-bsf equivalent on older x86 for nonzero mask */
+            __asm__("tzcnt %1, %0" : "=r"(idx) : "r"(mask));
+            return (size_t)idx;
+        }
         s += 32;
     }
 
@@ -3540,6 +3546,61 @@ void * __cdecl memmove(void *dst, const void *src, size_t n)
             && ((uintptr_t)dst >= (uintptr_t)src || (uintptr_t)src - (uintptr_t)dst >= 32)
             && msvcrt_str_has_avx2())
         return avx2_memmove_fwd(dst, src, n);
+    /* Small non-overlapping copies dominate CRT moves; avoid the asm entry's
+     * alignment/tail dispatch by covering first+last chunks directly. */
+    if (n < 64 && ((uintptr_t)dst >= (uintptr_t)src + n || (uintptr_t)src >= (uintptr_t)dst + n))
+    {
+        unsigned char *d = dst;
+        const unsigned char *s = src;
+
+        if (n >= 32)
+        {
+            __m128i v0 = _mm_loadu_si128((const __m128i *)s);
+            __m128i v1 = _mm_loadu_si128((const __m128i *)(s + 16));
+            __m128i v2 = _mm_loadu_si128((const __m128i *)(s + n - 32));
+            __m128i v3 = _mm_loadu_si128((const __m128i *)(s + n - 16));
+            _mm_storeu_si128((__m128i *)d, v0);
+            _mm_storeu_si128((__m128i *)(d + 16), v1);
+            _mm_storeu_si128((__m128i *)(d + n - 32), v2);
+            _mm_storeu_si128((__m128i *)(d + n - 16), v3);
+        }
+        else if (n >= 16)
+        {
+            __m128i v0 = _mm_loadu_si128((const __m128i *)s);
+            __m128i v1 = _mm_loadu_si128((const __m128i *)(s + n - 16));
+            _mm_storeu_si128((__m128i *)d, v0);
+            _mm_storeu_si128((__m128i *)(d + n - 16), v1);
+        }
+        else if (n >= 8)
+        {
+            uint64_t v0, v1;
+            __builtin_memcpy(&v0, s, 8);
+            __builtin_memcpy(&v1, s + n - 8, 8);
+            __builtin_memcpy(d, &v0, 8);
+            __builtin_memcpy(d + n - 8, &v1, 8);
+        }
+        else if (n >= 4)
+        {
+            uint32_t v0, v1;
+            __builtin_memcpy(&v0, s, 4);
+            __builtin_memcpy(&v1, s + n - 4, 4);
+            __builtin_memcpy(d, &v0, 4);
+            __builtin_memcpy(d + n - 4, &v1, 4);
+        }
+        else if (n >= 2)
+        {
+            uint16_t v0, v1;
+            __builtin_memcpy(&v0, s, 2);
+            __builtin_memcpy(&v1, s + n - 2, 2);
+            __builtin_memcpy(d, &v0, 2);
+            __builtin_memcpy(d + n - 2, &v1, 2);
+        }
+        else if (n)
+        {
+            ((unsigned char *)d)[0] = s[0];
+        }
+        return dst;
+    }
     return sse2_memmove(dst, src, n);
 #else
     unsigned char *d = dst;

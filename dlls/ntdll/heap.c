@@ -2062,11 +2062,17 @@ static void heap_thread_detach_bin_groups( struct heap *heap )
     }
 }
 
-#define MAG_NUM_CLASSES   28
+#define MAG_NUM_CLASSES   60
 #define MAG_MAX_COUNT     64
 #define MAG_FLUSH_COUNT   32
-#define MAG_MAX_SIZE      4096
+#define MAG_MAX_SIZE      8192
 #define MAG_MAX_USABLE    (MAG_MAX_SIZE + 16)
+
+/* Larger blocks (>= 2048 usable) are capped tighter so the per-thread cache
+ * does not retain megabytes while still absorbing the common reload buffers. */
+#define MAG_LARGE_CLASS_FIRST 11
+#define MAG_LARGE_MAX_COUNT   16
+#define MAG_LARGE_FLUSH_COUNT 8
 
 #define HEAP_MAG_DISALLOWED_FLAGS (HEAP_NO_SERIALIZE | HEAP_VALIDATE | HEAP_VALIDATE_ALL | \
                                    HEAP_VALIDATE_PARAMS | HEAP_CHECKING_ENABLED | \
@@ -2316,8 +2322,10 @@ BOOLEAN WINAPI DECLSPEC_HOTPATCH RtlFreeHeap( HANDLE handle, ULONG flags, void *
                     {
                         struct heap_mag_bucket *bucket = &cache->buckets[cls];
                         struct heap_mag_entry *entry = ptr;
-                        if (bucket->count >= MAG_MAX_COUNT)
-                            heap_mag_flush_bucket( process_heap, bucket, MAG_FLUSH_COUNT );
+                        unsigned int max_count = cls >= MAG_LARGE_CLASS_FIRST ? MAG_LARGE_MAX_COUNT : MAG_MAX_COUNT;
+                        unsigned int flush_count = cls >= MAG_LARGE_CLASS_FIRST ? MAG_LARGE_FLUSH_COUNT : MAG_FLUSH_COUNT;
+                        if (bucket->count >= max_count)
+                            heap_mag_flush_bucket( process_heap, bucket, flush_count );
                         entry->next = bucket->head;
                         bucket->head = entry;
                         bucket->count++;
