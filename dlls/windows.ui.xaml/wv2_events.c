@@ -701,6 +701,7 @@ HRESULT WINAPI cwv2_get_Profile( void *iface, void **out )
     if (!(p = calloc( 1, sizeof(*p) ))) return E_OUTOFMEMORY;
     p->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_profile_vtbl );
     p->ref = 1;
+    cwv2_profile_core_init( p );
     *out = &p->IInspectable_iface;
     return S_OK;
 }

@@ -189,84 +189,90 @@ static inline struct core_webview2 *impl_from_cwv2_stub( void *iface )
     return CONTAINING_RECORD( iface, struct core_webview2, ICoreWebView2_stub_iface );
 }
 
-static HRESULT WINAPI cwv2_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+/* Phase D10c: the CoreWebView2 shell runs QI/refcount/destroy through a
+ * trailing flat winrt_object.h descriptor core behind the unchanged
+ * core_webview2 layout.  Per-instance 256-slot heap vtbl copies (vtbl_dup) and
+ * their ownership/leak-keep behaviour stay exactly as before. */
+struct core_webview2_ext
+{
+    struct core_webview2 cwv;
+    struct winrt_obj core;
+};
+
+static const GUID *const cwv2_core_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+    &IID_IReferenceTrackerTarget_WinUI,
+};
+
+static const struct winrt_flat_face_entry cwv2_core_faces[] =
+{
+    { &IID_ICoreWebView2, offsetof( struct core_webview2, IInspectable_iface ) },
+    { &IID_ICoreWebView2_2, offsetof( struct core_webview2, ICoreWebView2_2_iface ) },
+    { &IID_ICoreWebView2_3, offsetof( struct core_webview2, ICoreWebView2_3_iface ) },
+    { &IID_ICoreWebView2_11, offsetof( struct core_webview2, ICoreWebView2_11_iface ) },
+    { &IID_ICoreWebView2_13, offsetof( struct core_webview2, ICoreWebView2_13_iface ) },
+    { &IID_ICoreWebView2_19, offsetof( struct core_webview2, ICoreWebView2_19_iface ) },
+    { &IID_ICoreWebView2_4, offsetof( struct core_webview2, ICoreWebView2_stub_iface ) },
+    { &IID_ICoreWebView2_5, offsetof( struct core_webview2, ICoreWebView2_stub_iface ) },
+    { &IID_ICoreWebView2_6, offsetof( struct core_webview2, ICoreWebView2_stub_iface ) },
+    { &IID_ICoreWebView2_7, offsetof( struct core_webview2, ICoreWebView2_stub_iface ) },
+    { &IID_ICoreWebView2_8, offsetof( struct core_webview2, ICoreWebView2_stub_iface ) },
+    { &IID_ICoreWebView2_9, offsetof( struct core_webview2, ICoreWebView2_stub_iface ) },
+    { &IID_ICoreWebView2_10, offsetof( struct core_webview2, ICoreWebView2_stub_iface ) },
+    { &IID_ICoreWebView2_12, offsetof( struct core_webview2, ICoreWebView2_stub_iface ) },
+};
+
+static void WINAPI cwv2_core_destroy( struct winrt_obj *obj )
+{
+    struct core_webview2_ext *ext = CONTAINING_RECORD( obj, struct core_webview2_ext, core );
+    struct core_webview2 *impl = &ext->cwv;
+
+    if (impl->source_uri) WindowsDeleteString( impl->source_uri );
+    if (impl->loader_core2) ((IUnknown *)impl->loader_core2)->lpVtbl->Release( impl->loader_core2 );
+    if (impl->loader_core11) ((IUnknown *)impl->loader_core11)->lpVtbl->Release( impl->loader_core11 );
+    if (impl->loader_core13) ((IUnknown *)impl->loader_core13)->lpVtbl->Release( impl->loader_core13 );
+    free( ext );
+}
+
+static const struct winrt_type cwv2_core_type =
+{
+    "Microsoft.Web.WebView2.Core.CoreWebView2",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    cwv2_core_destroy,
+    cwv2_core_reject_iids,
+    ARRAY_SIZE( cwv2_core_reject_iids ),
+    cwv2_core_faces,
+    ARRAY_SIZE( cwv2_core_faces ),
+};
+
+static inline struct core_webview2_ext *cwv2_core_ext_from_iface( void *iface )
 {
     struct core_webview2 *impl = impl_from_cwv2( iface );
+    return CONTAINING_RECORD( impl, struct core_webview2_ext, cwv );
+}
+
+static HRESULT WINAPI cwv2_QueryInterface( IInspectable *iface, REFIID iid, void **out )
+{
+    struct core_webview2_ext *ext = cwv2_core_ext_from_iface( iface );
     TRACE( "cwv2_QI %s\n", debugstr_guid( iid ) );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2 ))
-    {
-        *out = &impl->IInspectable_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICoreWebView2_2 ))
-    {
-        *out = &impl->ICoreWebView2_2_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICoreWebView2_3 ))
-    {
-        *out = &impl->ICoreWebView2_3_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICoreWebView2_11 ))
-    {
-        *out = &impl->ICoreWebView2_11_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICoreWebView2_13 ))
-    {
-        *out = &impl->ICoreWebView2_13_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICoreWebView2_19 ))
-    {
-        *out = &impl->ICoreWebView2_19_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_ICoreWebView2_4 ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2_5 ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2_6 ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2_7 ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2_8 ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2_9 ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2_10 ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2_12 ))
-    {
-        *out = &impl->ICoreWebView2_stub_iface;
-        IInspectable_AddRef( (IInspectable *)*out );
-        return S_OK;
-    }
-    TRACE( "cwv2_QueryInterface: unknown IID %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &ext->core, iface, iid, out );
 }
 ULONG WINAPI cwv2_AddRef( IInspectable *iface )
 {
-    struct core_webview2 *impl = impl_from_cwv2( iface );
-    return InterlockedIncrement( &impl->ref );
+    struct core_webview2_ext *ext = cwv2_core_ext_from_iface( iface );
+    return winrt_obj_addref( &ext->core );
 }
 ULONG WINAPI cwv2_Release( IInspectable *iface )
 {
-    struct core_webview2 *impl = impl_from_cwv2( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->source_uri) WindowsDeleteString( impl->source_uri );
-        if (impl->loader_core2) ((IUnknown *)impl->loader_core2)->lpVtbl->Release( impl->loader_core2 );
-        if (impl->loader_core11) ((IUnknown *)impl->loader_core11)->lpVtbl->Release( impl->loader_core11 );
-        if (impl->loader_core13) ((IUnknown *)impl->loader_core13)->lpVtbl->Release( impl->loader_core13 );
-        free( impl );
-    }
-    return ref;
+    struct core_webview2_ext *ext = cwv2_core_ext_from_iface( iface );
+    return winrt_obj_release( &ext->core );
 }
 HRESULT WINAPI cwv2_GetIids( IInspectable *iface, ULONG *count, IID **iids )
 {
@@ -325,6 +331,20 @@ static HRESULT WINAPI cwv2_19_put_MemoryUsageTargetLevel( void *iface, INT32 lev
     return S_OK;
 }
 
+static struct cwv2_settings *cwv2_settings_create( struct core_webview2 *owner )
+{
+    struct cwv2_settings *s;
+
+    if (!(s = calloc( 1, sizeof(*s) ))) return NULL;
+    s->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_settings_vtbl );
+    s->ISettings2_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_settings2_vtbl );
+    s->ISettings_stub_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_settings_stub_vtbl );
+    s->ref = 1;
+    s->owner = owner;
+    cwv2_settings_core_init( s );
+    return s;
+}
+
 static HRESULT WINAPI cwv2_get_Settings( void *iface, void **settings )
 {
     struct core_webview2 *impl = impl_from_cwv2( iface );
@@ -332,12 +352,7 @@ static HRESULT WINAPI cwv2_get_Settings( void *iface, void **settings )
     void *com_settings = NULL;
 
     if (!settings) return E_POINTER;
-    if (!(s = calloc( 1, sizeof(*s) ))) return E_OUTOFMEMORY;
-    s->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_settings_vtbl );
-    s->ISettings2_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_settings2_vtbl );
-    s->ISettings_stub_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_settings_stub_vtbl );
-    s->ref = 1;
-    s->owner = impl;
+    if (!(s = cwv2_settings_create( impl ))) return E_OUTOFMEMORY;
 
     if (impl->loader_core && impl->real_loader && ((const struct abi_wv2_core *)impl->loader_core)->lpVtbl)
     {
@@ -513,6 +528,7 @@ static HRESULT WINAPI cwv2_2_get_Environment( void *iface, void **env )
     if (!(e = calloc( 1, sizeof(*e) ))) return E_OUTOFMEMORY;
     e->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_env_vtbl );
     e->ref = 1;
+    cwv2_env_core_init( e );
     *env = &e->IInspectable_iface;
     return S_OK;
 }
@@ -1141,21 +1157,33 @@ static HRESULT WINAPI wv2_put_Source( void *iface, IInspectable *value )
     return S_OK;
 }
 
+static struct core_webview2 *cwv2_core_create( void )
+{
+    struct core_webview2_ext *ext = calloc( 1, sizeof(*ext) );
+    struct core_webview2 *cwv;
+
+    if (!ext) return NULL;
+    cwv = &ext->cwv;
+    cwv->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_vtbl );
+    cwv->ICoreWebView2_2_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_2_vtbl );
+    cwv->ICoreWebView2_3_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_3_vtbl );
+    cwv->ICoreWebView2_11_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_11_vtbl );
+    cwv->ICoreWebView2_13_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_13_vtbl );
+    cwv->ICoreWebView2_19_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_19_vtbl );
+    cwv->ICoreWebView2_stub_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_stub_vtbl );
+    cwv->ref = 1;
+    winrt_obj_init_flat_refs( &ext->core, &cwv2_core_type,
+                              (void *)&cwv->IInspectable_iface, 1 );
+    return cwv;
+}
+
 void trigger_core_webview2_initialized( struct xaml_element *impl, void *iface )
 {
     if (!impl->core_webview2)
     {
-        struct core_webview2 *cwv = calloc( 1, sizeof(*cwv) );
+        struct core_webview2 *cwv = cwv2_core_create();
         if (cwv)
         {
-            cwv->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_vtbl );
-            cwv->ICoreWebView2_2_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_2_vtbl );
-            cwv->ICoreWebView2_3_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_3_vtbl );
-            cwv->ICoreWebView2_11_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_11_vtbl );
-            cwv->ICoreWebView2_13_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_13_vtbl );
-            cwv->ICoreWebView2_19_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_19_vtbl );
-            cwv->ICoreWebView2_stub_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_stub_vtbl );
-            cwv->ref = 1;
             cwv->real_loader = impl->real_loader;
             cwv->loader_core = impl->loader_core;
             cwv->owner = impl;
@@ -1191,19 +1219,16 @@ void trigger_core_webview2_initialized( struct xaml_element *impl, void *iface )
  * (env creation) and hands back an environment/controller/CoreWebView2 chain.
  * Kick it off from EnsureCoreWebView2Async so the app's init handler receives a
  * live CoreWebView2 and its Navigate reaches the browser over the mojo pipes. */
-struct wv2_env_handler
+struct wv2_handler_slots
 {
     const void **vtbl;
     LONG ref;
     struct xaml_element *impl;
+    struct winrt_obj core;   /* Phase D10c: trailing flat-slot QI/refcount descriptor */
 };
 
-struct wv2_ctrl_handler
-{
-    const void **vtbl;
-    LONG ref;
-    struct xaml_element *impl;
-};
+typedef struct wv2_handler_slots wv2_env_handler;
+typedef struct wv2_handler_slots wv2_ctrl_handler;
 
 const GUID IID_ICoreWebView2CreateEnvHandler =
     { 0x4e8a3389, 0xc9d8, 0x4bd2, { 0xb6, 0xb5, 0x12, 0x4f, 0xee, 0x6c, 0xc1, 0x4d } };
@@ -1218,40 +1243,65 @@ const GUID IID_ICoreWebView2CompositionController_g =
 const GUID IID_ICoreWebView2Controller_g =
     { 0x4d00c0d1, 0x9434, 0x4eb6, { 0x80, 0x78, 0x86, 0x97, 0xa5, 0x60, 0x33, 0x4f } };
 
+/* Phase D10c: the WebView2 environment/controller handler shells share one
+ * trailing flat descriptor core behind the unchanged layout (FLAT|AGILE
+ * dynamic).  The historical arms serve IUnknown/IAgileObject and the three
+ * WebView2 handler IIDs, decline IInspectable plus tracker/Marshal arms; the
+ * destroy hook preserves the exact HeapFree(vtbl) + HeapFree(h) path. */
+static const GUID *const wv2_handler_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+    &IID_IReferenceTrackerTarget_WinUI,
+};
+
+static const struct winrt_flat_face_entry wv2_handler_faces[] =
+{
+    { &IID_ICoreWebView2CreateEnvHandler, offsetof( struct wv2_handler_slots, vtbl ) },
+    { &IID_ICoreWebView2CreateCtrlHandler, offsetof( struct wv2_handler_slots, vtbl ) },
+    { &IID_ICoreWebView2CreateCompCtrlHandler, offsetof( struct wv2_handler_slots, vtbl ) },
+};
+
+static void WINAPI wv2_handler_destroy( struct winrt_obj *obj )
+{
+    struct wv2_handler_slots *h = CONTAINING_RECORD( obj, struct wv2_handler_slots, core );
+    HeapFree( GetProcessHeap(), 0, (void *)h->vtbl );
+    HeapFree( GetProcessHeap(), 0, h );
+}
+
+static const struct winrt_type wv2_handler_type =
+{
+    "WebView2.Handler",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    wv2_handler_destroy,
+    wv2_handler_reject_iids,
+    ARRAY_SIZE( wv2_handler_reject_iids ),
+    wv2_handler_faces,
+    ARRAY_SIZE( wv2_handler_faces ),
+};
+
 static HRESULT WINAPI wv2h_QueryInterface( void *t, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2CreateEnvHandler ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2CreateCtrlHandler ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2CreateCompCtrlHandler ))
-    {
-        *out = t;
-        InterlockedIncrement( (LONG *)((char *)t + sizeof(void *)) );
-        return S_OK;
-    }
-    TRACE( "wv2h_QueryInterface: unknown iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct wv2_handler_slots *h = (struct wv2_handler_slots *)t;
+    return winrt_obj_qi( &h->core, t, iid, out );
 }
 
 static ULONG WINAPI wv2h_AddRef( void *t )
 {
-    LONG *ref = (LONG *)((char *)t + sizeof(void *));
-    return InterlockedIncrement( ref );
+    struct wv2_handler_slots *h = (struct wv2_handler_slots *)t;
+    return winrt_obj_addref( &h->core );
 }
 
 static ULONG WINAPI wv2h_Release( void *t )
 {
-    LONG *ref = (LONG *)((char *)t + sizeof(void *));
-    ULONG r = InterlockedDecrement( ref );
-    if (!r)
-    {
-        HeapFree( GetProcessHeap(), 0, *(void **)t );
-        HeapFree( GetProcessHeap(), 0, t );
-    }
-    return r;
+    struct wv2_handler_slots *h = (struct wv2_handler_slots *)t;
+    return winrt_obj_release( &h->core );
 }
 
 /* Composition graft: attach the bridge visual to the root visual tree and
@@ -1413,7 +1463,7 @@ void wv2_arm_shared_graft( void )
 
 static HRESULT WINAPI wv2_ctrl_handler_Invoke( void *t, HRESULT hr, void *controller )
 {
-    struct wv2_ctrl_handler *h = t;
+    wv2_ctrl_handler *h = t;
     void *core = NULL;
 
     TRACE( "wv2_ctrl_handler_Invoke hr %#lx controller %p real=%d\n", hr, controller, h->impl->real_loader );
@@ -1659,11 +1709,27 @@ static const void **wv2_ctrl_handler_vtbl_fill( void )
     return vt;
 }
 
+static wv2_ctrl_handler *wv2_ctrl_handler_create( struct xaml_element *impl )
+{
+    wv2_ctrl_handler *ch = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*ch) );
+
+    if (!ch) return NULL;
+    if (!(ch->vtbl = wv2_ctrl_handler_vtbl_fill()))
+    {
+        HeapFree( GetProcessHeap(), 0, ch );
+        return NULL;
+    }
+    ch->ref = 1;
+    ch->impl = impl;
+    winrt_obj_init_flat_refs( &ch->core, &wv2_handler_type, (void *)ch, 1 );
+    return ch;
+}
+
 static HRESULT WINAPI wv2_env_handler_Invoke( void *t, HRESULT hr, void *env )
 {
-    struct wv2_env_handler *h = t;
+    wv2_env_handler *h = t;
     HRESULT (WINAPI *create_ctrl)( void *, HWND, void * );
-    struct wv2_ctrl_handler *ch;
+    wv2_ctrl_handler *ch;
     HWND hw;
 
     TRACE( "wv2_env_handler_Invoke hr %#lx env %p real=%d\n", hr, env, h->impl->real_loader );
@@ -1730,14 +1796,7 @@ static HRESULT WINAPI wv2_env_handler_Invoke( void *t, HRESULT hr, void *env )
         }
     }
 
-    if (!(ch = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*ch) ))) return E_OUTOFMEMORY;
-    if (!(ch->vtbl = wv2_ctrl_handler_vtbl_fill()))
-    {
-        HeapFree( GetProcessHeap(), 0, ch );
-        return E_OUTOFMEMORY;
-    }
-    ch->ref = 1;
-    ch->impl = h->impl;
+    if (!(ch = wv2_ctrl_handler_create( h->impl ))) return E_OUTOFMEMORY;
     TRACE( "wv2_env_handler_Invoke: ch %p vt %p vt3 %p hw %p\n", ch, ch->vtbl,
            ((void **)ch->vtbl)[3], hw );
 
@@ -1782,6 +1841,22 @@ static const void **wv2_env_handler_vtbl_fill( void )
         vt[3] = wv2_env_handler_Invoke;
     }
     return vt;
+}
+
+static wv2_env_handler *wv2_env_handler_create( struct xaml_element *impl )
+{
+    wv2_env_handler *eh = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*eh) );
+
+    if (!eh) return NULL;
+    if (!(eh->vtbl = wv2_env_handler_vtbl_fill()))
+    {
+        HeapFree( GetProcessHeap(), 0, eh );
+        return NULL;
+    }
+    eh->ref = 1;
+    eh->impl = impl;
+    winrt_obj_init_flat_refs( &eh->core, &wv2_handler_type, (void *)eh, 1 );
+    return eh;
 }
 
 static BOOL wv2_folder_has_runtime( const WCHAR *dir )
@@ -2043,6 +2118,49 @@ struct wv2_env_options
     WCHAR args[1024];
     WCHAR target_version[64];
     HSTRING target_version_hstr;
+    struct winrt_obj core;   /* Phase D10c: trailing flat-slot QI/refcount descriptor */
+};
+
+/* Phase D10c: the environment-options shell runs QI/refcount/destroy through a
+ * trailing flat descriptor core behind the unchanged COM layout; destroy keeps
+ * the exact HeapFree(o->vtbl) + HeapFree(o) path and its historical arms serve
+ * IUnknown/IAgileObject/ICoreWebView2EnvironmentOptions while declining
+ * IInspectable and the tracker aliases. */
+static const GUID *const wv2_opts_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+    &IID_IReferenceTrackerTarget_WinUI,
+};
+
+static const struct winrt_flat_face_entry wv2_opts_faces[] =
+{
+    { &IID_ICoreWebView2EnvironmentOptions_g, offsetof( struct wv2_env_options, vtbl ) },
+};
+
+static void WINAPI wv2_opts_destroy( struct winrt_obj *obj )
+{
+    struct wv2_env_options *o = CONTAINING_RECORD( obj, struct wv2_env_options, core );
+    if (o->target_version_hstr) WindowsDeleteString( o->target_version_hstr );
+    HeapFree( GetProcessHeap(), 0, (void *)o->vtbl );
+    HeapFree( GetProcessHeap(), 0, o );
+}
+
+static const struct winrt_type wv2_opts_type =
+{
+    "Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    wv2_opts_destroy,
+    wv2_opts_reject_iids,
+    ARRAY_SIZE( wv2_opts_reject_iids ),
+    wv2_opts_faces,
+    ARRAY_SIZE( wv2_opts_faces ),
 };
 
 static LPWSTR wv2_cotask_dup( const WCHAR *s )
@@ -2059,35 +2177,20 @@ static LPWSTR wv2_cotask_dup( const WCHAR *s )
 
 static HRESULT WINAPI wv2_opts_QueryInterface( void *t, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2EnvironmentOptions_g ))
-    {
-        *out = t;
-        InterlockedIncrement( &((struct wv2_env_options *)t)->ref );
-        return S_OK;
-    }
-    TRACE( "wv2_opts_QueryInterface: unknown iid %s\n", debugstr_guid( iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct wv2_env_options *o = (struct wv2_env_options *)t;
+    return winrt_obj_qi( &o->core, t, iid, out );
 }
 
 static ULONG WINAPI wv2_opts_AddRef( void *t )
 {
-    return InterlockedIncrement( &((struct wv2_env_options *)t)->ref );
+    struct wv2_env_options *o = (struct wv2_env_options *)t;
+    return winrt_obj_addref( &o->core );
 }
 
 static ULONG WINAPI wv2_opts_Release( void *t )
 {
-    struct wv2_env_options *o = t;
-    ULONG r = InterlockedDecrement( &o->ref );
-    if (!r)
-    {
-        if (o->target_version_hstr) WindowsDeleteString( o->target_version_hstr );
-        HeapFree( GetProcessHeap(), 0, (void *)o->vtbl );
-        HeapFree( GetProcessHeap(), 0, o );
-    }
-    return r;
+    struct wv2_env_options *o = (struct wv2_env_options *)t;
+    return winrt_obj_release( &o->core );
 }
 
 static HRESULT WINAPI wv2_opts_get_AdditionalBrowserArguments( void *t, LPWSTR *val )
@@ -2154,18 +2257,10 @@ static HRESULT WINAPI wv2_opts_put_AllowSSO( void *t, BOOL val )
     return S_OK;
 }
 
-static struct wv2_env_options *wv2_create_env_options( struct xaml_element *impl, const WCHAR *discovered_ver )
+static struct wv2_env_options *wv2_env_options_alloc( void )
 {
     struct wv2_env_options *o;
     const void **vt;
-    WCHAR env_args[512] = {0};
-    WCHAR sf_txt[32] = L"1.00";
-    WCHAR sf_arg[64] = {0};
-    UINT dpi = 0;
-    double sf = 1.0;
-    LONG desktop_h = 0;
-    SIZE sz;
-    HWND hw = impl->parent_hwnd ? impl->parent_hwnd : wv2_get_controller_parent();
 
     o = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*o) );
     if (!o) return NULL;
@@ -2188,6 +2283,24 @@ static struct wv2_env_options *wv2_create_env_options( struct xaml_element *impl
     vt[10] = wv2_opts_put_AllowSSO;
     o->vtbl = vt;
     o->ref = 1;
+    winrt_obj_init_flat_refs( &o->core, &wv2_opts_type, (void *)o, 1 );
+    return o;
+}
+
+static struct wv2_env_options *wv2_create_env_options( struct xaml_element *impl, const WCHAR *discovered_ver )
+{
+    struct wv2_env_options *o;
+    WCHAR env_args[512] = {0};
+    WCHAR sf_txt[32] = L"1.00";
+    WCHAR sf_arg[64] = {0};
+    UINT dpi = 0;
+    double sf = 1.0;
+    LONG desktop_h = 0;
+    SIZE sz;
+    HWND hw = impl->parent_hwnd ? impl->parent_hwnd : wv2_get_controller_parent();
+
+    o = wv2_env_options_alloc();
+    if (!o) return NULL;
     wv2_opts_put_TargetCompatibleBrowserVersion( o, discovered_ver );
 
     GetEnvironmentVariableW( L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", env_args, ARRAY_SIZE(env_args) );
@@ -2246,7 +2359,7 @@ static struct wv2_env_options *wv2_create_env_options( struct xaml_element *impl
 void wv2_start_browser( struct xaml_element *impl )
 {
     HRESULT (WINAPI *p_create)( LPCWSTR, LPCWSTR, void *, void * );
-    struct wv2_env_handler *eh;
+    wv2_env_handler *eh;
     HMODULE module = NULL;
     WCHAR exe_dir[1024] = {0};
     WCHAR udf[1024] = {0}, default_udf[1024] = {0};
@@ -2315,16 +2428,8 @@ void wv2_start_browser( struct xaml_element *impl )
             user_data_folder = default_udf;
         }
 
-        if ((eh = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*eh) )))
+        if ((eh = wv2_env_handler_create( impl )))
         {
-            eh->vtbl = wv2_env_handler_vtbl_fill();
-            if (!eh->vtbl)
-            {
-                HeapFree( GetProcessHeap(), 0, eh );
-                return;
-            }
-            eh->ref = 1;
-            eh->impl = impl;
             impl->real_loader = TRUE;
             for (ci = 0; ci <= ncand; ci++)
             {
@@ -2385,14 +2490,7 @@ void wv2_start_browser( struct xaml_element *impl )
         WARN( "wv2_start_browser: no CreateCoreWebView2EnvironmentWithOptions\n" );
         return;
     }
-    if (!(eh = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*eh) ))) return;
-    if (!(eh->vtbl = wv2_env_handler_vtbl_fill()))
-    {
-        HeapFree( GetProcessHeap(), 0, eh );
-        return;
-    }
-    eh->ref = 1;
-    eh->impl = impl;
+    if (!(eh = wv2_env_handler_create( impl ))) return;
     impl->real_loader = FALSE;
     TRACE( "wv2_start_browser: creating builtin environment\n" );
     p_create( NULL, NULL, NULL, eh );
@@ -2620,3 +2718,88 @@ const void *wv22_vtbl[256] =
  * On the shared element/grid vtbl, slot 10 collides with Grid IV2
  * get_RowDefinitions and WebView2 CreateCoreWebView2Controller — serve IUIElement
  * from its own view so the app's projection hits the right slots. */
+
+/* Phase D10c test hook: expose the WebView2 bridge/async-profile shell objects
+ * created through the production shell constructors so descriptor QI/refcount/
+ * GetIids/RCN/TL/vtbl-ownership parity can be asserted directly. */
+void * WINAPI uwp_test_xaml_wv2_helper( long kind )
+{
+    switch (kind)
+    {
+    case 0:
+    {
+        struct cwv2_settings *s = cwv2_settings_create( NULL );
+        return s ? (void *)&s->IInspectable_iface : NULL;
+    }
+    case 1:
+    {
+        void *env = NULL;
+        if (FAILED( cwv2_2_get_Environment( NULL, &env ) )) return NULL;
+        return env;
+    }
+    case 2:
+    {
+        const void **raw = *(const void ***)cwv2_env_factory;
+        void *fn = raw ? raw[6] : NULL;
+        void *op = NULL;
+        HRESULT hr;
+        if (!fn) return NULL;
+        hr = ((HRESULT (WINAPI *)( void *, void ** ))fn)( (void *)cwv2_env_factory, &op );
+        return SUCCEEDED( hr ) ? op : NULL;
+    }
+    case 3:
+    {
+        void *out = NULL;
+        if (FAILED( cwv2_asyncop_create( NULL, &out ) )) return NULL;
+        return out;
+    }
+    case 4:
+    {
+        struct cwv2_asyncop *op = NULL;
+        if (FAILED( cwv2_asyncop_create_ex( NULL, FALSE, &op ) )) return NULL;
+        return &op->IInspectable_iface;
+    }
+    case 5:
+    {
+        void *p = NULL;
+        if (FAILED( cwv2_get_Profile( NULL, &p ) )) return NULL;
+        return p;
+    }
+    case 6:
+    {
+        struct cwv2_asyncop *aop = NULL;
+        struct cwv2_com_str_handler *h;
+        if (FAILED( cwv2_asyncop_create_ex( NULL, FALSE, &aop ) )) return NULL;
+        if (!(h = cwv2_com_str_handler_create( aop )))
+        {
+            asyncop_Release( &aop->IInspectable_iface );
+            return NULL;
+        }
+        asyncop_Release( &aop->IInspectable_iface );
+        return h;
+    }
+    case 7:
+    {
+        static struct xaml_element dummy;
+        wv2_env_handler *eh = wv2_env_handler_create( &dummy );
+        return eh;
+    }
+    case 8:
+    {
+        static struct xaml_element dummy;
+        wv2_ctrl_handler *ch = wv2_ctrl_handler_create( &dummy );
+        return ch;
+    }
+    case 9:
+        return wv2_env_options_alloc();
+    case 10:
+    {
+        struct core_webview2 *cwv = cwv2_core_create();
+        return cwv ? (void *)&cwv->IInspectable_iface : NULL;
+    }
+    case 11:
+        return cwv2_env_factory;
+    default:
+        return NULL;
+    }
+}

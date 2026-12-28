@@ -75,12 +75,14 @@ struct cwv2_settings
     void *loader_settings;   /* COM ICoreWebView2Settings* */
     void *loader_settings2;  /* COM ICoreWebView2Settings2* */
     struct core_webview2 *owner;
+    struct winrt_obj core;   /* Phase D10c: trailing flat-slot QI/refcount descriptor */
 };
 
 struct cwv2_env
 {
     IInspectable IInspectable_iface;
     LONG ref;
+    struct winrt_obj core;   /* Phase D10c: trailing flat-slot QI/refcount descriptor */
 };
 
 struct cwv2_env_asyncop
@@ -90,6 +92,7 @@ struct cwv2_env_asyncop
     LONG ref;
     void *handler;
     IInspectable *result;
+    struct winrt_obj core;   /* Phase D10c: trailing flat-slot QI/refcount descriptor */
 };
 
 /* Handler faces the app hands to our shells: every WinRT event/completed delegate starts
@@ -146,6 +149,7 @@ struct cwv2_asyncop
     HRESULT hr;
     HSTRING result;
     void *handler;          /* AsyncOperationCompletedHandler<HSTRING> */
+    struct winrt_obj core;   /* Phase D10c: trailing flat-slot QI/refcount descriptor */
 };
 
 /* COM ICoreWebView2*CompletedHandler(HRESULT, LPCWSTR) -> cwv2_asyncop bridge */
@@ -154,6 +158,7 @@ struct cwv2_com_str_handler
     const void **vtbl;
     LONG ref;
     struct cwv2_asyncop *op;
+    struct winrt_obj core;   /* Phase D10c: trailing descriptor core; QI catch-all kept */
 };
 
 /* s480: CoreWebView2Profile shell. The app awaits
@@ -164,6 +169,7 @@ struct cwv2_profile
 {
     IInspectable IInspectable_iface;
     LONG ref;
+    struct winrt_obj core;   /* Phase D10c: trailing flat-slot QI/refcount descriptor */
 };
 
 struct cwv2_args
@@ -222,6 +228,9 @@ void trigger_core_webview2_initialized( struct xaml_element *impl, void *iface )
 void wv2_defer_start_browser( struct xaml_element *impl );
 
 /* wv2_async_profile.c */
+void cwv2_settings_core_init( struct cwv2_settings *settings );
+void cwv2_env_core_init( struct cwv2_env *env );
+void cwv2_profile_core_init( struct cwv2_profile *profile );
 HRESULT cwv2_asyncop_create( HSTRING result, void **out );
 HRESULT cwv2_asyncop_create_ex( HSTRING result, BOOL completed, struct cwv2_asyncop **out_impl );
 struct cwv2_com_str_handler *cwv2_com_str_handler_create( struct cwv2_asyncop *op );

@@ -90,6 +90,7 @@ void dp_storyboard_objects_init( void );
 void uwp_factories_objects_init( void );
 void uwp_xaml_objects_init( void );
 void uwp_depobj_objects_init( void );
+void wv2_async_profile_objects_init( void );
 /* Phase A4a: migrated storyboard/VSM static class factory vtbl slots.  The
  * shared act/comp tables are copied from uwp_cf_act/comp_vtbl in
  * dp_storyboard_objects_init() and their first six slots route the selected
@@ -293,6 +294,8 @@ long WINAPI uwp_test_selector_weak_state( void *iface, UINT64 *out );
 void * WINAPI uwp_test_xaml_legacy_element_helper( UINT32 kind );
 /* Phase D10b legacy controls-ext factory/XamlRoot weak helper descriptors. */
 void * WINAPI uwp_test_xaml_controls_ext_helper( long kind );
+/* Phase D10c WebView2 bridge/async-profile shell descriptors. */
+void * WINAPI uwp_test_xaml_wv2_helper( long kind );
 BOOL xaml_winmd_get_base_type( const WCHAR *full_name, WCHAR *out, DWORD cch, BOOL *abstract );
 struct uwp_element;
 HRESULT uwp_vec_create( struct uwp_element *owner, IInspectable **out );

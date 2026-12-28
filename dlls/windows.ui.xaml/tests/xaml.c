@@ -23184,6 +23184,825 @@ static void test_WinrtCoreLegacyControlsExtQi(void)
     ok( rel == 1, "second legacy element leak-keep release %lu\n", rel );
 }
 
+/* Phase D10c: WebView2 bridge shells converted to trailing winrt_object.h
+ * flat descriptor cores (settings, env, env factory, handler shells, env
+ * options, CoreWebView2): QI arms/catch-alls/reject ordering, refcounts,
+ * GetIids/RCN/TL quirks and per-instance heap-dup vtbl ownership parity. */
+static void test_WinrtCoreWebView2BridgeQi(void)
+{
+    static const GUID IID_ICoreWebView2_t =
+        { 0x3a3f559a, 0xe5e9, 0x5338, { 0xbb, 0x67, 0x4e, 0xb0, 0x50, 0x4a, 0x4f, 0x14 } };
+    static const GUID IID_ICoreWebView2_2_t =
+        { 0x578cb133, 0x2873, 0x5408, { 0xbd, 0x9e, 0x38, 0x9b, 0xbe, 0x9f, 0xa7, 0xfa } };
+    static const GUID IID_ICoreWebView2_3_t =
+        { 0xa8c76ae7, 0x6170, 0x5dfe, { 0x8f, 0x00, 0x79, 0xcd, 0x76, 0xa9, 0xb4, 0xd9 } };
+    static const GUID IID_ICoreWebView2_4_t =
+        { 0x4ac595ce, 0x1502, 0x5775, { 0xb2, 0xc8, 0x22, 0xc1, 0x1a, 0x36, 0x9c, 0x25 } };
+    static const GUID IID_ICoreWebView2_11_t =
+        { 0xc00acbb1, 0xae32, 0x501f, { 0xad, 0x19, 0x9d, 0x0a, 0xc3, 0x2d, 0x61, 0x42 } };
+    static const GUID IID_ICoreWebView2_13_t =
+        { 0x314b5846, 0xdbc7, 0x5de4, { 0xa7, 0x92, 0x64, 0x7e, 0xa0, 0xf3, 0x29, 0x6a } };
+    static const GUID IID_ICoreWebView2_19_t =
+        { 0x35a94a5c, 0xe027, 0x5dc5, { 0x8c, 0x2b, 0xc2, 0xfc, 0x7d, 0x58, 0x91, 0x59 } };
+    static const GUID IID_ICoreWebView2Settings_t =
+        { 0x003b325e, 0x74cd, 0x52dd, { 0x80, 0x24, 0xeb, 0xb8, 0xbe, 0x38, 0xe4, 0x8e } };
+    static const GUID IID_ICoreWebView2Settings2_t =
+        { 0x377d3480, 0xfdb2, 0x56e7, { 0xba, 0xde, 0x50, 0x7d, 0x35, 0x28, 0x87, 0xe9 } };
+    static const GUID IID_ICoreWebView2Settings3_t =
+        { 0x52200f01, 0x5309, 0x5b2e, { 0xa0, 0x3c, 0x3d, 0x26, 0x77, 0x59, 0x19, 0x40 } };
+    static const GUID IID_ICoreWebView2Settings4_t =
+        { 0xd6a955f0, 0xdaef, 0x5a6a, { 0xa6, 0xf6, 0xc7, 0x2f, 0x0e, 0xde, 0x76, 0x20 } };
+    static const GUID IID_ICoreWebView2Settings5_t =
+        { 0xafc42b23, 0x4839, 0x5d73, { 0xac, 0xf7, 0xe0, 0x33, 0x56, 0x31, 0xab, 0xf5 } };
+    static const GUID IID_ICoreWebView2Settings6_t =
+        { 0x3fe4ae85, 0x0540, 0x5bf1, { 0xb4, 0xd9, 0x99, 0xec, 0x57, 0xaa, 0x64, 0xf5 } };
+    static const GUID IID_ICoreWebView2Settings7_t =
+        { 0x688027cd, 0x9f84, 0x59e8, { 0x8d, 0x5c, 0x91, 0x12, 0x3d, 0xf2, 0x4b, 0x92 } };
+    static const GUID IID_ICoreWebView2Settings8_t =
+        { 0x956f1a8f, 0x3198, 0x5577, { 0xb2, 0x50, 0x7d, 0x91, 0xd1, 0x7f, 0x7e, 0xed } };
+    static const GUID IID_ICoreWebView2Settings9_t =
+        { 0x4c346681, 0x714d, 0x5a3d, { 0x81, 0x05, 0x2a, 0x7b, 0x80, 0xbe, 0xea, 0xb5 } };
+    static const GUID IID_ICoreWebView2Settings_Manual_t =
+        { 0x0a538c87, 0xe000, 0x511c, { 0x87, 0xca, 0xde, 0xd3, 0x41, 0x3d, 0x03, 0xda } };
+    static const GUID IID_ICoreWebView2Environment_t =
+        { 0xd8cc7831, 0xb783, 0x556b, { 0xb9, 0xce, 0x89, 0x9c, 0x1e, 0x95, 0xd5, 0x85 } };
+    static const GUID IID_ICoreWebView2EnvironmentOptions_t =
+        { 0x2fde08a8, 0x1e9a, 0x4766, { 0x8c, 0x05, 0x95, 0xa9, 0xce, 0xb9, 0xd1, 0xc5 } };
+    static const GUID IID_ICoreWebView2CreateEnvHandler_t =
+        { 0x4e8a3389, 0xc9d8, 0x4bd2, { 0xb6, 0xb5, 0x12, 0x4f, 0xee, 0x6c, 0xc1, 0x4d } };
+    static const GUID IID_ICoreWebView2CreateCtrlHandler_t =
+        { 0x6c4819f3, 0xc9b7, 0x4260, { 0x81, 0x27, 0xc9, 0xf5, 0xbd, 0xe7, 0xf6, 0x8c } };
+    static const GUID IID_ICoreWebView2CreateCompCtrlHandler_t =
+        { 0x02fab84b, 0x1428, 0x4fb7, { 0xad, 0x45, 0x1b, 0x2e, 0x64, 0x73, 0x61, 0x84 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID bogus_wv2_d10c_iid =
+        { 0x4b9a1c37, 0x8e52, 0x47d1, { 0x9c, 0x14, 0xe7, 0x02, 0x63, 0xbd, 0x85, 0x2a } };
+    static const GUID *const settings_stub_iids[] =
+    {
+        &IID_ICoreWebView2Settings3_t, &IID_ICoreWebView2Settings4_t,
+        &IID_ICoreWebView2Settings5_t, &IID_ICoreWebView2Settings6_t,
+        &IID_ICoreWebView2Settings7_t, &IID_ICoreWebView2Settings8_t,
+        &IID_ICoreWebView2Settings9_t, &IID_ICoreWebView2Settings_Manual_t,
+    };
+    static const GUID *const handler_iids[] =
+    {
+        &IID_ICoreWebView2CreateEnvHandler_t,
+        &IID_ICoreWebView2CreateCtrlHandler_t,
+        &IID_ICoreWebView2CreateCompCtrlHandler_t,
+    };
+    struct test_d10c_handler_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *Invoke)( void *, void *, void * );
+    };
+    struct test_d10c_opts_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *get_AdditionalBrowserArguments)( void *, LPWSTR * );
+        HRESULT (WINAPI *put_AdditionalBrowserArguments)( void *, LPCWSTR );
+        HRESULT (WINAPI *get_Language)( void *, LPWSTR * );
+        HRESULT (WINAPI *put_Language)( void *, LPCWSTR );
+        HRESULT (WINAPI *get_TargetCompatibleBrowserVersion)( void *, LPWSTR * );
+        HRESULT (WINAPI *put_TargetCompatibleBrowserVersion)( void *, LPCWSTR );
+        HRESULT (WINAPI *get_AllowSSO)( void *, BOOL * );
+        HRESULT (WINAPI *put_AllowSSO)( void *, BOOL );
+    };
+    typedef void * (WINAPI *p_helper_fn)( long );
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    p_helper_fn p_helper = NULL;
+    const struct test_winui_ev_vtbl *vt, *vt2, *fvt;
+    const struct test_d10c_handler_vtbl *hvt, *hvt2;
+    const struct test_d10c_opts_vtbl *ovt, *ovt2;
+    const void * const *raw, * const *raw2, * const *hraw, * const *hraw2, * const *oraw, * const *oraw2;
+    void *obj, *obj2, *face, *face2, *fac, *fac2;
+    void *eh1, *eh2, *ch1, *opts1, *opts2, *corev, *corev2;
+    ULONG added, released, rel, i;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_helper = (p_helper_fn)GetProcAddress( hmod, "uwp_test_xaml_wv2_helper" );
+    ok( !!p_helper, "uwp_test_xaml_wv2_helper not exported\n" );
+    if (!p_helper) return;
+
+    /* ---- cwv2_settings: three-face flat descriptor, heap-dup vtbls ---- */
+    obj = p_helper( 0 );
+    obj2 = p_helper( 0 );
+    ok( obj != NULL && obj2 != NULL && obj != obj2, "settings objects %p %p\n", obj, obj2 );
+    if (!obj || !obj2) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    vt2 = *(const struct test_winui_ev_vtbl * const *)obj2;
+    raw = *(const void * const * const *)obj;
+    raw2 = *(const void * const * const *)obj2;
+    ok( vt && vt2 && raw && raw2 && raw[0] && raw[23] && raw[255] &&
+        raw2[0] && raw2[23] && raw2[255], "settings vtbl maps %p %p\n",
+        (const void *)raw, (const void *)raw2 );
+    ok( raw != raw2 && !memcmp( raw, raw2, 256 * sizeof(*raw) ),
+        "settings IInspectable vtbl heap copies distinct/identical %p %p\n",
+        (const void *)raw, (const void *)raw2 );
+    ok( raw[0] == (const void *)vt->QueryInterface &&
+        raw[1] == (const void *)vt->AddRef &&
+        raw[2] == (const void *)vt->Release &&
+        raw[3] == (const void *)vt->GetIids &&
+        raw[4] == (const void *)vt->GetRuntimeClassName &&
+        raw[5] == (const void *)vt->GetTrustLevel &&
+        raw[6] != raw[4] && raw[7] != raw[4],
+        "settings vtbl slot mapping\n" );
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "settings IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "settings IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "settings IAgileObject" );
+    test_winui_ev_check_qi( vt, obj, &IID_ICoreWebView2Settings_t, obj, "settings own iid" );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( obj, &IID_ICoreWebView2Settings2_t, &face );
+    ok( hr == S_OK && face != NULL && face != obj, "settings Settings2 QI hr %#lx face %p\n", hr, face );
+    if (hr == S_OK && face)
+    {
+        raw2 = *(const void * const * const *)face;
+        fvt = *(const struct test_winui_ev_vtbl * const *)face;
+        ok( raw2 && fvt && raw2[0] && raw2[7] && raw2[255] && raw2 != raw &&
+            raw2[0] != raw[0],
+            "settings Settings2 vtbl heap copy %p\n", (const void *)raw2 );
+        test_winui_ev_check_qi( fvt, face, &IID_IUnknown, obj, "settings2 IUnknown" );
+        rel = fvt->Release( face );
+        ok( rel == 1, "settings Settings2 release %lu\n", rel );
+    }
+    for (i = 0; i < ARRAY_SIZE(settings_stub_iids ); i++)
+    {
+        face2 = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( obj, settings_stub_iids[i], &face2 );
+        ok( hr == S_OK && face2 != NULL && face2 != obj, "settings stub_iid %lu QI hr %#lx face %p\n",
+            (unsigned long)i, hr, face2 );
+        if (hr == S_OK && face2)
+        {
+            fvt = *(const struct test_winui_ev_vtbl * const *)face2;
+            raw = *(const void * const * const *)face2;
+            ok( fvt && raw && raw[0] && raw[255] && raw != *(const void * const * const *)obj,
+                "settings stub vtbl heap copy %lu %p\n", (unsigned long)i, (const void *)raw );
+            rel = fvt->Release( face2 );
+            ok( rel == 1, "settings stub release %lu\n", rel );
+        }
+    }
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "settings tracker reject" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_t, "settings tracker target" );
+    test_winui_ev_check_no_iid( vt, obj, &bogus_wv2_d10c_iid, "settings bogus" );
+    test_b2a_check_null_out( vt, obj, "settings" );
+    test_b2a_check_one_iid( vt, obj, &IID_ICoreWebView2Settings_t, "settings" );
+    test_b2a_check_rcn( vt, obj, L"Microsoft.Web.WebView2.Core.CoreWebView2Setting", "settings" );
+    test_b2a_check_tl( vt, obj, "settings" );
+    added = vt->AddRef( obj );
+    ok( added == 2, "settings AddRef %lu\n", added );
+    rel = vt->Release( obj );
+    ok( rel == 1, "settings Release %lu\n", rel );
+    test_b2a_check_one_iid( vt, obj2, &IID_ICoreWebView2Settings_t, "settings2obj" );
+    rel = vt->Release( obj );
+    ok( rel == 0, "settings final release %lu\n", rel );
+    rel = vt2->Release( obj2 );
+    ok( rel == 0, "settings2 final release %lu\n", rel );
+
+    /* ---- cwv2_env: flat single-face descriptor, empty GetIids ---- */
+    obj = p_helper( 1 );
+    obj2 = p_helper( 1 );
+    ok( obj != NULL && obj2 != NULL && obj != obj2, "env objects %p %p\n", obj, obj2 );
+    if (!obj || !obj2) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    vt2 = *(const struct test_winui_ev_vtbl * const *)obj2;
+    raw = *(const void * const * const *)obj;
+    raw2 = *(const void * const * const *)obj2;
+    ok( vt && vt2 && raw && raw2 && raw[0] && raw[5] && raw[6] && raw[255],
+        "env vtbl maps %p %p\n", (const void *)raw, (const void *)raw2 );
+    ok( raw != raw2 && !memcmp( raw, raw2, 256 * sizeof(*raw) ),
+        "env vtbl heap copies distinct/identical %p %p\n", (const void *)raw, (const void *)raw2 );
+    ok( raw[0] == (const void *)vt->QueryInterface &&
+        raw[1] == (const void *)vt->AddRef && raw[2] == (const void *)vt->Release,
+        "env vtbl slot mapping\n" );
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "env IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "env IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "env IAgileObject" );
+    test_winui_ev_check_qi( vt, obj, &IID_ICoreWebView2Environment_t, obj, "env own iid" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "env tracker reject" );
+    test_winui_ev_check_no_iid( vt, obj, &bogus_wv2_d10c_iid, "env bogus" );
+    test_b2a_check_null_out( vt, obj, "env" );
+    test_b2a_check_empty_iids( vt, obj, "env" );
+    test_b2a_check_rcn( vt, obj, L"Microsoft.Web.WebView2.Core.CoreWebView2Environmen", "env" );
+    test_b2a_check_tl( vt, obj, "env" );
+    added = vt->AddRef( obj );
+    ok( added == 2, "env AddRef %lu\n", added );
+    rel = vt->Release( obj );
+    ok( rel == 1, "env Release %lu\n", rel );
+    rel = vt->Release( obj );
+    ok( rel == 0, "env final release %lu\n", rel );
+    rel = vt2->Release( obj2 );
+    ok( rel == 0, "env2 final release %lu\n", rel );
+
+    /* ---- cwv2_env_factory: fixed singleton catch-all descriptor ---- */
+    fac = p_helper( 11 );
+    fac2 = p_helper( 11 );
+    ok( fac != NULL && fac == fac2, "env factory singleton %p %p\n", fac, fac2 );
+    if (fac)
+    {
+        vt = *(const struct test_winui_ev_vtbl * const *)fac;
+        raw = *(const void * const * const *)fac;
+        ok( vt && raw && raw[0] && raw[10],
+            "env factory vtbl %p slots=11\n", (const void *)raw );
+        if (vt)
+        {
+            test_winui_ev_check_qi( vt, fac, &IID_IUnknown, fac, "envfac IUnknown" );
+            test_winui_ev_check_qi( vt, fac, &IID_IInspectable, fac, "envfac IInspectable" );
+            test_winui_ev_check_qi( vt, fac, &IID_IAgileObject, fac, "envfac IAgileObject" );
+            test_winui_ev_check_qi( vt, fac, &IID_IActivationFactory, fac, "envfac activation" );
+            test_winui_ev_check_qi( vt, fac, &bogus_wv2_d10c_iid, fac, "envfac catch-all bogus" );
+            test_winui_ev_check_qi( vt, fac, &IID_IReferenceTracker_wine, fac, "envfac catch-all tracker" );
+            test_winui_ev_check_no_iid( vt, fac, &IID_IMarshal, "envfac marshal reject" );
+            test_winui_ev_check_no_iid( vt, fac, &IID_IWeakReferenceSource_t, "envfac weak reject" );
+            test_b2a_check_null_out( vt, fac, "envfac" );
+            test_b2a_check_empty_iids( vt, fac, "envfac" );
+            added = vt->AddRef( fac );
+            released = vt->Release( fac );
+            ok( added == 2 && released == 1, "envfac fixed refs %lu/%lu\n", added, released );
+            added = vt->AddRef( fac );
+            released = vt->Release( fac );
+            ok( added == 2 && released == 1, "envfac fixed refs repeat %lu/%lu\n", added, released );
+        }
+    }
+
+    /* ---- WebView2 handler shells: shared flat descriptor, 4-slot heap vtbl ---- */
+    eh1 = p_helper( 7 );
+    eh2 = p_helper( 7 );
+    ch1 = p_helper( 8 );
+    ok( eh1 && eh2 && ch1 && eh1 != eh2 && eh1 != ch1,
+        "handler shells %p %p %p\n", eh1, eh2, ch1 );
+    if (eh1 && eh2 && ch1)
+    {
+        hvt = *(const struct test_d10c_handler_vtbl * const *)eh1;
+        hvt2 = *(const struct test_d10c_handler_vtbl * const *)eh2;
+        hraw = *(const void * const * const *)eh1;
+        hraw2 = *(const void * const * const *)eh2;
+        ok( hvt && hvt2 && hraw && hraw2 && hraw[0] && hraw[3],
+            "env handler vtbls %p %p\n", (const void *)hraw, (const void *)hraw2 );
+        if (hvt && hraw && hraw2)
+        {
+            ok( hraw != hraw2 && !memcmp( hraw, hraw2, 4 * sizeof(*hraw) ),
+                "env handler vtbl heap copies distinct/identical %p %p\n",
+                (const void *)hraw, (const void *)hraw2 );
+            ok( hraw[0] == (const void *)hvt->QueryInterface &&
+                hraw[1] == (const void *)hvt->AddRef &&
+                hraw[2] == (const void *)hvt->Release &&
+                hraw[3] == (const void *)hvt->Invoke, "env handler vtbl slot map\n" );
+            test_winui_ev_check_qi( (const struct test_winui_ev_vtbl *)hvt, eh1, &IID_IUnknown, eh1, "envh IUnknown" );
+            test_winui_ev_check_qi( (const struct test_winui_ev_vtbl *)hvt, eh1, &IID_IAgileObject, eh1, "envh IAgileObject" );
+            for (i = 0; i < ARRAY_SIZE(handler_iids ); i++)
+            {
+                face = (void *)0xdeadbeef;
+                hr = hvt->QueryInterface( eh1, handler_iids[i], &face );
+                ok( hr == S_OK && face == eh1, "envh handler_iid %lu hr %#lx face %p\n",
+                    (unsigned long)i, hr, face );
+                if (hr == S_OK && face)
+                {
+                    rel = hvt->Release( face );
+                    ok( rel == 1, "envh handler_iid %lu release %lu\n", (unsigned long)i, rel );
+                }
+            }
+            test_winui_ev_check_no_iid( (const struct test_winui_ev_vtbl *)hvt, eh1,
+                                        &IID_IInspectable, "envh inspectable reject" );
+            test_winui_ev_check_no_iid( (const struct test_winui_ev_vtbl *)hvt, eh1,
+                                        &IID_IReferenceTracker_wine, "envh tracker reject" );
+            test_winui_ev_check_no_iid( (const struct test_winui_ev_vtbl *)hvt, eh1,
+                                        &bogus_wv2_d10c_iid, "envh bogus reject" );
+            hr = hvt->QueryInterface( eh1, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "envh null-out QI hr %#lx\n", hr );
+            added = hvt->AddRef( eh1 );
+            ok( added == 2, "envh AddRef %lu\n", added );
+            rel = hvt->Release( eh1 );
+            ok( rel == 1, "envh Release %lu\n", rel );
+            test_winui_ev_check_qi( (const struct test_winui_ev_vtbl *)hvt, eh1, &IID_IUnknown, eh1, "envh2 IUnknown" );
+            rel = hvt2->Release( eh2 );
+            ok( rel == 0, "envh2 final release %lu\n", rel );
+            {
+                const struct test_d10c_handler_vtbl *cvt =
+                    *(const struct test_d10c_handler_vtbl * const *)ch1;
+                const void * const *craw = *(const void * const * const *)ch1;
+                ok( cvt && craw && craw[0] && craw[3],
+                    "ctrl handler vtbl %p\n", (const void *)craw );
+                if (craw)
+                {
+                    ok( craw[0] == (const void *)cvt->QueryInterface &&
+                        craw[1] == (const void *)cvt->AddRef &&
+                        craw[2] == (const void *)cvt->Release &&
+                        craw[3] != hraw[3],
+                        "ctrl handler slot map / invoke distinct\n" );
+                    rel = cvt->Release( ch1 );
+                    ok( rel == 0, "ctrl handler final release %lu\n", rel );
+                }
+            }
+            rel = hvt->Release( eh1 );
+            ok( rel == 0, "envh final release %lu\n", rel );
+        }
+    }
+
+    /* ---- wv2_env_options: flat descriptor, 11-slot heap vtbl, HeapFree(o->vtbl) ---- */
+    opts1 = p_helper( 9 );
+    opts2 = p_helper( 9 );
+    ok( opts1 && opts2 && opts1 != opts2, "env options %p %p\n", opts1, opts2 );
+    if (opts1 && opts2)
+    {
+        ovt = *(const struct test_d10c_opts_vtbl * const *)opts1;
+        ovt2 = *(const struct test_d10c_opts_vtbl * const *)opts2;
+        oraw = *(const void * const * const *)opts1;
+        oraw2 = *(const void * const * const *)opts2;
+        ok( ovt && ovt2 && oraw && oraw2 && oraw[0] && oraw[10],
+            "opts vtbls %p %p\n", (const void *)oraw, (const void *)oraw2 );
+        if (ovt && oraw && oraw2)
+        {
+            ok( oraw != oraw2 && !memcmp( oraw, oraw2, 11 * sizeof(*oraw) ),
+                "opts vtbl heap copies distinct/identical %p %p\n",
+                (const void *)oraw, (const void *)oraw2 );
+            ok( oraw[0] == (const void *)ovt->QueryInterface &&
+                oraw[1] == (const void *)ovt->AddRef &&
+                oraw[2] == (const void *)ovt->Release &&
+                oraw[3] == (const void *)ovt->get_AdditionalBrowserArguments &&
+                oraw[10] == (const void *)ovt->put_AllowSSO,
+                "opts vtbl slot mapping\n" );
+            test_winui_ev_check_qi( (const struct test_winui_ev_vtbl *)ovt, opts1,
+                                    &IID_IUnknown, opts1, "opts IUnknown" );
+            test_winui_ev_check_qi( (const struct test_winui_ev_vtbl *)ovt, opts1,
+                                    &IID_IAgileObject, opts1, "opts IAgileObject" );
+            test_winui_ev_check_qi( (const struct test_winui_ev_vtbl *)ovt, opts1,
+                                    &IID_ICoreWebView2EnvironmentOptions_t, opts1, "opts own iid" );
+            test_winui_ev_check_no_iid( (const struct test_winui_ev_vtbl *)ovt, opts1,
+                                        &IID_IInspectable, "opts inspectable reject" );
+            test_winui_ev_check_no_iid( (const struct test_winui_ev_vtbl *)ovt, opts1,
+                                        &IID_IReferenceTracker_wine, "opts tracker reject" );
+            test_winui_ev_check_no_iid( (const struct test_winui_ev_vtbl *)ovt, opts1,
+                                        &bogus_wv2_d10c_iid, "opts bogus" );
+            hr = ovt->QueryInterface( opts1, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "opts null-out QI hr %#lx\n", hr );
+            added = ovt->AddRef( opts1 );
+            ok( added == 2, "opts AddRef %lu\n", added );
+            rel = ovt->Release( opts1 );
+            ok( rel == 1, "opts Release %lu\n", rel );
+            hr = ovt->put_TargetCompatibleBrowserVersion( opts1, L"156.0.4314.42" );
+            ok( hr == S_OK, "opts put TargetVersion hr %#lx\n", hr );
+            {
+                LPWSTR got = NULL;
+                hr = ovt->get_TargetCompatibleBrowserVersion( opts1, &got );
+                ok( hr == S_OK && got && !wcscmp( got, L"156.0.4314.42" ),
+                    "opts get TargetVersion hr %#lx got %s\n", hr, debugstr_w( got ) );
+                if (got) CoTaskMemFree( got );
+            }
+            {
+                BOOL sso = TRUE;
+                hr = ovt->get_AllowSSO( opts1, &sso );
+                ok( hr == S_OK && sso == FALSE, "opts get AllowSSO hr %#lx val %d\n", hr, sso );
+            }
+            hr = ovt->put_AdditionalBrowserArguments( opts1, L"--flag" );
+            ok( hr == S_OK, "opts put args hr %#lx\n", hr );
+            {
+                LPWSTR got = NULL;
+                hr = ovt->get_AdditionalBrowserArguments( opts1, &got );
+                ok( hr == S_OK && got && !wcscmp( got, L"--flag" ),
+                    "opts get args hr %#lx got %s\n", hr, debugstr_w( got ) );
+                if (got) CoTaskMemFree( got );
+            }
+            rel = ovt->Release( opts1 );
+            ok( rel == 0, "opts final release %lu\n", rel );
+            rel = ovt2->Release( opts2 );
+            ok( rel == 0, "opts2 final release %lu\n", rel );
+        }
+    }
+
+    /* ---- CoreWebView2: seven faces flat descriptor, heap-dup vtbls ---- */
+    corev = p_helper( 10 );
+    corev2 = p_helper( 10 );
+    ok( corev && corev2 && corev != corev2, "core objects %p %p\n", corev, corev2 );
+    if (corev && corev2)
+    {
+        vt = *(const struct test_winui_ev_vtbl * const *)corev;
+        raw = *(const void * const * const *)corev;
+        ok( vt && raw && raw[0] && raw[23] && raw[255],
+            "core vtbl map %p\n", (const void *)raw );
+        if (vt && raw)
+        {
+            ok( raw[0] == (const void *)vt->QueryInterface &&
+                raw[1] == (const void *)vt->AddRef &&
+                raw[2] == (const void *)vt->Release &&
+                raw[3] == (const void *)vt->GetIids &&
+                raw[4] == (const void *)vt->GetRuntimeClassName &&
+                raw[5] == (const void *)vt->GetTrustLevel,
+                "core head vtbl slot map\n" );
+            test_winui_ev_check_qi( vt, corev, &IID_IUnknown, corev, "core IUnknown" );
+            test_winui_ev_check_qi( vt, corev, &IID_IInspectable, corev, "core IInspectable" );
+            test_winui_ev_check_qi( vt, corev, &IID_IAgileObject, corev, "core IAgileObject" );
+            test_winui_ev_check_qi( vt, corev, &IID_ICoreWebView2_t, corev, "core own iid" );
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( corev, &IID_ICoreWebView2_2_t, &face );
+            ok( hr == S_OK && face && face != corev, "core _2 QI hr %#lx face %p\n", hr, face );
+            if (hr == S_OK && face)
+            {
+                raw2 = *(const void * const * const *)face;
+                fvt = *(const struct test_winui_ev_vtbl * const *)face;
+                ok( raw2 && fvt && raw2[0] && raw2[7] && raw2[255] && raw2 != raw &&
+                    raw2[0] != raw[0],
+                    "core _2 vtbl heap copy distinct %p\n", (const void *)raw2 );
+                test_winui_ev_check_qi( fvt, face, &IID_IUnknown, corev, "core2 face IUnknown" );
+                rel = fvt->Release( face );
+                ok( rel == 1, "core _2 release %lu\n", rel );
+            }
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( corev, &IID_ICoreWebView2_3_t, &face );
+            ok( hr == S_OK && face && face != corev, "core _3 QI hr %#lx face %p\n", hr, face );
+            if (face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( corev, &IID_ICoreWebView2_11_t, &face );
+            ok( hr == S_OK && face && face != corev, "core _11 QI hr %#lx face %p\n", hr, face );
+            if (face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( corev, &IID_ICoreWebView2_13_t, &face );
+            ok( hr == S_OK && face && face != corev, "core _13 QI hr %#lx face %p\n", hr, face );
+            if (face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( corev, &IID_ICoreWebView2_19_t, &face );
+            ok( hr == S_OK && face && face != corev, "core _19 QI hr %#lx face %p\n", hr, face );
+            if (face && face != (void *)0xdeadbeef) IUnknown_Release( (IUnknown *)face );
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( corev, &IID_ICoreWebView2_4_t, &face );
+            ok( hr == S_OK && face && face != corev, "core _4 stub QI hr %#lx face %p\n", hr, face );
+            if (hr == S_OK && face)
+            {
+                raw2 = *(const void * const * const *)face;
+                fvt = *(const struct test_winui_ev_vtbl * const *)face;
+                ok( raw2 && fvt && raw2[0] && raw2[6] && raw2[255] && raw2 != raw &&
+                    raw2[0] != raw[0],
+                    "core stub vtbl heap copy distinct %p\n", (const void *)raw2 );
+                rel = fvt->Release( face );
+                ok( rel == 1, "core stub release %lu\n", rel );
+            }
+            test_winui_ev_check_no_iid( vt, corev, &IID_IReferenceTracker_wine, "core tracker reject" );
+            test_winui_ev_check_no_iid( vt, corev, &bogus_wv2_d10c_iid, "core bogus" );
+            test_b2a_check_null_out( vt, corev, "core" );
+            test_b2a_check_one_iid( vt, corev, &IID_ICoreWebView2_t, "core" );
+            test_b2a_check_rcn( vt, corev, L"Microsoft.Web.WebView2.Core.CoreWebView", "core" );
+            test_b2a_check_tl( vt, corev, "core" );
+            added = vt->AddRef( corev );
+            ok( added == 2, "core AddRef %lu\n", added );
+            rel = vt->Release( corev );
+            ok( rel == 1, "core Release %lu\n", rel );
+        }
+        rel = vt->Release( corev );
+        ok( rel == 0, "core final release %lu\n", rel );
+        vt2 = *(const struct test_winui_ev_vtbl * const *)corev2;
+        rel = vt2->Release( corev2 );
+        ok( rel == 0, "core2 final release %lu\n", rel );
+    }
+}
+
+/* Phase D10c: async-operation/info, profile and COM completed-handler shells
+ * converted to trailing winrt_object.h descriptor cores: catch-all QI and
+ * reject ordering parity, shared refcounts across faces, GetIids/RCN/TL
+ * quirks, 256/4-slot heap vtbls and HeapFree(h->vtbl) lifetime. */
+static void test_WinrtCoreWv2AsyncProfileQi(void)
+{
+    static const GUID IID_ICoreWebView2Environment_t =
+        { 0xd8cc7831, 0xb783, 0x556b, { 0xb9, 0xce, 0x89, 0x9c, 0x1e, 0x95, 0xd5, 0x85 } };
+    static const GUID IID_ICoreWebView2_t =
+        { 0x3a3f559a, 0xe5e9, 0x5338, { 0xbb, 0x67, 0x4e, 0xb0, 0x50, 0x4a, 0x4f, 0x14 } };
+    static const GUID IID_IAsyncInfo_t =
+        { 0x00000036, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID bogus_wv2_d10c2_iid =
+        { 0x6d5f0b83, 0x2a91, 0x4c77, { 0xa5, 0x38, 0x1e, 0xd6, 0x90, 0x47, 0xbb, 0x04 } };
+    struct test_d10c_async_info_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *get_Id)( void *, UINT32 * );
+        HRESULT (WINAPI *get_Status)( void *, AsyncStatus * );
+        HRESULT (WINAPI *get_ErrorCode)( void *, HRESULT * );
+        HRESULT (WINAPI *Cancel)( void * );
+        HRESULT (WINAPI *Close)( void * );
+    };
+    struct test_d10c_asyncop_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *put_Completed)( void *, void * );
+        HRESULT (WINAPI *get_Completed)( void *, void ** );
+        HRESULT (WINAPI *GetResults)( void *, void ** );
+    };
+    struct test_d10c_handler_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *Invoke)( void *, HRESULT, LPCWSTR );
+    };
+    typedef void * (WINAPI *p_helper_fn)( long );
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    p_helper_fn p_helper = NULL;
+    const struct test_winui_ev_vtbl *vt, *vt2;
+    const struct test_d10c_async_info_vtbl *ivt;
+    const struct test_d10c_asyncop_vtbl *opvt;
+    const struct test_d10c_handler_vtbl *hvt;
+    const void * const *raw, * const *raw2;
+    void *obj, *obj2, *face, *info = NULL, *res;
+    ULONG added, rel;
+    UINT32 id;
+    AsyncStatus status;
+    HRESULT errcode;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_helper = (p_helper_fn)GetProcAddress( hmod, "uwp_test_xaml_wv2_helper" );
+    ok( !!p_helper, "uwp_test_xaml_wv2_helper not exported\n" );
+    if (!p_helper) return;
+
+    /* ---- env_asyncop: catch-all QI + IAsyncInfo face, static info vtbl ---- */
+    obj = p_helper( 2 );
+    obj2 = p_helper( 2 );
+    ok( obj != NULL && obj2 != NULL && obj != obj2, "env asyncops %p %p\n", obj, obj2 );
+    if (!obj || !obj2) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    raw = *(const void * const * const *)obj;
+    ok( vt && raw && raw[0] && raw[8], "env asyncop vtbl %p\n", (const void *)raw );
+    if (vt)
+    {
+        test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "envop IUnknown" );
+        test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "envop IInspectable" );
+        test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "envop IAgileObject" );
+        test_winui_ev_check_qi( vt, obj, &bogus_wv2_d10c2_iid, obj, "envop catch-all bogus" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "envop marshal reject" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IWeakReferenceSource_t, "envop weak reject" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "envop tracker reject" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_t, "envop tracker target reject" );
+        test_b2a_check_null_out( vt, obj, "envop" );
+        test_b2a_check_empty_iids( vt, obj, "envop" );
+        test_b2a_check_rcn( vt, obj,
+            L"Windows.Foundation.IAsyncOperation`1<Microsoft.Web.WebView2.Core.CoreWebView2Environmen", "envop" );
+        test_b2a_check_tl( vt, obj, "envop" );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( obj, &IID_IAsyncInfo_t, &face );
+        ok( hr == S_OK && face != NULL && face != obj, "envop IAsyncInfo hr %#lx face %p\n", hr, face );
+        info = face;
+        if (hr == S_OK && info)
+        {
+            ivt = *(const struct test_d10c_async_info_vtbl * const *)info;
+            ok( ivt && ivt->QueryInterface && ivt->AddRef && ivt->Release &&
+                ivt->get_Id && ivt->get_Status && ivt->get_ErrorCode &&
+                ivt->Cancel && ivt->Close, "envop info vtbl %p\n", (const void *)ivt );
+            if (ivt)
+            {
+                const struct test_winui_ev_vtbl *ivt0 = (const struct test_winui_ev_vtbl *)ivt;
+                test_winui_ev_check_qi( ivt0, info, &IID_IAsyncInfo_t, info, "envop info self QI" );
+                test_winui_ev_check_qi( ivt0, info, &IID_IUnknown, obj, "envop info IUnknown" );
+                test_b2a_check_empty_iids( ivt0, info, "envop info" );
+                added = ivt->AddRef( info );
+                ok( added == 3, "envop info face AddRef %lu\n", added );
+                rel = ivt->Release( info );
+                ok( rel == 2, "envop info face Release %lu\n", rel );
+                hr = ivt->get_Id( info, &id );
+                ok( hr == S_OK && id == 1, "envop info get_Id hr %#lx id %u\n", hr, id );
+                hr = ivt->get_Status( info, &status );
+                ok( hr == S_OK && status == 1, "envop info get_Status hr %#lx status %d\n", hr, status );
+                hr = ivt->get_ErrorCode( info, &errcode );
+                ok( hr == S_OK && errcode == S_OK, "envop info get_ErrorCode hr %#lx err %#lx\n", hr, errcode );
+                hr = ivt->Cancel( info );
+                ok( hr == S_OK, "envop info Cancel hr %#lx\n", hr );
+                hr = ivt->Close( info );
+                ok( hr == S_OK, "envop info Close hr %#lx\n", hr );
+                hr = ivt->QueryInterface( info, &bogus_wv2_d10c2_iid, &res );
+                ok( hr == S_OK && res == obj, "envop info catch-all hr %#lx res %p\n", hr, res );
+                if (hr == S_OK) vt->Release( res );
+                res = NULL;
+                hr = vt->QueryInterface( obj, &bogus_wv2_d10c2_iid, &res );
+                ok( hr == S_OK && res == obj, "envop catch-all release balance hr %#lx res %p\n", hr, res );
+                rel = vt->Release( res );
+                ok( rel == 2, "envop catch-all balanced release %lu\n", rel );
+                res = NULL;
+                hr = vt->QueryInterface( obj, &IID_IAsyncInfo_t, &res );
+                ok( hr == S_OK && res == info, "envop IAsyncInfo repeat hr %#lx res %p\n", hr, res );
+                if (hr == S_OK && res) ivt->Release( res );
+            }
+        }
+    }
+    opvt = *(const struct test_d10c_asyncop_vtbl * const *)obj;
+    if (opvt && opvt->GetResults)
+    {
+        res = (void *)0xdeadbeef;
+        hr = opvt->GetResults( obj, &res );
+        ok( hr == S_OK && res != NULL && res != (void *)0xdeadbeef,
+            "envop GetResults hr %#lx res %p\n", hr, res );
+        if (hr == S_OK && res)
+        {
+            const struct test_winui_ev_vtbl *evt = *(const struct test_winui_ev_vtbl * const *)res;
+            test_winui_ev_check_qi( evt, res, &IID_ICoreWebView2Environment_t, res, "envop result env own iid" );
+            rel = evt->Release( res );
+            ok( rel == 1, "envop result env release %lu\n", rel );
+        }
+    }
+    if (info)
+    {
+        ivt = *(const struct test_d10c_async_info_vtbl * const *)info;
+        rel = ivt->Release( info );
+        ok( rel == 1, "envop info face release %lu\n", rel );
+    }
+    rel = vt->Release( obj );
+    ok( rel == 0, "envop final release %lu\n", rel );
+    vt2 = *(const struct test_winui_ev_vtbl * const *)obj2;
+    rel = vt2->Release( obj2 );
+    ok( rel == 0, "envop2 final release %lu\n", rel );
+
+    /* ---- cwv2_asyncop: IAsyncOperation<HSTRING> + IAsyncInfo, heap vtbl ---- */
+    obj = p_helper( 3 );
+    obj2 = p_helper( 4 );
+    ok( obj != NULL && obj2 != NULL && obj != obj2, "asyncops %p %p\n", obj, obj2 );
+    if (!obj || !obj2) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    raw = *(const void * const * const *)obj;
+    raw2 = *(const void * const * const *)obj2;
+    ok( vt && raw && raw2 && raw[0] && raw[8] && raw[3] && raw[4] && raw[5],
+        "asyncop vtbl maps %p %p\n", (const void *)raw, (const void *)raw2 );
+    if (vt && raw && raw2)
+    {
+        ok( raw != raw2 && !memcmp( raw, raw2, 256 * sizeof(*raw) ),
+            "asyncop heap vtbl copies distinct/identical %p %p\n",
+            (const void *)raw, (const void *)raw2 );
+        ok( raw[0] == (const void *)vt->QueryInterface &&
+            raw[1] == (const void *)vt->AddRef &&
+            raw[2] == (const void *)vt->Release &&
+            raw[3] == (const void *)vt->GetIids &&
+            raw[4] == (const void *)vt->GetRuntimeClassName &&
+            raw[5] == (const void *)vt->GetTrustLevel,
+            "asyncop head vtbl slot map\n" );
+        test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "asyncop IUnknown" );
+        test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "asyncop IInspectable" );
+        test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "asyncop IAgileObject" );
+        test_winui_ev_check_qi( vt, obj, &IID_IAsyncOperation_HSTRING, obj, "asyncop own iid" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "asyncop tracker reject" );
+        test_winui_ev_check_no_iid( vt, obj, &bogus_wv2_d10c2_iid, "asyncop bogus" );
+        test_b2a_check_null_out( vt, obj, "asyncop" );
+        test_b2a_check_one_iid( vt, obj, &IID_ICoreWebView2_t, "asyncop" );
+        test_b2a_check_rcn( vt, obj, L"Microsoft.Web.WebView2.Core.CoreWebView", "asyncop" );
+        test_b2a_check_tl( vt, obj, "asyncop" );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( obj, &IID_IAsyncInfo_t, &face );
+        ok( hr == S_OK && face != NULL && face != obj, "asyncop IAsyncInfo hr %#lx face %p\n", hr, face );
+        if (hr == S_OK && face)
+        {
+            ivt = *(const struct test_d10c_async_info_vtbl * const *)face;
+            ok( ivt && ivt->QueryInterface && ivt->Release &&
+                ivt->get_Id && ivt->get_Status && ivt->get_ErrorCode,
+                "asyncop info vtbl %p\n", (const void *)ivt );
+            if (ivt)
+            {
+                const struct test_winui_ev_vtbl *ivt0 = (const struct test_winui_ev_vtbl *)ivt;
+                test_winui_ev_check_qi( ivt0, face, &IID_IAsyncInfo_t, face, "asyncop info self" );
+                test_winui_ev_check_qi( ivt0, face, &IID_IUnknown, obj, "asyncop info IUnknown" );
+                test_b2a_check_one_iid( ivt0, face, &IID_ICoreWebView2_t, "asyncop info" );
+                test_b2a_check_rcn( ivt0, face, L"Windows.Foundation.IAsyncOperation`1<String>", "asyncop info" );
+                test_b2a_check_tl( ivt0, face, "asyncop info" );
+                hr = ivt->get_Id( face, &id );
+                ok( hr == S_OK && id == 1, "asyncop info get_Id hr %#lx id %u\n", hr, id );
+                hr = ivt->get_Status( face, &status );
+                ok( hr == S_OK && status == 1, "asyncop info get_Status hr %#lx status %d\n", hr, status );
+                hr = ivt->get_ErrorCode( face, &errcode );
+                ok( hr == S_OK && errcode == S_OK, "asyncop info get_ErrorCode hr %#lx\n", hr );
+                /* QI already holds one info-face reference: shared refcount
+                 * starts at 2 (primary + info face). */
+                added = ivt->AddRef( face );
+                ok( added == 3, "asyncop info shared AddRef %lu\n", added );
+                rel = ivt->Release( face );
+                ok( rel == 2, "asyncop info shared Release %lu\n", rel );
+                rel = vt->Release( obj );
+                ok( rel == 1, "asyncop primary release %lu\n", rel );
+                rel = ivt->Release( face );
+                ok( rel == 0, "asyncop info final release %lu\n", rel );
+            }
+        }
+        else
+        {
+            rel = vt->Release( obj );
+            ok( rel == 0, "asyncop final release %lu\n", rel );
+        }
+    }
+    opvt = *(const struct test_d10c_asyncop_vtbl * const *)obj2;
+    if (opvt && opvt->GetResults)
+    {
+        res = NULL;
+        hr = opvt->GetResults( obj2, &res );
+        ok( hr == S_OK && res != NULL, "asyncop incomplete GetResults hr %#lx res %p\n", hr, res );
+        if (res) WindowsDeleteString( (HSTRING)res );
+        res = (void *)0xdeadbeef;
+        hr = opvt->get_Completed( obj2, &res );
+        ok( hr == S_OK && res == NULL, "asyncop get_Completed hr %#lx res %p\n", hr, res );
+        rel = opvt->Release( obj2 );
+        ok( rel == 0, "asyncop2 final release %lu\n", rel );
+    }
+
+    /* ---- cwv2_profile: catch-all QI, rejects, 256-slot heap vtbl ---- */
+    obj = p_helper( 5 );
+    obj2 = p_helper( 5 );
+    ok( obj != NULL && obj2 != NULL && obj != obj2, "profiles %p %p\n", obj, obj2 );
+    if (obj && obj2)
+    {
+        vt = *(const struct test_winui_ev_vtbl * const *)obj;
+        vt2 = *(const struct test_winui_ev_vtbl * const *)obj2;
+        raw = *(const void * const * const *)obj;
+        raw2 = *(const void * const * const *)obj2;
+        ok( vt && vt2 && raw && raw2 && raw[0] && raw[7] && raw[8] && raw[255],
+            "profile vtbl maps %p %p\n", (const void *)raw, (const void *)raw2 );
+        if (vt && raw && raw2)
+        {
+            ok( raw != raw2 && !memcmp( raw, raw2, 256 * sizeof(*raw) ),
+                "profile vtbl heap copies distinct/identical %p %p\n",
+                (const void *)raw, (const void *)raw2 );
+            ok( raw[0] == (const void *)vt->QueryInterface &&
+                raw[1] == (const void *)vt->AddRef &&
+                raw[2] == (const void *)vt->Release &&
+                raw[3] == (const void *)vt->GetIids &&
+                raw[4] == (const void *)vt->GetRuntimeClassName &&
+                raw[5] == (const void *)vt->GetTrustLevel &&
+                raw[6] != raw[7] && raw[7] != raw[8] && raw[8] != raw[6],
+                "profile vtbl slot mapping\n" );
+            test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "profile IUnknown" );
+            test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "profile IInspectable" );
+            test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "profile IAgileObject" );
+            test_winui_ev_check_qi( vt, obj, &bogus_wv2_d10c2_iid, obj, "profile catch-all bogus" );
+            test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_t, "profile tracker target reject" );
+            test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "profile marshal reject" );
+            test_winui_ev_check_no_iid( vt, obj, &IID_IWeakReferenceSource_t, "profile weak reject" );
+            test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "profile tracker reject" );
+            test_b2a_check_null_out( vt, obj, "profile" );
+            test_b2a_check_empty_iids( vt, obj, "profile" );
+            test_b2a_check_rcn( vt, obj, L"Microsoft.Web.WebView2.Core.CoreWebView2Profile", "profile" );
+            test_b2a_check_tl( vt, obj, "profile" );
+            added = vt->AddRef( obj );
+            ok( added == 2, "profile AddRef %lu\n", added );
+            rel = vt->Release( obj );
+            ok( rel == 1, "profile Release %lu\n", rel );
+            rel = vt->Release( obj );
+            ok( rel == 0, "profile final release %lu\n", rel );
+            rel = vt2->Release( obj2 );
+            ok( rel == 0, "profile2 final release %lu\n", rel );
+        }
+    }
+
+    /* ---- cwv2_com_str_handler: catch-all QI + HeapFree(h->vtbl) destroy ---- */
+    obj = p_helper( 6 );
+    ok( obj != NULL, "com str handler %p\n", obj );
+    if (obj)
+    {
+        hvt = *(const struct test_d10c_handler_vtbl * const *)obj;
+        raw = *(const void * const * const *)obj;
+        ok( hvt && raw && raw[0] && raw[3] &&
+            raw[0] == (const void *)hvt->QueryInterface &&
+            raw[1] == (const void *)hvt->AddRef &&
+            raw[2] == (const void *)hvt->Release &&
+            raw[3] == (const void *)hvt->Invoke,
+            "com handler 4-slot heap vtbl %p\n", (const void *)raw );
+        if (hvt)
+        {
+            test_winui_ev_check_qi( (const struct test_winui_ev_vtbl *)hvt, obj,
+                                    &IID_IUnknown, obj, "comh IUnknown" );
+            test_winui_ev_check_qi( (const struct test_winui_ev_vtbl *)hvt, obj,
+                                    &IID_IAgileObject, obj, "comh IAgileObject" );
+            test_winui_ev_check_qi( (const struct test_winui_ev_vtbl *)hvt, obj,
+                                    &bogus_wv2_d10c2_iid, obj, "comh catch-all bogus" );
+            test_winui_ev_check_qi( (const struct test_winui_ev_vtbl *)hvt, obj,
+                                    &IID_IReferenceTracker_wine, obj, "comh catch-all tracker" );
+            hr = hvt->QueryInterface( obj, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "comh null-out QI hr %#lx\n", hr );
+            added = hvt->AddRef( obj );
+            ok( added == 2, "comh AddRef %lu\n", added );
+            rel = hvt->Release( obj );
+            ok( rel == 1, "comh Release %lu\n", rel );
+            added = hvt->AddRef( obj );
+            ok( added == 2, "comh re-AddRef %lu\n", added );
+            rel = hvt->Release( obj );
+            ok( rel == 1, "comh re-Release %lu\n", rel );
+            rel = hvt->Release( obj );
+            ok( rel == 0, "comh final release %lu\n", rel );
+        }
+    }
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -23281,6 +24100,8 @@ START_TEST(xaml)
     test_WinrtCoreLegacyElementQi();
     test_WinrtCoreWinUIElementDescriptors();
     test_WinrtCoreLegacyControlsExtQi();
+    test_WinrtCoreWebView2BridgeQi();
+    test_WinrtCoreWv2AsyncProfileQi();
 
     RoUninitialize();
 }

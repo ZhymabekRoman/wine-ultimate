@@ -2559,6 +2559,7 @@ BOOL WINAPI DllMain( HINSTANCE inst, DWORD reason, LPVOID reserved )
         uwp_island_objects_init();
         dp_storyboard_objects_init();
         uwp_factories_objects_init();
+        wv2_async_profile_objects_init();
         main_factory_objects_init();
         uwp_xaml_objects_init();
         uwp_depobj_objects_init();
