@@ -78,6 +78,13 @@ static inline int ascii_isxdigit( char ch )
     return (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'f');
 }
 
+static inline int ascii_isdigit( char ch )
+{
+    unsigned char c = (unsigned char)ch;
+
+    return c >= '0' && c <= '9';
+}
+
 static inline unsigned int hex_value( char ch )
 {
     unsigned char c = (unsigned char)ch;
@@ -618,6 +625,9 @@ unsigned int supported_machines_count = 0;
 unsigned short supported_machines[8];
 unsigned short native_machine = 0;
 
+#define REGISTRY_READ_CHUNK 65536
+#define MAX_LOAD_PATH_CACHE 32
+
 /* information about a file being loaded */
 struct file_load_info
 {
@@ -628,6 +638,12 @@ struct file_load_info
     int         line;     /* current input line */
     WCHAR      *tmp;      /* temp buffer to use while parsing input */
     size_t      tmplen;   /* length of temp buffer */
+    char       *readbuf;  /* buffered file reader chunk */
+    int         readpos;  /* current offset in readbuf */
+    int         readlen;  /* valid bytes in readbuf */
+    int         linelen;  /* length of the current line in buffer */
+    struct key *path_cache[MAX_LOAD_PATH_CACHE]; /* last loaded key path chain, relative to base */
+    int         cache_depth;                     /* number of valid path_cache entries */
 };
 
 
@@ -1939,37 +1955,82 @@ static struct key *get_hkey_obj( obj_handle_t hkey, unsigned int access )
     return key;
 }
 
+/* grow the line buffer so at least need+1 bytes fit */
+static int grow_line_buffer( struct file_load_info *info, int need )
+{
+    char *newbuf;
+    int newlen = info->len;
+
+    if (newlen > need) return 1;
+    while (newlen <= need) newlen += newlen / 2;
+    if (!(newbuf = realloc( info->buffer, newlen )))
+    {
+        set_error( STATUS_NO_MEMORY );
+        return -1;
+    }
+    info->buffer = newbuf;
+    info->len = newlen;
+    return 1;
+}
+
 /* read a line from the input file */
 static int read_next_line( struct file_load_info *info )
 {
-    char *newbuf;
-    int newlen, pos = 0;
+    int pos = 0;
 
     info->line++;
     for (;;)
     {
-        if (!fgets( info->buffer + pos, info->len - pos, info->file ))
-            return (pos != 0);  /* EOF */
-        pos = strlen(info->buffer);
-        if (info->buffer[pos-1] == '\n')
+        char *newline;
+        int avail, take, n;
+
+        if (info->readpos == info->readlen)
         {
-            /* got a full line */
-            info->buffer[--pos] = 0;
-            if (pos > 0 && info->buffer[pos-1] == '\r') info->buffer[pos-1] = 0;
+            n = read( fileno(info->file), info->readbuf, REGISTRY_READ_CHUNK );
+            if (n <= 0)
+            {
+                /* EOF */
+                if (!pos)
+                {
+                    info->linelen = 0;
+                    return 0;
+                }
+                info->buffer[pos] = 0;
+                info->linelen = pos;
+                return 1;
+            }
+            info->readlen = n;
+            info->readpos = 0;
+        }
+        avail = info->readlen - info->readpos;
+        newline = memchr( info->readbuf + info->readpos, '\n', avail );
+        take = newline ? (int)(newline - (info->readbuf + info->readpos)) : avail;
+        if (grow_line_buffer( info, pos + take + 1 ) < 0) return -1;
+        memcpy( info->buffer + pos, info->readbuf + info->readpos, take );
+        pos += take;
+        info->readpos += take;
+        if (newline)
+        {
+            info->readpos++;  /* consume newline */
+            info->buffer[pos] = 0;
+            if (pos > 0 && info->buffer[pos-1] == '\r')
+            {
+                info->buffer[pos-1] = 0;
+                pos--;
+            }
+            info->linelen = pos;
             return 1;
         }
-        if (pos < info->len - 1) return 1;  /* EOF but something was read */
-
-        /* need to enlarge the buffer */
-        newlen = info->len + info->len / 2;
-        if (!(newbuf = realloc( info->buffer, newlen )))
-        {
-            set_error( STATUS_NO_MEMORY );
-            return -1;
-        }
-        info->buffer = newbuf;
-        info->len = newlen;
     }
+}
+
+/* length of a string pointing inside the current line buffer */
+static size_t line_strlen( struct file_load_info *info, const char *str )
+{
+    size_t off = (uintptr_t)str - (uintptr_t)info->buffer;
+
+    if (off <= (size_t)info->linelen) return info->linelen - off;
+    return strlen( str );
 }
 
 /* make sure the temp buffer holds enough space */
@@ -2029,17 +2090,35 @@ static int get_data_type( const char *buffer, int *type, int *parse_type )
     return 0;
 }
 
+/* release cached key path entries starting at index from */
+static void release_path_cache( struct file_load_info *info, int from )
+{
+    while (info->cache_depth > from)
+    {
+        info->cache_depth--;
+        if (info->path_cache[info->cache_depth])
+        {
+            release_object( info->path_cache[info->cache_depth] );
+            info->path_cache[info->cache_depth] = NULL;
+        }
+    }
+}
+
 /* load and create a key from the input file */
 static struct key *load_key( struct key *base, const char *buffer, int prefix_len,
                              struct file_load_info *info, timeout_t *modif )
 {
+    struct key_init_data data = { .modif = 0 };
+    struct object_params params = { .ops = &key_ops, .attr = OBJ_OPENIF, .init_data = &data };
     WCHAR *p;
     struct unicode_str name;
-    int res;
+    int res, common, depth;
     unsigned int mod;
-    data_size_t len;
+    data_size_t len, elem_len, rem;
+    struct key *parent, *key;
+    const WCHAR *elem_str;
 
-    if (!get_file_tmp_space( info, strlen(buffer) * sizeof(WCHAR) )) return NULL;
+    if (!get_file_tmp_space( info, line_strlen( info, buffer ) * sizeof(WCHAR) )) return NULL;
 
     len = info->tmplen;
     if ((res = parse_strW( info->tmp, &len, buffer, ']' )) == -1)
@@ -2047,10 +2126,27 @@ static struct key *load_key( struct key *base, const char *buffer, int prefix_le
         file_read_error( "Malformed key", info );
         return NULL;
     }
-    if (sscanf( buffer + res, " %u", &mod ) == 1)
-        *modif = (timeout_t)mod * TICKS_PER_SEC + ticks_1601_to_1970;
-    else
-        *modif = current_time;
+    {
+        const char *q = buffer + res;
+        unsigned long long val = 0;
+        int n = 0, ok = 0;
+
+        while (ascii_isspace( *q )) q++;
+        while (n < 10 && ascii_isdigit( *q ))
+        {
+            val = val * 10 + (*q++ - '0');
+            n++;
+        }
+        if (n && !ascii_isdigit( *q ) && val <= 0xffffffffULL)
+        {
+            mod = (unsigned int)val;
+            ok = 1;
+        }
+        if (!ok && sscanf( buffer + res, " %u", &mod ) != 1) ok = 0;
+        else ok = 1;
+        if (ok) *modif = (timeout_t)mod * TICKS_PER_SEC + ticks_1601_to_1970;
+        else *modif = current_time;
+    }
 
     p = info->tmp;
     while (prefix_len && *p) { if (*p++ == '\\') prefix_len--; }
@@ -2062,12 +2158,67 @@ static struct key *load_key( struct key *base, const char *buffer, int prefix_le
             file_read_error( "Malformed key", info );
             return NULL;
         }
+        release_path_cache( info, 0 );
         /* empty key name, return base key */
         return (struct key *)grab_object( base );
     }
     name.str = p;
     name.len = len - (p - info->tmp + 1) * sizeof(WCHAR);
-    return create_key_recursive( base, name, 0 );
+
+    /* match the leading path elements against the previously loaded path so
+     * existing ancestors are not looked up again from the base key */
+    common = 0;
+    elem_str = name.str;
+    rem = name.len;
+    while (rem && common < info->cache_depth && common < MAX_LOAD_PATH_CACHE)
+    {
+        elem_len = get_path_element( elem_str, rem );
+        if (!elem_len) break;
+        key = info->path_cache[common];
+        if (!key || !key->obj.name || key->obj.name->len != elem_len ||
+            memicmp_strW( key->obj.name->name, elem_str, elem_len ))
+            break;
+        common++;
+        if (elem_len < rem)
+        {
+            elem_str += elem_len / sizeof(WCHAR) + 1;
+            rem -= elem_len + sizeof(WCHAR);
+        }
+        else rem = 0;
+    }
+
+    release_path_cache( info, common );
+    parent = common ? (struct key *)grab_object( &info->path_cache[common-1]->obj )
+                    : (struct key *)grab_object( base );
+    depth = common;
+
+    while (rem)
+    {
+        elem_len = get_path_element( elem_str, rem );
+        params.name.str = elem_str;
+        params.name.len = elem_len;
+        params.root = &parent->obj;
+        key = (struct key *)create_named_object( &params );
+        release_object( parent );
+        if (!key)
+        {
+            release_path_cache( info, common );
+            return NULL;
+        }
+        parent = key;
+        if (depth < MAX_LOAD_PATH_CACHE)
+            info->path_cache[depth] = (struct key *)grab_object( key );
+        depth++;
+        if (elem_len < rem)
+        {
+            elem_str += elem_len / sizeof(WCHAR) + 1;
+            rem -= elem_len + sizeof(WCHAR);
+        }
+        else break;
+    }
+    if (depth > MAX_LOAD_PATH_CACHE) depth = MAX_LOAD_PATH_CACHE;
+    info->cache_depth = depth;
+    return parent;
 }
 
 /* update the modification time of a key (and its parents) after it has been loaded from a file */
@@ -2131,7 +2282,7 @@ static int load_key_option( struct key *key, const char *buffer, struct file_loa
     {
         p = buffer + 7;
         if (*p++ != '"') return 0;
-        if (!get_file_tmp_space( info, strlen(p) * sizeof(WCHAR) )) return 0;
+        if (!get_file_tmp_space( info, line_strlen( info, p ) * sizeof(WCHAR) )) return 0;
         len = info->tmplen;
         if (parse_strW( info->tmp, &len, p, '\"' ) == -1) return 0;
         free( key->class );
@@ -2154,13 +2305,21 @@ static int parse_hex( unsigned char *dest, data_size_t *len, const char *buffer 
         unsigned int val = 0;
         const char *q = p;
 
-        if (q[0] == '0' && (q[1] == 'x' || q[1] == 'X') && ascii_isxdigit(q[2])) q += 2;
-        do
+        if (ascii_isxdigit(p[0]) && ascii_isxdigit(p[1]) && !ascii_isxdigit(p[2]))
         {
-            val = (val << 4) | hex_value(*q);
-            q++;
-            if (val > 0xff) return -1;
-        } while (ascii_isxdigit(*q));
+            val = (hex_value(p[0]) << 4) | hex_value(p[1]);
+            q = p + 2;
+        }
+        else
+        {
+            if (q[0] == '0' && (q[1] == 'x' || q[1] == 'X') && ascii_isxdigit(q[2])) q += 2;
+            do
+            {
+                val = (val << 4) | hex_value(*q);
+                q++;
+                if (val > 0xff) return -1;
+            } while (ascii_isxdigit(*q));
+        }
         if (count++ >= *len) return -1;  /* dest buffer overflow */
         *dest++ = val;
         p = q;
@@ -2180,7 +2339,7 @@ static struct key_value *parse_value_name( struct key *key, const char *buffer, 
     struct unicode_str name;
     int index;
 
-    if (!get_file_tmp_space( info, strlen(buffer) * sizeof(WCHAR) )) return NULL;
+    if (!get_file_tmp_space( info, line_strlen( info, buffer ) * sizeof(WCHAR) )) return NULL;
     name.str = info->tmp;
     name.len = info->tmplen;
     if (buffer[0] == '@')
@@ -2223,7 +2382,7 @@ static int load_value( struct key *key, const char *buffer, struct file_load_inf
     switch(parse_type)
     {
     case REG_SZ:
-        if (!get_file_tmp_space( info, strlen(buffer) * sizeof(WCHAR) )) return 0;
+        if (!get_file_tmp_space( info, line_strlen( info, buffer ) * sizeof(WCHAR) )) return 0;
         len = info->tmplen;
         if (parse_strW( info->tmp, &len, buffer, '\"' ) == -1) goto error;
         ptr = info->tmp;
@@ -2237,7 +2396,7 @@ static int load_value( struct key *key, const char *buffer, struct file_load_inf
         len = 0;
         for (;;)
         {
-            maxlen = 1 + strlen(buffer) / 2;  /* at least 2 chars for one hex byte */
+            maxlen = 1 + line_strlen( info, buffer ) / 2;  /* at least 2 chars for one hex byte */
             if (!get_file_tmp_space( info, len + maxlen )) return 0;
             if ((res = parse_hex( (unsigned char *)info->tmp + len, &maxlen, buffer )) == -1) goto error;
             len += maxlen;
@@ -2283,7 +2442,7 @@ static int get_prefix_len( struct key *key, const char *name, struct file_load_i
     int res;
     data_size_t len;
 
-    if (!get_file_tmp_space( info, strlen(name) * sizeof(WCHAR) )) return 0;
+    if (!get_file_tmp_space( info, line_strlen( info, name ) * sizeof(WCHAR) )) return 0;
 
     len = info->tmplen;
     if (parse_strW( info->tmp, &len, name, ']' ) == -1)
@@ -2316,10 +2475,17 @@ static void load_keys( struct key *key, const char *filename, FILE *f, int prefi
     info.len    = 4;
     info.tmplen = 4;
     info.line   = 0;
-    if (!(info.buffer = mem_alloc( info.len ))) return;
-    if (!(info.tmp = mem_alloc( info.tmplen )))
+    info.readpos = 0;
+    info.readlen = 0;
+    info.cache_depth = 0;
+    memset( info.path_cache, 0, sizeof(info.path_cache) );
+    if (!(info.buffer = mem_alloc( info.len )) ||
+        !(info.tmp = mem_alloc( info.tmplen )) ||
+        !(info.readbuf = mem_alloc( REGISTRY_READ_CHUNK )))
     {
         free( info.buffer );
+        free( info.tmp );
+        free( info.readbuf );
         return;
     }
 
@@ -2370,8 +2536,10 @@ static void load_keys( struct key *key, const char *filename, FILE *f, int prefi
         update_key_time( subkey, modif );
         release_object( subkey );
     }
+    release_path_cache( &info, 0 );
     free( info.buffer );
     free( info.tmp );
+    free( info.readbuf );
 }
 
 /* load a part of the registry from a file */

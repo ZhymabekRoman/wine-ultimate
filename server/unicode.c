@@ -104,6 +104,17 @@ static inline WCHAR to_lower_fast( WCHAR ch )
 int memicmp_strW( const WCHAR *str1, const WCHAR *str2, data_size_t len )
 {
     int ret = 0;
+    unsigned long long a, b;
+
+    while (len >= 4 * sizeof(WCHAR))
+    {
+        memcpy( &a, str1, sizeof(a) );
+        memcpy( &b, str2, sizeof(b) );
+        if (a != b) break;
+        str1 += 4;
+        str2 += 4;
+        len -= 4 * sizeof(WCHAR);
+    }
 
     for (len /= sizeof(WCHAR); len; str1++, str2++, len--)
     {
