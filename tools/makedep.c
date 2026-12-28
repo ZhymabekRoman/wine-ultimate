@@ -1677,6 +1677,19 @@ static struct file *open_include_file( const struct makefile *make, struct incl_
         (file = open_global_header( strmake( "msvcrt/%s", source->name ), &source->filename )))
         return file;
 
+    /* Headers under include/ that exist in the source tree but are missing
+     * from include/Makefile.in SOURCES still compile (-I include reaches
+     * them) but open_global_header() only knows registered headers.  Track
+     * the on-disk file directly so editing such a header still rebuilds its
+     * dependents; SOURCES registration remains required for installation. */
+    if (root_src_dir)
+    {
+        if ((file = open_global_file( strmake( "include/%s", source->name ), &source->filename ))) return file;
+        if (source->use_msvcrt &&
+            (file = open_global_file( strmake( "include/msvcrt/%s", source->name ), &source->filename )))
+            return file;
+    }
+
     /* now try in source dir */
     if ((file = open_local_file( make, source->name, &source->filename ))) return file;
 
