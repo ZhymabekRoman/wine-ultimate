@@ -235,7 +235,10 @@ HRESULT WINAPI WindowsCreateString(LPCWSTR ptr, UINT32 len,
      * locale name whose char data is windows.globalization machine code; log
      * every creation from an executable source buffer with the caller so the
      * offending return path names itself from a plain gate run.  File IO runs
-     * on the census writer thread (wine/winrt_census.h), never inline. */
+     * on the census writer thread (wine/winrt_census.h), never inline; the
+     * category gate keeps VirtualQuery/backtrace work out of the flag-off
+     * path (WINRT_CENSUS unset). */
+    if (winrt_census_enabled( "wcs" ))
     {
         MEMORY_BASIC_INFORMATION info;
 

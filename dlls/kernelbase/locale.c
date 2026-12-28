@@ -7821,6 +7821,36 @@ INT WINAPI DECLSPEC_HOTPATCH NormalizeString(NORM_FORM form, const WCHAR *src, I
 }
 
 
+/* Census probe helpers: the MSVC .NET string object header sits in the bytes
+ * just before the char buffer, but a caller-owned buffer may start a mapping.
+ * Probe readability first so the diagnostic never faults on an edge buffer. */
+static BOOL locale_census_readable_w( const WCHAR *name )
+{
+    MEMORY_BASIC_INFORMATION info;
+    const DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+                           PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+
+    if (!VirtualQuery( name, &info, sizeof(info) )) return FALSE;
+    if (info.State != MEM_COMMIT) return FALSE;
+    if (info.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return FALSE;
+    return !!(info.Protect & readable);
+}
+
+static BOOL locale_census_probe_uptr( const void *addr, UINT_PTR *value )
+{
+    MEMORY_BASIC_INFORMATION first, last;
+    const DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+                           PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+
+    if (!VirtualQuery( addr, &first, sizeof(first) ) || first.State != MEM_COMMIT ||
+        (first.Protect & (PAGE_NOACCESS | PAGE_GUARD)) || !(first.Protect & readable)) return FALSE;
+    if (!VirtualQuery( (const char *)addr + sizeof(UINT_PTR) - 1, &last, sizeof(last) ) ||
+        last.State != MEM_COMMIT || (last.Protect & (PAGE_NOACCESS | PAGE_GUARD)) ||
+        !(last.Protect & readable)) return FALSE;
+    *value = *(const UINT_PTR *)addr;
+    return TRUE;
+}
+
 /******************************************************************************
  *	ResolveLocaleName   (kernelbase.@)
  */
@@ -7834,32 +7864,40 @@ static INT ResolveLocaleName_census( LPCWSTR name, LPWSTR buffer, INT len )
      * splash wall (.NET Native culture cache init) failfasts when this call
      * fails; log the first few (name, len) requests out-of-process so the
      * failing input is visible from a plain gate run.  File IO runs on the
-     * census writer thread (wine/winrt_census.h), never inline. */
+     * census writer thread (wine/winrt_census.h), never inline; the category
+     * gate keeps the probe/backtrace work out of the flag-off path. */
+    if (winrt_census_enabled( "rln" ) && name)
     {
-        if (name)
+        char line[LOCALE_NAME_MAX_LENGTH * 4 + 320];
+        int off = 0, i, nlen = 0;
+        void *caller = __builtin_return_address( 0 );
+        void *bt[6] = { 0 };
+        ULONG bt_n = 0, k;
+        UINT_PTR mt0 = 1, mt1 = 1;
+
+        while (nlen < LOCALE_NAME_MAX_LENGTH && locale_census_readable_w( name + nlen ) && name[nlen])
+            nlen++;
+
+        if (!locale_census_probe_uptr( (const char *)name - 0x0C, &mt0 )) mt0 = 1;
+        if (!locale_census_probe_uptr( (const char *)name - 0x04, &mt1 )) mt1 = 1;
+
+        RtlCaptureStackBackTrace( 0, 6, bt, NULL );
+        while (bt_n < 6 && bt[bt_n]) bt_n++;
+
+        off += snprintf( line, sizeof(line), "rln pid=%04x caller=%p nameptr=%p mt=%016llx %016llx nlen=%d name=",
+                         (unsigned)(UINT_PTR)NtCurrentTeb()->ClientId.UniqueProcess,
+                         caller, name,
+                         (unsigned long long)mt0, (unsigned long long)mt1,
+                         nlen );
+        for (i = 0; i < 64 && off < (int)sizeof(line) - 8; i++)
         {
-            char line[LOCALE_NAME_MAX_LENGTH * 4 + 320];
-            int off = 0, i, nlen = wcslen( name );
-            void *caller = __builtin_return_address( 0 );
-            void *bt[6] = { 0 };
-            ULONG bt_n = 0, k;
-
-            RtlCaptureStackBackTrace( 0, 6, bt, NULL );
-            while (bt_n < 6 && bt[bt_n]) bt_n++;
-
-            off += snprintf( line, sizeof(line), "rln pid=%04x caller=%p nameptr=%p mt=%016llx %016llx nlen=%d name=",
-                             (unsigned)(UINT_PTR)NtCurrentTeb()->ClientId.UniqueProcess,
-                             caller, name,
-                             (unsigned long long)*(const UINT_PTR *)((const char *)name - 0x0C),
-                             (unsigned long long)*(const UINT_PTR *)((const char *)name - 0x04),
-                             nlen );
-                for (i = 0; i < 64 && off < (int)sizeof(line) - 8; i++)
-                    off += snprintf( line + off, sizeof(line) - off, "%04x", name[i] );
-                off += snprintf( line + off, sizeof(line) - off, " len=%d bt=", len );
-                for (k = 0; k < bt_n; k++)
-                    off += snprintf( line + off, sizeof(line) - off, "%s%p", k ? "," : "", bt[k] );
-                winrt_census_log( "rln", "%s", line );
+            if (!locale_census_readable_w( name + i )) break;
+            off += snprintf( line + off, sizeof(line) - off, "%04x", (unsigned)(unsigned short)name[i] );
         }
+        off += snprintf( line + off, sizeof(line) - off, " len=%d bt=", len );
+        for (k = 0; k < bt_n; k++)
+            off += snprintf( line + off, sizeof(line) - off, "%s%p", k ? "," : "", bt[k] );
+        winrt_census_log( "rln", "%s", line );
     }
 
     if (!locale)
@@ -7906,7 +7944,7 @@ INT WINAPI DECLSPEC_HOTPATCH ResolveLocaleName( LPCWSTR name, LPWSTR buffer, INT
      * caller-supplied name and whether the resolution failed (the WinStore
      * .NET Native culture cache treats a zero return as the slow-path
      * trigger).  Written by the census writer thread. */
-    winrt_census_log( "rln", "rln pid=%04x ret=%d\n",
+    winrt_census_log( "rln", "rln pid=%04x ret=%d",
                       (unsigned)(UINT_PTR)NtCurrentTeb()->ClientId.UniqueProcess, ret );
     return ret;
 }
