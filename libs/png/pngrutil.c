@@ -4176,6 +4176,54 @@ png_read_filter_row_paeth_multibyte_pixel(png_row_infop row_info, png_bytep row,
       }
       return;
    }
+   if (bpp == 3)
+   {
+      const __m128i zero = _mm_setzero_si128();
+      const __m128i byte_mask = _mm_set1_epi16(0x00ff);
+
+      while (row < rp_end)
+      {
+         png_uint_32 wa, wb = 0, wc, wx = 0, out;
+         __m128i va, vb, vc, vx, vp, vq, vps;
+         __m128i vpa, vpb, vpc, min, sel, mask;
+
+         /* The extra byte read at row-3/prev_row-3 is the start of the current
+          * pixel; the fourth 16-bit lane is discarded by the 3-byte store. */
+         memcpy(&wa, row - 3, 4);
+         memcpy(&wb, prev_row, 3);
+         memcpy(&wc, prev_row - 3, 4);
+         memcpy(&wx, row, 3);
+
+         va = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)wa), zero);
+         vb = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)wb), zero);
+         vc = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)wc), zero);
+         vx = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)wx), zero);
+
+         vp = _mm_sub_epi16(vb, vc);
+         vq = _mm_sub_epi16(va, vc);
+         vps = _mm_add_epi16(vp, vq);
+
+         vpa = _mm_max_epi16(vp, _mm_sub_epi16(zero, vp));
+         vpb = _mm_max_epi16(vq, _mm_sub_epi16(zero, vq));
+         vpc = _mm_max_epi16(vps, _mm_sub_epi16(zero, vps));
+
+         min = _mm_min_epi16(vpa, vpb);
+         mask = _mm_cmplt_epi16(vpb, vpa);
+         sel = _mm_or_si128(_mm_and_si128(mask, vb),
+                            _mm_andnot_si128(mask, va));
+         mask = _mm_cmplt_epi16(vpc, min);
+         sel = _mm_or_si128(_mm_and_si128(mask, vc),
+                            _mm_andnot_si128(mask, sel));
+
+         sel = _mm_and_si128(_mm_add_epi16(sel, vx), byte_mask);
+         sel = _mm_packus_epi16(sel, zero);
+         out = (png_uint_32)_mm_cvtsi128_si32(sel);
+         memcpy(row, &out, 3);
+         row += 3;
+         prev_row += 3;
+      }
+      return;
+   }
 #endif
 
    while (row < rp_end)

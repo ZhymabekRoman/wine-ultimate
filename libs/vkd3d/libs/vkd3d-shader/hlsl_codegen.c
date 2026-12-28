@@ -5215,16 +5215,61 @@ static bool split_matrix_copies(struct hlsl_ctx *ctx, struct hlsl_ir_node *instr
     return true;
 }
 
+/* Like hlsl_transform_ir(), but the copy-splitting predicates only ever act on
+ * stores. Skipping the call for every other instruction avoids most of the
+ * per-node indirect-call overhead across the repeated splitting passes. */
+static bool split_copies_transform(struct hlsl_ctx *ctx,
+        bool (*func)(struct hlsl_ctx *ctx, struct hlsl_ir_node *, void *),
+        struct hlsl_block *block)
+{
+    struct hlsl_ir_node *instr, *next;
+    bool progress = false;
+
+    if (ctx->result)
+        return false;
+
+    LIST_FOR_EACH_ENTRY_SAFE(instr, next, &block->instrs, struct hlsl_ir_node, entry)
+    {
+        if (instr->type == HLSL_IR_IF)
+        {
+            struct hlsl_ir_if *iff = hlsl_ir_if(instr);
+
+            progress |= split_copies_transform(ctx, func, &iff->then_block);
+            progress |= split_copies_transform(ctx, func, &iff->else_block);
+        }
+        else if (instr->type == HLSL_IR_LOOP)
+        {
+            struct hlsl_ir_loop *loop = hlsl_ir_loop(instr);
+
+            progress |= split_copies_transform(ctx, func, &loop->body);
+            progress |= split_copies_transform(ctx, func, &loop->iter);
+        }
+        else if (instr->type == HLSL_IR_SWITCH)
+        {
+            struct hlsl_ir_switch *s = hlsl_ir_switch(instr);
+            struct hlsl_ir_switch_case *c;
+
+            LIST_FOR_EACH_ENTRY(c, &s->cases, struct hlsl_ir_switch_case, entry)
+                progress |= split_copies_transform(ctx, func, &c->body);
+        }
+
+        if (instr->type == HLSL_IR_STORE)
+            progress |= func(ctx, instr, NULL);
+    }
+
+    return progress;
+}
+
 static void split_copies(struct hlsl_ctx *ctx, struct hlsl_block *block)
 {
     bool progress;
 
     do
     {
-        progress = hlsl_transform_ir(ctx, split_array_copies, block, NULL);
-        progress |= hlsl_transform_ir(ctx, split_struct_copies, block, NULL);
+        progress = split_copies_transform(ctx, split_array_copies, block);
+        progress |= split_copies_transform(ctx, split_struct_copies, block);
     } while (progress);
-    hlsl_transform_ir(ctx, split_matrix_copies, block, NULL);
+    split_copies_transform(ctx, split_matrix_copies, block);
 }
 
 struct stream_append_ctx

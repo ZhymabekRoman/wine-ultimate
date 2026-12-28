@@ -327,12 +327,18 @@ static inline int reg_shm_lookup_neg_open( const struct reg_shm *shm, HANDLE roo
             sepoch = slot->tree_epoch;
             snamelen = slot->name_len;
             if (snamelen > REG_SHM_NEG_MAX_NAME) break;
+            if (sepoch != epoch || sparent != parent_key_id || swow != wow_flags || snamelen != name->Length)
+            {
+                __atomic_thread_fence( __ATOMIC_ACQUIRE );
+                s2 = __atomic_load_n( &slot->seq, __ATOMIC_RELAXED );
+                if (s1 != s2) continue;
+                break;
+            }
             if (snamelen) memcpy( sname, slot->name, snamelen );
             __atomic_thread_fence( __ATOMIC_ACQUIRE );
             s2 = __atomic_load_n( &slot->seq, __ATOMIC_RELAXED );
             if (s1 != s2) continue;
-            if (sepoch == epoch && sparent == parent_key_id && swow == wow_flags &&
-                snamelen == name->Length && reg_shm_eq_icase( sname, name->Buffer, snamelen ))
+            if (reg_shm_eq_icase( sname, name->Buffer, snamelen ))
                 return 1;
             break;
         }
@@ -1207,6 +1213,13 @@ NTSTATUS WINAPI NtQueryValueKey( HANDLE handle, const UNICODE_STRING *name,
                         snamelen = slot->name_len;
                         sdatalen = slot->data_len;
                         if (snamelen > REG_SHM_VAL_MAX_NAME) break;
+                        if (sepoch != epoch || skey_id != key_id || snamelen != name->Length)
+                        {
+                            __atomic_thread_fence( __ATOMIC_ACQUIRE );
+                            s2 = __atomic_load_n( &slot->seq, __ATOMIC_RELAXED );
+                            if (s1 != s2) continue;
+                            break;
+                        }
                         if (snamelen) memcpy( sname, slot->name, snamelen );
                         if (sstatus == STATUS_SUCCESS && sdatalen && info_class != KeyValueBasicInformation && length > fixed_size)
                             memcpy( sdata, slot->data, min( sdatalen, REG_SHM_VAL_MAX_DATA ) );
@@ -1214,8 +1227,7 @@ NTSTATUS WINAPI NtQueryValueKey( HANDLE handle, const UNICODE_STRING *name,
                         s2 = __atomic_load_n( &slot->seq, __ATOMIC_RELAXED );
                         if (s1 != s2) continue;
 
-                        if (sepoch == epoch && skey_id == key_id && snamelen == name->Length &&
-                            (!snamelen || reg_shm_eq_icase( sname, name->Buffer, snamelen )))
+                        if (!snamelen || reg_shm_eq_icase( sname, name->Buffer, snamelen ))
                         {
                             if (sstatus == STATUS_OBJECT_NAME_NOT_FOUND)
                                 return STATUS_OBJECT_NAME_NOT_FOUND;
@@ -1355,6 +1367,13 @@ NTSTATUS __attribute__((ms_abi)) fast_leaf_NtQueryValueKey( HANDLE handle, const
             snamelen = slot->name_len;
             sdatalen = slot->data_len;
             if (snamelen > REG_SHM_VAL_MAX_NAME) break;
+            if (sepoch != epoch || skey_id != key_id || snamelen != name->Length)
+            {
+                __atomic_thread_fence( __ATOMIC_ACQUIRE );
+                s2 = __atomic_load_n( &slot->seq, __ATOMIC_RELAXED );
+                if (s1 != s2) continue;
+                break;
+            }
             if (snamelen) reg_fast_memcpy( sname, slot->name, snamelen );
             if (sstatus == STATUS_SUCCESS && sdatalen && info_class != KeyValueBasicInformation && length > fixed_size)
                 reg_fast_memcpy( sdata, slot->data, min( sdatalen, REG_SHM_VAL_MAX_DATA ) );
@@ -1362,8 +1381,7 @@ NTSTATUS __attribute__((ms_abi)) fast_leaf_NtQueryValueKey( HANDLE handle, const
             s2 = __atomic_load_n( &slot->seq, __ATOMIC_RELAXED );
             if (s1 != s2) continue;
 
-            if (sepoch == epoch && skey_id == key_id && snamelen == name->Length &&
-                (!snamelen || reg_shm_eq_icase( sname, name->Buffer, snamelen )))
+            if (!snamelen || reg_shm_eq_icase( sname, name->Buffer, snamelen ))
             {
                 if (sstatus == STATUS_OBJECT_NAME_NOT_FOUND)
                 {

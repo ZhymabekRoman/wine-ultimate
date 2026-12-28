@@ -2062,10 +2062,10 @@ static void heap_thread_detach_bin_groups( struct heap *heap )
     }
 }
 
-#define MAG_NUM_CLASSES   12
-#define MAG_MAX_COUNT     32
-#define MAG_FLUSH_COUNT   16
-#define MAG_MAX_SIZE      2048
+#define MAG_NUM_CLASSES   28
+#define MAG_MAX_COUNT     64
+#define MAG_FLUSH_COUNT   32
+#define MAG_MAX_SIZE      4096
 #define MAG_MAX_USABLE    (MAG_MAX_SIZE + 16)
 
 #define HEAP_MAG_DISALLOWED_FLAGS (HEAP_NO_SERIALIZE | HEAP_VALIDATE | HEAP_VALIDATE_ALL | \
@@ -2090,19 +2090,21 @@ struct thread_heap_cache
     struct heap_mag_bucket buckets[MAG_NUM_CLASSES];
 };
 
-static inline unsigned int mag_size_to_class( SIZE_T size )
+static inline SIZE_T mag_usable_for_size( SIZE_T size )
 {
-    if (size <= 128) return size ? ((unsigned int)(size - 1) >> 5) : 0;
-    if (size <= 256) return 4 + ((unsigned int)(size - 129) >> 6);
-    if (size <= 512) return 6 + ((unsigned int)(size - 257) >> 7);
-    if (size <= 1024) return 8 + ((unsigned int)(size - 513) >> 8);
-    return 10 + ((unsigned int)(size - 1025) >> 9);
+    SIZE_T block_size;
+
+    if (size < BLOCK_ALIGN) size = BLOCK_ALIGN;
+    block_size = ROUND_SIZE( size + sizeof(struct block), BLOCK_ALIGN - 1 );
+    if (block_size < HEAP_MIN_BLOCK_SIZE) block_size = HEAP_MIN_BLOCK_SIZE;
+    return block_size - sizeof(struct block);
 }
 
 static inline int mag_usable_to_class( SIZE_T usable )
 {
     if (usable < 32 || usable > MAG_MAX_USABLE) return -1;
-    if (usable >= 768) return (usable >= 1536) ? ((usable >= 2048) ? 11 : 10) : ((usable >= 1024) ? 9 : 8);
+    if (usable >= 2048) return 11 + (int)((usable - 2048) / 128);
+    if (usable >= 768) return (usable >= 1536) ? 10 : ((usable >= 1024) ? 9 : 8);
     if (usable >= 256) return (usable >= 512) ? 7 : (usable >= 384) ? 6 : 5;
     if (usable >= 128) return (usable >= 192) ? 4 : 3;
     return (usable >= 96) ? 2 : (usable >= 64) ? 1 : 0;
@@ -2211,18 +2213,27 @@ void *WINAPI DECLSPEC_HOTPATCH RtlAllocateHeap( HANDLE handle, ULONG flags, SIZE
         struct thread_heap_cache *cache = NtCurrentTeb()->ReservedForPerf;
         if (cache)
         {
-            unsigned int cls = mag_size_to_class( size );
-            struct heap_mag_bucket *bucket = &cache->buckets[cls];
-            if (bucket->count)
+            SIZE_T usable = mag_usable_for_size( size );
+            int cls = mag_usable_to_class( usable );
+            if (cls >= 0)
             {
-                struct heap_mag_entry *entry = bucket->head;
-                struct block *block = (struct block *)entry - 1;
-                bucket->head = entry->next;
-                bucket->count--;
-                block->tail_size = (UINT)block->block_size * BLOCK_ALIGN - sizeof(*block) - size;
-                if (flags & HEAP_ZERO_MEMORY) memset( entry, 0, ROUND_SIZE( size, sizeof(void *) - 1 ) );
-                TRACE( "handle %p, flags %#lx, size %#Ix, return %p (mag).\n", handle, flags, size, entry );
-                return entry;
+                struct heap_mag_bucket *bucket = &cache->buckets[cls];
+                struct heap_mag_entry *prev = NULL, *entry;
+
+                for (entry = bucket->head; entry; prev = entry, entry = entry->next)
+                {
+                    struct block *block = (struct block *)entry - 1;
+                    SIZE_T block_usable = (SIZE_T)block->block_size * BLOCK_ALIGN - sizeof(*block);
+
+                    if (block_usable < usable) continue;
+                    if (prev) prev->next = entry->next;
+                    else bucket->head = entry->next;
+                    bucket->count--;
+                    block->tail_size = (UINT)block_usable - size;
+                    if (flags & HEAP_ZERO_MEMORY) memset( entry, 0, ROUND_SIZE( size, sizeof(void *) - 1 ) );
+                    TRACE( "handle %p, flags %#lx, size %#Ix, return %p (mag).\n", handle, flags, size, entry );
+                    return entry;
+                }
             }
         }
     }

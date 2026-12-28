@@ -233,6 +233,15 @@ static inline int facename_compare( const WCHAR *str1, const WCHAR *str2, SIZE_T
 {
     WCHAR c1, c2;
 
+    /* Most RB comparisons differ on the first character; avoid the SSE setup for them. */
+    if (len && *str1 != *str2)
+    {
+        c1 = facename_tolower( *str1 );
+        c2 = facename_tolower( *str2 );
+        if (c1 != c2) return c1 - c2;
+        if (!c1) return 0;
+    }
+
 #if defined(__SSE2__)
     if (len != (SIZE_T)-1)
     {

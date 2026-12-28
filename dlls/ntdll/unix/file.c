@@ -1413,7 +1413,6 @@ static BOOLEAN match_filename( const WCHAR *name, int length, const UNICODE_STRI
  */
 static BOOLEAN is_legal_8dot3_name( const WCHAR *name, int len )
 {
-    static const WCHAR invalid_chars[] = { INVALID_DOS_CHARS,':','/','\\',0 };
     int i, dot = -1;
 
     if (len > 12) return FALSE;
@@ -1423,12 +1422,18 @@ static BOOLEAN is_legal_8dot3_name( const WCHAR *name, int len )
 
     for (i = 0; i < len; i++)
     {
-        if (name[i] > 0x7f) return FALSE;
-        if (wcschr( invalid_chars, name[i] )) return FALSE;
-        if (name[i] == '.')
+        WCHAR c = name[i];
+        if (c > 0x7f) return FALSE;
+        switch (c)
         {
+        case '*': case '?': case '<': case '>': case '|': case '"':
+        case '+': case '=': case ',': case ';': case '[': case ']':
+        case ' ': case ':': case '/': case '\\':
+            return FALSE;
+        case '.':
             if (dot != -1) return FALSE;
             dot = i;
+            break;
         }
     }
 

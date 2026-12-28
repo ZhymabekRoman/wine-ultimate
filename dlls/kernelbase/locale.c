@@ -4205,12 +4205,27 @@ static int append_plain_weights( const struct sortguid *sortid, DWORD flags, con
                                  struct sortkey_state *s, BYTE out[2] )
 {
     union char_weights weights;
+    const UINT *keys = sort.keys;
+    const UINT *ascii = sort.ascii_keys;
 
     while (*pos < srclen)
     {
-        weights = get_char_weights( src[(*pos)++], except );
+        WCHAR c = src[(*pos)++];
+        BOOL is_ascii = !except && (UINT)c < ARRAY_SIZE(sort.ascii_keys);
+
+        if (is_ascii) weights.val = ascii[c];
+        else weights.val = except ? keys[keys[except + (c >> 8)] + (c & 0xff)] : keys[c];
         if (weights._case & CASE_COMPR_6) return -1;
         weights._case &= case_mask;
+
+        if (is_ascii && (weights.script == SCRIPT_LATIN ||
+                         (weights.script == SCRIPT_DIGIT && !(flags & SORT_DIGITSASNUMBERS))))
+        {
+            append_secondary_weights( &s->key_diacritic, &s->key_case, weights, flags );
+            out[0] = weights.script;
+            out[1] = weights.primary;
+            return 1;
+        }
 
         switch (weights.script)
         {
