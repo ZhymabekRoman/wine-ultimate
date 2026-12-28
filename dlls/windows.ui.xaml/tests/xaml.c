@@ -22664,6 +22664,526 @@ static void test_WinrtCoreWinUIElementDescriptors(void)
     ok( released == 0, "standalone weak-ref final release %lu\n", released );
 }
 
+/* Phase D10b: legacy controls-ext helpers.  Pins user_control_factory
+ * descriptor QI/fallback parity, XamlRoot weak-reference helper descriptor
+ * arms/rejects/refs/resolve, unchanged weak-source helper, and legacy
+ * xaml_element control vtbl heap-duplication ownership/lifetime: distinct
+ * per-instance 256/96/64-slot copies for duplicated faces, shared static
+ * textblock/weak-source vtbls, element_create_typed static class-vtbl
+ * override, leak-keep refcount (no free/double-free) and preserved custom
+ * element QI catch-all/reject order. */
+static void test_WinrtCoreLegacyControlsExtQi(void)
+{
+    static const GUID IID_IUserControlFactory_WinUI_t =
+        { 0x61ac9074, 0xaab3, 0x50b8, { 0x8b, 0x18, 0xd4, 0xd2, 0x57, 0x3a, 0x52, 0x35 } };
+    static const GUID IID_IUserControlStatics_WinUI_t =
+        { 0x575e8fa1, 0x2e2d, 0x5857, { 0x9a, 0x93, 0x6b, 0x11, 0xe5, 0x43, 0x16, 0xba } };
+    static const GUID IID_IPanel_t =
+        { 0x27a1b418, 0x56f3, 0x525e, { 0xb8, 0x83, 0xce, 0xfe, 0xd9, 0x05, 0xee, 0xd3 } };
+    static const GUID IID_IGrid_t =
+        { 0xc4496219, 0x9014, 0x58a1, { 0xb4, 0xad, 0xc5, 0x04, 0x49, 0x13, 0xa5, 0xbb } };
+    static const GUID IID_IUIElement_t =
+        { 0x676d0be9, 0xb65c, 0x41c6, { 0xba, 0x40, 0x58, 0xcf, 0x87, 0xf2, 0x01, 0xc1 } };
+    static const GUID IID_IFrameworkElement_t =
+        { 0xa391d09b, 0x4a99, 0x4b7c, { 0x9d, 0x8d, 0x6f, 0xa5, 0xd0, 0x1f, 0x6f, 0xbf } };
+    static const GUID IID_ITextBlock_t =
+        { 0x1ac8d84f, 0x392c, 0x5c7e, { 0x83, 0xf5, 0xa5, 0x3e, 0x3b, 0xf0, 0xab, 0xb0 } };
+    static const GUID IID_IDependencyObject_t =
+        { 0x5c526665, 0xf60e, 0x4912, { 0xaf, 0x59, 0x5f, 0xe0, 0x68, 0x0f, 0x08, 0x9d } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IWeakReference_local_t =
+        { 0x00000037, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IXamlRoot_UWP_t =
+        { 0x34b50756, 0x1696, 0x5b6d, { 0x8e, 0x9b, 0xc7, 0x14, 0x64, 0xcc, 0xad, 0x5a } };
+    static const GUID bogus_d10b_iid =
+        { 0x2e6f8a54, 0xc913, 0x4d70, { 0x8a, 0x44, 0x17, 0xcb, 0x60, 0x93, 0xd5, 0x12 } };
+    static const WCHAR rcn_frame[] = L"Windows.UI.Xaml.Controls.Frame";
+    /* The legacy head vtbl is the static grid/typed class table whose slot 4
+     * face-safe mapper expects the non-base member pointer; called through
+     * the IInspectable identity it lands on the FrameworkElement fallback. */
+    static const WCHAR rcn_fallback[] = L"Windows.UI.Xaml.FrameworkElement";
+    struct test_d10b_ws_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetWeakReference)( void *, void ** );
+    };
+    struct test_d10b_wr_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *Resolve)( void *, REFIID, void ** );
+    };
+    struct test_d10b_actfac_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *ActivateInstance)( void *, void ** );
+    };
+    struct test_d10b_comp_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+        HRESULT (WINAPI *CreateInstance)( void *, void *, void **, void ** );
+    };
+    struct d10b_probe
+    {
+        const GUID *iid;
+        unsigned int slots;
+        BOOL heap_distinct;
+        const char *label;
+    };
+    static const struct d10b_probe probes[] =
+    {
+        { &IID_IPanel_t, 256, TRUE, "legacy panel" },
+        { &IID_IUIElement_t, 256, TRUE, "legacy uielement" },
+        { &IID_IFrameworkElement_t, 96, TRUE, "legacy frameworkelement" },
+        { &IID_IDependencyObject_t, 64, TRUE, "legacy dependencyobject" },
+        { &IID_ITextBlock_t, 128, FALSE, "legacy textblock" },
+        { &IID_IWeakReferenceSource_t, 4, FALSE, "legacy weak source" },
+    };
+    typedef void * (WINAPI *p_helper_fn)( long );
+    typedef HRESULT (WINAPI *p_create_typed_fn)( const WCHAR *, void ** );
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    p_helper_fn p_helper = NULL;
+    p_helper_fn p_legacy = NULL;
+    p_create_typed_fn p_create_typed = NULL;
+    const struct test_winui_ev_vtbl *vt, *cvt, *evt1, *evt2, *root_vt;
+    const struct test_d10b_ws_vtbl *wsv;
+    const struct test_d10b_wr_vtbl *wrv;
+    const struct test_d10b_actfac_vtbl *act5;
+    const struct test_d10b_comp_vtbl *compvt;
+    const void * const *rawfac = NULL, * const *rawcomp = NULL, * const *raw1 = NULL, * const *raw2 = NULL;
+    const void * const *rawt1 = NULL, * const *rawt2 = NULL, * const *rawr1 = NULL, * const *rawr2 = NULL;
+    void *fac = NULL, *comp = NULL, *face = NULL, *stats_face = NULL, *tracked = NULL;
+    void *wref = NULL, *wsrc = NULL, *root = NULL, *wlegacy = NULL;
+    void *e1 = NULL, *e2 = NULL, *e3 = NULL, *t1 = NULL, *t2 = NULL, *r1 = NULL, *r2 = NULL;
+    void *wv1 = NULL, *fac5 = NULL, *res = NULL;
+    void *slot0, *slotlast;
+    ULONG added, released, rel;
+    unsigned int i;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_helper = (p_helper_fn)GetProcAddress( hmod, "uwp_test_xaml_controls_ext_helper" );
+    ok( !!p_helper, "uwp_test_xaml_controls_ext_helper not exported\n" );
+    p_legacy = (p_helper_fn)GetProcAddress( hmod, "uwp_test_legacy_ext_object" );
+    ok( !!p_legacy, "uwp_test_legacy_ext_object not exported\n" );
+    p_create_typed = (p_create_typed_fn)GetProcAddress( hmod, "element_create_typed" );
+    ok( !!p_create_typed, "element_create_typed not exported\n" );
+    if (!p_helper || !p_legacy || !p_create_typed) return;
+
+    /* ---- user_control_factory: descriptor QI arms + frame fallback ---- */
+    fac = p_helper( 0 );
+    comp = p_helper( 1 );
+    ok( fac != NULL && comp != NULL && fac != comp,
+        "user control factory fac %p comp %p\n", fac, comp );
+    ok( fac == p_legacy( 6 ), "user control factory hook matches legacy hook\n" );
+    if (!fac || !comp) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)fac;
+    rawfac = *(const void * const * const *)fac;
+    ok( vt && vt->QueryInterface && vt->AddRef && vt->Release,
+        "user control factory vtbl %p\n", (const void *)vt );
+    ok( rawfac && rawfac[0] && rawfac[1] && rawfac[2] && rawfac[3] &&
+        rawfac[4] && rawfac[5] && rawfac[6],
+        "user control factory vtbl slots 0..6 populated\n" );
+    if (!vt || !rawfac) return;
+    ok( rawfac[0] == (const void *)vt->QueryInterface &&
+        rawfac[1] == (const void *)vt->AddRef &&
+        rawfac[2] == (const void *)vt->Release &&
+        rawfac[3] == (const void *)vt->GetIids &&
+        rawfac[4] == (const void *)vt->GetRuntimeClassName &&
+        rawfac[5] == (const void *)vt->GetTrustLevel,
+        "user control factory vtbl slot mapping\n" );
+    ok( rawfac[6] != rawfac[4],
+        "user control factory ActivateInstance slot distinct %p %p\n",
+        rawfac[6], rawfac[4] );
+
+    test_winui_ev_check_qi( vt, fac, &IID_IUnknown, fac, "ucfac IUnknown" );
+    test_winui_ev_check_qi( vt, fac, &IID_IInspectable, fac, "ucfac IInspectable" );
+    test_winui_ev_check_qi( vt, fac, &IID_IAgileObject, fac, "ucfac IAgileObject" );
+    test_winui_ev_check_qi( vt, fac, &IID_IActivationFactory, fac, "ucfac activation" );
+    stats_face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( fac, &IID_IUserControlStatics_WinUI_t, &stats_face );
+    ok( hr == S_OK && stats_face == fac,
+        "ucfac statics alias hr %#lx face %p fac %p\n", hr, stats_face, fac );
+    if (hr == S_OK && stats_face) vt->Release( stats_face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( fac, &IID_IUserControlFactory_WinUI_t, &face );
+    ok( hr == S_OK && face == comp,
+        "ucfac composable face hr %#lx face %p comp %p\n", hr, face, comp );
+    if (face && face != (void *)0xdeadbeef)
+    {
+        const struct test_winui_ev_vtbl *rv = *(const struct test_winui_ev_vtbl * const *)face;
+        rv->Release( face );
+    }
+
+    cvt = *(const struct test_winui_ev_vtbl * const *)comp;
+    compvt = *(const struct test_d10b_comp_vtbl * const *)comp;
+    rawcomp = *(const void * const * const *)comp;
+    ok( cvt && compvt && rawcomp && rawcomp[0] && rawcomp[6] && compvt->CreateInstance,
+        "user control composable vtbl %p\n", (const void *)cvt );
+    if (cvt)
+    {
+        test_winui_ev_check_qi( cvt, comp, &IID_IUnknown, fac, "ucfac comp IUnknown" );
+        test_winui_ev_check_qi( cvt, comp, &IID_IUserControlFactory_WinUI_t, comp,
+                                "ucfac comp own iid" );
+        test_winui_ev_check_qi( cvt, comp, &IID_IActivationFactory, fac,
+                                "ucfac comp activation" );
+        test_winui_ev_check_qi( cvt, comp, &IID_IUserControlStatics_WinUI_t, fac,
+                                "ucfac comp statics" );
+        test_winui_ev_check_no_iid( cvt, comp, &bogus_d10b_iid, "ucfac comp bogus" );
+    }
+    ok( compvt && compvt->CreateInstance,
+        "user control composable CreateInstance pointer %p\n", compvt ? (void *)compvt->CreateInstance : NULL );
+
+    test_winui_ev_check_no_iid( vt, fac, &IID_IReferenceTrackerTarget_t, "ucfac tracker target" );
+    test_winui_ev_check_no_iid( vt, fac, &IID_IWeakReferenceSource_t, "ucfac weak src" );
+    test_winui_ev_check_no_iid( vt, fac, &IID_IMarshal, "ucfac marshal" );
+    test_winui_ev_check_no_iid( vt, fac, &bogus_d10b_iid, "ucfac bogus" );
+    tracked = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( fac, &IID_IReferenceTracker_wine, &tracked );
+    ok( hr == S_OK && tracked != NULL && tracked != (void *)0xdeadbeef && tracked != fac,
+        "ucfac tracker arm hr %#lx face %p\n", hr, tracked );
+    if (hr == S_OK && tracked && tracked != (void *)0xdeadbeef)
+    {
+        const struct test_winui_ev_vtbl *tvt = *(const struct test_winui_ev_vtbl * const *)tracked;
+        tvt->Release( tracked );
+    }
+    test_b2a_check_null_out( vt, fac, "ucfac" );
+    test_b2a_check_empty_iids( vt, fac, "ucfac" );
+    test_b2a_check_rcn( vt, fac, rcn_frame, "ucfac" );
+    test_b2a_check_tl( vt, fac, "ucfac" );
+    added = vt->AddRef( fac );
+    released = vt->Release( fac );
+    ok( added == 2 && released == 1, "ucfac fixed refs %lu/%lu\n", added, released );
+    added = vt->AddRef( fac );
+    released = vt->Release( fac );
+    ok( added == 2 && released == 1, "ucfac repeated fixed refs %lu/%lu\n", added, released );
+
+    /* ---- XamlRoot weak-reference helper descriptor ---- */
+    root = p_legacy( 8 );
+    wsrc = p_helper( 3 );
+    wref = p_helper( 2 );
+    wlegacy = p_legacy( 12 );
+    ok( root && wsrc && wref && root != wsrc && root != wref && wsrc != wref,
+        "root helper slots root %p wsrc %p wref %p\n", root, wsrc, wref );
+    ok( wref == wlegacy, "weak-ref hook matches legacy hook %p %p\n", wref, wlegacy );
+    if (!root || !wsrc || !wref) return;
+
+    wrv = *(const struct test_d10b_wr_vtbl * const *)wref;
+    ok( wrv && wrv->QueryInterface && wrv->AddRef && wrv->Release && wrv->Resolve,
+        "root weak-ref vtbl %p\n", (const void *)wrv );
+    if (!wrv) return;
+
+    {
+        static const GUID *const wr_arms[] =
+        {
+            &IID_IUnknown, &IID_IWeakReference_local_t, &IID_IAgileObject,
+        };
+        for (i = 0; i < ARRAY_SIZE(wr_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = wrv->QueryInterface( wref, wr_arms[i], &face );
+            ok( hr == S_OK && face == wref,
+                "root weak-ref arm %u hr %#lx face %p wref %p\n", i, hr, face, wref );
+            if (hr == S_OK && face)
+            {
+                rel = wrv->Release( face );
+                ok( rel == 1, "root weak-ref arm %u release %lu\n", i, rel );
+            }
+        }
+    }
+    face = (void *)0xdeadbeef;
+    hr = wrv->QueryInterface( wref, &IID_IInspectable, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "root weak-ref IInspectable decline hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wrv->QueryInterface( wref, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "root weak-ref tracker wine decline hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wrv->QueryInterface( wref, &IID_IReferenceTrackerTarget_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "root weak-ref tracker target decline hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wrv->QueryInterface( wref, &IID_IMarshal, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "root weak-ref marshal decline hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wrv->QueryInterface( wref, &bogus_d10b_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "root weak-ref unknown decline hr %#lx face %p\n", hr, face );
+    hr = wrv->QueryInterface( wref, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "root weak-ref null-out QI hr %#lx\n", hr );
+
+    added = wrv->AddRef( wref );
+    released = wrv->Release( wref );
+    ok( added == 2 && released == 1, "root weak-ref fixed refs %lu/%lu\n", added, released );
+    added = wrv->AddRef( wref );
+    released = wrv->Release( wref );
+    ok( added == 2 && released == 1, "root weak-ref repeated fixed refs %lu/%lu\n", added, released );
+
+    res = (void *)0xdeadbeef;
+    hr = wrv->Resolve( wref, &IID_IXamlRoot_UWP_t, &res );
+    ok( hr == S_OK && res == root, "root weak-ref Resolve hr %#lx res %p root %p\n", hr, res, root );
+    if (hr == S_OK && res == root)
+    {
+        root_vt = *(const struct test_winui_ev_vtbl * const *)root;
+        rel = root_vt->Release( res );
+        ok( rel == 1, "root weak-ref Resolve target release %lu\n", rel );
+    }
+    res = (void *)0xdeadbeef;
+    hr = wrv->Resolve( wref, &IID_IUnknown, &res );
+    ok( hr == S_OK && res == root, "root weak-ref Resolve IUnknown hr %#lx res %p\n", hr, res );
+    if (hr == S_OK && res == root)
+    {
+        root_vt = *(const struct test_winui_ev_vtbl * const *)root;
+        rel = root_vt->Release( res );
+        ok( rel == 1, "root weak-ref Resolve IUnknown release %lu\n", rel );
+    }
+    res = (void *)0xdeadbeef;
+    hr = wrv->Resolve( wref, &bogus_d10b_iid, &res );
+    ok( hr == E_NOINTERFACE && res == NULL,
+        "root weak-ref Resolve unknown hr %#lx res %p\n", hr, res );
+    hr = wrv->Resolve( wref, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "root weak-ref Resolve null-out hr %#lx\n", hr );
+
+    /* Weak-source helper arms remain bound to the root descriptor core. */
+    wsv = *(const struct test_d10b_ws_vtbl * const *)wsrc;
+    ok( wsv && wsv->QueryInterface && wsv->AddRef && wsv->Release && wsv->GetWeakReference,
+        "root weak-source vtbl %p\n", (const void *)wsv );
+    if (wsv)
+    {
+        face = (void *)0xdeadbeef;
+        hr = wsv->QueryInterface( wsrc, &IID_IUnknown, &face );
+        ok( hr == S_OK && face == root, "root weak-source IUnknown hr %#lx face %p\n", hr, face );
+        if (hr == S_OK && face == root)
+        {
+            rel = wsv->Release( face );
+            ok( rel == 1, "root weak-source IUnknown release %lu\n", rel );
+        }
+        face = (void *)0xdeadbeef;
+        hr = wsv->QueryInterface( wsrc, &IID_IWeakReferenceSource_t, &face );
+        ok( hr == S_OK && face == wsrc,
+            "root weak-source self iid hr %#lx face %p wsrc %p\n", hr, face, wsrc );
+        if (hr == S_OK && face == wsrc)
+        {
+            rel = wsv->Release( face );
+            ok( rel == 1, "root weak-source self release %lu\n", rel );
+        }
+        face = (void *)0xdeadbeef;
+        hr = wsv->QueryInterface( wsrc, &bogus_d10b_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL,
+            "root weak-source unknown hr %#lx face %p\n", hr, face );
+        res = (void *)0xdeadbeef;
+        hr = wsv->GetWeakReference( wsrc, &res );
+        ok( hr == S_OK && res == wref,
+            "root weak-source GetWeakReference hr %#lx wr %p wref %p\n", hr, res, wref );
+    }
+
+    /* ---- legacy controls: heap-duplicated vtbl ownership ---- */
+    e1 = p_helper( 4 );
+    e2 = p_helper( 4 );
+    ok( e1 != NULL && e2 != NULL && e1 != e2, "legacy grid elements %p %p\n", e1, e2 );
+    if (!e1 || !e2) return;
+    evt1 = *(const struct test_winui_ev_vtbl * const *)e1;
+    evt2 = *(const struct test_winui_ev_vtbl * const *)e2;
+    raw1 = *(const void * const * const *)e1;
+    raw2 = *(const void * const * const *)e2;
+    ok( evt1 && evt2 && raw1 && raw2 && raw1[0] && raw1[255],
+        "legacy direct element vtbls %p %p\n", (const void *)raw1, (const void *)raw2 );
+    if (!evt1 || !evt2 || !raw1 || !raw2) return;
+    ok( raw1 != raw2, "legacy IInspectable grid vtbl heap copies distinct %p %p\n",
+        (const void *)raw1, (const void *)raw2 );
+    ok( !memcmp( raw1, raw2, 256 * sizeof(*raw1) ),
+        "legacy IInspectable grid vtbl heap copies identical\n" );
+    ok( raw1[0] == (const void *)evt1->QueryInterface &&
+        raw1[1] == (const void *)evt1->AddRef &&
+        raw1[2] == (const void *)evt1->Release &&
+        raw1[3] == (const void *)evt1->GetIids &&
+        raw1[4] == (const void *)evt1->GetRuntimeClassName &&
+        raw1[5] == (const void *)evt1->GetTrustLevel,
+        "legacy element head vtbl slot mapping\n" );
+
+    for (i = 0; i < ARRAY_SIZE(probes); i++)
+    {
+        void *f1 = (void *)0xdeadbeef, *f2 = (void *)0xdeadbeef;
+        const void * const *rv1 = NULL, * const *rv2 = NULL;
+        HRESULT hr1, hr2;
+
+        hr1 = evt1->QueryInterface( e1, probes[i].iid, &f1 );
+        hr2 = evt2->QueryInterface( e2, probes[i].iid, &f2 );
+        ok( hr1 == S_OK && f1 != NULL && f1 != (void *)0xdeadbeef &&
+            hr2 == S_OK && f2 != NULL && f2 != (void *)0xdeadbeef,
+            "%s face QI hr %#lx/%#lx f1 %p f2 %p\n",
+            probes[i].label, hr1, hr2, f1, f2 );
+        if (SUCCEEDED(hr1) && SUCCEEDED(hr2) && f1 && f2 &&
+            f1 != (void *)0xdeadbeef && f2 != (void *)0xdeadbeef)
+        {
+            rv1 = *(const void * const * const *)f1;
+            rv2 = *(const void * const * const *)f2;
+            ok( rv1 && rv2 && rv1[0] && rv1[probes[i].slots - 1],
+                "%s vtbl map %p slots %u\n", probes[i].label, (const void *)rv1, probes[i].slots );
+            if (rv1 && rv2)
+            {
+                if (probes[i].heap_distinct)
+                    ok( rv1 != rv2, "%s heap vtbl copies distinct %p %p\n",
+                        probes[i].label, (const void *)rv1, (const void *)rv2 );
+                else
+                    ok( rv1 == rv2, "%s static vtbl shared %p %p\n",
+                        probes[i].label, (const void *)rv1, (const void *)rv2 );
+                ok( !memcmp( rv1, rv2, probes[i].slots * sizeof(*rv1) ),
+                    "%s vtbl copies identical contents\n", probes[i].label );
+            }
+            {
+                const struct test_winui_ev_vtbl *fv1 =
+                    *(const struct test_winui_ev_vtbl * const *)f1;
+                rel = fv1->Release( f1 );
+                ok( rel == 1, "%s face1 release %lu\n", probes[i].label, rel );
+            }
+            {
+                const struct test_winui_ev_vtbl *fv2 =
+                    *(const struct test_winui_ev_vtbl * const *)f2;
+                rel = fv2->Release( f2 );
+                ok( rel == 1, "%s face2 release %lu\n", probes[i].label, rel );
+            }
+        }
+    }
+
+    /* Legacy xaml_element custom QI arms/rejects and RCN/TL stay intact. */
+    test_winui_ev_check_qi( evt1, e1, &IID_IUnknown, e1, "legacy grid IUnknown" );
+    test_winui_ev_check_qi( evt1, e1, &IID_IInspectable, e1, "legacy grid IInspectable" );
+    test_winui_ev_check_qi( evt1, e1, &IID_IAgileObject, e1, "legacy grid IAgileObject" );
+    test_winui_ev_check_qi( evt1, e1, &IID_IGrid_t, e1, "legacy grid catch-all" );
+    test_winui_ev_check_no_iid( evt1, e1, &IID_IReferenceTrackerTarget_t,
+                                "legacy grid tracker target" );
+    test_winui_ev_check_no_iid( evt1, e1, &IID_IMarshal, "legacy grid marshal" );
+    test_winui_ev_check_no_iid( evt1, e1, &bogus_d10b_iid, "legacy grid bogus" );
+    test_b2a_check_null_out( evt1, e1, "legacy grid" );
+    test_b2a_check_rcn( evt1, e1, rcn_fallback, "legacy grid direct" );
+    test_b2a_check_tl( evt1, e1, "legacy grid" );
+
+    /* element_create_typed overrides the IInspectable vtbl with the static
+     * per-class table after the initial heap dup; other faces stay dup'd. */
+    hr = p_create_typed( L"Microsoft.UI.Xaml.Controls.Grid", &t1 );
+    ok( hr == S_OK && t1 != NULL, "typed legacy Grid hr %#lx t1 %p\n", hr, t1 );
+    hr = p_create_typed( L"Microsoft.UI.Xaml.Controls.Grid", &t2 );
+    ok( hr == S_OK && t2 != NULL && t1 != t2, "typed legacy Grid 2 hr %#lx t2 %p\n", hr, t2 );
+    if (t1 && t2)
+    {
+        rawt1 = *(const void * const * const *)t1;
+        rawt2 = *(const void * const * const *)t2;
+        ok( rawt1 && rawt2 && rawt1 == rawt2,
+            "typed Grid shares static grid vtbl %p %p\n",
+            (const void *)rawt1, (const void *)rawt2 );
+        ok( rawt1 != raw1 && !memcmp( rawt1, raw1, 256 * sizeof(*rawt1) ),
+            "typed Grid static vtbl distinct from heap dup with equal contents\n" );
+        {
+            void *p1 = NULL, *p2 = NULL;
+            const void * const *pv1, * const *pv2;
+            hr = evt1->QueryInterface( t1, &IID_IPanel_t, &p1 );
+            ok( hr == S_OK && p1 != NULL, "typed Grid IPanel1 hr %#lx %p\n", hr, p1 );
+            hr = evt1->QueryInterface( t2, &IID_IPanel_t, &p2 );
+            ok( hr == S_OK && p2 != NULL, "typed Grid IPanel2 hr %#lx %p\n", hr, p2 );
+            if (p1 && p2)
+            {
+                pv1 = *(const void * const * const *)p1;
+                pv2 = *(const void * const * const *)p2;
+                ok( pv1 && pv2 && pv1 != pv2 && !memcmp( pv1, pv2, 256 * sizeof(*pv1) ),
+                    "typed Grid IPanel heap dups distinct and identical\n" );
+                (*(const struct test_winui_ev_vtbl * const *)p1)->Release( p1 );
+                (*(const struct test_winui_ev_vtbl * const *)p2)->Release( p2 );
+            }
+        }
+        test_b2a_check_rcn( *(const struct test_winui_ev_vtbl * const *)t1, t1,
+                            rcn_fallback, "typed legacy Grid" );
+    }
+    hr = p_create_typed( L"Microsoft.UI.Xaml.Controls.RowDefinition", &r1 );
+    ok( hr == S_OK && r1 != NULL, "typed legacy RowDefinition hr %#lx r1 %p\n", hr, r1 );
+    hr = p_create_typed( L"Microsoft.UI.Xaml.Controls.RowDefinition", &r2 );
+    ok( hr == S_OK && r2 != NULL && r1 != r2, "typed legacy RowDefinition 2 hr %#lx r2 %p\n", hr, r2 );
+    if (r1 && r2)
+    {
+        rawr1 = *(const void * const * const *)r1;
+        rawr2 = *(const void * const * const *)r2;
+        ok( rawr1 && rawr2 && rawr1 == rawr2,
+            "typed RowDefinition shares static row vtbl %p %p\n",
+            (const void *)rawr1, (const void *)rawr2 );
+        ok( rawt1 && rawr1 != rawt1 && rawr1[0] && rawr1[255],
+            "typed RowDefinition static vtbl distinct from Grid %p %p\n",
+            (const void *)rawr1, (const void *)rawt1 );
+    }
+
+    /* WebView2 factory ActivateInstance builds a direct legacy element with a
+     * heap-duplicated grid vtbl (no typed static override). */
+    fac5 = p_legacy( 5 );
+    ok( fac5 != NULL, "webview2 factory %p\n", fac5 );
+    if (fac5)
+    {
+        act5 = *(const struct test_d10b_actfac_vtbl * const *)fac5;
+        ok( act5 && act5->ActivateInstance, "webview2 act vtbl %p\n", (const void *)act5 );
+        if (act5 && act5->ActivateInstance)
+        {
+            hr = act5->ActivateInstance( fac5, &wv1 );
+            ok( hr == S_OK && wv1 != NULL, "webview2 ActivateInstance hr %#lx inst %p\n", hr, wv1 );
+            if (wv1)
+            {
+                const struct test_winui_ev_vtbl *wvt =
+                    *(const struct test_winui_ev_vtbl * const *)wv1;
+                const void * const *rawwv = *(const void * const * const *)wv1;
+                ok( wvt && rawwv && rawwv != raw1 && rawwv[255] &&
+                    !memcmp( rawwv, raw1, 256 * sizeof(*rawwv) ),
+                    "webview2 element heap-dup grid vtbl %p\n", (const void *)rawwv );
+                test_b2a_check_rcn( wvt, wv1, rcn_fallback, "webview2 legacy element" );
+                rel = wvt->Release( wv1 );
+                ok( rel == 1, "webview2 element leak-keep release %lu\n", rel );
+            }
+        }
+    }
+
+    /* Leak-keep refcount: Release never frees the element or its dup vtbls;
+     * a newly created element gets a fresh copy (no allocator reuse). */
+    slot0 = raw1[0];
+    slotlast = raw1[255];
+    for (i = 0; i < 3; i++)
+    {
+        rel = evt1->Release( e1 );
+        ok( rel == 1, "legacy element leak-keep release %u -> %lu\n", i, rel );
+    }
+    added = evt1->AddRef( e1 );
+    released = evt1->Release( e1 );
+    ok( added == 2 && released == 1, "legacy element ref cycle %lu/%lu\n", added, released );
+    ok( raw1[0] == slot0 && raw1[255] == slotlast && raw1[255] != NULL,
+        "legacy element vtbl intact after releases\n" );
+    e3 = p_helper( 4 );
+    ok( e3 != NULL, "legacy grid element 3 %p\n", e3 );
+    if (e3)
+    {
+        const void * const *raw3 = *(const void * const * const *)e3;
+        ok( raw3 && raw3 != raw1 && raw3 != raw2 && !memcmp( raw3, raw1, 256 * sizeof(*raw3) ),
+            "fresh element heap vtbl distinct from live copies %p\n", (const void *)raw3 );
+        rel = evt1->Release( e3 );
+        ok( rel == 1, "third legacy element leak-keep release %lu\n", rel );
+    }
+    rel = evt1->Release( e2 );
+    ok( rel == 1, "second legacy element leak-keep release %lu\n", rel );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -22760,6 +23280,7 @@ START_TEST(xaml)
     test_WinrtCoreReflectionQi();
     test_WinrtCoreLegacyElementQi();
     test_WinrtCoreWinUIElementDescriptors();
+    test_WinrtCoreLegacyControlsExtQi();
 
     RoUninitialize();
 }

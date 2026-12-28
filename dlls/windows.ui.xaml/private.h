@@ -291,6 +291,8 @@ void * WINAPI uwp_test_selector_obsvec_hook( void *iface, void *src, void *out_t
 long WINAPI uwp_test_selector_weak_state( void *iface, UINT64 *out );
 /* Phase D10a legacy element/weak-ref/async-action descriptors. */
 void * WINAPI uwp_test_xaml_legacy_element_helper( UINT32 kind );
+/* Phase D10b legacy controls-ext factory/XamlRoot weak helper descriptors. */
+void * WINAPI uwp_test_xaml_controls_ext_helper( long kind );
 BOOL xaml_winmd_get_base_type( const WCHAR *full_name, WCHAR *out, DWORD cch, BOOL *abstract );
 struct uwp_element;
 HRESULT uwp_vec_create( struct uwp_element *owner, IInspectable **out );

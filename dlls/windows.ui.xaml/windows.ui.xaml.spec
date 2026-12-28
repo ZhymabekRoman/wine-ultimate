@@ -151,3 +151,5 @@
 @ stdcall uwp_test_selector_weak_state(ptr ptr)
 # test hook: legacy element/weak-ref/async action-information descriptors (Phase D10a)
 @ stdcall uwp_test_xaml_legacy_element_helper(long)
+# test hook: legacy controls-ext factory/XamlRoot weak helper descriptors (Phase D10b)
+@ stdcall uwp_test_xaml_controls_ext_helper(long)

@@ -267,6 +267,7 @@ struct xaml_root_slots_s
     const void *lpVtbl_weak_src;
     const void *lpVtbl_weak_ref;
     struct winrt_obj core;
+    struct winrt_obj weak_ref_core;   /* Phase D10b: weak-ref QI/refs descriptor */
 };
 static struct xaml_root_slots_s xaml_root_slots;
 
@@ -299,6 +300,38 @@ static const struct winrt_type xaml_root_type =
     ARRAY_SIZE( xaml_root_faces ),
 };
 
+/* Phase D10b: the XamlRoot weak-reference helper runs its QI/refcount arms
+ * through a trailing flat winrt_object.h core.  The historical weak-ref QI
+ * serves IUnknown/IWeakReference/IAgileObject on the shared weak-ref slot and
+ * declines IInspectable plus the tracker/Marshal arms; it never tracks a
+ * mutable refcount (fixed AddRef 2 / Release 1). */
+static const GUID *const xaml_root_weak_ref_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IMarshal,
+    &IID_IReferenceTracker_wine,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+};
+static const struct winrt_flat_face_entry xaml_root_weak_ref_faces[] =
+{
+    { &IID_IUnknown, offsetof( struct xaml_root_slots_s, lpVtbl_weak_ref ) },
+    { &IID_IWeakReference_local, offsetof( struct xaml_root_slots_s, lpVtbl_weak_ref ) },
+};
+static const struct winrt_type xaml_root_weak_ref_type =
+{
+    "Windows.UI.Xaml.IWeakReference",
+    NULL,
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL,
+    NULL,
+    xaml_root_weak_ref_reject_iids,
+    ARRAY_SIZE( xaml_root_weak_ref_reject_iids ),
+    xaml_root_weak_ref_faces,
+    ARRAY_SIZE( xaml_root_weak_ref_faces ),
+};
+
 static HRESULT WINAPI xaml_root_QueryInterface( void *iface, REFIID iid, void **out )
 {
     HRESULT hr = winrt_obj_qi( &xaml_root_slots.core, iface, iid, out );
@@ -315,16 +348,15 @@ static ULONG WINAPI xaml_root_Release( void *iface )
 }
 static HRESULT WINAPI xaml_root_weak_ref_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IWeakReference_local ))
-    {
-        *out = (void *)&xaml_root_slots.lpVtbl_weak_ref;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &xaml_root_slots.weak_ref_core, iface, iid, out );
+}
+static ULONG WINAPI xaml_root_weak_ref_AddRef( void *iface )
+{
+    return winrt_obj_addref( &xaml_root_slots.weak_ref_core );
+}
+static ULONG WINAPI xaml_root_weak_ref_Release( void *iface )
+{
+    return winrt_obj_release( &xaml_root_slots.weak_ref_core );
 }
 static HRESULT WINAPI xaml_root_weak_Resolve( void *iface, REFIID iid, IInspectable **out )
 {
@@ -333,8 +365,8 @@ static HRESULT WINAPI xaml_root_weak_Resolve( void *iface, REFIID iid, IInspecta
 static const void *xaml_root_weak_ref_vtbl[4] =
 {
     [0] = xaml_root_weak_ref_QI,
-    [1] = xaml_root_AddRef,
-    [2] = xaml_root_Release,
+    [1] = xaml_root_weak_ref_AddRef,
+    [2] = xaml_root_weak_ref_Release,
     [3] = xaml_root_weak_Resolve,
 };
 static HRESULT WINAPI xaml_root_GetWeakReference( void *iface, void **out )
@@ -1473,33 +1505,16 @@ static HRESULT WINAPI user_control_factory_ActivateInstance( IActivationFactory 
 
 static HRESULT WINAPI user_control_factory_QI( void *iface, REFIID iid, void **out )
 {
-    static const GUID IID_IUserControlFactory_WinUI =
-        { 0x61ac9074, 0xaab3, 0x50b8, { 0x8b, 0x18, 0xd4, 0xd2, 0x57, 0x3a, 0x52, 0x35 } };
-    static const GUID IID_IUserControlStatics_WinUI =
-        { 0x575e8fa1, 0x2e2d, 0x5857, { 0x9a, 0x93, 0x6b, 0x11, 0xe5, 0x43, 0x16, 0xba } };
     struct frame_factory *impl = CONTAINING_RECORD( iface, struct frame_factory, IActivationFactory_iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IActivationFactory ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IUserControlFactory_WinUI ))
-    {
-        *out = &impl->IComposableFactory_iface;
-        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IUserControlStatics_WinUI ))
-    {
-        *out = &impl->IActivationFactory_iface;
-        IActivationFactory_AddRef( &impl->IActivationFactory_iface );
-        return S_OK;
-    }
+    HRESULT hr;
+
+    /* Phase D10b: primary/composable/stats arms run through the trailing flat
+     * descriptor core initialized by winui_controls_objects_init(); any
+     * E_NOINTERFACE falls through to frame_factory_QueryInterface so the
+     * frame-family extra arms (WinUI statics aliases, composable factories)
+     * keep their historical fallback order. */
+    hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr != E_NOINTERFACE) return hr;
     return frame_factory_QueryInterface( iface, iid, out );
 }
 
@@ -1661,6 +1676,8 @@ void winui_controls_objects_init( void )
                               (void *)&coll_factory_obj.IActivationFactory_iface, 1 );
     winrt_obj_init_flat_refs( &xaml_root_slots.core, &xaml_root_type,
                               (void *)&xaml_root_slots.lpVtbl_root, 1 );
+    winrt_obj_init_flat_refs( &xaml_root_slots.weak_ref_core, &xaml_root_weak_ref_type,
+                              (void *)&xaml_root_slots, 1 );
     winrt_obj_init_flat_refs( &general_transform_slot.core, &general_transform_type,
                               (void *)&general_transform_slot.lpVtbl, 1 );
 }
@@ -1684,6 +1701,26 @@ void * WINAPI uwp_test_legacy_ext_object( long kind )
     case 11: return (void *)&xaml_root_slots.lpVtbl_weak_src;
     case 12: return (void *)&xaml_root_slots.lpVtbl_weak_ref;
     case 13: return (void *)&general_transform_slot;
+    default: return NULL;
+    }
+}
+
+/* Phase D10b test hook: expose legacy controls-ext factory/XamlRoot weak
+ * helpers and direct legacy element_create results (heap-dup vtbl probes). */
+void * WINAPI uwp_test_xaml_controls_ext_helper( long kind )
+{
+    switch (kind)
+    {
+    case 0: return &user_control_factory_obj.IActivationFactory_iface;
+    case 1: return &user_control_factory_obj.IComposableFactory_iface;
+    case 2: return (void *)&xaml_root_slots.lpVtbl_weak_ref;
+    case 3: return (void *)&xaml_root_slots.lpVtbl_weak_src;
+    case 4:
+    {
+        void *instance = NULL;
+        if (FAILED( element_create( NULL, NULL, &instance ) )) return NULL;
+        return instance;
+    }
     default: return NULL;
     }
 }
