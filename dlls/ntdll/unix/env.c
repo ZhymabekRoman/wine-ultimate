@@ -447,12 +447,20 @@ static inline WCHAR ntdll_towupper_ascii( WCHAR ch )
 
 int ntdll_wcsicmp( const WCHAR *str1, const WCHAR *str2 )
 {
-    int ret;
     for (;;)
     {
-        if ((ret = ntdll_towupper_ascii( *str1 ) - ntdll_towupper_ascii( *str2 )) || !*str1) return ret;
-        str1++;
-        str2++;
+        WCHAR c1 = *str1++, c2 = *str2++;
+
+        if (c1 == c2)
+        {
+            if (!c1) return 0;
+            continue;
+        }
+        if (c1 >= 'a' && c1 <= 'z') c1 -= 'a' - 'A';
+        else if (c1 >= 128) c1 = ntdll_towupper( c1 );
+        if (c2 >= 'a' && c2 <= 'z') c2 -= 'a' - 'A';
+        else if (c2 >= 128) c2 = ntdll_towupper( c2 );
+        if (c1 != c2) return c1 - c2;
     }
 }
 
@@ -462,10 +470,22 @@ int ntdll_wcsicmp( const WCHAR *str1, const WCHAR *str2 )
  */
 int ntdll_wcsnicmp( const WCHAR *str1, const WCHAR *str2, int n )
 {
-    int ret;
-    for (ret = 0; n > 0; n--, str1++, str2++)
-        if ((ret = ntdll_towupper_ascii(*str1) - ntdll_towupper_ascii(*str2)) || !*str1) break;
-    return ret;
+    for (; n > 0; n--, str1++, str2++)
+    {
+        WCHAR c1 = *str1, c2 = *str2;
+
+        if (c1 == c2)
+        {
+            if (!c1) break;
+            continue;
+        }
+        if (c1 >= 'a' && c1 <= 'z') c1 -= 'a' - 'A';
+        else if (c1 >= 128) c1 = ntdll_towupper( c1 );
+        if (c2 >= 'a' && c2 <= 'z') c2 -= 'a' - 'A';
+        else if (c2 >= 128) c2 = ntdll_towupper( c2 );
+        if (c1 != c2) return c1 - c2;
+    }
+    return 0;
 }
 
 

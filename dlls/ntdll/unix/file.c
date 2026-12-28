@@ -4185,7 +4185,6 @@ static NTSTATUS lookup_unix_name( int root_fd, OBJECT_ATTRIBUTES *attr, UNICODE_
                                   unsigned int nt_pos, char **buffer, int unix_len, int pos,
                                   UINT disposition, BOOL open_reparse, BOOL is_unix, unsigned int reparse_count )
 {
-    static const WCHAR invalid_charsW[] = { INVALID_NT_CHARS, '/', 0 };
     const WCHAR *name = attr->ObjectName->Buffer + nt_pos;
     unsigned int name_len = (attr->ObjectName->Length / sizeof(WCHAR)) - nt_pos;
     NTSTATUS status;
@@ -4212,9 +4211,11 @@ static NTSTATUS lookup_unix_name( int root_fd, OBJECT_ATTRIBUTES *attr, UNICODE_
         /* check for invalid characters (all chars except 0 are valid for unix) */
         for ( ; ptr < end && *ptr != '\\'; ptr++)
         {
-            if (!*ptr) return STATUS_OBJECT_NAME_INVALID;
+            WCHAR c = *ptr;
+            if (!c) return STATUS_OBJECT_NAME_INVALID;
             if (is_unix) continue;
-            if (*ptr < 32 || wcschr( invalid_charsW, *ptr )) return STATUS_OBJECT_NAME_INVALID;
+            if (c < 32 || c == '*' || c == '?' || c == '<' || c == '>'
+                || c == '|' || c == '"' || c == '/') return STATUS_OBJECT_NAME_INVALID;
         }
     }
 
@@ -4342,7 +4343,6 @@ static NTSTATUS nt_to_unix_file_name_no_root( OBJECT_ATTRIBUTES *attr, UNICODE_S
                                               BOOL open_reparse, unsigned int reparse_count )
 {
     static const WCHAR unixW[] = {'u','n','i','x'};
-    static const WCHAR invalid_charsW[] = { INVALID_NT_CHARS, 0 };
 
     NTSTATUS status = STATUS_SUCCESS;
     unsigned int nt_pos;
@@ -4370,7 +4370,8 @@ static NTSTATUS nt_to_unix_file_name_no_root( OBJECT_ATTRIBUTES *attr, UNICODE_S
     for (pos = 0; pos < name_len && pos <= MAX_DIR_ENTRY_LEN; pos++)
     {
         if (name[pos] == '\\') break;
-        if (name[pos] < 32 || wcschr( invalid_charsW, name[pos] ))
+        if (name[pos] < 32 || name[pos] == '*' || name[pos] == '?' || name[pos] == '<'
+            || name[pos] == '>' || name[pos] == '|' || name[pos] == '"')
             return STATUS_OBJECT_NAME_INVALID;
         prefix[pos] = (name[pos] >= 'A' && name[pos] <= 'Z') ? name[pos] + 'a' - 'A' : name[pos];
     }

@@ -3676,9 +3676,23 @@ static void reverse_sortkey( struct sortkey *key )
 
 static int compare_sortkeys( const struct sortkey *key1, const struct sortkey *key2, BOOL shorter_wins )
 {
-    int ret = memcmp( key1->buf, key2->buf, min( key1->len, key2->len ));
-    if (!ret) ret = shorter_wins ? key2->len - key1->len : key1->len - key2->len;
-    return ret;
+    UINT len = min( key1->len, key2->len );
+    int ret = 0;
+
+    if (len)
+    {
+        if (len <= 16)
+        {
+            const BYTE *p1 = key1->buf, *p2 = key2->buf;
+            UINT i;
+
+            for (i = 0; i < len; i++)
+                if ((ret = p1[i] - p2[i])) return ret;
+        }
+        else ret = memcmp( key1->buf, key2->buf, len );
+        if (ret) return ret;
+    }
+    return shorter_wins ? key2->len - key1->len : key1->len - key2->len;
 }
 
 static void append_secondary_weights( struct sortkey *key_diacritic, struct sortkey *key_case,
@@ -4027,14 +4041,21 @@ static BOOL remove_unneeded_weights( const struct sortguid *sortid, struct sortk
 
 static void free_sortkey_state( struct sortkey_state *s )
 {
-    RtlFreeHeap( GetProcessHeap(), 0, s->key_primary.new_buf );
-    RtlFreeHeap( GetProcessHeap(), 0, s->key_diacritic.new_buf );
-    RtlFreeHeap( GetProcessHeap(), 0, s->key_case.new_buf );
-    RtlFreeHeap( GetProcessHeap(), 0, s->key_special.new_buf );
-    RtlFreeHeap( GetProcessHeap(), 0, s->key_extra[0].new_buf );
-    RtlFreeHeap( GetProcessHeap(), 0, s->key_extra[1].new_buf );
-    RtlFreeHeap( GetProcessHeap(), 0, s->key_extra[2].new_buf );
-    RtlFreeHeap( GetProcessHeap(), 0, s->key_extra[3].new_buf );
+    HANDLE heap;
+
+    if (!s->key_primary.new_buf && !s->key_diacritic.new_buf && !s->key_case.new_buf &&
+        !s->key_special.new_buf && !s->key_extra[0].new_buf && !s->key_extra[1].new_buf &&
+        !s->key_extra[2].new_buf && !s->key_extra[3].new_buf) return;
+
+    heap = GetProcessHeap();
+    if (s->key_primary.new_buf) RtlFreeHeap( heap, 0, s->key_primary.new_buf );
+    if (s->key_diacritic.new_buf) RtlFreeHeap( heap, 0, s->key_diacritic.new_buf );
+    if (s->key_case.new_buf) RtlFreeHeap( heap, 0, s->key_case.new_buf );
+    if (s->key_special.new_buf) RtlFreeHeap( heap, 0, s->key_special.new_buf );
+    if (s->key_extra[0].new_buf) RtlFreeHeap( heap, 0, s->key_extra[0].new_buf );
+    if (s->key_extra[1].new_buf) RtlFreeHeap( heap, 0, s->key_extra[1].new_buf );
+    if (s->key_extra[2].new_buf) RtlFreeHeap( heap, 0, s->key_extra[2].new_buf );
+    if (s->key_extra[3].new_buf) RtlFreeHeap( heap, 0, s->key_extra[3].new_buf );
 }
 
 static int append_weights( const struct sortguid *sortid, DWORD flags,

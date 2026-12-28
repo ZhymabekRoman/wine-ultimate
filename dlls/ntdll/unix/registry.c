@@ -968,8 +968,10 @@ static void copy_key_value_info( KEY_VALUE_INFORMATION_CLASS info_class, void *i
         keyinfo.TitleIndex = 0;
         keyinfo.Type       = type;
         keyinfo.NameLength = name_len;
-        length = min( length, (char *)keyinfo.Name - (char *)&keyinfo );
-        memcpy( info, &keyinfo, length );
+        if (length >= FIELD_OFFSET(KEY_VALUE_BASIC_INFORMATION, Name))
+            memcpy( info, &keyinfo, FIELD_OFFSET(KEY_VALUE_BASIC_INFORMATION, Name) );
+        else
+            memcpy( info, &keyinfo, length );
         break;
     }
 
@@ -981,8 +983,10 @@ static void copy_key_value_info( KEY_VALUE_INFORMATION_CLASS info_class, void *i
         keyinfo.DataOffset = (char *)keyinfo.Name - (char *)&keyinfo + name_len;
         keyinfo.DataLength = data_len;
         keyinfo.NameLength = name_len;
-        length = min( length, (char *)keyinfo.Name - (char *)&keyinfo );
-        memcpy( info, &keyinfo, length );
+        if (length >= FIELD_OFFSET(KEY_VALUE_FULL_INFORMATION, Name))
+            memcpy( info, &keyinfo, FIELD_OFFSET(KEY_VALUE_FULL_INFORMATION, Name) );
+        else
+            memcpy( info, &keyinfo, length );
         break;
     }
 
@@ -992,8 +996,10 @@ static void copy_key_value_info( KEY_VALUE_INFORMATION_CLASS info_class, void *i
         keyinfo.TitleIndex = 0;
         keyinfo.Type       = type;
         keyinfo.DataLength = data_len;
-        length = min( length, (char *)keyinfo.Data - (char *)&keyinfo );
-        memcpy( info, &keyinfo, length );
+        if (length >= FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data))
+            memcpy( info, &keyinfo, FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data) );
+        else
+            memcpy( info, &keyinfo, length );
         break;
     }
 
@@ -1002,8 +1008,10 @@ static void copy_key_value_info( KEY_VALUE_INFORMATION_CLASS info_class, void *i
         KEY_VALUE_PARTIAL_INFORMATION_ALIGN64 keyinfo;
         keyinfo.Type       = type;
         keyinfo.DataLength = data_len;
-        length = min( length, (char *)keyinfo.Data - (char *)&keyinfo );
-        memcpy( info, &keyinfo, length );
+        if (length >= FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION_ALIGN64, Data))
+            memcpy( info, &keyinfo, FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION_ALIGN64, Data) );
+        else
+            memcpy( info, &keyinfo, length );
         break;
     }
 

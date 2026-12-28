@@ -1492,7 +1492,27 @@ static int __cdecl msstyles_property_map_compare(const void *a, const void *b)
 {
     const MSSTYLES_PROPERTY_MAP *a_prop = a, *b_prop = b;
     INT size = ARRAY_SIZE(a_prop->szPropertyName);
-    return CompareStringOrdinal(a_prop->szPropertyName, size, b_prop->szPropertyName, size, TRUE) - CSTR_EQUAL;
+    const WCHAR *s1 = a_prop->szPropertyName, *s2 = b_prop->szPropertyName;
+    INT i;
+
+    for (i = 0; i < size; i++)
+    {
+        WCHAR c1 = s1[i], c2 = s2[i];
+
+        if (c1 == c2)
+        {
+            if (!c1) return 0;
+            continue;
+        }
+        if (c1 >= 'a' && c1 <= 'z') c1 -= 'a' - 'A';
+        if (c2 >= 'a' && c2 <= 'z') c2 -= 'a' - 'A';
+        if (c1 != c2)
+        {
+            if (c1 < 128 && c2 < 128) return c1 - c2;
+            break;
+        }
+    }
+    return CompareStringOrdinal(s1, size, s2, size, TRUE) - CSTR_EQUAL;
 }
 
 /**********************************************************************
