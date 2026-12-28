@@ -12820,6 +12820,172 @@ static void test_WinrtCoreActivationRegistry(void)
     }
 }
 
+/* Phase E3: activation dispatch descriptor-table unification parity.  Pins
+ * static-before-dynamic precedence, Windows/Microsoft alias pointer identity,
+ * dynamic cache growth/hash lookup, unknown E_NOINTERFACE semantics, WinUI3
+ * allowlist gates and DllMain registry init idempotence. */
+static HRESULT test_e3_get_factory( const WCHAR *cls, IActivationFactory **out )
+{
+    HSTRING str = NULL;
+    HRESULT hr;
+
+    if (out) *out = NULL;
+    hr = WindowsCreateString( cls, wcslen( cls ), &str );
+    if (hr != S_OK) return hr;
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)out );
+    WindowsDeleteString( str );
+    return hr;
+}
+
+static void test_ActivationDispatchUnified(void)
+{
+    static const struct
+    {
+        const WCHAR *win;
+        const WCHAR *ms;
+        const char *what;
+    } alias_pairs[] =
+    {
+        { L"Windows.UI.Xaml.Controls.Frame", L"Microsoft.UI.Xaml.Controls.Frame", "Frame alias" },
+        { L"Windows.UI.Xaml.Controls.Page", L"Microsoft.UI.Xaml.Controls.Page", "Page alias" },
+        { L"Windows.UI.Xaml.Window", L"Microsoft.UI.Xaml.Window", "Window alias" },
+        { L"Windows.UI.Xaml.ResourceDictionary", L"Microsoft.UI.Xaml.ResourceDictionary", "RD alias" },
+        { L"Windows.UI.Xaml.Interop.NotifyCollectionChangedEventArgs",
+          L"Microsoft.UI.Xaml.Interop.NotifyCollectionChangedEventArgs", "NotifyArgs alias" },
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    UINT32 (WINAPI *p_count)( void ) = NULL;
+    const WCHAR * (WINAPI *p_name)( UINT32 ) = NULL;
+    IActivationFactory * (WINAPI *p_static_lookup)( const WCHAR * ) = NULL;
+    HRESULT (WINAPI *p_dyn_lookup)( const WCHAR *, IActivationFactory ** ) = NULL;
+    HRESULT (WINAPI *p_raw_lookup)( const WCHAR *, IActivationFactory ** ) = NULL;
+    BOOL (WINAPI *p_allowed)( const WCHAR * ) = NULL;
+    UINT32 (WINAPI *p_stats)( UINT64 * ) = NULL;
+    IActivationFactory *af = NULL, *f1 = NULL, *f2 = NULL, *probe = NULL;
+    UINT64 st[16], st2[16];
+    unsigned int i;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_count = (void *)GetProcAddress( hmod, "uwp_test_static_factory_count" );
+    p_name = (void *)GetProcAddress( hmod, "uwp_test_static_factory_name" );
+    p_static_lookup = (void *)GetProcAddress( hmod, "uwp_test_static_factory_lookup" );
+    p_dyn_lookup = (void *)GetProcAddress( hmod, "uwp_test_dynamic_factory_lookup" );
+    p_raw_lookup = (void *)GetProcAddress( hmod, "uwp_test_get_activation_factory_raw" );
+    p_allowed = (void *)GetProcAddress( hmod, "uwp_test_winui3_class_allowed" );
+    p_stats = (void *)GetProcAddress( hmod, "uwp_test_activation_registry_stats" );
+    ok( !!p_count && !!p_name && !!p_static_lookup && !!p_dyn_lookup &&
+        !!p_raw_lookup && !!p_allowed && !!p_stats,
+        "activation dispatch hooks missing %p %p %p %p %p %p %p\n",
+        (void *)p_count, (void *)p_name, (void *)p_static_lookup,
+        (void *)p_dyn_lookup, (void *)p_raw_lookup, (void *)p_allowed, (void *)p_stats );
+    if (!p_count || !p_name || !p_static_lookup || !p_dyn_lookup ||
+        !p_raw_lookup || !p_allowed || !p_stats)
+        return;
+
+    memset( st, 0, sizeof(st) );
+    ok( p_stats( st ) == 7, "registry stats slot count\n" );
+    ok( st[2] == 1, "dynamic vtbl copies ready (%llu)\n", (unsigned long long)st[2] );
+    ok( st[3] == st[0], "all dynamic factories carry flat cores (%llu/%llu)\n",
+        (unsigned long long)st[3], (unsigned long long)st[0] );
+
+    /* Static table resolves before the dynamic registry and does not grow it. */
+    ok( p_count() == 30, "static factory table count %lu\n", (unsigned long)p_count() );
+    af = NULL;
+    hr = p_raw_lookup( L"Windows.UI.Xaml.ThicknessHelper", &af );
+    ok( hr == S_OK && af != NULL && af == p_static_lookup( L"Windows.UI.Xaml.ThicknessHelper" ),
+        "static precedence raw lookup hr %#lx af %p\n", hr, (void *)af );
+    memset( st2, 0, sizeof(st2) );
+    p_stats( st2 );
+    f1 = NULL;
+    hr = test_e3_get_factory( L"Windows.UI.Xaml.ThicknessHelper", &f1 );
+    ok( hr == S_OK && f1 != NULL && f1 == af,
+        "static activation hr %#lx f %p raw %p\n", hr, (void *)f1, (void *)af );
+    memset( st, 0, sizeof(st) );
+    p_stats( st );
+    ok( st[0] == st2[0], "static activation must not grow dynamic registry %llu -> %llu\n",
+        (unsigned long long)st2[0], (unsigned long long)st[0] );
+    if (f1) IActivationFactory_Release( f1 );
+
+    /* Windows/Microsoft aliases both resolve to a live activation factory
+     * (dynamic per-name aliases may allocate distinct wrapper instances). */
+    for (i = 0; i < ARRAY_SIZE(alias_pairs); i++)
+    {
+        f1 = f2 = NULL;
+        hr = test_e3_get_factory( alias_pairs[i].win, &f1 );
+        ok( hr == S_OK && f1 != NULL, "%s win hr %#lx f %p\n",
+            alias_pairs[i].what, hr, (void *)f1 );
+        hr = test_e3_get_factory( alias_pairs[i].ms, &f2 );
+        ok( hr == S_OK && f2 != NULL, "%s ms hr %#lx f %p\n",
+            alias_pairs[i].what, hr, (void *)f2 );
+        if (f1) IActivationFactory_Release( f1 );
+        if (f2) IActivationFactory_Release( f2 );
+    }
+
+    /* Dynamic registry growth/hash: first request creates exactly one cached
+     * entry; repeated DllGetActivationFactory and hook lookups reuse it. */
+    memset( st2, 0, sizeof(st2) );
+    p_stats( st2 );
+    f1 = f2 = NULL;
+    hr = test_e3_get_factory( L"Windows.UI.Xaml.Controls.E3DispatchProbe", &f1 );
+    ok( hr == S_OK && f1 != NULL, "dynamic probe create hr %#lx f %p\n", hr, (void *)f1 );
+    hr = test_e3_get_factory( L"Windows.UI.Xaml.Controls.E3DispatchProbe", &f2 );
+    ok( hr == S_OK && f1 != NULL && f1 == f2, "dynamic probe cached %p %p hr %#lx\n",
+        (void *)f1, (void *)f2, hr );
+    memset( st, 0, sizeof(st) );
+    p_stats( st );
+    ok( st[0] == st2[0] + 1, "dynamic growth count %llu -> %llu\n",
+        (unsigned long long)st2[0], (unsigned long long)st[0] );
+    ok( st[4] == 1 && st[5] == st2[5] + 1 && st[6] == st2[6] + 1,
+        "dynamic hash chain init %llu buckets %llu->%llu nodes %llu->%llu\n",
+        (unsigned long long)st[4], (unsigned long long)st2[5], (unsigned long long)st[5],
+        (unsigned long long)st2[6], (unsigned long long)st[6] );
+    probe = NULL;
+    hr = p_dyn_lookup( L"Windows.UI.Xaml.Controls.E3DispatchProbe", &probe );
+    ok( hr == S_OK && probe == f1, "dynamic hook lookup hr %#lx %p vs %p\n",
+        hr, (void *)probe, (void *)f1 );
+    memset( st2, 0, sizeof(st2) );
+    p_stats( st2 );
+    ok( st2[0] == st[0], "cached dynamic lookup must not grow %llu -> %llu\n",
+        (unsigned long long)st[0], (unsigned long long)st2[0] );
+    if (f2) IActivationFactory_Release( f2 );
+    if (probe) IActivationFactory_Release( probe );
+    if (f1) IActivationFactory_Release( f1 );
+
+    /* Unknown non-namespace class: the dispatch chain returns E_NOINTERFACE
+     * (combase's RoGetActivationFactory wrapper maps it to REGDB_E_CLASSNOTREG);
+     * CLASS_E_CLASSNOTAVAILABLE must never be introduced. */
+    f1 = (IActivationFactory *)0xdeadbeef;
+    hr = test_e3_get_factory( L"Bogus.NoSuch.Class", &f1 );
+    ok( FAILED(hr) && hr != CLASS_E_CLASSNOTAVAILABLE && f1 == NULL,
+        "unknown class hr %#lx f %p (must fail, not CLASS_E_CLASSNOTAVAILABLE)\n",
+        hr, (void *)f1 );
+    af = (IActivationFactory *)0xdeadbeef;
+    hr = p_raw_lookup( L"Bogus.NoSuch.Class", &af );
+    ok( hr == E_NOINTERFACE && (af == NULL || af == (IActivationFactory *)0xdeadbeef),
+        "unknown raw lookup hr %#lx af %p\n", hr, (void *)af );
+
+    /* WinUI3 allowlist predicate and Microsoft Page alias gate (UWP caps). */
+    ok( p_allowed( L"Microsoft.UI.Xaml.Controls.Page" ) == TRUE,
+        "Microsoft Page must be WinUI3-allowlisted\n" );
+    af = NULL;
+    hr = p_raw_lookup( L"Microsoft.UI.Xaml.Controls.Page", &af );
+    ok( hr == S_OK && af != NULL, "Microsoft Page raw lookup hr %#lx af %p\n", hr, (void *)af );
+    f1 = NULL;
+    hr = test_e3_get_factory( L"Microsoft.UI.Xaml.Controls.Page", &f1 );
+    ok( hr == S_OK && f1 != NULL, "Microsoft Page activation hr %#lx f %p\n", hr, (void *)f1 );
+    if (f1) IActivationFactory_Release( f1 );
+
+    /* Registry init state remains idempotent after dispatch calls. */
+    memset( st, 0, sizeof(st) );
+    p_stats( st );
+    ok( st[2] == 1 && st[3] == st[0] && st[4] == 1,
+        "idempotent registry state ready %llu cores %llu/%llu hash %llu\n",
+        (unsigned long long)st[2], (unsigned long long)st[3],
+        (unsigned long long)st[0], (unsigned long long)st[4] );
+}
+
 /* Phase A4e: FontFamily factory/composable vtbl wrappers route slots 0..2
  * through the dynamic factory flat core; the slot 6/7 composable layout and
  * GetIids/RCN/TL quirks stay historical. */
@@ -25264,6 +25430,7 @@ START_TEST(xaml)
     test_WinrtCoreFramePageQi();
     test_WinrtCoreMainFactories();
     test_WinrtCoreActivationRegistry();
+    test_ActivationDispatchUnified();
     test_WinrtCoreFontFactoryWrappers();
     test_WinrtCoreWinUIEventArgs();
     test_WinrtCoreDialogNavArgs();

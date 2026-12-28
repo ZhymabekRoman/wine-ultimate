@@ -2298,10 +2298,54 @@ static int xaml_activation_token_lookup( const WCHAR *name )
     return XAT_NONE;
 }
 
+/* Phase E3: token -> factory dispatch descriptors.  The table replaces the
+ * historical switch while preserving exact token coverage, Windows/Microsoft
+ * aliases, the Microsoft.UI.Xaml.Controls.Page WinUI3 gate and XamlReader's
+ * raw uwp_get_activation_factory return path. */
+#define XAD_FLAG_WINUI3_OFF 1
+struct xaml_activation_dispatch
+{
+    int token;
+    IActivationFactory *const *pp_factory;
+    IActivationFactory *(*get_factory)( void );
+    unsigned int flags;
+};
+static const struct xaml_activation_dispatch xaml_activation_dispatch_table[] =
+{
+    { XAT_COLOR_HELPER,               &color_helper_factory,         NULL, 0 },
+    { XAT_SWAPCHAIN_PANEL,            &swapchain_panel_factory,      NULL, 0 },
+    { XAT_APPLICATION,                &application_factory,          NULL, 0 },
+    { XAT_WINDOW,                     &window_factory,               NULL, 0 },
+    { XAT_COLLECTION_VIEW_SOURCE,     &collection_view_source_factory, NULL, 0 },
+    { XAT_RESOURCE_DICTIONARY,        &resource_dictionary_factory,  NULL, 0 },
+    { XAT_PROPERTY_CHANGED_ARGS,      &property_changed_factory,     NULL, 0 },
+    { XAT_PROPERTY_PATH,              &property_path_factory,        NULL, 0 },
+    { XAT_SIZE_HELPER,                &size_helper_factory,          NULL, 0 },
+    { XAT_FRAME,                      &frame_factory,                NULL, 0 },
+    { XAT_PAGE_WINDOWS,               &page_factory,                 NULL, 0 },
+    { XAT_PAGE_MICROSOFT,             &page_factory,                 NULL, XAD_FLAG_WINUI3_OFF },
+    { XAT_DEF_COLLECTION,             &coll_factory,                 NULL, 0 },
+    { XAT_ROW_DEFINITION,             &row_def_factory,              NULL, 0 },
+    { XAT_COL_DEFINITION,             &col_def_factory,              NULL, 0 },
+    { XAT_WEBVIEW2,                   &webview2_factory,             NULL, 0 },
+    { XAT_CORE_WEBVIEW2,              &cwv2_env_factory,             NULL, 0 },
+    { XAT_USER_CONTROL,               &user_control_factory,         NULL, 0 },
+    { XAT_META_PROVIDER,              &meta_provider_factory,        NULL, 0 },
+    { XAT_CANVAS,                     &canvas_factory,               NULL, 0 },
+    { XAT_GRID_FAMILY,                &grid_factory,                 NULL, 0 },
+    { XAT_CONTENT_CONTROL_FAMILY,     &content_control_factory,      NULL, 0 },
+    { XAT_ELEMENT_FAMILY,             &element_factory,              NULL, 0 },
+    { XAT_ECP_PREVIEW,                NULL, xaml_get_ecp_factory,            0 },
+    { XAT_COMPOSITION_TARGET,         NULL, xaml_get_comp_target_factory,    0 },
+    { XAT_CONTENT_EXTERNAL_OUTPUT_LINK, NULL, xaml_get_ceol_factory,         0 },
+    { XAT_ROUTED_ARGS,                &element_factory,              NULL, 0 },
+};
+
 HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **factory )
 {
     const WCHAR *buffer = WindowsGetStringRawBuffer( classid, NULL );
     int token;
+    size_t i;
 
     TRACE( "class %s, factory %p.\n", debugstr_hstring(classid), factory );
 
@@ -2323,95 +2367,20 @@ HRESULT WINAPI DllGetActivationFactory( HSTRING classid, IActivationFactory **fa
     if (SUCCEEDED(uwp_get_activation_factory( classid, factory )) && *factory)
         return S_OK;
 
-    switch (token)
+    for (i = 0; i < ARRAY_SIZE(xaml_activation_dispatch_table); i++)
     {
-    case XAT_COLOR_HELPER:
-        IActivationFactory_QueryInterface( color_helper_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_SWAPCHAIN_PANEL:
-        IActivationFactory_QueryInterface( swapchain_panel_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_APPLICATION:
-        IActivationFactory_QueryInterface( application_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_WINDOW:
-        IActivationFactory_QueryInterface( window_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_COLLECTION_VIEW_SOURCE:
-        IActivationFactory_QueryInterface( collection_view_source_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_RESOURCE_DICTIONARY:
-        IActivationFactory_QueryInterface( resource_dictionary_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_PROPERTY_CHANGED_ARGS:
-        IActivationFactory_QueryInterface( property_changed_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_PROPERTY_PATH:
-        IActivationFactory_QueryInterface( property_path_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_SIZE_HELPER:
-        IActivationFactory_QueryInterface( size_helper_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_FRAME:
-        IActivationFactory_QueryInterface( frame_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_PAGE_WINDOWS:
-        IActivationFactory_QueryInterface( page_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_PAGE_MICROSOFT:
-        if (!xaml_get_app_caps()->winui3)
-            IActivationFactory_QueryInterface( page_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_DEF_COLLECTION:
-        IActivationFactory_QueryInterface( coll_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_ROW_DEFINITION:
-        IActivationFactory_QueryInterface( row_def_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_COL_DEFINITION:
-        IActivationFactory_QueryInterface( col_def_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_WEBVIEW2:
-        IActivationFactory_QueryInterface( webview2_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_CORE_WEBVIEW2:
-        IActivationFactory_QueryInterface( cwv2_env_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_USER_CONTROL:
-        IActivationFactory_QueryInterface( user_control_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_META_PROVIDER:
-        IActivationFactory_QueryInterface( meta_provider_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_CANVAS:
-        IActivationFactory_QueryInterface( canvas_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_GRID_FAMILY:
-        IActivationFactory_QueryInterface( grid_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_CONTENT_CONTROL_FAMILY:
-        IActivationFactory_QueryInterface( content_control_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_ELEMENT_FAMILY:
-        IActivationFactory_QueryInterface( element_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_ECP_PREVIEW:
-        IActivationFactory_QueryInterface( xaml_get_ecp_factory(), &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_COMPOSITION_TARGET:
-        IActivationFactory_QueryInterface( xaml_get_comp_target_factory(), &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_CONTENT_EXTERNAL_OUTPUT_LINK:
-        IActivationFactory_QueryInterface( xaml_get_ceol_factory(), &IID_IActivationFactory, (void **)factory );
-        break;
-    case XAT_XAML_READER:
-        return uwp_get_activation_factory( classid, factory );
-    case XAT_ROUTED_ARGS:
-        IActivationFactory_QueryInterface( element_factory, &IID_IActivationFactory, (void **)factory );
-        break;
-    default:
+        const struct xaml_activation_dispatch *d = &xaml_activation_dispatch_table[i];
+        IActivationFactory *f;
+
+        if (d->token != token) continue;
+        if ((d->flags & XAD_FLAG_WINUI3_OFF) && xaml_get_app_caps()->winui3) break;
+        f = d->pp_factory ? *d->pp_factory : d->get_factory();
+        if (f)
+            IActivationFactory_QueryInterface( f, &IID_IActivationFactory, (void **)factory );
         break;
     }
+    if (token == XAT_XAML_READER)
+        return uwp_get_activation_factory( classid, factory );
 
     if (!*factory && SUCCEEDED(uwp_get_dynamic_activation_factory( buffer, factory )) && *factory)
         return S_OK;
