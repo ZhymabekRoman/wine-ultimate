@@ -299,6 +299,11 @@ void * WINAPI uwp_test_xaml_wv2_helper( long kind );
 /* Phase D10d WebView2 event args/bridge + host STA cwv2_args descriptors. */
 void * WINAPI uwp_test_xaml_wv2_events_helper( long kind, void *a, void *b );
 void * WINAPI uwp_test_xaml_wv2_host_sta_helper( long kind );
+/* Phase E1 QI map descriptor-table stats/inspection hooks. */
+UINT32 WINAPI uwp_test_xaml_qi_map_stats( UINT64 *out );
+BOOL WINAPI uwp_test_xaml_qi_map_slot( UINT32 ordinal, GUID *iid, UINT64 *meta );
+BOOL WINAPI uwp_test_xaml_qi_map_lookup( const GUID *iid, UINT64 *meta );
+BOOL WINAPI uwp_test_xaml_qi_extra_iid( UINT32 index, GUID *out );
 BOOL xaml_winmd_get_base_type( const WCHAR *full_name, WCHAR *out, DWORD cch, BOOL *abstract );
 struct uwp_element;
 HRESULT uwp_vec_create( struct uwp_element *owner, IInspectable **out );

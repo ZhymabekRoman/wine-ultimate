@@ -133,3 +133,8 @@
 # test hooks: WebView2 event args/bridge shells and host STA cwv2_args (Phase D10d)
 @ stdcall uwp_test_xaml_wv2_events_helper(long ptr ptr)
 @ stdcall uwp_test_xaml_wv2_host_sta_helper(long)
+# test hooks: QI map descriptor-table stats/slot/lookup and IUIE_Extra expansion (Phase E1)
+@ stdcall uwp_test_xaml_qi_map_stats(ptr)
+@ stdcall uwp_test_xaml_qi_map_slot(long ptr ptr)
+@ stdcall uwp_test_xaml_qi_map_lookup(ptr ptr)
+@ stdcall uwp_test_xaml_qi_extra_iid(long ptr)

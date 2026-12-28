@@ -18345,6 +18345,197 @@ static void test_ElementQiMapParity(void)
     }
 }
 
+/* Phase E1: static descriptor-table unification parity for the element QI map.
+ * Pins descriptor/registration counts, IUIE_Extra expansion, occupancy under
+ * 512, hash probe stats, duplicate first-wins, partial Data1-3 matching and
+ * guard/alt metadata without changing runtime QI behavior. */
+static void test_ElementQiMapDescriptorTable(void)
+{
+    static const GUID IID_IStyle_UWP_t =
+        { 0xc4a9f225, 0x9db7, 0x4a7d, { 0xb6, 0xd1, 0xf7, 0x4e, 0xdb, 0x92, 0x93, 0xc2 } };
+    static const GUID IID_ITextBlock6_UWP_t =
+        { 0x31816cd9, 0x0404, 0x410f, { 0x91, 0xec, 0x33, 0xb0, 0xa0, 0xbb, 0x92, 0xb2 } };
+    static const GUID p_ITextBlock6_t =
+        { 0xce5eb4c8, 0x2f10, 0x4b88, { 0, 0, 0, 0, 0, 0, 0, 0 } };
+    static const GUID p_ITextBlock6_anydata_t =
+        { 0xce5eb4c8, 0x2f10, 0x4b88, { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88 } };
+    static const GUID IID_INavigationView_UWP_t =
+        { 0xf209ce15, 0x391a, 0x42ca, { 0x9f, 0xc6, 0xf7, 0x9d, 0xa6, 0x5a, 0xca, 0x32 } };
+    static const GUID IID_IFrame3_UWP_t =
+        { 0x648a2b4d, 0x53ca, 0x4b5a, { 0xaa, 0x8e, 0x3c, 0xc7, 0x44, 0x0f, 0x4a, 0x67 } };
+    static const GUID IID_IItemsControl_UWP_t =
+        { 0xf4a91dd8, 0xd979, 0x4381, { 0x86, 0x52, 0xbd, 0xa0, 0x34, 0x2a, 0x76, 0x5e } };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    UINT32 (WINAPI *map_stats)( UINT64 * ) = NULL;
+    BOOL (WINAPI *map_slot)( UINT32, GUID *, UINT64 * ) = NULL;
+    BOOL (WINAPI *map_lookup)( const GUID *, UINT64 * ) = NULL;
+    BOOL (WINAPI *extra_iid)( UINT32, GUID * ) = NULL;
+    UINT64 stats[11], meta[6], style_meta[6], partial_meta[6];
+    UINT32 occ, total, i, partial_slots = 0, guarded_slots = 0;
+    GUID iid, prev;
+    BOOL have_prev = FALSE;
+    BOOL dup = FALSE;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    map_stats = (void *)GetProcAddress( hmod, "uwp_test_xaml_qi_map_stats" );
+    map_slot = (void *)GetProcAddress( hmod, "uwp_test_xaml_qi_map_slot" );
+    map_lookup = (void *)GetProcAddress( hmod, "uwp_test_xaml_qi_map_lookup" );
+    extra_iid = (void *)GetProcAddress( hmod, "uwp_test_xaml_qi_extra_iid" );
+    ok( !!map_stats && !!map_slot && !!map_lookup && !!extra_iid,
+        "QI map descriptor hooks missing %p %p %p %p\n",
+        (void *)map_stats, (void *)map_slot, (void *)map_lookup, (void *)extra_iid );
+    if (!map_stats || !map_slot || !map_lookup || !extra_iid) return;
+
+    memset( stats, 0xcc, sizeof(stats) );
+    {
+        UINT32 nstats = map_stats( stats );
+        ok( nstats == 10, "map_stats returned %lu.\n", (unsigned long)nstats );
+    }
+    ok( stats[9] == 512, "map registry size %llu.\n", (unsigned long long)stats[9] );
+    ok( stats[4] == 325, "static descriptor count %llu.\n", (unsigned long long)stats[4] );
+    ok( stats[5] == 103, "IUIE_Extra expansion count %llu.\n", (unsigned long long)stats[5] );
+    total = (UINT32)(stats[4] + stats[5]);
+    occ = (UINT32)stats[0];
+    ok( total == 428, "registered attempts %lu.\n", (unsigned long)total );
+    ok( occ > 0 && occ < 512, "occupied slots %lu (must be < 512).\n", (unsigned long)occ );
+    ok( stats[1] == 512 - occ, "empty slots %llu for occ %lu.\n",
+        (unsigned long long)stats[1], (unsigned long)occ );
+    ok( occ + stats[6] == total, "first-wins math occ %lu skipped %llu total %lu.\n",
+        (unsigned long)occ, (unsigned long long)stats[6], (unsigned long)total );
+    ok( stats[6] > 0, "expected at least one duplicate registration skipped.\n" );
+    ok( stats[2] == 2, "partial slot count %llu.\n", (unsigned long long)stats[2] );
+    ok( stats[3] >= 20, "guarded slot count %llu.\n", (unsigned long long)stats[3] );
+    ok( stats[7] >= occ && stats[8] >= 1 && stats[8] <= 512,
+        "probe stats sum %llu max %llu occ %lu.\n",
+        (unsigned long long)stats[7], (unsigned long long)stats[8], (unsigned long)occ );
+
+    /* Slot dump: monotonically increasing map indices, unique exact IIDs,
+     * flags/guard/partial totals agree with stats. */
+    for (i = 0; i < occ; i++)
+    {
+        memset( meta, 0xcc, sizeof(meta) );
+        ok( map_slot( i, &iid, meta ), "map_slot(%lu) failed.\n", (unsigned long)i );
+        ok( meta[0] < 512 && meta[5] >= 1 && meta[5] <= 512,
+            "slot %lu idx %llu probe %llu.\n", (unsigned long)i,
+            (unsigned long long)meta[0], (unsigned long long)meta[5] );
+        ok( (meta[4] & 1) != 0, "slot %lu flags %llu not occupied.\n",
+            (unsigned long)i, (unsigned long long)meta[4] );
+        if (meta[4] & 2) partial_slots++;
+        if (meta[3] != 0) guarded_slots++;
+        if (i > 0)
+        {
+            UINT64 pmeta[6];
+            GUID piid;
+            ok( map_slot( i - 1, &piid, pmeta ) && pmeta[0] < meta[0],
+                "slot order %llu then %llu.\n", (unsigned long long)pmeta[0],
+                (unsigned long long)meta[0] );
+        }
+        if (have_prev && IsEqualGUID( &iid, &prev )) dup = TRUE;
+        prev = iid;
+        have_prev = TRUE;
+    }
+    ok( !dup, "occupied map slots contain duplicate exact IIDs.\n" );
+    ok( partial_slots == 2 && guarded_slots >= 20,
+        "slot flags partial %lu guarded %lu.\n",
+        (unsigned long)partial_slots, (unsigned long)guarded_slots );
+    ok( !map_slot( occ, &iid, meta ), "map_slot past occupancy unexpectedly succeeded.\n" );
+
+    /* IUIE_Extra expansion: all 103 entries resolve to an occupied unguarded
+     * map slot.  Most map to the IStyle face offset; the subset whose GUID was
+     * already registered earlier keeps first-wins precedence (parity with the
+     * historical sequential registration order). */
+    memset( style_meta, 0xcc, sizeof(style_meta) );
+    ok( map_lookup( &IID_IStyle_UWP_t, style_meta ) && style_meta[4] == 1,
+        "IStyle_UWP lookup meta flags %llu.\n", (unsigned long long)style_meta[4] );
+    ok( style_meta[1] != 0, "IStyle face offset %llu.\n", (unsigned long long)style_meta[1] );
+    {
+        UINT32 style_mapped = 0, firstwins_blocked = 0;
+        for (i = 0; i < stats[5]; i++)
+        {
+            UINT64 emeta[6];
+            GUID eiid;
+            BOOL found;
+            ok( extra_iid( i, &eiid ), "extra_iid(%lu) failed.\n", (unsigned long)i );
+            memset( emeta, 0xcc, sizeof(emeta) );
+            found = map_lookup( &eiid, emeta );
+            ok( found && emeta[4] == 1 && emeta[3] == 0 && emeta[2] == 0 &&
+                emeta[0] < 512 && emeta[1] != 0,
+                "IUIE_Extra %lu lookup found meta off %llu flags %llu guard %llu.\n",
+                (unsigned long)i, (unsigned long long)emeta[1],
+                (unsigned long long)emeta[4], (unsigned long long)emeta[3] );
+            if (!found || emeta[4] != 1 || emeta[3] != 0 || emeta[2] != 0 || !emeta[1])
+                continue;
+            if (emeta[1] == style_meta[1]) style_mapped++;
+            else firstwins_blocked++;
+        }
+        ok( style_mapped + firstwins_blocked == stats[5],
+            "IUIE_Extra mapped %lu blocked %lu total %llu.\n",
+            (unsigned long)style_mapped, (unsigned long)firstwins_blocked,
+            (unsigned long long)stats[5] );
+        ok( style_mapped > 0 && style_mapped < stats[5] && firstwins_blocked == 16,
+            "IUIE_Extra IStyle mapped %lu first-wins collisions %lu.\n",
+            (unsigned long)style_mapped, (unsigned long)firstwins_blocked );
+        ok( firstwins_blocked <= stats[6],
+            "IUIE_Extra collisions %lu exceed skipped %llu.\n",
+            (unsigned long)firstwins_blocked, (unsigned long long)stats[6] );
+    }
+    ok( !extra_iid( (UINT32)stats[5], &iid ), "extra_iid past count succeeded.\n" );
+
+    /* Partial Data1-3 matching: full UUID, zero Data4 and arbitrary Data4 all
+     * resolve to the TextBlock6 face offset; flags carry partial. */
+    memset( partial_meta, 0xcc, sizeof(partial_meta) );
+    ok( map_lookup( &IID_ITextBlock6_UWP_t, partial_meta ) && partial_meta[4] == 1 && partial_meta[3] == 0,
+        "ITextBlock6_UWP lookup flags %llu guard %llu.\n",
+        (unsigned long long)partial_meta[4], (unsigned long long)partial_meta[3] );
+    {
+        UINT64 m1[6], m2[6];
+        ok( map_lookup( &p_ITextBlock6_t, m1 ) && m1[4] == 3 && m1[3] == 0 &&
+            m1[1] == partial_meta[1] && m1[2] == 0,
+            "p_ITextBlock6 partial meta off %llu flags %llu.\n",
+            (unsigned long long)m1[1], (unsigned long long)m1[4] );
+        ok( map_lookup( &p_ITextBlock6_anydata_t, m2 ) && m2[4] == 3 &&
+            m2[0] == m1[0] && m2[1] == m1[1] && m2[5] == m1[5],
+            "p_ITextBlock6 arbitrary Data4 meta off %llu idx %llu.\n",
+            (unsigned long long)m2[1], (unsigned long long)m2[0] );
+        ok( map_lookup( &p_ITextBlock6_t, NULL ), "map_lookup accepts NULL meta.\n" );
+    }
+
+    /* Guard/alt metadata parity: guarded entry carries guard, alt entry
+     * carries nonzero alt_off while unguarded entries carry zero for both. */
+    {
+        UINT64 gmeta[6], ameta[6], umeta[6];
+        ok( map_lookup( &IID_IFrame3_UWP_t, gmeta ) && gmeta[3] != 0 && gmeta[2] == 0,
+            "IFrame3 guard meta guard %llu alt %llu flags %llu.\n",
+            (unsigned long long)gmeta[3], (unsigned long long)gmeta[2],
+            (unsigned long long)gmeta[4] );
+        ok( map_lookup( &IID_INavigationView_UWP_t, ameta ) && ameta[3] != 0 &&
+            ameta[2] != 0 && ameta[1] != ameta[2],
+            "NavigationView alt meta off %llu alt %llu guard %llu.\n",
+            (unsigned long long)ameta[1], (unsigned long long)ameta[2],
+            (unsigned long long)ameta[3] );
+        ok( map_lookup( &IID_IItemsControl_UWP_t, umeta ) && umeta[4] == 1 &&
+            umeta[3] == 0 && umeta[2] == 0,
+            "ItemsControl unguarded meta flags %llu guard %llu alt %llu.\n",
+            (unsigned long long)umeta[4], (unsigned long long)umeta[3],
+            (unsigned long long)umeta[2] );
+    }
+
+    /* Duplicate precedence: a duplicated source registration only occupies a
+     * single slot; exact lookup resolves the first registration and misses
+     * on an unknown IID. */
+    {
+        static const GUID bogus_t =
+            { 0x7c3e1a55, 0x9b2d, 0x4f08, { 0xa6, 0x1f, 0x43, 0xce, 0x70, 0x22, 0xdf, 0x19 } };
+        UINT64 m[6];
+        ok( !map_lookup( &bogus_t, m ), "bogus IID unexpectedly mapped.\n" );
+        ok( !map_lookup( NULL, m ), "NULL IID unexpectedly mapped.\n" );
+        ok( map_lookup( &IID_IItemsControl_UWP_t, m ) && m[4] == 1 && m[1] != 0,
+            "ItemsControl duplicate first-wins meta off %llu flags %llu.\n",
+            (unsigned long long)m[1], (unsigned long long)m[4] );
+    }
+}
+
 /* Phase C3: element-backed interface vtbl slot-index/face-mapping freeze for
  * representative UIE/FE/Control/Brush/Popup/MenuFlyout/Storyboard/Animation/
  * Resources/Page/ScrollViewer faces.  Test-only parity: no vtbl arrays,
@@ -24897,6 +25088,7 @@ START_TEST(xaml)
     test_WinrtCoreStoryboardAuxObjects();
     test_WinrtCoreLegacyFactoryRootHelpers();
     test_ElementQiMapParity();
+    test_ElementQiMapDescriptorTable();
     test_ElementInterfaceVtblParity();
     test_WinrtCoreDpAuxArgs();
     test_WinrtCoreCoreWindowWrapper();

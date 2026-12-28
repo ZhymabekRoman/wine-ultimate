@@ -78,8 +78,33 @@ struct uwp_qi_slot
     BYTE flags;
 };
 
+/* Phase E1: readable static QI descriptor table.  Entries are registered in
+ * the exact historical order into the same hash/linear-probe map, preserving
+ * first-wins duplicate precedence, partial Data1-3 matching and guards. */
+struct uwp_qi_desc
+{
+    const GUID *iid;
+    UINT16 off;
+    UINT16 alt_off;
+    BYTE guard;
+    BYTE flags;
+};
+
+#define UWP_QI_D( g, field ) \
+    { &(g), (UINT16)offsetof( struct uwp_element, field ), 0, QI_GUARD_NONE, 0 }
+#define UWP_QI_DG( g, field, grd ) \
+    { &(g), (UINT16)offsetof( struct uwp_element, field ), 0, (grd), 0 }
+#define UWP_QI_DA( g, field, alt_field, grd ) \
+    { &(g), (UINT16)offsetof( struct uwp_element, field ), \
+      (UINT16)offsetof( struct uwp_element, alt_field ), (grd), 0 }
+#define UWP_QI_DP( g, field ) \
+    { &(g), (UINT16)offsetof( struct uwp_element, field ), 0, QI_GUARD_NONE, UWP_QI_FLAG_PARTIAL }
+
 static struct uwp_qi_slot g_qi_map[UWP_QI_MAP_SIZE];
 static INIT_ONCE g_qi_map_once = INIT_ONCE_STATIC_INIT;
+static UINT32 g_qi_desc_total;
+static UINT32 g_qi_extra_total;
+static UINT32 g_qi_firstwins_skipped;
 
 static inline UINT32 uwp_qi_hash( UINT32 data1 )
 {
@@ -102,10 +127,14 @@ static void qi_map_put( const GUID *iid, size_t off, size_t alt_off, BYTE guard,
             return;
         }
         /* First registration wins (preserves original if/else precedence) */
+        /* First registration wins (preserves original if/else precedence) */
         if ((s->flags & UWP_QI_FLAG_PARTIAL)
             ? (s->iid.Data1 == iid->Data1 && s->iid.Data2 == iid->Data2 && s->iid.Data3 == iid->Data3)
             : IsEqualGUID( &s->iid, iid ))
+        {
+            g_qi_firstwins_skipped++;
             return;
+        }
         idx = (idx + 1) & (UWP_QI_MAP_SIZE - 1);
     }
 }
@@ -276,7 +305,7 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
     static const GUID IID_IRun_Real            = { 0x59553c83, 0x0e14, 0x49bd, { 0xb8, 0x4b, 0xc5, 0x26, 0xf3, 0x03, 0x43, 0x49 } };
     static const GUID IID_IBinding_Real        = { 0x3f7a0c6b, 0xd00f, 0x4730, { 0x8c, 0x1d, 0x48, 0xe1, 0x6c, 0x46, 0xf9, 0xca } };
     static const GUID IID_IPropertyPath_Real   = { 0x300e5d8a, 0x1ff3, 0x4d2c, { 0x95, 0xec, 0x27, 0xf8, 0x1d, 0xeb, 0xac, 0xb8 } };
-    size_t k;
+    size_t k, i;
 
     static const GUID IID_IControlBg23_UWP =
         { 0x997b1b17, 0x3bf8, 0x432b, { 0x8f, 0xd9, 0x68, 0xc7, 0xba, 0xb2, 0x1f, 0x9d } };
@@ -301,203 +330,209 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
      * NOT IItemContainerMapping (that is {53c9f23a-f25d-446a-99b8-c7aeb839050f}). */
     static const GUID IID_IContentDialog3_UWP =
         { 0x9d9a089e, 0xf954, 0x4ede, { 0xb0, 0x7f, 0x6b, 0x06, 0x9a, 0x9c, 0x01, 0x80 } };
-#define QI_ADD( g, field ) \
-    qi_map_put( &(g), offsetof( struct uwp_element, field ), 0, QI_GUARD_NONE, 0 )
-#define QI_ADD_G( g, field, grd ) \
-    qi_map_put( &(g), offsetof( struct uwp_element, field ), 0, (grd), 0 )
-#define QI_ADD_ALT( g, field, alt_field, grd ) \
-    qi_map_put( &(g), offsetof( struct uwp_element, field ), offsetof( struct uwp_element, alt_field ), (grd), 0 )
-#define QI_ADD_P( g, field ) \
-    qi_map_put( &(g), offsetof( struct uwp_element, field ), 0, QI_GUARD_NONE, UWP_QI_FLAG_PARTIAL )
-
-    QI_ADD( IID_IDependencyObject2_UWP, IDependencyObject2_iface );
-    QI_ADD( IID_IFrameworkElement2_UWP, IFrameworkElement2_iface );
-    QI_ADD( IID_IFrameworkElement3_UWP, IFrameworkElement3_iface );
-    QI_ADD( IID_IControl_UWP, IControl_iface );
-    QI_ADD( IID_ITextElement_UWP, IControl_iface );
-    QI_ADD( IID_IControlBg23_UWP, IControlBg_iface );
-    QI_ADD( IID_ISymbolIcon_UWP, IStyle_iface );
-    QI_ADD( IID_IClosable_UWP, IStyle_iface );
-    QI_ADD( IID_IPath_UWP, IStyle_iface );
-    QI_ADD( IID_IScrollBar_UWP, IStyle_iface );
-    QI_ADD( IID_IBitmapIconSource_UWP, IStyle_iface );
-    QI_ADD( IID_ILineBreak_UWP, IStyle_iface );
-    QI_ADD( IID_ISelectorItem_Real_UWP, IStyle_iface );
-    QI_ADD( IID_IContentDialog3_UWP, IContentDialog3_iface );
-    QI_ADD( IID_IControlProtected_UWP, IControlProtected_iface );
-    QI_ADD( IID_IContentControl_UWP, IContentControl_iface );
-    QI_ADD_ALT( IID_INavigationView_UWP, IStyle_iface, IContentControl_iface, QI_GUARD_NAVVIEW_ALT );
-    QI_ADD( IID_INavigationView2_UWP, IContentControl_iface );
-    QI_ADD( IID_IDesktopWindowXamlSource_UWP, IContentControl_iface );
-    QI_ADD( IID_IDesktopWindowXamlSourceNative_UWP, IDesktopWindowXamlSourceNative_iface );
-    QI_ADD( IID_IDesktopWindowXamlSourceNative2_UWP, IDesktopWindowXamlSourceNative_iface );
-    QI_ADD( IID_IUserControl_UWP, IUserControl_iface );
-    QI_ADD( IID_IPage_UWP, IPage_iface );
-    QI_ADD( IID_IFrame_UWP, IFrame_iface );
-    QI_ADD( IID_INavigate_UWP, IFrame_iface );
-    QI_ADD( IID_IButtonBase_UWP, IButtonBase_iface );
-    QI_ADD( IID_IHyperlinkButton_UWP, IButtonBase_iface );
-    QI_ADD( IID_IToggleButton_UWP, IToggleButton_iface );
-    QI_ADD( IID_IRadioButton_UWP, IToggleButton_iface );
-    QI_ADD_G( IID_IToggleSwitch_UWP, IToggleButton_iface, QI_GUARD_TOGGLE_SWITCH );
-    QI_ADD_G( IID_IToggleMenuFlyoutItem_UWP, IToggleMenuFlyoutItem_iface, QI_GUARD_TOGGLE_MENU_ITEM );
-    QI_ADD( IID_IRadioButtons_WinUI, IStyle_iface );
-    QI_ADD_G( IID_IDataTemplate_UWP, IDataTemplate_iface, QI_GUARD_NOT_TEMPLATE_SELECTOR );
-    QI_ADD( IID_IDataTemplateSelector_UWP, IDataTemplateSelector_iface );
-    QI_ADD( IID_IDataTemplateSelector2_UWP, IDataTemplateSelector2_iface );
-    QI_ADD( IID_IPanel_UWP, IPanel_iface );
-    QI_ADD( IID_IStackPanel_UWP, IPanel_iface );
-    QI_ADD( IID_IStackPanel_UWP2, IPanel_iface );
-    QI_ADD( IID_IStackPanel2_Real_UWP, IPanel_iface );
-    QI_ADD( IID_IMenuBar_WinUI, IPanel_iface );
-    QI_ADD_G( IID_IMenuFlyoutSubItem_UWP, IMenuFlyoutSubItem_iface, QI_GUARD_MENU_FLYOUT_SUB_ITEM );
-    QI_ADD( IID_IUIElement4_Real_UWP, IUIElement4_iface );
-    QI_ADD( IID_IUIElement4_UWP, IUIElement4_iface );
-    QI_ADD( IID_IUIElement5_Real_UWP, IUIElement5_iface );
-    QI_ADD( IID_IUIElement5_UWP, IUIElement5_iface );
-    QI_ADD( IID_IButtonWithFlyout_Real_UWP, IButtonWithFlyout_iface );
-    QI_ADD( IID_IButtonWithFlyout_UWP, IButtonWithFlyout_iface );
-    QI_ADD( IID_IUIElement7_UWP, IUIElement7_iface );
-    QI_ADD( IID_IKeyboardAccelerator_UWP, IKeyboardAccelerator_iface );
-    QI_ADD( IID_IXamlUICommand_UWP, IXamlUICommand_iface );
-    QI_ADD( IID_ICommand_UWP, ICommand_iface );
-    QI_ADD( IID_ICommand_UWP2, ICommand_iface );
-    QI_ADD_G( IID_IMenuFlyoutItem_UWP, IMenuFlyoutItem_iface, QI_GUARD_MENU_FLYOUT_ITEM );
-    QI_ADD_G( IID_IMenuFlyoutItem3_UWP, IMenuFlyoutItem3_iface, QI_GUARD_MENU_FLYOUT_ITEM );
-    QI_ADD( IID_IMenuFlyout2_Real_UWP, IMenuFlyout2_iface );
-    QI_ADD( IID_IAutoSuggestBox_Real_UWP, IItemsControl_iface );
-    QI_ADD_ALT( IID_IAutoSuggestBox2_Real_UWP, IAutoSuggestBox2_iface, ITextBlock_iface, QI_GUARD_AUTOSUGGEST_ALT );
-    QI_ADD_ALT( IID_IContentDialog_UWP, IAutoSuggestBox_iface, IContentDialog_iface, QI_GUARD_AUTOSUGGEST_ALT );
-    QI_ADD_ALT( IID_IContentDialog_UWP_Alt, IAutoSuggestBox_iface, IContentDialog_iface, QI_GUARD_AUTOSUGGEST_ALT );
-    QI_ADD( IID_IContentDialog2_UWP, IContentDialog2_iface );
-    QI_ADD( IID_ISwapChainPanel_UWP, ISwapChainPanel_iface );
-    QI_ADD( IID_ISwapChainPanelNative_UWP, ISwapChainPanelNative2_iface );
-    QI_ADD( IID_ISwapChainPanelNative2_UWP, ISwapChainPanelNative2_iface );
+    static const GUID IID_ISwapChainPanel_WinUI =
+        { 0x08844f85, 0xaa1b, 0x540d, { 0xbe, 0xf2, 0xb2, 0xbb, 0x7b, 0x25, 0x7f, 0x8c } };
+    static const GUID IID_ISwapChainPanelNative_WinUI =
+        { 0x63aad0b8, 0x7c24, 0x40ff, { 0x85, 0xa8, 0x64, 0x0d, 0x94, 0x4c, 0xc3, 0x25 } };
+    static const GUID IID_ISwapChainPanelNative2_IDL =
+        { 0xd2521730, 0x6d90, 0x4ae7, { 0xaf, 0x63, 0x40, 0x09, 0x49, 0xbf, 0x6b, 0x9d } };
+    static const GUID IID_IRichEditBox_UWP =
+        { 0x90a57a40, 0x80b6, 0x4fce, { 0xb1, 0xec, 0xe3, 0xc6, 0x16, 0x28, 0x4b, 0x6a } };
+    static const GUID IID_IRichEditBox2_UWP =
+        { 0xbbea6ead, 0xe805, 0x47a4, { 0xbb, 0xe7, 0x47, 0xe5, 0x9b, 0x8f, 0x74, 0xa7 } };
+    static const GUID IID_IInkCanvas_UWP =
+        { 0x29443c28, 0x8e48, 0x4fc8, { 0xa4, 0x73, 0x35, 0xb0, 0xba, 0x12, 0xac, 0xea } };
+    /* Second IInfoBar_WinUI spelling ({aadfe3ce...}) historically defined in a
+     * later sibling block; renamed to keep both distinct GUIDs in one scope. */
+    static const GUID IID_IInfoBar_WinUI_B =
+        { 0xaadfe3ce, 0x1411, 0x6c05, { 0x50, 0x08, 0x85, 0x9d, 0xf3, 0x66, 0xdf, 0x48 } };
+    static const GUID IID_IInputScope_UWP =
+        { 0x5c0f85f3, 0xf9d8, 0x4220, { 0xb6, 0x66, 0x04, 0x5d, 0x07, 0x4d, 0x9b, 0xfa } };
+    static const GUID IID_IInputScopeName_UWP =
+        { 0xfd3e6997, 0x08fb, 0x4cba, { 0xa0, 0x21, 0x79, 0x2d, 0x75, 0x89, 0xfd, 0x5a } };
+    static const GUID IID_IXamlRoot_WinUI3 =
+        { 0x60cb215a, 0xad15, 0x520a, { 0x8b, 0x01, 0x44, 0x16, 0x82, 0x4f, 0x04, 0x41 } };
+    static const struct uwp_qi_desc uwp_qi_descriptors[] =
     {
-        static const GUID IID_ISwapChainPanel_WinUI =
-            { 0x08844f85, 0xaa1b, 0x540d, { 0xbe, 0xf2, 0xb2, 0xbb, 0x7b, 0x25, 0x7f, 0x8c } };
-        static const GUID IID_ISwapChainPanelNative_WinUI =
-            { 0x63aad0b8, 0x7c24, 0x40ff, { 0x85, 0xa8, 0x64, 0x0d, 0x94, 0x4c, 0xc3, 0x25 } };
-        static const GUID IID_ISwapChainPanelNative2_IDL =
-            { 0xd2521730, 0x6d90, 0x4ae7, { 0xaf, 0x63, 0x40, 0x09, 0x49, 0xbf, 0x6b, 0x9d } };
-        QI_ADD( IID_ISwapChainPanel_WinUI, ISwapChainPanel_iface );
-        QI_ADD( IID_ISwapChainPanelNative_WinUI, ISwapChainPanelNative2_iface );
-        QI_ADD( IID_ISwapChainPanelNative2_IDL, ISwapChainPanelNative2_iface );
-    }
-    QI_ADD( IID_ITeachingTip_WinUI, ITeachingTip_iface );
-    QI_ADD( IID_IGrid_UWP, IGrid_iface );
-    QI_ADD( IID_IGrid_UWP2, IGrid_iface );
-    QI_ADD( IID_IGrid3_UWP_Alt, IGrid3_iface );
-    QI_ADD( IID_IGrid3_UWP, IGrid3_iface );
-    QI_ADD( IID_IBorder_UWP, IBorder_iface );
-    QI_ADD( IID_IBorder2_UWP_Alt, IBorder_iface );
-    QI_ADD( IID_ITextBlock_UWP, ITextBlock_iface );
-    QI_ADD( IID_IRichTextBlock_Real, IRichTextBlock_iface );
-    QI_ADD( IID_ITextBlock2_UWP, ITextBlock2_iface );
-    QI_ADD( IID_IRichTextBlock2_Real, ITextBlock2_iface );
-    QI_ADD( IID_ITextBlock6_UWP, ITextBlock6_iface );
-    QI_ADD_P( p_ITextBlock6, ITextBlock6_iface );
-    QI_ADD_P( p_IRichTextBlock6, ITextBlock6_iface );
-    QI_ADD( IID_IStoryboard_Real_UWP, IStoryboard_iface );
-    QI_ADD( IID_IStoryboard_UWP2, IStoryboard_iface );
-    QI_ADD( IID_IStoryboard3_WinUI, IStoryboard_iface );
-    QI_ADD( IID_IParagraph_Real, IParagraph_iface );
-    QI_ADD( IID_ISpan_Real, IParagraph_iface );
-    QI_ADD( IID_ISpanUWP_Real, IParagraph_iface );
-    QI_ADD( IID_IRun_Real, IRun_iface );
-    QI_ADD( IID_IBinding_Real, IBinding_iface );
-    QI_ADD( IID_IPropertyPath_Real, IPropertyPath_iface );
-    QI_ADD( IID_IRowDefinition_UWP, IRowDefinition_iface );
-    QI_ADD( IID_IColumnDefinition_UWP, IColumnDefinition_iface );
-    QI_ADD( IID_IScrollViewer_UWP, IScrollViewer_iface );
-    QI_ADD( IID_IScrollViewer2_UWP, IScrollViewer_iface );
-    QI_ADD( IID_IScrollViewer3_UWP, IScrollViewer_iface );
-    QI_ADD( IID_IFrameworkElement7_UWP, IFrameworkElement7_iface );
-    QI_ADD( IID_IFrameworkElement7_Proj, IFrameworkElement7_iface );
+        UWP_QI_D( IID_IDependencyObject2_UWP, IDependencyObject2_iface ),
+        UWP_QI_D( IID_IFrameworkElement2_UWP, IFrameworkElement2_iface ),
+        UWP_QI_D( IID_IFrameworkElement3_UWP, IFrameworkElement3_iface ),
+        UWP_QI_D( IID_IControl_UWP, IControl_iface ),
+        UWP_QI_D( IID_ITextElement_UWP, IControl_iface ),
+        UWP_QI_D( IID_IControlBg23_UWP, IControlBg_iface ),
+        UWP_QI_D( IID_ISymbolIcon_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IClosable_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IPath_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IScrollBar_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IBitmapIconSource_UWP, IStyle_iface ),
+        UWP_QI_D( IID_ILineBreak_UWP, IStyle_iface ),
+        UWP_QI_D( IID_ISelectorItem_Real_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IContentDialog3_UWP, IContentDialog3_iface ),
+        UWP_QI_D( IID_IControlProtected_UWP, IControlProtected_iface ),
+        UWP_QI_D( IID_IContentControl_UWP, IContentControl_iface ),
+        UWP_QI_DA( IID_INavigationView_UWP, IStyle_iface, IContentControl_iface, QI_GUARD_NAVVIEW_ALT ),
+        UWP_QI_D( IID_INavigationView2_UWP, IContentControl_iface ),
+        UWP_QI_D( IID_IDesktopWindowXamlSource_UWP, IContentControl_iface ),
+        UWP_QI_D( IID_IDesktopWindowXamlSourceNative_UWP, IDesktopWindowXamlSourceNative_iface ),
+        UWP_QI_D( IID_IDesktopWindowXamlSourceNative2_UWP, IDesktopWindowXamlSourceNative_iface ),
+        UWP_QI_D( IID_IUserControl_UWP, IUserControl_iface ),
+        UWP_QI_D( IID_IPage_UWP, IPage_iface ),
+        UWP_QI_D( IID_IFrame_UWP, IFrame_iface ),
+        UWP_QI_D( IID_INavigate_UWP, IFrame_iface ),
+        UWP_QI_D( IID_IButtonBase_UWP, IButtonBase_iface ),
+        UWP_QI_D( IID_IHyperlinkButton_UWP, IButtonBase_iface ),
+        UWP_QI_D( IID_IToggleButton_UWP, IToggleButton_iface ),
+        UWP_QI_D( IID_IRadioButton_UWP, IToggleButton_iface ),
+        UWP_QI_DG( IID_IToggleSwitch_UWP, IToggleButton_iface, QI_GUARD_TOGGLE_SWITCH ),
+        UWP_QI_DG( IID_IToggleMenuFlyoutItem_UWP, IToggleMenuFlyoutItem_iface, QI_GUARD_TOGGLE_MENU_ITEM ),
+        UWP_QI_D( IID_IRadioButtons_WinUI, IStyle_iface ),
+        UWP_QI_DG( IID_IDataTemplate_UWP, IDataTemplate_iface, QI_GUARD_NOT_TEMPLATE_SELECTOR ),
+        UWP_QI_D( IID_IDataTemplateSelector_UWP, IDataTemplateSelector_iface ),
+        UWP_QI_D( IID_IDataTemplateSelector2_UWP, IDataTemplateSelector2_iface ),
+        UWP_QI_D( IID_IPanel_UWP, IPanel_iface ),
+        UWP_QI_D( IID_IStackPanel_UWP, IPanel_iface ),
+        UWP_QI_D( IID_IStackPanel_UWP2, IPanel_iface ),
+        UWP_QI_D( IID_IStackPanel2_Real_UWP, IPanel_iface ),
+        UWP_QI_D( IID_IMenuBar_WinUI, IPanel_iface ),
+        UWP_QI_DG( IID_IMenuFlyoutSubItem_UWP, IMenuFlyoutSubItem_iface, QI_GUARD_MENU_FLYOUT_SUB_ITEM ),
+        UWP_QI_D( IID_IUIElement4_Real_UWP, IUIElement4_iface ),
+        UWP_QI_D( IID_IUIElement4_UWP, IUIElement4_iface ),
+        UWP_QI_D( IID_IUIElement5_Real_UWP, IUIElement5_iface ),
+        UWP_QI_D( IID_IUIElement5_UWP, IUIElement5_iface ),
+        UWP_QI_D( IID_IButtonWithFlyout_Real_UWP, IButtonWithFlyout_iface ),
+        UWP_QI_D( IID_IButtonWithFlyout_UWP, IButtonWithFlyout_iface ),
+        UWP_QI_D( IID_IUIElement7_UWP, IUIElement7_iface ),
+        UWP_QI_D( IID_IKeyboardAccelerator_UWP, IKeyboardAccelerator_iface ),
+        UWP_QI_D( IID_IXamlUICommand_UWP, IXamlUICommand_iface ),
+        UWP_QI_D( IID_ICommand_UWP, ICommand_iface ),
+        UWP_QI_D( IID_ICommand_UWP2, ICommand_iface ),
+        UWP_QI_DG( IID_IMenuFlyoutItem_UWP, IMenuFlyoutItem_iface, QI_GUARD_MENU_FLYOUT_ITEM ),
+        UWP_QI_DG( IID_IMenuFlyoutItem3_UWP, IMenuFlyoutItem3_iface, QI_GUARD_MENU_FLYOUT_ITEM ),
+        UWP_QI_D( IID_IMenuFlyout2_Real_UWP, IMenuFlyout2_iface ),
+        UWP_QI_D( IID_IAutoSuggestBox_Real_UWP, IItemsControl_iface ),
+        UWP_QI_DA( IID_IAutoSuggestBox2_Real_UWP, IAutoSuggestBox2_iface, ITextBlock_iface, QI_GUARD_AUTOSUGGEST_ALT ),
+        UWP_QI_DA( IID_IContentDialog_UWP, IAutoSuggestBox_iface, IContentDialog_iface, QI_GUARD_AUTOSUGGEST_ALT ),
+        UWP_QI_DA( IID_IContentDialog_UWP_Alt, IAutoSuggestBox_iface, IContentDialog_iface, QI_GUARD_AUTOSUGGEST_ALT ),
+        UWP_QI_D( IID_IContentDialog2_UWP, IContentDialog2_iface ),
+        UWP_QI_D( IID_ISwapChainPanel_UWP, ISwapChainPanel_iface ),
+        UWP_QI_D( IID_ISwapChainPanelNative_UWP, ISwapChainPanelNative2_iface ),
+        UWP_QI_D( IID_ISwapChainPanelNative2_UWP, ISwapChainPanelNative2_iface ),
+        UWP_QI_D( IID_ISwapChainPanel_WinUI, ISwapChainPanel_iface ),
+        UWP_QI_D( IID_ISwapChainPanelNative_WinUI, ISwapChainPanelNative2_iface ),
+        UWP_QI_D( IID_ISwapChainPanelNative2_IDL, ISwapChainPanelNative2_iface ),
+        UWP_QI_D( IID_ITeachingTip_WinUI, ITeachingTip_iface ),
+        UWP_QI_D( IID_IGrid_UWP, IGrid_iface ),
+        UWP_QI_D( IID_IGrid_UWP2, IGrid_iface ),
+        UWP_QI_D( IID_IGrid3_UWP_Alt, IGrid3_iface ),
+        UWP_QI_D( IID_IGrid3_UWP, IGrid3_iface ),
+        UWP_QI_D( IID_IBorder_UWP, IBorder_iface ),
+        UWP_QI_D( IID_IBorder2_UWP_Alt, IBorder_iface ),
+        UWP_QI_D( IID_ITextBlock_UWP, ITextBlock_iface ),
+        UWP_QI_D( IID_IRichTextBlock_Real, IRichTextBlock_iface ),
+        UWP_QI_D( IID_ITextBlock2_UWP, ITextBlock2_iface ),
+        UWP_QI_D( IID_IRichTextBlock2_Real, ITextBlock2_iface ),
+        UWP_QI_D( IID_ITextBlock6_UWP, ITextBlock6_iface ),
+        UWP_QI_DP( p_ITextBlock6, ITextBlock6_iface ),
+        UWP_QI_DP( p_IRichTextBlock6, ITextBlock6_iface ),
+        UWP_QI_D( IID_IStoryboard_Real_UWP, IStoryboard_iface ),
+        UWP_QI_D( IID_IStoryboard_UWP2, IStoryboard_iface ),
+        UWP_QI_D( IID_IStoryboard3_WinUI, IStoryboard_iface ),
+        UWP_QI_D( IID_IParagraph_Real, IParagraph_iface ),
+        UWP_QI_D( IID_ISpan_Real, IParagraph_iface ),
+        UWP_QI_D( IID_ISpanUWP_Real, IParagraph_iface ),
+        UWP_QI_D( IID_IRun_Real, IRun_iface ),
+        UWP_QI_D( IID_IBinding_Real, IBinding_iface ),
+        UWP_QI_D( IID_IPropertyPath_Real, IPropertyPath_iface ),
+        UWP_QI_D( IID_IRowDefinition_UWP, IRowDefinition_iface ),
+        UWP_QI_D( IID_IColumnDefinition_UWP, IColumnDefinition_iface ),
+        UWP_QI_D( IID_IScrollViewer_UWP, IScrollViewer_iface ),
+        UWP_QI_D( IID_IScrollViewer2_UWP, IScrollViewer_iface ),
+        UWP_QI_D( IID_IScrollViewer3_UWP, IScrollViewer_iface ),
+        UWP_QI_D( IID_IFrameworkElement7_UWP, IFrameworkElement7_iface ),
+        UWP_QI_D( IID_IFrameworkElement7_Proj, IFrameworkElement7_iface ),
 
-    QI_ADD( IID_IUIElement2_UWP, IStyle_iface );
-    QI_ADD( IID_IUIElement3_UWP, IStyle_iface );
-    QI_ADD( IID_IUIElementOverrides_UWP, IStyle_iface );
-    QI_ADD( IID_IUIElement_UWP_Alt2, IStyle_iface );
-    QI_ADD( IID_IFrameworkElement4_UWP, IStyle_iface );
-    QI_ADD_G( IID_IFrameworkElement6_UWP, ILoadedImageSurface_iface, QI_GUARD_NOT_LOADED_SURFACE );
-    QI_ADD( IID_IFrameworkElementOverrides_UWP, IStyle_iface );
-    QI_ADD( IID_IFrameworkElementOverrides2_UWP, IStyle_iface );
-    QI_ADD( IID_IControl2_UWP, IStyle_iface );
-    QI_ADD( IID_IControl3_UWP, IStyle_iface );
-    QI_ADD( IID_IControl4_UWP, IStyle_iface );
-    QI_ADD( IID_IControl5_UWP, IStyle_iface );
-    QI_ADD( IID_IControlOverrides_UWP, IStyle_iface );
-    QI_ADD( IID_IContentControl2_UWP, IStyle_iface );
-    QI_ADD( IID_IContentControlOverrides_UWP, IStyle_iface );
-    QI_ADD( IID_IContentControlOvr_UWP_Alt, IStyle_iface );
-    QI_ADD( IID_IPageOverrides_UWP, IStyle_iface );
-    QI_ADD( IID_IButton_UWP, IStyle_iface );
-    QI_ADD( IID_IToggleButtonOverrides_UWP, IStyle_iface );
-    QI_ADD( IID_ITextBlock3_UWP, IStyle_iface );
-    QI_ADD( IID_ITextBlock_UWP_Alt2, IStyle_iface );
-    QI_ADD( IID_ITextBlock_UWP_Alt3, IStyle_iface );
-    QI_ADD( IID_ITextBlock_UWP_Alt4, IStyle_iface );
-    QI_ADD( IID_IStyle_UWP, IStyle_iface );
-    QI_ADD( IID_ISetter_UWP, IStyle_iface );
-    QI_ADD( IID_ISetterBase_UWP, IStyle_iface );
-    QI_ADD( IID_IVisualStateGroup_UWP, IStyle_iface );
-    QI_ADD( IID_IVisualState_UWP, IStyle_iface );
+        UWP_QI_D( IID_IUIElement2_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IUIElement3_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IUIElementOverrides_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IUIElement_UWP_Alt2, IStyle_iface ),
+        UWP_QI_D( IID_IFrameworkElement4_UWP, IStyle_iface ),
+        UWP_QI_DG( IID_IFrameworkElement6_UWP, ILoadedImageSurface_iface, QI_GUARD_NOT_LOADED_SURFACE ),
+        UWP_QI_D( IID_IFrameworkElementOverrides_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IFrameworkElementOverrides2_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IControl2_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IControl3_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IControl4_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IControl5_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IControlOverrides_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IContentControl2_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IContentControlOverrides_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IContentControlOvr_UWP_Alt, IStyle_iface ),
+        UWP_QI_D( IID_IPageOverrides_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IButton_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IToggleButtonOverrides_UWP, IStyle_iface ),
+        UWP_QI_D( IID_ITextBlock3_UWP, IStyle_iface ),
+        UWP_QI_D( IID_ITextBlock_UWP_Alt2, IStyle_iface ),
+        UWP_QI_D( IID_ITextBlock_UWP_Alt3, IStyle_iface ),
+        UWP_QI_D( IID_ITextBlock_UWP_Alt4, IStyle_iface ),
+        UWP_QI_D( IID_IStyle_UWP, IStyle_iface ),
+        UWP_QI_D( IID_ISetter_UWP, IStyle_iface ),
+        UWP_QI_D( IID_ISetterBase_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IVisualStateGroup_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IVisualState_UWP, IStyle_iface ),
 
-    QI_ADD( IID_IPopup_UWP, IPopup_iface );
-    QI_ADD( IID_IPopup_WinUI, IPopup_iface );
-    QI_ADD( IID_IPopup2_UWP, IPopup2_iface );
-    QI_ADD( IID_IPopup2_WinUI, IPopup2_iface );
-    QI_ADD( IID_IPopup3_UWP, IPopup3_iface );
-    QI_ADD( IID_IPopup3_WinUI, IPopup3_iface );
-    QI_ADD( IID_IBrush_UWP, IBrush_iface );
-    QI_ADD( IID_ISolidColorBrush_UWP, ISolidColorBrush_iface );
-    QI_ADD( IID_IFontFamily_UWP, IFontFamily_iface );
-    QI_ADD( IID_IFontIcon_UWP, IFontIcon_iface );
-    QI_ADD( IID_IImageBrush_UWP, IImageBrush_iface );
-    QI_ADD( IID_ITileBrush_UWP, ITileBrush_iface );
-    QI_ADD( IID_ITileBrush_UWP_Alt, ITileBrush_iface );
-    QI_ADD( IID_IGradientBrush_UWP, IGradientBrush_iface );
-    QI_ADD( IID_ILinearGradientBrush_UWP, ILinearGradientBrush_iface );
-    QI_ADD( IID_IGradientStop_UWP, IGradientStop_iface );
-    QI_ADD( IID_IPathGeometry_UWP, IPathGeometry_iface );
-    QI_ADD( IID_IPathGeometry_UWP_Alt, IPathFigure_iface );
-    QI_ADD( IID_IXamlCompositionBrushBaseProtected_UWP, IXamlCompositionBrushBaseProtected_iface );
-    QI_ADD( IID_IXamlCompositionBrushBase_UWP, IStyle_iface );
-    QI_ADD( IID_ILoadedImageSurface_UWP, ILoadedImageSurface_iface );
-    QI_ADD( IID_ICompositionSurface_UWP, IInspectable_iface );
+        UWP_QI_D( IID_IPopup_UWP, IPopup_iface ),
+        UWP_QI_D( IID_IPopup_WinUI, IPopup_iface ),
+        UWP_QI_D( IID_IPopup2_UWP, IPopup2_iface ),
+        UWP_QI_D( IID_IPopup2_WinUI, IPopup2_iface ),
+        UWP_QI_D( IID_IPopup3_UWP, IPopup3_iface ),
+        UWP_QI_D( IID_IPopup3_WinUI, IPopup3_iface ),
+        UWP_QI_D( IID_IBrush_UWP, IBrush_iface ),
+        UWP_QI_D( IID_ISolidColorBrush_UWP, ISolidColorBrush_iface ),
+        UWP_QI_D( IID_IFontFamily_UWP, IFontFamily_iface ),
+        UWP_QI_D( IID_IFontIcon_UWP, IFontIcon_iface ),
+        UWP_QI_D( IID_IImageBrush_UWP, IImageBrush_iface ),
+        UWP_QI_D( IID_ITileBrush_UWP, ITileBrush_iface ),
+        UWP_QI_D( IID_ITileBrush_UWP_Alt, ITileBrush_iface ),
+        UWP_QI_D( IID_IGradientBrush_UWP, IGradientBrush_iface ),
+        UWP_QI_D( IID_ILinearGradientBrush_UWP, ILinearGradientBrush_iface ),
+        UWP_QI_D( IID_IGradientStop_UWP, IGradientStop_iface ),
+        UWP_QI_D( IID_IPathGeometry_UWP, IPathGeometry_iface ),
+        UWP_QI_D( IID_IPathGeometry_UWP_Alt, IPathFigure_iface ),
+        UWP_QI_D( IID_IXamlCompositionBrushBaseProtected_UWP, IXamlCompositionBrushBaseProtected_iface ),
+        UWP_QI_D( IID_IXamlCompositionBrushBase_UWP, IStyle_iface ),
+        UWP_QI_D( IID_ILoadedImageSurface_UWP, ILoadedImageSurface_iface ),
+        UWP_QI_D( IID_ICompositionSurface_UWP, IInspectable_iface ),
 
-    QI_ADD( IID_IRoutedEventArgs_QI_UWP, IInspectable_iface );
-    QI_ADD( IID_IRoutedEventArgs_Clone_UWP, IInspectable_iface );
-    QI_ADD( IID_IRoutedEventArgs2_UWP, IInspectable_iface );
-    QI_ADD( IID_IRoutedEventArgs_WinUI3, IInspectable_iface );
-    QI_ADD( IID_ISplitView_UWP, ISplitView_iface );
-    QI_ADD( IID_ISplitView2_UWP, ISplitView2_iface );
-    QI_ADD( IID_IItemsRepeater_UWP, IPanel_iface );
-    QI_ADD( IID_IItemsRepeaterSizingTarget_UWP, IPanel_iface );
-    QI_ADD( IID_IContentPresenter_UWP, IContentControl_iface );
-    QI_ADD_G( IID_IFrameProj_UWP, IFrame2_iface, QI_GUARD_FRAME );
-    QI_ADD_G( IID_IFrame3_UWP, IFrame3_iface, QI_GUARD_FRAME );
-    QI_ADD_G( IID_IFrame5_UWP, IFrame5_iface, QI_GUARD_FRAME );
-    QI_ADD_G( IID_IItemContainerMapping_UWP, IFrame2_iface, QI_GUARD_NOT_FRAME );
-    QI_ADD_G( IID_IScaleTransform_UWP, IFrame3_iface, QI_GUARD_NOT_FRAME );
-    QI_ADD_G( IID_ITransform_UWP, IStyle_iface, QI_GUARD_NOT_FRAME );
-    QI_ADD_G( IID_IMediaPlayerElement_UWP, IMediaPlayerElement_iface, QI_GUARD_MEDIA_PLAYER );
-    QI_ADD_G( IID_INavigationTransitionInfo_UWP, IStyle_iface, QI_GUARD_NAV_TRANSITION );
-    QI_ADD_G( IID_IEntranceNavigationTransitionInfo_UWP, IStyle_iface, QI_GUARD_NAV_TRANSITION );
-    QI_ADD( IID_INavigationThemeTransition_UWP, IStyle_iface );
-    QI_ADD_ALT( IID_IFlyoutBase5_UWP, IFlyout5_iface, IStyle_iface, QI_GUARD_FLYOUT_ALT );
-    QI_ADD( IID_IFlyout_UWP, IContentControl_iface );
+        UWP_QI_D( IID_IRoutedEventArgs_QI_UWP, IInspectable_iface ),
+        UWP_QI_D( IID_IRoutedEventArgs_Clone_UWP, IInspectable_iface ),
+        UWP_QI_D( IID_IRoutedEventArgs2_UWP, IInspectable_iface ),
+        UWP_QI_D( IID_IRoutedEventArgs_WinUI3, IInspectable_iface ),
+        UWP_QI_D( IID_ISplitView_UWP, ISplitView_iface ),
+        UWP_QI_D( IID_ISplitView2_UWP, ISplitView2_iface ),
+        UWP_QI_D( IID_IItemsRepeater_UWP, IPanel_iface ),
+        UWP_QI_D( IID_IItemsRepeaterSizingTarget_UWP, IPanel_iface ),
+        UWP_QI_D( IID_IContentPresenter_UWP, IContentControl_iface ),
+        UWP_QI_DG( IID_IFrameProj_UWP, IFrame2_iface, QI_GUARD_FRAME ),
+        UWP_QI_DG( IID_IFrame3_UWP, IFrame3_iface, QI_GUARD_FRAME ),
+        UWP_QI_DG( IID_IFrame5_UWP, IFrame5_iface, QI_GUARD_FRAME ),
+        UWP_QI_DG( IID_IItemContainerMapping_UWP, IFrame2_iface, QI_GUARD_NOT_FRAME ),
+        UWP_QI_DG( IID_IScaleTransform_UWP, IFrame3_iface, QI_GUARD_NOT_FRAME ),
+        UWP_QI_DG( IID_ITransform_UWP, IStyle_iface, QI_GUARD_NOT_FRAME ),
+        UWP_QI_DG( IID_IMediaPlayerElement_UWP, IMediaPlayerElement_iface, QI_GUARD_MEDIA_PLAYER ),
+        UWP_QI_DG( IID_INavigationTransitionInfo_UWP, IStyle_iface, QI_GUARD_NAV_TRANSITION ),
+        UWP_QI_DG( IID_IEntranceNavigationTransitionInfo_UWP, IStyle_iface, QI_GUARD_NAV_TRANSITION ),
+        UWP_QI_D( IID_INavigationThemeTransition_UWP, IStyle_iface ),
+        UWP_QI_DA( IID_IFlyoutBase5_UWP, IFlyout5_iface, IStyle_iface, QI_GUARD_FLYOUT_ALT ),
+        UWP_QI_D( IID_IFlyout_UWP, IContentControl_iface ),
+        UWP_QI_D( IID_IRichEditBox_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IRichEditBox2_UWP, IBorder_iface ),
+        UWP_QI_D( IID_IInkCanvas_UWP, IBorder_iface ),
+    };
+    g_qi_desc_total = ARRAY_SIZE(uwp_qi_descriptors);
+    for (i = 0; i < ARRAY_SIZE(uwp_qi_descriptors); i++)
     {
-        static const GUID IID_IRichEditBox_UWP =
-            { 0x90a57a40, 0x80b6, 0x4fce, { 0xb1, 0xec, 0xe3, 0xc6, 0x16, 0x28, 0x4b, 0x6a } };
-        static const GUID IID_IRichEditBox2_UWP =
-            { 0xbbea6ead, 0xe805, 0x47a4, { 0xbb, 0xe7, 0x47, 0xe5, 0x9b, 0x8f, 0x74, 0xa7 } };
-        static const GUID IID_IInkCanvas_UWP =
-            { 0x29443c28, 0x8e48, 0x4fc8, { 0xa4, 0x73, 0x35, 0xb0, 0xba, 0x12, 0xac, 0xea } };
-        QI_ADD( IID_IRichEditBox_UWP, IStyle_iface );
-        QI_ADD( IID_IRichEditBox2_UWP, IBorder_iface );
-        QI_ADD( IID_IInkCanvas_UWP, IBorder_iface );
+        const struct uwp_qi_desc *d = &uwp_qi_descriptors[i];
+        qi_map_put( d->iid, d->off, d->alt_off, d->guard, d->flags );
     }
     {
         static const GUID IID_IFlyout_WinUI =
@@ -701,186 +736,302 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
             { 0x3eaf5fd5, 0x935e, 0x5ed7, { 0x8d, 0x05, 0xf6, 0xba, 0xfa, 0x93, 0x6d, 0x25 } };
         static const GUID IID_IMenuFlyoutSubItem_WinUI =
             { 0x6b0688c1, 0x47b0, 0x53b5, { 0xb6, 0xf9, 0x5e, 0xc5, 0xd6, 0x62, 0x3b, 0x84 } };
-        QI_ADD( IID_IFlyout_WinUI, IContentControl_iface );
-        QI_ADD( IID_IRun_WinUI, IRun_iface );
-        QI_ADD( IID_IContentControl_WinUI, IContentControl_iface );
-        QI_ADD( IID_IProgressBar_WinUI, IProgressRing_iface );
-        QI_ADD( IID_IGrid_WinUI3, IGrid_iface );
-        QI_ADD( IID_ICheckBox_WinUI, IToggleButton_iface );
-        QI_ADD( IID_IHyperlinkButton_WinUI, IButtonBase_iface );
-        QI_ADD( IID_IScrollViewer_WinUI, IScrollViewer_iface );
-        QI_ADD( IID_IStackPanel_WinUI, IGrid_iface );
-        QI_ADD( IID_IButton_WinUI, IButtonBase_iface );
-        QI_ADD( IID_IRepeatButton_WinUI, IButtonBase_iface );
-        QI_ADD( IID_IImage_WinUI, IImage_iface );
-        QI_ADD( IID_ITextBlock_WinUI, ITextBlock_iface );
-        QI_ADD( IID_IRichTextBlock_WinUI, IRichTextBlock_iface );
-        QI_ADD( IID_IBrush_WinUI, IBrush_iface );
-        QI_ADD( IID_IBorder_WinUI, IBorder_iface );
-        QI_ADD( IID_IButtonBase_WinUI, IButtonBase_iface );
-        QI_ADD( IID_IContentControl_WinUI2, IContentControl_iface );
-        QI_ADD( IID_IListView_WinUI, IStyle_iface );
-        QI_ADD( IID_IUserControl_WinUI, IUserControl_iface );
-        QI_ADD( IID_IPage_WinUI, IPage_iface );
-        QI_ADD( IID_IPageOverrides_WinUI, IStyle_iface );
-        QI_ADD_G( IID_IFrame_WinUI, IFrame3_iface, QI_GUARD_FRAME );
-        QI_ADD( IID_INavigate_WinUI, IFrame_iface );
-        QI_ADD( IID_IPanel_WinUI, IPanel_iface );
-        QI_ADD( IID_IControlProtected_WinUI, IControlProtected_iface );
-        QI_ADD( IID_IContentControlOverrides_WinUI, IStyle_iface );
-        QI_ADD( IID_IFrameworkElementOverrides_WinUI, IStyle_iface );
-        QI_ADD( IID_IUIElementOverrides_WinUI, IStyle_iface );
-        QI_ADD( IID_IItemsControl_WinUI, IItemsControl_iface );
-        QI_ADD( IID_IToggleButton_WinUI, IToggleButton_iface );
-        QI_ADD( IID_IDropDownButton_WinUI, IButtonBase_iface );
-        QI_ADD( IID_IImageIcon_WinUI, IStyle_iface );
-        QI_ADD( IID_IFontIconSource_WinUI, IFontIcon_iface );
-        QI_ADD( IID_IFontIconSource_WinUI2, IFontIcon_iface );
-        QI_ADD( IID_IIconSource_WinUI, IStyle_iface );
-        QI_ADD( IID_IBitmapIconSource_WinUI, IStyle_iface );
-        QI_ADD( IID_ISymbolIconSource_WinUI, IStyle_iface );
-        QI_ADD( IID_ISymbolIconSource_WinUI2, IStyle_iface );
-        QI_ADD( IID_IImageIconSource_WinUI, IStyle_iface );
-        QI_ADD( IID_IPathIconSource_WinUI, IStyle_iface );
-        QI_ADD( IID_IAnimatedIconSource_WinUI, IStyle_iface );
-        QI_ADD( IID_IIconSourceElement_WinUI, IStyle_iface );
-        QI_ADD_ALT( IID_INavigationView_WinUI3, IStyle_iface, IContentControl_iface, QI_GUARD_NAVVIEW_ALT );
-        QI_ADD_ALT( IID_INavigationView2_WinUI, IStyle_iface, IContentControl_iface, QI_GUARD_NAVVIEW_ALT );
-        QI_ADD( IID_IRelativePanel_WinUI, IPanel_iface );
-        QI_ADD( IID_IFrameNavigationOptions_WinUI, IStyle_iface );
-        QI_ADD( IID_IKeyboardAccelerator_WinUI, IKeyboardAccelerator_iface );
-        QI_ADD( IID_IIterable_MenuFlyoutItemBase_WinUI, IIterable_iface );
-        QI_ADD( IID_IFlyoutBase_WinUI, IFlyout_iface );
-        QI_ADD_G( IID_IRadioMenuFlyoutItem_WinUI, IMenuFlyoutItem_iface, QI_GUARD_MENU_FLYOUT_ITEM );
-        QI_ADD( IID_IFontFamily_WinUI, IFontFamily_iface );
-        QI_ADD_G( IID_IDataTemplate_WinUI, IDataTemplate_iface, QI_GUARD_NOT_TEMPLATE_SELECTOR );
-        QI_ADD( IID_IItemsRepeater_WinUI, IPanel_iface );
-        QI_ADD( IID_INavigationViewItem_WinUI, IStyle_iface );
-        QI_ADD_G( IID_INavigationViewItem_WinUI2, IStyle_iface, QI_GUARD_NAVVIEW_ITEM );
-        QI_ADD_G( IID_INavigationViewItem_cast2, IStyle_iface, QI_GUARD_NAVVIEW_ITEM );
-        QI_ADD_G( IID_ITwoPaneView_WinUI, IStyle_iface, QI_GUARD_TWOPANE );
-        QI_ADD_G( IID_IAnimatedIcon_WinUI, IStyle_iface, QI_GUARD_ANIM_ICON );
-        QI_ADD_G( IID_IAnimatedVisualSource_WinUI, IStyle_iface, QI_GUARD_ANIM_VISUAL_SOURCE );
-        QI_ADD( IID_INavigationViewItemBase_WinUI, IStyle_iface );
-        QI_ADD( IID_INavigationViewItemSeparator_WinUI, IStyle_iface );
-        QI_ADD( IID_IVisualState_WinUI, IStyle_iface );
-        QI_ADD( IID_IStateTrigger_WinUI, IStateTriggerPub_iface );
-        QI_ADD( IID_IStateTriggerBase_WinUI, IStyle_iface );
-        QI_ADD( IID_IAdaptiveTrigger_WinUI, IStateTriggerPub_iface );
-        QI_ADD( IID_ISetter_WinUI, IStyle_iface );
-        QI_ADD( IID_ISetterBase_WinUI, IStyle_iface );
-        QI_ADD( IID_IStyle_WinUI, IStyle_iface );
-        QI_ADD( IID_IInfoBar_WinUI, IStyle_iface );
-        QI_ADD( IID_IExpander_WinUI, IContentControl_iface );
-        QI_ADD( IID_ICommandBar_WinUI, IStyle_iface );
-        QI_ADD( IID_ICommandBar_WinUI2, IStyle_iface );
-        QI_ADD( IID_ISvgImageSource_WinUI, IImage_iface );
-        QI_ADD( IID_IColumnDefinition_WinUI, IColumnDefinition_iface );
-        QI_ADD( IID_IRowDefinition_WinUI, IRowDefinition_iface );
-        QI_ADD( IID_IAppBarElementContainer_WinUI, IStyle_iface );
-        QI_ADD( IID_IAppBarSeparator_WinUI, IStyle_iface );
-        QI_ADD( IID_IFontIcon_WinUI, IFontIcon_iface );
-        QI_ADD( IID_ITextBox_WinUI, ITextBlock_iface );
-        QI_ADD( IID_IAppBarButton_WinUI, IButtonBase_iface );
-        QI_ADD( IID_IVisualStateGroup_WinUI, IStyle_iface );
-        QI_ADD( IID_IBitmapIcon_WinUI, IStyle_iface );
-        QI_ADD( IID_ICommandBarFlyout_WinUI, IMenuFlyout_iface );
-        QI_ADD( IID_IMatrixTransform_WinUI, IFrame3_iface );
-        QI_ADD( IID_ITransformGroup_WinUI, IFrame3_iface );
-        QI_ADD( IID_ITransform_WinUI, IFrame3_iface );
-        QI_ADD( IID_IRectangleGeometry_WinUI, IStyle_iface );
-        QI_ADD( IID_IRectangle_WinUI, IStyle_iface );
-        QI_ADD( IID_IMenuFlyout_WinUI, IMenuFlyout_iface );
-        QI_ADD_G( IID_IMenuFlyoutItem_WinUI, IMenuFlyoutItem_iface, QI_GUARD_MENU_FLYOUT_ITEM );
-        QI_ADD( IID_IMenuFlyoutItemBase_WinUI, IFlyout_iface );
-        QI_ADD( IID_IMenuFlyoutSeparator_WinUI, IFlyout_iface );
-        QI_ADD_G( IID_IMenuFlyoutSubItem_WinUI, IMenuFlyoutSubItem_iface, QI_GUARD_MENU_FLYOUT_SUB_ITEM );
+        size_t bi;
+        static const struct uwp_qi_desc block_descs[] =
+        {
+            UWP_QI_D( IID_IFlyout_WinUI, IContentControl_iface ),
+            UWP_QI_D( IID_IRun_WinUI, IRun_iface ),
+            UWP_QI_D( IID_IContentControl_WinUI, IContentControl_iface ),
+            UWP_QI_D( IID_IProgressBar_WinUI, IProgressRing_iface ),
+            UWP_QI_D( IID_IGrid_WinUI3, IGrid_iface ),
+            UWP_QI_D( IID_ICheckBox_WinUI, IToggleButton_iface ),
+            UWP_QI_D( IID_IHyperlinkButton_WinUI, IButtonBase_iface ),
+            UWP_QI_D( IID_IScrollViewer_WinUI, IScrollViewer_iface ),
+            UWP_QI_D( IID_IStackPanel_WinUI, IGrid_iface ),
+            UWP_QI_D( IID_IButton_WinUI, IButtonBase_iface ),
+            UWP_QI_D( IID_IRepeatButton_WinUI, IButtonBase_iface ),
+            UWP_QI_D( IID_IImage_WinUI, IImage_iface ),
+            UWP_QI_D( IID_ITextBlock_WinUI, ITextBlock_iface ),
+            UWP_QI_D( IID_IRichTextBlock_WinUI, IRichTextBlock_iface ),
+            UWP_QI_D( IID_IBrush_WinUI, IBrush_iface ),
+            UWP_QI_D( IID_IBorder_WinUI, IBorder_iface ),
+            UWP_QI_D( IID_IButtonBase_WinUI, IButtonBase_iface ),
+            UWP_QI_D( IID_IContentControl_WinUI2, IContentControl_iface ),
+            UWP_QI_D( IID_IListView_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IUserControl_WinUI, IUserControl_iface ),
+            UWP_QI_D( IID_IPage_WinUI, IPage_iface ),
+            UWP_QI_D( IID_IPageOverrides_WinUI, IStyle_iface ),
+            UWP_QI_DG( IID_IFrame_WinUI, IFrame3_iface, QI_GUARD_FRAME ),
+            UWP_QI_D( IID_INavigate_WinUI, IFrame_iface ),
+            UWP_QI_D( IID_IPanel_WinUI, IPanel_iface ),
+            UWP_QI_D( IID_IControlProtected_WinUI, IControlProtected_iface ),
+            UWP_QI_D( IID_IContentControlOverrides_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IFrameworkElementOverrides_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IUIElementOverrides_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IItemsControl_WinUI, IItemsControl_iface ),
+            UWP_QI_D( IID_IToggleButton_WinUI, IToggleButton_iface ),
+            UWP_QI_D( IID_IDropDownButton_WinUI, IButtonBase_iface ),
+            UWP_QI_D( IID_IImageIcon_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IFontIconSource_WinUI, IFontIcon_iface ),
+            UWP_QI_D( IID_IFontIconSource_WinUI2, IFontIcon_iface ),
+            UWP_QI_D( IID_IIconSource_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IBitmapIconSource_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_ISymbolIconSource_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_ISymbolIconSource_WinUI2, IStyle_iface ),
+            UWP_QI_D( IID_IImageIconSource_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IPathIconSource_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IAnimatedIconSource_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IIconSourceElement_WinUI, IStyle_iface ),
+            UWP_QI_DA( IID_INavigationView_WinUI3, IStyle_iface, IContentControl_iface, QI_GUARD_NAVVIEW_ALT ),
+            UWP_QI_DA( IID_INavigationView2_WinUI, IStyle_iface, IContentControl_iface, QI_GUARD_NAVVIEW_ALT ),
+            UWP_QI_D( IID_IRelativePanel_WinUI, IPanel_iface ),
+            UWP_QI_D( IID_IFrameNavigationOptions_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IKeyboardAccelerator_WinUI, IKeyboardAccelerator_iface ),
+            UWP_QI_D( IID_IIterable_MenuFlyoutItemBase_WinUI, IIterable_iface ),
+            UWP_QI_D( IID_IFlyoutBase_WinUI, IFlyout_iface ),
+            UWP_QI_DG( IID_IRadioMenuFlyoutItem_WinUI, IMenuFlyoutItem_iface, QI_GUARD_MENU_FLYOUT_ITEM ),
+            UWP_QI_D( IID_IFontFamily_WinUI, IFontFamily_iface ),
+            UWP_QI_DG( IID_IDataTemplate_WinUI, IDataTemplate_iface, QI_GUARD_NOT_TEMPLATE_SELECTOR ),
+            UWP_QI_D( IID_IItemsRepeater_WinUI, IPanel_iface ),
+            UWP_QI_D( IID_INavigationViewItem_WinUI, IStyle_iface ),
+            UWP_QI_DG( IID_INavigationViewItem_WinUI2, IStyle_iface, QI_GUARD_NAVVIEW_ITEM ),
+            UWP_QI_DG( IID_INavigationViewItem_cast2, IStyle_iface, QI_GUARD_NAVVIEW_ITEM ),
+            UWP_QI_DG( IID_ITwoPaneView_WinUI, IStyle_iface, QI_GUARD_TWOPANE ),
+            UWP_QI_DG( IID_IAnimatedIcon_WinUI, IStyle_iface, QI_GUARD_ANIM_ICON ),
+            UWP_QI_DG( IID_IAnimatedVisualSource_WinUI, IStyle_iface, QI_GUARD_ANIM_VISUAL_SOURCE ),
+            UWP_QI_D( IID_INavigationViewItemBase_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_INavigationViewItemSeparator_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IVisualState_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IStateTrigger_WinUI, IStateTriggerPub_iface ),
+            UWP_QI_D( IID_IStateTriggerBase_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IAdaptiveTrigger_WinUI, IStateTriggerPub_iface ),
+            UWP_QI_D( IID_ISetter_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_ISetterBase_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IStyle_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IInfoBar_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IExpander_WinUI, IContentControl_iface ),
+            UWP_QI_D( IID_ICommandBar_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_ICommandBar_WinUI2, IStyle_iface ),
+            UWP_QI_D( IID_ISvgImageSource_WinUI, IImage_iface ),
+            UWP_QI_D( IID_IColumnDefinition_WinUI, IColumnDefinition_iface ),
+            UWP_QI_D( IID_IRowDefinition_WinUI, IRowDefinition_iface ),
+            UWP_QI_D( IID_IAppBarElementContainer_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IAppBarSeparator_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IFontIcon_WinUI, IFontIcon_iface ),
+            UWP_QI_D( IID_ITextBox_WinUI, ITextBlock_iface ),
+            UWP_QI_D( IID_IAppBarButton_WinUI, IButtonBase_iface ),
+            UWP_QI_D( IID_IVisualStateGroup_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IBitmapIcon_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_ICommandBarFlyout_WinUI, IMenuFlyout_iface ),
+            UWP_QI_D( IID_IMatrixTransform_WinUI, IFrame3_iface ),
+            UWP_QI_D( IID_ITransformGroup_WinUI, IFrame3_iface ),
+            UWP_QI_D( IID_ITransform_WinUI, IFrame3_iface ),
+            UWP_QI_D( IID_IRectangleGeometry_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IRectangle_WinUI, IStyle_iface ),
+            UWP_QI_D( IID_IMenuFlyout_WinUI, IMenuFlyout_iface ),
+            UWP_QI_DG( IID_IMenuFlyoutItem_WinUI, IMenuFlyoutItem_iface, QI_GUARD_MENU_FLYOUT_ITEM ),
+            UWP_QI_D( IID_IMenuFlyoutItemBase_WinUI, IFlyout_iface ),
+            UWP_QI_D( IID_IMenuFlyoutSeparator_WinUI, IFlyout_iface ),
+            UWP_QI_DG( IID_IMenuFlyoutSubItem_WinUI, IMenuFlyoutSubItem_iface, QI_GUARD_MENU_FLYOUT_SUB_ITEM ),
+        };
+        g_qi_desc_total += ARRAY_SIZE(block_descs);
+        for (bi = 0; bi < ARRAY_SIZE(block_descs); bi++)
+        {
+            const struct uwp_qi_desc *d = &block_descs[bi];
+            qi_map_put( d->iid, d->off, d->alt_off, d->guard, d->flags );
+        }
     }
-    QI_ADD( IID_IProgressRing_UWP, IProgressRing_iface );
-    QI_ADD( IID_IProgressRing_WinUI, IProgressRing_iface );
     {
-        static const GUID IID_IInfoBar_WinUI =
-            { 0xaadfe3ce, 0x1411, 0x6c05, { 0x50, 0x08, 0x85, 0x9d, 0xf3, 0x66, 0xdf, 0x48 } };
-        QI_ADD( IID_IInfoBar_WinUI, IStyle_iface );
-    }
-    QI_ADD_G( IID_IImage2_UWP, IImage_iface, QI_GUARD_IMAGE );
-    QI_ADD_G( IID_IEasingFunctionBase_UWP, IEasingFunctionBase_iface, QI_GUARD_EASE );
-    QI_ADD_G( IID_INavigationViewItem_UWP, IStyle_iface, QI_GUARD_NAVVIEW_ITEM );
-    QI_ADD( IID_IFlyoutBase_UWP, IFlyout_iface );
-    QI_ADD( IID_IFlyoutBase3_UWP, IFlyout_iface );
-    QI_ADD( IID_IMenuFlyout_UWP, IMenuFlyout_iface );
-    QI_ADD( IID_IMenuFlyout_UWP2, IMenuFlyout_iface );
-    QI_ADD( IID_IMenuFlyoutItemBase_UWP, IFlyout_iface );
-    QI_ADD( IID_IMenuFlyoutItemBase_UWP2, IFlyout_iface );
-    QI_ADD( IID_IMenuBarItem_WinUI, IMenuBarItem_iface );
-    QI_ADD_G( IID_ITabView_WinUI, IFlyout_iface, QI_GUARD_TABVIEW );
-
-    QI_ADD( IID_IListViewBase_UWP, IFlyout_iface );
-    QI_ADD( IID_IBitmapImage_UWP, IBitmapImage_iface );
-    QI_ADD( IID_IBitmapImage_WinUI, IBitmapImage_iface );
-    QI_ADD( IID_IBitmapSource_UWP, IBitmapSource_iface );
-    QI_ADD( IID_IImageSource_WinUI, IBitmapSource_iface );
-    QI_ADD( IID_IImageSource_Real_WinUI, IBitmapSource_iface );
-    QI_ADD( IID_IStateTrigger_UWP, IStateTriggerPub_iface );
-    QI_ADD( IID_IAdaptiveTrigger_UWP, IStateTriggerPub_iface );
-    QI_ADD( IID_IShape_UWP, IShape_iface );
-    QI_ADD( IID_IListViewBase2_UWP, IStyle_iface );
-    QI_ADD( IID_IListViewBase4_UWP, IStyle_iface );
-    QI_ADD( IID_IListView_UWP, IStyle_iface );
-    QI_ADD( IID_IScrollViewer3_Real_UWP, IStyle_iface );
-    QI_ADD_G( IID_IScrollAnchorProvider_UWP, IStyle_iface, QI_GUARD_SCROLL_VIEWER );
-    QI_ADD( IID_IBitmapImage2_UWP, IStyle_iface );
-    QI_ADD( IID_IBitmapImage2_Real_UWP, IStyle_iface );
-    QI_ADD( IID_IBitmapImage3_UWP, IStyle_iface );
-    QI_ADD( IID_IAnimatedVisualPlayer_WinUI, IStyle_iface );
-    QI_ADD( IID_ISelector_UWP, ISelector_iface );
-    QI_ADD( IID_IComboBox_UWP, IComboBox_iface );
-    QI_ADD( IID_IComboBox6_UWP, ISplitView2_iface );
-    QI_ADD( IID_IPivot_UWP, IComboBox_iface );
-    QI_ADD( IID_IPivotItem_UWP, IComboBox_iface );
-    QI_ADD( IID_ICalendarDatePicker_UWP, IComboBox_iface );
-    QI_ADD( IID_IItemsControl_UWP, IItemsControl_iface );
-    QI_ADD( IID_IItemsControl_UWP2, IItemsControl_iface );
-
-    QI_ADD( IID_IDispatcherTimer_UWP, IInspectable_iface );
-    QI_ADD( IID_IStateTriggerBase_UWP, IStyle_iface );
-    QI_ADD( IID_IMarkupExtension_UWP, IStyle_iface );
-    QI_ADD( IID_IStateTriggerBaseProtected_UWP, IStateTrigger_iface );
-    QI_ADD( IID_IUIElement10_UWP, IUIElement10_iface );
+    static const struct uwp_qi_desc uwp_qi_descriptors_tail[] =
     {
-        static const GUID IID_IInputScope_UWP =
-            { 0x5c0f85f3, 0xf9d8, 0x4220, { 0xb6, 0x66, 0x04, 0x5d, 0x07, 0x4d, 0x9b, 0xfa } };
-        static const GUID IID_IInputScopeName_UWP =
-            { 0xfd3e6997, 0x08fb, 0x4cba, { 0xa0, 0x21, 0x79, 0x2d, 0x75, 0x89, 0xfd, 0x5a } };
-        QI_ADD( IID_IInputScope_UWP, IInputScope_iface );
-        QI_ADD( IID_IInputScopeName_UWP, IInputScopeName_iface );
-    }
-    QI_ADD( IID_IXamlRoot_UWP, IXamlRoot_iface );
-    {
-        static const GUID IID_IXamlRoot_WinUI3 =
-            { 0x60cb215a, 0xad15, 0x520a, { 0x8b, 0x01, 0x44, 0x16, 0x82, 0x4f, 0x04, 0x41 } };
-        QI_ADD( IID_IXamlRoot_WinUI3, IXamlRoot_WinUI_iface );
-    }
-    QI_ADD_G( IID_IObservableVector_DO, IObservableVector_iface, QI_GUARD_COLLECTION );
-    QI_ADD_G( IID_IObservableVector_ICBE, IObservableVector_iface, QI_GUARD_COLLECTION );
-    QI_ADD_G( IID_IVector_DO, IVector_iface, QI_GUARD_COLLECTION );
-    QI_ADD_G( IID_IVector_IInspectable_UWP, IVector_iface, QI_GUARD_COLLECTION );
-    QI_ADD_G( IID_IVector_MBI, IVector_iface, QI_GUARD_COLLECTION );
-    QI_ADD_G( IID_IVector_MFIB, IVector_iface, QI_GUARD_COLLECTION );
-    QI_ADD_G( IID_IVector_Transition_UWP, IVector_iface, QI_GUARD_COLLECTION );
-    QI_ADD_G( IID_IVector_GradientStop_UWP, IVector_iface, QI_GUARD_COLLECTION );
-    QI_ADD_G( IID_IIterable_DO, IIterable_iface, QI_GUARD_COLLECTION );
-    QI_ADD_G( IID_IIterable_GradientStop_UWP, IIterable_iface, QI_GUARD_COLLECTION );
-    QI_ADD_G( IID_IVectorView_DO, IVectorView_iface, QI_GUARD_COLLECTION );
-    QI_ADD_G( IID_IVectorView_GradientStop_UWP, IVectorView_iface, QI_GUARD_COLLECTION );
+        UWP_QI_D( IID_IProgressRing_UWP, IProgressRing_iface ),
+        UWP_QI_D( IID_IProgressRing_WinUI, IProgressRing_iface ),
+        UWP_QI_D( IID_IInfoBar_WinUI_B, IStyle_iface ),
+        UWP_QI_DG( IID_IImage2_UWP, IImage_iface, QI_GUARD_IMAGE ),
+        UWP_QI_DG( IID_IEasingFunctionBase_UWP, IEasingFunctionBase_iface, QI_GUARD_EASE ),
+        UWP_QI_DG( IID_INavigationViewItem_UWP, IStyle_iface, QI_GUARD_NAVVIEW_ITEM ),
+        UWP_QI_D( IID_IFlyoutBase_UWP, IFlyout_iface ),
+        UWP_QI_D( IID_IFlyoutBase3_UWP, IFlyout_iface ),
+        UWP_QI_D( IID_IMenuFlyout_UWP, IMenuFlyout_iface ),
+        UWP_QI_D( IID_IMenuFlyout_UWP2, IMenuFlyout_iface ),
+        UWP_QI_D( IID_IMenuFlyoutItemBase_UWP, IFlyout_iface ),
+        UWP_QI_D( IID_IMenuFlyoutItemBase_UWP2, IFlyout_iface ),
+        UWP_QI_D( IID_IMenuBarItem_WinUI, IMenuBarItem_iface ),
+        UWP_QI_DG( IID_ITabView_WinUI, IFlyout_iface, QI_GUARD_TABVIEW ),
 
+        UWP_QI_D( IID_IListViewBase_UWP, IFlyout_iface ),
+        UWP_QI_D( IID_IBitmapImage_UWP, IBitmapImage_iface ),
+        UWP_QI_D( IID_IBitmapImage_WinUI, IBitmapImage_iface ),
+        UWP_QI_D( IID_IBitmapSource_UWP, IBitmapSource_iface ),
+        UWP_QI_D( IID_IImageSource_WinUI, IBitmapSource_iface ),
+        UWP_QI_D( IID_IImageSource_Real_WinUI, IBitmapSource_iface ),
+        UWP_QI_D( IID_IStateTrigger_UWP, IStateTriggerPub_iface ),
+        UWP_QI_D( IID_IAdaptiveTrigger_UWP, IStateTriggerPub_iface ),
+        UWP_QI_D( IID_IShape_UWP, IShape_iface ),
+        UWP_QI_D( IID_IListViewBase2_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IListViewBase4_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IListView_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IScrollViewer3_Real_UWP, IStyle_iface ),
+        UWP_QI_DG( IID_IScrollAnchorProvider_UWP, IStyle_iface, QI_GUARD_SCROLL_VIEWER ),
+        UWP_QI_D( IID_IBitmapImage2_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IBitmapImage2_Real_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IBitmapImage3_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IAnimatedVisualPlayer_WinUI, IStyle_iface ),
+        UWP_QI_D( IID_ISelector_UWP, ISelector_iface ),
+        UWP_QI_D( IID_IComboBox_UWP, IComboBox_iface ),
+        UWP_QI_D( IID_IComboBox6_UWP, ISplitView2_iface ),
+        UWP_QI_D( IID_IPivot_UWP, IComboBox_iface ),
+        UWP_QI_D( IID_IPivotItem_UWP, IComboBox_iface ),
+        UWP_QI_D( IID_ICalendarDatePicker_UWP, IComboBox_iface ),
+        UWP_QI_D( IID_IItemsControl_UWP, IItemsControl_iface ),
+        UWP_QI_D( IID_IItemsControl_UWP2, IItemsControl_iface ),
+
+        UWP_QI_D( IID_IDispatcherTimer_UWP, IInspectable_iface ),
+        UWP_QI_D( IID_IStateTriggerBase_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IMarkupExtension_UWP, IStyle_iface ),
+        UWP_QI_D( IID_IStateTriggerBaseProtected_UWP, IStateTrigger_iface ),
+        UWP_QI_D( IID_IUIElement10_UWP, IUIElement10_iface ),
+        UWP_QI_D( IID_IInputScope_UWP, IInputScope_iface ),
+        UWP_QI_D( IID_IInputScopeName_UWP, IInputScopeName_iface ),
+        UWP_QI_D( IID_IXamlRoot_UWP, IXamlRoot_iface ),
+        UWP_QI_D( IID_IXamlRoot_WinUI3, IXamlRoot_WinUI_iface ),
+        UWP_QI_DG( IID_IObservableVector_DO, IObservableVector_iface, QI_GUARD_COLLECTION ),
+        UWP_QI_DG( IID_IObservableVector_ICBE, IObservableVector_iface, QI_GUARD_COLLECTION ),
+        UWP_QI_DG( IID_IVector_DO, IVector_iface, QI_GUARD_COLLECTION ),
+        UWP_QI_DG( IID_IVector_IInspectable_UWP, IVector_iface, QI_GUARD_COLLECTION ),
+        UWP_QI_DG( IID_IVector_MBI, IVector_iface, QI_GUARD_COLLECTION ),
+        UWP_QI_DG( IID_IVector_MFIB, IVector_iface, QI_GUARD_COLLECTION ),
+        UWP_QI_DG( IID_IVector_Transition_UWP, IVector_iface, QI_GUARD_COLLECTION ),
+        UWP_QI_DG( IID_IVector_GradientStop_UWP, IVector_iface, QI_GUARD_COLLECTION ),
+        UWP_QI_DG( IID_IIterable_DO, IIterable_iface, QI_GUARD_COLLECTION ),
+        UWP_QI_DG( IID_IIterable_GradientStop_UWP, IIterable_iface, QI_GUARD_COLLECTION ),
+        UWP_QI_DG( IID_IVectorView_DO, IVectorView_iface, QI_GUARD_COLLECTION ),
+        UWP_QI_DG( IID_IVectorView_GradientStop_UWP, IVectorView_iface, QI_GUARD_COLLECTION ),
+    };
+    g_qi_desc_total += ARRAY_SIZE(uwp_qi_descriptors_tail);
+    for (i = 0; i < ARRAY_SIZE(uwp_qi_descriptors_tail); i++)
+    {
+        const struct uwp_qi_desc *d = &uwp_qi_descriptors_tail[i];
+        qi_map_put( d->iid, d->off, d->alt_off, d->guard, d->flags );
+    }
+    }
     for (k = 0; k < ARRAY_SIZE(IID_IUIE_Extra); k++)
-        QI_ADD( IID_IUIE_Extra[k], IStyle_iface );
+        qi_map_put( &IID_IUIE_Extra[k], offsetof( struct uwp_element, IStyle_iface ), 0,
+                    QI_GUARD_NONE, 0 );
+    g_qi_extra_total = ARRAY_SIZE(IID_IUIE_Extra);
+    return TRUE;
+}
 
-#undef QI_ADD
-#undef QI_ADD_G
-#undef QI_ADD_ALT
-#undef QI_ADD_P
+/* Phase E1 test hooks: inspect the initialized QI map without mutating it.
+ * out slots: [0] occupied slots, [1] empty slots, [2] partial slots,
+ * [3] guarded slots, [4] static descriptor count, [5] IUIE_Extra expansion
+ * count, [6] first-wins duplicate registrations skipped, [7] total probe
+ * steps for all occupied slots, [8] max probe distance, [9] registry size. */
+UINT32 WINAPI uwp_test_xaml_qi_map_stats( UINT64 *out )
+{
+    UINT32 idx, occupied = 0, partial = 0, guarded = 0;
+    UINT64 probe_sum = 0, probe_max = 0;
+
+    InitOnceExecuteOnce( &g_qi_map_once, init_qi_map, NULL, NULL );
+    if (!out) return 0;
+    for (idx = 0; idx < UWP_QI_MAP_SIZE; idx++)
+    {
+        const struct uwp_qi_slot *s = &g_qi_map[idx];
+        UINT32 h, probes = 1;
+
+        if (!(s->flags & UWP_QI_FLAG_OCCUPIED)) continue;
+        occupied++;
+        if (s->flags & UWP_QI_FLAG_PARTIAL) partial++;
+        if (s->guard != QI_GUARD_NONE) guarded++;
+        h = uwp_qi_hash( s->iid.Data1 ) & (UWP_QI_MAP_SIZE - 1);
+        while (h != idx && probes <= UWP_QI_MAP_SIZE) { probes++; h = (h + 1) & (UWP_QI_MAP_SIZE - 1); }
+        probe_sum += probes;
+        if (probes > probe_max) probe_max = probes;
+    }
+    out[0] = occupied;
+    out[1] = UWP_QI_MAP_SIZE - occupied;
+    out[2] = partial;
+    out[3] = guarded;
+    out[4] = g_qi_desc_total;
+    out[5] = g_qi_extra_total;
+    out[6] = g_qi_firstwins_skipped;
+    out[7] = probe_sum;
+    out[8] = probe_max;
+    out[9] = UWP_QI_MAP_SIZE;
+    return 10;
+}
+
+/* Dump occupied slot ordinal (in map index order).  meta: [0] slot index,
+ * [1] off, [2] alt_off, [3] guard, [4] flags, [5] probe distance. */
+BOOL WINAPI uwp_test_xaml_qi_map_slot( UINT32 ordinal, GUID *iid, UINT64 *meta )
+{
+    UINT32 idx, seen = 0;
+
+    InitOnceExecuteOnce( &g_qi_map_once, init_qi_map, NULL, NULL );
+    for (idx = 0; idx < UWP_QI_MAP_SIZE; idx++)
+    {
+        const struct uwp_qi_slot *s = &g_qi_map[idx];
+        UINT32 h, probes = 1;
+
+        if (!(s->flags & UWP_QI_FLAG_OCCUPIED)) continue;
+        if (seen++ != ordinal) continue;
+        if (iid) *iid = s->iid;
+        if (meta)
+        {
+            h = uwp_qi_hash( s->iid.Data1 ) & (UWP_QI_MAP_SIZE - 1);
+            while (h != idx && probes <= UWP_QI_MAP_SIZE) { probes++; h = (h + 1) & (UWP_QI_MAP_SIZE - 1); }
+            meta[0] = idx;
+            meta[1] = s->off;
+            meta[2] = s->alt_off;
+            meta[3] = s->guard;
+            meta[4] = s->flags;
+            meta[5] = probes;
+        }
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* Raw map lookup probe (same hash/partial/linear-probe semantics as QI).
+ * meta (optional): [0] slot index, [1] off, [2] alt_off, [3] guard,
+ * [4] flags, [5] probe distance.  Returns TRUE when an occupied slot matches. */
+BOOL WINAPI uwp_test_xaml_qi_map_lookup( const GUID *iid, UINT64 *meta )
+{
+    UINT32 idx, probes = 1;
+
+    InitOnceExecuteOnce( &g_qi_map_once, init_qi_map, NULL, NULL );
+    if (!iid) return FALSE;
+    idx = uwp_qi_hash( iid->Data1 ) & (UWP_QI_MAP_SIZE - 1);
+    for (;;)
+    {
+        const struct uwp_qi_slot *s = &g_qi_map[idx];
+        if (!(s->flags & UWP_QI_FLAG_OCCUPIED)) return FALSE;
+        if ((s->flags & UWP_QI_FLAG_PARTIAL)
+            ? (s->iid.Data1 == iid->Data1 && s->iid.Data2 == iid->Data2 && s->iid.Data3 == iid->Data3)
+            : IsEqualGUID( &s->iid, iid ))
+        {
+            if (meta)
+            {
+                meta[0] = idx;
+                meta[1] = s->off;
+                meta[2] = s->alt_off;
+                meta[3] = s->guard;
+                meta[4] = s->flags;
+                meta[5] = probes;
+            }
+            return TRUE;
+        }
+        probes++;
+        idx = (idx + 1) & (UWP_QI_MAP_SIZE - 1);
+        if (probes > UWP_QI_MAP_SIZE) return FALSE;
+    }
+}
+
+/* IID_IUIE_Extra expansion entry (all historically map to IStyle_iface). */
+BOOL WINAPI uwp_test_xaml_qi_extra_iid( UINT32 index, GUID *out )
+{
+    if (index >= ARRAY_SIZE(IID_IUIE_Extra)) return FALSE;
+    if (out) *out = IID_IUIE_Extra[index];
     return TRUE;
 }
 
