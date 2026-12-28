@@ -1200,13 +1200,11 @@ void trigger_core_webview2_initialized( struct xaml_element *impl, void *iface )
     }
     if (impl->init_handler && !impl->init_triggered)
     {
-        struct cwv2_args *args = calloc( 1, sizeof(*args) );
+        struct cwv2_args *args = cwv2_args_create();
         struct cwv2_typed_handler *h = (struct cwv2_typed_handler *)impl->init_handler;
         impl->init_triggered = TRUE;
         if (args)
         {
-            args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_args_vtbl );
-            args->ref = 1;
             TRACE( "invoking init_handler %p on WebView %p with args %p\n", impl->init_handler, &impl->IInspectable_iface, args );
             h->lpVtbl->Invoke( h, &impl->IInspectable_iface, &args->IInspectable_iface );
             cwv2_args_Release( &args->IInspectable_iface );

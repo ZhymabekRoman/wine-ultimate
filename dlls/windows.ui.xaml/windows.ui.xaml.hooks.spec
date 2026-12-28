@@ -130,3 +130,6 @@
 @ stdcall uwp_test_xaml_controls_ext_helper(long)
 # test hook: WebView2 bridge/async-profile shell descriptor objects (Phase D10c)
 @ stdcall uwp_test_xaml_wv2_helper(long)
+# test hooks: WebView2 event args/bridge shells and host STA cwv2_args (Phase D10d)
+@ stdcall uwp_test_xaml_wv2_events_helper(long ptr ptr)
+@ stdcall uwp_test_xaml_wv2_host_sta_helper(long)

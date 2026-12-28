@@ -24003,6 +24003,811 @@ static void test_WinrtCoreWv2AsyncProfileQi(void)
     }
 }
 
+/* Phase D10d fake COM/probe fixtures for WebView2 event args, bridge and
+ * host STA CoreWebView2InitializedEventArgs descriptor tests. */
+struct test_d10d_com
+{
+    const void *lpVtbl;
+    LONG refs;
+    LONG addrefs;
+    LONG releases;
+    BOOL last_bool;
+    LONG bool_puts;
+    int intval;
+    UINT64 u64val;
+    void *other;
+    LONG hdr_get_calls;
+    LONG hdr_contains_calls;
+    LONG hdr_set_calls;
+    LONG hdr_remove_calls;
+};
+
+static HRESULT WINAPI test_d10d_com_qi( void *This, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    *out = This;
+    return S_OK;
+}
+static ULONG WINAPI test_d10d_com_addref( void *This )
+{
+    struct test_d10d_com *c = This;
+    c->addrefs++;
+    return InterlockedIncrement( &c->refs );
+}
+static ULONG WINAPI test_d10d_com_release( void *This )
+{
+    struct test_d10d_com *c = This;
+    c->releases++;
+    return InterlockedDecrement( &c->refs );
+}
+static LPWSTR test_d10d_wstrdup( const WCHAR *s )
+{
+    size_t len = lstrlenW( s ) + 1;
+    LPWSTR p = CoTaskMemAlloc( len * sizeof(WCHAR) );
+    if (p) memcpy( p, s, len * sizeof(WCHAR) );
+    return p;
+}
+static HRESULT WINAPI test_d10d_nav_uri( void *This, LPWSTR *out )
+{
+    if (!out) return E_POINTER;
+    *out = test_d10d_wstrdup( L"https://example.test" );
+    return *out ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI test_d10d_req_method( void *This, LPWSTR *out )
+{
+    if (!out) return E_POINTER;
+    *out = test_d10d_wstrdup( L"GET" );
+    return *out ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI test_d10d_bool_true( void *This, BOOL *out )
+{
+    if (!out) return E_POINTER;
+    *out = TRUE;
+    return S_OK;
+}
+static HRESULT WINAPI test_d10d_bool_false( void *This, BOOL *out )
+{
+    if (!out) return E_POINTER;
+    *out = FALSE;
+    return S_OK;
+}
+static HRESULT WINAPI test_d10d_cancel_get( void *This, BOOL *out )
+{
+    struct test_d10d_com *c = This;
+    if (!out) return E_POINTER;
+    *out = c->last_bool;
+    return S_OK;
+}
+static HRESULT WINAPI test_d10d_cancel_put( void *This, BOOL val )
+{
+    struct test_d10d_com *c = This;
+    c->last_bool = val ? TRUE : FALSE;
+    c->bool_puts++;
+    return S_OK;
+}
+static HRESULT WINAPI test_d10d_nav_id( void *This, UINT64 *out )
+{
+    struct test_d10d_com *c = This;
+    if (!out) return E_POINTER;
+    *out = c->u64val;
+    return S_OK;
+}
+static HRESULT WINAPI test_d10d_web_error( void *This, int *out )
+{
+    struct test_d10d_com *c = This;
+    if (!out) return E_POINTER;
+    *out = c->intval;
+    return S_OK;
+}
+static HRESULT WINAPI test_d10d_headers_get( void *This, const WCHAR *name, LPWSTR *out )
+{
+    struct test_d10d_com *c = This;
+    c->hdr_get_calls++;
+    if (!out) return E_POINTER;
+    *out = test_d10d_wstrdup( L"header-value" );
+    return *out ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI test_d10d_headers_contains( void *This, const WCHAR *name, BOOL *out )
+{
+    struct test_d10d_com *c = This;
+    c->hdr_contains_calls++;
+    if (!out) return E_POINTER;
+    *out = TRUE;
+    return S_OK;
+}
+static HRESULT WINAPI test_d10d_headers_set( void *This, const WCHAR *name, const WCHAR *val )
+{
+    struct test_d10d_com *c = This;
+    c->hdr_set_calls++;
+    c->last_bool = TRUE;
+    return S_OK;
+}
+static HRESULT WINAPI test_d10d_headers_remove( void *This, const WCHAR *name )
+{
+    struct test_d10d_com *c = This;
+    c->hdr_remove_calls++;
+    return S_OK;
+}
+static HRESULT WINAPI test_d10d_req_get_headers( void *This, void **out )
+{
+    struct test_d10d_com *c = This;
+    struct test_d10d_com *other = c->other;
+    if (!out) return E_POINTER;
+    *out = other;
+    if (other) test_d10d_com_addref( other );
+    return other ? S_OK : E_FAIL;
+}
+static HRESULT WINAPI test_d10d_wrr_get_request( void *This, void **out )
+{
+    struct test_d10d_com *c = This;
+    struct test_d10d_com *other = c->other;
+    if (!out) return E_POINTER;
+    *out = other;
+    if (other) test_d10d_com_addref( other );
+    return other ? S_OK : E_FAIL;
+}
+static HRESULT WINAPI test_d10d_wrr_resctx( void *This, int *out )
+{
+    struct test_d10d_com *c = This;
+    if (!out) return E_POINTER;
+    *out = c->intval;
+    return S_OK;
+}
+
+static const void *test_d10d_navstart_com_vtbl[128] =
+{
+    [0] = test_d10d_com_qi, [1] = test_d10d_com_addref, [2] = test_d10d_com_release,
+    [3] = test_d10d_nav_uri, [4] = test_d10d_bool_true, [5] = test_d10d_bool_false,
+    [7] = test_d10d_cancel_get, [8] = test_d10d_cancel_put, [9] = test_d10d_nav_id,
+};
+static const void *test_d10d_navcomp_com_vtbl[128] =
+{
+    [0] = test_d10d_com_qi, [1] = test_d10d_com_addref, [2] = test_d10d_com_release,
+    [3] = test_d10d_bool_true, [4] = test_d10d_web_error, [5] = test_d10d_nav_id,
+};
+static const void *test_d10d_headers_com_vtbl[128] =
+{
+    [0] = test_d10d_com_qi, [1] = test_d10d_com_addref, [2] = test_d10d_com_release,
+    [3] = test_d10d_headers_get, [5] = test_d10d_headers_contains,
+    [6] = test_d10d_headers_set, [7] = test_d10d_headers_remove,
+};
+static const void *test_d10d_req_com_vtbl[128] =
+{
+    [0] = test_d10d_com_qi, [1] = test_d10d_com_addref, [2] = test_d10d_com_release,
+    [3] = test_d10d_nav_uri, [5] = test_d10d_req_method, [9] = test_d10d_req_get_headers,
+};
+static const void *test_d10d_wrr_evargs_com_vtbl[128] =
+{
+    [0] = test_d10d_com_qi, [1] = test_d10d_com_addref, [2] = test_d10d_com_release,
+    [3] = test_d10d_wrr_get_request, [7] = test_d10d_wrr_resctx,
+};
+
+static const GUID *test_d10d_g_expect_args_iid;
+static const GUID *test_d10d_g_bogus_iid;
+static const void *test_d10d_g_static_arg_vtbl;
+static struct test_d10d_com *test_d10d_g_fake_com;
+static WCHAR test_d10d_g_rcn_buf[128];
+
+struct test_d10d_typed_handler
+{
+    const void *lpVtbl;
+    LONG refs;
+    LONG addrefs;
+    LONG releases;
+    LONG invokes;
+    void *seen_sender;
+    void *seen_args;
+    const void *seen_args_vtbl;
+    int vtbl_equal_static;
+    int vtbl_distinct_static;
+    HRESULT qi_own_hr;
+    void *qi_own_face;
+    HRESULT qi_bogus_hr;
+    void *qi_bogus_face;
+    HRESULT iids_hr;
+    ULONG iids_count;
+    IID iids_first;
+    HRESULT rcn_hr;
+    HRESULT tl_hr;
+    TrustLevel tl_level;
+    ULONG args_addref;
+    ULONG args_release;
+    LONG com_refs_at_invoke;
+    LONG com_addrefs_at_invoke;
+};
+
+static HRESULT WINAPI test_d10d_handler_qi( void *This, REFIID iid, void **out )
+{
+    if (!out) return E_POINTER;
+    *out = This;
+    return S_OK;
+}
+static ULONG WINAPI test_d10d_handler_addref( void *This )
+{
+    struct test_d10d_typed_handler *h = This;
+    h->addrefs++;
+    return InterlockedIncrement( &h->refs );
+}
+static ULONG WINAPI test_d10d_handler_release( void *This )
+{
+    struct test_d10d_typed_handler *h = This;
+    h->releases++;
+    return InterlockedDecrement( &h->refs );
+}
+static HRESULT WINAPI test_d10d_handler_invoke( void *This, void *sender, void *args )
+{
+    struct test_d10d_typed_handler *h = This;
+    const struct test_winui_ev_vtbl *avt;
+    const void *raw;
+    void *face = (void *)0xdeadbeef;
+    HSTRING name = NULL;
+    const WCHAR *rn;
+    TrustLevel tl = (TrustLevel)-1;
+
+    InterlockedIncrement( &h->invokes );
+    h->seen_sender = sender;
+    h->seen_args = args;
+    if (!args) return S_OK;
+    raw = *(const void * const *)args;
+    avt = *(const struct test_winui_ev_vtbl * const *)args;
+    h->seen_args_vtbl = raw;
+    h->vtbl_distinct_static = test_d10d_g_static_arg_vtbl && raw != test_d10d_g_static_arg_vtbl;
+    h->vtbl_equal_static = test_d10d_g_static_arg_vtbl &&
+        !memcmp( raw, test_d10d_g_static_arg_vtbl, 256 * sizeof(void *) );
+    h->qi_own_hr = avt->QueryInterface( args, test_d10d_g_expect_args_iid, &face );
+    h->qi_own_face = face;
+    if (SUCCEEDED( h->qi_own_hr ) && face) avt->Release( face );
+    face = (void *)0xdeadbeef;
+    h->qi_bogus_hr = avt->QueryInterface( args, test_d10d_g_bogus_iid, &face );
+    h->qi_bogus_face = face;
+    {
+        IID *iids = NULL;
+        h->iids_hr = avt->GetIids( args, &h->iids_count, &iids );
+        if (iids)
+        {
+            h->iids_first = *iids;
+            CoTaskMemFree( iids );
+        }
+    }
+    h->rcn_hr = avt->GetRuntimeClassName( args, &name );
+    rn = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    if (rn) lstrcpynW( test_d10d_g_rcn_buf, rn, ARRAY_SIZE( test_d10d_g_rcn_buf ) );
+    if (name) WindowsDeleteString( name );
+    h->tl_hr = avt->GetTrustLevel( args, &tl );
+    h->tl_level = tl;
+    h->args_addref = avt->AddRef( args );
+    h->args_release = avt->Release( args );
+    if (test_d10d_g_fake_com)
+    {
+        h->com_refs_at_invoke = test_d10d_g_fake_com->refs;
+        h->com_addrefs_at_invoke = test_d10d_g_fake_com->addrefs;
+    }
+    return S_OK;
+}
+static const void *test_d10d_handler_vtbl[4] =
+{
+    test_d10d_handler_qi, test_d10d_handler_addref, test_d10d_handler_release, test_d10d_handler_invoke,
+};
+
+/* Phase D10d: WebView2 event args wrappers and COM event-handler bridge run
+ * QI/refcount/destroy through trailing flat winrt_object.h descriptors.
+ * Pins QI arm order incl per-instance IID + standard arms + rejects, shared
+ * cwv2_GetIids/GetRuntimeClassName/GetTrustLevel quirks, 256-slot heap-dup
+ * vtbl ownership/lifetime (bridge Invoke path) vs the static-vtbl
+ * request/headers/deferral sub-wrappers, COM args AddRef/Release ownership and
+ * the bridge 4-slot heap vtbl catch-all QI/free paths. */
+static void test_WinrtCoreWv2EventArgsQi(void)
+{
+    static const GUID IID_ICoreWebView2NavigationStartingEventArgs_rt_t =
+        { 0x548d23d3, 0xfea3, 0x5616, { 0xbd, 0x05, 0xae, 0x08, 0x06, 0x6c, 0x86, 0xd3 } };
+    static const GUID IID_ICoreWebView2NavigationCompletedEventArgs_rt_t =
+        { 0x4865e238, 0x036a, 0x5664, { 0x95, 0xa3, 0x44, 0x7e, 0xc4, 0x4c, 0xf4, 0x98 } };
+    static const GUID IID_ICoreWebView2WebMessageReceivedEventArgs_rt_t =
+        { 0xeb066159, 0xb725, 0x5d5b, { 0xad, 0xc8, 0xf5, 0xd7, 0xb9, 0x29, 0x03, 0x04 } };
+    static const GUID IID_ICoreWebView2WebResourceRequestedEventArgs_rt_t =
+        { 0x577f1fc4, 0xc943, 0x54a9, { 0x97, 0x00, 0xbd, 0x46, 0x9b, 0x48, 0xbd, 0x41 } };
+    static const GUID IID_ICoreWebView2DOMContentLoadedEventArgs_rt_t =
+        { 0xc474d0a3, 0x24ac, 0x59fc, { 0xb7, 0x8b, 0xda, 0x75, 0x62, 0xa6, 0xa0, 0x52 } };
+    static const GUID IID_ICoreWebView2ContextMenuRequestedEventArgs_rt_t =
+        { 0xd77bdd8c, 0x9b3e, 0x596e, { 0xae, 0x80, 0x32, 0x0c, 0x0d, 0xf4, 0xec, 0xbc } };
+    static const GUID IID_ICoreWebView2ProcessFailedEventArgs_rt_t =
+        { 0x25a8f8c9, 0xd944, 0x539d, { 0xaf, 0xa3, 0x24, 0x17, 0x2b, 0x48, 0xef, 0x47 } };
+    static const GUID IID_ICoreWebView2HttpRequestHeaders_rt_t =
+        { 0xdc2226c7, 0x3515, 0x55bb, { 0xbc, 0xb2, 0x57, 0xb7, 0x8f, 0x86, 0xb9, 0x1d } };
+    static const GUID IID_ICoreWebView2WebResourceRequest_rt_t =
+        { 0x5c742259, 0x67d2, 0x5df2, { 0x83, 0x82, 0x0f, 0x20, 0x1b, 0x4d, 0x71, 0x97 } };
+    static const GUID IID_ICoreWebView2Deferral_rt_t =
+        { 0x8d5284e5, 0x3376, 0x5c3c, { 0x9c, 0x05, 0x3d, 0x85, 0x3f, 0x99, 0x5b, 0x3a } };
+    static const GUID IID_ICoreWebView2_t =
+        { 0x3a3f559a, 0xe5e9, 0x5338, { 0xbb, 0x67, 0x4e, 0xb0, 0x50, 0x4a, 0x4f, 0x14 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID bogus_wv2_d10d_iid =
+        { 0x1c7f4a62, 0xd03b, 0x4e89, { 0x9a, 0x52, 0x77, 0x10, 0x84, 0xc6, 0xfb, 0x3d } };
+    typedef void * (WINAPI *p_events_fn)( long, void *, void * );
+    typedef void * (WINAPI *p_wv2_fn)( long );
+    typedef HRESULT (WINAPI *get_str_fn)( void *, HSTRING * );
+    typedef HRESULT (WINAPI *get_bool_fn)( void *, boolean * );
+    typedef HRESULT (WINAPI *put_bool_fn)( void *, boolean );
+    typedef HRESULT (WINAPI *get_u64_fn)( void *, UINT64 * );
+    typedef HRESULT (WINAPI *get_int_fn)( void *, int * );
+    typedef HRESULT (WINAPI *hr_void_fn)( void * );
+    typedef HRESULT (WINAPI *hdr_get_fn)( void *, HSTRING, HSTRING * );
+    typedef HRESULT (WINAPI *hdr_contains_fn)( void *, HSTRING, boolean * );
+    typedef HRESULT (WINAPI *hdr_set_fn)( void *, HSTRING, HSTRING );
+    typedef HRESULT (WINAPI *hdr_remove_fn)( void *, HSTRING );
+    typedef HRESULT (WINAPI *get_obj_fn)( void *, void ** );
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    p_events_fn p_events = NULL;
+    p_wv2_fn p_wv2 = NULL;
+    const struct test_winui_ev_vtbl *vt, *vt2, *fvt;
+    const void * const *raw, * const *raw2, *src;
+    struct test_d10d_com fcom = { 0 }, hcom = { 0 }, rcom = { 0 }, ecom = { 0 }, hcom2 = { 0 }, rcom2 = { 0 };
+    struct test_d10d_typed_handler handler = { 0 };
+    void *obj, *obj2, *wrap, *owner, *bridge, *face;
+    ULONG added, rel;
+    HRESULT hr;
+    const void *src_loop[6];
+    const GUID *iid_loop_g[6];
+    ULONG i;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_events = (p_events_fn)GetProcAddress( hmod, "uwp_test_xaml_wv2_events_helper" );
+    p_wv2 = (p_wv2_fn)GetProcAddress( hmod, "uwp_test_xaml_wv2_helper" );
+    ok( !!p_events && !!p_wv2, "wv2 event hooks exported %p %p\n", (void *)p_events, (void *)p_wv2 );
+    if (!p_events || !p_wv2) return;
+
+    /* ---- event-args wrappers: QI arms/rejects, heap-dup vtbl ownership ---- */
+    fcom.lpVtbl = test_d10d_navstart_com_vtbl;
+    fcom.refs = 1; fcom.u64val = 42;
+    obj = p_events( 0, &fcom, NULL );
+    obj2 = p_events( 0, &fcom, NULL );
+    ok( obj && obj2 && obj != obj2, "navstart args %p %p\n", obj, obj2 );
+    if (!obj || !obj2) return;
+    ok( fcom.addrefs == 2 && fcom.refs == 3, "navstart com addref %ld refs %ld\n", fcom.addrefs, fcom.refs );
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    vt2 = *(const struct test_winui_ev_vtbl * const *)obj2;
+    raw = *(const void * const * const *)obj;
+    raw2 = *(const void * const * const *)obj2;
+    src = p_events( 30, NULL, NULL );
+    ok( src && vt && vt2 && raw && raw2 && raw != src && raw2 != src && raw != raw2 &&
+        !memcmp( raw, raw2, 256 * sizeof(*raw) ) && !memcmp( raw, src, 256 * sizeof(*raw) ),
+        "navstart args heap-dup vtbl distinct/identical %p %p src %p\n",
+        (const void *)raw, (const void *)raw2, src );
+    ok( raw[0] == (const void *)vt->QueryInterface &&
+        raw[1] == (const void *)vt->AddRef &&
+        raw[2] == (const void *)vt->Release &&
+        raw[6] != raw[255] && raw[10] != raw[255] && raw[13] == raw[255],
+        "navstart args vtbl slot mapping\n" );
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "evargs IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "evargs IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "evargs IAgileObject" );
+    test_winui_ev_check_qi( vt, obj, &IID_ICoreWebView2NavigationStartingEventArgs_rt_t, obj, "evargs own iid" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "evargs tracker reject" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_t, "evargs tracker target reject" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IWeakReferenceSource_t, "evargs weak reject" );
+    test_winui_ev_check_no_iid( vt, obj, &bogus_wv2_d10d_iid, "evargs bogus reject" );
+    test_b2a_check_null_out( vt, obj, "evargs" );
+    test_b2a_check_one_iid( vt, obj, &IID_ICoreWebView2_t, "evargs shared GetIids quirk" );
+    test_b2a_check_rcn( vt, obj, L"Microsoft.Web.WebView2.Core.CoreWebView", "evargs shared RCN quirk" );
+    test_b2a_check_tl( vt, obj, "evargs" );
+    {
+        HSTRING uri = NULL;
+        const WCHAR *u;
+        boolean b = 1;
+        boolean cancel = 1;
+        UINT64 navid = 0;
+        hr = ((get_str_fn)raw[6])( obj, &uri );
+        u = uri ? WindowsGetStringRawBuffer( uri, NULL ) : NULL;
+        ok( hr == S_OK && u && !wcscmp( u, L"https://example.test" ), "evargs Uri hr %#lx %s\n", hr, debugstr_w( u ) );
+        if (uri) WindowsDeleteString( uri );
+        hr = ((get_bool_fn)raw[7])( obj, &b );
+        ok( hr == S_OK && b == 1, "evargs IsUserInitiated hr %#lx b %d\n", hr, b );
+        hr = ((get_bool_fn)raw[8])( obj, &b );
+        ok( hr == S_OK && b == 0, "evargs IsRedirected hr %#lx b %d\n", hr, b );
+        hr = ((get_bool_fn)raw[10])( obj, &cancel );
+        ok( hr == S_OK && cancel == 0, "evargs Cancel get hr %#lx c %d\n", hr, cancel );
+        hr = ((put_bool_fn)raw[11])( obj, 1 );
+        ok( hr == S_OK && fcom.last_bool == TRUE && fcom.bool_puts == 1, "evargs Cancel put hr %#lx\n", hr );
+        hr = ((get_u64_fn)raw[12])( obj, &navid );
+        ok( hr == S_OK && navid == 42, "evargs NavigationId hr %#lx id %llu\n", hr, (unsigned long long)navid );
+    }
+    added = vt->AddRef( obj );
+    ok( added == 2, "evargs AddRef %lu\n", added );
+    rel = vt->Release( obj );
+    ok( rel == 1, "evargs Release %lu\n", rel );
+    rel = vt->Release( obj );
+    ok( rel == 0, "evargs final Release %lu\n", rel );
+    rel = vt2->Release( obj2 );
+    ok( rel == 0, "evargs2 final Release %lu\n", rel );
+    ok( fcom.releases == 2 && fcom.refs == 1, "evargs destroy releases com %ld refs %ld\n",
+        fcom.releases, fcom.refs );
+
+    /* ---- remaining event arg types: own IID + distinct heap-dup vtbls ---- */
+    iid_loop_g[0] = &IID_ICoreWebView2NavigationCompletedEventArgs_rt_t;
+    iid_loop_g[1] = &IID_ICoreWebView2WebMessageReceivedEventArgs_rt_t;
+    iid_loop_g[2] = &IID_ICoreWebView2DOMContentLoadedEventArgs_rt_t;
+    iid_loop_g[3] = &IID_ICoreWebView2WebResourceRequestedEventArgs_rt_t;
+    iid_loop_g[4] = &IID_ICoreWebView2ProcessFailedEventArgs_rt_t;
+    iid_loop_g[5] = &IID_ICoreWebView2ContextMenuRequestedEventArgs_rt_t;
+    src_loop[0] = p_events( 31, NULL, NULL ); src_loop[1] = p_events( 32, NULL, NULL );
+    src_loop[2] = p_events( 33, NULL, NULL ); src_loop[3] = p_events( 34, NULL, NULL );
+    src_loop[4] = p_events( 35, NULL, NULL ); src_loop[5] = p_events( 36, NULL, NULL );
+    for (i = 0; i < 6; i++)
+    {
+        obj = p_events( 1 + i, NULL, NULL );
+        ok( !!obj, "event args kind %lu %p\n", (unsigned long)i, obj );
+        if (!obj) continue;
+        vt = *(const struct test_winui_ev_vtbl * const *)obj;
+        raw = *(const void * const * const *)obj;
+        ok( src_loop[i] && raw != src_loop[i] &&
+            !memcmp( raw, src_loop[i], 256 * sizeof(*raw) ),
+            "args kind %lu heap-dup vtbl %p src %p\n", (unsigned long)i, (const void *)raw, src_loop[i] );
+        test_winui_ev_check_qi( vt, obj, iid_loop_g[i], obj, "args own iid" );
+        test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "args tracker reject" );
+        test_winui_ev_check_no_iid( vt, obj, &bogus_wv2_d10d_iid, "args bogus reject" );
+        rel = vt->Release( obj );
+        ok( rel == 0, "args kind %lu release %lu\n", (unsigned long)i, rel );
+    }
+
+    /* ---- navcomp / procfail COM slot calls ---- */
+    {
+        struct test_d10d_com ncom = { 0 };
+        ncom.lpVtbl = test_d10d_navcomp_com_vtbl; ncom.refs = 0; ncom.intval = 7; ncom.u64val = 99;
+        obj = p_events( 1, &ncom, NULL );
+        ok( !!obj, "navcomp args %p\n", obj );
+        if (obj)
+        {
+            vt = *(const struct test_winui_ev_vtbl * const *)obj;
+            raw = *(const void * const * const *)obj;
+            boolean okb = 0;
+            int status = -1;
+            UINT64 id = 0;
+            hr = ((get_bool_fn)raw[6])( obj, &okb );
+            ok( hr == S_OK && okb == 1, "navcomp IsSuccess hr %#lx b %d\n", hr, okb );
+            hr = ((get_int_fn)raw[7])( obj, &status );
+            ok( hr == S_OK && status == 7, "navcomp WebErrorStatus hr %#lx s %d\n", hr, status );
+            hr = ((get_u64_fn)raw[8])( obj, &id );
+            ok( hr == S_OK && id == 99, "navcomp NavigationId hr %#lx id %llu\n", hr, (unsigned long long)id );
+            ok( vt->Release( obj ) == 0, "navcomp release\n" );
+            ok( ncom.releases == 1 && ncom.refs == 0, "navcomp com released %ld %ld\n", ncom.releases, ncom.refs );
+        }
+    }
+
+    /* ---- headers sub-wrapper: static vtbl, owns + releases COM args ---- */
+    hcom.lpVtbl = test_d10d_headers_com_vtbl;
+    hcom.refs = 1;
+    wrap = p_events( 10, &hcom, NULL );
+    ok( !!wrap, "headers wrapper %p\n", wrap );
+    if (wrap)
+    {
+        HSTRING name = NULL, val = NULL;
+        boolean has = 0;
+        const WCHAR *v;
+        vt = *(const struct test_winui_ev_vtbl * const *)wrap;
+        raw = *(const void * const * const *)wrap;
+        src = p_events( 37, NULL, NULL );
+        ok( src && raw == src, "headers wrapper static vtbl %p src %p\n", (const void *)raw, src );
+        test_winui_ev_check_qi( vt, wrap, &IID_IUnknown, wrap, "headers IUnknown" );
+        test_winui_ev_check_qi( vt, wrap, &IID_IAgileObject, wrap, "headers IAgileObject" );
+        test_winui_ev_check_qi( vt, wrap, &IID_ICoreWebView2HttpRequestHeaders_rt_t, wrap, "headers own iid" );
+        test_winui_ev_check_no_iid( vt, wrap, &IID_IReferenceTrackerTarget_t, "headers tracker reject" );
+        test_winui_ev_check_no_iid( vt, wrap, &IID_IWeakReferenceSource_t, "headers weak reject" );
+        test_winui_ev_check_no_iid( vt, wrap, &bogus_wv2_d10d_iid, "headers bogus reject" );
+        test_b2a_check_null_out( vt, wrap, "headers" );
+        test_b2a_check_one_iid( vt, wrap, &IID_ICoreWebView2_t, "headers shared GetIids quirk" );
+        WindowsCreateString( L"X-Test", 6, &name );
+        hr = ((hdr_get_fn)raw[6])( wrap, name, &val );
+        v = val ? WindowsGetStringRawBuffer( val, NULL ) : NULL;
+        ok( hr == S_OK && v && !wcscmp( v, L"header-value" ) && hcom.hdr_get_calls == 1,
+            "headers GetHeader hr %#lx val %s calls %ld\n", hr, debugstr_w( v ), hcom.hdr_get_calls );
+        if (val) WindowsDeleteString( val );
+        hr = ((hdr_contains_fn)raw[8])( wrap, name, &has );
+        ok( hr == S_OK && has == 1 && hcom.hdr_contains_calls == 1, "headers Contains hr %#lx has %d\n", hr, has );
+        hr = ((hdr_set_fn)raw[9])( wrap, name, name );
+        ok( hr == S_OK && hcom.hdr_set_calls == 1, "headers SetHeader hr %#lx calls %ld\n", hr, hcom.hdr_set_calls );
+        hr = ((hdr_remove_fn)raw[10])( wrap, name );
+        ok( hr == S_OK && hcom.hdr_remove_calls == 1, "headers RemoveHeader hr %#lx calls %ld\n", hr, hcom.hdr_remove_calls );
+        WindowsDeleteString( name );
+        rel = vt->Release( wrap );
+        ok( rel == 0, "headers wrapper final release %lu\n", rel );
+        ok( hcom.releases == 1 && hcom.refs == 0, "headers com released %ld refs %ld\n", hcom.releases, hcom.refs );
+    }
+
+    /* ---- request sub-wrapper: static vtbl, own slots, headers wrap ---- */
+    rcom.lpVtbl = test_d10d_req_com_vtbl;
+    rcom.refs = 1;
+    hcom2.lpVtbl = test_d10d_headers_com_vtbl;
+    hcom2.refs = 1;
+    rcom.other = &hcom2;
+    wrap = p_events( 11, &rcom, NULL );
+    ok( !!wrap, "req wrapper %p\n", wrap );
+    if (wrap)
+    {
+        HSTRING uri = NULL, meth = NULL;
+        const WCHAR *u, *m;
+        void *content = (void *)0xdeadbeef;
+        void *hdr = NULL;
+        vt = *(const struct test_winui_ev_vtbl * const *)wrap;
+        raw = *(const void * const * const *)wrap;
+        src = p_events( 38, NULL, NULL );
+        ok( src && raw == src, "req wrapper static vtbl %p src %p\n", (const void *)raw, src );
+        test_winui_ev_check_qi( vt, wrap, &IID_ICoreWebView2WebResourceRequest_rt_t, wrap, "req own iid" );
+        test_winui_ev_check_no_iid( vt, wrap, &IID_IReferenceTracker_wine, "req tracker reject" );
+        test_winui_ev_check_no_iid( vt, wrap, &bogus_wv2_d10d_iid, "req bogus reject" );
+        hr = ((get_str_fn)raw[6])( wrap, &uri );
+        u = uri ? WindowsGetStringRawBuffer( uri, NULL ) : NULL;
+        ok( hr == S_OK && u && !wcscmp( u, L"https://example.test" ), "req Uri hr %#lx %s\n", hr, debugstr_w( u ) );
+        if (uri) WindowsDeleteString( uri );
+        hr = ((get_str_fn)raw[8])( wrap, &meth );
+        m = meth ? WindowsGetStringRawBuffer( meth, NULL ) : NULL;
+        ok( hr == S_OK && m && !wcscmp( m, L"GET" ), "req Method hr %#lx %s\n", hr, debugstr_w( m ) );
+        if (meth) WindowsDeleteString( meth );
+        hr = ((get_obj_fn)raw[10])( wrap, &content );
+        ok( hr == S_OK && content == NULL, "req Content hr %#lx %p\n", hr, content );
+        hr = ((get_obj_fn)raw[12])( wrap, &hdr );
+        ok( hr == S_OK && hdr != NULL, "req Headers hr %#lx hdr %p\n", hr, hdr );
+        if (hdr && SUCCEEDED( hr ))
+        {
+            fvt = *(const struct test_winui_ev_vtbl * const *)hdr;
+            raw2 = *(const void * const * const *)hdr;
+            src = p_events( 37, NULL, NULL );
+            ok( raw2 == src && hcom2.refs == 2 && hcom2.addrefs == 1,
+                "req headers sub-wrap static vtbl/com refs %p %ld\n", (const void *)raw2, hcom2.refs );
+            test_winui_ev_check_qi( fvt, hdr, &IID_ICoreWebView2HttpRequestHeaders_rt_t, hdr, "sub headers own iid" );
+            rel = fvt->Release( hdr );
+            ok( rel == 0 && hcom2.refs == 1 && hcom2.releases == 1,
+                "req headers sub-wrap release %lu refs %ld\n", rel, hcom2.refs );
+        }
+        rel = vt->Release( wrap );
+        ok( rel == 0 && rcom.refs == 0 && rcom.releases == 1,
+            "req wrapper final release %lu com refs %ld\n", rel, rcom.refs );
+    }
+
+    /* ---- deferral sub-wrapper: static vtbl, NULL COM args ---- */
+    wrap = p_events( 12, NULL, NULL );
+    ok( !!wrap, "deferral wrapper %p\n", wrap );
+    if (wrap)
+    {
+        vt = *(const struct test_winui_ev_vtbl * const *)wrap;
+        raw = *(const void * const * const *)wrap;
+        src = p_events( 39, NULL, NULL );
+        ok( src && raw == src, "deferral wrapper static vtbl %p src %p\n", (const void *)raw, src );
+        test_winui_ev_check_qi( vt, wrap, &IID_ICoreWebView2Deferral_rt_t, wrap, "deferral own iid" );
+        test_winui_ev_check_qi( vt, wrap, &IID_IUnknown, wrap, "deferral IUnknown" );
+        test_winui_ev_check_no_iid( vt, wrap, &bogus_wv2_d10d_iid, "deferral bogus reject" );
+        hr = ((hr_void_fn)raw[6])( wrap );
+        ok( hr == S_OK, "deferral Complete hr %#lx\n", hr );
+        rel = vt->Release( wrap );
+        ok( rel == 0, "deferral wrapper final release %lu\n", rel );
+    }
+
+    /* ---- WebResourceRequested event args: wrapper creation via slots ---- */
+    ecom.lpVtbl = test_d10d_wrr_evargs_com_vtbl;
+    ecom.refs = 1; ecom.intval = 7;
+    rcom2.lpVtbl = test_d10d_req_com_vtbl;
+    rcom2.refs = 1;
+    ecom.other = &rcom2;
+    obj = p_events( 4, &ecom, NULL );
+    ok( !!obj, "wrr evargs %p\n", obj );
+    if (obj)
+    {
+        void *req = NULL, *def = NULL;
+        int ctx = -1;
+        vt = *(const struct test_winui_ev_vtbl * const *)obj;
+        raw = *(const void * const * const *)obj;
+        src = p_events( 34, NULL, NULL );
+        ok( src && raw != src && !memcmp( raw, src, 256 * sizeof(*raw) ),
+            "wrr evargs heap-dup vtbl %p src %p\n", (const void *)raw, src );
+        test_winui_ev_check_qi( vt, obj, &IID_ICoreWebView2WebResourceRequestedEventArgs_rt_t, obj, "wrr evargs own iid" );
+        test_winui_ev_check_no_iid( vt, obj, &bogus_wv2_d10d_iid, "wrr evargs bogus reject" );
+        hr = ((get_obj_fn)raw[6])( obj, &req );
+        ok( hr == S_OK && req != NULL, "wrr get_Request hr %#lx req %p\n", hr, req );
+        if (req && SUCCEEDED( hr ))
+        {
+            fvt = *(const struct test_winui_ev_vtbl * const *)req;
+            raw2 = *(const void * const * const *)req;
+            src = p_events( 38, NULL, NULL );
+            ok( raw2 == src && rcom2.refs == 2 && rcom2.addrefs == 1,
+                "wrr req sub-wrap static vtbl/refs %p %ld\n", (const void *)raw2, rcom2.refs );
+            test_winui_ev_check_qi( fvt, req, &IID_ICoreWebView2WebResourceRequest_rt_t, req, "wrr req own iid" );
+            rel = fvt->Release( req );
+            ok( rel == 0 && rcom2.refs == 1 && rcom2.releases == 1,
+                "wrr req sub-wrap release %lu refs %ld\n", rel, rcom2.refs );
+        }
+        hr = ((get_obj_fn)raw[9])( obj, &def );
+        ok( hr == S_OK && def != NULL, "wrr GetDeferral hr %#lx def %p\n", hr, def );
+        if (def && SUCCEEDED( hr ))
+        {
+            fvt = *(const struct test_winui_ev_vtbl * const *)def;
+            raw2 = *(const void * const * const *)def;
+            src = p_events( 39, NULL, NULL );
+            ok( raw2 == src, "wrr deferral sub-wrap static vtbl %p %p\n", (const void *)raw2, src );
+            test_winui_ev_check_qi( fvt, def, &IID_ICoreWebView2Deferral_rt_t, def, "wrr deferral own iid" );
+            rel = fvt->Release( def );
+            ok( rel == 0, "wrr deferral sub-wrap release %lu\n", rel );
+        }
+        hr = ((get_int_fn)raw[10])( obj, &ctx );
+        ok( hr == S_OK && ctx == 7, "wrr ResourceContext hr %#lx ctx %d\n", hr, ctx );
+        rel = vt->Release( obj );
+        ok( rel == 0 && ecom.refs == 1 && ecom.releases == 1 && ecom.addrefs == 1,
+            "wrr evargs release %lu com refs %ld\n", rel, ecom.refs );
+    }
+
+    /* ---- COM event-handler bridge: catch-all QI, 4-slot heap vtbl,
+     *      Invoke creates per-instance heap-dup args vtbl + com args ref ---- */
+    owner = p_wv2( 10 );
+    ok( !!owner, "wv2 core owner %p\n", owner );
+    if (owner)
+    {
+        struct test_d10d_com invoke_com = { 0 };
+        HRESULT (WINAPI *bqi)( void *, REFIID, void ** );
+        ULONG (WINAPI *badd)( void * );
+        ULONG (WINAPI *brel)( void * );
+        HRESULT (WINAPI *binv)( void *, void *, void * );
+
+        invoke_com.lpVtbl = test_d10d_navstart_com_vtbl;
+        invoke_com.refs = 1;
+        handler.lpVtbl = test_d10d_handler_vtbl;
+        handler.refs = 1;
+        test_d10d_g_expect_args_iid = &IID_ICoreWebView2NavigationStartingEventArgs_rt_t;
+        test_d10d_g_bogus_iid = &bogus_wv2_d10d_iid;
+        test_d10d_g_static_arg_vtbl = p_events( 30, NULL, NULL );
+        test_d10d_g_fake_com = &invoke_com;
+        bridge = p_events( 20, owner, &handler );
+        ok( !!bridge, "event bridge %p\n", bridge );
+        if (bridge)
+        {
+            raw = *(const void * const * const *)bridge;
+            ok( raw && raw[0] && raw[1] && raw[2] && raw[3],
+                "bridge 4-slot heap vtbl %p\n", (const void *)raw );
+            bqi = (HRESULT (WINAPI *)( void *, REFIID, void ** ))raw[0];
+            badd = (ULONG (WINAPI *)( void * ))raw[1];
+            brel = (ULONG (WINAPI *)( void * ))raw[2];
+            binv = (HRESULT (WINAPI *)( void *, void *, void * ))raw[3];
+            ok( handler.refs == 2 && handler.addrefs == 1, "bridge addref handler %ld\n", handler.refs );
+            face = (void *)0xdeadbeef;
+            hr = bqi( bridge, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == bridge, "bridge QI IUnknown hr %#lx %p\n", hr, face );
+            if (hr == S_OK && face) ok( brel( face ) == 1, "bridge QI IUnknown balance\n" );
+            face = (void *)0xdeadbeef;
+            hr = bqi( bridge, &bogus_wv2_d10d_iid, &face );
+            ok( hr == S_OK && face == bridge, "bridge catch-all bogus hr %#lx %p\n", hr, face );
+            if (hr == S_OK && face) ok( brel( face ) == 1, "bridge QI bogus balance\n" );
+            face = (void *)0xdeadbeef;
+            hr = bqi( bridge, &IID_IReferenceTracker_wine, &face );
+            ok( hr == S_OK && face == bridge, "bridge catch-all tracker hr %#lx %p\n", hr, face );
+            if (hr == S_OK && face) ok( brel( face ) == 1, "bridge QI tracker balance\n" );
+            face = (void *)0xdeadbeef;
+            hr = bqi( bridge, &IID_IWeakReferenceSource_t, &face );
+            ok( hr == S_OK && face == bridge, "bridge catch-all weak hr %#lx %p\n", hr, face );
+            if (hr == S_OK && face) ok( brel( face ) == 1, "bridge QI weak balance\n" );
+            hr = bqi( bridge, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "bridge null-out QI hr %#lx\n", hr );
+            added = badd( bridge );
+            ok( added == 2, "bridge AddRef %lu\n", added );
+            rel = brel( bridge );
+            ok( rel == 1, "bridge Release %lu\n", rel );
+            hr = binv( bridge, NULL, &invoke_com );
+            ok( hr == S_OK && handler.invokes == 1, "bridge Invoke hr %#lx count %ld\n", hr, handler.invokes );
+            ok( handler.seen_sender == owner, "bridge sender %p owner %p\n", handler.seen_sender, owner );
+            ok( handler.seen_args != NULL && handler.seen_args_vtbl != NULL &&
+                handler.vtbl_distinct_static && handler.vtbl_equal_static,
+                "bridge args heap-dup vtbl %p static %p eq %d distinct %d\n",
+                handler.seen_args_vtbl, test_d10d_g_static_arg_vtbl,
+                handler.vtbl_equal_static, handler.vtbl_distinct_static );
+            ok( handler.qi_own_hr == S_OK && handler.qi_own_face == handler.seen_args,
+                "bridge args own QI hr %#lx face %p args %p\n",
+                handler.qi_own_hr, handler.qi_own_face, handler.seen_args );
+            ok( handler.qi_bogus_hr == E_NOINTERFACE && handler.qi_bogus_face == NULL,
+                "bridge args bogus QI hr %#lx face %p\n", handler.qi_bogus_hr, handler.qi_bogus_face );
+            ok( handler.iids_hr == S_OK && handler.iids_count == 1 &&
+                IsEqualGUID( &handler.iids_first, &IID_ICoreWebView2_t ),
+                "bridge args shared GetIids hr %#lx count %lu\n", handler.iids_hr, handler.iids_count );
+            ok( handler.rcn_hr == S_OK && !wcscmp( test_d10d_g_rcn_buf, L"Microsoft.Web.WebView2.Core.CoreWebView" ),
+                "bridge args shared RCN hr %#lx %s\n", handler.rcn_hr, debugstr_w( test_d10d_g_rcn_buf ) );
+            ok( handler.tl_hr == S_OK && handler.tl_level == BaseTrust,
+                "bridge args TL hr %#lx level %d\n", handler.tl_hr, handler.tl_level );
+            ok( handler.args_addref == 2 && handler.args_release == 1,
+                "bridge args refcount %lu %lu\n", handler.args_addref, handler.args_release );
+            ok( handler.com_refs_at_invoke == 2 && handler.com_addrefs_at_invoke == 1,
+                "bridge args com ref at invoke %ld addrefs %ld\n",
+                handler.com_refs_at_invoke, handler.com_addrefs_at_invoke );
+            ok( invoke_com.refs == 1 && invoke_com.addrefs == 1 && invoke_com.releases == 1,
+                "bridge args com released after invoke refs %ld a %ld r %ld\n",
+                invoke_com.refs, invoke_com.addrefs, invoke_com.releases );
+            rel = brel( bridge );
+            ok( rel == 0, "bridge final release %lu\n", rel );
+            ok( handler.refs == 1 && handler.releases == 1,
+                "bridge destroy released handler refs %ld rel %ld\n", handler.refs, handler.releases );
+            test_d10d_g_fake_com = NULL;
+        }
+        vt = *(const struct test_winui_ev_vtbl * const *)owner;
+        rel = vt->Release( owner );
+        ok( rel == 0, "wv2 core owner final release %lu\n", rel );
+    }
+}
+
+/* Phase D10d: host STA CoreWebView2InitializedEventArgs shell runs through a
+ * trailing flat winrt_object.h descriptor core behind the unchanged layout.
+ * Pins QI arms/rejects incl tracker/weak/marshal decline, GetIids empty/RCN/TL
+ * quirks, Exception slot, 256-slot heap-dup vtbl ownership/free path. */
+static void test_WinrtCoreWv2HostStaQi(void)
+{
+    static const GUID IID_ICoreWebView2InitializedEventArgs_t =
+        { 0xee59d277, 0x8b2e, 0x57ab, { 0x86, 0x31, 0x91, 0xd2, 0x7b, 0x12, 0xeb, 0xd9 } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID bogus_wv2_d10d_host_iid =
+        { 0x70a2c9e4, 0x5f16, 0x4b83, { 0x81, 0xd9, 0x23, 0x6e, 0xc8, 0x4a, 0x95, 0x1b } };
+    typedef void * (WINAPI *p_host_fn)( long );
+    typedef HRESULT (WINAPI *get_ex_fn)( void *, HRESULT * );
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    p_host_fn p_host = NULL;
+    const struct test_winui_ev_vtbl *vt, *vt2;
+    const void * const *raw, * const *raw2, *src;
+    void *obj, *obj2;
+    ULONG added, rel;
+    HRESULT hr, ex;
+    get_ex_fn get_ex;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_host = (p_host_fn)GetProcAddress( hmod, "uwp_test_xaml_wv2_host_sta_helper" );
+    ok( !!p_host, "uwp_test_xaml_wv2_host_sta_helper not exported\n" );
+    if (!p_host) return;
+
+    obj = p_host( 0 );
+    obj2 = p_host( 0 );
+    src = p_host( 1 );
+    ok( obj && obj2 && obj != obj2 && src, "cwv2_args objects %p %p src %p\n", obj, obj2, src );
+    if (!obj || !obj2 || !src) return;
+    vt = *(const struct test_winui_ev_vtbl * const *)obj;
+    vt2 = *(const struct test_winui_ev_vtbl * const *)obj2;
+    raw = *(const void * const * const *)obj;
+    raw2 = *(const void * const * const *)obj2;
+    ok( vt && vt2 && raw && raw2 && raw != src && raw2 != src && raw != raw2 &&
+        !memcmp( raw, raw2, 256 * sizeof(*raw) ) && !memcmp( raw, src, 256 * sizeof(*raw) ),
+        "cwv2_args heap-dup vtbl distinct/identical %p %p src %p\n",
+        (const void *)raw, (const void *)raw2, src );
+    ok( raw[0] == (const void *)vt->QueryInterface &&
+        raw[1] == (const void *)vt->AddRef &&
+        raw[2] == (const void *)vt->Release &&
+        raw[6] != raw[255] && raw[7] == raw[255],
+        "cwv2_args vtbl slot mapping\n" );
+    test_winui_ev_check_qi( vt, obj, &IID_IUnknown, obj, "cwv2_args IUnknown" );
+    test_winui_ev_check_qi( vt, obj, &IID_IInspectable, obj, "cwv2_args IInspectable" );
+    test_winui_ev_check_qi( vt, obj, &IID_IAgileObject, obj, "cwv2_args IAgileObject" );
+    test_winui_ev_check_qi( vt, obj, &IID_ICoreWebView2InitializedEventArgs_t, obj, "cwv2_args own iid" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTracker_wine, "cwv2_args tracker reject" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IReferenceTrackerTarget_t, "cwv2_args tracker target reject" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IWeakReferenceSource_t, "cwv2_args weak reject" );
+    test_winui_ev_check_no_iid( vt, obj, &IID_IMarshal, "cwv2_args marshal reject" );
+    test_winui_ev_check_no_iid( vt, obj, &bogus_wv2_d10d_host_iid, "cwv2_args bogus reject" );
+    test_b2a_check_null_out( vt, obj, "cwv2_args" );
+    test_b2a_check_empty_iids( vt, obj, "cwv2_args" );
+    test_b2a_check_rcn( vt, obj, L"Microsoft.UI.Xaml.Controls.CoreWebView2InitializedEventArgs", "cwv2_args" );
+    test_b2a_check_tl( vt, obj, "cwv2_args" );
+    get_ex = (get_ex_fn)raw[6];
+    ex = 0xdeadbeef;
+    hr = get_ex( obj, &ex );
+    ok( hr == S_OK && ex == S_OK, "cwv2_args get_Exception hr %#lx ex %#lx\n", hr, ex );
+    added = vt->AddRef( obj );
+    ok( added == 2, "cwv2_args AddRef %lu\n", added );
+    rel = vt->Release( obj );
+    ok( rel == 1, "cwv2_args Release %lu\n", rel );
+    rel = vt->Release( obj );
+    ok( rel == 0, "cwv2_args final release %lu\n", rel );
+    test_winui_ev_check_qi( vt2, obj2, &IID_ICoreWebView2InitializedEventArgs_t, obj2, "cwv2_args2 own iid" );
+    rel = vt2->Release( obj2 );
+    ok( rel == 0, "cwv2_args2 final release %lu\n", rel );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -24102,6 +24907,8 @@ START_TEST(xaml)
     test_WinrtCoreLegacyControlsExtQi();
     test_WinrtCoreWebView2BridgeQi();
     test_WinrtCoreWv2AsyncProfileQi();
+    test_WinrtCoreWv2EventArgsQi();
+    test_WinrtCoreWv2HostStaQi();
 
     RoUninitialize();
 }

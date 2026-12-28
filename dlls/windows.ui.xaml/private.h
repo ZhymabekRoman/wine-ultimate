@@ -296,6 +296,9 @@ void * WINAPI uwp_test_xaml_legacy_element_helper( UINT32 kind );
 void * WINAPI uwp_test_xaml_controls_ext_helper( long kind );
 /* Phase D10c WebView2 bridge/async-profile shell descriptors. */
 void * WINAPI uwp_test_xaml_wv2_helper( long kind );
+/* Phase D10d WebView2 event args/bridge + host STA cwv2_args descriptors. */
+void * WINAPI uwp_test_xaml_wv2_events_helper( long kind, void *a, void *b );
+void * WINAPI uwp_test_xaml_wv2_host_sta_helper( long kind );
 BOOL xaml_winmd_get_base_type( const WCHAR *full_name, WCHAR *out, DWORD cch, BOOL *abstract );
 struct uwp_element;
 HRESULT uwp_vec_create( struct uwp_element *owner, IInspectable **out );

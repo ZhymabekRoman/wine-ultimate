@@ -42,42 +42,122 @@ struct cwv2_event_args
     LONG ref;
     GUID winrt_iid;
     void *com_args;
+    struct winrt_obj core;   /* Phase D10d: trailing flat-slot QI/refcount descriptor */
 };
 
 static inline struct cwv2_event_args *impl_from_evargs( void *iface )
 {
     return CONTAINING_RECORD( iface, struct cwv2_event_args, IInspectable_iface );
 }
+
+/* Phase D10d: event-args wrappers run QI/refcount/destroy through a trailing
+ * flat winrt_object.h descriptor core behind the unchanged legacy layout.
+ * The wrapper answers IUnknown/IInspectable/IAgileObject and its per-instance
+ * winrt_iid, declining weak/marshal/tracker arms and unknown IIDs exactly as
+ * the original explicit QI; destroy preserves the COM args Release + free
+ * path and per-instance 256-slot heap vtbl copies remain owned by the wrapper
+ * (the static-vtbl request/headers/deferral sub-wrappers keep their static
+ * vtbl pointer and Release the COM args they own). */
+static const GUID *const cwv2_event_args_reject_iids[] =
+{
+    &IID_IWeakReferenceSource,
+    &IID_IMarshal,
+    &IID_IReferenceTracker,
+    &IID_IReferenceTrackerTarget,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+    &IID_IReferenceTrackerTarget_WinUI,
+};
+
+static const struct winrt_flat_face_entry cwv2_event_args_faces[] =
+{
+    { NULL, offsetof( struct cwv2_event_args, IInspectable_iface ) },
+};
+
+static void WINAPI cwv2_event_args_destroy( struct winrt_obj *obj )
+{
+    struct cwv2_event_args *impl = CONTAINING_RECORD( obj, struct cwv2_event_args, core );
+    if (impl->com_args) ((IUnknown *)impl->com_args)->lpVtbl->Release( impl->com_args );
+    free( impl );
+}
+
+static const struct winrt_type cwv2_event_args_type =
+{
+    "Microsoft.Web.WebView2.Core.CoreWebView2EventArgsWrapper",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    cwv2_event_args_destroy,
+    cwv2_event_args_reject_iids,
+    ARRAY_SIZE( cwv2_event_args_reject_iids ),
+    cwv2_event_args_faces,
+    ARRAY_SIZE( cwv2_event_args_faces ),
+};
+
+static void evargs_core_init( struct cwv2_event_args *ea )
+{
+    winrt_obj_init_flat_refs( &ea->core, &cwv2_event_args_type,
+                              (void *)&ea->IInspectable_iface, ea->ref );
+}
+
+/* Build an event-args wrapper.  `dup_vtbl` selects the per-instance heap
+ * vtbl copy used by the bridge Invoke path (and adds a COM args reference);
+ * the static-vtbl path serves the headers/request/deferral sub-wrappers and
+ * takes ownership of the COM args pointer without adding a reference. */
+static struct cwv2_event_args *evargs_alloc_dup( const void **vtbl_ptr, const GUID *iid,
+                                                 void *com_args, BOOL addref_com )
+{
+    struct cwv2_event_args *ea = calloc( 1, sizeof(*ea) );
+    if (!ea) return NULL;
+    ea->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( vtbl_ptr );
+    ea->ref = 1;
+    if (iid) ea->winrt_iid = *iid;
+    ea->com_args = com_args;
+    if (com_args && addref_com) ((IUnknown *)com_args)->lpVtbl->AddRef( com_args );
+    evargs_core_init( ea );
+    return ea;
+}
+
+static struct cwv2_event_args *evargs_alloc_static( const void *const *vtbl_ptr, const GUID *iid,
+                                                    void *com_args )
+{
+    struct cwv2_event_args *ea = calloc( 1, sizeof(*ea) );
+    if (!ea) return NULL;
+    ea->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_ptr;
+    ea->ref = 1;
+    if (iid) ea->winrt_iid = *iid;
+    ea->com_args = com_args;
+    evargs_core_init( ea );
+    return ea;
+}
+
 static HRESULT WINAPI evargs_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
     struct cwv2_event_args *impl = impl_from_evargs( iface );
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &impl->winrt_iid ))
+    HRESULT hr;
+
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (!iid) return E_POINTER;
+    hr = winrt_obj_qi( &impl->core, iface, iid, out );
+    if (hr == E_NOINTERFACE && IsEqualGUID( iid, &impl->winrt_iid ))
     {
         *out = iface;
-        IInspectable_AddRef( iface );
+        winrt_obj_addref( &impl->core );
         return S_OK;
     }
-    TRACE( "evargs_QueryInterface: unknown iid %s (winrt=%s)\n", debugstr_guid( iid ), debugstr_guid( &impl->winrt_iid ) );
-    *out = NULL;
-    return E_NOINTERFACE;
+    if (hr == E_NOINTERFACE)
+        TRACE( "evargs_QueryInterface: unknown iid %s (winrt=%s)\n", debugstr_guid( iid ), debugstr_guid( &impl->winrt_iid ) );
+    return hr;
 }
 static ULONG WINAPI evargs_AddRef( IInspectable *iface )
 {
-    return InterlockedIncrement( &impl_from_evargs( iface )->ref );
+    return winrt_obj_addref( &impl_from_evargs( iface )->core );
 }
 static ULONG WINAPI evargs_Release( IInspectable *iface )
 {
-    struct cwv2_event_args *impl = impl_from_evargs( iface );
-    ULONG r = InterlockedDecrement( &impl->ref );
-    if (!r)
-    {
-        if (impl->com_args) ((IUnknown *)impl->com_args)->lpVtbl->Release( impl->com_args );
-        free( impl );
-    }
-    return r;
+    return winrt_obj_release( &impl_from_evargs( iface )->core );
 }
 
 static HRESULT evargs_get_str( struct cwv2_event_args *impl, int com_slot, HSTRING *out )
@@ -336,16 +416,12 @@ static HRESULT WINAPI wrr_req_get_Headers( void *iface, void **out )
         hr = req->lpVtbl->get_Headers( impl->com_args, &com_hdr );
     TRACE( "wrr_req_get_Headers hr=%#lx com_hdr=%p\n", hr, com_hdr );
     if (FAILED( hr ) || !com_hdr) return SUCCEEDED( hr ) ? E_FAIL : hr;
-    wrap = calloc( 1, sizeof(*wrap) );
+    wrap = evargs_alloc_static( cwv2_wrr_headers_vtbl, &IID_ICoreWebView2HttpRequestHeaders_rt, com_hdr );
     if (!wrap)
     {
         ((IUnknown *)com_hdr)->lpVtbl->Release( com_hdr );
         return E_OUTOFMEMORY;
     }
-    wrap->IInspectable_iface.lpVtbl = (const IInspectableVtbl *)cwv2_wrr_headers_vtbl;
-    wrap->ref = 1;
-    wrap->winrt_iid = IID_ICoreWebView2HttpRequestHeaders_rt;
-    wrap->com_args = com_hdr;
     *out = &wrap->IInspectable_iface;
     return S_OK;
 }
@@ -383,16 +459,12 @@ static HRESULT WINAPI wrr_evargs_get_Request( void *iface, void **out )
         (ULONG_PTR)eva->lpVtbl->get_Request < (ULONG_PTR)0x7ffc00000000)
         hr = eva->lpVtbl->get_Request( impl->com_args, &com_req );
     if (FAILED( hr ) || !com_req) return SUCCEEDED( hr ) ? E_FAIL : hr;
-    wrap = calloc( 1, sizeof(*wrap) );
+    wrap = evargs_alloc_static( cwv2_wrr_req_vtbl, &IID_ICoreWebView2WebResourceRequest_rt, com_req );
     if (!wrap)
     {
         ((IUnknown *)com_req)->lpVtbl->Release( com_req );
         return E_OUTOFMEMORY;
     }
-    wrap->IInspectable_iface.lpVtbl = (const IInspectableVtbl *)cwv2_wrr_req_vtbl;
-    wrap->ref = 1;
-    wrap->winrt_iid = IID_ICoreWebView2WebResourceRequest_rt;
-    wrap->com_args = com_req;
     *out = &wrap->IInspectable_iface;
     TRACE( "wrr_evargs_get_Request -> %p (com=%p)\n", *out, com_req );
     return S_OK;
@@ -434,12 +506,8 @@ static HRESULT WINAPI wrr_evargs_GetDeferral( void *iface, void **out )
     *out = NULL;
     /* Diagnostic: do not hold browser-side deferral open if app never calls Complete() */
     TRACE( "wrr_evargs_GetDeferral (non-blocking)\n" );
-    wrap = calloc( 1, sizeof(*wrap) );
+    wrap = evargs_alloc_static( cwv2_deferral_vtbl, &IID_ICoreWebView2Deferral_rt, NULL );
     if (!wrap) return E_OUTOFMEMORY;
-    wrap->IInspectable_iface.lpVtbl = (const IInspectableVtbl *)cwv2_deferral_vtbl;
-    wrap->ref = 1;
-    wrap->winrt_iid = IID_ICoreWebView2Deferral_rt;
-    wrap->com_args = NULL;
     *out = &wrap->IInspectable_iface;
     return S_OK;
 }
@@ -509,31 +577,54 @@ struct cwv2_event_bridge
     IInspectable *winrt_handler;
     const void **args_vtbl;
     GUID args_iid;
+    struct winrt_obj core;   /* Phase D10d: trailing flat-slot QI/refcount descriptor */
+};
+
+/* Phase D10d: the COM event-handler bridge keeps its catch-all QI (every IID
+ * answers the bridge pointer, null-out is E_POINTER) and runs refcount/destroy
+ * through a trailing flat descriptor core; destroy preserves the exact
+ * handler Release + owner Release + HeapFree(vtbl) + HeapFree(b) path. */
+static const struct winrt_flat_face_entry cwv2_event_bridge_faces[] =
+{
+    { NULL, offsetof( struct cwv2_event_bridge, vtbl ) },
+};
+
+static void WINAPI cwv2_event_bridge_destroy( struct winrt_obj *obj )
+{
+    struct cwv2_event_bridge *b = CONTAINING_RECORD( obj, struct cwv2_event_bridge, core );
+    if (b->winrt_handler) IInspectable_Release( b->winrt_handler );
+    if (b->owner) cwv2_Release( &b->owner->IInspectable_iface );
+    HeapFree( GetProcessHeap(), 0, (void *)b->vtbl );
+    HeapFree( GetProcessHeap(), 0, b );
+}
+
+static const struct winrt_type cwv2_event_bridge_type =
+{
+    "Microsoft.Web.WebView2.Core.CoreWebView2EventHandlerBridge",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    cwv2_event_bridge_destroy,
+    NULL, 0,
+    cwv2_event_bridge_faces,
+    ARRAY_SIZE( cwv2_event_bridge_faces ),
 };
 
 static HRESULT WINAPI evbridge_QueryInterface( void *t, REFIID iid, void **out )
 {
     if (!out) return E_POINTER;
     *out = t;
-    InterlockedIncrement( &((struct cwv2_event_bridge *)t)->ref );
+    winrt_obj_addref( &((struct cwv2_event_bridge *)t)->core );
     return S_OK;
 }
 static ULONG WINAPI evbridge_AddRef( void *t )
 {
-    return InterlockedIncrement( &((struct cwv2_event_bridge *)t)->ref );
+    return winrt_obj_addref( &((struct cwv2_event_bridge *)t)->core );
 }
 static ULONG WINAPI evbridge_Release( void *t )
 {
-    struct cwv2_event_bridge *b = t;
-    ULONG r = InterlockedDecrement( &b->ref );
-    if (!r)
-    {
-        if (b->winrt_handler) IInspectable_Release( b->winrt_handler );
-        if (b->owner) cwv2_Release( &b->owner->IInspectable_iface );
-        HeapFree( GetProcessHeap(), 0, (void *)b->vtbl );
-        HeapFree( GetProcessHeap(), 0, b );
-    }
-    return r;
+    return winrt_obj_release( &((struct cwv2_event_bridge *)t)->core );
 }
 static HRESULT WINAPI evbridge_Invoke( void *t, void *com_sender, void *com_args )
 {
@@ -543,18 +634,41 @@ static HRESULT WINAPI evbridge_Invoke( void *t, void *com_sender, void *com_args
     HRESULT hr = S_OK;
     if (!wh || !b->owner) return S_OK;
     TRACE( "evbridge_Invoke: slot=%d iid=%s com_args=%p\n", 0, debugstr_guid( &b->args_iid ), com_args );
-    if (com_args && (ea = calloc( 1, sizeof(*ea) )))
-    {
-        ea->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( b->args_vtbl ? b->args_vtbl : cwv2_generic_evargs_vtbl );
-        ea->ref = 1;
-        ea->winrt_iid = b->args_iid;
-        ea->com_args = com_args;
-        ((IUnknown *)com_args)->lpVtbl->AddRef( com_args );
-    }
+    if (com_args)
+        ea = evargs_alloc_dup( b->args_vtbl ? b->args_vtbl : cwv2_generic_evargs_vtbl,
+                               &b->args_iid, com_args, TRUE );
     hr = wh->lpVtbl->Invoke( wh, &b->owner->IInspectable_iface, ea ? &ea->IInspectable_iface : NULL );
     TRACE( "evbridge_Invoke: done iid=%s hr=%#lx\n", debugstr_guid( &b->args_iid ), hr );
     if (ea) evargs_Release( &ea->IInspectable_iface );
     return hr;
+}
+
+static struct cwv2_event_bridge *evbridge_alloc( struct core_webview2 *impl, void *winrt_handler,
+        const void **args_vtbl, const GUID *args_iid )
+{
+    struct cwv2_event_bridge *b = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*b) );
+    const void **vt = HeapAlloc( GetProcessHeap(), 0, 4 * sizeof(*vt) );
+
+    if (!b || !vt)
+    {
+        HeapFree( GetProcessHeap(), 0, b );
+        HeapFree( GetProcessHeap(), 0, vt );
+        return NULL;
+    }
+    vt[0] = evbridge_QueryInterface;
+    vt[1] = evbridge_AddRef;
+    vt[2] = evbridge_Release;
+    vt[3] = evbridge_Invoke;
+    b->vtbl = vt;
+    b->ref = 1;
+    b->owner = impl;
+    if (impl) cwv2_AddRef( &impl->IInspectable_iface );
+    b->winrt_handler = (IInspectable *)winrt_handler;
+    if (winrt_handler) IInspectable_AddRef( b->winrt_handler );
+    b->args_vtbl = args_vtbl;
+    if (args_iid) b->args_iid = *args_iid;
+    winrt_obj_init_flat_refs( &b->core, &cwv2_event_bridge_type, (void *)b, 1 );
+    return b;
 }
 
 HRESULT cwv2_forward_add_event( struct core_webview2 *impl, void *com_obj, int com_slot,
@@ -567,22 +681,9 @@ HRESULT cwv2_forward_add_event( struct core_webview2 *impl, void *com_obj, int c
         HRESULT (WINAPI *fn)( void *, void *, EventRegistrationToken * ) = wv2_slot_fn( com_obj, TRUE, com_slot, -1 );
         if (fn && (ULONG_PTR)fn < (ULONG_PTR)0x7ffc00000000)
         {
-            struct cwv2_event_bridge *b = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*b) );
-            const void **vt = HeapAlloc( GetProcessHeap(), 0, 4 * sizeof(*vt) );
+            struct cwv2_event_bridge *b = evbridge_alloc( impl, winrt_handler, args_vtbl, args_iid );
             HRESULT hr;
-            if (!b || !vt) { HeapFree( GetProcessHeap(), 0, b ); HeapFree( GetProcessHeap(), 0, vt ); return E_OUTOFMEMORY; }
-            vt[0] = evbridge_QueryInterface;
-            vt[1] = evbridge_AddRef;
-            vt[2] = evbridge_Release;
-            vt[3] = evbridge_Invoke;
-            b->vtbl = vt;
-            b->ref = 1;
-            b->owner = impl;
-            cwv2_AddRef( &impl->IInspectable_iface );
-            b->winrt_handler = (IInspectable *)winrt_handler;
-            IInspectable_AddRef( b->winrt_handler );
-            b->args_vtbl = args_vtbl;
-            if (args_iid) b->args_iid = *args_iid;
+            if (!b) return E_OUTOFMEMORY;
             hr = fn( com_obj, b, token );
             TRACE( "cwv2_forward_add_event slot=%d com_obj=%p hr=%#lx\n", com_slot, com_obj, hr );
             evbridge_Release( b );
@@ -721,4 +822,84 @@ HRESULT WINAPI cwv2_generic_slot( void *iface, ... )
     }
     va_end( arg );
     return S_OK;
+}
+
+/* Phase D10d test hook: expose event-args wrappers and the COM event-handler
+ * bridge through the production constructors so descriptor QI/refcount/
+ * GetIids/RCN/TL/vtbl-ownership/free-path parity can be asserted directly. */
+void * WINAPI uwp_test_xaml_wv2_events_helper( long kind, void *a, void *b )
+{
+    struct cwv2_event_args *ea;
+    struct cwv2_event_bridge *bridge;
+
+    switch (kind)
+    {
+    case 0:
+        ea = evargs_alloc_dup( cwv2_navstart_args_vtbl,
+                               &IID_ICoreWebView2NavigationStartingEventArgs_rt, a, TRUE );
+        return ea ? (void *)&ea->IInspectable_iface : NULL;
+    case 1:
+        ea = evargs_alloc_dup( cwv2_navcomp_args_vtbl,
+                               &IID_ICoreWebView2NavigationCompletedEventArgs_rt, a, TRUE );
+        return ea ? (void *)&ea->IInspectable_iface : NULL;
+    case 2:
+        ea = evargs_alloc_dup( cwv2_webmsg_args_vtbl,
+                               &IID_ICoreWebView2WebMessageReceivedEventArgs_rt, a, TRUE );
+        return ea ? (void *)&ea->IInspectable_iface : NULL;
+    case 3:
+        ea = evargs_alloc_dup( cwv2_domloaded_args_vtbl,
+                               &IID_ICoreWebView2DOMContentLoadedEventArgs_rt, a, TRUE );
+        return ea ? (void *)&ea->IInspectable_iface : NULL;
+    case 4:
+        ea = evargs_alloc_dup( cwv2_wrr_evargs_vtbl,
+                               &IID_ICoreWebView2WebResourceRequestedEventArgs_rt, a, TRUE );
+        return ea ? (void *)&ea->IInspectable_iface : NULL;
+    case 5:
+        ea = evargs_alloc_dup( cwv2_procfail_args_vtbl,
+                               &IID_ICoreWebView2ProcessFailedEventArgs_rt, a, TRUE );
+        return ea ? (void *)&ea->IInspectable_iface : NULL;
+    case 6:
+        ea = evargs_alloc_dup( cwv2_generic_evargs_vtbl,
+                               &IID_ICoreWebView2ContextMenuRequestedEventArgs_rt, a, TRUE );
+        return ea ? (void *)&ea->IInspectable_iface : NULL;
+    case 10:
+        ea = evargs_alloc_static( cwv2_wrr_headers_vtbl,
+                                  &IID_ICoreWebView2HttpRequestHeaders_rt, a );
+        return ea ? (void *)&ea->IInspectable_iface : NULL;
+    case 11:
+        ea = evargs_alloc_static( cwv2_wrr_req_vtbl,
+                                  &IID_ICoreWebView2WebResourceRequest_rt, a );
+        return ea ? (void *)&ea->IInspectable_iface : NULL;
+    case 12:
+        ea = evargs_alloc_static( cwv2_deferral_vtbl,
+                                  &IID_ICoreWebView2Deferral_rt, NULL );
+        return ea ? (void *)&ea->IInspectable_iface : NULL;
+    case 20:
+        bridge = evbridge_alloc( (struct core_webview2 *)a, b, cwv2_navstart_args_vtbl,
+                                 &IID_ICoreWebView2NavigationStartingEventArgs_rt );
+        return bridge;
+    case 21:
+        bridge = evbridge_alloc( (struct core_webview2 *)a, b, NULL, NULL );
+        return bridge;
+    case 22:
+        bridge = evbridge_alloc( (struct core_webview2 *)a, b, cwv2_wrr_evargs_vtbl,
+                                 &IID_ICoreWebView2WebResourceRequestedEventArgs_rt );
+        return bridge;
+    case 23:
+        bridge = evbridge_alloc( (struct core_webview2 *)a, b, NULL,
+                                 &IID_ICoreWebView2ContextMenuRequestedEventArgs_rt );
+        return bridge;
+    case 30: return (void *)cwv2_navstart_args_vtbl;
+    case 31: return (void *)cwv2_navcomp_args_vtbl;
+    case 32: return (void *)cwv2_webmsg_args_vtbl;
+    case 33: return (void *)cwv2_domloaded_args_vtbl;
+    case 34: return (void *)cwv2_wrr_evargs_vtbl;
+    case 35: return (void *)cwv2_procfail_args_vtbl;
+    case 36: return (void *)cwv2_generic_evargs_vtbl;
+    case 37: return (void *)cwv2_wrr_headers_vtbl;
+    case 38: return (void *)cwv2_wrr_req_vtbl;
+    case 39: return (void *)cwv2_deferral_vtbl;
+    default:
+        return NULL;
+    }
 }

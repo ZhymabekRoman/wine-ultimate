@@ -30,31 +30,85 @@ WINE_DEFAULT_DEBUG_CHANNEL(xaml);
 #include "wv2_private.h"
 
 
+static inline struct cwv2_args *impl_from_cwv2_args( void *iface )
+{
+    return CONTAINING_RECORD( iface, struct cwv2_args, IInspectable_iface );
+}
+
+/* Phase D10d: the CoreWebView2InitializedEventArgs shell runs QI/refcount/
+ * destroy through a trailing flat winrt_object.h descriptor core behind the
+ * unchanged layout.  It answers IUnknown/IInspectable/IAgileObject and its
+ * own IID, and declines weak/marshal/tracker arms like the original explicit
+ * QI; the per-instance 256-slot heap vtbl copy stays owned by the shell. */
+static const GUID *const cwv2_args_reject_iids[] =
+{
+    &IID_IWeakReferenceSource,
+    &IID_IMarshal,
+    &IID_IReferenceTracker,
+    &IID_IReferenceTrackerTarget,
+    &IID_IReferenceTrackerTarget_UWP,
+    &IID_IReferenceTrackerTarget_UWP2,
+    &IID_IReferenceTrackerTarget_WinUI,
+};
+
+static const struct winrt_flat_face_entry cwv2_args_faces[] =
+{
+    { &IID_ICoreWebView2InitializedEventArgs, offsetof( struct cwv2_args, IInspectable_iface ) },
+};
+
+static void WINAPI cwv2_args_destroy( struct winrt_obj *obj )
+{
+    struct cwv2_args *impl = CONTAINING_RECORD( obj, struct cwv2_args, core );
+    free( impl );
+}
+
+static const struct winrt_type cwv2_args_type =
+{
+    "Microsoft.UI.Xaml.Controls.CoreWebView2InitializedEventArgs",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    cwv2_args_destroy,
+    cwv2_args_reject_iids,
+    ARRAY_SIZE( cwv2_args_reject_iids ),
+    cwv2_args_faces,
+    ARRAY_SIZE( cwv2_args_faces ),
+};
+
+void cwv2_args_core_init( struct cwv2_args *args )
+{
+    winrt_obj_init_flat_refs( &args->core, &cwv2_args_type,
+                              (void *)&args->IInspectable_iface, args->ref );
+}
+
+struct cwv2_args *cwv2_args_create( void )
+{
+    struct cwv2_args *args = calloc( 1, sizeof(*args) );
+    if (!args) return NULL;
+    args->IInspectable_iface.lpVtbl = (const struct IInspectableVtbl *)vtbl_dup( cwv2_args_vtbl );
+    args->ref = 1;
+    cwv2_args_core_init( args );
+    return args;
+}
+
 static HRESULT WINAPI cwv2_args_QueryInterface( IInspectable *iface, REFIID iid, void **out )
 {
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_ICoreWebView2InitializedEventArgs ))
-    {
-        *out = iface;
-        IInspectable_AddRef( iface );
-        return S_OK;
-    }
+    struct cwv2_args *impl = impl_from_cwv2_args( iface );
+    if (!out) return E_POINTER;
     *out = NULL;
-    return E_NOINTERFACE;
+    if (!iid) return E_POINTER;
+    return winrt_obj_qi( &impl->core, iface, iid, out );
 }
 static ULONG WINAPI cwv2_args_AddRef( IInspectable *iface )
 {
-    struct cwv2_args *impl = (struct cwv2_args *)iface;
-    return InterlockedIncrement( &impl->ref );
+    struct cwv2_args *impl = impl_from_cwv2_args( iface );
+    return winrt_obj_addref( &impl->core );
 }
 ULONG WINAPI cwv2_args_Release( IInspectable *iface )
 {
-    struct cwv2_args *impl = (struct cwv2_args *)iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref) free( impl );
-    return ref;
+    struct cwv2_args *impl = impl_from_cwv2_args( iface );
+    return winrt_obj_release( &impl->core );
 }
 static HRESULT WINAPI cwv2_args_GetIids( IInspectable *iface, ULONG *count, IID **iids )
 { if (count) *count = 0; if (iids) *iids = NULL; return S_OK; }
@@ -877,4 +931,22 @@ DWORD WINAPI wv2_sta_thread( void *arg )
         DispatchMessageW( &msg );
     }
     return 0;
+}
+
+/* Phase D10d test hook: expose the CoreWebView2InitializedEventArgs shell
+ * (and its static vtbl source pointer) through the production constructor. */
+void * WINAPI uwp_test_xaml_wv2_host_sta_helper( long kind )
+{
+    switch (kind)
+    {
+    case 0:
+    {
+        struct cwv2_args *args = cwv2_args_create();
+        return args ? (void *)&args->IInspectable_iface : NULL;
+    }
+    case 1:
+        return (void *)cwv2_args_vtbl;
+    default:
+        return NULL;
+    }
 }

@@ -176,6 +176,7 @@ struct cwv2_args
 {
     IInspectable IInspectable_iface;
     LONG ref;
+    struct winrt_obj core;   /* Phase D10d: trailing flat-slot QI/refcount descriptor */
 };
 
 /* ---------- messages between the XAML host window and the STA bridge ---------- */
@@ -257,6 +258,8 @@ DWORD WINAPI wv2_sta_thread( void *arg );
 void wv2_ensure_sta_hwnd( void );
 HRESULT WINAPI wv2_get_CoreWebView2( void *iface, void **out );
 ULONG WINAPI cwv2_args_Release( IInspectable *iface );
+void cwv2_args_core_init( struct cwv2_args *args );
+struct cwv2_args *cwv2_args_create( void );
 
 /* ---------- event add/remove slot pairs (generated in wv2_events.c) ---------- */
 #define CWV2_EVENT_PAIR_DECL(name) \
