@@ -1119,47 +1119,71 @@ struct uwp_wxm_obj
     IUnknown *dq_controller;
 };
 
+/* Phase D8: the standalone WindowsXamlManager objects run through trailing
+ * winrt_object.h flat cores behind the unchanged uwp_wxm_obj layout.  The two
+ * raw vtbl slots keep their historical offsets (primary manager face at 0,
+ * closable face at 8); the core lives after the struct, so no field offset or
+ * RCN dialect read moves. */
+struct uwp_wxm_object
+{
+    struct uwp_wxm_obj obj;
+    struct winrt_obj core;
+};
+
+static HRESULT WINAPI wxm_decline_tracker( struct winrt_obj *obj, REFIID iid, void **out )
+{
+    (void)obj; (void)iid; (void)out;
+    return E_NOINTERFACE;
+}
+
+static const struct winrt_flat_face_entry uwp_wxm_faces[] =
+{
+    { &IID_IWindowsXamlManager_UWP, offsetof( struct uwp_wxm_obj, lpVtbl ) },
+    { &IID_IClosable_wxm, offsetof( struct uwp_wxm_obj, lpVtbl_closable ) },
+};
+
+static void WINAPI wxm_object_destroy( struct winrt_obj *obj )
+{
+    struct uwp_wxm_object *o = CONTAINING_RECORD( obj, struct uwp_wxm_object, core );
+    if (o->obj.dq_controller) IUnknown_Release( o->obj.dq_controller );
+    free( o );
+}
+
+static const struct winrt_type uwp_wxm_type =
+{
+    "Windows.UI.Xaml.Hosting.WindowsXamlManager",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL, /* activate */
+    wxm_object_destroy,
+    NULL, 0, /* reject_iids: tracker_face decline covers every tracker arm */
+    uwp_wxm_faces, ARRAY_SIZE( uwp_wxm_faces ),
+};
+
 static inline struct uwp_wxm_obj *wxm_from_closable( void *iface )
 {
     return CONTAINING_RECORD( iface, struct uwp_wxm_obj, lpVtbl_closable );
 }
 
+static inline struct winrt_obj *wxm_core_from_obj( struct uwp_wxm_obj *impl )
+{
+    return &CONTAINING_RECORD( impl, struct uwp_wxm_object, obj )->core;
+}
+
 static HRESULT WINAPI uwp_wxm_QI( void *iface, REFIID iid, void **out )
 {
-    struct uwp_wxm_obj *impl = iface;
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IWindowsXamlManager_UWP ))
-    {
-        *out = &impl->lpVtbl;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IClosable_wxm ))
-    {
-        *out = &impl->lpVtbl_closable;
-        InterlockedIncrement( &impl->ref );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct uwp_wxm_obj *impl = CONTAINING_RECORD( iface, struct uwp_wxm_obj, lpVtbl );
+    return winrt_obj_qi( wxm_core_from_obj( impl ), iface, iid, out );
 }
 static ULONG WINAPI uwp_wxm_AddRef( void *iface )
 {
-    return InterlockedIncrement( &((struct uwp_wxm_obj *)iface)->ref );
+    struct uwp_wxm_obj *impl = CONTAINING_RECORD( iface, struct uwp_wxm_obj, lpVtbl );
+    return winrt_obj_addref( wxm_core_from_obj( impl ) );
 }
 static ULONG WINAPI uwp_wxm_Release( void *iface )
 {
-    struct uwp_wxm_obj *impl = iface;
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->dq_controller) IUnknown_Release( impl->dq_controller );
-        free( impl );
-    }
-    return ref;
+    struct uwp_wxm_obj *impl = CONTAINING_RECORD( iface, struct uwp_wxm_obj, lpVtbl );
+    return winrt_obj_release( wxm_core_from_obj( impl ) );
 }
 static HRESULT WINAPI uwp_wxm_GetIids( void *iface, ULONG *cnt, IID **iids )
 {
@@ -1214,33 +1238,63 @@ static const void *uwp_wxm_closable_vtbl[] =
     uwp_wxm_closable_Close,
 };
 
+static struct uwp_wxm_object *wxm_object_alloc( BOOL is_winui3 )
+{
+    struct uwp_wxm_object *o = calloc( 1, sizeof(*o) );
+    if (!o) return NULL;
+    o->obj.lpVtbl = uwp_wxm_vtbl;
+    o->obj.lpVtbl_closable = uwp_wxm_closable_vtbl;
+    o->obj.ref = 1;
+    o->obj.is_winui3 = is_winui3;
+    winrt_obj_init_flat_refs( &o->core, &uwp_wxm_type, (void *)&o->obj.lpVtbl, 1 );
+    o->core.tracker_face = wxm_decline_tracker;
+    return o;
+}
+
+/* Phase D8: the two fixed WindowsXamlManager statics singletons keep their
+ * historical raw vtbl-pointer slot variables at offset 0 and run through
+ * flat cores (FLAT|AGILE|FIXED, AddRef 2 / Release 1).  Both share the legacy
+ * statics QI contract: the UWP statics IID is the only face arm, and the
+ * combase tracker face is declined rather than resolved. */
+static struct winrt_obj uwp_wxm_statics_core;
+static struct winrt_obj uwp_wxm_statics_winui3_core;
+static const struct winrt_flat_face_entry uwp_wxm_statics_faces[] =
+{
+    { &IID_IWindowsXamlManagerStatics_UWP, 0 },
+};
+static const struct winrt_type uwp_wxm_statics_type =
+{
+    "Windows.UI.Xaml.Hosting.WindowsXamlManager statics",
+    NULL, 0, /* faces unused for flat types */
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE | WINRT_FLAG_FIXED,
+    NULL, /* activate */
+    NULL, /* destroy: fixed singleton never freed */
+    NULL, 0, /* reject_iids */
+    uwp_wxm_statics_faces, ARRAY_SIZE( uwp_wxm_statics_faces ),
+};
+
 static HRESULT WINAPI uwp_wxm_statics_QI( void *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IWindowsXamlManagerStatics_UWP ))
-    {
-        *out = iface;
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    return winrt_obj_qi( &uwp_wxm_statics_core, iface, iid, out );
 }
-static ULONG WINAPI uwp_wxm_statics_AddRef( void *iface ) { return 2; }
-static ULONG WINAPI uwp_wxm_statics_Release( void *iface ) { return 1; }
+static ULONG WINAPI uwp_wxm_statics_AddRef( void *iface )
+{
+    return winrt_obj_addref( &uwp_wxm_statics_core );
+}
+static ULONG WINAPI uwp_wxm_statics_Release( void *iface )
+{
+    return winrt_obj_release( &uwp_wxm_statics_core );
+}
 static HRESULT WINAPI uwp_wxm_statics_InitializeForCurrentThread( void *iface, void **out )
 {
+    struct uwp_wxm_object *o;
     struct uwp_wxm_obj *impl;
     HMODULE cm;
     if (!out) return E_POINTER;
     *out = NULL;
-    impl = calloc( 1, sizeof(*impl) );
-    if (!impl) return E_OUTOFMEMORY;
-    impl->lpVtbl = uwp_wxm_vtbl;
-    impl->lpVtbl_closable = uwp_wxm_closable_vtbl;
-    impl->ref = 1;
+    o = wxm_object_alloc( FALSE );
+    if (!o) return E_OUTOFMEMORY;
+    impl = &o->obj;
     cm = LoadLibraryW( L"coremessaging.dll" );
     if (cm)
     {
@@ -1295,11 +1349,56 @@ static HRESULT WINAPI uwp_wxm_statics_InitializeForCurrentThread_WinUI3( void *i
     return hr;
 }
 
+static HRESULT WINAPI uwp_wxm_statics_winui3_QI( void *iface, REFIID iid, void **out )
+{
+    return winrt_obj_qi( &uwp_wxm_statics_winui3_core, iface, iid, out );
+}
+static ULONG WINAPI uwp_wxm_statics_winui3_AddRef( void *iface )
+{
+    return winrt_obj_addref( &uwp_wxm_statics_winui3_core );
+}
+static ULONG WINAPI uwp_wxm_statics_winui3_Release( void *iface )
+{
+    return winrt_obj_release( &uwp_wxm_statics_winui3_core );
+}
+
 static const void *uwp_wxm_statics_winui3_vtbl[] =
 {
-    uwp_wxm_statics_QI, uwp_wxm_statics_AddRef, uwp_wxm_statics_Release,
+    uwp_wxm_statics_winui3_QI, uwp_wxm_statics_winui3_AddRef, uwp_wxm_statics_winui3_Release,
     uwp_wxm_GetIids, uwp_wxm_statics_GetRuntimeClassName_WinUI3, uwp_wxm_GetTrustLevel,
     uwp_wxm_statics_InitializeForCurrentThread_WinUI3,
     uwp_wxm_statics_UninitializeForCurrentThread_WinUI3,
 };
 const void *uwp_wxm_statics_winui3_obj = uwp_wxm_statics_winui3_vtbl;
+
+/* Phase D8: initialize the fixed WindowsXamlManager statics flat cores.  Both
+ * historical statics QI chains never consulted the combase tracker face, so
+ * they install the decline hook. */
+void uwp_island_objects_init( void )
+{
+    winrt_obj_init_flat_refs( &uwp_wxm_statics_core, &uwp_wxm_statics_type,
+                              (void *)&uwp_wxm_statics_obj, 1 );
+    uwp_wxm_statics_core.tracker_face = wxm_decline_tracker;
+    winrt_obj_init_flat_refs( &uwp_wxm_statics_winui3_core, &uwp_wxm_statics_type,
+                              (void *)&uwp_wxm_statics_winui3_obj, 1 );
+    uwp_wxm_statics_winui3_core.tracker_face = wxm_decline_tracker;
+}
+
+/* Phase D8 test hook: kind 0/1 allocate fresh UWP/WinUI3 dialect manager
+ * objects with one caller-owned core ref (final Release destroys/tears down
+ * dq_controller); kind 2/3 return the fixed UWP/WinUI3 statics objects. */
+void * WINAPI uwp_test_xaml_island_helper( UINT32 kind )
+{
+    switch (kind)
+    {
+    case 0:
+    case 1:
+    {
+        struct uwp_wxm_object *o = wxm_object_alloc( kind == 1 );
+        return o ? (void *)&o->obj.lpVtbl : NULL;
+    }
+    case 2: return (void *)&uwp_wxm_statics_obj;
+    case 3: return (void *)&uwp_wxm_statics_winui3_obj;
+    default: return NULL;
+    }
+}

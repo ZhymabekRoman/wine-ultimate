@@ -269,6 +269,8 @@ HRESULT xaml_metadata_cache_get_type_hstring( HSTRING full_name, void **out );
 BOOL uwp_test_cached_xaml_type_qis( const WCHAR *full_name, REFIID iid );
 void * WINAPI uwp_test_xaml_reflection_helper( UINT32 kind );
 void uwp_test_xaml_reflection_stats( UINT64 *out );
+void uwp_island_objects_init( void );
+void * WINAPI uwp_test_xaml_island_helper( UINT32 kind );
 BOOL WINAPI uwp_test_iid_canonical( unsigned int index, GUID *out );
 void WINAPI uwp_test_xaml_baseline( UINT64 *out );
 void * WINAPI uwp_test_fallback_dispatcher( void );

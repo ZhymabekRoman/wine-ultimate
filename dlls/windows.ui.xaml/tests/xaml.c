@@ -20939,6 +20939,423 @@ static void test_WinrtCoreReflectionQi(void)
         (unsigned long long)stats_after[3], (unsigned long long)stats_before[3] );
 }
 
+/* Phase D8: standalone WindowsXamlManager manager/closable objects and the
+ * fixed UWP/WinUI3 statics singletons run through winrt_object.h flat cores
+ * behind unchanged leading raw vtbl slots.  Pins QI order/parity (including
+ * unknown/tracker declines and cross-face identity), the AddRef 2/Release 1
+ * fixed statics contract, the dynamic manager destroy path, GetIids empty
+ * list, dialect RCNs, trust level, closable slot 8 and the statics
+ * InitializeForCurrentThread core initialization path.  The island render
+ * engine, DispatcherTimer projection vtbl and element IDispatch/ITypeInfo
+ * vtbls are element-backed slots and remain untouched. */
+static void test_WinrtCoreIslandQi(void)
+{
+    static const GUID IID_IWindowsXamlManager_UWP_t =
+        { 0x56096c31, 0x1aa0, 0x5288, { 0x88, 0x18, 0x6e, 0x74, 0xa2, 0xdc, 0xaf, 0xf5 } };
+    static const GUID IID_IWindowsXamlManagerStatics_UWP_t =
+        { 0x28258a12, 0x7d82, 0x505b, { 0xb2, 0x10, 0x71, 0x2b, 0x04, 0xa5, 0x88, 0x82 } };
+    static const GUID IID_IClosable_wxm_t =
+        { 0x30d5a829, 0x7fa4, 0x4026, { 0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e } };
+    static const GUID IID_IWindowsXamlManagerStatics_WinUI3_t =
+        { 0x56cb591d, 0xde97, 0x539f, { 0x88, 0x1d, 0x8c, 0xcd, 0xc4, 0x4f, 0xa6, 0xc4 } };
+    static const GUID bogus_iid =
+        { 0x93b7d61c, 0x4a2e, 0x4f10, { 0x8c, 0x21, 0x77, 0x55, 0xe0, 0x9a, 0x3b, 0x44 } };
+    struct test_wxm_manager_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    struct test_wxm_closable_vtbl
+    {
+        struct test_wxm_manager_vtbl head;
+        HRESULT (WINAPI *Close)( void * );
+    };
+    struct test_wxm_statics_vtbl
+    {
+        struct test_wxm_manager_vtbl head;
+        HRESULT (WINAPI *InitializeForCurrentThread)( void *, void ** );
+    };
+    struct test_wxm_statics_winui3_vtbl
+    {
+        struct test_wxm_manager_vtbl head;
+        HRESULT (WINAPI *InitializeForCurrentThread)( void *, void ** );
+        HRESULT (WINAPI *UninitializeForCurrentThread)( void * );
+    };
+
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_helper)( UINT32 );
+    const GUID *manager_arms[] =
+    {
+        &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject,
+        &IID_IWindowsXamlManager_UWP_t,
+    };
+    const GUID *statics_arms[] =
+    {
+        &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject,
+        &IID_IWindowsXamlManagerStatics_UWP_t,
+    };
+    const struct test_wxm_manager_vtbl *vt;
+    const struct test_wxm_closable_vtbl *cvt;
+    const struct test_wxm_statics_vtbl *svt;
+    const struct test_wxm_statics_winui3_vtbl *s3vt;
+    void *obj, *obj2, *st, *st3, *face, *face2, *closable, *manager;
+    ULONG add1, rel1, count, i;
+    IID *iids;
+    TrustLevel level;
+    HSTRING hstr;
+    const WCHAR *raw;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_helper = (void *)GetProcAddress( hmod, "uwp_test_xaml_island_helper" );
+    ok( !!p_helper, "uwp_test_xaml_island_helper exported\n" );
+    if (!p_helper) return;
+
+    /* UWP manager object: manager face slot 0, closable face slot 8. */
+    obj = p_helper( 0 );
+    ok( obj != NULL, "fresh UWP manager hook %p\n", obj );
+    if (obj)
+    {
+        vt = *(const struct test_wxm_manager_vtbl * const *)obj;
+        ok( vt && vt->QueryInterface && vt->AddRef && vt->Release &&
+            vt->GetIids && vt->GetRuntimeClassName && vt->GetTrustLevel,
+            "manager vtbl slots 0..5 populated\n" );
+        if (vt)
+        {
+            for (i = 0; i < ARRAY_SIZE(manager_arms); i++)
+            {
+                face = (void *)0xdeadbeef;
+                hr = vt->QueryInterface( obj, manager_arms[i], &face );
+                ok( hr == S_OK && face == obj,
+                    "manager arm %lu hr %#lx face %p obj %p\n",
+                    (unsigned long)i, hr, face, obj );
+                rel1 = (SUCCEEDED(hr) && face) ? vt->Release( face ) : 0;
+                ok( rel1 == 1, "manager arm %lu release %lu\n", (unsigned long)i, rel1 );
+            }
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "manager null-out QI hr %#lx\n", hr );
+
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && face == NULL,
+                "manager tracker decline hr %#lx face %p\n", hr, face );
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, &IID_IMarshal, &face );
+            ok( hr == E_NOINTERFACE && face == NULL,
+                "manager IMarshal decline hr %#lx face %p\n", hr, face );
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, &bogus_iid, &face );
+            ok( hr == E_NOINTERFACE && face == NULL,
+                "manager unknown QI hr %#lx face %p\n", hr, face );
+
+            count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr = vt->GetIids( obj, &count, &iids );
+            ok( hr == S_OK && count == 0 && iids == NULL,
+                "manager GetIids hr %#lx count %lu iids %p\n", hr, count, (void *)iids );
+            hstr = NULL;
+            hr = vt->GetRuntimeClassName( obj, &hstr );
+            raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+            ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Hosting.WindowsXamlManager" ),
+                "manager RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+            if (hstr) WindowsDeleteString( hstr );
+            level = (TrustLevel)0xdeadbeef;
+            hr = vt->GetTrustLevel( obj, &level );
+            ok( hr == S_OK && level == BaseTrust, "manager TL hr %#lx level %d\n", hr, level );
+
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj, &IID_IClosable_wxm_t, &face );
+            ok( hr == S_OK && face &&
+                (size_t)((BYTE *)face - (BYTE *)obj) == sizeof(void *),
+                "manager closable face hr %#lx offset %lu\n", hr,
+                face ? (unsigned long)((BYTE *)face - (BYTE *)obj) : 0UL );
+            closable = face;
+            cvt = (SUCCEEDED(hr) && closable) ?
+                  *(const struct test_wxm_closable_vtbl * const *)closable : NULL;
+            ok( cvt && cvt->head.QueryInterface && cvt->head.AddRef && cvt->head.Release &&
+                cvt->head.GetIids && cvt->head.GetRuntimeClassName &&
+                cvt->head.GetTrustLevel && cvt->Close,
+                "closable vtbl slots 0..6 populated\n" );
+            if (cvt && closable)
+            {
+                rel1 = cvt->head.Release( closable );
+                ok( rel1 == 1, "manager closable QI ref release %lu\n", rel1 );
+
+                face2 = (void *)0xdeadbeef;
+                hr = cvt->head.QueryInterface( closable, &IID_IUnknown, &face2 );
+                ok( hr == S_OK && face2 == obj,
+                    "closable IUnknown hr %#lx face %p obj %p\n", hr, face2, obj );
+                rel1 = (SUCCEEDED(hr) && face2) ? vt->Release( face2 ) : 0;
+                ok( rel1 == 1, "closable IUnknown release %lu\n", rel1 );
+
+                face2 = (void *)0xdeadbeef;
+                hr = cvt->head.QueryInterface( closable, &IID_IWindowsXamlManager_UWP_t, &face2 );
+                ok( hr == S_OK && face2 == obj,
+                    "closable manager IID hr %#lx face %p obj %p\n", hr, face2, obj );
+                rel1 = (SUCCEEDED(hr) && face2) ? vt->Release( face2 ) : 0;
+                ok( rel1 == 1, "closable manager IID release %lu\n", rel1 );
+
+                face2 = (void *)0xdeadbeef;
+                hr = cvt->head.QueryInterface( closable, &IID_IClosable_wxm_t, &face2 );
+                ok( hr == S_OK && face2 == closable,
+                    "closable self IID hr %#lx face %p closable %p\n", hr, face2, closable );
+                rel1 = (SUCCEEDED(hr) && face2) ? cvt->head.Release( face2 ) : 0;
+                ok( rel1 == 1, "closable self IID release %lu\n", rel1 );
+
+                face2 = (void *)0xdeadbeef;
+                hr = cvt->head.QueryInterface( closable, &IID_IReferenceTracker_wine, &face2 );
+                ok( hr == E_NOINTERFACE && face2 == NULL,
+                    "closable tracker decline hr %#lx face %p\n", hr, face2 );
+                face2 = (void *)0xdeadbeef;
+                hr = cvt->head.QueryInterface( closable, &bogus_iid, &face2 );
+                ok( hr == E_NOINTERFACE && face2 == NULL,
+                    "closable unknown QI hr %#lx face %p\n", hr, face2 );
+
+                count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+                hr = cvt->head.GetIids( closable, &count, &iids );
+                ok( hr == S_OK && count == 0 && iids == NULL,
+                    "closable GetIids hr %#lx count %lu iids %p\n", hr, count, (void *)iids );
+                hstr = NULL;
+                hr = cvt->head.GetRuntimeClassName( closable, &hstr );
+                raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+                ok( hr == S_OK && raw &&
+                    !wcscmp( raw, L"Windows.UI.Xaml.Hosting.WindowsXamlManager" ),
+                    "closable RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+                if (hstr) WindowsDeleteString( hstr );
+                level = (TrustLevel)0xdeadbeef;
+                hr = cvt->head.GetTrustLevel( closable, &level );
+                ok( hr == S_OK && level == BaseTrust, "closable TL hr %#lx level %d\n", hr, level );
+                hr = cvt->Close( closable );
+                ok( hr == S_OK, "closable Close hr %#lx\n", hr );
+
+                add1 = cvt->head.AddRef( closable );
+                rel1 = vt->Release( obj );
+                ok( add1 == 2 && rel1 == 1,
+                    "manager cross-face refs add %lu rel %lu\n", add1, rel1 );
+                add1 = vt->AddRef( obj );
+                rel1 = cvt->head.Release( closable );
+                ok( add1 == 2 && rel1 == 1,
+                    "manager cross-face reverse refs add %lu rel %lu\n", add1, rel1 );
+
+                rel1 = vt->Release( obj );
+                ok( rel1 == 0, "manager final release %lu\n", rel1 );
+            }
+        }
+    }
+
+    /* WinUI3 dialect manager object: instance RCN reports Microsoft.UI.Xaml. */
+    obj2 = p_helper( 1 );
+    ok( obj2 != NULL, "fresh WinUI3 manager hook %p\n", obj2 );
+    if (obj2)
+    {
+        vt = *(const struct test_wxm_manager_vtbl * const *)obj2;
+        ok( vt && vt->QueryInterface && vt->AddRef && vt->Release &&
+            vt->GetIids && vt->GetRuntimeClassName && vt->GetTrustLevel,
+            "WinUI3 manager vtbl slots 0..5 populated\n" );
+        if (vt)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj2, &IID_IWindowsXamlManager_UWP_t, &face );
+            ok( hr == S_OK && face == obj2,
+                "WinUI3 manager IID hr %#lx face %p obj %p\n", hr, face, obj2 );
+            rel1 = (SUCCEEDED(hr) && face) ? vt->Release( face ) : 0;
+            ok( rel1 == 1, "WinUI3 manager IID release %lu\n", rel1 );
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( obj2, &IID_IClosable_wxm_t, &face );
+            ok( hr == S_OK && face &&
+                (size_t)((BYTE *)face - (BYTE *)obj2) == sizeof(void *),
+                "WinUI3 manager closable face hr %#lx offset %lu\n", hr,
+                face ? (unsigned long)((BYTE *)face - (BYTE *)obj2) : 0UL );
+            if (SUCCEEDED(hr) && face)
+            {
+                cvt = *(const struct test_wxm_closable_vtbl * const *)face;
+                rel1 = cvt ? cvt->head.Release( face ) : 0;
+                ok( rel1 == 1, "WinUI3 manager closable QI release %lu\n", rel1 );
+            }
+            hstr = NULL;
+            hr = vt->GetRuntimeClassName( obj2, &hstr );
+            raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+            ok( hr == S_OK && raw &&
+                !wcscmp( raw, L"Microsoft.UI.Xaml.Hosting.WindowsXamlManager" ),
+                "WinUI3 manager RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+            if (hstr) WindowsDeleteString( hstr );
+            rel1 = vt->Release( obj2 );
+            ok( rel1 == 0, "WinUI3 manager final release %lu\n", rel1 );
+        }
+    }
+
+    /* Fixed UWP statics singleton: flat slot 0, FLAT|AGILE|FIXED (2/1). */
+    st = p_helper( 2 );
+    ok( st != NULL, "UWP statics hook %p\n", st );
+    if (st)
+    {
+        svt = *(const struct test_wxm_statics_vtbl * const *)st;
+        ok( svt && svt->head.QueryInterface && svt->head.AddRef && svt->head.Release &&
+            svt->head.GetIids && svt->head.GetRuntimeClassName &&
+            svt->head.GetTrustLevel && svt->InitializeForCurrentThread,
+            "UWP statics vtbl slots 0..6 populated\n" );
+        if (svt)
+        {
+            for (i = 0; i < ARRAY_SIZE(statics_arms); i++)
+            {
+                face = (void *)0xdeadbeef;
+                hr = svt->head.QueryInterface( st, statics_arms[i], &face );
+                ok( hr == S_OK && face == st,
+                    "UWP statics arm %lu hr %#lx face %p st %p\n",
+                    (unsigned long)i, hr, face, st );
+                rel1 = svt->head.Release( face );
+                ok( rel1 == 1, "UWP statics arm %lu release %lu\n", (unsigned long)i, rel1 );
+            }
+            face = (void *)0xdeadbeef;
+            hr = svt->head.QueryInterface( st, &IID_IWindowsXamlManagerStatics_WinUI3_t, &face );
+            ok( hr == E_NOINTERFACE && face == NULL,
+                "UWP statics WinUI3 IID decline hr %#lx face %p\n", hr, face );
+            face = (void *)0xdeadbeef;
+            hr = svt->head.QueryInterface( st, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && face == NULL,
+                "UWP statics tracker decline hr %#lx face %p\n", hr, face );
+            face = (void *)0xdeadbeef;
+            hr = svt->head.QueryInterface( st, &bogus_iid, &face );
+            ok( hr == E_NOINTERFACE && face == NULL,
+                "UWP statics unknown QI hr %#lx face %p\n", hr, face );
+            hr = svt->head.QueryInterface( st, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "UWP statics null-out QI hr %#lx\n", hr );
+
+            count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr = svt->head.GetIids( st, &count, &iids );
+            ok( hr == S_OK && count == 0 && iids == NULL,
+                "UWP statics GetIids hr %#lx count %lu iids %p\n", hr, count, (void *)iids );
+            hstr = NULL;
+            hr = svt->head.GetRuntimeClassName( st, &hstr );
+            raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+            ok( hr == S_OK && raw &&
+                !wcscmp( raw, L"Windows.UI.Xaml.Hosting.WindowsXamlManager" ),
+                "UWP statics RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+            if (hstr) WindowsDeleteString( hstr );
+            level = (TrustLevel)0xdeadbeef;
+            hr = svt->head.GetTrustLevel( st, &level );
+            ok( hr == S_OK && level == BaseTrust, "UWP statics TL hr %#lx level %d\n", hr, level );
+
+            add1 = svt->head.AddRef( st );
+            rel1 = svt->head.Release( st );
+            ok( add1 == 2 && rel1 == 1, "UWP statics refs %lu/%lu\n", add1, rel1 );
+            add1 = svt->head.AddRef( st );
+            rel1 = svt->head.Release( st );
+            ok( add1 == 2 && rel1 == 1, "UWP statics repeated refs %lu/%lu\n", add1, rel1 );
+
+            manager = (void *)0xdeadbeef;
+            hr = svt->InitializeForCurrentThread( st, NULL );
+            ok( hr == E_POINTER, "UWP statics Initialize null-out hr %#lx\n", hr );
+            manager = (void *)0xdeadbeef;
+            hr = svt->InitializeForCurrentThread( st, &manager );
+            ok( hr == S_OK && manager != NULL && manager != (void *)0xdeadbeef,
+                "UWP statics InitializeForCurrentThread hr %#lx manager %p\n", hr, manager );
+            if (SUCCEEDED(hr) && manager && manager != (void *)0xdeadbeef)
+            {
+                vt = *(const struct test_wxm_manager_vtbl * const *)manager;
+                ok( vt && vt->QueryInterface && vt->AddRef && vt->Release &&
+                    vt->GetIids && vt->GetRuntimeClassName && vt->GetTrustLevel,
+                    "statics-created manager vtbl slots 0..5 populated\n" );
+                if (vt)
+                {
+                    face = (void *)0xdeadbeef;
+                    hr = vt->QueryInterface( manager, &IID_IClosable_wxm_t, &face );
+                    ok( hr == S_OK && face &&
+                        (size_t)((BYTE *)face - (BYTE *)manager) == sizeof(void *),
+                        "statics-created manager closable hr %#lx offset %lu\n", hr,
+                        face ? (unsigned long)((BYTE *)face - (BYTE *)manager) : 0UL );
+                    if (SUCCEEDED(hr) && face)
+                    {
+                        cvt = *(const struct test_wxm_closable_vtbl * const *)face;
+                        rel1 = cvt ? cvt->head.Release( face ) : 0;
+                        ok( rel1 == 1, "statics-created manager closable release %lu\n", rel1 );
+                    }
+                    hstr = NULL;
+                    hr = vt->GetRuntimeClassName( manager, &hstr );
+                    raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+                    ok( hr == S_OK && raw &&
+                        !wcscmp( raw, L"Windows.UI.Xaml.Hosting.WindowsXamlManager" ),
+                        "statics-created manager RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+                    if (hstr) WindowsDeleteString( hstr );
+                    rel1 = vt->Release( manager );
+                    ok( rel1 == 0, "statics-created manager final release %lu\n", rel1 );
+                }
+            }
+            rel1 = svt->head.Release( st );
+            ok( rel1 == 1, "UWP statics post-manager release %lu\n", rel1 );
+        }
+    }
+
+    /* Fixed WinUI3 statics singleton: 8 slots, dialect RCN, 2/1 refs. */
+    st3 = p_helper( 3 );
+    ok( st3 != NULL, "WinUI3 statics hook %p\n", st3 );
+    if (st3)
+    {
+        s3vt = *(const struct test_wxm_statics_winui3_vtbl * const *)st3;
+        ok( s3vt && s3vt->head.QueryInterface && s3vt->head.AddRef && s3vt->head.Release &&
+            s3vt->head.GetIids && s3vt->head.GetRuntimeClassName &&
+            s3vt->head.GetTrustLevel && s3vt->InitializeForCurrentThread &&
+            s3vt->UninitializeForCurrentThread,
+            "WinUI3 statics vtbl slots 0..7 populated\n" );
+        if (s3vt)
+        {
+            /* Legacy shared statics QI served the UWP statics IID on both
+             * dialect vtbls, and declined the WinUI3 statics IID itself. */
+            for (i = 0; i < ARRAY_SIZE(statics_arms); i++)
+            {
+                face = (void *)0xdeadbeef;
+                hr = s3vt->head.QueryInterface( st3, statics_arms[i], &face );
+                ok( hr == S_OK && face == st3,
+                    "WinUI3 statics arm %lu hr %#lx face %p st %p\n",
+                    (unsigned long)i, hr, face, st3 );
+                rel1 = s3vt->head.Release( face );
+                ok( rel1 == 1, "WinUI3 statics arm %lu release %lu\n", (unsigned long)i, rel1 );
+            }
+            face = (void *)0xdeadbeef;
+            hr = s3vt->head.QueryInterface( st3, &IID_IWindowsXamlManagerStatics_WinUI3_t, &face );
+            ok( hr == E_NOINTERFACE && face == NULL,
+                "WinUI3 statics own IID decline (shared legacy QI) hr %#lx face %p\n", hr, face );
+            face = (void *)0xdeadbeef;
+            hr = s3vt->head.QueryInterface( st3, &IID_IReferenceTracker_wine, &face );
+            ok( hr == E_NOINTERFACE && face == NULL,
+                "WinUI3 statics tracker decline hr %#lx face %p\n", hr, face );
+            face = (void *)0xdeadbeef;
+            hr = s3vt->head.QueryInterface( st3, &bogus_iid, &face );
+            ok( hr == E_NOINTERFACE && face == NULL,
+                "WinUI3 statics unknown QI hr %#lx face %p\n", hr, face );
+
+            count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+            hr = s3vt->head.GetIids( st3, &count, &iids );
+            ok( hr == S_OK && count == 0 && iids == NULL,
+                "WinUI3 statics GetIids hr %#lx count %lu iids %p\n", hr, count, (void *)iids );
+            hstr = NULL;
+            hr = s3vt->head.GetRuntimeClassName( st3, &hstr );
+            raw = hstr ? WindowsGetStringRawBuffer( hstr, NULL ) : NULL;
+            ok( hr == S_OK && raw &&
+                !wcscmp( raw, L"Microsoft.UI.Xaml.Hosting.WindowsXamlManager" ),
+                "WinUI3 statics RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+            if (hstr) WindowsDeleteString( hstr );
+            level = (TrustLevel)0xdeadbeef;
+            hr = s3vt->head.GetTrustLevel( st3, &level );
+            ok( hr == S_OK && level == BaseTrust, "WinUI3 statics TL hr %#lx level %d\n", hr, level );
+
+            add1 = s3vt->head.AddRef( st3 );
+            rel1 = s3vt->head.Release( st3 );
+            ok( add1 == 2 && rel1 == 1, "WinUI3 statics refs %lu/%lu\n", add1, rel1 );
+            add1 = s3vt->head.AddRef( st3 );
+            rel1 = s3vt->head.Release( st3 );
+            ok( add1 == 2 && rel1 == 1, "WinUI3 statics repeated refs %lu/%lu\n", add1, rel1 );
+            hr = s3vt->UninitializeForCurrentThread( st3 );
+            ok( hr == S_OK, "WinUI3 statics UninitializeForCurrentThread hr %#lx\n", hr );
+        }
+    }
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -20991,6 +21408,7 @@ START_TEST(xaml)
     test_GetIidsListsServedFaces();
     test_CxrlLoaderLifetime();
     test_WinUI3WindowsXamlManagerStatics();
+    test_WinrtCoreIslandQi();
     test_CoreviewRootImplicitContent();
     test_IXamlTypeCanonicalIid();
     test_FabricatedGuidCollisionsFixed();

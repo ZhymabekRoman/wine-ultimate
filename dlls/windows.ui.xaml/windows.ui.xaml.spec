@@ -143,3 +143,5 @@
 # test hooks: reflection cached-type flat core and member plan cache counters (Phase D7)
 @ stdcall uwp_test_xaml_reflection_helper(long)
 @ stdcall uwp_test_xaml_reflection_stats(ptr)
+# test hook: WindowsXamlManager flat cores and fixed statics singletons (Phase D8)
+@ stdcall uwp_test_xaml_island_helper(long)
