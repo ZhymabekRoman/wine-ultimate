@@ -153,6 +153,18 @@ const char * ZEXPORT zError(int err) {
 void ZLIB_INTERNAL zmemcpy(void FAR *dst, const void FAR *src, z_size_t n) {
     uchf *p = dst;
     const uchf *q = src;
+    while (n >= 32) {
+        __builtin_memcpy(p, q, 32);
+        p += 32; q += 32; n -= 32;
+    }
+    if (n >= 16) {
+        __builtin_memcpy(p, q, 16);
+        p += 16; q += 16; n -= 16;
+    }
+    if (n >= 8) {
+        __builtin_memcpy(p, q, 8);
+        p += 8; q += 8; n -= 8;
+    }
     while (n) {
         *p++ = *q++;
         n--;
@@ -161,6 +173,13 @@ void ZLIB_INTERNAL zmemcpy(void FAR *dst, const void FAR *src, z_size_t n) {
 
 int ZLIB_INTERNAL zmemcmp(const void FAR *s1, const void FAR *s2, z_size_t n) {
     const uchf *p = s1, *q = s2;
+    while (n >= 8) {
+        unsigned long long a, b;
+        __builtin_memcpy(&a, q, 8);
+        __builtin_memcpy(&b, p, 8);
+        if (a != b) break;
+        p += 8; q += 8; n -= 8;
+    }
     while (n) {
         if (*p++ != *q++)
             return (int)p[-1] - (int)q[-1];

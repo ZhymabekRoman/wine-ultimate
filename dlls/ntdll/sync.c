@@ -1246,7 +1246,8 @@ void WINAPI RtlWakeAddressAll( const void *addr )
     TRACE("%p\n", addr);
 
     if (!addr) return;
-    if (!InterlockedCompareExchange( &addr_waiters[hash], 0, 0 )) return; /* no waiters, zero syscalls */
+    /* Read-only check: an atomic load is sufficient and avoids a locked cmpxchg. */
+    if (!__atomic_load_n( &addr_waiters[hash], __ATOMIC_SEQ_CST )) return; /* no waiters, zero syscalls */
 
 #ifdef __linux__
     /* wake every fast-path waiter parked on this exact address in one syscall */
@@ -1294,7 +1295,8 @@ void WINAPI RtlWakeAddressSingle( const void *addr )
     TRACE("%p\n", addr);
 
     if (!addr) return;
-    if (!InterlockedCompareExchange( &addr_waiters[hash], 0, 0 )) return; /* no waiters, zero syscalls */
+    /* Read-only check: an atomic load is sufficient and avoids a locked cmpxchg. */
+    if (!__atomic_load_n( &addr_waiters[hash], __ATOMIC_SEQ_CST )) return; /* no waiters, zero syscalls */
 
 #ifdef __linux__
     /* wake one fast-path waiter parked on this exact address in one syscall,
