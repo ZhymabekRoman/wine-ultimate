@@ -3059,6 +3059,157 @@ static void test_string_from_guid2(void)
     ok(StringFromGUID2(&guid, buf, 38) == 0, "short buffer accepted\n");
 }
 
+static void test_manifest_route_table(void)
+{
+    const WCHAR * (WINAPI *p_route)(const WCHAR *, UINT *, LONG) = NULL;
+    HMODULE combase = GetModuleHandleW( L"combase.dll" );
+    static const struct
+    {
+        const WCHAR *classid;
+        LONG dataexchange_on;
+        const WCHAR *library;
+        UINT flags;
+    }
+    cases[] =
+    {
+        { L"Windows.ApplicationModel.AppExtensions.AppExtensionCatalog", 0,
+          L"windows.applicationmodel.dll", 0 },
+        { L"Windows.ApplicationModel.Core.CoreApplication", 0, L"twinapi.appcore.dll", 0 },
+        { L"Windows.ApplicationModel.Background.BackgroundTaskBuilder", 0,
+          L"twinapi.appcore.dll", 0 },
+        { L"Windows.ApplicationModel.StartupTask", 0, L"twinapi.appcore.dll", 0 },
+        { L"Microsoft.Windows.AppLifecycle.AppInstance", 0, L"twinapi.appcore.dll", 0 },
+        { L"Windows.UI.ViewManagement.ApplicationView", 0, L"twinapi.appcore.dll", 0 },
+
+        /* DataTransfer gate: both routes require WINE_ENABLE_DATAEXCHANGE, and the
+         * namespace rule excludes the DragDrop sub-namespace even when enabled. */
+        { L"Windows.ApplicationModel.DataTransfer.DragDrop.Core.CoreDragDropManager", 0, NULL, 0 },
+        { L"Windows.ApplicationModel.DataTransfer.DataPackage", 0, NULL, 0 },
+        { L"Windows.ApplicationModel.DataTransfer.DragDrop.Core.CoreDragDropManager", 1,
+          L"windows.applicationmodel.dataexchange.dll", 0x1 },
+        { L"Windows.ApplicationModel.DataTransfer.DataPackage", 1,
+          L"windows.applicationmodel.dataexchange.dll", 0x1 },
+        { L"Windows.ApplicationModel.DataTransfer.DragDrop.Core.CoreDragInfo", 1, NULL, 0 },
+
+        /* AppService special case route. */
+        { L"Windows.ApplicationModel.AppService.AppServiceConnection", 0,
+          L"windows.applicationmodel.dll", 0 },
+        { L"Windows.Networking.PushNotifications.PushNotificationChannel", 0,
+          L"windows.networking.pushnotifications.dll", 0 },
+        { L"Windows.Graphics.Printing.PrintManager", 0, L"windows.graphics.printing.dll", 0 },
+        { L"Windows.Security.Authentication.Web.Core.WebAuthenticationCoreManager", 0,
+          L"windows.security.authentication.web.core.dll", 0 },
+        { L"Windows.Security.Credentials.WebAccount", 0,
+          L"windows.security.authentication.web.core.dll", 0 },
+        { L"Windows.Security.Credentials.PasswordCredential", 0,
+          L"windows.security.credentials.dll", 0 },
+        { L"Windows.UI.Notifications.ToastNotificationManager", 0, L"twinapi.appcore.dll", 0 },
+        { L"Windows.Data.Xml.Dom.XmlDocument", 0, L"msxml6.dll", 0 },
+        { L"Windows.Security.Cryptography.Core.CryptographicEngine", 0, L"cryptowinrt.dll", 0 },
+        { L"Windows.ApplicationModel.Resources.Core.ResourceContext", 0,
+          L"windows.applicationmodel.resources.core.dll", 0 },
+
+        /* IResourceManagerFactory route (MRM Core): seed-first, fallback to resources.core. */
+        { L"Microsoft.Windows.ApplicationModel.Resources.ResourceManager", 0,
+          L"windows.applicationmodel.resources.core.dll", 0x2 },
+        { L"Microsoft.Windows.ApplicationModel.Resources.ResourceLoader", 0,
+          L"windows.applicationmodel.resources.core.dll", 0x2 },
+        { L"Windows.System.MemoryManager", 0, L"windows.applicationmodel.resources.core.dll", 0 },
+        { L"FakeClass.ClassName", 0, L"windows.applicationmodel.resources.dll", 0 },
+
+        { L"Windows.UI.Xaml.Controls.Button", 0, L"windows.ui.xaml.dll", 0 },
+        { L"Windows.UI.Xaml", 0, L"windows.ui.xaml.dll", 0 },
+        { L"Windows.UI.ColorHelper", 0, L"windows.ui.xaml.dll", 0 },
+        { L"Microsoft.UI.Xaml.Application", 0, L"windows.ui.xaml.dll", 0 },
+        { L"Microsoft.UI.Xaml.Controls.Grid", 0, L"windows.ui.xaml.dll", 0 },
+        { L"Microsoft.UI.Xaml", 0, L"windows.ui.xaml.dll", 0 },
+        { L"Microsoft.UI.Content.ContentExternalOutputLink", 0, L"windows.ui.xaml.dll", 0 },
+        { L"Windows.UI.Core.CoreWindow", 0, L"windows.ui.dll", 0 },
+        { L"Microsoft.UI.Windowing.AppWindow", 0, L"windows.ui.dll", 0 },
+        { L"Windows.UI.Composition.Compositor", 0, L"windows.ui.composition.dll", 0 },
+        { L"Windows.UI.Composition.Compositor2", 0, NULL, 0 },
+        { L"Windows.Security.Authorization.AppCapabilityAccess.AppCapabilityAccessManager", 0,
+          L"capabilityaccessmanagerclient.dll", 0 },
+        { L"Microsoft.UI.Composition.Compositor", 0, L"dcompi.dll", 0 },
+        { L"Microsoft.UI.Composition.CompositionEasingFunction", 0, L"dcompi.dll", 0 },
+        { L"Windows.Foundation.Uri", 0, L"wintypes.dll", 0 },
+        { L"Windows.Storage.ApplicationDataContainer", 0,
+          L"windows.storage.applicationdata.dll", 0 },
+        { L"Windows.Management.Core.ApplicationDataManager", 0,
+          L"windows.storage.applicationdata.dll", 0 },
+        { L"Windows.System.Threading.ThreadPool", 0, L"windows.system.threading.dll", 0 },
+        { L"Windows.ApplicationModel.Calls.PhoneCallManager", 0,
+          L"windows.applicationmodel.calls.dll", 0 },
+        { L"Windows.ApplicationModel.Preview.Notes.Note", 0, L"windows.applicationmodel.dll", 0 },
+        { L"Windows.Web.Http.HttpClient", 0, L"windows.web.dll", 0 },
+        { L"Windows.Networking.Sockets.StreamSocket", 0,
+          L"windows.networking.sockets.dll", 0 },
+        { L"Windows.Media.Editing.MediaComposition", 0, L"windows.media.dll", 0 },
+        { L"Windows.Media.ClosedCaptioning.ClosedCaptionProperties", 0, L"windows.media.dll", 0 },
+        { L"Windows.Storage.Streams.DataWriter", 0, L"windows.storage.dll", 0 },
+        { L"Windows.Storage.Pickers.FileOpenPicker", 0, L"windows.storage.dll", 0 },
+        { L"Windows.Storage.StorageFile", 0, L"windows.storage.dll", 0 },
+        { L"Windows.Storage.PathIO", 0, L"windows.storage.dll", 0 },
+        { L"Windows.System.Profile.EducationSettings", 0, L"windows.system.profile.dll", 0 },
+
+        /* WindowsIntegrityPolicy special case: exact route; siblings stay registry-only. */
+        { L"Windows.System.Profile.WindowsIntegrityPolicy", 0,
+          L"windows.system.profile.dll", 0 },
+        { L"Windows.System.Profile.WindowsIntegrityPolicyX", 0, NULL, 0 },
+        { L"Windows.System.Profile.SystemId", 0, NULL, 0 },
+        { L"Windows.System.Profile.SystemManufacturers", 0, NULL, 0 },
+
+        { L"Windows.Devices.Input.PenDevice", 0, L"windows.devices.input.dll", 0 },
+        { L"Windows.Devices.Geolocation.Geolocator", 0,
+          L"windows.devices.geolocation.dll", 0 },
+        { L"Windows.Devices.Custom.CustomDevice", 0, L"windows.devices.custom.dll", 0 },
+        { L"Windows.System.User", 0, L"windows.system.dll", 0 },
+        { L"Windows.System.DispatcherQueue", 0, L"coremessaging.dll", 0 },
+        { L"Microsoft.UI.Dispatching.DispatcherQueueController", 0,
+          L"coremessaging.dll", 0 },
+        { L"Microsoft.Windows.Globalization.Language", 0, L"windows.globalization.dll", 0 },
+        { L"Microsoft.Windows.AppNotifications.AppNotificationManager", 0,
+          L"twinapi.appcore.dll", 0 },
+        { L"Microsoft.Windows.Storage.ApplicationData", 0,
+          L"windows.storage.applicationdata.dll", 0 },
+        { L"Microsoft.Windows.ApplicationModel.WindowsAppRuntime.DeploymentManager", 0,
+          L"windows.applicationmodel.dll", 0 },
+        { L"Windows.Services.Store.StoreContext", 0, L"windows.applicationmodel.dll", 0 },
+        { L"Microsoft.Windows.Management.Deployment.DeploymentManager", 0,
+          L"appxdeploymentclient.dll", 0 },
+        { L"Windows.Management.Deployment.PackageManager", 0,
+          L"appxdeploymentclient.dll", 0 },
+        { L"Microsoft.Windows.PushNotifications.PushNotificationRegistration", 0,
+          L"windows.networking.pushnotifications.dll", 0 },
+        { L"Microsoft.Windows.System.EnvironmentManager", 0, L"windows.system.dll", 0 },
+        { L"Microsoft.Windows.Security.AccessControl.Principal", 0, L"cryptowinrt.dll", 0 },
+        { L"Does.Not.Exist", 0, NULL, 0 },
+    };
+    UINT i;
+
+    ok( !!combase, "no combase module\n" );
+    p_route = (void *)GetProcAddress( combase, "WINE_roapi_manifest_route" );
+    ok( !!p_route, "manifest route hook missing\n" );
+    if (!p_route) return;
+
+    for (i = 0; i < ARRAY_SIZE( cases ); i++)
+    {
+        UINT flags = 0xdeadbeef;
+        const WCHAR *library = p_route( cases[i].classid, &flags, cases[i].dataexchange_on );
+
+        if (cases[i].library)
+            ok( library && !wcscmp( library, cases[i].library ) && flags == cases[i].flags,
+                "%s (dataexchange=%ld): got %s flags %#x, expected %s flags %#x\n",
+                debugstr_w( cases[i].classid ), cases[i].dataexchange_on,
+                debugstr_w( library ), flags, debugstr_w( cases[i].library ), cases[i].flags );
+        else
+            ok( !library && !flags,
+                "%s (dataexchange=%ld): got %s flags %#x, expected no route\n",
+                debugstr_w( cases[i].classid ), cases[i].dataexchange_on,
+                debugstr_w( library ), flags );
+    }
+}
+
 START_TEST(roapi)
 {
     BOOL ret;
@@ -3079,6 +3230,7 @@ START_TEST(roapi)
 
     load_resource(L"wine.combase.test.dll");
 
+    test_manifest_route_table();
     test_dll_dir_path_cache();
     test_string_from_guid2();
     test_implicit_mta();

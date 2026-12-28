@@ -364,4 +364,5 @@
 @ stdcall WINE_roapi_mda_cache_stats(ptr)
 @ stdcall WINE_roapi_mda_cache_invalidate(ptr)
 @ stdcall WINE_roapi_mda_probe(ptr wstr long ptr)
+@ stdcall WINE_roapi_manifest_route(wstr ptr long)
 @ stdcall WINE_rpc_test_wait_registration(ptr long)

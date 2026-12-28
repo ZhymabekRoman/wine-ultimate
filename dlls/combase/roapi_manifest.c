@@ -813,6 +813,474 @@ static void class_lib_cache_store( const WCHAR *classid, const WCHAR *library, H
 }
 
 /*
+ * Data-driven activation routing table: every builtin namespace/exact-class rule
+ * of get_library_for_classid in its original precedence order (first match wins).
+ * PREFIX entries reproduce wcsncmp() with the historical explicit compare length
+ * (prefix_len), EXACT entries wcscmp(); a PREFIX row may carry an exclude_prefix
+ * veto (the DataTransfer rule skips the DragDrop sub-namespace).  Flags encode
+ * the rule gates: CLASS_ROUTE_FLAG_DATAEXCHANGE requires WINE_ENABLE_DATAEXCHANGE
+ * (dataexchange_enabled()), CLASS_ROUTE_FLAG_SEED_FIRST tries the prefix's
+ * ActivatableClassId\DllPath seed before the builtin fallback library (the MRM
+ * Core route serving IResourceManagerFactory).  Special-case routes (AppService,
+ * Microsoft.Windows.ApplicationModel.Resources, WindowsIntegrityPolicy) are plain
+ * table rows here.
+ */
+enum class_route_match
+{
+    CLASS_ROUTE_EXACT,
+    CLASS_ROUTE_PREFIX,
+};
+
+enum class_route_flags
+{
+    CLASS_ROUTE_FLAG_DATAEXCHANGE = 0x1,
+    CLASS_ROUTE_FLAG_SEED_FIRST = 0x2,
+};
+
+struct class_route_entry
+{
+    UINT flags;
+    enum class_route_match match;
+    const WCHAR *pattern;
+    UINT prefix_len;
+    const WCHAR *exclude_prefix;
+    UINT exclude_len;
+    const WCHAR *library;
+};
+
+#define ROUTE_EXACT(pattern, library) \
+    { 0, CLASS_ROUTE_EXACT, pattern, 0, NULL, 0, library }
+#define ROUTE_PREFIX(pattern, len, library) \
+    { 0, CLASS_ROUTE_PREFIX, pattern, len, NULL, 0, library }
+
+static const struct class_route_entry class_routes[] =
+{
+    /* winget's pre-indexed source resolution: AppExtensionCatalog + friends are
+     * implemented in-proc by windows.applicationmodel.dll (appextensions.c). */
+    ROUTE_PREFIX( L"Windows.ApplicationModel.AppExtensions.", 39, L"windows.applicationmodel.dll" ),
+
+    ROUTE_PREFIX( L"Windows.ApplicationModel.Core.", 30, L"twinapi.appcore.dll" ),
+    ROUTE_PREFIX( L"Windows.ApplicationModel.Background.", 36, L"twinapi.appcore.dll" ),
+    ROUTE_EXACT( L"Windows.ApplicationModel.AppInstance", L"twinapi.appcore.dll" ),
+    ROUTE_EXACT( L"Microsoft.Windows.AppLifecycle.AppInstance", L"twinapi.appcore.dll" ),
+    ROUTE_EXACT( L"Windows.ApplicationModel.StartupTask", L"twinapi.appcore.dll" ),
+    ROUTE_PREFIX( L"Windows.UI.ViewManagement.ApplicationView", 41, L"twinapi.appcore.dll" ),
+
+    /* Windows.ApplicationModel.DataTransfer.DragDrop.Core.CoreDragDropManager is
+     * the drag/drop manager of the WinAppSDK input surface: Microsoft.UI.Input.dll
+     * (and Microsoft.ui.xaml.dll for the statics) activates the class, queries the
+     * factory for ICoreDragDropManagerStatics (0x9542fdca-da12-4c1c-8d06-041db29733c3)
+     * and IDragDropManagerInterop (0x5ad8cba7-4c01-4dac-9074-827894292d63), and the
+     * manager for ICoreDragDropManager (0x7d56d344-8464-4faf-aa49-37ea6e2d7bd1) to
+     * register its TargetRequested handler.  twinapi.appcore.dll has no such class,
+     * so an unpackaged prefix answers it the twinapi dummy factory: the
+     * QI-everything shape hands the factory itself out as every one of those
+     * interfaces and the method slots report E_NOTIMPL, which the .NET Native
+     * projection turns into RaiseFailFastException (0x80004002) at startup.
+     * Windows hosts the namespace in windows.applicationmodel.dataexchange.dll,
+     * whose builtin implements the class's DllGetActivationFactory, so route this
+     * one class there under the same WINE_ENABLE_DATAEXCHANGE opt-in as the rest of
+     * the namespace; the remaining DragDrop.Core classes (CoreDragInfo,
+     * CoreDragUIOverride, the event args) keep falling through, and WebView2
+     * children keep the dummy. */
+    { CLASS_ROUTE_FLAG_DATAEXCHANGE, CLASS_ROUTE_EXACT,
+      L"Windows.ApplicationModel.DataTransfer.DragDrop.Core.CoreDragDropManager", 0, NULL, 0,
+      L"windows.applicationmodel.dataexchange.dll" },
+
+    /* Windows.ApplicationModel.DataTransfer.* is the clipboard/share surface
+     * (DataPackage, DataPackageView, Clipboard, StandardDataFormats, the
+     * share-UI classes): Windows hosts the namespace's implementation in
+     * windows.applicationmodel.dataexchange.dll, so route the namespace to the
+     * own-name builtin module that implements the classes'
+     * DllGetActivationFactory, per the own-name module rule this file already
+     * applies to Windows.Networking.PushNotifications and Windows.Web.Http.
+     * The twinapi.appcore.dll stand-ins for these classes were dummy factories
+     * whose QI-everything shape handed the factory itself out as every
+     * interface; the real module answers the metadata surfaces.  The
+     * DragDrop/DragDrop.Core sub-namespaces are separate classes: the
+     * CoreDragDropManager class is routed by the rule above, the rest keeps
+     * falling through, exact on the trailing dot like the
+     * Windows.UI.Notifications route below. */
+    { CLASS_ROUTE_FLAG_DATAEXCHANGE, CLASS_ROUTE_PREFIX,
+      L"Windows.ApplicationModel.DataTransfer.", 38,
+      L"Windows.ApplicationModel.DataTransfer.DragDrop.", 47,
+      L"windows.applicationmodel.dataexchange.dll" },
+
+    /* Windows.ApplicationModel.AppService.* is the cross-app service-pipe
+     * surface (AppServiceConnection + AppService*EventArgs): the Windows Store
+     * constructs an AppServiceConnection during startup and casts it to the
+     * default IAppServiceConnection face; with no route and no
+     * ActivatableClassId key the class fell to REGDB_E_CLASSNOTREG and CoreRT's
+     * castclass wrapper turned that into an unhandled InvalidCastException
+     * (failfast c0000409, exit 9 at t=0).  Windows hosts the namespace in
+     * windows.applicationmodel.dll, whose builtin implements the class's
+     * DllGetActivationFactory (appservice.c), so route the namespace there
+     * under the own-name module rule, exact on the trailing dot. */
+    ROUTE_PREFIX( L"Windows.ApplicationModel.AppService.", 36, L"windows.applicationmodel.dll" ),
+
+    /* Windows.Networking.PushNotifications.* is the WNS channel surface: an
+     * unpackaged prefix has no ActivatableClassId key for the classes, so route
+     * the namespace to windows.networking.pushnotifications.dll, the module that
+     * implements the classes' DllGetActivationFactory, per the own-name module
+     * rule this file already applies to Windows.ApplicationModel.Core,
+     * Windows.UI.Notifications and Windows.Security.Cryptography.  The module
+     * covers the whole surface the twinapi.appcore stub answered (statics and
+     * the ChannelsRevoked event) plus the statics2/statics3 GetForUser/GetDefault
+     * points, the channel creation operations and the channel object. */
+    ROUTE_PREFIX( L"Windows.Networking.PushNotifications.", 37, L"windows.networking.pushnotifications.dll" ),
+
+    /* Windows.Graphics.Printing.* is the modern print surface (PrintManager,
+     * PrintTask/PrintTaskRequest + the source-requested args): Windows hosts
+     * the namespace in windows.graphics.printing.dll, so route it to the
+     * own-name builtin implementing the classes' DllGetActivationFactory
+     * (PrintManager statics, PrintTaskRequested event, winspool/CUPS
+     * destination behind ShowPrintUIAsync), per the own-name module rule. */
+    ROUTE_PREFIX( L"Windows.Graphics.Printing.", 26, L"windows.graphics.printing.dll" ),
+
+    /* Windows.Security.Authentication.Web.Core.* is the MSA web-auth surface
+     * (WebAuthenticationCoreManager, WebTokenRequest/Result/Response,
+     * WebProviderError + the Windows.Security.Credentials WebAccount/WebAccount-
+     * Provider classes): an unpackaged prefix has no ActivatableClassId keys for
+     * them, and the gate trace shows the msedge children probing
+     * WebAuthenticationCoreManager repeatedly (5x gate59).  Windows hosts the
+     * namespace in windows.security.authentication.web.core.dll, so route it to
+     * the own-name builtin implementing the classes' DllGetActivationFactory
+     * (born-completed ops, UserCancel contract), per the own-name module rule
+     * above.  The Windows.Security.Credentials pair shares the module (their
+     * Web* providers are the web-auth types), routed on their own prefixes. */
+    ROUTE_PREFIX( L"Windows.Security.Authentication.Web.Core.", 41, L"windows.security.authentication.web.core.dll" ),
+    ROUTE_PREFIX( L"Windows.Security.Credentials.Web", 32, L"windows.security.authentication.web.core.dll" ),
+
+    /* Windows.Security.Credentials.* (the rest: PasswordCredential, Password-
+     * Vault and the KeyCredential surface) lives in the own-name module,
+     * checked after the Web* route above so those classes keep answering from
+     * windows.security.authentication.web.core.dll. */
+    ROUTE_PREFIX( L"Windows.Security.Credentials.", 29, L"windows.security.credentials.dll" ),
+
+    /* Windows.UI.Notifications.* is the toast/badge surface: the app's tray and
+     * notification path activates Windows.UI.Notifications.ToastNotification-
+     * Manager (Microsoft.Toolkit ToastNotificationManagerCompat.CreateToast-
+     * Notifier logs "Failed initializing notifications" when the class does not
+     * resolve) and hands the toast payload to ToastContentFactory/ToastNotification.
+     * Windows serves the namespace out of twinapi.appcore.dll; an unpackaged
+     * prefix has no ActivatableClassId key for the classes, so route the namespace
+     * to the module that implements the classes' DllGetActivationFactory, like the
+     * Windows.ApplicationModel.Core route above.  The namespace split is exact on
+     * the trailing dot: the remaining Windows.UI.Notifications classes (the tile
+     * and badge-manager surface twinapi does not implement) keep answering
+     * E_NOINTERFACE from that factory. */
+    ROUTE_PREFIX( L"Windows.UI.Notifications.", 25, L"twinapi.appcore.dll" ),
+
+    /* Windows.Data.Xml.Dom.XmlDocument is the DOM the notification path builds its
+     * toast payload into (IToastNotificationFactory::CreateToastNotification takes
+     * the class), and Windows.Data.Xml.Xsl.XsltProcessor is its transform partner.
+     * This tree's MSXML DOM provider, msxml6.dll, implements the classes'
+     * DllGetActivationFactory over the msxml6 DOM, so route the namespace there for
+     * the same unpackaged-prefix reason as the two routes above. */
+    ROUTE_PREFIX( L"Windows.Data.Xml.", 17, L"msxml6.dll" ),
+
+    ROUTE_PREFIX( L"Windows.Security.Cryptography.", 30, L"cryptowinrt.dll" ),
+
+    /* PRM/MRT resources layer: .NET Native (mrt100/SharedLibrary System.SR),
+     * Microsoft.UI.Xaml and the app's compiled ResourceManager.Current call
+     * sites activate Windows.ApplicationModel.Resources.Core.ResourceContext
+     * during startup (Calculator: 8x) and FailFast c0000602 when it is absent.
+     * Windows.System.MemoryManager is co-hosted as a no-op stub (1x warning). */
+    ROUTE_PREFIX( L"Windows.ApplicationModel.Resources.Core.", 38, L"windows.applicationmodel.resources.core.dll" ),
+    ROUTE_EXACT( L"Windows.System.MemoryManager", L"windows.applicationmodel.resources.core.dll" ),
+
+    /* MRM's ModernResourceProvider::Create liveness probe activates the dummy
+     * class L"FakeClass.ClassName" straight through RoActivateInstance (not
+     * via the IRuntimeProvider faces); the MWR provider module answers it with
+     * an empty activation. */
+    ROUTE_EXACT( L"FakeClass.ClassName", L"windows.applicationmodel.resources.dll" ),
+
+    /* Classes consumed during XAML control construction: they fall through to the
+     * ActivatableClassId registry lookup (absent in this unpackaged prefix) and return
+     * REGDB_E_CLASSNOTREG, stalling the UI thread before the WebView2 environment is
+     * created.  Route them to the Wine modules that already export DllGetActivationFactory. */
+    ROUTE_PREFIX( L"Windows.UI.Xaml.", 16, L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Windows.UI.Xaml", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Windows.UI.ColorHelper", L"windows.ui.xaml.dll" ),
+
+    /* Microsoft.UI.Xaml.* is the WinUI3 (Windows App SDK) projection of the same
+     * namespace: the app's Mcg binder activates its Application class's BASE,
+     * Microsoft.UI.Xaml.Application, as the fourth startup activation, and the
+     * XAML page tree activates the Microsoft.UI.Xaml.Controls.* classes off the
+     * same binder.  The prefix seeds point at the packaged Microsoft.ui.xaml.dll,
+     * which this gate's process never loads; the fork builtin windows.ui.xaml.dll
+     * (the Microsoft.UI.Xaml.dll internal port) answers the core types'
+     * DllGetActivationFactory, so route the namespace there exactly like the
+     * Windows.UI.Xaml.* route above.  The WinUI3 projection shares the ABI
+     * interfaces (IApplication {c1b89ae4}, IFrameworkViewSource, the statics), so
+     * the same factory answers both class strings. */
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Application", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Window", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.PropertyMetadata", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.DependencyProperty", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Data.CollectionViewSource", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.PropertyPath", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.SizeHelper", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.Frame", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.Page", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.Grid", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.Canvas", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.Panel", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.Control", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.FrameworkElement", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.UIElement", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Hosting.ElementCompositionPreview", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Content.ContentExternalOutputLink", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Media.CompositionTarget", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Markup.XamlReader", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.RoutedEventArgs", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Media.SolidColorBrush", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.StackPanel", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.Border", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.RowDefinition", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.ColumnDefinition", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.RowDefinitionCollection", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.ColumnDefinitionCollection", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.ContentControl", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.Image", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.SwapChainPanel", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.UserControl", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.Button", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.TextBlock", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.Viewbox", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Shapes.Rectangle", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Style", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.ResourceDictionary", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Controls.DataTemplateSelector", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Media.MicaBackdrop", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.Printing.PrintDocument", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider", L"windows.ui.xaml.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Xaml", L"windows.ui.xaml.dll" ),
+
+    ROUTE_PREFIX( L"Windows.UI.ViewManagement.", 26, L"windows.ui.dll" ),
+    ROUTE_PREFIX( L"Windows.UI.Core.", 16, L"windows.ui.dll" ),
+    ROUTE_PREFIX( L"Windows.UI.WindowManagement.", 28, L"windows.ui.dll" ),
+    ROUTE_PREFIX( L"Windows.UI.Input.Inking.", 24, L"windows.ui.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Windowing.AppWindow", L"windows.ui.dll" ),
+
+    /* Windows.UI.Composition.Compositor is the class the XAML/Composition root of an
+     * unpackaged WinUI 3 app activates on its UI thread (WhatsApp Desktop startup).  Such
+     * an app registers its activatable classes through its framework package, so an
+     * unpackaged prefix has no ActivatableClassId key for the class: the registry lookup
+     * below returns REGDB_E_CLASSNOTREG, RoGetActivationFactory logs "Failed to find
+     * library" and the UI thread parks with the await on the compositor never completing.
+     * Windows hosts the class in Windows.UI.Composition.dll (inproc, ThreadingModel Both)
+     * and WinAppSDK self-contained apps activate it in-proc, so route the class to the
+     * builtin module that implements its activation factory, mirroring the
+     * Windows.UI.ViewManagement route above.  Keep the route exact-match: the sibling
+     * Windows.UI.Composition classes are not activatable (they come from the Compositor
+     * factory) and must keep falling through to the registry lookup. */
+    ROUTE_EXACT( L"Windows.UI.Composition.Compositor", L"windows.ui.composition.dll" ),
+
+    ROUTE_PREFIX( L"Windows.Security.Authorization.AppCapabilityAccess.", 51, L"capabilityaccessmanagerclient.dll" ),
+
+    /* Microsoft.UI.Composition.* is the Microsoft.WindowsAppRuntime composition namespace
+     * that Microsoft.ui.xaml.dll activates for its composition tree:
+     * ActivationFactoryCache::GetInteropCompositorFactoryPartner (0x18023586c) requests
+     * Microsoft.UI.Composition.Compositor for IInteropCompositorFactoryPartner {22118adf}
+     * and GetCompositionEasingFunctionStatics (0x18024f53c) requests
+     * Microsoft.UI.Composition.CompositionEasingFunction; both FailFast the process when the
+     * class does not resolve, and DCompTreeHost::CreateWinRTInteropCompositionDevice
+     * (0x1802357b8) FailFasts when the factory refuses CreateInteropCompositor.  An
+     * unpackaged app ships the provider (dcompi.dll) in its framework package, so an
+     * unpackaged prefix has no ActivatableClassId key for these classes, and the
+     * side-by-side probe below finds no "Microsoft.UI.Composition.dll" either: the
+     * RoGetActivationFactory that opens the composition channel answers
+     * REGDB_E_CLASSNOTREG.  Route the two classes XAML activates there to the builtin
+     * provider, exact-match like the Windows.UI.Composition.Compositor route above: the
+     * remaining Microsoft.UI.Composition classes are created through the Compositor, and a
+     * prefix-separation route (wcsncmp over the namespace) is length-sensitive - comparing
+     * past the literal's NUL makes it never match - so it is not used. */
+    ROUTE_EXACT( L"Microsoft.UI.Composition.Compositor", L"dcompi.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Composition.CompositionEasingFunction", L"dcompi.dll" ),
+
+    ROUTE_PREFIX( L"Windows.Foundation.", 19, L"wintypes.dll" ),
+
+    ROUTE_PREFIX( L"Windows.Storage.ApplicationData", 29, L"windows.storage.applicationdata.dll" ),
+    ROUTE_EXACT( L"Windows.Management.Core.ApplicationDataManager", L"windows.storage.applicationdata.dll" ),
+
+    ROUTE_PREFIX( L"Windows.System.Threading.", 25, L"windows.system.threading.dll" ),
+
+    ROUTE_PREFIX( L"Windows.ApplicationModel.Calls.", 31, L"windows.applicationmodel.calls.dll" ),
+
+    ROUTE_PREFIX( L"Windows.ApplicationModel.Preview.Notes.", 39, L"windows.applicationmodel.dll" ),
+
+    ROUTE_PREFIX( L"Windows.Web.Http.", 17, L"windows.web.dll" ),
+
+    ROUTE_PREFIX( L"Windows.Networking.Sockets.", 27, L"windows.networking.sockets.dll" ),
+
+    ROUTE_PREFIX( L"Windows.Media.Editing.", 22, L"windows.media.dll" ),
+    ROUTE_PREFIX( L"Windows.Media.Transcoding.", 26, L"windows.media.dll" ),
+    ROUTE_PREFIX( L"Windows.Media.ClosedCaptioning.", 31, L"windows.media.dll" ),
+    ROUTE_PREFIX( L"Windows.Media.Audio.", 20, L"windows.media.dll" ),
+
+    ROUTE_PREFIX( L"Windows.Storage.Streams.", 24, L"windows.storage.dll" ),
+    ROUTE_PREFIX( L"Windows.Storage.Pickers.", 24, L"windows.storage.dll" ),
+
+    ROUTE_EXACT( L"Windows.Storage.StorageFile", L"windows.storage.dll" ),
+    ROUTE_EXACT( L"Windows.Storage.StorageFolder", L"windows.storage.dll" ),
+    ROUTE_EXACT( L"Windows.Storage.FileIO", L"windows.storage.dll" ),
+    ROUTE_EXACT( L"Windows.Storage.PathIO", L"windows.storage.dll" ),
+
+    /* The three app-visible probe classes of the Windows.System and Windows.Devices.Input
+     * namespaces: the live gate traces log one 'Failed to find library' line for each of them
+     * (Windows.System.Profile.EducationSettings from client 042c, Windows.Devices.Input.PenDevice
+     * from client 0468, Windows.System.User in the older-era traces).  Every such line is a
+     * RoGetActivationFactory probe that answers REGDB_E_CLASSNOTREG and that the app then
+     * retry-loops on: an unpackaged app registers its activatable classes through its framework
+     * package, so the prefix has no ActivatableClassId key for these classes and the registry
+     * lookup below (plus the side-by-side namespace-dll probe) finds nothing.  Route each class
+     * to the builtin module that implements its DllGetActivationFactory, in the exact style of
+     * the routes above.
+     *
+     * Exact-match on purpose: a namespace-prefix route (wcsncmp) over Windows.System. would
+     * swallow Windows.System.UserProfile.* and Windows.System.Profile.SystemId/
+     * SystemManufacturers, which today fall through to the registry lookup and the existing
+     * per-class routes, and over Windows.Devices.Input. would swallow the PointerDevice/
+     * TouchPanel classes of the namespace that this module does not implement.  Those classes
+     * must keep answering REGDB_E_CLASSNOTREG: advertising a factory that cannot serve them is
+     * a worse app-visible answer than the honest not-registered one. */
+    ROUTE_EXACT( L"Windows.System.Profile.EducationSettings", L"windows.system.profile.dll" ),
+
+    /* Windows.System.Profile.WindowsIntegrityPolicy is the fourth app-visible
+     * probe of the namespace that has no ActivatableClassId key in the prefix:
+     * the Microsoft Store asks for its statics at startup and retry-loops on the
+     * REGDB_E_CLASSNOTREG answer. Route it to the builtin module that
+     * implements the class' DllGetActivationFactory, in the exact style of the
+     * EducationSettings route above. Exact-match, so that SystemId,
+     * SystemManufacturers and Analytics retain the registry lookup. */
+    ROUTE_EXACT( L"Windows.System.Profile.WindowsIntegrityPolicy", L"windows.system.profile.dll" ),
+
+    ROUTE_EXACT( L"Windows.Devices.Input.PenDevice", L"windows.devices.input.dll" ),
+
+    /* Windows.Devices.Geolocation.* (Geolocator, Geoposition, Geocoordinate) is the
+     * location surface WhatsApp-style WinUI apps probe at startup: the Geolocator
+     * probe retry-loops on the REGDB_E_CLASSNOTREG answer.  Route the whole
+     * namespace to the own-name builtin module that implements the classes'
+     * DllGetActivationFactory, in the exact style of the routes above. */
+    ROUTE_PREFIX( L"Windows.Devices.Geolocation.", 28, L"windows.devices.geolocation.dll" ),
+
+    /* Windows.Devices.Custom.* (CustomDevice + the IOControlCode/KnownDeviceTypes
+     * statics) is the raw device-I/O surface the CD playback path opens devices
+     * through; the class activation fails with "Failed to find library" on an
+     * unpackaged prefix and the .NET Native projection failfasts (c0000602) on the
+     * background thread that awaited it.  Route the namespace to the own-name
+     * builtin implementing the classes' DllGetActivationFactory, like the
+     * Geolocation route above. */
+    ROUTE_PREFIX( L"Windows.Devices.Custom.", 23, L"windows.devices.custom.dll" ),
+
+    ROUTE_EXACT( L"Windows.System.User", L"windows.system.dll" ),
+
+    ROUTE_EXACT( L"Windows.System.DispatcherQueue", L"coremessaging.dll" ),
+    ROUTE_EXACT( L"Windows.System.DispatcherQueueController", L"coremessaging.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Dispatching.DispatcherQueue", L"coremessaging.dll" ),
+    ROUTE_EXACT( L"Microsoft.UI.Dispatching.DispatcherQueueController", L"coremessaging.dll" ),
+
+    /* Windows App SDK namespaces.  A packaged WindowsAppSDK app (WhatsApp, the
+     * WinUI3 set) activates its runtime classes from Microsoft.WindowsAppRuntime.dll
+     * and its MRT Core provider from Microsoft.Windows.ApplicationModel.Resources.dll;
+     * neither module ships as a builtin, so a prefix seed that names it leaves
+     * RoGetActivationFactory at "Failed to load module".  The classes' own surfaces
+     * mirror UWP namespaces that builtins do implement, so route each namespace to
+     * the builtin provider of its shape — the packaged ActivatableClassId\DllPath
+     * seeds of the same prefix are set to the same modules, and the two answers
+     * agree by construction.  Microsoft.Windows.AppLifecycle.* extends the exact-match
+     * AppInstance route above to the rest of the namespace (AppActivationArguments,
+     * ActivationRegistrationManager: the redirection surface twinapi.appcore's dummy
+     * factory answers wholesale). */
+    /* The MRT Core namespace answers from the module the prefix seed names, with the
+     * builtin as fallback.  A WinUI 3 app ships MRT Core side by side
+     * (Microsoft.Windows.ApplicationModel.Resources.dll + its MRM.dll dependency), and
+     * that provider answers the shape Microsoft.ui.xaml.dll's
+     * ModernResourceProvider::Create(pCore, ppResourceProvider) QueryInterfaces for
+     * (IResourceProvider); the builtin answers the UWP ResourceLoader/ResourceManager
+     * shape and the create fails E_NOINTERFACE (0x80000002), leaving the XAML root with
+     * no resource provider, so the page body, its Loaded handler and the
+     * CoreWebView2Environment creation behind it never run.  Seed first keeps the app's
+     * own provider in charge (the pre-route answer for these classes), and the builtin
+     * still serves a prefix whose seed names a module the loader cannot find. */
+    { CLASS_ROUTE_FLAG_SEED_FIRST, CLASS_ROUTE_PREFIX,
+      L"Microsoft.Windows.ApplicationModel.Resources.", 45, NULL, 0,
+      L"windows.applicationmodel.resources.core.dll" },
+    /* Microsoft.Windows.AppNotifications.* is the WinAppSDK notification namespace
+     * WhatsApp's startup activates AppNotificationManager::Current from.  The
+     * provider ships side by side with the app in Microsoft.WindowsAppRuntime.dll
+     * (the ActivatableClassId prefix seed names it; the prefix probe above finds
+     * it only as long as the app ships the matching Microsoft.Windows.
+     * AppNotifications.dll shim), so answer from the seed with the packaged
+     * runtime DLL as the fallback - the same seed-first shape as the MRT Core
+     * route above.  Without the route the Current() statics factory resolves
+     * through the prefix probe only, and every sibling class of the namespace
+     * (AppNotification, AppNotificationManagerStatics, AppNotificationActivationInfo)
+     * falls to the registry and answers REGDB_E_CLASSNOTREG. */
+    ROUTE_PREFIX( L"Microsoft.Windows.Globalization.", 32, L"windows.globalization.dll" ),
+    ROUTE_PREFIX( L"Microsoft.Windows.AppLifecycle.", 31, L"twinapi.appcore.dll" ),
+    ROUTE_PREFIX( L"Microsoft.Windows.AppNotifications.", 35, L"twinapi.appcore.dll" ),
+    ROUTE_PREFIX( L"Microsoft.Windows.Storage.ApplicationData", 41, L"windows.storage.applicationdata.dll" ),
+    ROUTE_PREFIX( L"Microsoft.Windows.ApplicationModel.WindowsAppRuntime.", 53, L"windows.applicationmodel.dll" ),
+    ROUTE_PREFIX( L"Microsoft.Windows.ApplicationModel.DynamicDependency.", 53, L"windows.applicationmodel.dll" ),
+    ROUTE_PREFIX( L"Windows.ApplicationModel.Store.", 31, L"windows.applicationmodel.dll" ),
+    ROUTE_PREFIX( L"Windows.Services.Store.", 23, L"windows.applicationmodel.dll" ),
+    /* Both deployment namespaces answer from appxdeploymentclient: the
+     * WinAppSDK Microsoft.Windows.Management.Deployment.* classes and the
+     * standard UWP Windows.Management.Deployment.PackageManager that
+     * unpackaged app (and the Store) activate; without the plain namespace
+     * route the class falls to the registry and answers REGDB_E_CLASSNOTREG
+     * in a prefix that ships no appxdeploymentclient registration. */
+    ROUTE_PREFIX( L"Microsoft.Windows.Management.Deployment.", 40, L"appxdeploymentclient.dll" ),
+    ROUTE_PREFIX( L"Windows.Management.Deployment.", 30, L"appxdeploymentclient.dll" ),
+    ROUTE_PREFIX( L"Microsoft.Windows.PushNotifications.", 36, L"windows.networking.pushnotifications.dll" ),
+    ROUTE_PREFIX( L"Microsoft.Windows.System.EnvironmentManager", 43, L"windows.system.dll" ),
+    ROUTE_PREFIX( L"Microsoft.Windows.Security.AccessControl.", 41, L"cryptowinrt.dll" ),
+};
+
+#undef ROUTE_EXACT
+#undef ROUTE_PREFIX
+
+static BOOL class_route_matches( const struct class_route_entry *route, const WCHAR *classid,
+                                 BOOL dataexchange_on )
+{
+    if ((route->flags & CLASS_ROUTE_FLAG_DATAEXCHANGE) && !dataexchange_on) return FALSE;
+    if (route->exclude_prefix &&
+        !wcsncmp( classid, route->exclude_prefix, route->exclude_len ))
+        return FALSE;
+
+    switch (route->match)
+    {
+    case CLASS_ROUTE_EXACT:
+        return !wcscmp( classid, route->pattern );
+    case CLASS_ROUTE_PREFIX:
+        return !wcsncmp( classid, route->pattern, route->prefix_len );
+    }
+    return FALSE;
+}
+
+static const struct class_route_entry *class_route_find( const WCHAR *classid, BOOL dataexchange_on )
+{
+    size_t i;
+
+    for (i = 0; i < ARRAY_SIZE( class_routes ); i++)
+        if (class_route_matches( &class_routes[i], classid, dataexchange_on ))
+            return &class_routes[i];
+    return NULL;
+}
+
+/* Test hook: pure route-table decision (no registry/actctx/cache access).  Returns
+ * the matching rule's library or NULL; *flags_out receives the rule's flags. */
+const WCHAR *WINAPI WINE_roapi_manifest_route( const WCHAR *classid, UINT *flags_out, LONG dataexchange_on )
+{
+    const struct class_route_entry *route = class_route_find( classid, dataexchange_on != 0 );
+
+    if (flags_out) *flags_out = route ? route->flags : 0;
+    return route ? route->library : NULL;
+}
+
+/*
  * get_library_for_classid answers the module an activatable class's factory lives
  * in.  An out-of-proc (Server) class answers *out == NULL with S_OK: its key carries a
  * Server subkey (whose LocalServer32 registration launches the server exe through the
@@ -846,583 +1314,27 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
     if (class_lib_cache_lookup(classid, out, &hr))
         return hr;
 
-    /* winget's pre-indexed source resolution: AppExtensionCatalog + friends are
-     * implemented in-proc by windows.applicationmodel.dll (appextensions.c). */
-    if (!wcsncmp(classid, L"Windows.ApplicationModel.AppExtensions.", 39))
     {
-        *out = wcsdup(L"windows.applicationmodel.dll");
-        return S_OK;
+        const struct class_route_entry *route = class_route_find( classid, dataexchange_enabled() );
+
+        if (route)
+        {
+            if ((route->flags & CLASS_ROUTE_FLAG_SEED_FIRST) &&
+                SUCCEEDED( seed_dllpath_from_classid( classid, out )) && *out)
+                return S_OK;
+            *out = wcsdup( route->library );
+            return S_OK;
+        }
     }
 
-    if (!wcsncmp(classid, L"Windows.ApplicationModel.Core.", 30) ||
-        !wcsncmp(classid, L"Windows.ApplicationModel.Background.", 36) ||
-        !wcscmp(classid, L"Windows.ApplicationModel.AppInstance") ||
-        !wcscmp(classid, L"Microsoft.Windows.AppLifecycle.AppInstance") ||
-        !wcscmp(classid, L"Windows.ApplicationModel.StartupTask") ||
-        !wcsncmp(classid, L"Windows.UI.ViewManagement.ApplicationView", 41))
-    {
-        *out = wcsdup(L"twinapi.appcore.dll");
-        return S_OK;
-    }
-
-    /* Windows.ApplicationModel.DataTransfer.DragDrop.Core.CoreDragDropManager is
-     * the drag/drop manager of the WinAppSDK input surface: Microsoft.UI.Input.dll
-     * (and Microsoft.ui.xaml.dll for the statics) activates the class, queries the
-     * factory for ICoreDragDropManagerStatics (0x9542fdca-da12-4c1c-8d06-041db29733c3)
-     * and IDragDropManagerInterop (0x5ad8cba7-4c01-4dac-9074-827894292d63), and the
-     * manager for ICoreDragDropManager (0x7d56d344-8464-4faf-aa49-37ea6e2d7bd1) to
-     * register its TargetRequested handler.  twinapi.appcore.dll has no such class,
-     * so an unpackaged prefix answers it the twinapi dummy factory: the
-     * QI-everything shape hands the factory itself out as every one of those
-     * interfaces and the method slots report E_NOTIMPL, which the .NET Native
-     * projection turns into RaiseFailFastException (0x80004002) at startup.
-     * Windows hosts the namespace in windows.applicationmodel.dataexchange.dll,
-     * whose builtin implements the class's DllGetActivationFactory, so route this
-     * one class there under the same WINE_ENABLE_DATAEXCHANGE opt-in as the rest of
-     * the namespace; the remaining DragDrop.Core classes (CoreDragInfo,
-     * CoreDragUIOverride, the event args) keep falling through, and WebView2
-     * children keep the dummy. */
-    if (!wcscmp( classid, L"Windows.ApplicationModel.DataTransfer.DragDrop.Core.CoreDragDropManager" ) &&
-        dataexchange_enabled())
-    {
-        *out = wcsdup(L"windows.applicationmodel.dataexchange.dll");
-        return S_OK;
-    }
-
-    /* Windows.ApplicationModel.DataTransfer.* is the clipboard/share surface
-     * (DataPackage, DataPackageView, Clipboard, StandardDataFormats, the
-     * share-UI classes): Windows hosts the namespace's implementation in
-     * windows.applicationmodel.dataexchange.dll, so route the namespace to the
-     * own-name builtin module that implements the classes'
-     * DllGetActivationFactory, per the own-name module rule this file already
-     * applies to Windows.Networking.PushNotifications and Windows.Web.Http.
-     * The twinapi.appcore.dll stand-ins for these classes were dummy factories
-     * whose QI-everything shape handed the factory itself out as every
-     * interface; the real module answers the metadata surfaces.  The
-     * DragDrop/DragDrop.Core sub-namespaces are separate classes: the
-     * CoreDragDropManager class is routed by the rule above, the rest keeps
-     * falling through, exact on the trailing dot like the
-     * Windows.UI.Notifications route below. */
-    if (!wcsncmp(classid, L"Windows.ApplicationModel.DataTransfer.", 38) &&
-        wcsncmp(classid, L"Windows.ApplicationModel.DataTransfer.DragDrop.", 47) &&
-        dataexchange_enabled())
-    {
-        *out = wcsdup(L"windows.applicationmodel.dataexchange.dll");
-        return S_OK;
-    }
-
-    /* Windows.ApplicationModel.AppService.* is the cross-app service-pipe
-     * surface (AppServiceConnection + AppService*EventArgs): the Windows Store
-     * constructs an AppServiceConnection during startup and casts it to the
-     * default IAppServiceConnection face; with no route and no
-     * ActivatableClassId key the class fell to REGDB_E_CLASSNOTREG and CoreRT's
-     * castclass wrapper turned that into an unhandled InvalidCastException
-     * (failfast c0000409, exit 9 at t=0).  Windows hosts the namespace in
-     * windows.applicationmodel.dll, whose builtin implements the class's
-     * DllGetActivationFactory (appservice.c), so route the namespace there
-     * under the own-name module rule, exact on the trailing dot. */
-    if (!wcsncmp(classid, L"Windows.ApplicationModel.AppService.",
-        (sizeof(L"Windows.ApplicationModel.AppService.") / sizeof(WCHAR)) - 1))
-    {
-        *out = wcsdup(L"windows.applicationmodel.dll");
-        return S_OK;
-    }
-
-    /* Windows.Networking.PushNotifications.* is the WNS channel surface: an
-     * unpackaged prefix has no ActivatableClassId key for the classes, so route
-     * the namespace to windows.networking.pushnotifications.dll, the module that
-     * implements the classes' DllGetActivationFactory, per the own-name module
-     * rule this file already applies to Windows.ApplicationModel.Core,
-     * Windows.UI.Notifications and Windows.Security.Cryptography.  The module
-     * covers the whole surface the twinapi.appcore stub answered (statics and
-     * the ChannelsRevoked event) plus the statics2/statics3 GetForUser/GetDefault
-     * points, the channel creation operations and the channel object. */
-    if (!wcsncmp(classid, L"Windows.Networking.PushNotifications.", 37))
-    {
-        *out = wcsdup(L"windows.networking.pushnotifications.dll");
-        return S_OK;
-    }
-
-    /* Windows.Graphics.Printing.* is the modern print surface (PrintManager,
-     * PrintTask/PrintTaskRequest + the source-requested args): Windows hosts
-     * the namespace in windows.graphics.printing.dll, so route it to the
-     * own-name builtin implementing the classes' DllGetActivationFactory
-     * (PrintManager statics, PrintTaskRequested event, winspool/CUPS
-     * destination behind ShowPrintUIAsync), per the own-name module rule. */
-    if (!wcsncmp(classid, L"Windows.Graphics.Printing.", 26))
-    {
-        *out = wcsdup(L"windows.graphics.printing.dll");
-        return S_OK;
-    }
-
-    /* Windows.Security.Authentication.Web.Core.* is the MSA web-auth surface
-     * (WebAuthenticationCoreManager, WebTokenRequest/Result/Response,
-     * WebProviderError + the Windows.Security.Credentials WebAccount/WebAccount-
-     * Provider classes): an unpackaged prefix has no ActivatableClassId keys for
-     * them, and the gate trace shows the msedge children probing
-     * WebAuthenticationCoreManager repeatedly (5x gate59).  Windows hosts the
-     * namespace in windows.security.authentication.web.core.dll, so route it to
-     * the own-name builtin implementing the classes' DllGetActivationFactory
-     * (born-completed ops, UserCancel contract), per the own-name module rule
-     * above.  The Windows.Security.Credentials pair shares the module (their
-     * Web* providers are the web-auth types), routed on their own prefixes. */
-    if (!wcsncmp(classid, L"Windows.Security.Authentication.Web.Core.", 41))
-    {
-        *out = wcsdup(L"windows.security.authentication.web.core.dll");
-        return S_OK;
-    }
-    if (!wcsncmp(classid, L"Windows.Security.Credentials.Web", 32))
-    {
-        *out = wcsdup(L"windows.security.authentication.web.core.dll");
-        return S_OK;
-    }
-
-    /* Windows.Security.Credentials.* (the rest: PasswordCredential, Password-
-     * Vault and the KeyCredential surface) lives in the own-name module,
-     * checked after the Web* route above so those classes keep answering from
-     * windows.security.authentication.web.core.dll. */
-    if (!wcsncmp(classid, L"Windows.Security.Credentials.", 29))
-    {
-        *out = wcsdup(L"windows.security.credentials.dll");
-        return S_OK;
-    }
-
-    /* Windows.UI.Notifications.* is the toast/badge surface: the app's tray and
-     * notification path activates Windows.UI.Notifications.ToastNotification-
-     * Manager (Microsoft.Toolkit ToastNotificationManagerCompat.CreateToast-
-     * Notifier logs "Failed initializing notifications" when the class does not
-     * resolve) and hands the toast payload to ToastContentFactory/ToastNotification.
-     * Windows serves the namespace out of twinapi.appcore.dll; an unpackaged
-     * prefix has no ActivatableClassId key for the classes, so route the namespace
-     * to the module that implements the classes' DllGetActivationFactory, like the
-     * Windows.ApplicationModel.Core route above.  The namespace split is exact on
-     * the trailing dot: the remaining Windows.UI.Notifications classes (the tile
-     * and badge-manager surface twinapi does not implement) keep answering
-     * E_NOINTERFACE from that factory. */
-    if (!wcsncmp(classid, L"Windows.UI.Notifications.", 25))
-    {
-        *out = wcsdup(L"twinapi.appcore.dll");
-        return S_OK;
-    }
-
-    /* Windows.Data.Xml.Dom.XmlDocument is the DOM the notification path builds its
-     * toast payload into (IToastNotificationFactory::CreateToastNotification takes
-     * the class), and Windows.Data.Xml.Xsl.XsltProcessor is its transform partner.
-     * This tree's MSXML DOM provider, msxml6.dll, implements the classes'
-     * DllGetActivationFactory over the msxml6 DOM, so route the namespace there for
-     * the same unpackaged-prefix reason as the two routes above. */
-    if (!wcsncmp(classid, L"Windows.Data.Xml.", 17))
-    {
-        *out = wcsdup(L"msxml6.dll");
-        return S_OK;
-    }
-
-    if (!wcsncmp(classid, L"Windows.Security.Cryptography.", 30))
-    {
-        *out = wcsdup(L"cryptowinrt.dll");
-        return S_OK;
-    }
-
-    /* PRM/MRT resources layer: .NET Native (mrt100/SharedLibrary System.SR),
-     * Microsoft.UI.Xaml and the app's compiled ResourceManager.Current call
-     * sites activate Windows.ApplicationModel.Resources.Core.ResourceContext
-     * during startup (Calculator: 8x) and FailFast c0000602 when it is absent.
-     * Windows.System.MemoryManager is co-hosted as a no-op stub (1x warning). */
-    if (!wcsncmp(classid, L"Windows.ApplicationModel.Resources.Core.", 38) ||
-        !wcscmp(classid, L"Windows.System.MemoryManager"))
-    {
-        *out = wcsdup(L"windows.applicationmodel.resources.core.dll");
-        return S_OK;
-    }
-
-    /* MRM's ModernResourceProvider::Create liveness probe activates the dummy
-     * class L"FakeClass.ClassName" straight through RoActivateInstance (not
-     * via the IRuntimeProvider faces); the MWR provider module answers it with
-     * an empty activation. */
-    if (!wcscmp(classid, L"FakeClass.ClassName"))
-    {
-        *out = wcsdup(L"windows.applicationmodel.resources.dll");
-        return S_OK;
-    }
-
-    /* Classes consumed during XAML control construction: they fall through to the
-     * ActivatableClassId registry lookup (absent in this unpackaged prefix) and return
-     * REGDB_E_CLASSNOTREG, stalling the UI thread before the WebView2 environment is
-     * created.  Route them to the Wine modules that already export DllGetActivationFactory. */
-    if (!wcsncmp(classid, L"Windows.UI.Xaml.", 16) ||
-        !wcscmp(classid, L"Windows.UI.Xaml") ||
-        !wcscmp(classid, L"Windows.UI.ColorHelper"))
-    {
-        *out = wcsdup(L"windows.ui.xaml.dll");
-        return S_OK;
-    }
-
-    /* Microsoft.UI.Xaml.* is the WinUI3 (Windows App SDK) projection of the same
-     * namespace: the app's Mcg binder activates its Application class's BASE,
-     * Microsoft.UI.Xaml.Application, as the fourth startup activation, and the
-     * XAML page tree activates the Microsoft.UI.Xaml.Controls.* classes off the
-     * same binder.  The prefix seeds point at the packaged Microsoft.ui.xaml.dll,
-     * which this gate's process never loads; the fork builtin windows.ui.xaml.dll
-     * (the Microsoft.UI.Xaml.dll internal port) answers the core types'
-     * DllGetActivationFactory, so route the namespace there exactly like the
-     * Windows.UI.Xaml.* route above.  The WinUI3 projection shares the ABI
-     * interfaces (IApplication {c1b89ae4}, IFrameworkViewSource, the statics), so
-     * the same factory answers both class strings. */
-    if (!wcscmp(classid, L"Microsoft.UI.Xaml.Application") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Window") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.PropertyMetadata") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.DependencyProperty") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Data.CollectionViewSource") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.PropertyPath") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.SizeHelper") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.Frame") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.Page") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.Grid") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.Canvas") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.Panel") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.Control") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.FrameworkElement") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.UIElement") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Hosting.ElementCompositionPreview") ||
-        !wcscmp(classid, L"Microsoft.UI.Content.ContentExternalOutputLink") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Media.CompositionTarget") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Markup.XamlReader") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.RoutedEventArgs") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Media.SolidColorBrush") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.StackPanel") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.Border") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.RowDefinition") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.ColumnDefinition") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.RowDefinitionCollection") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.ColumnDefinitionCollection") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.ContentControl") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.Image") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.SwapChainPanel") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.UserControl") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.Button") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.TextBlock") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.Viewbox") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Shapes.Rectangle") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Style") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.ResourceDictionary") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Controls.DataTemplateSelector") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Media.MicaBackdrop") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.Printing.PrintDocument") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider") ||
-        !wcscmp(classid, L"Microsoft.UI.Xaml"))
-    {
-        *out = wcsdup(L"windows.ui.xaml.dll");
-        return S_OK;
-    }
-
-    if (!wcsncmp(classid, L"Windows.UI.ViewManagement.", 26) ||
-        !wcsncmp(classid, L"Windows.UI.Core.", 16) ||
-        !wcsncmp(classid, L"Windows.UI.WindowManagement.", 28) ||
-        !wcsncmp(classid, L"Windows.UI.Input.Inking.", 24) ||
-        !wcscmp(classid, L"Microsoft.UI.Windowing.AppWindow"))
-    {
-        *out = wcsdup(L"windows.ui.dll");
-        return S_OK;
-    }
-
-    /* Windows.UI.Composition.Compositor is the class the XAML/Composition root of an
-     * unpackaged WinUI 3 app activates on its UI thread (WhatsApp Desktop startup).  Such
-     * an app registers its activatable classes through its framework package, so an
-     * unpackaged prefix has no ActivatableClassId key for the class: the registry lookup
-     * below returns REGDB_E_CLASSNOTREG, RoGetActivationFactory logs "Failed to find
-     * library" and the UI thread parks with the await on the compositor never completing.
-     * Windows hosts the class in Windows.UI.Composition.dll (inproc, ThreadingModel Both)
-     * and WinAppSDK self-contained apps activate it in-proc, so route the class to the
-     * builtin module that implements its activation factory, mirroring the
-     * Windows.UI.ViewManagement route above.  Keep the route exact-match: the sibling
-     * Windows.UI.Composition classes are not activatable (they come from the Compositor
-     * factory) and must keep falling through to the registry lookup. */
-    if (!wcscmp(classid, L"Windows.UI.Composition.Compositor"))
-    {
-        *out = wcsdup(L"windows.ui.composition.dll");
-        return S_OK;
-    }
-
-    if (!wcsncmp(classid, L"Windows.Security.Authorization.AppCapabilityAccess.", 51))
-    {
-        *out = wcsdup(L"capabilityaccessmanagerclient.dll");
-        return S_OK;
-    }
-
-    /* Microsoft.UI.Composition.* is the Microsoft.WindowsAppRuntime composition namespace
-     * that Microsoft.ui.xaml.dll activates for its composition tree:
-     * ActivationFactoryCache::GetInteropCompositorFactoryPartner (0x18023586c) requests
-     * Microsoft.UI.Composition.Compositor for IInteropCompositorFactoryPartner {22118adf}
-     * and GetCompositionEasingFunctionStatics (0x18024f53c) requests
-     * Microsoft.UI.Composition.CompositionEasingFunction; both FailFast the process when the
-     * class does not resolve, and DCompTreeHost::CreateWinRTInteropCompositionDevice
-     * (0x1802357b8) FailFasts when the factory refuses CreateInteropCompositor.  An
-     * unpackaged app ships the provider (dcompi.dll) in its framework package, so an
-     * unpackaged prefix has no ActivatableClassId key for these classes, and the
-     * side-by-side probe below finds no "Microsoft.UI.Composition.dll" either: the
-     * RoGetActivationFactory that opens the composition channel answers
-     * REGDB_E_CLASSNOTREG.  Route the two classes XAML activates there to the builtin
-     * provider, exact-match like the Windows.UI.Composition.Compositor route above: the
-     * remaining Microsoft.UI.Composition classes are created through the Compositor, and a
-     * prefix-separation route (wcsncmp over the namespace) is length-sensitive - comparing
-     * past the literal's NUL makes it never match - so it is not used. */
-    if (!wcscmp(classid, L"Microsoft.UI.Composition.Compositor") ||
-        !wcscmp(classid, L"Microsoft.UI.Composition.CompositionEasingFunction"))
-    {
-        *out = wcsdup(L"dcompi.dll");
-        return S_OK;
-    }
-
-    if (!wcsncmp(classid, L"Windows.Foundation.", 19))
-    {
-        *out = wcsdup(L"wintypes.dll");
-        return S_OK;
-    }
-
-    if (!wcsncmp(classid, L"Windows.Storage.ApplicationData", 29) ||
-        !wcscmp(classid, L"Windows.Management.Core.ApplicationDataManager"))
-    {
-        *out = wcsdup(L"windows.storage.applicationdata.dll");
-        return S_OK;
-    }
+    /* (builtin namespace/exact-class routes above run from class_routes[] before
+     * the registry lookup) */
 
     /* Microsoft.Web.WebView2.Core.* is an unpackaged native WinRT server shipped
      * side-by-side by the app.  It is resolved through the ActivatableClassId\DllPath
      * registry mapping (absolute path) below, so that the server loads regardless of
      * the activating process's own application directory. */
 
-    if (!wcsncmp(classid, L"Windows.System.Threading.", 25))
-    {
-        *out = wcsdup(L"windows.system.threading.dll");
-        return S_OK;
-    }
-
-    if (!wcsncmp(classid, L"Windows.ApplicationModel.Calls.", 31))
-    {
-        *out = wcsdup(L"windows.applicationmodel.calls.dll");
-        return S_OK;
-    }
-
-    if (!wcsncmp(classid, L"Windows.ApplicationModel.Preview.Notes.", 39))
-    {
-        *out = wcsdup(L"windows.applicationmodel.dll");
-        return S_OK;
-    }
-
-    if (!wcsncmp(classid, L"Windows.Web.Http.", 17))
-    {
-        *out = wcsdup(L"windows.web.dll");
-        return S_OK;
-    }
-
-    if (!wcsncmp(classid, L"Windows.Networking.Sockets.", 27))
-    {
-        *out = wcsdup(L"windows.networking.sockets.dll");
-        return S_OK;
-    }
-
-    if (!wcsncmp(classid, L"Windows.Media.Editing.", 22) ||
-        !wcsncmp(classid, L"Windows.Media.Transcoding.", 26) ||
-        !wcsncmp(classid, L"Windows.Media.ClosedCaptioning.", 31) ||
-        !wcsncmp(classid, L"Windows.Media.Audio.", 20))
-    {
-        *out = wcsdup(L"windows.media.dll");
-        return S_OK;
-    }
-
-    if (!wcsncmp(classid, L"Windows.Storage.Streams.", 24) ||
-        !wcsncmp(classid, L"Windows.Storage.Pickers.", 24))
-    {
-        *out = wcsdup(L"windows.storage.dll");
-        return S_OK;
-    }
-
-    if (!wcscmp(classid, L"Windows.Storage.StorageFile") ||
-        !wcscmp(classid, L"Windows.Storage.StorageFolder") ||
-        !wcscmp(classid, L"Windows.Storage.FileIO") ||
-        !wcscmp(classid, L"Windows.Storage.PathIO"))
-    {
-        *out = wcsdup(L"windows.storage.dll");
-        return S_OK;
-    }
-
-    /* The three app-visible probe classes of the Windows.System and Windows.Devices.Input
-     * namespaces: the live gate traces log one 'Failed to find library' line for each of them
-     * (Windows.System.Profile.EducationSettings from client 042c, Windows.Devices.Input.PenDevice
-     * from client 0468, Windows.System.User in the older-era traces).  Every such line is a
-     * RoGetActivationFactory probe that answers REGDB_E_CLASSNOTREG and that the app then
-     * retry-loops on: an unpackaged app registers its activatable classes through its framework
-     * package, so the prefix has no ActivatableClassId key for these classes and the registry
-     * lookup below (plus the side-by-side namespace-dll probe) finds nothing.  Route each class
-     * to the builtin module that implements its DllGetActivationFactory, in the exact style of
-     * the routes above.
-     *
-     * Exact-match on purpose: a namespace-prefix route (wcsncmp) over Windows.System. would
-     * swallow Windows.System.UserProfile.* and Windows.System.Profile.SystemId/
-     * SystemManufacturers, which today fall through to the registry lookup and the existing
-     * per-class routes, and over Windows.Devices.Input. would swallow the PointerDevice/
-     * TouchPanel classes of the namespace that this module does not implement.  Those classes
-     * must keep answering REGDB_E_CLASSNOTREG: advertising a factory that cannot serve them is
-     * a worse app-visible answer than the honest not-registered one. */
-    if (!wcscmp(classid, L"Windows.System.Profile.EducationSettings"))
-    {
-        *out = wcsdup(L"windows.system.profile.dll");
-        return S_OK;
-    }
-
-    /* Windows.System.Profile.WindowsIntegrityPolicy is the fourth app-visible
-     * probe of the namespace that has no ActivatableClassId key in the prefix:
-     * the Microsoft Store asks for its statics at startup and retry-loops on the
-     * REGDB_E_CLASSNOTREG answer. Route it to the builtin module that
-     * implements the class' DllGetActivationFactory, in the exact style of the
-     * EducationSettings route above. Exact-match, so that SystemId,
-     * SystemManufacturers and Analytics retain the registry lookup. */
-    if (!wcscmp(classid, L"Windows.System.Profile.WindowsIntegrityPolicy"))
-    {
-        *out = wcsdup(L"windows.system.profile.dll");
-        return S_OK;
-    }
-
-    if (!wcscmp(classid, L"Windows.Devices.Input.PenDevice"))
-    {
-        *out = wcsdup(L"windows.devices.input.dll");
-        return S_OK;
-    }
-
-    /* Windows.Devices.Geolocation.* (Geolocator, Geoposition, Geocoordinate) is the
-     * location surface WhatsApp-style WinUI apps probe at startup: the Geolocator
-     * probe retry-loops on the REGDB_E_CLASSNOTREG answer.  Route the whole
-     * namespace to the own-name builtin module that implements the classes'
-     * DllGetActivationFactory, in the exact style of the routes above. */
-    if (!wcsncmp(classid, L"Windows.Devices.Geolocation.", 28))
-    {
-        *out = wcsdup(L"windows.devices.geolocation.dll");
-        return S_OK;
-    }
-
-    /* Windows.Devices.Custom.* (CustomDevice + the IOControlCode/KnownDeviceTypes
-     * statics) is the raw device-I/O surface the CD playback path opens devices
-     * through; the class activation fails with "Failed to find library" on an
-     * unpackaged prefix and the .NET Native projection failfasts (c0000602) on the
-     * background thread that awaited it.  Route the namespace to the own-name
-     * builtin implementing the classes' DllGetActivationFactory, like the
-     * Geolocation route above. */
-    if (!wcsncmp(classid, L"Windows.Devices.Custom.", 23))
-    {
-        *out = wcsdup(L"windows.devices.custom.dll");
-        return S_OK;
-    }
-
-    if (!wcscmp(classid, L"Windows.System.User"))
-    {
-        *out = wcsdup(L"windows.system.dll");
-        return S_OK;
-    }
-
-    if (!wcscmp(classid, L"Windows.System.DispatcherQueue") ||
-        !wcscmp(classid, L"Windows.System.DispatcherQueueController") ||
-        !wcscmp(classid, L"Microsoft.UI.Dispatching.DispatcherQueue") ||
-        !wcscmp(classid, L"Microsoft.UI.Dispatching.DispatcherQueueController"))
-    {
-        *out = wcsdup(L"coremessaging.dll");
-        return S_OK;
-    }
-
-    /* Windows App SDK namespaces.  A packaged WindowsAppSDK app (WhatsApp, the
-     * WinUI3 set) activates its runtime classes from Microsoft.WindowsAppRuntime.dll
-     * and its MRT Core provider from Microsoft.Windows.ApplicationModel.Resources.dll;
-     * neither module ships as a builtin, so a prefix seed that names it leaves
-     * RoGetActivationFactory at "Failed to load module".  The classes' own surfaces
-     * mirror UWP namespaces that builtins do implement, so route each namespace to
-     * the builtin provider of its shape — the packaged ActivatableClassId\DllPath
-     * seeds of the same prefix are set to the same modules, and the two answers
-     * agree by construction.  Microsoft.Windows.AppLifecycle.* extends the exact-match
-     * AppInstance route above to the rest of the namespace (AppActivationArguments,
-     * ActivationRegistrationManager: the redirection surface twinapi.appcore's dummy
-     * factory answers wholesale). */
-    /* The MRT Core namespace answers from the module the prefix seed names, with the
-     * builtin as fallback.  A WinUI 3 app ships MRT Core side by side
-     * (Microsoft.Windows.ApplicationModel.Resources.dll + its MRM.dll dependency), and
-     * that provider answers the shape Microsoft.ui.xaml.dll's
-     * ModernResourceProvider::Create(pCore, ppResourceProvider) QueryInterfaces for
-     * (IResourceProvider); the builtin answers the UWP ResourceLoader/ResourceManager
-     * shape and the create fails E_NOINTERFACE (0x80000002), leaving the XAML root with
-     * no resource provider, so the page body, its Loaded handler and the
-     * CoreWebView2Environment creation behind it never run.  Seed first keeps the app's
-     * own provider in charge (the pre-route answer for these classes), and the builtin
-     * still serves a prefix whose seed names a module the loader cannot find. */
-    if (!wcsncmp( classid, L"Microsoft.Windows.ApplicationModel.Resources.", 45 ))
-    {
-        if (SUCCEEDED( seed_dllpath_from_classid( classid, out )) && *out) return S_OK;
-        *out = wcsdup(L"windows.applicationmodel.resources.core.dll");
-        return S_OK;
-    }
-    /* Microsoft.Windows.AppNotifications.* is the WinAppSDK notification namespace
-     * WhatsApp's startup activates AppNotificationManager::Current from.  The
-     * provider ships side by side with the app in Microsoft.WindowsAppRuntime.dll
-     * (the ActivatableClassId prefix seed names it; the prefix probe above finds
-     * it only as long as the app ships the matching Microsoft.Windows.
-     * AppNotifications.dll shim), so answer from the seed with the packaged
-     * runtime DLL as the fallback - the same seed-first shape as the MRT Core
-     * route above.  Without the route the Current() statics factory resolves
-     * through the prefix probe only, and every sibling class of the namespace
-     * (AppNotification, AppNotificationManagerStatics, AppNotificationActivationInfo)
-     * falls to the registry and answers REGDB_E_CLASSNOTREG. */
-    if (!wcsncmp( classid, L"Microsoft.Windows.Globalization.", 32 ))
-    {
-        *out = wcsdup(L"windows.globalization.dll");
-        return S_OK;
-    }
-    if (!wcsncmp( classid, L"Microsoft.Windows.AppLifecycle.", 31 ))
-    {
-        *out = wcsdup(L"twinapi.appcore.dll");
-        return S_OK;
-    }
-    if (!wcsncmp( classid, L"Microsoft.Windows.AppNotifications.", 35 ))
-    {
-        *out = wcsdup(L"twinapi.appcore.dll");
-        return S_OK;
-    }
-    if (!wcsncmp( classid, L"Microsoft.Windows.Storage.ApplicationData", 41 ))
-    {
-        *out = wcsdup(L"windows.storage.applicationdata.dll");
-        return S_OK;
-    }
-    if (!wcsncmp( classid, L"Microsoft.Windows.ApplicationModel.WindowsAppRuntime.", 53 ) ||
-        !wcsncmp( classid, L"Microsoft.Windows.ApplicationModel.DynamicDependency.", 53 ) ||
-        !wcsncmp( classid, L"Windows.ApplicationModel.Store.", 31 ) ||
-        !wcsncmp( classid, L"Windows.Services.Store.", 23 ))
-    {
-        *out = wcsdup(L"windows.applicationmodel.dll");
-        return S_OK;
-    }
-    /* Both deployment namespaces answer from appxdeploymentclient: the
-     * WinAppSDK Microsoft.Windows.Management.Deployment.* classes and the
-     * standard UWP Windows.Management.Deployment.PackageManager that
-     * unpackaged app (and the Store) activate; without the plain namespace
-     * route the class falls to the registry and answers REGDB_E_CLASSNOTREG
-     * in a prefix that ships no appxdeploymentclient registration. */
-    if (!wcsncmp( classid, L"Microsoft.Windows.Management.Deployment.", 40 ) ||
-        !wcsncmp( classid, L"Windows.Management.Deployment.", 30 ))
-    {
-        *out = wcsdup(L"appxdeploymentclient.dll");
-        return S_OK;
-    }
-    if (!wcsncmp( classid, L"Microsoft.Windows.PushNotifications.", 36))
-    {
-        *out = wcsdup(L"windows.networking.pushnotifications.dll");
-        return S_OK;
-    }
-    if (!wcsncmp( classid, L"Microsoft.Windows.System.EnvironmentManager", 43 ))
-    {
-        *out = wcsdup(L"windows.system.dll");
-        return S_OK;
-    }
-    if (!wcsncmp( classid, L"Microsoft.Windows.Security.AccessControl.", 41 ))
-    {
-        *out = wcsdup(L"cryptowinrt.dll");
-        return S_OK;
-    }
 
     if (g_defer_xaml && !g_native_winui3_xaml &&
         (!wcsncmp( classid, L"Microsoft.UI.Xaml.", 18 ) || !wcscmp( classid, L"Microsoft.UI.Xaml" )))
