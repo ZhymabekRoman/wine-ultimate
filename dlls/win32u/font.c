@@ -44,6 +44,10 @@
 #include "wine/rbtree.h"
 #include "wine/debug.h"
 
+#if defined(__SSE2__)
+# include <emmintrin.h>
+#endif
+
 WINE_DEFAULT_DEBUG_CHANNEL(font);
 
 static HKEY wine_fonts_key;
@@ -229,6 +233,22 @@ static inline int facename_compare( const WCHAR *str1, const WCHAR *str2, SIZE_T
 {
     WCHAR c1, c2;
 
+#if defined(__SSE2__)
+    if (len != (SIZE_T)-1)
+    {
+        const __m128i zero = _mm_setzero_si128();
+        while (len >= 8)
+        {
+            const __m128i v1 = _mm_loadu_si128( (const __m128i *)str1 );
+            const __m128i v2 = _mm_loadu_si128( (const __m128i *)str2 );
+            if (_mm_movemask_epi8( _mm_cmpeq_epi16( v1, v2 ) ) != 0xffff) break;
+            if (_mm_movemask_epi8( _mm_cmpeq_epi16( v1, zero ) )) return 0;
+            str1 += 8;
+            str2 += 8;
+            len -= 8;
+        }
+    }
+#endif
     while (len--)
     {
         WCHAR r1 = *str1++, r2 = *str2++;
@@ -530,9 +550,11 @@ static WCHAR *get_nt_path( const WCHAR *path )
 
     if (path[0] && path[1] == ':')
     {
-        ret = malloc( (wcslen(path) + 1 + ARRAY_SIZE(nt_prefixW)) * sizeof(WCHAR) );
+        SIZE_T len = wcslen( path ) + 1;
+        ret = malloc( (len + ARRAY_SIZE(nt_prefixW)) * sizeof(WCHAR) );
+        if (!ret) return NULL;
         memcpy( ret, nt_prefixW, sizeof(nt_prefixW) );
-        wcscpy( ret + ARRAY_SIZE(nt_prefixW), path );
+        memcpy( ret + ARRAY_SIZE(nt_prefixW), path, len * sizeof(WCHAR) );
     }
     else
     {

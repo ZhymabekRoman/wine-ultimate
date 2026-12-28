@@ -2093,32 +2093,63 @@ static void file_read_error( const char *err, struct file_load_info *info )
 /* convert a data type tag to a value type */
 static int get_data_type( const char *buffer, int *type, int *parse_type )
 {
-    struct data_type { const char *tag; int len; int type; int parse_type; };
-
-    static const struct data_type data_types[] =
-    {                   /* actual type */  /* type to assume for parsing */
-        { "\"",        1,   REG_SZ,              REG_SZ },
-        { "str:\"",    5,   REG_SZ,              REG_SZ },
-        { "str(2):\"", 8,   REG_EXPAND_SZ,       REG_SZ },
-        { "str(7):\"", 8,   REG_MULTI_SZ,        REG_SZ },
-        { "hex:",      4,   REG_BINARY,          REG_BINARY },
-        { "dword:",    6,   REG_DWORD,           REG_DWORD },
-        { "hex(",      4,   -1,                  REG_BINARY },
-        { NULL,        0,    0,                  0 }
-    };
-
-    const struct data_type *ptr;
+    const char *p = buffer;
     char *end;
 
-    for (ptr = data_types; ptr->tag; ptr++)
+    if (p[0] == '"')
     {
-        if (strncmp( ptr->tag, buffer, ptr->len )) continue;
-        *parse_type = ptr->parse_type;
-        if ((*type = ptr->type) != -1) return ptr->len;
-        /* "hex(xx):" is special */
-        *type = (int)strtoul( buffer + 4, &end, 16 );
-        if ((end <= buffer) || strncmp( end, "):", 2 )) return 0;
-        return end + 2 - buffer;
+        *parse_type = REG_SZ;
+        *type = REG_SZ;
+        return 1;
+    }
+    if (p[0] == 's' && p[1] == 't' && p[2] == 'r')
+    {
+        if (p[3] == ':' && p[4] == '"')
+        {
+            *parse_type = REG_SZ;
+            *type = REG_SZ;
+            return 5;
+        }
+        if (p[3] == '(' && p[5] == ')' && p[6] == ':' && p[7] == '"')
+        {
+            if (p[4] == '2')
+            {
+                *parse_type = REG_SZ;
+                *type = REG_EXPAND_SZ;
+                return 8;
+            }
+            if (p[4] == '7')
+            {
+                *parse_type = REG_SZ;
+                *type = REG_MULTI_SZ;
+                return 8;
+            }
+        }
+        return 0;
+    }
+    if (p[0] == 'h' && p[1] == 'e' && p[2] == 'x')
+    {
+        if (p[3] == ':')
+        {
+            *parse_type = REG_BINARY;
+            *type = REG_BINARY;
+            return 4;
+        }
+        if (p[3] == '(')
+        {
+            *parse_type = REG_BINARY;
+            /* "hex(xx):" is special */
+            *type = (int)strtoul( buffer + 4, &end, 16 );
+            if ((end <= buffer) || end[0] != ')' || end[1] != ':') return 0;
+            return end + 2 - buffer;
+        }
+        return 0;
+    }
+    if (p[0] == 'd' && p[1] == 'w' && p[2] == 'o' && p[3] == 'r' && p[4] == 'd' && p[5] == ':')
+    {
+        *parse_type = REG_DWORD;
+        *type = REG_DWORD;
+        return 6;
     }
     return 0;
 }
@@ -2274,12 +2305,13 @@ static int load_global_option( const char *buffer, struct file_load_info *info )
 {
     const char *p;
 
-    if (!strncmp( buffer, "#arch=", 6 ))
+    if (buffer[0] == '#' && buffer[1] == 'a' && buffer[2] == 'r' && buffer[3] == 'c' &&
+        buffer[4] == 'h' && buffer[5] == '=')
     {
         enum prefix_type type;
         p = buffer + 6;
-        if (!strcmp( p, "win32" )) type = PREFIX_32BIT;
-        else if (!strcmp( p, "win64" )) type = PREFIX_64BIT;
+        if (p[0] == 'w' && p[1] == 'i' && p[2] == 'n' && p[3] == '3' && p[4] == '2' && !p[5]) type = PREFIX_32BIT;
+        else if (p[0] == 'w' && p[1] == 'i' && p[2] == 'n' && p[3] == '6' && p[4] == '4' && !p[5]) type = PREFIX_64BIT;
         else
         {
             file_read_error( "Unknown architecture", info );
@@ -2304,7 +2336,8 @@ static int load_key_option( struct key *key, const char *buffer, struct file_loa
     const char *p;
     data_size_t len;
 
-    if (!strncmp( buffer, "#time=", 6 ))
+    if (buffer[0] == '#' && buffer[1] == 't' && buffer[2] == 'i' && buffer[3] == 'm' &&
+        buffer[4] == 'e' && buffer[5] == '=')
     {
         timeout_t modif = 0;
         for (p = buffer + 6; *p; p++)
@@ -2316,7 +2349,8 @@ static int load_key_option( struct key *key, const char *buffer, struct file_loa
         }
         update_key_time( key, modif );
     }
-    if (!strncmp( buffer, "#class=", 7 ))
+    if (buffer[0] == '#' && buffer[1] == 'c' && buffer[2] == 'l' && buffer[3] == 'a' &&
+        buffer[4] == 's' && buffer[5] == 's' && buffer[6] == '=')
     {
         p = buffer + 7;
         if (*p++ != '"') return 0;
@@ -2327,7 +2361,8 @@ static int load_key_option( struct key *key, const char *buffer, struct file_loa
         if (!(key->class = memdup( info->tmp, len ))) len = 0;
         key->classlen = len;
     }
-    if (!strncmp( buffer, "#link", 5 )) key->flags |= KEY_SYMLINK;
+    if (buffer[0] == '#' && buffer[1] == 'l' && buffer[2] == 'i' && buffer[3] == 'n' && buffer[4] == 'k')
+        key->flags |= KEY_SYMLINK;
     /* ignore unknown options */
     return 1;
 }

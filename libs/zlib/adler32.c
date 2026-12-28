@@ -6,6 +6,10 @@
 /* @(#) $Id$ */
 
 #include "zutil.h"
+#if defined(__SSE2__) && (defined(__x86_64__) || defined(__i386__))
+#include <emmintrin.h>
+#define ADLER32_SSE2 1
+#endif
 
 #define BASE 65521U     /* largest prime smaller than 65536 */
 #define NMAX 5552
@@ -58,6 +62,30 @@
 #endif
 
 /* ========================================================================= */
+#if defined(ADLER32_SSE2)
+/* process one 16-byte block at a time: sum bytes via psadbw, weighted sum
+ * (16..1) via unpack + pmaddwd, and fold both into adler/sum2. */
+static inline void adler32_sse2_16( unsigned long *adler, unsigned long *sum2, const Bytef *buf )
+{
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i weights_lo = _mm_setr_epi16( 16, 15, 14, 13, 12, 11, 10, 9 );
+    const __m128i weights_hi = _mm_setr_epi16( 8, 7, 6, 5, 4, 3, 2, 1 );
+    const __m128i v = _mm_loadu_si128( (const __m128i *)buf );
+    const __m128i sad = _mm_sad_epu8( v, zero );
+    const unsigned long bsum = (unsigned)_mm_cvtsi128_si32( sad ) +
+                               (unsigned)_mm_cvtsi128_si32( _mm_srli_si128( sad, 8 ) );
+    __m128i prod = _mm_add_epi32( _mm_madd_epi16( _mm_unpacklo_epi8( v, zero ), weights_lo ),
+                                  _mm_madd_epi16( _mm_unpackhi_epi8( v, zero ), weights_hi ) );
+    unsigned long weighted;
+
+    prod = _mm_add_epi32( prod, _mm_srli_si128( prod, 8 ) );
+    prod = _mm_add_epi32( prod, _mm_srli_si128( prod, 4 ) );
+    weighted = (unsigned)_mm_cvtsi128_si32( prod );
+    *sum2 += 16UL * *adler + weighted;
+    *adler += bsum;
+}
+#endif
+
 uLong ZEXPORT adler32_z(uLong adler, const Bytef *buf, z_size_t len) {
     unsigned long sum2;
     unsigned n;
@@ -98,7 +126,11 @@ uLong ZEXPORT adler32_z(uLong adler, const Bytef *buf, z_size_t len) {
         len -= NMAX;
         n = NMAX / 16;          /* NMAX is divisible by 16 */
         do {
+#if defined(ADLER32_SSE2)
+            adler32_sse2_16(&adler, &sum2, buf);
+#else
             DO16(buf);          /* 16 sums unrolled */
+#endif
             buf += 16;
         } while (--n);
         MOD(adler);
@@ -109,7 +141,11 @@ uLong ZEXPORT adler32_z(uLong adler, const Bytef *buf, z_size_t len) {
     if (len) {                  /* avoid modulos if none remaining */
         while (len >= 16) {
             len -= 16;
+#if defined(ADLER32_SSE2)
+            adler32_sse2_16(&adler, &sum2, buf);
+#else
             DO16(buf);
+#endif
             buf += 16;
         }
         while (len--) {

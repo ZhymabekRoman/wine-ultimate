@@ -223,12 +223,16 @@ static struct object_name *alloc_name( struct unicode_str name )
 {
     struct object_name *ptr;
 
-    if ((ptr = mem_alloc( sizeof(*ptr) + name.len - sizeof(ptr->name) )))
+    if (!(ptr = malloc( sizeof(*ptr) + name.len - sizeof(ptr->name) )))
     {
-        ptr->len = name.len;
-        ptr->parent = NULL;
-        memcpy( ptr->name, name.str, name.len );
+        set_error( STATUS_NO_MEMORY );
+        return NULL;
     }
+    list_init( &ptr->entry );
+    ptr->obj = NULL;
+    ptr->parent = NULL;
+    ptr->len = name.len;
+    memcpy( ptr->name, name.str, name.len );
     return ptr;
 }
 
