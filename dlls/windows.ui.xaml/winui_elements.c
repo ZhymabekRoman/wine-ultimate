@@ -170,37 +170,75 @@ struct xaml_weak_ref
     IInspectable *target;
 };
 
+/* Phase D10a: the weak-ref object runs QI/refcount through a trailing flat
+ * winrt_object.h core behind the unchanged xaml_weak_ref layout.  The single
+ * flat slot is IWeakReference at slot 0; the historical arms serve
+ * IUnknown/IWeakReference/IAgileObject and decline IInspectable as well as
+ * IReferenceTracker (no tracker arm, no combase resolver), so those two are
+ * reject_iids and the object carries no tracker hook. */
+struct xaml_weak_ref_ext
+{
+    struct xaml_weak_ref wr;
+    struct winrt_obj core;
+};
+
+static void WINAPI weak_ref_destroy( struct winrt_obj *obj )
+{
+    struct xaml_weak_ref_ext *ext = CONTAINING_RECORD( obj, struct xaml_weak_ref_ext, core );
+    free( ext );
+}
+
+static const GUID * const weak_ref_reject_iids[] =
+{
+    &IID_IInspectable,
+    &IID_IReferenceTracker_wine,
+};
+
+static const struct winrt_flat_face_entry weak_ref_faces[] =
+{
+    { &IID_IWeakReference, offsetof( struct xaml_weak_ref, IWeakReference_iface ) },
+};
+
+static const struct winrt_type weak_ref_type =
+{
+    "Windows.UI.Xaml.WeakReference",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    weak_ref_destroy,
+    weak_ref_reject_iids,
+    ARRAY_SIZE( weak_ref_reject_iids ),
+    weak_ref_faces,
+    ARRAY_SIZE( weak_ref_faces ),
+};
+
 static inline struct xaml_weak_ref *impl_from_weak_ref( IUnknown *iface )
 {
     return CONTAINING_RECORD( iface, struct xaml_weak_ref, IWeakReference_iface );
 }
 
+static inline struct xaml_weak_ref_ext *weak_ref_ext_from_iface( IUnknown *iface )
+{
+    return CONTAINING_RECORD( impl_from_weak_ref( iface ), struct xaml_weak_ref_ext, wr );
+}
+
 static HRESULT WINAPI weak_ref_QueryInterface( IUnknown *iface, REFIID iid, void **out )
 {
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IWeakReference ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ))
-    {
-        *out = iface;
-        IUnknown_AddRef( iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct xaml_weak_ref_ext *ext = weak_ref_ext_from_iface( iface );
+    return winrt_obj_qi( &ext->core, iface, iid, out );
 }
 
 static ULONG WINAPI weak_ref_AddRef( IUnknown *iface )
 {
-    struct xaml_weak_ref *w = impl_from_weak_ref( iface );
-    return InterlockedIncrement( &w->ref );
+    struct xaml_weak_ref_ext *ext = weak_ref_ext_from_iface( iface );
+    return winrt_obj_addref( &ext->core );
 }
 
 static ULONG WINAPI weak_ref_Release( IUnknown *iface )
 {
-    struct xaml_weak_ref *w = impl_from_weak_ref( iface );
-    ULONG ref = InterlockedDecrement( &w->ref );
-    if (!ref) free( w );
-    return ref;
+    struct xaml_weak_ref_ext *ext = weak_ref_ext_from_iface( iface );
+    return winrt_obj_release( &ext->core );
 }
 
 static HRESULT WINAPI weak_ref_Resolve( IUnknown *iface, REFIID iid, IInspectable **out )
@@ -219,6 +257,18 @@ static const void *weak_ref_vtbl[] =
     weak_ref_Release,
     weak_ref_Resolve,
 };
+
+static struct xaml_weak_ref_ext *weak_ref_create( IInspectable *target )
+{
+    struct xaml_weak_ref_ext *ext;
+
+    if (!(ext = calloc( 1, sizeof(*ext) ))) return NULL;
+    ext->wr.IWeakReference_iface.lpVtbl = (const IUnknownVtbl *)weak_ref_vtbl;
+    ext->wr.ref = 1;
+    ext->wr.target = target;
+    winrt_obj_init_flat_refs( &ext->core, &weak_ref_type, &ext->wr, 1 );
+    return ext;
+}
 
 static inline struct xaml_element *impl_from_weak_src( IUnknown *iface )
 {
@@ -249,13 +299,11 @@ static HRESULT WINAPI weak_src_GetWeakReference( IUnknown *iface, IUnknown **out
     if (!out) return E_POINTER;
     if (!impl->weak_ref)
     {
-        struct xaml_weak_ref *w = calloc( 1, sizeof(*w) );
-        if (!w) { *out = NULL; return E_OUTOFMEMORY; }
-        w->IWeakReference_iface.lpVtbl = (const IUnknownVtbl *)weak_ref_vtbl;
-        w->ref = 1;
-        w->target = impl->outer ? impl->outer : &impl->IInspectable_iface;
-        if (InterlockedCompareExchangePointer( (void *volatile *)&impl->weak_ref, w, NULL ) != NULL)
-            free( w );
+        struct xaml_weak_ref_ext *ext =
+            weak_ref_create( impl->outer ? impl->outer : &impl->IInspectable_iface );
+        if (!ext) { *out = NULL; return E_OUTOFMEMORY; }
+        if (InterlockedCompareExchangePointer( (void *volatile *)&impl->weak_ref, &ext->wr, NULL ) != NULL)
+            free( ext );
     }
     *out = &impl->weak_ref->IWeakReference_iface;
     IUnknown_AddRef( *out );
@@ -1174,43 +1222,73 @@ const void *element_vtbl[256] =
 };
 
 
+/* Phase D10a: the async action/info object runs QI/refcount through a
+ * trailing flat winrt_object.h core behind the unchanged xaml_async_action
+ * layout.  Slot offsets match the legacy IAsyncAction/IAsyncInfo members;
+ * FLAT|AGILE serves IUnknown/IInspectable/IAgileObject on the IAsyncAction
+ * identity.  The historical no-tracker arm is preserved by rejecting
+ * IReferenceTracker_wine before the default resolver, and the destroy hook
+ * releases the stored completion handler and frees the container. */
+struct xaml_async_action_ext
+{
+    struct xaml_async_action action;
+    struct winrt_obj core;
+};
+
+static inline struct xaml_async_action_ext *xaml_async_action_ext_from( struct xaml_async_action *impl )
+{
+    return CONTAINING_RECORD( impl, struct xaml_async_action_ext, action );
+}
+
+static const GUID * const xaml_async_action_reject_iids[] =
+{
+    &IID_IReferenceTracker_wine,
+};
+
+static void WINAPI xaml_async_action_destroy( struct winrt_obj *obj )
+{
+    struct xaml_async_action_ext *ext = CONTAINING_RECORD( obj, struct xaml_async_action_ext, core );
+    struct xaml_async_action *impl = &ext->action;
+
+    if (impl->handler) IAsyncActionCompletedHandler_Release( impl->handler );
+    free( ext );
+}
+
+static const struct winrt_flat_face_entry xaml_async_action_faces[] =
+{
+    { &IID_IAsyncAction, offsetof( struct xaml_async_action, IAsyncAction_iface ) },
+    { &IID_IAsyncInfo,   offsetof( struct xaml_async_action, IAsyncInfo_iface ) },
+};
+
+static const struct winrt_type xaml_async_action_type =
+{
+    "Windows.Foundation.IAsyncAction",
+    NULL,   /* faces: unused for flat types */
+    0,
+    WINRT_FLAG_FLAT | WINRT_FLAG_AGILE,
+    NULL,   /* activate */
+    xaml_async_action_destroy,
+    xaml_async_action_reject_iids,
+    ARRAY_SIZE( xaml_async_action_reject_iids ),
+    xaml_async_action_faces,
+    ARRAY_SIZE( xaml_async_action_faces ),
+};
+
 static HRESULT WINAPI xaml_async_action_QueryInterface( IAsyncAction *iface, REFIID iid, void **out )
 {
     struct xaml_async_action *impl = impl_from_async_action( iface );
-    if (!out) return E_POINTER;
-    if (IsEqualGUID( iid, &IID_IUnknown ) ||
-        IsEqualGUID( iid, &IID_IInspectable ) ||
-        IsEqualGUID( iid, &IID_IAgileObject ) ||
-        IsEqualGUID( iid, &IID_IAsyncAction ))
-    {
-        *out = &impl->IAsyncAction_iface;
-        IAsyncAction_AddRef( iface );
-        return S_OK;
-    }
-    if (IsEqualGUID( iid, &IID_IAsyncInfo ))
-    {
-        *out = &impl->IAsyncInfo_iface;
-        IAsyncAction_AddRef( iface );
-        return S_OK;
-    }
-    *out = NULL;
-    return E_NOINTERFACE;
+    struct xaml_async_action_ext *ext = xaml_async_action_ext_from( impl );
+    return winrt_obj_qi( &ext->core, iface, iid, out );
 }
 static ULONG WINAPI xaml_async_action_AddRef( IAsyncAction *iface )
 {
     struct xaml_async_action *impl = impl_from_async_action( iface );
-    return InterlockedIncrement( &impl->ref );
+    return winrt_obj_addref( &xaml_async_action_ext_from( impl )->core );
 }
 static ULONG WINAPI xaml_async_action_Release( IAsyncAction *iface )
 {
     struct xaml_async_action *impl = impl_from_async_action( iface );
-    ULONG ref = InterlockedDecrement( &impl->ref );
-    if (!ref)
-    {
-        if (impl->handler) IAsyncActionCompletedHandler_Release( impl->handler );
-        free( impl );
-    }
-    return ref;
+    return winrt_obj_release( &xaml_async_action_ext_from( impl )->core );
 }
 static HRESULT WINAPI xaml_async_action_GetIids( IAsyncAction *iface, ULONG *count, IID **iids )
 {
@@ -1308,14 +1386,18 @@ static const struct IAsyncInfoVtbl xaml_async_info_vtbl =
 
 static HRESULT xaml_async_action_create_ex( BOOL completed, struct xaml_async_action **out_impl, IAsyncAction **out )
 {
+    struct xaml_async_action_ext *ext;
     struct xaml_async_action *impl;
     if (!out) return E_POINTER;
-    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
+    if (!(ext = calloc( 1, sizeof(*ext) ))) return E_OUTOFMEMORY;
+    impl = &ext->action;
     impl->IAsyncAction_iface.lpVtbl = &xaml_async_action_vtbl;
     impl->IAsyncInfo_iface.lpVtbl = &xaml_async_info_vtbl;
     impl->ref = 1;
     impl->completed = completed;
     impl->hr = S_OK;
+    winrt_obj_init_flat_refs( &ext->core, &xaml_async_action_type,
+                              (void *)&impl->IAsyncAction_iface, 1 );
     *out = &impl->IAsyncAction_iface;
     if (out_impl) *out_impl = impl;
     return S_OK;
@@ -1324,5 +1406,28 @@ static HRESULT xaml_async_action_create_ex( BOOL completed, struct xaml_async_ac
 HRESULT xaml_async_action_create( IAsyncAction **out )
 {
     return xaml_async_action_create_ex( TRUE, NULL, out );
+}
+
+void * WINAPI uwp_test_xaml_legacy_element_helper( UINT32 kind )
+{
+    IAsyncAction *action = NULL;
+    HRESULT hr;
+
+    switch (kind)
+    {
+    case 0:
+        hr = xaml_async_action_create_ex( TRUE, NULL, &action );
+        return SUCCEEDED(hr) ? action : NULL;
+    case 1:
+        hr = xaml_async_action_create_ex( FALSE, NULL, &action );
+        return SUCCEEDED(hr) ? action : NULL;
+    case 2:
+    {
+        struct xaml_weak_ref_ext *ext = weak_ref_create( NULL );
+        return ext ? (void *)&ext->wr.IWeakReference_iface : NULL;
+    }
+    default:
+        return NULL;
+    }
 }
 

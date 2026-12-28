@@ -149,3 +149,5 @@
 @ stdcall uwp_test_xaml_binding_helper(long)
 @ stdcall uwp_test_selector_obsvec_hook(ptr ptr ptr)
 @ stdcall uwp_test_selector_weak_state(ptr ptr)
+# test hook: legacy element/weak-ref/async action-information descriptors (Phase D10a)
+@ stdcall uwp_test_xaml_legacy_element_helper(long)

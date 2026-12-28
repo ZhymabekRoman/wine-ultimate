@@ -21984,6 +21984,686 @@ static void test_WinrtCoreIslandQi(void)
     }
 }
 
+/* Phase D10a helpers: completion handler vtbl and raw descriptor views for
+ * the converted legacy weak-ref / async action-information objects. */
+struct test_d10a_async_handler
+{
+    const void **lpVtbl;
+    LONG ref;
+    LONG invoke_cnt;
+    LONG status;
+    void *sender;
+};
+
+static HRESULT WINAPI test_d10a_handler_qi( void *iface, REFIID iid, void **out )
+{
+    struct test_d10a_async_handler *h = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ))
+    {
+        *out = iface;
+        InterlockedIncrement( &h->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI test_d10a_handler_addref( void *iface )
+{
+    return InterlockedIncrement( &((struct test_d10a_async_handler *)iface)->ref );
+}
+static ULONG WINAPI test_d10a_handler_release( void *iface )
+{
+    return InterlockedDecrement( &((struct test_d10a_async_handler *)iface)->ref );
+}
+static HRESULT WINAPI test_d10a_handler_invoke( void *iface, void *sender, LONG status )
+{
+    struct test_d10a_async_handler *h = iface;
+    InterlockedIncrement( &h->invoke_cnt );
+    h->sender = sender;
+    h->status = status;
+    return S_OK;
+}
+static const void *test_d10a_handler_vtbl[] =
+{
+    test_d10a_handler_qi, test_d10a_handler_addref,
+    test_d10a_handler_release, test_d10a_handler_invoke,
+};
+
+struct test_d10a_action_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *put_Completed)( void *, void * );
+    HRESULT (WINAPI *get_Completed)( void *, void ** );
+    HRESULT (WINAPI *GetResults)( void * );
+};
+struct test_d10a_info_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+    HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+    HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    HRESULT (WINAPI *get_Id)( void *, unsigned int * );
+    HRESULT (WINAPI *get_Status)( void *, LONG * );
+    HRESULT (WINAPI *get_ErrorCode)( void *, HRESULT * );
+    HRESULT (WINAPI *Cancel)( void * );
+    HRESULT (WINAPI *Close)( void * );
+};
+struct test_d10a_wr_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *Resolve)( void *, REFIID, void ** );
+};
+struct test_d10a_ws_vtbl
+{
+    HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+    ULONG (WINAPI *AddRef)( void * );
+    ULONG (WINAPI *Release)( void * );
+    HRESULT (WINAPI *GetWeakReference)( void *, void ** );
+};
+
+/* Phase D10a: legacy xaml_element descriptor/face parity and weak-source path.
+ * The legacy xaml_element model keeps its custom QI arm order, catch-all arms,
+ * tracker call-then-reject behavior, leak-keep refcount and heap-duplicated
+ * 256-slot vtbls; the weak-reference object created through the weak source
+ * runs on a trailing flat winrt_object core behind the frozen weak-ref
+ * layout.  Pins QI arms/rejects/refcounts, Resolve target/unknown/null-out,
+ * GetIids/RCN/TL, vtbl slot shape and per-instance vtbl copy ownership. */
+static void test_WinrtCoreLegacyElementQi(void)
+{
+    static const GUID IID_IWeakReferenceSource_t =
+        { 0x00000038, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IWeakReference_t =
+        { 0x00000037, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID IID_IPanel_t =
+        { 0x27a1b418, 0x56f3, 0x525e, { 0xb8, 0x83, 0xce, 0xfe, 0xd9, 0x05, 0xee, 0xd3 } };
+    static const GUID IID_IGrid_t =
+        { 0xc4496219, 0x9014, 0x58a1, { 0xb4, 0xad, 0xc5, 0x04, 0x49, 0x13, 0xa5, 0xbb } };
+    static const GUID IID_IReferenceTrackerTarget_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID bogus_d10a_iid =
+        { 0x7b4e2c91, 0x1a55, 0x4f38, { 0x9c, 0x62, 0xd8, 0x03, 0x41, 0x7a, 0xe5, 0x26 } };
+    struct test_d10a_inspectable_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        HRESULT (WINAPI *GetRuntimeClassName)( void *, HSTRING * );
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    typedef HRESULT (WINAPI *p_element_create_typed_fn)( const WCHAR *, void ** );
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    p_element_create_typed_fn p_create = NULL;
+    void *elem = NULL, *elem2 = NULL, *face = (void *)0xdeadbeef;
+    void *src = NULL;
+    void *wr1 = NULL, *wr2 = NULL, *res = (void *)0xdeadbeef;
+    void *panel_face = NULL;
+    const struct test_d10a_inspectable_vtbl *vt;
+    const struct test_d10a_ws_vtbl *ws_vt;
+    const struct test_d10a_wr_vtbl *wr_vt;
+    const void * const *rawvt;
+    const WCHAR *raw;
+    ULONG count, added, released, i;
+    IID *iids;
+    HSTRING name;
+    TrustLevel level;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_create = (p_element_create_typed_fn)GetProcAddress( hmod, "element_create_typed" );
+    ok( !!p_create, "element_create_typed not exported\n" );
+    if (!p_create) return;
+
+    hr = p_create( L"Windows.UI.Xaml.Controls.ElementSample", &elem );
+    ok( hr == S_OK && elem != NULL, "legacy element_create_typed hr %#lx elem %p\n", hr, elem );
+    if (hr != S_OK || !elem) return;
+
+    vt = *(const struct test_d10a_inspectable_vtbl * const *)elem;
+    rawvt = *(const void * const * const *)elem;
+    ok( vt && vt->QueryInterface && vt->AddRef && vt->Release &&
+        vt->GetIids && vt->GetRuntimeClassName && vt->GetTrustLevel,
+        "element head vtbl %p\n", (const void *)vt );
+    ok( rawvt && rawvt[0] && rawvt[1] && rawvt[2] && rawvt[3] &&
+        rawvt[4] && rawvt[5] && rawvt[255],
+        "element 256-slot vtbl map %p\n", (const void *)rawvt );
+
+    /* Primary/catch-all arms echo the canonical IInspectable identity. */
+    {
+        static const GUID *identity_arms[] = { &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject };
+        for (i = 0; i < ARRAY_SIZE(identity_arms ); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( elem, identity_arms[i], &face );
+            ok( hr == S_OK && face == elem,
+                "element identity arm %lu hr %#lx face %p elem %p\n",
+                (unsigned long)i, hr, face, elem );
+            if (hr == S_OK) { released = vt->Release( face ); ok( released == 1, "element identity release %lu\n", released ); }
+        }
+    }
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( elem, &IID_IPanel_t, &face );
+    ok( hr == S_OK && face != elem && (ULONG_PTR)face >= 0x10000,
+        "element IPanel face hr %#lx face %p\n", hr, face );
+    panel_face = face;
+    if (hr == S_OK && panel_face)
+    {
+        released = IUnknown_Release( (IUnknown *)panel_face );
+        ok( released == 1, "element IPanel release %lu\n", released );
+    }
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( elem, &IID_IGrid_t, &face );
+    ok( hr == S_OK && face == elem, "element IGrid catch-all hr %#lx face %p\n", hr, face );
+    if (hr == S_OK) { released = vt->Release( face ); ok( released == 1, "element IGrid release %lu\n", released ); }
+
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( elem, &IID_IWeakReferenceSource_t, &face );
+    ok( hr == S_OK && face != NULL && face != elem, "element weak source hr %#lx src %p\n", hr, face );
+    src = face;
+    /* Balance the QI's element AddRef; the source face is embedded in the
+     * leak-kept element and stays valid for the weak-source calls below. */
+    if (hr == S_OK && src) { released = IUnknown_Release( (IUnknown *)src ); ok( released == 1, "element weak source QI release %lu\n", released ); }
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( elem, &IID_IReferenceTrackerTarget_t, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "element tracker target reject hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( elem, &IID_IMarshal, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "element IMarshal reject hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = vt->QueryInterface( elem, &bogus_d10a_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "element unknown QI hr %#lx face %p\n", hr, face );
+    hr = vt->QueryInterface( elem, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "element null-out QI hr %#lx\n", hr );
+    hr = vt->QueryInterface( elem, &IID_IPanel_t, NULL );
+    ok( hr == E_POINTER, "element IPanel null-out QI hr %#lx\n", hr );
+
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = vt->GetIids( elem, &count, &iids );
+    ok( hr == S_OK && count > 0 && count <= 16 && iids != NULL,
+        "element GetIids hr %#lx count %lu iids %p\n", hr, count, (void *)iids );
+    if (hr == S_OK && iids)
+    {
+        BOOL has_panel = FALSE, has_grid = FALSE;
+        for (i = 0; i < count; i++)
+        {
+            if (IsEqualGUID( &iids[i], &IID_IPanel_t )) has_panel = TRUE;
+            if (IsEqualGUID( &iids[i], &IID_IGrid_t )) has_grid = TRUE;
+        }
+        ok( has_panel && has_grid, "element GetIids missing faces panel=%d grid=%d\n", has_panel, has_grid );
+        CoTaskMemFree( iids );
+    }
+
+    name = (void *)0xdeadbeef;
+    hr = vt->GetRuntimeClassName( elem, &name );
+    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.UI.Xaml.Controls.ElementSample" ),
+        "element RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (name) WindowsDeleteString( name );
+    level = (TrustLevel)0xdeadbeef;
+    hr = vt->GetTrustLevel( elem, &level );
+    ok( hr == S_OK && level == BaseTrust, "element TL hr %#lx level %d\n", hr, level );
+
+    /* Per-instance heap-duplicated vtbl copies keep equal slot content and
+     * distinct allocations across two legacy elements. */
+    hr = p_create( L"Windows.UI.Xaml.Controls.ElementSample", &elem2 );
+    ok( hr == S_OK && elem2 != NULL, "second legacy element hr %#lx elem2 %p\n", hr, elem2 );
+    if (hr == S_OK && elem2)
+    {
+        void *panel_face2 = NULL, *face2 = NULL;
+        const void * const *rawvt_p2 = NULL;
+        hr = vt->QueryInterface( elem2, &IID_IPanel_t, &face2 );
+        ok( hr == S_OK && face2 != NULL && face2 != (void *)0xdeadbeef,
+            "second IPanel face hr %#lx face %p\n", hr, face2 );
+        if (hr == S_OK && face2)
+        {
+            rawvt_p2 = *(const void * const * const *)face2;
+            panel_face2 = face2;
+            ok( rawvt_p2 && rawvt_p2[0] && rawvt_p2[3] && rawvt_p2[255],
+                "second IPanel vtbl map %p\n", (const void *)rawvt_p2 );
+            (void)panel_face2;
+            released = IUnknown_Release( (IUnknown *)face2 );
+            ok( released == 1, "second IPanel release %lu\n", released );
+        }
+        /* Compare first-element IPanel copy against second. */
+        {
+            void *f1 = NULL;
+            hr = vt->QueryInterface( elem, &IID_IPanel_t, &f1 );
+            ok( hr == S_OK && f1 != NULL, "first IPanel face again hr %#lx\n", hr );
+            if (hr == S_OK && f1)
+            {
+                const void * const *rv1 = *(const void * const * const *)f1;
+                ok( rv1 && rawvt_p2 && rv1 != rawvt_p2,
+                    "IPanel vtbl copies distinct %p %p\n", (const void *)rv1, (const void *)rawvt_p2 );
+                if (rv1 && rawvt_p2)
+                    ok( !memcmp( rv1, rawvt_p2, 256 * sizeof(*rv1) ),
+                        "IPanel vtbl copies identical contents\n" );
+                released = IUnknown_Release( (IUnknown *)f1 );
+                ok( released == 1, "first IPanel release %lu\n", released );
+            }
+        }
+        released = vt->Release( elem2 );
+        ok( released == 1, "second element release %lu\n", released );
+    }
+
+    /* Weak source vtbl + converted weak-reference object (target = element). */
+    ok( src != NULL, "element weak source ptr %p\n", src );
+    if (src)
+    {
+        ws_vt = *(const struct test_d10a_ws_vtbl * const *)src;
+        ok( ws_vt && ws_vt->QueryInterface && ws_vt->AddRef && ws_vt->Release &&
+            ws_vt->GetWeakReference,
+            "weak source vtbl %p\n", (const void *)ws_vt );
+        if (ws_vt)
+        {
+            face = (void *)0xdeadbeef;
+            hr = ws_vt->QueryInterface( src, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == elem, "weak source QI IUnknown hr %#lx face %p elem %p\n",
+                hr, face, elem );
+            if (hr == S_OK) { released = IUnknown_Release( (IUnknown *)face ); ok( released == 1, "weak source QI release %lu\n", released ); }
+            face = (void *)0xdeadbeef;
+            hr = ws_vt->QueryInterface( src, &IID_IWeakReferenceSource_t, &face );
+            ok( hr == S_OK && face == src, "weak source self QI hr %#lx face %p src %p\n", hr, face, src );
+            if (hr == S_OK) { released = ws_vt->Release( face ); ok( released == 1, "weak source self release %lu\n", released ); }
+            face = (void *)0xdeadbeef;
+            hr = ws_vt->QueryInterface( src, &bogus_d10a_iid, &face );
+            ok( hr == E_NOINTERFACE && face == NULL, "weak source unknown QI hr %#lx face %p\n", hr, face );
+
+            wr1 = NULL;
+            hr = ws_vt->GetWeakReference( src, &wr1 );
+            ok( hr == S_OK && wr1 != NULL && wr1 != src && wr1 != elem,
+                "weak GetWeakReference hr %#lx wr %p src %p\n", hr, wr1, src );
+            if (hr == S_OK && wr1)
+            {
+                wr_vt = *(const struct test_d10a_wr_vtbl * const *)wr1;
+                ok( wr_vt && wr_vt->QueryInterface && wr_vt->AddRef &&
+                    wr_vt->Release && wr_vt->Resolve,
+                    "weak-ref vtbl %p\n", (const void *)wr_vt );
+                if (wr_vt)
+                {
+                    static const GUID *wr_arms[] =
+                    {
+                        &IID_IUnknown, &IID_IWeakReference_t, &IID_IAgileObject,
+                    };
+                    /* The cached weak ref keeps the legacy init(+AddRef)
+                     * refcount: 2 after GetWeakReference. */
+                    added = wr_vt->AddRef( wr1 );
+                    released = wr_vt->Release( wr1 );
+                    ok( added == 3 && released == 2,
+                        "weak-ref cached refs %lu/%lu\n", added, released );
+                    for (i = 0; i < ARRAY_SIZE(wr_arms); i++)
+                    {
+                        face = (void *)0xdeadbeef;
+                        hr = wr_vt->QueryInterface( wr1, wr_arms[i], &face );
+                        ok( hr == S_OK && face == wr1,
+                            "weak-ref arm %lu hr %#lx face %p wr %p\n",
+                            (unsigned long)i, hr, face, wr1 );
+                        if (hr == S_OK) { released = wr_vt->Release( face ); ok( released == 2, "weak-ref arm rel %lu\n", released ); }
+                    }
+                    face = (void *)0xdeadbeef;
+                    hr = wr_vt->QueryInterface( wr1, &IID_IInspectable, &face );
+                    ok( hr == E_NOINTERFACE && face == NULL,
+                        "weak-ref IInspectable decline hr %#lx face %p\n", hr, face );
+                    face = (void *)0xdeadbeef;
+                    hr = wr_vt->QueryInterface( wr1, &IID_IReferenceTracker_wine, &face );
+                    ok( hr == E_NOINTERFACE && face == NULL,
+                        "weak-ref tracker decline hr %#lx face %p\n", hr, face );
+                    face = (void *)0xdeadbeef;
+                    hr = wr_vt->QueryInterface( wr1, &bogus_d10a_iid, &face );
+                    ok( hr == E_NOINTERFACE && face == NULL,
+                        "weak-ref unknown QI hr %#lx face %p\n", hr, face );
+                    hr = wr_vt->QueryInterface( wr1, &IID_IUnknown, NULL );
+                    ok( hr == E_POINTER, "weak-ref null-out QI hr %#lx\n", hr );
+
+                    res = (void *)0xdeadbeef;
+                    hr = wr_vt->Resolve( wr1, &IID_IPanel_t, &res );
+                    ok( hr == S_OK && res == panel_face,
+                        "weak-ref Resolve IPanel hr %#lx res %p panel %p\n", hr, res, panel_face );
+                    if (hr == S_OK && res && res != (void *)0xdeadbeef)
+                        IUnknown_Release( (IUnknown *)res );
+                    res = (void *)0xdeadbeef;
+                    hr = wr_vt->Resolve( wr1, &IID_IUnknown, &res );
+                    ok( hr == S_OK && res == elem,
+                        "weak-ref Resolve IUnknown hr %#lx res %p elem %p\n", hr, res, elem );
+                    if (hr == S_OK && res && res != (void *)0xdeadbeef)
+                        IUnknown_Release( (IUnknown *)res );
+                    res = (void *)0xdeadbeef;
+                    hr = wr_vt->Resolve( wr1, &bogus_d10a_iid, &res );
+                    ok( hr == E_NOINTERFACE && res == NULL,
+                        "weak-ref Resolve unknown hr %#lx res %p\n", hr, res );
+                    hr = wr_vt->Resolve( wr1, &IID_IUnknown, NULL );
+                    ok( hr == E_POINTER, "weak-ref Resolve null-out hr %#lx\n", hr );
+
+                    /* GetWeakReference twice returns the same cached object. */
+                    wr2 = NULL;
+                    hr = ws_vt->GetWeakReference( src, &wr2 );
+                    ok( hr == S_OK && wr2 == wr1,
+                        "weak source cached ref hr %#lx wr2 %p wr1 %p\n", hr, wr2, wr1 );
+                    if (hr == S_OK && wr2)
+                    {
+                        released = wr_vt->Release( wr2 );
+                        ok( released == 2, "weak source second ref release %lu\n", released );
+                    }
+                    released = wr_vt->Release( wr1 );
+                    ok( released == 1, "weak-ref cached release %lu\n", released );
+                }
+            }
+            released = ws_vt->Release( src );
+            ok( released == 1, "weak source release %lu\n", released );
+        }
+    }
+
+    released = vt->Release( elem );
+    ok( released == 1, "element leak-keep release %lu\n", released );
+}
+
+/* Phase D10a: async action / async info descriptors and standalone weak-ref
+ * descriptor.  Pins FLAT|AGILE primary identity (IAsyncAction) and IAsyncInfo
+ * face offset, unknown/tracker declines, refcounts, destroy handler release,
+ * GetIids/RCN/TL quirks (action empty S_OK, info E_NOTIMPL), status/error/id
+ * slots, put_Completed inline invoke preserved, vtbl slot shape, and the
+ * weak-ref object's IUnknown/IWeakReference/IAgileObject arms plus
+ * IInspectable/tracker declines, Resolve null-target and final destroy. */
+static void test_WinrtCoreWinUIElementDescriptors(void)
+{
+    static const GUID IID_IWeakReference_t =
+        { 0x00000037, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+    static const GUID bogus_d10a_iid =
+        { 0x7b4e2c91, 0x1a55, 0x4f38, { 0x9c, 0x62, 0xd8, 0x03, 0x41, 0x7a, 0xe5, 0x26 } };
+    typedef void *(WINAPI *p_legacy_helper_fn)( UINT32 );
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    p_legacy_helper_fn p_helper = NULL;
+    struct test_d10a_async_handler h = { test_d10a_handler_vtbl, 1, 0, 0, NULL };
+    void *act = NULL, *act2 = NULL, *info = NULL, *back = NULL;
+    void *face = (void *)0xdeadbeef, *wr = NULL;
+    const struct test_d10a_action_vtbl *avt;
+    const struct test_d10a_info_vtbl *ivt;
+    const struct test_d10a_wr_vtbl *wvt;
+    const void * const *rawa, * const *rawi, * const *raww;
+    const WCHAR *raw;
+    ULONG count, added, released;
+    unsigned int id;
+    LONG status;
+    HRESULT err;
+    ULONG i;
+    HSTRING name;
+    TrustLevel level;
+    IID *iids;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_helper = (p_legacy_helper_fn)GetProcAddress( hmod, "uwp_test_xaml_legacy_element_helper" );
+    ok( !!p_helper, "uwp_test_xaml_legacy_element_helper not exported\n" );
+    if (!p_helper) return;
+
+    /* ---- completed async action descriptor ---- */
+    act = p_helper( 0 );
+    ok( act != NULL, "completed action helper %p\n", act );
+    if (!act) return;
+    avt = *(const struct test_d10a_action_vtbl * const *)act;
+    rawa = *(const void * const * const *)act;
+    ok( avt && avt->QueryInterface && avt->AddRef && avt->Release &&
+        avt->GetIids && avt->GetRuntimeClassName && avt->GetTrustLevel &&
+        avt->put_Completed && avt->get_Completed && avt->GetResults,
+        "action vtbl %p\n", (const void *)avt );
+    ok( rawa && rawa[0] && rawa[1] && rawa[2] && rawa[3] && rawa[4] &&
+        rawa[5] && rawa[6] && rawa[7] && rawa[8],
+        "action vtbl slots 0..8 populated\n" );
+    if (!avt) return;
+
+    {
+        static const GUID *action_arms[] =
+        {
+            &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IAsyncAction,
+        };
+        for (i = 0; i < ARRAY_SIZE(action_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = avt->QueryInterface( act, action_arms[i], &face );
+            ok( hr == S_OK && face == act,
+                "action identity arm %lu hr %#lx face %p act %p\n",
+                (unsigned long)i, hr, face, act );
+            if (hr == S_OK)
+            {
+                released = avt->Release( face );
+                ok( released == 1, "action identity arm %lu release %lu\n",
+                    (unsigned long)i, released );
+            }
+        }
+    }
+    face = (void *)0xdeadbeef;
+    hr = avt->QueryInterface( act, &IID_IAsyncInfo, &face );
+    ok( hr == S_OK && face != NULL && face != act,
+        "action IAsyncInfo QI hr %#lx face %p act %p\n", hr, face, act );
+    info = face;
+    if (hr == S_OK && info)
+    {
+        ivt = *(const struct test_d10a_info_vtbl * const *)info;
+        rawi = *(const void * const * const *)info;
+        ok( ivt && ivt->QueryInterface && ivt->AddRef && ivt->Release &&
+            ivt->GetIids && ivt->GetRuntimeClassName && ivt->GetTrustLevel &&
+            ivt->get_Id && ivt->get_Status && ivt->get_ErrorCode &&
+            ivt->Cancel && ivt->Close,
+            "info vtbl %p\n", (const void *)ivt );
+        ok( rawi && rawi[0] && rawi[1] && rawi[10], "info vtbl slots 0..10 populated\n" );
+
+        face = (void *)0xdeadbeef;
+        hr = ivt->QueryInterface( info, &IID_IAsyncAction, &face );
+        ok( hr == S_OK && face == act, "info QI IAsyncAction hr %#lx face %p act %p\n", hr, face, act );
+        if (hr == S_OK) { released = avt->Release( face ); ok( released == 2, "info->action release %lu\n", released ); }
+        face = (void *)0xdeadbeef;
+        hr = ivt->QueryInterface( info, &IID_IAsyncInfo, &face );
+        ok( hr == S_OK && face == info, "info self QI hr %#lx face %p info %p\n", hr, face, info );
+        if (hr == S_OK) { released = ivt->Release( face ); ok( released == 2, "info self release %lu\n", released ); }
+        face = (void *)0xdeadbeef;
+        hr = ivt->QueryInterface( info, &IID_IUnknown, &face );
+        ok( hr == S_OK && face == act, "info QI IUnknown hr %#lx face %p act %p\n", hr, face, act );
+        if (hr == S_OK) { released = avt->Release( face ); ok( released == 2, "info->unknown release %lu\n", released ); }
+        face = (void *)0xdeadbeef;
+        hr = ivt->QueryInterface( info, &IID_IAgileObject, &face );
+        ok( hr == S_OK && face == act, "info QI IAgileObject hr %#lx face %p act %p\n", hr, face, act );
+        if (hr == S_OK) { released = avt->Release( face ); ok( released == 2, "info->agile release %lu\n", released ); }
+        face = (void *)0xdeadbeef;
+        hr = ivt->QueryInterface( info, &bogus_d10a_iid, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "info unknown QI hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = ivt->QueryInterface( info, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "info tracker decline hr %#lx face %p\n", hr, face );
+
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = ivt->GetIids( info, &count, &iids );
+        ok( hr == E_NOTIMPL, "info GetIids hr %#lx\n", hr );
+        name = (void *)0xdeadbeef;
+        hr = ivt->GetRuntimeClassName( info, &name );
+        ok( hr == E_NOTIMPL && name == (HSTRING)0xdeadbeef, "info RCN hr %#lx\n", hr );
+        level = (TrustLevel)0xdeadbeef;
+        hr = ivt->GetTrustLevel( info, &level );
+        ok( hr == E_NOTIMPL && level == (TrustLevel)0xdeadbeef, "info TL hr %#lx\n", hr );
+
+        id = 0xdeadbeef;
+        hr = ivt->get_Id( info, &id );
+        ok( hr == S_OK && id == 1, "info get_Id hr %#lx id %u\n", hr, id );
+        status = 0xdeadbeef;
+        hr = ivt->get_Status( info, &status );
+        ok( hr == S_OK && status == 1, "info completed get_Status hr %#lx status %ld\n", hr, status );
+        err = (HRESULT)0xdeadbeef;
+        hr = ivt->get_ErrorCode( info, &err );
+        ok( hr == S_OK && err == S_OK, "info get_ErrorCode hr %#lx err %#lx\n", hr, err );
+        hr = ivt->Cancel( info );
+        ok( hr == S_OK, "info Cancel hr %#lx\n", hr );
+        hr = ivt->Close( info );
+        ok( hr == S_OK, "info Close hr %#lx\n", hr );
+        hr = avt->GetResults( act );
+        ok( hr == S_OK, "action GetResults hr %#lx\n", hr );
+
+        released = ivt->Release( info );
+        ok( released == 1, "info face release %lu\n", released );
+    }
+
+    face = (void *)0xdeadbeef;
+    hr = avt->QueryInterface( act, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "action tracker decline hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = avt->QueryInterface( act, &bogus_d10a_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL, "action unknown QI hr %#lx face %p\n", hr, face );
+    hr = avt->QueryInterface( act, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "action null-out QI hr %#lx\n", hr );
+
+    count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+    hr = avt->GetIids( act, &count, &iids );
+    ok( hr == S_OK && count == 0 && iids == NULL,
+        "action GetIids hr %#lx count %lu iids %p\n", hr, count, (void *)iids );
+    name = (void *)0xdeadbeef;
+    hr = avt->GetRuntimeClassName( act, &name );
+    raw = name ? WindowsGetStringRawBuffer( name, NULL ) : NULL;
+    ok( hr == S_OK && raw && !wcscmp( raw, L"Windows.Foundation.IAsyncAction" ),
+        "action RCN hr %#lx raw %s\n", hr, wine_dbgstr_w( raw ) );
+    if (name) WindowsDeleteString( name );
+    level = (TrustLevel)0xdeadbeef;
+    hr = avt->GetTrustLevel( act, &level );
+    ok( hr == S_OK && level == BaseTrust, "action TL hr %#lx level %d\n", hr, level );
+
+    added = avt->AddRef( act );
+    released = avt->Release( act );
+    ok( added == 2 && released == 1, "action balanced refs %lu/%lu\n", added, released );
+
+    /* Completed put_Completed: AddRef handler then inline Invoke status 1. */
+    hr = avt->put_Completed( act, &h );
+    ok( hr == S_OK && h.ref == 2 && h.invoke_cnt == 1 && h.sender == act && h.status == 1,
+        "action completed put_Completed hr %#lx ref %ld inv %ld status %ld sender %p act %p\n",
+        hr, h.ref, h.invoke_cnt, h.status, h.sender, act );
+    face = (void *)0xdeadbeef;
+    hr = avt->get_Completed( act, &face );
+    ok( hr == S_OK && face == &h && h.ref == 3,
+        "action get_Completed hr %#lx face %p ref %ld\n", hr, face, h.ref );
+    if (hr == S_OK && face == &h)
+    {
+        released = IAsyncActionCompletedHandler_Release( (IAsyncActionCompletedHandler *)&h );
+        ok( released == 2, "returned handler release %lu\n", released );
+    }
+    released = avt->Release( act );
+    ok( released == 0 && h.ref == 1,
+        "action final release %lu handler ref %ld\n", released, h.ref );
+    released = IAsyncActionCompletedHandler_Release( (IAsyncActionCompletedHandler *)&h );
+    ok( released == 0, "handler owner release %lu\n", released );
+
+    /* ---- incomplete async action descriptor ---- */
+    act2 = p_helper( 1 );
+    ok( act2 != NULL, "incomplete action helper %p\n", act2 );
+    if (act2)
+    {
+        struct test_d10a_async_handler h2 = { test_d10a_handler_vtbl, 1, 0, 0, NULL };
+        avt = *(const struct test_d10a_action_vtbl * const *)act2;
+        face = (void *)0xdeadbeef;
+        hr = avt->QueryInterface( act2, &IID_IAsyncInfo, &face );
+        ok( hr == S_OK && face != NULL, "incomplete action IAsyncInfo hr %#lx face %p\n", hr, face );
+        if (hr == S_OK && face)
+        {
+            ivt = *(const struct test_d10a_info_vtbl * const *)face;
+            status = 0xdeadbeef;
+            hr = ivt->get_Status( face, &status );
+            ok( hr == S_OK && status == 0, "incomplete get_Status hr %#lx status %ld\n", hr, status );
+            err = (HRESULT)0xdeadbeef;
+            hr = ivt->get_ErrorCode( face, &err );
+            ok( hr == S_OK && err == S_OK, "incomplete get_ErrorCode hr %#lx err %#lx\n", hr, err );
+            hr = avt->put_Completed( act2, &h2 );
+            ok( hr == S_OK && h2.ref == 2 && h2.invoke_cnt == 0,
+                "incomplete put_Completed hr %#lx ref %ld inv %ld\n", hr, h2.ref, h2.invoke_cnt );
+            back = (void *)0xdeadbeef;
+            hr = avt->get_Completed( act2, &back );
+            ok( hr == S_OK && back == &h2 && h2.ref == 3,
+                "incomplete get_Completed hr %#lx back %p ref %ld\n", hr, back, h2.ref );
+            if (hr == S_OK && back == &h2)
+            {
+                released = IAsyncActionCompletedHandler_Release( (IAsyncActionCompletedHandler *)&h2 );
+                ok( released == 2, "incomplete returned handler release %lu\n", released );
+            }
+            hr = avt->GetResults( act2 );
+            ok( hr == S_OK, "incomplete GetResults hr %#lx\n", hr );
+            released = ivt->Release( face );
+            ok( released == 1, "incomplete info face release %lu\n", released );
+        }
+        released = avt->Release( act2 );
+        ok( released == 0 && h2.ref == 1,
+            "incomplete final release %lu handler ref %ld\n", released, h2.ref );
+        released = IAsyncActionCompletedHandler_Release( (IAsyncActionCompletedHandler *)&h2 );
+        ok( released == 0, "incomplete handler owner release %lu\n", released );
+    }
+
+    /* ---- standalone weak-ref descriptor (NULL target) ---- */
+    wr = p_helper( 2 );
+    ok( wr != NULL, "standalone weak-ref helper %p\n", wr );
+    if (!wr) return;
+    wvt = *(const struct test_d10a_wr_vtbl * const *)wr;
+    raww = *(const void * const * const *)wr;
+    ok( wvt && wvt->QueryInterface && wvt->AddRef && wvt->Release && wvt->Resolve,
+        "weak-ref vtbl %p\n", (const void *)wvt );
+    ok( raww && raww[0] && raww[1] && raww[2] && raww[3],
+        "weak-ref 4-slot vtbl shape\n" );
+    if (!wvt) return;
+
+    {
+        static const GUID *wr_arms[] =
+        {
+            &IID_IUnknown, &IID_IWeakReference_t, &IID_IAgileObject,
+        };
+        for (i = 0; i < ARRAY_SIZE(wr_arms); i++)
+        {
+            face = (void *)0xdeadbeef;
+            hr = wvt->QueryInterface( wr, wr_arms[i], &face );
+            ok( hr == S_OK && face == wr,
+                "standalone weak-ref arm %lu hr %#lx face %p wr %p\n",
+                (unsigned long)i, hr, face, wr );
+            if (hr == S_OK)
+            {
+                released = wvt->Release( face );
+                ok( released == 1, "standalone weak-ref arm %lu release %lu\n",
+                    (unsigned long)i, released );
+            }
+        }
+    }
+    face = (void *)0xdeadbeef;
+    hr = wvt->QueryInterface( wr, &IID_IInspectable, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "standalone weak-ref IInspectable decline hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wvt->QueryInterface( wr, &IID_IReferenceTracker_wine, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "standalone weak-ref tracker decline hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wvt->QueryInterface( wr, &bogus_d10a_iid, &face );
+    ok( hr == E_NOINTERFACE && face == NULL,
+        "standalone weak-ref unknown QI hr %#lx face %p\n", hr, face );
+    hr = wvt->QueryInterface( wr, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "standalone weak-ref null-out QI hr %#lx\n", hr );
+
+    added = wvt->AddRef( wr );
+    released = wvt->Release( wr );
+    ok( added == 2 && released == 1, "standalone weak-ref refs %lu/%lu\n", added, released );
+
+    face = (void *)0xdeadbeef;
+    hr = wvt->Resolve( wr, &IID_IUnknown, &face );
+    ok( hr == S_OK && face == NULL, "weak-ref null target Resolve hr %#lx face %p\n", hr, face );
+    face = (void *)0xdeadbeef;
+    hr = wvt->Resolve( wr, &IID_IWeakReference_t, &face );
+    ok( hr == S_OK && face == NULL, "weak-ref null target Resolve WR hr %#lx face %p\n", hr, face );
+    hr = wvt->Resolve( wr, &IID_IUnknown, NULL );
+    ok( hr == E_POINTER, "weak-ref Resolve null-out hr %#lx\n", hr );
+
+    released = wvt->Release( wr );
+    ok( released == 0, "standalone weak-ref final release %lu\n", released );
+}
+
 START_TEST(xaml)
 {
     HRESULT hr;
@@ -22078,6 +22758,8 @@ START_TEST(xaml)
     test_WinrtCoreCoreWindowWrapper();
     test_WinrtCoreClassFactoryFamily();
     test_WinrtCoreReflectionQi();
+    test_WinrtCoreLegacyElementQi();
+    test_WinrtCoreWinUIElementDescriptors();
 
     RoUninitialize();
 }
