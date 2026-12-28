@@ -655,6 +655,35 @@ static void scan_exe_dir_manifest_locked( void )
     }
 }
 
+static void cache_seed_winpath( void )
+{
+    scan_appx_env_paths_locked( L"WINEPATH" );
+}
+
+static void cache_seed_system_path( void )
+{
+    scan_appx_env_paths_locked( L"PATH" );
+}
+
+/* AppxManifest seed sources for the class library cache, in init order (all run
+ * under the exclusive cache lock between the non-XAML and XAML exact-route passes).
+ * The exe-dir-manifest stage is the exe-side manifest scan; sibling-module probes
+ * of the running exe live in registry_missing_fallbacks[]. */
+struct cache_seed_source
+{
+    const char *name;
+    void (*scan)( void );
+};
+
+static const struct cache_seed_source cache_seed_sources[] =
+{
+    { "current-package",   scan_current_package_paths_locked },
+    { "exe-dir-manifest",  scan_exe_dir_manifest_locked },
+    { "winpath-env",       cache_seed_winpath },
+    { "system-path-env",   cache_seed_system_path },
+    { "appmodel-registry", scan_appmodel_registered_paths_locked },
+};
+
 static BOOL WINAPI init_class_lib_cache( INIT_ONCE *once, void *param, void **ctx )
 {
     static const struct
@@ -766,11 +795,8 @@ static BOOL WINAPI init_class_lib_cache( INIT_ONCE *once, void *param, void **ct
         if (!defer_xaml || !is_microsoft_ui_xaml_class( static_exact_routes[i].classid ))
             class_lib_insert_locked( static_exact_routes[i].classid, static_exact_routes[i].library, S_OK );
 
-    scan_current_package_paths_locked();
-    scan_exe_dir_manifest_locked();
-    scan_appx_env_paths_locked( L"WINEPATH" );
-    scan_appx_env_paths_locked( L"PATH" );
-    scan_appmodel_registered_paths_locked();
+    for (i = 0; i < ARRAY_SIZE( cache_seed_sources ); i++)
+        cache_seed_sources[i].scan();
 
     g_native_winui3_xaml = defer_xaml && class_lib_has_locked( L"Microsoft.UI.Xaml.Application" );
 
@@ -1272,6 +1298,71 @@ static const struct class_route_entry *class_route_find( const WCHAR *classid, B
 
 /* Test hook: pure route-table decision (no registry/actctx/cache access).  Returns
  * the matching rule's library or NULL; *flags_out receives the rule's flags. */
+/* Registry-missing fallback stages of get_library_for_classid, in original order:
+ * the builtin WinUI XAML fallback and the exe-sibling side-by-side namespace-dll
+ * probe (the unpackaged-app sibling-module route).  A TRUE return answers the
+ * lookup (out/cache set by the stage), FALSE passes to the next stage. */
+static BOOL fallback_builtin_winui_xaml( const WCHAR *classid, WCHAR **out )
+{
+    if (g_native_winui3_xaml || wcsncmp( classid, L"Microsoft.UI.Xaml.", 18 )) return FALSE;
+    *out = wcsdup( L"windows.ui.xaml.dll" );
+    class_lib_cache_store( classid, *out, S_OK );
+    return TRUE;
+}
+
+static BOOL fallback_sibling_dll_probe( const WCHAR *classid, WCHAR **out )
+{
+    size_t len, i;
+
+    /* Unpackaged apps ship their activatable classes side-by-side in a dll named
+     * after the class namespace (e.g. Microsoft.Windows.ApplicationModel.Resources.ResourceManager
+     * is implemented by Microsoft.Windows.ApplicationModel.Resources.dll).  Probe every
+     * dot separated namespace prefix of the class id, longest first, for a loadable dll. */
+    len = lstrlenW( classid );
+    for (i = len; i > 0; i--)
+    {
+        if (classid[i - 1] != '.' || i == len) continue;
+        {
+            WCHAR dll_name[MAX_PATH];
+            HMODULE h;
+
+            if (i + 4 >= MAX_PATH) continue;
+            memcpy( dll_name, classid, (i - 1) * sizeof(WCHAR) );
+            wcscpy( dll_name + (i - 1), L".dll" );
+            if ((h = LoadLibraryW( dll_name )))
+            {
+                FreeLibrary( h );
+                TRACE( "Found class %s in side-by-side dll %s\n", debugstr_w( classid ), debugstr_w( dll_name ) );
+                *out = wcsdup( dll_name );
+                class_lib_cache_store( classid, *out, S_OK );
+                return TRUE;
+            }
+        }
+    }
+    return FALSE;
+}
+
+struct class_route_fallback
+{
+    const char *name;
+    BOOL (*fallback)( const WCHAR *classid, WCHAR **out );
+};
+
+static const struct class_route_fallback registry_missing_fallbacks[] =
+{
+    { "builtin-winui-xaml", fallback_builtin_winui_xaml },
+    { "sibling-dll-probe",  fallback_sibling_dll_probe },
+};
+
+static BOOL class_route_try_fallbacks( const WCHAR *classid, WCHAR **out )
+{
+    size_t i;
+
+    for (i = 0; i < ARRAY_SIZE( registry_missing_fallbacks ); i++)
+        if (registry_missing_fallbacks[i].fallback( classid, out )) return TRUE;
+    return FALSE;
+}
+
 const WCHAR *WINAPI WINE_roapi_manifest_route( const WCHAR *classid, UINT *flags_out, LONG dataexchange_on )
 {
     const struct class_route_entry *route = class_route_find( classid, dataexchange_on != 0 );
@@ -1367,40 +1458,7 @@ HRESULT get_library_for_classid(const WCHAR *classid, WCHAR **out)
         }
         if (r == ARRAY_SIZE(roots))
         {
-            size_t len, i;
-
-            if (!g_native_winui3_xaml && !wcsncmp( classid, L"Microsoft.UI.Xaml.", 18 ))
-            {
-                *out = wcsdup( L"windows.ui.xaml.dll" );
-                class_lib_cache_store( classid, *out, S_OK );
-                return S_OK;
-            }
-
-            /* Unpackaged apps ship their activatable classes side-by-side in a dll named
-             * after the class namespace (e.g. Microsoft.Windows.ApplicationModel.Resources.ResourceManager
-             * is implemented by Microsoft.Windows.ApplicationModel.Resources.dll).  Probe every
-             * dot separated namespace prefix of the class id, longest first, for a loadable dll. */
-            len = lstrlenW( classid );
-            for (i = len; i > 0; i--)
-            {
-                if (classid[i - 1] != '.' || i == len) continue;
-                {
-                    WCHAR dll_name[MAX_PATH];
-                    HMODULE h;
-
-                    if (i + 4 >= MAX_PATH) continue;
-                    memcpy( dll_name, classid, (i - 1) * sizeof(WCHAR) );
-                    wcscpy( dll_name + (i - 1), L".dll" );
-                    if ((h = LoadLibraryW( dll_name )))
-                    {
-                        FreeLibrary( h );
-                        TRACE( "Found class %s in side-by-side dll %s\n", debugstr_w( classid ), debugstr_w( dll_name ) );
-                        *out = wcsdup( dll_name );
-                        class_lib_cache_store( classid, *out, S_OK );
-                        return S_OK;
-                    }
-                }
-            }
+            if (class_route_try_fallbacks( classid, out )) return S_OK;
             WARN("Class %s not found in registry\n", debugstr_w(classid));
             class_lib_cache_store( classid, NULL, REGDB_E_CLASSNOTREG );
             return REGDB_E_CLASSNOTREG;
