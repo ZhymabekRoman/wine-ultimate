@@ -1058,6 +1058,7 @@ static void test_census(void)
 {
     static const char dir[] = "Z:\\var\\tmp\\wa-lanes\\logs";
     static const char path[] = "Z:\\var\\tmp\\wa-lanes\\logs\\censustest_census.log";
+    static const char wcs_path[] = "Z:\\var\\tmp\\wa-lanes\\logs\\wcs_census.log";
     char buf[4096];
     DWORD read, i;
     int lines, caps;
@@ -1066,8 +1067,21 @@ static void test_census(void)
 
     CreateDirectoryA( dir, &sa );   /* ok if it exists */
     DeleteFileA( path );
+    DeleteFileA( wcs_path );
+
+    /* Flag-off: WINRT_CENSUS unset initializes the module disabled - no writer
+     * thread, no categories, no file, and logging is a pure no-op. */
+    ok( !winrt_census_enabled( "wcs" ), "census enabled with WINRT_CENSUS unset\n" );
+    ok( winrt_census_state.init == 2, "flag-off census not initialized (init=%d)\n", winrt_census_state.init );
+    ok( winrt_census_state.enabled_count == 0, "flag-off census categories=%d\n", winrt_census_state.enabled_count );
+    ok( winrt_census_state.thread == NULL, "flag-off census spawned a writer thread\n" );
+    winrt_census_log( "wcs", "off %d", 1 );
+    winrt_census_log( "rln", "off %d", 2 );
+    ok( GetFileAttributesA( wcs_path ) == INVALID_FILE_ATTRIBUTES, "flag-off census wrote wcs_census.log\n" );
+    ok( GetFileAttributesA( path ) == INVALID_FILE_ATTRIBUTES, "flag-off census wrote a log file\n" );
 
     SetEnvironmentVariableA( "WINRT_CENSUS", "censustest" );
+    ok( winrt_census_reset(), "census reset after flag-off failed\n" );
 
     /* isolation probe: the same NT path written inline from this thread */
     {
@@ -1089,8 +1103,12 @@ static void test_census(void)
     }
     DeleteFileA( path );   /* drop the probe line: the count below is cap-only */
 
+    ok( winrt_census_enabled( "censustest" ), "enabled category not reported\n" );
+    ok( !winrt_census_enabled( "wcs" ), "unlisted category reported enabled\n" );
     for (i = 0; i < 20; i++)
         winrt_census_log( "censustest", "e%d", i );
+    winrt_census_log( "wcs", "unlisted %d", 1 );
+    winrt_census_log( " qi ", "unlisted %d", 2 );
 
     ok( winrt_census_state.init == 2, "census not initialized (init=%d)\n", winrt_census_state.init );
     ok( winrt_census_state.enabled_count == 1, "census categories=%d\n", winrt_census_state.enabled_count );
@@ -1117,6 +1135,8 @@ static void test_census(void)
     ok( caps == 1, "census entries beyond the cap leaked (e15 seen %d times)\n", caps );
 
     DeleteFileA( path );
+    ok( GetFileAttributesA( wcs_path ) == INVALID_FILE_ATTRIBUTES, "unlisted category wrote a log\n" );
+    ok( !winrt_census_reset(), "reset succeeded with an active writer thread\n" );
     SetEnvironmentVariableA( "WINRT_CENSUS", NULL );
 }
 
