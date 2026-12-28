@@ -991,6 +991,149 @@ static void test_kernel_fixed_singleton(void)
         "fixed repeated Release %lu/%lu refs %ld.\n", r1, r2, impl.core.refs );
 }
 
+/* L5 kernel contract: the caller-owned weak block clears target on the
+ * object's last release; Resolve after death answers S_OK with *out = NULL
+ * (never an error, never a dangling pointer), NULL out is E_POINTER and a
+ * NULL weak reference resolves to S_OK/NULL. */
+static void test_kernel_weak_resolve_after_death(void)
+{
+    static struct test_weakref_obj impl;
+    static const struct winrt_type weak_type =
+    {
+        "synthetic weak death",
+        NULL,
+        0,
+        0,
+        NULL,
+        test_weakref_destroy,
+    };
+    struct winrt_weakref weak = { &impl.blk };
+    void *out = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    winrt_obj_init( &impl.core, &weak_type );
+    winrt_weak_block_init( &impl.blk, &impl.core );
+
+    /* alive target: Resolve AddRefs and returns the object */
+    hr = winrt_weakref_resolve( &weak, &out );
+    ok( hr == S_OK, "Resolve (alive) got hr %#lx.\n", hr );
+    ok( out == &impl.core, "Resolve (alive) got %p, expected %p.\n", out, &impl.core );
+    ok( impl.core.refs == 2, "Resolve (alive) left refs %ld, expected 2.\n", impl.core.refs );
+
+    winrt_obj_release( &impl.core );
+    ok( impl.core.refs == 1, "release of resolved ref left refs %ld.\n", impl.core.refs );
+
+    hr = winrt_weakref_resolve( &weak, NULL );
+    ok( hr == E_POINTER, "Resolve NULL out got hr %#lx.\n", hr );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_weakref_resolve( NULL, &out );
+    ok( hr == S_OK, "Resolve NULL weakref got hr %#lx.\n", hr );
+    ok( out == NULL, "Resolve NULL weakref left out %p, expected NULL.\n", out );
+
+    /* last release runs destroy, which clears the block target */
+    winrt_obj_release( &impl.core );
+    ok( impl.core.refs == 0, "final release left refs %ld.\n", impl.core.refs );
+    ok( impl.blk.target == NULL, "final release left block target %p.\n", impl.blk.target );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_weakref_resolve( &weak, &out );
+    ok( hr == S_OK, "Resolve (dead) got hr %#lx.\n", hr );
+    ok( out == NULL, "Resolve (dead) left out %p, expected NULL.\n", out );
+
+    hr = winrt_weak_get_reference( &impl.blk, NULL );
+    ok( hr == E_POINTER, "GetReference NULL out got hr %#lx.\n", hr );
+
+    winrt_weakref_release( &weak );
+    ok( impl.blk.refs == 0, "weak release left block refs %ld.\n", impl.blk.refs );
+}
+
+/* L6 kernel contract: an unknown IID is E_NOINTERFACE with *out cleared,
+ * never E_NOTIMPL; a rejected IID is declined before any arm; NULL out is
+ * E_POINTER; known faces still resolve and bump the refcount. */
+static void test_kernel_qi_unknown_fallthrough(void)
+{
+    static const GUID face_iid =
+        { 0x11d4f6a8, 0x3a21, 0x4c8e, { 0x8b, 0x5f, 0x17, 0x0a, 0xc9, 0x62, 0x4e, 0xd3 } };
+    static const GUID unknown_iid =
+        { 0x5c7e0a91, 0x2b44, 0x4f6d, { 0x96, 0x18, 0x3d, 0xe7, 0x42, 0x8a, 0x50, 0xbf } };
+    static int face_marker;
+    static const struct winrt_face_entry faces[] = { { &face_iid, &face_marker } };
+    static const GUID *const rejects[] = { &unknown_iid };
+    static const struct winrt_type type =
+    {
+        "synthetic unknown QI", faces, ARRAY_SIZE( faces ), 0, NULL, NULL,
+    };
+    static const struct winrt_type reject_type =
+    {
+        "synthetic rejected QI", faces, ARRAY_SIZE( faces ), 0, NULL, NULL,
+        rejects, ARRAY_SIZE( rejects ),
+    };
+    struct winrt_obj obj, rejected_obj;
+    void *out;
+    HRESULT hr;
+
+    winrt_obj_init( &obj, &type );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &obj, &face_marker, &unknown_iid, &out );
+    ok( hr == E_NOINTERFACE, "unknown QI got hr %#lx, expected E_NOINTERFACE.\n", hr );
+    ok( hr != E_NOTIMPL, "unknown QI answered E_NOTIMPL.\n" );
+    ok( out == NULL, "unknown QI left out %p, expected NULL.\n", out );
+    ok( obj.refs == 1, "unknown QI changed refs to %ld.\n", obj.refs );
+
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &obj, &face_marker, &face_iid, &out );
+    ok( hr == S_OK && out == &face_marker, "face QI got hr %#lx out %p.\n", hr, out );
+    ok( obj.refs == 2, "face QI left refs %ld, expected 2.\n", obj.refs );
+    winrt_obj_release( &obj );
+    ok( obj.refs == 1, "release after face QI left refs %ld.\n", obj.refs );
+
+    hr = winrt_obj_qi( &obj, &face_marker, &face_iid, NULL );
+    ok( hr == E_POINTER, "QI NULL out got hr %#lx.\n", hr );
+
+    winrt_obj_init( &rejected_obj, &reject_type );
+    out = (void *)0xdeadbeef;
+    hr = winrt_obj_qi( &rejected_obj, &face_marker, &unknown_iid, &out );
+    ok( hr == E_NOINTERFACE && out == NULL, "rejected QI got hr %#lx out %p.\n", hr, out );
+    ok( rejected_obj.refs == 1, "rejected QI changed refs to %ld.\n", rejected_obj.refs );
+}
+
+/* L8 kernel contract: a non-constructible runtime class answers
+ * CLASS_E_CLASSNOTAVAILABLE with *instance cleared on entry and no callback;
+ * the NULL out pointer is rejected first. */
+static void test_kernel_nonconstructible_activation(void)
+{
+    static const struct winrt_type nonconstructible_type =
+    {
+        "non-constructible contract",
+        NULL,
+        0,
+        WINRT_FLAG_NONCONSTRUCTIBLE,
+        NULL,
+        NULL,
+    };
+    int owner_marker;
+    void *instance = (void *)0xdeadbeef;
+    HRESULT hr;
+
+    ok( nonconstructible_type.flags & WINRT_FLAG_NONCONSTRUCTIBLE,
+        "non-constructible type lost its flag.\n" );
+    ok( !nonconstructible_type.activate, "non-constructible type unexpectedly has activate.\n" );
+
+    hr = winrt_activate_instance( NULL, &owner_marker, NULL );
+    ok( hr == E_POINTER, "NULL instance got hr %#lx.\n", hr );
+
+    hr = winrt_activate_instance( NULL, &owner_marker, &instance );
+    ok( hr == CLASS_E_CLASSNOTAVAILABLE, "non-constructible activation got hr %#lx.\n", hr );
+    ok( instance == NULL, "non-constructible activation left instance %p.\n", instance );
+
+    instance = (void *)0xdeadbeef;
+    hr = winrt_activate_instance( nonconstructible_type.activate, &owner_marker, &instance );
+    ok( hr == CLASS_E_CLASSNOTAVAILABLE, "type activation got hr %#lx.\n", hr );
+    ok( instance == NULL, "type activation left instance %p.\n", instance );
+}
+
 START_TEST(enterprisedata)
 {
     HRESULT hr;
@@ -1005,10 +1148,13 @@ START_TEST(enterprisedata)
     test_qi_canonical_identity();
     test_get_trust_level_base_trust();
     test_weak_refs_independent_of_agility();
+    test_kernel_weak_resolve_after_death();
+    test_kernel_qi_unknown_fallthrough();
     test_kernel_vector_e_bounds_clears_out();
     test_kernel_deferred_fire_async();
     test_kernel_event_null_sentinel();
     test_kernel_activate_null_out();
+    test_kernel_nonconstructible_activation();
     test_kernel_tracker_face_arm();
     test_kernel_flat_leading_slots();
     test_kernel_fixed_singleton();

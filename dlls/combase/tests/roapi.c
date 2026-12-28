@@ -3210,6 +3210,39 @@ static void test_manifest_route_table(void)
     }
 }
 
+/* L7 module contract (2e53056635f): RoActivateInstance clears *instance on
+ * entry, so a failing activation leaves NULL even when the caller slot was
+ * prefilled with a stale pointer. */
+static void test_RoActivateInstance_null_out(void)
+{
+    HSTRING missing = NULL, cls = NULL;
+    IInspectable *instance;
+    HRESULT hr;
+
+    hr = WindowsCreateString( L"Does.Not.Exist", ARRAY_SIZE( L"Does.Not.Exist" ) - 1, &missing );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+    hr = WindowsCreateString( L"Wine.Test.Class", ARRAY_SIZE( L"Wine.Test.Class" ) - 1, &cls );
+    ok( hr == S_OK, "WindowsCreateString returned %#lx.\n", hr );
+
+    hr = RoInitialize( RO_INIT_MULTITHREADED );
+    ok( hr == S_OK || hr == S_FALSE, "RoInitialize returned %#lx.\n", hr );
+
+    instance = (void *)0xdeadbeef;
+    hr = RoActivateInstance( missing, &instance );
+    ok( hr == REGDB_E_CLASSNOTREG, "RoActivateInstance(missing) returned %#lx.\n", hr );
+    ok( instance == NULL, "RoActivateInstance(missing) left instance %p.\n", instance );
+
+    instance = (void *)0xdeadbeef;
+    hr = RoActivateInstance( cls, &instance );
+    ok( hr == E_NOTIMPL || broken( hr == REGDB_E_CLASSNOTREG ) /* <= w1064v1809 */,
+        "RoActivateInstance(Wine.Test.Class) returned %#lx.\n", hr );
+    ok( instance == NULL, "RoActivateInstance(Wine.Test.Class) left instance %p.\n", instance );
+
+    WindowsDeleteString( missing );
+    WindowsDeleteString( cls );
+    RoUninitialize();
+}
+
 START_TEST(roapi)
 {
     BOOL ret;
@@ -3235,6 +3268,7 @@ START_TEST(roapi)
     test_string_from_guid2();
     test_implicit_mta();
     test_ActivationFactories();
+    test_RoActivateInstance_null_out();
     /* Before test_resources_core_activation_route: that test crashes the
      * process (c0000005, pre-existing on this build) and aborts every
      * later entry, so the tracker-face check must run first to be

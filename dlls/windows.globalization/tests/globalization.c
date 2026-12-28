@@ -720,6 +720,77 @@ static void test_CurrencyFormatter(void)
     IUnknown_Release( (IUnknown *)factory );
 }
 
+/* Dual-shape HSTRING contract (63326ea3e42): the projected-string RCW handed
+ * out by IVectorView<HSTRING>::GetAt must read as a valid HSTRING header
+ * (flags@0, length@4, char pointer@0x10).  WindowsGetStringLen / RawBuffer /
+ * Compare read the real length and char buffer, never face-pointer high dword
+ * garbage or AddRef machine code; duplicate/delete round-trips cleanly and
+ * out-of-range GetAt still clears the out slot (L2). */
+static void test_hstring_rcw_dual_shape_contract(void)
+{
+    static const WCHAR class_name[] = L"Windows.System.UserProfile.GlobalizationPreferences";
+    IGlobalizationPreferencesStatics *statics = NULL;
+    IVectorView_HSTRING *languages = NULL;
+    IActivationFactory *factory = NULL;
+    WCHAR locale[LOCALE_NAME_MAX_LENGTH];
+    HSTRING str = NULL, item = NULL, dup = NULL;
+    const WCHAR *buf;
+    INT32 order = -1;
+    UINT32 len = 0, raw_len, size = 0;
+    HRESULT hr;
+
+    GetUserDefaultLocaleName( locale, ARRAY_SIZE( locale ) );
+    hr = WindowsCreateString( class_name, wcslen( class_name ), &str );
+    ok( hr == S_OK, "WindowsCreateString hr %#lx.\n", hr );
+    hr = RoGetActivationFactory( str, &IID_IActivationFactory, (void **)&factory );
+    WindowsDeleteString( str );
+    ok( hr == S_OK || broken( hr == REGDB_E_CLASSNOTREG ), "RoGetActivationFactory hr %#lx.\n", hr );
+    if (FAILED( hr ))
+    {
+        win_skip( "%s runtimeclass not registered, skipping tests.\n", wine_dbgstr_w( class_name ) );
+        return;
+    }
+
+    hr = IActivationFactory_QueryInterface( factory, &IID_IGlobalizationPreferencesStatics, (void **)&statics );
+    ok( hr == S_OK, "QI IGlobalizationPreferencesStatics hr %#lx.\n", hr );
+    hr = IGlobalizationPreferencesStatics_get_Languages( statics, &languages );
+    ok( hr == S_OK, "get_Languages hr %#lx.\n", hr );
+    hr = IVectorView_HSTRING_get_Size( languages, &size );
+    ok( hr == S_OK && size > 0, "get_Size hr %#lx size %u.\n", hr, size );
+
+    item = (HSTRING)0xdeadbeef;
+    hr = IVectorView_HSTRING_GetAt( languages, 0, &item );
+    ok( hr == S_OK && item && item != (HSTRING)0xdeadbeef,
+        "GetAt(0) hr %#lx item %p.\n", hr, item );
+
+    raw_len = WindowsGetStringLen( item );
+    buf = WindowsGetStringRawBuffer( item, &len );
+    ok( buf != NULL && len > 0, "RawBuffer %p len %u.\n", buf, len );
+    ok( raw_len == len, "GetStringLen %u != RawBuffer len %u.\n", raw_len, len );
+    ok( len == wcslen( locale ) && !memcmp( buf, locale, len * sizeof(WCHAR) ),
+        "GetAt(0) len %u buf %s, expected len %u %s.\n",
+        len, wine_dbgstr_w( buf ), wcslen( locale ), wine_dbgstr_w( locale ) );
+
+    hr = WindowsDuplicateString( item, &dup );
+    ok( hr == S_OK && dup, "DuplicateString hr %#lx dup %p.\n", hr, dup );
+    hr = WindowsCompareStringOrdinal( item, dup, &order );
+    ok( hr == S_OK && order == 0, "CompareStringOrdinal hr %#lx order %d.\n", hr, order );
+    ok( WindowsDeleteString( item ) == S_OK, "DeleteString(item) failed.\n" );
+    item = NULL;
+    buf = WindowsGetStringRawBuffer( dup, &len );
+    ok( buf != NULL && len == wcslen( locale ) && !memcmp( buf, locale, len * sizeof(WCHAR) ),
+        "duplicate after delete len %u buf %s.\n", len, wine_dbgstr_w( buf ) );
+    ok( WindowsDeleteString( dup ) == S_OK, "DeleteString(dup) failed.\n" );
+
+    item = (HSTRING)0xdeadbeef;
+    hr = IVectorView_HSTRING_GetAt( languages, size, &item );
+    ok( hr == E_BOUNDS && item == NULL, "bounds GetAt hr %#lx item %p.\n", hr, item );
+
+    IVectorView_HSTRING_Release( languages );
+    IGlobalizationPreferencesStatics_Release( statics );
+    IActivationFactory_Release( factory );
+}
+
 START_TEST(globalization)
 {
     HMODULE kernel32;
@@ -732,6 +803,7 @@ START_TEST(globalization)
     ok( hr == S_OK, "RoInitialize failed, hr %#lx\n", hr );
 
     test_GlobalizationPreferences();
+    test_hstring_rcw_dual_shape_contract();
     test_Language();
     test_GeographicRegion();
     test_ApplicationLanguages();
