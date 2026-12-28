@@ -351,6 +351,19 @@ void xbh_objects_init( void )
                               &xbh_factory_obj.vtbl, 1 );
 }
 
+/* Test hook (Phase D9): standalone binding singleton cores.  kind 0 =
+ * XamlReader/XamlBindingHelper factory singleton (slot 0 face), 1 = the
+ * XamlBindingHelper statics singleton answered through the shared QI map. */
+void * WINAPI uwp_test_xaml_binding_helper( UINT32 kind )
+{
+    switch (kind)
+    {
+    case 0: return &xbh_factory_obj;
+    case 1: return &xbh_statics_obj;
+    default: return NULL;
+    }
+}
+
 /* Universal UWP Composable / Statics Factory for stock XAML classes */
 const GUID IID_IFrameFactory_UWP =
     { 0x02ee93d4, 0x448e, 0x469e, { 0x97, 0x99, 0x0a, 0x8a, 0x1f, 0x70, 0xf1, 0x71 } };

@@ -2168,3 +2168,39 @@ void * WINAPI uwp_test_selector_args( long kind, void *owned1, void *owned2 )
         return NULL;
     }
 }
+
+/* Test hooks (Phase D9): observable-vector weak-callback lifetime.
+ * hook_source drives uwp_items_ctrl_hook_source() on a live element; it
+ * returns the borrowed callback object stored in the style-anim sidecar and
+ * writes the EventRegistrationToken to *out_tok.  weak_state reports the
+ * observable core fields: [0] weak_ctrl refs, [1] handler ptr, [2] source ptr,
+ * [3] token value, [4] obsvec_hooked flag, [5] element ref. */
+void * WINAPI uwp_test_selector_obsvec_hook( void *iface, void *src, void *out_tok )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_style_anim_ext *sa;
+
+    if (!impl || !src) return NULL;
+    uwp_items_ctrl_hook_source( impl, (IInspectable *)src );
+    sa = impl->style_anim;
+    if (!sa) return NULL;
+    if (out_tok) *(EventRegistrationToken *)out_tok = sa->obsvec_tok;
+    return sa->obsvec_handler_obj;
+}
+long WINAPI uwp_test_selector_weak_state( void *iface, UINT64 *out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    struct uwp_style_anim_ext *sa;
+
+    if (!out) return 0;
+    memset( out, 0, 6 * sizeof(*out) );
+    if (!impl) return 0;
+    sa = impl->style_anim;
+    out[0] = impl->weak_ctrl ? (UINT64)impl->weak_ctrl->ref : 0;
+    out[1] = sa ? (UINT64)(ULONG_PTR)sa->obsvec_handler_obj : 0;
+    out[2] = sa ? (UINT64)(ULONG_PTR)sa->obsvec_source_obj : 0;
+    out[3] = sa ? (UINT64)sa->obsvec_tok.value : ~(UINT64)0;
+    out[4] = impl->obsvec_hooked;
+    out[5] = (UINT64)impl->ref;
+    return 6;
+}

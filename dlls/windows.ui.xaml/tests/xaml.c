@@ -14397,6 +14397,634 @@ static void test_WinrtCorePageBindingArgs(void)
     }
 }
 
+/* Phase D9 helpers: weak-reference and observable-vector source probes for
+ * binding/NPC auxiliaries and the controls-selector weak callback lifetime. */
+struct test_d9_weak_ref
+{
+    const void *vtbl;
+    LONG ref;
+    LONG resolves;
+    LONG releases;
+    struct test_agg_outer *target;
+};
+static HRESULT WINAPI test_d9_weak_qi( void *iface, REFIID iid, void **out )
+{
+    struct test_d9_weak_ref *w = iface;
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IUnknown ))
+    {
+        *out = iface;
+        InterlockedIncrement( &w->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI test_d9_weak_addref( void *iface )
+{
+    return InterlockedIncrement( &((struct test_d9_weak_ref *)iface)->ref );
+}
+static ULONG WINAPI test_d9_weak_release( void *iface )
+{
+    struct test_d9_weak_ref *w = iface;
+    InterlockedIncrement( &w->releases );
+    return InterlockedDecrement( &w->ref );
+}
+static HRESULT WINAPI test_d9_weak_resolve( void *iface, REFIID iid, void **out )
+{
+    struct test_d9_weak_ref *w = iface;
+    (void)iid;
+    if (!out) return E_POINTER;
+    InterlockedIncrement( &w->resolves );
+    *out = NULL;
+    if (!w->target) return S_OK;
+    test_agg_outer_AddRef( &w->target->IInspectable_iface );
+    *out = &w->target->IInspectable_iface;
+    return S_OK;
+}
+static const void *const test_d9_weak_vtbl[] =
+{
+    test_d9_weak_qi, test_d9_weak_addref, test_d9_weak_release, test_d9_weak_resolve,
+};
+static void test_d9_init_weak( struct test_d9_weak_ref *w, struct test_agg_outer *target )
+{
+    memset( w, 0, sizeof(*w) );
+    w->vtbl = test_d9_weak_vtbl;
+    w->ref = 1;
+    w->target = target;
+}
+
+struct test_d9_obs_src
+{
+    const void *vtbl;
+    LONG ref;
+    LONG qis, adds, releases;
+    void *handler;
+    EventRegistrationToken tok;
+    LONG token_seq;
+};
+static HRESULT WINAPI test_d9_obs_qi( void *iface, REFIID iid, void **out )
+{
+    static const GUID IID_IBindableObservableVector_UWP_t =
+        { 0xfe1eb536, 0x7e7f, 0x4f90, { 0xac, 0x9a, 0x47, 0x49, 0x84, 0xaa, 0xe5, 0x12 } };
+    struct test_d9_obs_src *s = iface;
+    if (!out) return E_POINTER;
+    InterlockedIncrement( &s->qis );
+    if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IBindableObservableVector_UWP_t ))
+    {
+        *out = iface;
+        InterlockedIncrement( &s->ref );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI test_d9_obs_addref( void *iface )
+{
+    return InterlockedIncrement( &((struct test_d9_obs_src *)iface)->ref );
+}
+static ULONG WINAPI test_d9_obs_release( void *iface )
+{
+    struct test_d9_obs_src *s = iface;
+    InterlockedIncrement( &s->releases );
+    return InterlockedDecrement( &s->ref );
+}
+static HRESULT WINAPI test_d9_obs_add_vector_changed( void *iface, void *cb, EventRegistrationToken *tok )
+{
+    struct test_d9_obs_src *s = iface;
+    InterlockedIncrement( &s->adds );
+    s->handler = cb;
+    InterlockedIncrement( &s->token_seq );
+    s->tok.value = (INT64)s->token_seq;
+    if (tok) *tok = s->tok;
+    return S_OK;
+}
+static const void *const test_d9_obs_vtbl[] =
+{
+    test_d9_obs_qi, test_d9_obs_addref, test_d9_obs_release,
+    NULL, NULL, NULL, test_d9_obs_add_vector_changed,
+};
+static void test_d9_init_obs_src( struct test_d9_obs_src *s )
+{
+    memset( s, 0, sizeof(*s) );
+    s->vtbl = test_d9_obs_vtbl;
+    s->ref = 1;
+}
+
+/* Phase D9: remaining standalone binding/NPC auxiliary cores and callback
+ * lifetime.  Covers XamlReader/XamlBindingHelper flat cores (shared-QI map,
+ * fixed refs, empty GetIids/TL), the fixed binding NPC handler singleton,
+ * dynamic command CanExecuteChanged handler, and the selector observable-
+ * vector callback; pins QI arms/rejects, refcounts, owner cleanup and vtbl
+ * slot shape.  The 4-slot handler vtbls intentionally have no GetIids slot
+ * and decline IInspectable, matching their historical shape. */
+static void test_WinrtCoreBindingAuxQi(void)
+{
+    static const GUID IID_IXamlBindingHelperStatics_UWP_t =
+        { 0xf65cfb71, 0xc80c, 0x4ffa, { 0x86, 0xee, 0x55, 0x87, 0x54, 0xee, 0x33, 0x6d } };
+    static const GUID IID_IXamlReaderStatics_UWP_t =
+        { 0x9891c6bd, 0x534f, 0x4955, { 0xb8, 0x5a, 0x8a, 0x8d, 0xc0, 0xdc, 0xa6, 0x02 } };
+    static const GUID IID_IXamlReaderStatics_WinUI3_t =
+        { 0x82a4cd9e, 0x435e, 0x5aeb, { 0x8c, 0x4f, 0x30, 0x0c, 0xec, 0xe4, 0x5c, 0xae } };
+    static const GUID IID_IPropertyChangedEventHandler_UWP_t =
+        { 0x50f19c16, 0x0a22, 0x4d8e, { 0xa0, 0x89, 0x1e, 0xa9, 0x95, 0x16, 0x57, 0xd2 } };
+    static const GUID IID_IPropertyChangedEventHandler_WinUI_t =
+        { 0xe3de52f6, 0x1e32, 0x5da6, { 0xbb, 0x2d, 0xb5, 0xb6, 0x09, 0x6c, 0x96, 0x2d } };
+    static const GUID IID_IEventHandlerIInspectable_t =
+        { 0xc50898f6, 0xc536, 0x5f47, { 0x85, 0x83, 0x8b, 0x2c, 0x24, 0x38, 0xa1, 0x3b } };
+    static const GUID IID_EventHandler_UWP_t =
+        { 0x9de1c535, 0x6ae1, 0x11e0, { 0x84, 0xe1, 0x18, 0xa9, 0x05, 0xbc, 0xc5, 0x3f } };
+    static const GUID IID_BindableVectorChangedHandler_UWP_t =
+        { 0x624cd4e1, 0xd007, 0x43b1, { 0x9c, 0x03, 0xaf, 0x4d, 0x3e, 0x62, 0x58, 0xc4 } };
+    static const GUID IID_NotifyCollectionChangedHandler_UWP_t =
+        { 0xca10b37c, 0xf382, 0x4591, { 0x85, 0x57, 0x5e, 0x24, 0x96, 0x52, 0x79, 0xb0 } };
+    static const GUID IID_VectorChangedHandler_Obj_t =
+        { 0xb423a801, 0xd35e, 0x56b9, { 0x81, 0x3b, 0x00, 0x88, 0x95, 0x36, 0xcb, 0x98 } };
+    static const GUID IID_IReferenceTrackerTarget_UWP_t =
+        { 0x5c13e51c, 0x4f32, 0x4726, { 0xa3, 0xfd, 0xf3, 0xed, 0xd6, 0x3d, 0xa3, 0xa0 } };
+    static const GUID IID_IReferenceTrackerTarget_UWP2_t =
+        { 0x64e71ddf, 0x2424, 0x4ec5, { 0x86, 0x27, 0x15, 0x05, 0x08, 0x96, 0xd9, 0xb6 } };
+    static const GUID IID_bogus_binding_d9_t =
+        { 0x4a9e7c31, 0x2b65, 0x4d18, { 0x93, 0x6f, 0xc1, 0x08, 0x7e, 0x5a, 0xb2, 0x44 } };
+    struct test_d9_xbh_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *GetIids)( void *, ULONG *, IID ** );
+        void *GetRuntimeClassName;
+        HRESULT (WINAPI *GetTrustLevel)( void *, TrustLevel * );
+    };
+    struct test_d9_handler_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *Invoke)( void *, void *, void * );
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_xbh)( UINT32 ) = NULL;
+    void * (WINAPI *p_npc)( void ) = NULL;
+    void * (WINAPI *p_cmd)( void * ) = NULL;
+    void * (WINAPI *p_selargs)( long, void *, void * ) = NULL;
+    const struct test_d9_xbh_vtbl *vt, *svt;
+    const struct test_d9_handler_vtbl *hvt;
+    const void * const *fraw;
+    const void * const *sraw;
+    struct test_d9_weak_ref wr;
+    struct test_agg_outer target;
+    void *factory = NULL, *statics = NULL, *handler = NULL, *obj = NULL, *face;
+    IActivationFactory *act = NULL;
+    HSTRING h_cls = NULL;
+    ULONG count, added1, added2, rel1, rel2, i;
+    IID *iids;
+    TrustLevel level;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_xbh = (void *)GetProcAddress( hmod, "uwp_test_xaml_binding_helper" );
+    p_npc = (void *)GetProcAddress( hmod, "uwp_test_binding_npc_handler" );
+    p_cmd = (void *)GetProcAddress( hmod, "uwp_test_cmd_handler" );
+    p_selargs = (void *)GetProcAddress( hmod, "uwp_test_selector_args" );
+    ok( !!(p_xbh && p_npc && p_cmd && p_selargs),
+        "binding aux hooks missing: xbh %p npc %p cmd %p selargs %p\n",
+        (void *)p_xbh, (void *)p_npc, (void *)p_cmd, (void *)p_selargs );
+
+    /* ---- XamlReader/XamlBindingHelper flat cores: shared QI map ---- */
+    if (p_xbh)
+    {
+        factory = p_xbh( 0 );
+        statics = p_xbh( 1 );
+        ok( factory && statics && factory != statics && p_xbh( 7 ) == NULL,
+            "xbh helper cores factory %p statics %p null-kind %p\n",
+            factory, statics, p_xbh( 7 ) );
+    }
+    if (factory && statics)
+    {
+        hr = WindowsCreateString( L"Windows.UI.Xaml.Markup.XamlReader", 33, &h_cls );
+        ok( hr == S_OK, "xbh class string hr %#lx\n", hr );
+        if (!h_cls) hr = E_FAIL;
+        else
+        {
+            hr = RoGetActivationFactory( h_cls, &IID_IActivationFactory, (void **)&act );
+            WindowsDeleteString( h_cls );
+        }
+        ok( hr == S_OK && act && (void *)act == factory,
+            "xbh activation factory hr %#lx act %p hook %p\n", hr, act, factory );
+        if (act) IActivationFactory_Release( act );
+
+        vt = *(const struct test_d9_xbh_vtbl * const *)factory;
+        svt = *(const struct test_d9_xbh_vtbl * const *)statics;
+        fraw = *(const void * const * const *)factory;
+        sraw = *(const void * const * const *)statics;
+        ok( vt->QueryInterface && vt->AddRef && vt->Release && vt->GetIids &&
+            vt->GetRuntimeClassName && vt->GetTrustLevel &&
+            fraw[6] && fraw[6] == fraw[7] && fraw[11] == sraw[11] &&
+            fraw[8] == fraw[29] && sraw[8] == fraw[20],
+            "xbh vtbl slot parity factory6=%p statics6=%p convert=%p\n",
+            fraw[6], sraw[6], fraw[11] );
+
+        for (i = 0; i < 4; i++)
+        {
+            static const GUID *const arms[4] =
+                { &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject, &IID_IActivationFactory };
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( factory, arms[i], &face );
+            ok( hr == S_OK && face == factory,
+                "xbh factory arm %lu hr %#lx face %p factory %p\n",
+                (unsigned long)i, hr, face, factory );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+        for (i = 0; i < 2; i++)
+        {
+            const GUID *rid = i ? &IID_IXamlReaderStatics_WinUI3_t : &IID_IXamlReaderStatics_UWP_t;
+            face = (void *)0xdeadbeef;
+            hr = vt->QueryInterface( factory, rid, &face );
+            ok( hr == S_OK && face == factory,
+                "xbh factory reader statics %lu hr %#lx face %p\n", (unsigned long)i, hr, face );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( factory, &IID_IXamlBindingHelperStatics_UWP_t, &face );
+        ok( hr == S_OK && face == statics,
+            "xbh factory helper statics hr %#lx face %p statics %p\n", hr, face, statics );
+        if (SUCCEEDED(hr)) svt->Release( face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( factory, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "xbh factory tracker hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = vt->QueryInterface( factory, &IID_bogus_binding_d9_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "xbh factory bogus hr %#lx face %p\n", hr, face );
+        hr = vt->QueryInterface( factory, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "xbh factory null out hr %#lx\n", hr );
+
+        face = (void *)0xdeadbeef;
+        hr = svt->QueryInterface( statics, &IID_IXamlBindingHelperStatics_UWP_t, &face );
+        ok( hr == S_OK && face == statics, "xbh statics self hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr)) svt->Release( face );
+        for (i = 0; i < 3; i++)
+        {
+            static const GUID *const arms[3] =
+                { &IID_IUnknown, &IID_IInspectable, &IID_IAgileObject };
+            face = (void *)0xdeadbeef;
+            hr = svt->QueryInterface( statics, arms[i], &face );
+            ok( hr == S_OK && face == factory,
+                "xbh statics shared arm %lu hr %#lx face %p factory %p\n",
+                (unsigned long)i, hr, face, factory );
+            if (SUCCEEDED(hr)) vt->Release( face );
+        }
+        face = (void *)0xdeadbeef;
+        hr = svt->QueryInterface( statics, &IID_IXamlReaderStatics_WinUI3_t, &face );
+        ok( hr == S_OK && face == factory, "xbh statics shared WinUI3 hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr)) vt->Release( face );
+        face = (void *)0xdeadbeef;
+        hr = svt->QueryInterface( statics, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "xbh statics tracker hr %#lx face %p\n", hr, face );
+        face = (void *)0xdeadbeef;
+        hr = svt->QueryInterface( statics, &IID_bogus_binding_d9_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "xbh statics bogus hr %#lx face %p\n", hr, face );
+
+        added1 = vt->AddRef( factory );
+        added2 = vt->AddRef( factory );
+        rel1 = vt->Release( factory );
+        rel2 = vt->Release( factory );
+        ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+            "xbh factory fixed refs %lu/%lu -> %lu/%lu\n", added1, added2, rel1, rel2 );
+        added1 = svt->AddRef( statics );
+        added2 = svt->AddRef( statics );
+        rel1 = svt->Release( statics );
+        rel2 = svt->Release( statics );
+        ok( added1 == 2 && added2 == 2 && rel1 == 1 && rel2 == 1,
+            "xbh statics fixed refs %lu/%lu -> %lu/%lu\n", added1, added2, rel1, rel2 );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = vt->GetIids( factory, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL,
+            "xbh factory GetIids hr %#lx count %lu iids %p\n", hr, count, (void *)iids );
+        count = 0xdeadbeef; iids = (IID *)0xdeadbeef;
+        hr = svt->GetIids( statics, &count, &iids );
+        ok( hr == S_OK && count == 0 && iids == NULL,
+            "xbh statics GetIids hr %#lx count %lu iids %p\n", hr, count, (void *)iids );
+        level = (TrustLevel)-1;
+        hr = vt->GetTrustLevel( factory, &level );
+        ok( hr == S_OK && level == BaseTrust, "xbh factory TL hr %#lx level %d\n", hr, level );
+        level = (TrustLevel)-1;
+        hr = svt->GetTrustLevel( statics, &level );
+        ok( hr == S_OK && level == BaseTrust, "xbh statics TL hr %#lx level %d\n", hr, level );
+    }
+
+    /* ---- binding NPC fixed singleton handler ---- */
+    if (p_npc) handler = p_npc();
+    if (handler)
+    {
+        hvt = *(const struct test_d9_handler_vtbl * const *)handler;
+        ok( hvt->QueryInterface && hvt->AddRef && hvt->Release && hvt->Invoke,
+            "npc handler vtbl slots populated\n" );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( handler, &IID_IPropertyChangedEventHandler_UWP_t, &face );
+        ok( hr == S_OK && face == handler, "npc UWP handler iid hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr)) hvt->Release( face );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( handler, &IID_IPropertyChangedEventHandler_WinUI_t, &face );
+        ok( hr == S_OK && face == handler, "npc WinUI handler iid hr %#lx face %p\n", hr, face );
+        if (SUCCEEDED(hr)) hvt->Release( face );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( handler, &IID_IInspectable, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "npc IInspectable reject hr %#lx\n", hr );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( handler, &IID_IReferenceTracker_wine, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "npc tracker reject hr %#lx\n", hr );
+        face = (void *)0xdeadbeef;
+        hr = hvt->QueryInterface( handler, &IID_bogus_binding_d9_t, &face );
+        ok( hr == E_NOINTERFACE && face == NULL, "npc bogus reject hr %#lx\n", hr );
+        hr = hvt->QueryInterface( handler, &IID_IUnknown, NULL );
+        ok( hr == E_POINTER, "npc null out hr %#lx\n", hr );
+        added1 = hvt->AddRef( handler );
+        rel1 = hvt->Release( handler );
+        ok( added1 == 2 && rel1 == 1, "npc fixed refs %lu -> %lu\n", added1, rel1 );
+        hr = hvt->Invoke( handler, NULL, NULL );
+        ok( hr == S_OK, "npc Invoke(NULL,NULL) hr %#lx\n", hr );
+    }
+
+    /* ---- command CanExecuteChanged handler (owned weak_btn lifetime) ---- */
+    if (p_cmd)
+    {
+        test_b2a_init_owned( &target );
+        test_d9_init_weak( &wr, &target );
+        obj = p_cmd( &wr );
+        ok( obj != NULL, "cmd handler %p\n", obj );
+        if (obj)
+        {
+            hvt = *(const struct test_d9_handler_vtbl * const *)obj;
+            face = (void *)0xdeadbeef;
+            hr = hvt->QueryInterface( obj, &IID_IEventHandlerIInspectable_t, &face );
+            ok( hr == S_OK && face == obj, "cmd evh inspectable hr %#lx face %p\n", hr, face );
+            if (SUCCEEDED(hr)) hvt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = hvt->QueryInterface( obj, &IID_EventHandler_UWP_t, &face );
+            ok( hr == S_OK && face == obj, "cmd evh uwp hr %#lx face %p\n", hr, face );
+            if (SUCCEEDED(hr)) hvt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = hvt->QueryInterface( obj, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == obj, "cmd unknown hr %#lx face %p\n", hr, face );
+            if (SUCCEEDED(hr)) hvt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = hvt->QueryInterface( obj, &IID_IAgileObject, &face );
+            ok( hr == S_OK && face == obj, "cmd agile hr %#lx face %p\n", hr, face );
+            if (SUCCEEDED(hr)) hvt->Release( face );
+            for (i = 0; i < 5; i++)
+            {
+                static const GUID *const rejects[5] =
+                {
+                    &IID_IInspectable, &IID_IReferenceTracker_wine,
+                    &IID_IReferenceTrackerTarget_UWP_t, &IID_IReferenceTrackerTarget_UWP2_t,
+                    &IID_bogus_binding_d9_t,
+                };
+                face = (void *)0xdeadbeef;
+                hr = hvt->QueryInterface( obj, rejects[i], &face );
+                ok( hr == E_NOINTERFACE && face == NULL,
+                    "cmd reject %lu hr %#lx face %p\n", (unsigned long)i, hr, face );
+            }
+            hr = hvt->QueryInterface( obj, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "cmd null out hr %#lx\n", hr );
+            added1 = hvt->AddRef( obj );
+            rel1 = hvt->Release( obj );
+            ok( added1 == 2 && rel1 == 1 && wr.releases == 0,
+                "cmd dynamic refs %lu -> %lu weak releases %ld\n", added1, rel1, wr.releases );
+            hr = hvt->Invoke( obj, NULL, NULL );
+            ok( hr == S_OK && wr.resolves == 1 && target.ref == 1 && target.release_cnt >= 1,
+                "cmd invoke hr %#lx resolves %ld target ref %ld relcnt %u\n",
+                hr, wr.resolves, target.ref, target.release_cnt );
+            rel2 = hvt->Release( obj );
+            ok( rel2 == 0 && wr.releases == 1 && wr.ref == 0,
+                "cmd destroy rel %lu weak ref %ld releases %ld\n", rel2, wr.ref, wr.releases );
+        }
+        else test_agg_outer_Release( &target.IInspectable_iface );
+    }
+
+    /* ---- selector observable-vector callback weak_ctrl lifetime ---- */
+    if (p_selargs)
+    {
+        test_b2a_init_owned( &target );
+        test_d9_init_weak( &wr, &target );
+        obj = p_selargs( 1, &wr, NULL );
+        ok( obj != NULL, "selector obsvec cb %p\n", obj );
+        if (obj)
+        {
+            hvt = *(const struct test_d9_handler_vtbl * const *)obj;
+            for (i = 0; i < 3; i++)
+            {
+                static const GUID *const arms[3] =
+                {
+                    &IID_BindableVectorChangedHandler_UWP_t,
+                    &IID_NotifyCollectionChangedHandler_UWP_t,
+                    &IID_VectorChangedHandler_Obj_t,
+                };
+                face = (void *)0xdeadbeef;
+                hr = hvt->QueryInterface( obj, arms[i], &face );
+                ok( hr == S_OK && face == obj,
+                    "obsvec cb handler arm %lu hr %#lx face %p\n", (unsigned long)i, hr, face );
+                if (SUCCEEDED(hr)) hvt->Release( face );
+            }
+            face = (void *)0xdeadbeef;
+            hr = hvt->QueryInterface( obj, &IID_IUnknown, &face );
+            ok( hr == S_OK && face == obj, "obsvec cb unknown hr %#lx face %p\n", hr, face );
+            if (SUCCEEDED(hr)) hvt->Release( face );
+            face = (void *)0xdeadbeef;
+            hr = hvt->QueryInterface( obj, &IID_IAgileObject, &face );
+            ok( hr == S_OK && face == obj, "obsvec cb agile hr %#lx face %p\n", hr, face );
+            if (SUCCEEDED(hr)) hvt->Release( face );
+            for (i = 0; i < 5; i++)
+            {
+                static const GUID *const rejects[5] =
+                {
+                    &IID_IInspectable, &IID_IReferenceTracker_wine,
+                    &IID_IReferenceTrackerTarget_UWP_t, &IID_IReferenceTrackerTarget_UWP2_t,
+                    &IID_bogus_binding_d9_t,
+                };
+                face = (void *)0xdeadbeef;
+                hr = hvt->QueryInterface( obj, rejects[i], &face );
+                ok( hr == E_NOINTERFACE && face == NULL,
+                    "obsvec cb reject %lu hr %#lx face %p\n", (unsigned long)i, hr, face );
+            }
+            hr = hvt->QueryInterface( obj, &IID_IUnknown, NULL );
+            ok( hr == E_POINTER, "obsvec cb null out hr %#lx\n", hr );
+            added1 = hvt->AddRef( obj );
+            rel1 = hvt->Release( obj );
+            ok( added1 == 2 && rel1 == 1 && wr.releases == 0,
+                "obsvec cb refs %lu -> %lu weak releases %ld\n", added1, rel1, wr.releases );
+            hr = hvt->Invoke( obj, NULL, NULL );
+            ok( hr == S_OK && wr.resolves == 1 && target.ref == 1 && target.release_cnt >= 1,
+                "obsvec cb invoke hr %#lx resolves %ld target ref %ld relcnt %u\n",
+                hr, wr.resolves, target.ref, target.release_cnt );
+            rel2 = hvt->Release( obj );
+            ok( rel2 == 0 && wr.releases == 1 && wr.ref == 0,
+                "obsvec cb destroy rel %lu weak ref %ld releases %ld\n",
+                rel2, wr.ref, wr.releases );
+        }
+        test_agg_outer_Release( &target.IInspectable_iface );
+    }
+}
+
+/* Phase D9: controls-selector observable-vector weak callback lifecycle.
+ * Part A drives the callback core with a tracking weak reference (create,
+ * callback invoke, balanced refs, clear/destroy ordering + weak release).
+ * Part B drives the real ItemsControl hook_source path: create/replace source
+ * callback, observe weak_ctrl refs, invoke after element death (S_OK NULL),
+ * and confirm the callback survives only while held and releases the weak
+ * control exactly once on final release. */
+static void test_WinrtCoreControlsSelectorWeak(void)
+{
+    struct test_d9_cb_vtbl
+    {
+        HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
+        ULONG (WINAPI *AddRef)( void * );
+        ULONG (WINAPI *Release)( void * );
+        HRESULT (WINAPI *Invoke)( void *, void *, void * );
+    };
+    HMODULE hmod = GetModuleHandleW( L"windows.ui.xaml.dll" );
+    void * (WINAPI *p_selargs)( long, void *, void * ) = NULL;
+    void * (WINAPI *p_hook)( void *, void *, void * ) = NULL;
+    long (WINAPI *p_state)( void *, UINT64 * ) = NULL;
+    HRESULT (WINAPI *p_create)( const WCHAR *, void ** ) = NULL;
+    const struct test_d9_cb_vtbl *vt;
+    struct test_d9_weak_ref wr;
+    struct test_agg_outer target;
+    struct test_d9_obs_src src1, src2;
+    IInspectable *ctrl = NULL;
+    EventRegistrationToken tok1 = {0}, tok2 = {0};
+    UINT64 st[6];
+    void *cb, *cb2;
+    LONG rev;
+    ULONG rel;
+    HRESULT hr;
+
+    ok( !!hmod, "no windows.ui.xaml module\n" );
+    if (!hmod) return;
+    p_selargs = (void *)GetProcAddress( hmod, "uwp_test_selector_args" );
+    p_hook = (void *)GetProcAddress( hmod, "uwp_test_selector_obsvec_hook" );
+    p_state = (void *)GetProcAddress( hmod, "uwp_test_selector_weak_state" );
+    p_create = (void *)GetProcAddress( hmod, "uwp_element_create_typed" );
+    ok( !!(p_selargs && p_hook && p_state && p_create),
+        "selector weak hooks missing: selargs %p hook %p state %p create %p\n",
+        (void *)p_selargs, (void *)p_hook, (void *)p_state, (void *)p_create );
+
+    /* ---- Part A: callback core with owned weak reference ---- */
+    test_b2a_init_owned( &target );
+    test_d9_init_weak( &wr, &target );
+    cb = p_selargs ? p_selargs( 1, &wr, NULL ) : NULL;
+    ok( cb != NULL, "selector weak cb %p\n", cb );
+    if (cb)
+    {
+        vt = *(const struct test_d9_cb_vtbl * const *)cb;
+        /* create state: owned weak ref untouched until destroy */
+        ok( wr.ref == 1 && wr.releases == 0 && wr.resolves == 0,
+            "cb create weak ref %ld releases %ld resolves %ld\n",
+            wr.ref, wr.releases, wr.resolves );
+        /* callback invokes resolve on every call; intermediate refs do not drop weak */
+        hr = vt->Invoke( cb, NULL, NULL );
+        ok( hr == S_OK && wr.resolves == 1 && target.ref == 1 && target.release_cnt >= 1,
+            "cb invoke hr %#lx resolves %ld target ref %ld relcnt %u\n",
+            hr, wr.resolves, target.ref, target.release_cnt );
+        rev = vt->AddRef( cb );
+        ok( rev == 2 && wr.releases == 0, "cb AddRef %ld weak releases %ld\n", rev, wr.releases );
+        hr = vt->Invoke( cb, NULL, NULL );
+        ok( hr == S_OK && wr.resolves == 2 && wr.releases == 0,
+            "cb invoke held hr %#lx resolves %ld releases %ld\n", hr, wr.resolves, wr.releases );
+        rel = vt->Release( cb );
+        ok( rel == 1 && wr.releases == 0, "cb Release %lu weak releases %ld\n", rel, wr.releases );
+        /* clear/destroy ordering: weak released once, only on final Release */
+        rel = vt->Release( cb );
+        ok( rel == 0 && wr.releases == 1 && wr.ref == 0,
+            "cb destroy rel %lu weak ref %ld releases %ld\n", rel, wr.ref, wr.releases );
+
+        /* dead-target variant: resolve answers S_OK with NULL output, no leak */
+        test_d9_init_weak( &wr, NULL );
+        cb = p_selargs( 1, &wr, NULL );
+        if (cb)
+        {
+            vt = *(const struct test_d9_cb_vtbl * const *)cb;
+            hr = vt->Invoke( cb, NULL, NULL );
+            ok( hr == S_OK && wr.resolves == 1 && wr.releases == 0,
+                "cb dead invoke hr %#lx resolves %ld releases %ld\n",
+                hr, wr.resolves, wr.releases );
+            rel = vt->Release( cb );
+            ok( rel == 0 && wr.releases == 1 && wr.ref == 0,
+                "cb dead destroy rel %lu weak ref %ld releases %ld\n", rel, wr.ref, wr.releases );
+        }
+    }
+    test_agg_outer_Release( &target.IInspectable_iface );
+
+    /* ---- Part B: live control hook_source / replace / destroy ordering ---- */
+    if (!p_create || !p_hook || !p_state) return;
+    hr = p_create( L"Windows.UI.Xaml.Controls.ItemsControl", (void **)&ctrl );
+    ok( hr == S_OK && ctrl != NULL, "selector control create hr %#lx ctrl %p\n", hr, ctrl );
+    if (!ctrl) return;
+
+    test_d9_init_obs_src( &src1 );
+    test_d9_init_obs_src( &src2 );
+    cb = p_hook( ctrl, &src1, &tok1 );
+    ok( cb != NULL && src1.adds == 1 && src1.handler == cb && tok1.value == 1,
+        "hook #1 cb %p adds %ld handler %p tok %lld\n",
+        cb, src1.adds, src1.handler, (long long)tok1.value );
+    memset( st, 0xff, sizeof(st) );
+    ok( p_state( ctrl, st ) == 6, "state hook #1 count\n" );
+    ok( st[0] == 2 && st[1] == (UINT64)(ULONG_PTR)cb && st[2] == (UINT64)(ULONG_PTR)&src1 &&
+        st[3] == (UINT64)tok1.value && st[4] == 1,
+        "hook #1 state weakrefs %llu handler %p source %p tok %llu hooked %llu\n",
+        (unsigned long long)st[0], (void *)(ULONG_PTR)st[1],
+        (void *)(ULONG_PTR)st[2], (unsigned long long)st[3],
+        (unsigned long long)st[4] );
+    ok( src1.ref == 2 && src1.releases == 1,
+        "hook #1 source ref %ld releases %ld\n", src1.ref, src1.releases );
+
+    /* callback while alive resolves the live element, refs balanced */
+    {
+        const struct test_d9_cb_vtbl *cvt = *(const struct test_d9_cb_vtbl * const *)cb;
+        UINT64 before[6], after[6];
+        p_state( ctrl, before );
+        hr = cvt->Invoke( cb, NULL, NULL );
+        memset( after, 0, sizeof(after) );
+        p_state( ctrl, after );
+        ok( hr == S_OK && after[5] == before[5],
+            "live cb invoke hr %#lx elem ref before %llu after %llu\n",
+            hr, (unsigned long long)before[5], (unsigned long long)after[5] );
+    }
+
+    /* replace source: new callback, old released, weak_ctrl still 2 */
+    cb2 = p_hook( ctrl, &src2, &tok2 );
+    ok( cb2 != NULL && cb2 != cb && src2.adds == 1 && src2.handler == cb2 && tok2.value == 1,
+        "hook #2 cb %p old %p adds %ld handler %p tok %lld\n",
+        cb2, cb, src2.adds, src2.handler, (long long)tok2.value );
+    memset( st, 0, sizeof(st) );
+    p_state( ctrl, st );
+    ok( st[0] == 2 && st[1] == (UINT64)(ULONG_PTR)cb2 && st[2] == (UINT64)(ULONG_PTR)&src2 &&
+        st[3] == 1 && st[4] == 1,
+        "hook #2 state weakrefs %llu handler %p source %p tok %llu hooked %llu\n",
+        (unsigned long long)st[0], (void *)(ULONG_PTR)st[1],
+        (void *)(ULONG_PTR)st[2], (unsigned long long)st[3],
+        (unsigned long long)st[4] );
+    ok( src1.ref == 1 && src1.releases == 2 && src2.ref == 2 && src2.releases == 1,
+        "replace sources refs src1 %ld/%ld src2 %ld/%ld\n",
+        src1.ref, src1.releases, src2.ref, src2.releases );
+
+    /* hold the callback across element destruction; element nulls weak elem
+     * first, style-anim releases its hold, weak_ctrl stays alive via wr */
+    vt = *(const struct test_d9_cb_vtbl * const *)cb2;
+    rev = vt->AddRef( cb2 );
+    ok( rev == 2, "held cb2 AddRef %ld\n", rev );
+    IInspectable_Release( ctrl );
+    ctrl = NULL;
+    ok( src2.ref == 1 && src2.releases == 2,
+        "element death src2 ref %ld releases %ld\n", src2.ref, src2.releases );
+    /* weak resolve after death: S_OK NULL, callback stays alive/no target */
+    hr = vt->Invoke( cb2, NULL, NULL );
+    ok( hr == S_OK, "dead weak cb invoke hr %#lx\n", hr );
+    rel = vt->Release( cb2 );
+    ok( rel == 0, "held cb2 final release after element death %lu\n", rel );
+}
+
 struct test_b3_ccc_vtbl
 {
     HRESULT (WINAPI *QueryInterface)( void *, REFIID, void ** );
@@ -21437,6 +22065,8 @@ START_TEST(xaml)
     test_WinrtCoreWinUIEventArgs();
     test_WinrtCoreDialogNavArgs();
     test_WinrtCorePageBindingArgs();
+    test_WinrtCoreBindingAuxQi();
+    test_WinrtCoreControlsSelectorWeak();
     test_WinrtCoreElementEventArgs();
     test_WinrtCorePointerObjects();
     test_WinrtCoreCollectionsParameterized();

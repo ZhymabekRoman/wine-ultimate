@@ -285,6 +285,10 @@ ICoreWindow * WINAPI uwp_test_core_window_wrap( ICoreWindow *inner );
 void * WINAPI uwp_test_class_factory_from_any( void *iface );
 BOOL WINAPI uwp_test_class_factory_state( void *iface, UINT64 *out );
 BOOL WINAPI uwp_test_class_factory_flags( const WCHAR *cls, UINT64 *out );
+/* Phase D9 binding/NPC auxiliary cores and selector weak-callback lifecycle. */
+void * WINAPI uwp_test_xaml_binding_helper( UINT32 kind );
+void * WINAPI uwp_test_selector_obsvec_hook( void *iface, void *src, void *out_tok );
+long WINAPI uwp_test_selector_weak_state( void *iface, UINT64 *out );
 BOOL xaml_winmd_get_base_type( const WCHAR *full_name, WCHAR *out, DWORD cch, BOOL *abstract );
 struct uwp_element;
 HRESULT uwp_vec_create( struct uwp_element *owner, IInspectable **out );

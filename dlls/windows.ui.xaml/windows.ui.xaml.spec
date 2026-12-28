@@ -145,3 +145,7 @@
 @ stdcall uwp_test_xaml_reflection_stats(ptr)
 # test hook: WindowsXamlManager flat cores and fixed statics singletons (Phase D8)
 @ stdcall uwp_test_xaml_island_helper(long)
+# test hooks: binding/NPC auxiliary cores and selector weak callback lifetime (Phase D9)
+@ stdcall uwp_test_xaml_binding_helper(long)
+@ stdcall uwp_test_selector_obsvec_hook(ptr ptr ptr)
+@ stdcall uwp_test_selector_weak_state(ptr ptr)
