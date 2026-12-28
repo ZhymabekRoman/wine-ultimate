@@ -94,6 +94,18 @@ static inline unsigned int hex_value( char ch )
     return c - 'a' + 10;
 }
 
+/* return the value of a hex digit, or -1 if the char is not a hex digit */
+static inline int hex_digit( char ch )
+{
+    unsigned char c = (unsigned char)ch;
+    unsigned int d = c - '0';
+
+    if (d <= 9) return (int)d;
+    d = (c | 0x20) - 'a';
+    if (d <= 5) return (int)(d + 10);
+    return -1;
+}
+
 static const WCHAR key_name[] = {'K','e','y'};
 
 #define REG_SHM_MAGIC          0x52475348u
@@ -559,6 +571,9 @@ struct key
     unsigned int      flags;       /* flags */
     timeout_t         modif;       /* last modification time */
     uint64_t          key_id;      /* canonical case-insensitive path hash */
+    uint64_t          val_bloom;   /* cached bloom mask of value names */
+    uint64_t          subkey_bloom;/* cached bloom mask of subkey names */
+    bool              bloom_valid; /* cached bloom masks are up to date */
     struct list       notify_list; /* list of notifications */
 };
 
@@ -888,6 +903,9 @@ static bool key_init( struct object *obj, const void *init_data )
     key->values      = NULL;
     key->modif       = data->modif;
     key->key_id      = key->obj.name ? compute_key_id( parent, key->obj.name->name, key->obj.name->len ) : 0;
+    key->val_bloom   = 0;
+    key->subkey_bloom = 0;
+    key->bloom_valid = false;
     list_init( &key->notify_list );
 
     if ((key->classlen = (data->classlen / sizeof(WCHAR)) * sizeof(WCHAR)) &&
@@ -1125,6 +1143,7 @@ static int key_link_name( struct object *obj, struct object_name *name, struct o
     for (i = ++parent_key->last_subkey; i > index; i--)
         parent_key->subkeys[i] = parent_key->subkeys[i - 1];
     parent_key->subkeys[index] = (struct key *)grab_object( key );
+    parent_key->bloom_valid = false;
     if (is_wow6432node( name->name, name->len ) &&
         !is_wow6432node( parent_key->obj.name->name, parent_key->obj.name->len ))
         parent_key->wow6432node = key;
@@ -1150,6 +1169,7 @@ static void key_unlink_name( struct object *obj, struct object_name *name )
     assert( i <= parent->last_subkey );
     for ( ; i < parent->last_subkey; i++) parent->subkeys[i] = parent->subkeys[i + 1];
     parent->last_subkey--;
+    parent->bloom_valid = false;
     name->parent = NULL;
     if (parent->wow6432node == key) parent->wow6432node = NULL;
     release_object( key );
@@ -1328,33 +1348,15 @@ static struct key *create_key_recursive( struct key *root, struct unicode_str na
     return parent;
 }
 
-static uint32_t reg_shm_sync_key( const struct key *key )
+static void reg_shm_recompute_blooms( struct key *key )
 {
-    struct reg_shm_key_slot *slot;
-    uint64_t vbloom, sbloom;
-    uint32_t val_epoch;
+    uint64_t vbloom = 0, sbloom = 0;
     int i;
 
-    if (!reg_shm || !key || !key->key_id || (key->flags & (KEY_DELETED | KEY_PREDEF))) return 0;
-    slot = reg_shm_get_key_slot( key->key_id );
-    if (!slot) return 0;
-
-    if (key->last_value < 0) vbloom = 0;
-    else if (key->last_value < 32)
-    {
-        vbloom = 0;
+    if (key->last_value < 32)
         for (i = 0; i <= key->last_value; i++)
             vbloom |= reg_shm_bloom_mask( key->values[i].name, key->values[i].namelen );
-    }
-    else vbloom = ~0ULL;
-
-    if ((key->flags & (KEY_SYMLINK | KEY_WOWSHARE | KEY_PREDEF)) || key->wow6432node || key->last_subkey >= 32)
-        sbloom = ~0ULL;
-    else if (key->last_subkey < 0)
-        sbloom = 0;
-    else
-    {
-        sbloom = 0;
+    if (key->last_subkey < 32)
         for (i = 0; i <= key->last_subkey; i++)
         {
             if (key->subkeys[i]->obj.name)
@@ -1362,7 +1364,35 @@ static uint32_t reg_shm_sync_key( const struct key *key )
             else
                 sbloom = ~0ULL;
         }
+    key->val_bloom = vbloom;
+    key->subkey_bloom = sbloom;
+    key->bloom_valid = true;
+}
+
+static uint32_t reg_shm_sync_key( struct key *key )
+{
+    struct reg_shm_key_slot *slot;
+    uint64_t vbloom, sbloom;
+    uint32_t val_epoch;
+
+    if (!reg_shm || !key || !key->key_id || (key->flags & (KEY_DELETED | KEY_PREDEF))) return 0;
+    slot = reg_shm_get_key_slot( key->key_id );
+    if (!slot) return 0;
+
+    if ((key->last_value >= 0 && key->last_value < 32) ||
+        (key->last_subkey >= 0 && key->last_subkey < 32))
+    {
+        if (!key->bloom_valid) reg_shm_recompute_blooms( key );
     }
+
+    if (key->last_value < 0) vbloom = 0;
+    else if (key->last_value < 32) vbloom = key->val_bloom;
+    else vbloom = ~0ULL;
+
+    if ((key->flags & (KEY_SYMLINK | KEY_WOWSHARE | KEY_PREDEF)) || key->wow6432node || key->last_subkey >= 32)
+        sbloom = ~0ULL;
+    else if (key->last_subkey < 0) sbloom = 0;
+    else sbloom = key->subkey_bloom;
 
     reg_shm_write_begin( &slot->seq );
     slot->val_bloom = vbloom;
@@ -1626,6 +1656,7 @@ static void rename_key( struct key *key, struct unicode_str new_name )
     touch_key( key, REG_NOTIFY_CHANGE_NAME );
     if (parent)
     {
+        parent->bloom_valid = false;
         reg_shm_touch_tree( parent->key_id );
         reg_shm_sync_key( parent );
     }
@@ -1744,6 +1775,7 @@ static struct key_value *insert_value( struct key *key, struct unicode_str name,
     value->namelen = name.len;
     value->len     = 0;
     value->data    = NULL;
+    key->bloom_valid = false;
     return value;
 }
 
@@ -1918,6 +1950,7 @@ static void delete_value( struct key *key, struct unicode_str name )
     free( value->data );
     for (i = index; i < key->last_value; i++) key->values[i] = key->values[i + 1];
     key->last_value--;
+    key->bloom_valid = false;
     touch_key( key, REG_NOTIFY_CHANGE_LAST_SET );
     reg_shm_touch_val( key->key_id );
     {
@@ -2166,25 +2199,30 @@ static struct key *load_key( struct key *base, const char *buffer, int prefix_le
     name.len = len - (p - info->tmp + 1) * sizeof(WCHAR);
 
     /* match the leading path elements against the previously loaded path so
-     * existing ancestors are not looked up again from the base key */
+     * existing ancestors are not looked up again from the base key; use the
+     * cached element length and verify the delimiter boundary instead of
+     * rescanning the current path for every cached element */
     common = 0;
     elem_str = name.str;
     rem = name.len;
     while (rem && common < info->cache_depth && common < MAX_LOAD_PATH_CACHE)
     {
-        elem_len = get_path_element( elem_str, rem );
-        if (!elem_len) break;
         key = info->path_cache[common];
-        if (!key || !key->obj.name || key->obj.name->len != elem_len ||
-            memicmp_strW( key->obj.name->name, elem_str, elem_len ))
-            break;
-        common++;
-        if (elem_len < rem)
+        if (!key || !key->obj.name) break;
+        elem_len = key->obj.name->len;
+        if (!elem_len || elem_len > rem) break;
+        if (memicmp_strW( key->obj.name->name, elem_str, elem_len )) break;
+        if (elem_len == rem)
         {
-            elem_str += elem_len / sizeof(WCHAR) + 1;
-            rem -= elem_len + sizeof(WCHAR);
+            common++;
+            elem_str += elem_len / sizeof(WCHAR);
+            rem = 0;
+            break;
         }
-        else rem = 0;
+        if (elem_str[elem_len / sizeof(WCHAR)] != '\\') break;
+        common++;
+        elem_str += elem_len / sizeof(WCHAR) + 1;
+        rem -= elem_len + sizeof(WCHAR);
     }
 
     release_path_cache( info, common );
@@ -2300,25 +2338,38 @@ static int parse_hex( unsigned char *dest, data_size_t *len, const char *buffer 
     const char *p = buffer;
     data_size_t count = 0;
 
-    while (ascii_isxdigit(*p))
+    for (;;)
     {
-        unsigned int val = 0;
-        const char *q = p;
+        int d0 = hex_digit( p[0] );
+        int d1, d2;
+        unsigned int val;
+        const char *q;
 
-        if (ascii_isxdigit(p[0]) && ascii_isxdigit(p[1]) && !ascii_isxdigit(p[2]))
+        if (d0 < 0) break;
+        d1 = hex_digit( p[1] );
+        d2 = hex_digit( p[2] );
+        if (d1 >= 0 && d2 < 0)
         {
-            val = (hex_value(p[0]) << 4) | hex_value(p[1]);
+            val = ((unsigned int)d0 << 4) | (unsigned int)d1;
             q = p + 2;
         }
         else
         {
-            if (q[0] == '0' && (q[1] == 'x' || q[1] == 'X') && ascii_isxdigit(q[2])) q += 2;
-            do
+            val = (unsigned int)d0;
+            if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X') && d2 >= 0)
             {
-                val = (val << 4) | hex_value(*q);
-                q++;
+                val = (unsigned int)d2;
+                q = p + 3;
+            }
+            else q = p + 1;
+            for (;;)
+            {
+                int d = hex_digit( *q );
+                if (d < 0) break;
+                val = (val << 4) | (unsigned int)d;
                 if (val > 0xff) return -1;
-            } while (ascii_isxdigit(*q));
+                q++;
+            }
         }
         if (count++ >= *len) return -1;  /* dest buffer overflow */
         *dest++ = val;
