@@ -666,6 +666,8 @@ static int zygote_usable( const struct pe_image_info *pe_info )
 {
     if (!zygote_checked)
     {
+        /* Opt-in A/B toggle (Phase 4 audit): WINE_NO_ZYGOTE disables the
+         * zygote fast path, forcing classic fork + exec. */
         zygote_disabled = (getenv( "WINE_NO_ZYGOTE" ) != NULL);
         zygote_checked = 1;
     }
@@ -1647,6 +1649,8 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
     unsigned int ret;
     BOOL self;
 
+    /* Audit (Phase 4): retained terminal process-kill diagnostics
+     * (flight recorder + channel-gated TRACE); no inline file IO. */
     flight_recorder_log( "TERMINATE_PROC handle=%p exit=%08x", handle, (unsigned int)exit_code );
     TRACE( "TERMINATE_PROC handle %p exit_code %ld caller %p\n", handle, (long)exit_code, __builtin_return_address(0) );
 

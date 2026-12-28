@@ -123,6 +123,9 @@ static inline ULONGLONG monotonic_counter(void)
 
 #include <linux/futex.h>
 
+/* Audit (Phase 4): retained +sync diagnostics (event handles, tid alerts,
+ * unix tids); TRACE() arguments — including get_unix_tid() — evaluate only
+ * when the channel is enabled, and there is no inline file IO. */
 extern int get_unix_tid(void);
 
 static inline int futex_wait( const LONG *addr, int val, struct timespec *timeout )

@@ -620,7 +620,10 @@ void window_surface_unlock( struct window_surface *surface )
  * classified live (first non-uniform hash on a hwnd = content arrival).
  * Gated on TRACE(win) plus a 500 ms per-hwnd spacing with a 64-probe
  * per-hwnd budget over 16 hwnd slots (recycled when exhausted), so long
- * gated runs keep sampling late paints on all interesting windows. */
+ * gated runs keep sampling late paints on all interesting windows.
+ * Audit (Phase 4): retained opt-in probe; TRACE_ON(surface) gates the
+ * lock/hash probe entirely so flag-off cost is a channel check only; no
+ * inline file IO. */
 static pthread_mutex_t surface_probe_cs = PTHREAD_MUTEX_INITIALIZER;
 static struct { HWND hwnd; DWORD last_tick; unsigned probes_left; } surface_probe_slots[16];
 

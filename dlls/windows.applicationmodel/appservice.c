@@ -38,6 +38,11 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(model);
 
+/* Audit (Phase 4): AppService async-op probes are plain WINEDEBUG TRACE()
+ * on the model channel; TRACE arguments evaluate only when the channel is
+ * on, there is no inline file IO and no probe work when off.  Retained as
+ * the sanctioned diagnostic surface for the Store NRE decode. */
+
 #define CLASS_NAME L"Windows.ApplicationModel.AppService.AppServiceConnection"
 
 static const GUID IID_IAppServiceConnection =

@@ -3516,6 +3516,8 @@ static NTSTATUS find_file_in_dir( int root_fd, char *unix_name, int pos, const W
     if ((fd = openat_cached( root_fd, unix_name, O_RDONLY )) == -1) return errno_to_status( errno );
 
     /* In-memory Dentry Cache fast path */
+    /* Opt-in A/B toggle (Phase 4 audit): WINE_DISABLE_VFS_CACHE bypasses the
+     * in-memory dentry/attribute path caches. */
     if (vfs_cache_disabled == -1) vfs_cache_disabled = getenv( "WINE_DISABLE_VFS_CACHE" ) != NULL;
     if (!vfs_cache_disabled && !fstat( fd, &st ))
     {
@@ -4600,6 +4602,12 @@ static vdso_clock_gettime_t p_vdso_clock_gettime;
 #endif
 
 
+/* Opt-in perf diagnostic (Phase 4 audit): WINE_PATH_CACHE_STATS registers
+ * this atexit dump of cached path lookup counters (one stderr summary
+ * line); when unset the constructor is a no-op.  No file IO and no
+ * per-call cost beyond relaxed atomic increments.  WINE_DISABLE_VFS_CACHE
+ * and WINE_NO_COALESCE_FLUSH are separate opt-out A/B toggles documented
+ * at their call sites, not instrumentation. */
 __attribute__((constructor)) static void path_cache_stats_init(void)
 {
     static BOOL done;
@@ -10152,6 +10160,8 @@ static inline enum flush_action should_coalesce_file_flush( int fd, dev_t *dev, 
 
     if (enabled == -1)
     {
+        /* Opt-in A/B toggle (Phase 4 audit): WINE_NO_COALESCE_FLUSH=1
+         * disables the flush coalescing cache. */
         const char *env = getenv( "WINE_NO_COALESCE_FLUSH" );
         enabled = (env && *env && strcmp( env, "0" ) != 0) ? 0 : 1;
     }

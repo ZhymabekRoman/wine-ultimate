@@ -2072,6 +2072,8 @@ NTSTATUS WINAPI NtDuplicateObject( HANDLE source_process, HANDLE source, HANDLE 
 
     if (dest) *dest = 0;
 
+    /* Audit (Phase 4): retained +server diagnostics (event/dup handle
+     * chains); TRACE() arguments are channel-gated, no inline file IO. */
     TRACE( "source_process %p, source %p, dest_process %p, access %#x, attributes %#x, options %#x\n",
            source_process, source, dest_process, access, attributes, options );
 

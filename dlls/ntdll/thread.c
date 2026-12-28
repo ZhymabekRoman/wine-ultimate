@@ -241,6 +241,8 @@ void WINAPI RtlExitUserThread( ULONG status )
 {
     ULONG last;
 
+    /* Audit (Phase 4): retained terminal thread-kill trace (+thread),
+     * channel-gated TRACE with no inline file IO. */
     TRACE( "EXIT USER THREAD status %lu caller %p\n", (unsigned long)status, __builtin_return_address(0) );
 
     NtQueryInformationThread( GetCurrentThread(), ThreadAmILastThread, &last, sizeof(last), NULL );
