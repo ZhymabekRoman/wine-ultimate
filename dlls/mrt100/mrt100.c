@@ -15,6 +15,7 @@
 #endif
 #include "wine/debug.h"
 #include "wine/exception.h"
+#include "wine/winrt_census.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(mrt100);
 
@@ -62,9 +63,11 @@ static void mark_gc_activity(void);
 static BOOL read_thread_qword(void *addr, ULONG64 *out);
 static void *get_thread_list_head(void);
 
-/* Flight-recorder ring (test-env instrumentation, off unless WINE_MRT_LOG is
- * set): fixed-size records appended to the named file so a run can be
- * replayed offline. */
+/* Flight-recorder events (test-env instrumentation): queued in memory and
+ * written by the WINRT_CENSUS=mrt writer-thread category (wine/winrt_census.h),
+ * never inline file IO in the sweeper/trap paths; inert with no thread or
+ * file access unless WINRT_CENSUS lists "mrt".  Replaces the legacy
+ * WINE_MRT_LOG binary ring. */
 enum
 {
     RK_SUSP_ARM   = 1,   /* GC suspension armed;            a = RhpTrapThreads value */
@@ -1443,60 +1446,22 @@ static void ensure_sweeper_started(void)
 }
 
 /* ========================================================================= */
-/* 12. Flight-recorder ring (test-env instrumentation)                       */
+/* 12. Flight-recorder events (WINRT_CENSUS=mrt category)                    */
 /*                                                                           */
-/* Fixed-size records appended to the file named by WINE_MRT_LOG so a gated  */
-/* run can be replayed offline; inert unless the variable is set.            */
+/* Events are queued in memory and appended asynchronously by the census    */
+/* writer thread to /var/tmp/wa-lanes/logs/mrt_census.log (first 16 per      */
+/* process); no inline file IO in the sweeper/trap paths and no writer       */
+/* thread unless WINRT_CENSUS lists the "mrt" category.  Same event kinds    */
+/* and fields as the retired legacy WINE_MRT_LOG binary ring, now one text   */
+/* line per event.                                                           */
 /* ========================================================================= */
-
-typedef struct RING_REC
-{
-    ULONG64 seq;
-    ULONG64 tsc;
-    ULONG32 kind;
-    ULONG32 tid;
-    ULONG64 a;
-    ULONG64 b;
-} RING_REC;
-
-static HANDLE g_ring_file = NULL;
-static char g_ring_path[MAX_PATH] = "";
-static volatile LONG g_ring_mode = -1;   /* -1 unknown, 0 off, 1 on */
-static volatile LONG64 g_ring_seq = 0;
-static volatile LONG64 g_poll_ev_seq;
-
-static void ring_init(void)
-{
-    char envbuf[MAX_PATH];
-
-    if (g_ring_mode != -1) return;
-    if (!GetEnvironmentVariableA("WINE_MRT_LOG", envbuf, sizeof(envbuf)) || !envbuf[0])
-    {
-        InterlockedExchange(&g_ring_mode, 0);
-        return;
-    }
-    lstrcpyA(g_ring_path, envbuf);
-    g_ring_file = CreateFileA(g_ring_path, FILE_APPEND_DATA,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE,
-                              NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    InterlockedExchange(&g_ring_mode, g_ring_file ? 1 : 0);
-}
 
 static void ring_log(ULONG32 kind, ULONG64 a, ULONG64 b)
 {
-    RING_REC rec;
-    LARGE_INTEGER tsc;
-
-    ring_init();
-    if (g_ring_mode != 1) return;
-    rec.seq = InterlockedIncrement64(&g_ring_seq);
-    QueryPerformanceCounter(&tsc);
-    rec.tsc = tsc.QuadPart;
-    rec.kind = kind;
-    rec.tid = GetCurrentThreadId();
-    rec.a = a;
-    rec.b = b;
-    WriteFile(g_ring_file, &rec, sizeof(rec), NULL, NULL);
+    if (!winrt_census_enabled( "mrt" )) return;
+    winrt_census_log( "mrt", "mrt kind=%lu tid=%lu a=%08lx%08lx b=%08lx%08lx",
+                      (ULONG)kind, (ULONG)GetCurrentThreadId(),
+                      (ULONG)(a >> 32), (ULONG)a, (ULONG)(b >> 32), (ULONG)b );
 }
 
 /* ========================================================================= */
@@ -1554,6 +1519,7 @@ static struct
     volatile ULONG32 tid;
     volatile ULONG64 a;
 } g_poll_ev[POLL_EV_N];
+static volatile LONG64 g_poll_ev_seq;
 static ULONG64 g_poll_ev_drained;
 
 static void poll_event(ULONG32 kind, ULONG64 a)
