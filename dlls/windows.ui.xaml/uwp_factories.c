@@ -21,6 +21,11 @@
 #include <string.h>
 #include "uwp_private.h"
 
+/* Phase E3/E4 close-out: the DllGetActivationFactory token dispatch table
+ * lives in main.c.  The static FNV-1a factory index, dynamic 512-bucket chain
+ * cache, excluded-name hash and WinUI3 allowlist semantics are intentionally
+ * untouched (parity + perf). */
+
 /* Phase A4e: dynamic activation factories are cache-lifetime heap objects
  * (one per requested runtime class) served through winrt_object.h flat cores.
  * The allocation wrapper keeps the historical struct uwp_class_factory as

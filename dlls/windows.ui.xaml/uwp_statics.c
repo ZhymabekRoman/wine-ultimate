@@ -1450,6 +1450,9 @@ static BOOL native_winui3_xaml_present( void )
     return present;
 }
 
+/* Phase E4 close-out: per-class pointer-range selection, fixed 2/1 refs,
+ * tracker arm ordering and non-constructible semantics remain custom and
+ * untouched; Phase E3 only tabulated DllGetActivationFactory token dispatch. */
 HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
 {
     struct uwp_class_factory *f = uwp_cf_from_any( iface );

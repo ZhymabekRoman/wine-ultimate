@@ -1892,6 +1892,9 @@ void * WINAPI uwp_test_storyboard_aux_objects( long kind, void *arg1, void *arg2
     }
 }
 
+/* Phase E4 close-out: static factory table entries and pointer-range identity
+ * remain unchanged; DllGetActivationFactory token dispatch is descriptor
+ * driven in main.c and preserves every arm/alias/WinUI3 gate. */
 const struct xaml_static_factory xaml_static_factories[] =
 {
     { L"Windows.UI.Xaml.ThicknessHelper",                                (IActivationFactory *)&th_factory_obj.IActivationFactory_iface },
