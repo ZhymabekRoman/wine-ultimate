@@ -418,9 +418,35 @@ DWORD win32u_wctomb( CPTABLEINFO *info, char *dst, DWORD dstlen, const WCHAR *sr
 DWORD win32u_wctomb_size( CPTABLEINFO *info, const WCHAR *src, DWORD srclen );
 DWORD win32u_mbtowc_size( CPTABLEINFO *info, const char *src, DWORD srclen );
 
+static inline DWORD win32u_wcslen( const WCHAR *str )
+{
+    const WCHAR *p = str;
+
+#if __SIZEOF_POINTER__ == 8
+    while ((UINT_PTR)p & 7)
+    {
+        if (!*p) return p - str;
+        p++;
+    }
+    for (;;)
+    {
+        unsigned long long w = *(const unsigned long long *)p;
+        if ((w - 0x0001000100010001ull) & ~w & 0x8000800080008000ull)
+        {
+            while (*p) p++;
+            return p - str;
+        }
+        p += 4;
+    }
+#else
+    while (*p) p++;
+    return p - str;
+#endif
+}
+
 static inline WCHAR *win32u_wcsdup( const WCHAR *str )
 {
-    DWORD size = (lstrlenW( str ) + 1) * sizeof(WCHAR);
+    DWORD size = (win32u_wcslen( str ) + 1) * sizeof(WCHAR);
     WCHAR *ret = malloc( size );
     if (ret) memcpy( ret, str, size );
     return ret;

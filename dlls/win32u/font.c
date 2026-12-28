@@ -282,8 +282,8 @@ static inline UINT32 facename_hash( const WCHAR *str, SIZE_T max )
     while (max--)
     {
         c = facename_tolower( *str++ );
-        h = (h ^ c) * 16777619u;
         if (!c) break;
+        h = h * 33 + c;
     }
     return h;
 }

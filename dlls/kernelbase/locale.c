@@ -3695,13 +3695,21 @@ static int compare_sortkeys( const struct sortkey *key1, const struct sortkey *k
     return shorter_wins ? key2->len - key1->len : key1->len - key2->len;
 }
 
-static void append_secondary_weights( struct sortkey *key_diacritic, struct sortkey *key_case,
-                                      union char_weights weights, DWORD flags )
+static inline __attribute__((always_inline)) void append_secondary_weights( struct sortkey *key_diacritic,
+                                                                            struct sortkey *key_case,
+                                                                            union char_weights weights, DWORD flags )
 {
     if (weights.script <= SCRIPT_ARABIC && weights.script != SCRIPT_HEBREW)
     {
         if (flags & LINGUISTIC_IGNOREDIACRITIC) weights.diacritic = 2;
         if (flags & LINGUISTIC_IGNORECASE) weights._case = 2;
+    }
+    if (key_diacritic->len < key_diacritic->max && key_diacritic->len < key_diacritic->size &&
+        key_case->len < key_case->max && key_case->len < key_case->size)
+    {
+        key_diacritic->buf[key_diacritic->len++] = weights.diacritic;
+        key_case->buf[key_case->len++] = weights._case;
+        return;
     }
     append_sortkey( key_diacritic, weights.diacritic );
     append_sortkey( key_case, weights._case );

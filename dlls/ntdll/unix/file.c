@@ -5867,9 +5867,13 @@ static BOOL split_zone_identifier_stream( const OBJECT_ATTRIBUTES *attr,
     }
 
     comp_idx = prefix_len;
-    for (i = prefix_len; i < len; i++)
+    for (i = len; i > prefix_len; i--)
     {
-        if (name[i] == '\\' || name[i] == '/') comp_idx = i + 1;
+        if (name[i - 1] == '\\' || name[i - 1] == '/')
+        {
+            comp_idx = i;
+            break;
+        }
     }
     if (!attr->RootDirectory && comp_idx == prefix_len) return FALSE;
     if (comp_idx >= len) return FALSE;

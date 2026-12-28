@@ -425,50 +425,87 @@ static struct mda_module_entry *mda_cache_find_module_locked( HMODULE module )
 static HRESULT mda_collect_stream_candidates( const uint8_t *region, DWORD len, int is_blob,
                                               struct mda_candidate **out, DWORD *count )
 {
-    struct mda_candidate *arr;
-    DWORD i, n = 0, k = 0;
+    struct mda_candidate *arr = NULL;
+    DWORD n = 0, cap = 0, i;
+    const uint8_t *p;
 
-    for (i = is_blob ? 1 : 0; i + 16 <= len; i += is_blob ? 1 : 4)
-    {
-        const uint8_t *g = region + i;
-        uint16_t dver;
-        GUID guid;
-
-        if (is_blob && region[i - 1] != 0x10) continue;
-        memcpy( &dver, g + 4, sizeof(dver) );
-        if ((dver >> 12) < 1 || (dver >> 12) > 15) continue;
-        if ((g[8] & 0xc0) != 0x80) continue;
-        memcpy( &guid, g, sizeof(guid) );
-        /* The all-zero key is the binder's generic factory: it accepts the key and
-         * its instances report the class name the caller last asked for, so it
-         * "matches" every class.  Only a class-specific key may match. */
-        if (!memcmp( &guid, &guid_zero, sizeof(guid) ))
-        {
-            TRACE( "MDA probe: skipping the zero generic key\n" );
-            continue;
-        }
-        n++;
-    }
-    if (!n)
+    if (len < 16)
     {
         *out = NULL;
         *count = 0;
         return S_OK;
     }
-    if (!(arr = calloc( n, sizeof(*arr) ))) return E_OUTOFMEMORY;
-    for (i = is_blob ? 1 : 0; i + 16 <= len; i += is_blob ? 1 : 4)
+
+    if (is_blob)
+    {
+        const uint8_t *limit = region + len;
+        p = region;
+        while (len >= 17 && (p = memchr( p, 0x10, limit - p )))
+        {
+            const uint8_t *g;
+            uint16_t dver;
+            GUID guid;
+
+            if (p + 17 > limit) break;
+            g = p + 1;
+            memcpy( &dver, g + 4, sizeof(dver) );
+            if ((dver >> 12) >= 1 && (dver >> 12) <= 15 && (g[8] & 0xc0) == 0x80)
+            {
+                memcpy( &guid, g, sizeof(guid) );
+                /* The all-zero key is the binder's generic factory: it accepts the key and
+                 * its instances report the class name the caller last asked for, so it
+                 * "matches" every class.  Only a class-specific key may match. */
+                if (!memcmp( &guid, &guid_zero, sizeof(guid) ))
+                    TRACE( "MDA probe: skipping the zero generic key\n" );
+                else
+                {
+                    if (n == cap)
+                    {
+                        DWORD newcap = cap ? cap * 2 : 16;
+                        struct mda_candidate *newarr = realloc( arr, newcap * sizeof(*arr) );
+                        if (!newarr) { free( arr ); return E_OUTOFMEMORY; }
+                        memset( newarr + cap, 0, (newcap - cap) * sizeof(*arr) );
+                        arr = newarr;
+                        cap = newcap;
+                    }
+                    arr[n++].guid = guid;
+                }
+            }
+            p++;
+        }
+    }
+    else for (i = 0; i + 16 <= len; i += 4)
     {
         const uint8_t *g = region + i;
         uint16_t dver;
         GUID guid;
 
-        if (is_blob && region[i - 1] != 0x10) continue;
         memcpy( &dver, g + 4, sizeof(dver) );
         if ((dver >> 12) < 1 || (dver >> 12) > 15) continue;
         if ((g[8] & 0xc0) != 0x80) continue;
         memcpy( &guid, g, sizeof(guid) );
-        if (!memcmp( &guid, &guid_zero, sizeof(guid) )) continue;
-        arr[k++].guid = guid;
+        if (!memcmp( &guid, &guid_zero, sizeof(guid) ))
+        {
+            TRACE( "MDA probe: skipping the zero generic key\n" );
+            continue;
+        }
+        if (n == cap)
+        {
+            DWORD newcap = cap ? cap * 2 : 16;
+            struct mda_candidate *newarr = realloc( arr, newcap * sizeof(*arr) );
+            if (!newarr) { free( arr ); return E_OUTOFMEMORY; }
+            memset( newarr + cap, 0, (newcap - cap) * sizeof(*arr) );
+            arr = newarr;
+            cap = newcap;
+        }
+        arr[n++].guid = guid;
+    }
+    if (!n)
+    {
+        free( arr );
+        *out = NULL;
+        *count = 0;
+        return S_OK;
     }
     *out = arr;
     *count = n;
