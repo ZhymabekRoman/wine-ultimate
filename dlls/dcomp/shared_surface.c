@@ -161,7 +161,8 @@ static IDCompositionVisual *shared_visual_cache_lookup(HANDLE handle)
     return NULL;
 }
 
-/* dcomp_cs held. */
+/* dcomp_cs held. The cache owns a reference for each non-null root it stores;
+ * publishers keep their own reference as well. */
 void shared_visual_cache_set(HANDLE handle, IDCompositionVisual *root)
 {
     struct shared_visual_entry *entry;
@@ -172,12 +173,13 @@ void shared_visual_cache_set(HANDLE handle, IDCompositionVisual *root)
         {
             IDCompositionVisual *old_root = entry->root;
 
+            if (old_root == root)
+                return;
             entry->root = root;
-            if (old_root != root)
-            {
-                InterlockedIncrement(&dcomp_tree_version);
-                dcomp_reclaim_push((IUnknown *)old_root);
-            }
+            if (root)
+                IUnknown_AddRef((IUnknown *)root);
+            InterlockedIncrement(&dcomp_tree_version);
+            dcomp_reclaim_push((IUnknown *)old_root);
             return;
         }
     }
@@ -186,6 +188,8 @@ void shared_visual_cache_set(HANDLE handle, IDCompositionVisual *root)
     {
         entry->handle = handle;
         entry->root = root;
+        if (root)
+            IUnknown_AddRef((IUnknown *)root);
         list_add_tail(&shared_visual_cache, &entry->entry);
         InterlockedIncrement(&dcomp_tree_version);
     }
@@ -241,6 +245,7 @@ static IDCompositionVisual *shared_visual_proxy_root(HANDLE shared_visual_handle
                 if (seq && !(seq & 1) && seq != impl->shm_last_seq)
                     impl->content_version++;
             }
+            IUnknown_AddRef((IUnknown *)root);
             dcomp_unlock();
             return root;
         }
@@ -268,6 +273,7 @@ IDCompositionVisual *shared_visual_query_root(HANDLE shared_visual_handle)
 {
     IDCompositionVisual *root = NULL;
     IDCompositionVisual *proxy;
+    BOOL proxy_owned = FALSE, cached;
     NTSTATUS status;
     HANDLE surface = NULL;
     UINT width = 0, height = 0;
@@ -303,13 +309,20 @@ IDCompositionVisual *shared_visual_query_root(HANDLE shared_visual_handle)
      * space, so use a local proxy bound to the surface it published. */
     if (owner && owner != GetCurrentProcessId() && (proxy = shared_visual_proxy_root(shared_visual_handle,
             surface, width, height, dirty_count)))
+    {
         root = proxy;
+        proxy_owned = TRUE;
+    }
 
     /* Publish the mapping on every successful query, including a cleared root:
      * a target that lost its root must not keep serving the stale one. */
     dcomp_lock();
     shared_visual_cache_set(shared_visual_handle, root);
+    cached = shared_visual_cache_lookup(shared_visual_handle) == root;
     dcomp_unlock();
+
+    if (proxy_owned && cached)
+        IDCompositionVisual_Release(root);
 
     return root;
 }

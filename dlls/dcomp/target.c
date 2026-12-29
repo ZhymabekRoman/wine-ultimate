@@ -165,6 +165,9 @@ static ULONG STDMETHODCALLTYPE target_Release(IDCompositionTarget *iface)
             SetWindowLongPtrW(target->composite_hwnd, GWLP_USERDATA, 0);
         if (target->shared_visual_handle)
         {
+            dcomp_lock();
+            shared_visual_cache_set(target->shared_visual_handle, NULL);
+            dcomp_unlock();
             TRACE("DCOMP: target_Release closing shared_visual_handle %p on target %p\n", target->shared_visual_handle, target);
             CloseHandle(target->shared_visual_handle);
         }
@@ -279,15 +282,18 @@ static HRESULT STDMETHODCALLTYPE target_SetRoot(IDCompositionTarget *iface,
 
     dcomp_unlock();
 
-    /* The window server write, the cache publish and the release of the previous
-     * root all run with dcomp_cs released. The order matters: the cache is what
-     * readers consult, so it must not become visible before the server holds the
-     * same value, or a reader's query fetches the previous value and overwrites
-     * the cache with it. Releasing the old root can free a visual tree. */
+    /* The window server write and the release of the previous root run with
+     * dcomp_cs released; the cache publish takes dcomp_cs briefly. The order
+     * matters: the cache is what readers consult, so it must not become visible
+     * before the server holds the same value, or a reader's query fetches the
+     * previous value and overwrites the cache with it. Releasing the old root
+     * can free a visual tree. */
     if (target->shared_visual_handle)
     {
         shared_visual_target_set_root(target->shared_visual_handle, visual);
+        dcomp_lock();
         shared_visual_cache_set(target->shared_visual_handle, visual);
+        dcomp_unlock();
     }
 
     if (old_root)
