@@ -1335,6 +1335,89 @@ static DWORD table_read_dword(const struct dwrite_fonttable *table, unsigned int
     return ptr ? *ptr : 0;
 }
 
+void opentype_table_dir_cache_init(struct dwrite_table_dir_cache *cache,
+        const struct file_stream_desc *stream_desc)
+{
+    struct dwrite_table_dir_record *records = NULL;
+    void *table_directory_context = NULL, *sfnt_context = NULL;
+    const struct ot_table_record *table_record = NULL;
+    const struct ot_table_dir *table_dir = NULL;
+    UINT32 table_offset = 0;
+    UINT16 table_count, i;
+    HRESULT hr;
+
+    if (!stream_desc->stream) return;
+
+    if (stream_desc->face_type == DWRITE_FONT_FACE_TYPE_OPENTYPE_COLLECTION)
+    {
+        const struct ttc_header *ttc_header;
+        void *ttc_context;
+
+        hr = IDWriteFontFileStream_ReadFileFragment(stream_desc->stream, (const void **)&ttc_header, 0,
+                sizeof(*ttc_header), &ttc_context);
+        if (SUCCEEDED(hr))
+        {
+            if (stream_desc->face_index >= GET_BE_DWORD(ttc_header->num_fonts))
+                hr = E_INVALIDARG;
+            else
+            {
+                table_offset = GET_BE_DWORD(ttc_header->offsets[stream_desc->face_index]);
+                hr = IDWriteFontFileStream_ReadFileFragment(stream_desc->stream, (const void **)&table_dir, table_offset,
+                        sizeof(*table_dir), &sfnt_context);
+            }
+            IDWriteFontFileStream_ReleaseFileFragment(stream_desc->stream, ttc_context);
+        }
+    }
+    else
+        hr = IDWriteFontFileStream_ReadFileFragment(stream_desc->stream, (const void **)&table_dir, 0,
+                sizeof(*table_dir), &sfnt_context);
+
+    if (FAILED(hr))
+    {
+        cache->init_hr = hr;
+        cache->state = 2;
+        return;
+    }
+
+    table_count = GET_BE_WORD(table_dir->numTables);
+    table_offset += sizeof(*table_dir);
+
+    IDWriteFontFileStream_ReleaseFileFragment(stream_desc->stream, sfnt_context);
+
+    hr = IDWriteFontFileStream_ReadFileFragment(stream_desc->stream, (const void **)&table_record, table_offset,
+            table_count * sizeof(*table_record), &table_directory_context);
+    if (hr != S_OK)
+    {
+        cache->init_hr = hr;
+        cache->state = 2;
+        return;
+    }
+
+    if (table_count)
+    {
+        records = malloc(table_count * sizeof(*records));
+        if (!records)
+        {
+            IDWriteFontFileStream_ReleaseFileFragment(stream_desc->stream, table_directory_context);
+            return;
+        }
+    }
+
+    for (i = 0; i < table_count; ++i)
+    {
+        records[i].tag = table_record[i].tag;
+        records[i].offset = GET_BE_DWORD(table_record[i].offset);
+        records[i].length = GET_BE_DWORD(table_record[i].length);
+    }
+
+    IDWriteFontFileStream_ReleaseFileFragment(stream_desc->stream, table_directory_context);
+
+    cache->records = records;
+    cache->count = table_count;
+    cache->state = 1;
+    cache->init_hr = S_OK;
+}
+
 HRESULT opentype_try_get_font_table(const struct file_stream_desc *stream_desc, UINT32 tag, const void **table_data,
     void **table_context, UINT32 *table_size, BOOL *found)
 {
@@ -1350,6 +1433,28 @@ HRESULT opentype_try_get_font_table(const struct file_stream_desc *stream_desc, 
 
     *table_data = NULL;
     *table_context = NULL;
+
+    if (stream_desc->cache && stream_desc->cache->state)
+    {
+        const struct dwrite_table_dir_cache *cache = stream_desc->cache;
+        UINT32 i;
+
+        if (cache->state == 2) return cache->init_hr;
+
+        for (i = 0; i < cache->count; ++i)
+        {
+            const struct dwrite_table_dir_record *record = &cache->records[i];
+
+            if (record->tag == tag)
+            {
+                if (found) *found = TRUE;
+                if (table_size) *table_size = record->length;
+                return IDWriteFontFileStream_ReadFileFragment(stream_desc->stream, table_data,
+                        record->offset, record->length, table_context);
+            }
+        }
+        return S_OK;
+    }
 
     if (stream_desc->face_type == DWRITE_FONT_FACE_TYPE_OPENTYPE_COLLECTION)
     {
@@ -1863,6 +1968,7 @@ void dwrite_cmap_init(struct dwrite_cmap *cmap, IDWriteFontFile *file, unsigned 
     stream_desc.stream = cmap->stream;
     stream_desc.face_type = face_type;
     stream_desc.face_index = face_index;
+    stream_desc.cache = NULL;
 
     opentype_get_font_table(&stream_desc, MS_CMAP_TAG, &table);
     if (!table.exists)
@@ -6618,6 +6724,7 @@ BOOL opentype_has_kerning_pairs(struct dwrite_fontface *fontface)
     stream_desc.stream = fontface->stream;
     stream_desc.face_type = fontface->type;
     stream_desc.face_index = fontface->index;
+    stream_desc.cache = &fontface->table_dir_cache;
 
     opentype_get_font_table(&stream_desc, MS_KERN_TAG, &fontface->kern);
     if (fontface->kern.exists)

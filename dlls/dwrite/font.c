@@ -319,6 +319,7 @@ struct dwrite_font_data
     DWRITE_FONT_FACE_TYPE face_type;
     IDWriteFontFile *file;
     UINT32 face_index;
+    struct dwrite_table_dir_cache table_dir_cache;
 
     USHORT simulations;
 
@@ -779,6 +780,7 @@ static void release_font_data(struct dwrite_font_data *data)
         IDWriteLocalizedStrings_Release(data->family_names);
 
     dwrite_cmap_release(&data->cmap);
+    free(data->table_dir_cache.records);
     IDWriteFontFile_Release(data->file);
     free(data);
 }
@@ -926,6 +928,7 @@ static ULONG WINAPI dwritefontface_Release(IDWriteFontFace5 *iface)
         fontface_cache_clear(fontface);
 
         dwrite_cmap_release(&fontface->cmap);
+        free(fontface->table_dir_cache.records);
         IDWriteFactory7_Release(fontface->factory);
         DeleteCriticalSection(&fontface->cs);
         free(fontface);
@@ -1090,6 +1093,7 @@ static HRESULT WINAPI dwritefontface_TryGetFontTable(IDWriteFontFace5 *iface, UI
     stream_desc.stream = fontface->stream;
     stream_desc.face_type = fontface->type;
     stream_desc.face_index = fontface->index;
+    stream_desc.cache = &fontface->table_dir_cache;
     return opentype_try_get_font_table(&stream_desc, table_tag, table_data, context, table_size, exists);
 }
 
@@ -1823,6 +1827,7 @@ static HRESULT WINAPI dwritefontface3_GetInformationalStrings(IDWriteFontFace5 *
     stream_desc.stream = fontface->stream;
     stream_desc.face_index = fontface->index;
     stream_desc.face_type = fontface->type;
+    stream_desc.cache = &fontface->table_dir_cache;
     return get_font_info_strings(&stream_desc, NULL, stringid, fontface->info_strings, strings, exists);
 }
 
@@ -2390,6 +2395,7 @@ static HRESULT WINAPI dwritefont_GetInformationalStrings(IDWriteFont3 *iface,
     stream_desc.stream = NULL;
     stream_desc.face_index = data->face_index;
     stream_desc.face_type = data->face_type;
+    stream_desc.cache = &data->table_dir_cache;
     return get_font_info_strings(&stream_desc, data->file, stringid, data->info_strings, strings, exists);
 }
 
@@ -4500,6 +4506,8 @@ static HRESULT init_font_data(const struct fontface_desc *desc, DWRITE_FONT_FAMI
     stream_desc.stream = desc->stream;
     stream_desc.face_type = desc->face_type;
     stream_desc.face_index = desc->index;
+    stream_desc.cache = &data->table_dir_cache;
+    opentype_table_dir_cache_init(&data->table_dir_cache, &stream_desc);
     opentype_get_font_properties(&stream_desc, &props);
     opentype_get_font_metrics(&stream_desc, &data->metrics, NULL);
     opentype_get_font_facename(&stream_desc, props.lf.lfFaceName, &data->names);
@@ -4553,6 +4561,7 @@ static HRESULT init_font_data_from_font(const struct dwrite_font_data *src, DWRI
         return E_OUTOFMEMORY;
 
     *data = *src;
+    memset(&data->table_dir_cache, 0, sizeof(data->table_dir_cache));
     data->refcount = 1;
     data->simulations |= simulations;
     if (simulations & DWRITE_FONT_SIMULATIONS_BOLD)
@@ -5412,6 +5421,8 @@ HRESULT create_fontface(const struct fontface_desc *desc, struct list *cached_li
     stream_desc.stream = fontface->stream;
     stream_desc.face_type = desc->face_type;
     stream_desc.face_index = desc->index;
+    stream_desc.cache = &fontface->table_dir_cache;
+    opentype_table_dir_cache_init(&fontface->table_dir_cache, &stream_desc);
     opentype_get_font_metrics(&stream_desc, &fontface->metrics, &fontface->caret);
     opentype_get_font_typo_metrics(&stream_desc, &fontface->typo_metrics.ascent, &fontface->typo_metrics.descent);
     if (desc->simulations & DWRITE_FONT_SIMULATIONS_OBLIQUE) {
@@ -7558,6 +7569,7 @@ HRESULT create_font_resource(IDWriteFactory7 *factory, IDWriteFontFile *file, UI
     get_filestream_from_file(file, &stream_desc.stream);
     stream_desc.face_type = face_type;
     stream_desc.face_index = face_index;
+    stream_desc.cache = NULL;
 
     opentype_get_font_var_axis(&stream_desc, &resource->axis, &resource->axis_count);
 

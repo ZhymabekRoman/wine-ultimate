@@ -185,6 +185,21 @@ struct dwrite_fonttable
     BOOL exists;
 };
 
+struct dwrite_table_dir_record
+{
+    UINT32 tag;
+    UINT32 offset;
+    UINT32 length;
+};
+
+struct dwrite_table_dir_cache
+{
+    struct dwrite_table_dir_record *records;
+    UINT32 count;
+    UINT32 state; /* 0: unavailable (use uncached path), 1: valid records, 2: cached read error */
+    HRESULT init_hr;
+};
+
 struct fontfacecached
 {
     struct list entry;
@@ -298,6 +313,7 @@ struct dwrite_fontface
     struct dwrite_fonttable cpal;
     struct dwrite_fonttable colr;
     struct dwrite_fonttable kern;
+    struct dwrite_table_dir_cache table_dir_cache;
     DWRITE_GLYPH_METRICS *glyphs[GLYPH_MAX/GLYPH_BLOCK_SIZE];
 
     DWRITE_FONT_STYLE style;
@@ -497,7 +513,11 @@ struct file_stream_desc {
     IDWriteFontFileStream *stream;
     DWRITE_FONT_FACE_TYPE face_type;
     UINT32 face_index;
+    struct dwrite_table_dir_cache *cache;
 };
+
+extern void opentype_table_dir_cache_init(struct dwrite_table_dir_cache *cache,
+        const struct file_stream_desc *stream_desc);
 
 extern const void* get_fontface_table(IDWriteFontFace5 *fontface, UINT32 tag,
         struct dwrite_fonttable *table);

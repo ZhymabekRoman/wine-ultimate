@@ -964,54 +964,83 @@ static void copy_key_value_info( KEY_VALUE_INFORMATION_CLASS info_class, void *i
     {
     case KeyValueBasicInformation:
     {
-        KEY_VALUE_BASIC_INFORMATION keyinfo;
-        keyinfo.TitleIndex = 0;
-        keyinfo.Type       = type;
-        keyinfo.NameLength = name_len;
+        KEY_VALUE_BASIC_INFORMATION *out = info;
         if (length >= FIELD_OFFSET(KEY_VALUE_BASIC_INFORMATION, Name))
-            memcpy( info, &keyinfo, FIELD_OFFSET(KEY_VALUE_BASIC_INFORMATION, Name) );
+        {
+            out->TitleIndex = 0;
+            out->Type       = type;
+            out->NameLength = name_len;
+        }
         else
+        {
+            KEY_VALUE_BASIC_INFORMATION keyinfo;
+            keyinfo.TitleIndex = 0;
+            keyinfo.Type       = type;
+            keyinfo.NameLength = name_len;
             memcpy( info, &keyinfo, length );
+        }
         break;
     }
 
     case KeyValueFullInformation:
     {
-        KEY_VALUE_FULL_INFORMATION keyinfo;
-        keyinfo.TitleIndex = 0;
-        keyinfo.Type       = type;
-        keyinfo.DataOffset = (char *)keyinfo.Name - (char *)&keyinfo + name_len;
-        keyinfo.DataLength = data_len;
-        keyinfo.NameLength = name_len;
+        KEY_VALUE_FULL_INFORMATION *out = info;
         if (length >= FIELD_OFFSET(KEY_VALUE_FULL_INFORMATION, Name))
-            memcpy( info, &keyinfo, FIELD_OFFSET(KEY_VALUE_FULL_INFORMATION, Name) );
+        {
+            out->TitleIndex = 0;
+            out->Type       = type;
+            out->DataOffset = FIELD_OFFSET(KEY_VALUE_FULL_INFORMATION, Name) + name_len;
+            out->DataLength = data_len;
+            out->NameLength = name_len;
+        }
         else
+        {
+            KEY_VALUE_FULL_INFORMATION keyinfo;
+            keyinfo.TitleIndex = 0;
+            keyinfo.Type       = type;
+            keyinfo.DataOffset = FIELD_OFFSET(KEY_VALUE_FULL_INFORMATION, Name) + name_len;
+            keyinfo.DataLength = data_len;
+            keyinfo.NameLength = name_len;
             memcpy( info, &keyinfo, length );
+        }
         break;
     }
 
     case KeyValuePartialInformation:
     {
-        KEY_VALUE_PARTIAL_INFORMATION keyinfo;
-        keyinfo.TitleIndex = 0;
-        keyinfo.Type       = type;
-        keyinfo.DataLength = data_len;
+        KEY_VALUE_PARTIAL_INFORMATION *out = info;
         if (length >= FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data))
-            memcpy( info, &keyinfo, FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data) );
+        {
+            out->TitleIndex = 0;
+            out->Type       = type;
+            out->DataLength = data_len;
+        }
         else
+        {
+            KEY_VALUE_PARTIAL_INFORMATION keyinfo;
+            keyinfo.TitleIndex = 0;
+            keyinfo.Type       = type;
+            keyinfo.DataLength = data_len;
             memcpy( info, &keyinfo, length );
+        }
         break;
     }
 
     case KeyValuePartialInformationAlign64:
     {
-        KEY_VALUE_PARTIAL_INFORMATION_ALIGN64 keyinfo;
-        keyinfo.Type       = type;
-        keyinfo.DataLength = data_len;
+        KEY_VALUE_PARTIAL_INFORMATION_ALIGN64 *out = info;
         if (length >= FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION_ALIGN64, Data))
-            memcpy( info, &keyinfo, FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION_ALIGN64, Data) );
+        {
+            out->Type       = type;
+            out->DataLength = data_len;
+        }
         else
+        {
+            KEY_VALUE_PARTIAL_INFORMATION_ALIGN64 keyinfo;
+            keyinfo.Type       = type;
+            keyinfo.DataLength = data_len;
             memcpy( info, &keyinfo, length );
+        }
         break;
     }
 

@@ -325,25 +325,33 @@ static inline UINT32 facename_hash( const WCHAR *str, SIZE_T max )
 
             lo = (UINT64)_mm_cvtsi128_si64( folded );
             hi = (UINT64)_mm_cvtsi128_si64( _mm_srli_si128( folded, 8 ) );
-            h = h * 33 + (unsigned short)lo; lo >>= 16;
-            h = h * 33 + (unsigned short)lo; lo >>= 16;
-            h = h * 33 + (unsigned short)lo; lo >>= 16;
-            h = h * 33 + (unsigned short)lo;
-            h = h * 33 + (unsigned short)hi; hi >>= 16;
-            h = h * 33 + (unsigned short)hi; hi >>= 16;
-            h = h * 33 + (unsigned short)hi; hi >>= 16;
-            h = h * 33 + (unsigned short)hi;
+            h = (h ^ (UINT32)lo) * 0x01000193u;
+            h = (h ^ (UINT32)(lo >> 32)) * 0x01000193u;
+            h = (h ^ (UINT32)hi) * 0x01000193u;
+            h = (h ^ (UINT32)(hi >> 32)) * 0x01000193u;
             str += 8;
             max -= 8;
         }
     }
 #endif
-    while (max--)
+    while (max >= 2)
     {
-        c = facename_tolower( *str++ );
-        if (!c) break;
-        h = h * 33 + c;
+        WCHAR c0 = facename_tolower( str[0] );
+        WCHAR c1;
+
+        if (!c0) break;
+        c1 = facename_tolower( str[1] );
+        if (!c1)
+        {
+            h = (h ^ (UINT32)c0) * 0x01000193u;
+            break;
+        }
+        h = (h ^ ((UINT32)c0 | ((UINT32)c1 << 16))) * 0x01000193u;
+        str += 2;
+        max -= 2;
     }
+    if (max == 1 && (c = facename_tolower( *str )))
+        h = (h ^ (UINT32)c) * 0x01000193u;
     return h;
 }
 
@@ -1043,20 +1051,19 @@ static void remove_family_from_hash( struct gdi_font_family *family )
     }
 }
 
-static void add_face_to_full_name_hash( struct gdi_font_face *face )
+static void add_face_to_full_name_hash( struct gdi_font_face *face, UINT32 hash )
 {
     UINT32 index;
 
-    face->full_hash = facename_hash( face->full_name, LF_FULLFACESIZE - 1 );
+    face->full_hash = hash;
     index = face->full_hash & FACE_HASH_MASK;
     face->full_hash_next = face_full_name_buckets[index];
     face_full_name_buckets[index] = face;
     face->full_hash_linked = TRUE;
 }
 
-static BOOL add_face_to_full_name_hash_unique( struct gdi_font_face *face )
+static BOOL add_face_to_full_name_hash_unique( struct gdi_font_face *face, UINT32 hash )
 {
-    UINT32 hash = facename_hash( face->full_name, LF_FULLFACESIZE - 1 );
     UINT32 index = hash & FACE_HASH_MASK;
     struct gdi_font_face *cur;
 
@@ -1439,53 +1446,64 @@ static inline int style_order( const struct gdi_font_face *face )
 static BOOL insert_face_in_family_list( struct gdi_font_face *face, struct gdi_font_family *family )
 {
     struct gdi_font_face *cursor;
+    UINT32 face_hash = 0;
+    int face_order;
+
+    if (face->scalable)
+        face_hash = facename_hash( face->full_name, LF_FULLFACESIZE - 1 );
+    face_order = style_order( face );
 
     LIST_FOR_EACH_ENTRY( cursor, &family->faces, struct gdi_font_face, entry )
     {
-        if (faces_equal( face, cursor ))
+        if (!face->scalable || !cursor->full_hash_linked || face_hash == cursor->full_hash)
         {
-            TRACE( "Already loaded face %s in family %s, original version %x, new version %x\n",
-                   debugstr_w(face->full_name), debugstr_w(family->family_name),
-                   cursor->version, face->version );
+            if (faces_equal( face, cursor ))
+            {
+                TRACE( "Already loaded face %s in family %s, original version %x, new version %x\n",
+                       debugstr_w(face->full_name), debugstr_w(family->family_name),
+                       cursor->version, face->version );
 
-            if (face->file && cursor->file && !wcsicmp( face->file, cursor->file ))
-            {
-                cursor->refcount++;
-                TRACE("Font %s already in list, refcount now %d\n",
-                      debugstr_w(face->file), cursor->refcount);
-                return FALSE;
-            }
-            if (face->version <= cursor->version)
-            {
-                TRACE("Original font %s is newer so skipping %s\n",
-                      debugstr_w(cursor->file), debugstr_w(face->file));
-                return FALSE;
-            }
-            else
-            {
-                TRACE("Replacing original %s with %s\n",
-                      debugstr_w(cursor->file), debugstr_w(face->file));
-                list_add_before( &cursor->entry, &face->entry );
-                face->family = family;
-                family->refcount++;
-                face->refcount++;
-                if (face_is_in_full_name_tree( cursor ))
+                if (face->file && cursor->file && !wcsicmp( face->file, cursor->file ))
                 {
-                    remove_face_from_full_name_hash( cursor );
-                    add_face_to_full_name_hash( face );
+                    cursor->refcount++;
+                    TRACE("Font %s already in list, refcount now %d\n",
+                          debugstr_w(face->file), cursor->refcount);
+                    return FALSE;
                 }
-                release_face( cursor );
-                return TRUE;
+                if (face->version <= cursor->version)
+                {
+                    TRACE("Original font %s is newer so skipping %s\n",
+                          debugstr_w(cursor->file), debugstr_w(face->file));
+                    return FALSE;
+                }
+                else
+                {
+                    TRACE("Replacing original %s with %s\n",
+                          debugstr_w(cursor->file), debugstr_w(face->file));
+                    list_add_before( &cursor->entry, &face->entry );
+                    face->family = family;
+                    family->refcount++;
+                    face->refcount++;
+                    if (face_is_in_full_name_tree( cursor ))
+                    {
+                        UINT32 replacement_hash = face->scalable ? face_hash
+                                : facename_hash( face->full_name, LF_FULLFACESIZE - 1 );
+                        remove_face_from_full_name_hash( cursor );
+                        add_face_to_full_name_hash( face, replacement_hash );
+                    }
+                    release_face( cursor );
+                    return TRUE;
+                }
             }
         }
-        if (style_order( face ) < style_order( cursor )) break;
+        if (face_order < style_order( cursor )) break;
     }
 
     TRACE( "Adding face %s in family %s from %s\n", debugstr_w(face->full_name),
            debugstr_w(family->family_name), debugstr_w(face->file) );
     list_add_before( &cursor->entry, &face->entry );
     if (face->scalable)
-        add_face_to_full_name_hash_unique( face );
+        add_face_to_full_name_hash_unique( face, face_hash );
     face->family = family;
     family->refcount++;
     face->refcount++;
