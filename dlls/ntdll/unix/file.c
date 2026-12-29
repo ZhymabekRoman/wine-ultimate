@@ -4622,7 +4622,11 @@ __attribute__((constructor)) static void path_cache_stats_init(void)
  * virtually every path name, and fall back to the Unicode table for the rest. */
 static inline WCHAR path_cache_downcase( WCHAR c )
 {
-    if (c < 0x80) return (c - 'A' < 26) ? c + 32 : c;
+    if (c < 0x80)
+    {
+        WCHAR lower = c | 0x20;
+        return ((unsigned int)(lower - 'a') < 26) ? lower : c;
+    }
     return RtlDowncaseUnicodeChar( c );
 }
 
@@ -4639,25 +4643,24 @@ static inline BOOL path_cache_name_equal( const WCHAR *a, const WCHAR *b, unsign
 static inline uint32_t path_cache_hash( const WCHAR *str, unsigned int len, HANDLE root_dir, BOOL open_reparse )
 {
     uint32_t h = 0x811c9dc5; /* FNV-1a 32-bit offset */
-    unsigned int remaining = len;
+    unsigned int i = 0;
 
-    while (remaining-- > 0)
+    /* Fold two downcased UTF-16 units into one 32-bit FNV step: half the serial
+     * multiplies of the per-byte loop. Any case-insensitively equal name still
+     * produces the same folded word sequence, so the cache key stays exact. */
+    while (i + 1 < len)
     {
-        WCHAR c = path_cache_downcase( *str++ );
-        h ^= (uint32_t)(c & 0xff);
-        h *= 0x01000193;
-        h ^= (uint32_t)(c >> 8);
-        h *= 0x01000193;
+        uint32_t word = (uint32_t)path_cache_downcase( str[i] )
+                      | ((uint32_t)path_cache_downcase( str[i + 1] ) << 16);
+        h = (h ^ word) * 0x01000193;
+        i += 2;
     }
-    h ^= (uint32_t)len;
-    h *= 0x01000193;
-    h ^= (uint32_t)(uintptr_t)root_dir;
-    h *= 0x01000193;
+    if (i < len)
+        h = (h ^ (uint32_t)path_cache_downcase( str[i] )) * 0x01000193;
+    h = (h ^ len) * 0x01000193;
+    h = (h ^ (uint32_t)(uintptr_t)root_dir) * 0x01000193;
     if (open_reparse)
-    {
-        h ^= 0x5a5a5a5a;
-        h *= 0x01000193;
-    }
+        h = (h ^ 0x5a5a5a5a) * 0x01000193;
     return h;
 }
 

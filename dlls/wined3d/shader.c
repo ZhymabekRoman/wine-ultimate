@@ -450,12 +450,114 @@ BOOL string_buffer_resize(struct wined3d_string_buffer *buffer, int rc)
     return TRUE;
 }
 
+/* Fast path for the common shader formatting patterns: literal text with only
+ * plain %s/%u/%d/%x/%c/%% conversions. Anything else (flags, width, precision,
+ * length modifiers, unknown conversions) falls back to vsnprintf. */
+static BOOL shader_format_is_simple(const char *format)
+{
+    const char *p = format;
+
+    while (*p)
+    {
+        if (*p++ != '%') continue;
+        if (*p == '%' || *p == 's' || *p == 'u' || *p == 'd' || *p == 'x' || *p == 'c')
+        {
+            p++;
+            continue;
+        }
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static unsigned int shader_format_digits(char *buf, unsigned int value, unsigned int base)
+{
+    unsigned int n = 0;
+
+    do
+    {
+        buf[n++] = "0123456789abcdef"[value % base];
+        value /= base;
+    } while (value);
+    return n;
+}
+
+static int shader_format_simple(char *out, unsigned int cap, const char *format, va_list args)
+{
+    unsigned int total = 0;
+    const char *p = format;
+
+#define EMIT_CHAR(ch) do { char emit_ch = (ch); if (total < cap) out[total] = emit_ch; total++; } while (0)
+    while (*p)
+    {
+        char spec, digits[12];
+        unsigned int n, value;
+        const char *str;
+        int sv;
+
+        if (*p != '%')
+        {
+            EMIT_CHAR(*p++);
+            continue;
+        }
+        spec = *++p;
+        p++;
+        switch (spec)
+        {
+        case '%':
+            EMIT_CHAR('%');
+            break;
+        case 's':
+            str = va_arg(args, const char *);
+            if (!str) str = "(null)";
+            while (*str) EMIT_CHAR(*str++);
+            break;
+        case 'c':
+            EMIT_CHAR((char)va_arg(args, int));
+            break;
+        case 'u':
+            value = va_arg(args, unsigned int);
+            n = shader_format_digits(digits, value, 10);
+            while (n--) EMIT_CHAR(digits[n]);
+            break;
+        case 'x':
+            value = va_arg(args, unsigned int);
+            n = shader_format_digits(digits, value, 16);
+            while (n--) EMIT_CHAR(digits[n]);
+            break;
+        case 'd':
+            sv = va_arg(args, int);
+            if (sv < 0)
+            {
+                EMIT_CHAR('-');
+                value = (unsigned int)(-(sv + 1)) + 1;
+            }
+            else value = (unsigned int)sv;
+            n = shader_format_digits(digits, value, 10);
+            while (n--) EMIT_CHAR(digits[n]);
+            break;
+        }
+    }
+#undef EMIT_CHAR
+    if (total < cap) out[total] = '\0';
+    return (int)total;
+}
+
 int shader_vaddline(struct wined3d_string_buffer *buffer, const char *format, va_list args)
 {
     unsigned int rem;
     int rc;
 
     rem = buffer->buffer_size - buffer->content_size;
+    if (buffer->buffer && format && shader_format_is_simple(format))
+    {
+        rc = shader_format_simple(&buffer->buffer[buffer->content_size], rem, format, args);
+        if ((unsigned int)rc >= rem)
+            return rc;
+        buffer->content_size += rc;
+        return 0;
+    }
+
     rc = vsnprintf(&buffer->buffer[buffer->content_size], rem, format, args);
     if (rc < 0 /* C89 */ || (unsigned int)rc >= rem /* C99 */)
         return rc;

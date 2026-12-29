@@ -2803,50 +2803,98 @@ static const char * const shift_glsl_tab[] = {
 static void shader_glsl_gen_modifier(enum wined3d_shader_src_modifier src_modifier,
         const char *in_reg, const char *in_regswizzle, char *out_str)
 {
+    char *p = out_str;
+    size_t len;
+
+#define GLSL_APPEND_LITERAL(literal) do { memcpy(p, literal, sizeof(literal) - 1); p += sizeof(literal) - 1; } while (0)
+#define GLSL_APPEND_STRING(str) do { len = strlen(str); memcpy(p, str, len); p += len; } while (0)
+
     switch (src_modifier)
     {
     case WINED3DSPSM_DZ: /* Need to handle this in the instructions itself (texld & texcrd). */
     case WINED3DSPSM_DW:
     case WINED3DSPSM_NONE:
-        sprintf(out_str, "%s%s", in_reg, in_regswizzle);
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
         break;
     case WINED3DSPSM_NEG:
-        sprintf(out_str, "-%s%s", in_reg, in_regswizzle);
+        GLSL_APPEND_LITERAL("-");
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
         break;
     case WINED3DSPSM_NOT:
-        sprintf(out_str, "!%s%s", in_reg, in_regswizzle);
+        GLSL_APPEND_LITERAL("!");
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
         break;
     case WINED3DSPSM_BIAS:
-        sprintf(out_str, "(%s%s - vec4(0.5)%s)", in_reg, in_regswizzle, in_regswizzle);
+        GLSL_APPEND_LITERAL("(");
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
+        GLSL_APPEND_LITERAL(" - vec4(0.5)");
+        GLSL_APPEND_STRING(in_regswizzle);
+        GLSL_APPEND_LITERAL(")");
         break;
     case WINED3DSPSM_BIASNEG:
-        sprintf(out_str, "-(%s%s - vec4(0.5)%s)", in_reg, in_regswizzle, in_regswizzle);
+        GLSL_APPEND_LITERAL("-(");
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
+        GLSL_APPEND_LITERAL(" - vec4(0.5)");
+        GLSL_APPEND_STRING(in_regswizzle);
+        GLSL_APPEND_LITERAL(")");
         break;
     case WINED3DSPSM_SIGN:
-        sprintf(out_str, "(2.0 * (%s%s - 0.5))", in_reg, in_regswizzle);
+        GLSL_APPEND_LITERAL("(2.0 * (");
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
+        GLSL_APPEND_LITERAL(" - 0.5))");
         break;
     case WINED3DSPSM_SIGNNEG:
-        sprintf(out_str, "-(2.0 * (%s%s - 0.5))", in_reg, in_regswizzle);
+        GLSL_APPEND_LITERAL("-(2.0 * (");
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
+        GLSL_APPEND_LITERAL(" - 0.5))");
         break;
     case WINED3DSPSM_COMP:
-        sprintf(out_str, "(1.0 - %s%s)", in_reg, in_regswizzle);
+        GLSL_APPEND_LITERAL("(1.0 - ");
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
+        GLSL_APPEND_LITERAL(")");
         break;
     case WINED3DSPSM_X2:
-        sprintf(out_str, "(2.0 * %s%s)", in_reg, in_regswizzle);
+        GLSL_APPEND_LITERAL("(2.0 * ");
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
+        GLSL_APPEND_LITERAL(")");
         break;
     case WINED3DSPSM_X2NEG:
-        sprintf(out_str, "-(2.0 * %s%s)", in_reg, in_regswizzle);
+        GLSL_APPEND_LITERAL("-(2.0 * ");
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
+        GLSL_APPEND_LITERAL(")");
         break;
     case WINED3DSPSM_ABS:
-        sprintf(out_str, "abs(%s%s)", in_reg, in_regswizzle);
+        GLSL_APPEND_LITERAL("abs(");
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
+        GLSL_APPEND_LITERAL(")");
         break;
     case WINED3DSPSM_ABSNEG:
-        sprintf(out_str, "-abs(%s%s)", in_reg, in_regswizzle);
+        GLSL_APPEND_LITERAL("-abs(");
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
+        GLSL_APPEND_LITERAL(")");
         break;
     default:
         FIXME("Unhandled modifier %u\n", src_modifier);
-        sprintf(out_str, "%s%s", in_reg, in_regswizzle);
+        GLSL_APPEND_STRING(in_reg);
+        GLSL_APPEND_STRING(in_regswizzle);
+        break;
     }
+
+#undef GLSL_APPEND_LITERAL
+#undef GLSL_APPEND_STRING
+    *p = '\0';
 }
 
 static void shader_glsl_fixup_scalar_register_variable(struct wined3d_string_buffer *register_name,
@@ -3500,7 +3548,18 @@ static DWORD shader_glsl_append_dst_ext(struct wined3d_string_buffer *buffer,
     if ((mask = shader_glsl_add_dst_param(ins, dst, &glsl_dst)))
     {
         if (ins->flags & WINED3DSI_PRECISE_XYZW)
-            sprintf(glsl_dst.reg_name, "tmp_precise[%u]", dst_idx);
+        {
+            char digits[11];
+            unsigned int n = 0, value = dst_idx;
+            char *p = glsl_dst.reg_name;
+
+            do { digits[n++] = '0' + value % 10; value /= 10; } while (value);
+            memcpy(p, "tmp_precise[", 12);
+            p += 12;
+            while (n--) *p++ = digits[n];
+            *p++ = ']';
+            *p = '\0';
+        }
 
         switch (data_type)
         {
@@ -3563,7 +3622,12 @@ static void shader_glsl_add_offset_immdata_param(const struct wined3d_shader_con
     glsl_src->param_str[0] = '\0';
 
     shader_glsl_append_imm_ivec(imm_str, offset_immdata, coord_size);
-    sprintf(glsl_src->param_str, "%s", imm_str->buffer);
+    {
+        size_t len = strlen(imm_str->buffer);
+        if (len >= sizeof(glsl_src->param_str)) len = sizeof(glsl_src->param_str) - 1;
+        memcpy(glsl_src->param_str, imm_str->buffer, len);
+        glsl_src->param_str[len] = '\0';
+    }
 
     string_buffer_release(priv->string_buffers, imm_str);
 }
