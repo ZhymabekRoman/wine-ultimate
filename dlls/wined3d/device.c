@@ -1934,14 +1934,22 @@ void CDECL wined3d_device_context_reset_state(struct wined3d_device_context *con
     wined3d_device_context_unlock(context);
 }
 
-void CDECL wined3d_device_context_set_state(struct wined3d_device_context *context, struct wined3d_state *state)
+static BOOL stream_output_equal(const struct wined3d_stream_output *a, const struct wined3d_stream_output *b)
 {
     unsigned int i;
 
-    TRACE("context %p, state %p.\n", context, state);
+    for (i = 0; i < WINED3D_MAX_STREAM_OUTPUT_BUFFERS; ++i)
+    {
+        if (a[i].buffer != b[i].buffer || a[i].offset != b[i].offset)
+            return FALSE;
+    }
+    return TRUE;
+}
 
-    wined3d_device_context_lock(context);
-    context->state = state;
+static void state_full_emit(struct wined3d_device_context *context, const struct wined3d_state *state)
+{
+    unsigned int i;
+
     wined3d_device_context_emit_set_feature_level(context, state->feature_level);
 
     wined3d_device_context_emit_set_rendertarget_views(context, 0,
@@ -1978,6 +1986,96 @@ void CDECL wined3d_device_context_set_state(struct wined3d_device_context *conte
     wined3d_device_context_emit_set_blend_state(context, state->blend_state, &state->blend_factor, state->sample_mask);
     wined3d_device_context_emit_set_depth_stencil_state(context, state->depth_stencil_state, state->stencil_ref);
     wined3d_device_context_emit_set_rasterizer_state(context, state->rasterizer_state);
+}
+
+static void state_diff_emit(struct wined3d_device_context *context, const struct wined3d_state *prev,
+        const struct wined3d_state *state)
+{
+    unsigned int i;
+
+    if (prev->feature_level != state->feature_level)
+        wined3d_device_context_emit_set_feature_level(context, state->feature_level);
+
+    if (memcmp(prev->fb.render_targets, state->fb.render_targets, sizeof(state->fb.render_targets)))
+        wined3d_device_context_emit_set_rendertarget_views(context, 0,
+                ARRAY_SIZE(state->fb.render_targets), state->fb.render_targets);
+
+    if (prev->fb.depth_stencil != state->fb.depth_stencil)
+        wined3d_device_context_emit_set_depth_stencil_view(context, state->fb.depth_stencil);
+    if (prev->vertex_declaration != state->vertex_declaration)
+        wined3d_device_context_emit_set_vertex_declaration(context, state->vertex_declaration);
+
+    if (!stream_output_equal(prev->stream_output, state->stream_output))
+        wined3d_device_context_emit_set_stream_outputs(context, state->stream_output);
+
+    if (memcmp(prev->streams, state->streams, sizeof(state->streams)))
+        wined3d_device_context_emit_set_stream_sources(context, 0, WINED3D_MAX_STREAMS, state->streams);
+
+    if (prev->index_buffer != state->index_buffer || prev->index_format != state->index_format
+            || prev->index_offset != state->index_offset)
+        wined3d_device_context_emit_set_index_buffer(context, state->index_buffer,
+                state->index_format, state->index_offset);
+
+    if (prev->predicate != state->predicate || prev->predicate_value != state->predicate_value)
+        wined3d_device_context_emit_set_predication(context, state->predicate, state->predicate_value);
+
+    for (i = 0; i < WINED3D_SHADER_TYPE_COUNT; ++i)
+    {
+        if (prev->shader[i] != state->shader[i])
+            wined3d_device_context_emit_set_shader(context, i, state->shader[i]);
+        if (memcmp(prev->cb[i], state->cb[i], sizeof(state->cb[i])))
+            wined3d_device_context_emit_set_constant_buffers(context, i, 0, MAX_CONSTANT_BUFFERS, state->cb[i]);
+        if (memcmp(prev->sampler[i], state->sampler[i], sizeof(state->sampler[i])))
+            wined3d_device_context_emit_set_samplers(context, i, 0, MAX_SAMPLER_OBJECTS, state->sampler[i]);
+        if (memcmp(prev->shader_resource_view[i], state->shader_resource_view[i],
+                sizeof(state->shader_resource_view[i])))
+            wined3d_device_context_emit_set_shader_resource_views(context, i, 0,
+                    MAX_SHADER_RESOURCE_VIEWS, state->shader_resource_view[i]);
+    }
+
+    for (i = 0; i < WINED3D_PIPELINE_COUNT; ++i)
+    {
+        if (memcmp(prev->unordered_access_view[i], state->unordered_access_view[i],
+                sizeof(state->unordered_access_view[i])))
+            wined3d_device_context_emit_set_unordered_access_views(context, i, 0, MAX_UNORDERED_ACCESS_VIEWS,
+                    state->unordered_access_view[i], NULL);
+    }
+
+    if (prev->viewport_count != state->viewport_count
+            || memcmp(prev->viewports, state->viewports, state->viewport_count * sizeof(*state->viewports)))
+        wined3d_device_context_emit_set_viewports(context, state->viewport_count, state->viewports);
+    if (prev->scissor_rect_count != state->scissor_rect_count
+            || memcmp(prev->scissor_rects, state->scissor_rects,
+                    state->scissor_rect_count * sizeof(*state->scissor_rects)))
+        wined3d_device_context_emit_set_scissor_rects(context, state->scissor_rect_count, state->scissor_rects);
+
+    if (prev->blend_state != state->blend_state
+            || memcmp(&prev->blend_factor, &state->blend_factor, sizeof(state->blend_factor))
+            || prev->sample_mask != state->sample_mask)
+        wined3d_device_context_emit_set_blend_state(context, state->blend_state,
+                &state->blend_factor, state->sample_mask);
+    if (prev->depth_stencil_state != state->depth_stencil_state || prev->stencil_ref != state->stencil_ref)
+        wined3d_device_context_emit_set_depth_stencil_state(context, state->depth_stencil_state, state->stencil_ref);
+    if (prev->rasterizer_state != state->rasterizer_state)
+        wined3d_device_context_emit_set_rasterizer_state(context, state->rasterizer_state);
+}
+
+void CDECL wined3d_device_context_set_state(struct wined3d_device_context *context, struct wined3d_state *state)
+{
+    struct wined3d_state *prev = context->state;
+
+    TRACE("context %p, state %p.\n", context, state);
+
+    wined3d_device_context_lock(context);
+    context->state = state;
+    /* A pointer swap between two state objects only needs to re-emit the fields
+     * that actually differ. When the same state object is re-applied, e.g. to
+     * restore the context after executing a command list, the CS state may have
+     * diverged and a full emission is required. */
+    if (!prev || prev == state)
+        state_full_emit(context, state);
+    else
+        state_diff_emit(context, prev, state);
     wined3d_device_context_unlock(context);
 }
 

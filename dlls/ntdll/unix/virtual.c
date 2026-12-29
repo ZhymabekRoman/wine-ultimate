@@ -1509,7 +1509,7 @@ static int get_unix_prot( BYTE vprot )
         if (vprot & VPROT_WRITECOPY) prot |= PROT_WRITE | PROT_READ;
         if (vprot & VPROT_EXEC) prot |= PROT_EXEC | PROT_READ;
         if (vprot & VPROT_WRITEWATCH) prot &= ~PROT_WRITE;
-        if (!layer2_disabled() && (vprot & VPROT_EXEC_SUSPENDED)) prot &= ~PROT_EXEC;
+        if ((vprot & VPROT_EXEC_SUSPENDED) && !layer2_disabled()) prot &= ~PROT_EXEC;
     }
     if (!prot) prot = PROT_NONE;
     return prot;
@@ -2142,6 +2142,42 @@ static int mprotect_range( void *base, size_t size, BYTE set, BYTE clear )
     BYTE vprot;
 
     size = ROUND_SIZE( base, size, host_page_mask );
+
+    /* When host and guest pages have the same size, use the bulk vprot range
+     * scanner so uniform protection ranges cost one lookup instead of one
+     * per page. On architectures with larger host pages, fall back to the
+     * per-host-page union loop below. */
+    if (size && host_page_size == (1u << page_shift))
+    {
+        char *run_addr = addr;
+        size_t run_len = 0;
+        SIZE_T len;
+
+        prot = PROT_NONE;
+        while (size)
+        {
+            vprot = 0;
+            len = get_vprot_range_size( addr, size, 0xff, &vprot );
+            next = get_unix_prot( (vprot & ~clear) | set );
+            if (!run_len)
+            {
+                prot = next;
+                run_len = len;
+            }
+            else if (next == prot)
+                run_len += len;
+            else
+            {
+                if (mprotect_exec( run_addr, run_len, prot )) return -1;
+                run_addr = addr;
+                run_len = len;
+                prot = next;
+            }
+            addr += len;
+            size -= len;
+        }
+        return mprotect_exec( run_addr, run_len, prot );
+    }
 
     vprot = get_host_page_vprot( addr );
     prot = get_unix_prot( (vprot & ~clear) | set );

@@ -344,6 +344,8 @@ struct dwrite_fontfamily_data
     unsigned int has_italic_face : 1;
 };
 
+#define DW_FAMILY_CACHE_SIZE 16
+
 struct dwrite_fontcollection
 {
     IDWriteFontCollection3 IDWriteFontCollection3_iface;
@@ -354,6 +356,13 @@ struct dwrite_fontcollection
     struct dwrite_fontfamily_data **family_data;
     size_t size;
     size_t count;
+
+    struct
+    {
+        WCHAR *name;
+        UINT32 index;
+    } family_cache[DW_FAMILY_CACHE_SIZE];
+    unsigned int family_cache_next;
 
     struct
     {
@@ -3367,6 +3376,8 @@ static ULONG WINAPI dwritefontcollection_Release(IDWriteFontCollection3 *iface)
             release_fontfamily_data(collection->family_data[i]);
         for (i = 0; i < collection->set.count; ++i)
             release_fontset_entry(collection->set.entries[i]);
+        for (i = 0; i < DW_FAMILY_CACHE_SIZE; ++i)
+            free(collection->family_cache[i].name);
         free(collection->family_data);
         free(collection);
     }
@@ -3403,26 +3414,52 @@ static HRESULT WINAPI dwritefontcollection_GetFontFamily(IDWriteFontCollection3 
     return hr;
 }
 
+static void collection_family_cache_clear(struct dwrite_fontcollection *collection)
+{
+    unsigned int i;
+
+    for (i = 0; i < DW_FAMILY_CACHE_SIZE; ++i)
+    {
+        free(collection->family_cache[i].name);
+        collection->family_cache[i].name = NULL;
+    }
+    collection->family_cache_next = 0;
+}
+
 static UINT32 collection_find_family(struct dwrite_fontcollection *collection, const WCHAR *name)
 {
+    UINT32 result = ~0u;
     size_t i;
+
+    for (i = 0; i < DW_FAMILY_CACHE_SIZE; ++i)
+    {
+        if (collection->family_cache[i].name
+                && !wcsicmp(collection->family_cache[i].name, name))
+            return collection->family_cache[i].index;
+    }
 
     for (i = 0; i < collection->count; ++i)
     {
-        IDWriteLocalizedStrings *family_name = collection->family_data[i]->familyname;
-        UINT32 j, count = IDWriteLocalizedStrings_GetCount(family_name);
-        HRESULT hr;
-
-        for (j = 0; j < count; j++)
+        if (localizedstrings_contains_bounded(collection->family_data[i]->familyname, name, 255))
         {
-            WCHAR buffer[255];
-            hr = IDWriteLocalizedStrings_GetString(family_name, j, buffer, ARRAY_SIZE(buffer));
-            if (SUCCEEDED(hr) && !wcsicmp(buffer, name))
-                return i;
+            result = i;
+            break;
         }
     }
 
-    return ~0u;
+    {
+        unsigned int slot = collection->family_cache_next++ % DW_FAMILY_CACHE_SIZE;
+        WCHAR *cached_name = wcsdup(name);
+
+        if (cached_name)
+        {
+            free(collection->family_cache[slot].name);
+            collection->family_cache[slot].name = cached_name;
+            collection->family_cache[slot].index = result;
+        }
+    }
+
+    return result;
 }
 
 static HRESULT WINAPI dwritefontcollection_FindFamilyName(IDWriteFontCollection3 *iface, const WCHAR *name,
@@ -3653,6 +3690,7 @@ static HRESULT fontcollection_add_family(struct dwrite_fontcollection *collectio
     }
 
     collection->family_data[collection->count++] = family;
+    collection_family_cache_clear(collection);
     return S_OK;
 }
 

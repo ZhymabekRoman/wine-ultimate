@@ -579,6 +579,20 @@ BOOL localizedstrings_contains(IDWriteLocalizedStrings *iface, const WCHAR *str)
     return FALSE;
 }
 
+BOOL localizedstrings_contains_bounded(IDWriteLocalizedStrings *iface, const WCHAR *str, unsigned int size)
+{
+    struct localizedstrings *strings = impl_from_IDWriteLocalizedStrings(iface);
+    unsigned int i;
+
+    for (i = 0; i < strings->count; ++i)
+    {
+        const WCHAR *value = strings->data[i].string;
+        if (!wcsicmp(value, str) && wcslen(value) < size) return TRUE;
+    }
+
+    return FALSE;
+}
+
 struct collectionloader
 {
     struct list entry;
