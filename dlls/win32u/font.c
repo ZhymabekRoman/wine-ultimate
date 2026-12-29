@@ -230,7 +230,7 @@ static inline WCHAR facename_tolower( WCHAR c )
     else return c;
 }
 
-static inline int facename_compare( const WCHAR *str1, const WCHAR *str2, SIZE_T len )
+static inline __attribute__((always_inline)) int facename_compare( const WCHAR *str1, const WCHAR *str2, SIZE_T len )
 {
     WCHAR c1, c2;
 
@@ -244,18 +244,36 @@ static inline int facename_compare( const WCHAR *str1, const WCHAR *str2, SIZE_T
     }
 
 #if defined(__SSE2__)
-    if (len != (SIZE_T)-1)
     {
         const __m128i zero = _mm_setzero_si128();
-        while (len >= 8)
+
+        if (len != (SIZE_T)-1)
         {
-            const __m128i v1 = _mm_loadu_si128( (const __m128i *)str1 );
-            const __m128i v2 = _mm_loadu_si128( (const __m128i *)str2 );
-            if (_mm_movemask_epi8( _mm_cmpeq_epi16( v1, v2 ) ) != 0xffff) break;
-            if (_mm_movemask_epi8( _mm_cmpeq_epi16( v1, zero ) )) return 0;
-            str1 += 8;
-            str2 += 8;
-            len -= 8;
+            while (len >= 8)
+            {
+                const __m128i v1 = _mm_loadu_si128( (const __m128i *)str1 );
+                const __m128i v2 = _mm_loadu_si128( (const __m128i *)str2 );
+                if (_mm_movemask_epi8( _mm_cmpeq_epi16( v1, v2 ) ) != 0xffff) break;
+                if (_mm_movemask_epi8( _mm_cmpeq_epi16( v1, zero ) )) return 0;
+                str1 += 8;
+                str2 += 8;
+                len -= 8;
+            }
+        }
+        else
+        {
+            /* Unbounded strings: only do 16-byte loads that stay inside the
+             * current page for both pointers, falling back to scalars at a
+             * page boundary. */
+            while (((ULONG_PTR)str1 & 0xfff) <= 0xff0 && ((ULONG_PTR)str2 & 0xfff) <= 0xff0)
+            {
+                const __m128i v1 = _mm_loadu_si128( (const __m128i *)str1 );
+                const __m128i v2 = _mm_loadu_si128( (const __m128i *)str2 );
+                if (_mm_movemask_epi8( _mm_cmpeq_epi16( v1, v2 ) ) != 0xffff) break;
+                if (_mm_movemask_epi8( _mm_cmpeq_epi16( v1, zero ) )) return 0;
+                str1 += 8;
+                str2 += 8;
+            }
         }
     }
 #endif

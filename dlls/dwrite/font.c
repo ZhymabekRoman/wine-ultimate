@@ -3804,7 +3804,13 @@ static inline BOOL is_name_separator_char(WCHAR ch)
 struct name_pattern {
     const WCHAR *part1; /* NULL indicates end of list */
     const WCHAR *part2; /* optional, if not NULL should point to non-empty string */
+    int len_part1;
+    int len_part2;
 };
+
+#define PATTERN_LEN(str) ((int)(sizeof(str) / sizeof((str)[0]) - 1))
+#define PAT1(str) { str, NULL, PATTERN_LEN(str), 0 }
+#define PAT2(str1, str2) { str1, str2, PATTERN_LEN(str1), PATTERN_LEN(str2) }
 
 static BOOL match_pattern_list(struct list *tokens, const struct name_pattern *patterns, struct name_token *match)
 {
@@ -3812,10 +3818,19 @@ static BOOL match_pattern_list(struct list *tokens, const struct name_pattern *p
     struct name_token *token;
     int i = 0;
 
+    if (list_empty(tokens))
+    {
+        if (match) {
+            match->ptr = NULL;
+            match->len = 0;
+        }
+        return FALSE;
+    }
+
     while ((pattern = &patterns[i++])->part1)
     {
-        int len_part1 = wcslen(pattern->part1);
-        int len_part2 = pattern->part2 ? wcslen(pattern->part2) : 0;
+        int len_part1 = pattern->len_part1;
+        int len_part2 = pattern->len_part2;
 
         LIST_FOR_EACH_ENTRY(token, tokens, struct name_token, entry)
         {
@@ -3900,21 +3915,21 @@ static DWRITE_FONT_STYLE font_extract_style(struct list *tokens, DWRITE_FONT_STY
 {
     static const struct name_pattern italic_patterns[] =
     {
-        { L"ita" },
-        { L"ital" },
-        { L"italic" },
-        { L"cursive" },
-        { L"kursiv" },
+        PAT1(L"ita"),
+        PAT1(L"ital"),
+        PAT1(L"italic"),
+        PAT1(L"cursive"),
+        PAT1(L"kursiv"),
         { NULL }
     };
 
     static const struct name_pattern oblique_patterns[] =
     {
-        { L"inclined" },
-        { L"oblique" },
-        { L"backslanted" },
-        { L"backslant" },
-        { L"slanted" },
+        PAT1(L"inclined"),
+        PAT1(L"oblique"),
+        PAT1(L"backslanted"),
+        PAT1(L"backslant"),
+        PAT1(L"slanted"),
         { NULL }
     };
 
@@ -3934,68 +3949,68 @@ static DWRITE_FONT_STRETCH font_extract_stretch(struct list *tokens, DWRITE_FONT
 {
     static const struct name_pattern ultracondensed_patterns[] =
     {
-        { L"extra", L"compressed" },
-        { L"ext", L"compressed" },
-        { L"ultra", L"compressed" },
-        { L"ultra", L"condensed" },
-        { L"ultra", L"cond" },
+        PAT2(L"extra", L"compressed"),
+        PAT2(L"ext", L"compressed"),
+        PAT2(L"ultra", L"compressed"),
+        PAT2(L"ultra", L"condensed"),
+        PAT2(L"ultra", L"cond"),
         { NULL }
     };
 
     static const struct name_pattern extracondensed_patterns[] =
     {
-        { L"compressed" },
-        { L"extra", L"condensed" },
-        { L"ext", L"condensed" },
-        { L"extra", L"cond" },
-        { L"ext", L"cond" },
+        PAT1(L"compressed"),
+        PAT2(L"extra", L"condensed"),
+        PAT2(L"ext", L"condensed"),
+        PAT2(L"extra", L"cond"),
+        PAT2(L"ext", L"cond"),
         { NULL }
     };
 
     static const struct name_pattern semicondensed_patterns[] =
     {
-        { L"narrow" },
-        { L"compact" },
-        { L"semi", L"condensed" },
-        { L"semi", L"cond" },
+        PAT1(L"narrow"),
+        PAT1(L"compact"),
+        PAT2(L"semi", L"condensed"),
+        PAT2(L"semi", L"cond"),
         { NULL }
     };
 
     static const struct name_pattern semiexpanded_patterns[] =
     {
-        { L"wide" },
-        { L"semi", L"expanded" },
-        { L"semi", L"extended" },
+        PAT1(L"wide"),
+        PAT2(L"semi", L"expanded"),
+        PAT2(L"semi", L"extended"),
         { NULL }
     };
 
     static const struct name_pattern extraexpanded_patterns[] =
     {
-        { L"extra", L"expanded" },
-        { L"ext", L"expanded" },
-        { L"extra", L"extended" },
-        { L"ext", L"extended" },
+        PAT2(L"extra", L"expanded"),
+        PAT2(L"ext", L"expanded"),
+        PAT2(L"extra", L"extended"),
+        PAT2(L"ext", L"extended"),
         { NULL }
     };
 
     static const struct name_pattern ultraexpanded_patterns[] =
     {
-        { L"ultra", L"expanded" },
-        { L"ultra", L"extended" },
+        PAT2(L"ultra", L"expanded"),
+        PAT2(L"ultra", L"extended"),
         { NULL }
     };
 
     static const struct name_pattern condensed_patterns[] =
     {
-        { L"condensed" },
-        { L"cond" },
+        PAT1(L"condensed"),
+        PAT1(L"cond"),
         { NULL }
     };
 
     static const struct name_pattern expanded_patterns[] =
     {
-        { L"expanded" },
-        { L"extended" },
+        PAT1(L"expanded"),
+        PAT1(L"extended"),
         { NULL }
     };
 
@@ -4031,90 +4046,90 @@ static DWRITE_FONT_WEIGHT font_extract_weight(struct list *tokens, DWRITE_FONT_W
 {
     static const struct name_pattern thin_patterns[] =
     {
-        { L"extra", L"thin" },
-        { L"ext", L"thin" },
-        { L"ultra", L"thin" },
+        PAT2(L"extra", L"thin"),
+        PAT2(L"ext", L"thin"),
+        PAT2(L"ultra", L"thin"),
         { NULL }
     };
 
     static const struct name_pattern extralight_patterns[] =
     {
-        { L"extra", L"light" },
-        { L"ext", L"light" },
-        { L"ultra", L"light" },
+        PAT2(L"extra", L"light"),
+        PAT2(L"ext", L"light"),
+        PAT2(L"ultra", L"light"),
         { NULL }
     };
 
     static const struct name_pattern semilight_patterns[] =
     {
-        { L"semi", L"light" },
+        PAT2(L"semi", L"light"),
         { NULL }
     };
 
     static const struct name_pattern demibold_patterns[] =
     {
-        { L"semi", L"bold" },
-        { L"demi", L"bold" },
+        PAT2(L"semi", L"bold"),
+        PAT2(L"demi", L"bold"),
         { NULL }
     };
 
     static const struct name_pattern extrabold_patterns[] =
     {
-        { L"extra", L"bold" },
-        { L"ext", L"bold" },
-        { L"ultra", L"bold" },
+        PAT2(L"extra", L"bold"),
+        PAT2(L"ext", L"bold"),
+        PAT2(L"ultra", L"bold"),
         { NULL }
     };
 
     static const struct name_pattern extrablack_patterns[] =
     {
-        { L"extra", L"black" },
-        { L"ext", L"black" },
-        { L"ultra", L"black" },
+        PAT2(L"extra", L"black"),
+        PAT2(L"ext", L"black"),
+        PAT2(L"ultra", L"black"),
         { NULL }
     };
 
     static const struct name_pattern bold_patterns[] =
     {
-        { L"bold" },
+        PAT1(L"bold"),
         { NULL }
     };
 
     static const struct name_pattern thin2_patterns[] =
     {
-        { L"thin" },
+        PAT1(L"thin"),
         { NULL }
     };
 
     static const struct name_pattern light_patterns[] =
     {
-        { L"light" },
+        PAT1(L"light"),
         { NULL }
     };
 
     static const struct name_pattern medium_patterns[] =
     {
-        { L"medium" },
+        PAT1(L"medium"),
         { NULL }
     };
 
     static const struct name_pattern black_patterns[] =
     {
-        { L"black" },
-        { L"heavy" },
-        { L"nord" },
+        PAT1(L"black"),
+        PAT1(L"heavy"),
+        PAT1(L"nord"),
         { NULL }
     };
 
     static const struct name_pattern demibold2_patterns[] =
     {
-        { L"demi" },
+        PAT1(L"demi"),
         { NULL }
     };
 
     static const struct name_pattern extrabold2_patterns[] =
     {
-        { L"ultra" },
+        PAT1(L"ultra"),
         { NULL }
     };
 
@@ -4606,17 +4621,17 @@ static void fontfamily_add_bold_simulated_face(struct dwrite_fontfamily_data *fa
         {
             static const struct name_pattern weightsim_patterns[] =
             {
-                { L"extra", L"light" },
-                { L"ext", L"light" },
-                { L"ultra", L"light" },
-                { L"semi", L"light" },
-                { L"semi", L"bold" },
-                { L"demi", L"bold" },
-                { L"bold" },
-                { L"thin" },
-                { L"light" },
-                { L"medium" },
-                { L"demi" },
+                PAT2(L"extra", L"light"),
+                PAT2(L"ext", L"light"),
+                PAT2(L"ultra", L"light"),
+                PAT2(L"semi", L"light"),
+                PAT2(L"semi", L"bold"),
+                PAT2(L"demi", L"bold"),
+                PAT1(L"bold"),
+                PAT1(L"thin"),
+                PAT1(L"light"),
+                PAT1(L"medium"),
+                PAT1(L"demi"),
                 { NULL }
             };
 

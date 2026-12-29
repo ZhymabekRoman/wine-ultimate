@@ -32,6 +32,10 @@
 #include "wine/debug.h"
 #include "wine/server.h"
 
+#if defined(__SSE2__)
+# include <emmintrin.h>
+#endif
+
 
 /* clipboard.c */
 extern void release_clipboard_owner( HWND hwnd );
@@ -422,7 +426,31 @@ static inline DWORD win32u_wcslen( const WCHAR *str )
 {
     const WCHAR *p = str;
 
-#if __SIZEOF_POINTER__ == 8
+#if __SIZEOF_POINTER__ == 8 && defined(__SSE2__)
+    const __m128i zero = _mm_setzero_si128();
+
+    /* Page-guarded unaligned first chunk avoids scalar alignment work for
+     * short strings; the aligned loop is safe at page boundaries. */
+    if (((UINT_PTR)p & 0xfff) <= 0xff0)
+    {
+        __m128i v = _mm_loadu_si128( (const __m128i *)p );
+        int mask = _mm_movemask_epi8( _mm_cmpeq_epi16( v, zero ) );
+        if (mask) return (unsigned int)__builtin_ctz( (unsigned int)mask ) >> 1;
+        p += 8;
+    }
+    while ((UINT_PTR)p & 15)
+    {
+        if (!*p) return p - str;
+        p++;
+    }
+    for (;;)
+    {
+        __m128i v = _mm_load_si128( (const __m128i *)p );
+        int mask = _mm_movemask_epi8( _mm_cmpeq_epi16( v, zero ) );
+        if (mask) return (p - str) + ((unsigned int)__builtin_ctz( (unsigned int)mask ) >> 1);
+        p += 8;
+    }
+#elif __SIZEOF_POINTER__ == 8
     while ((UINT_PTR)p & 7)
     {
         if (!*p) return p - str;
