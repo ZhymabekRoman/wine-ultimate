@@ -280,6 +280,46 @@ static inline UINT32 facename_hash( const WCHAR *str, SIZE_T max )
     UINT32 h = 2166136261u;
     WCHAR c;
 
+#if defined(__SSE2__)
+    if (max >= 8)
+    {
+        const __m128i zero = _mm_setzero_si128();
+        const __m128i limit = _mm_set1_epi16( 127 );
+        const __m128i upper_a = _mm_set1_epi16( 'A' - 1 );
+        const __m128i upper_z = _mm_set1_epi16( 'Z' + 1 );
+        const __m128i fold_bit = _mm_set1_epi16( 0x20 );
+
+        while (max >= 8)
+        {
+            const __m128i v = _mm_loadu_si128( (const __m128i *)str );
+            const __m128i nonascii = _mm_or_si128( _mm_cmpgt_epi16( v, limit ),
+                                                   _mm_cmplt_epi16( v, zero ) );
+            __m128i upper, folded;
+            unsigned int zmask;
+            UINT64 lo, hi;
+
+            if (_mm_movemask_epi8( nonascii )) break;
+            upper = _mm_and_si128( _mm_cmpgt_epi16( v, upper_a ),
+                                   _mm_cmplt_epi16( v, upper_z ) );
+            folded = _mm_or_si128( v, _mm_and_si128( upper, fold_bit ) );
+            zmask = (unsigned int)_mm_movemask_epi8( _mm_cmpeq_epi16( folded, zero ) );
+            if (zmask) break;
+
+            lo = (UINT64)_mm_cvtsi128_si64( folded );
+            hi = (UINT64)_mm_cvtsi128_si64( _mm_srli_si128( folded, 8 ) );
+            h = h * 33 + (unsigned short)lo; lo >>= 16;
+            h = h * 33 + (unsigned short)lo; lo >>= 16;
+            h = h * 33 + (unsigned short)lo; lo >>= 16;
+            h = h * 33 + (unsigned short)lo;
+            h = h * 33 + (unsigned short)hi; hi >>= 16;
+            h = h * 33 + (unsigned short)hi; hi >>= 16;
+            h = h * 33 + (unsigned short)hi; hi >>= 16;
+            h = h * 33 + (unsigned short)hi;
+            str += 8;
+            max -= 8;
+        }
+    }
+#endif
     while (max--)
     {
         c = facename_tolower( *str++ );

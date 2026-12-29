@@ -4229,9 +4229,9 @@ static int get_sortkey( const struct sortguid *sortid, DWORD flags,
  * (script, primary) pair. Handles zero-emission characters on the way and
  * records their secondary weights. Returns -1 on any special handling so the
  * caller can fall back to the full streaming comparison. */
-static int append_plain_weights( const struct sortguid *sortid, DWORD flags, const WCHAR *src,
-                                 int srclen, int *pos, BYTE case_mask, UINT except,
-                                 struct sortkey_state *s, BYTE out[2] )
+static inline __attribute__((always_inline)) int append_plain_weights( const struct sortguid *sortid,
+                                      DWORD flags, const WCHAR *src, int srclen, int *pos,
+                                      BYTE case_mask, UINT except, struct sortkey_state *s, BYTE out[2] )
 {
     union char_weights weights;
     const UINT *keys = sort.keys;

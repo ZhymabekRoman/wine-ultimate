@@ -462,6 +462,14 @@ struct wined3d_shader_src_param_entry
     struct wined3d_shader_src_param param;
 };
 
+struct wined3d_sm4_opcode_info;
+
+/* Per-shader cache of opcode lookup results and operand counts, indexed by
+ * the 8-bit opcode field. Zero means not looked up yet; a value of 1 marks an
+ * unknown opcode so repeated bad tokens don't redo the binary search. */
+#define WINED3D_SM4_OPCODE_CACHE_SIZE (WINED3D_SM4_OPCODE_MASK + 1)
+#define WINED3D_SM4_OPCODE_CACHE_UNKNOWN ((const struct wined3d_sm4_opcode_info *)1)
+
 struct wined3d_sm4_data
 {
     struct wined3d_shader_version shader_version;
@@ -474,6 +482,10 @@ struct wined3d_sm4_data
     struct list src_free;
     struct list src;
     struct wined3d_shader_immediate_constant_buffer icb;
+
+    const struct wined3d_sm4_opcode_info *opcode_cache[WINED3D_SM4_OPCODE_CACHE_SIZE];
+    unsigned char opcode_dst_count[WINED3D_SM4_OPCODE_CACHE_SIZE];
+    unsigned char opcode_src_count[WINED3D_SM4_OPCODE_CACHE_SIZE];
 };
 
 struct wined3d_sm4_opcode_info
@@ -1210,6 +1222,41 @@ static const struct wined3d_sm4_opcode_info *get_opcode_info(enum wined3d_sm4_op
     return NULL;
 }
 
+static unsigned int sm4_operand_count(const char *ops)
+{
+    unsigned int count = 0;
+
+    while (ops[count]) ++count;
+    return count;
+}
+
+static inline const struct wined3d_sm4_opcode_info *sm4_get_opcode_info(struct wined3d_sm4_data *priv,
+        unsigned int opcode, unsigned int *dst_count, unsigned int *src_count)
+{
+    const struct wined3d_sm4_opcode_info *info = priv->opcode_cache[opcode];
+
+    if (!info)
+    {
+        info = get_opcode_info(opcode);
+        if (!info)
+        {
+            priv->opcode_cache[opcode] = WINED3D_SM4_OPCODE_CACHE_UNKNOWN;
+            return NULL;
+        }
+        priv->opcode_dst_count[opcode] = sm4_operand_count(info->dst_info);
+        priv->opcode_src_count[opcode] = sm4_operand_count(info->src_info);
+        priv->opcode_cache[opcode] = info;
+    }
+    else if (info == WINED3D_SM4_OPCODE_CACHE_UNKNOWN)
+    {
+        return NULL;
+    }
+
+    *dst_count = priv->opcode_dst_count[opcode];
+    *src_count = priv->opcode_src_count[opcode];
+    return info;
+}
+
 static void map_register(const struct wined3d_sm4_data *priv, struct wined3d_shader_register *reg)
 {
     switch (priv->shader_version.type)
@@ -1358,6 +1405,7 @@ static void *shader_sm4_init(const DWORD *byte_code, size_t byte_code_size,
 
     list_init(&priv->src_free);
     list_init(&priv->src);
+    memset(priv->opcode_cache, 0, sizeof(priv->opcode_cache));
 
     return priv;
 }
@@ -1719,7 +1767,7 @@ static void shader_sm4_read_instruction(void *data, const DWORD **ptr, struct wi
     uint32_t opcode_token, previous_token;
     struct wined3d_sm4_data *priv = data;
     unsigned int opcode;
-    unsigned int i, len;
+    unsigned int i, len, dst_count, src_count;
     SIZE_T remaining;
     const DWORD *p;
     DWORD precise;
@@ -1763,7 +1811,7 @@ static void shader_sm4_read_instruction(void *data, const DWORD **ptr, struct wi
         TRACE_(d3d_bytecode)("]\n");
     }
 
-    if (!(opcode_info = get_opcode_info(opcode)))
+    if (!(opcode_info = sm4_get_opcode_info(priv, opcode, &dst_count, &src_count)))
     {
         FIXME("Unrecognized opcode %#x, opcode_token 0x%08x.\n", opcode, opcode_token);
         ins->handler_idx = WINED3DSIH_TABLE_SIZE;
@@ -1775,9 +1823,9 @@ static void shader_sm4_read_instruction(void *data, const DWORD **ptr, struct wi
     ins->flags = 0;
     ins->coissue = 0;
     ins->predicate = NULL;
-    ins->dst_count = strlen(opcode_info->dst_info);
+    ins->dst_count = dst_count;
     ins->dst = priv->dst_param;
-    ins->src_count = strlen(opcode_info->src_info);
+    ins->src_count = src_count;
     ins->src = priv->src_param;
     ins->resource_type = WINED3D_SHADER_RESOURCE_NONE;
     ins->resource_data_type = WINED3D_DATA_FLOAT;
