@@ -520,7 +520,28 @@ static inline NTSTATUS utf8_wcstombs( char *dst, unsigned int dstlen, unsigned i
     unsigned int val;
     NTSTATUS status = STATUS_SUCCESS;
 
-    for (end = dst + dstlen; srclen; srclen--, src++)
+    end = dst + dstlen;
+
+#ifdef HAVE_SSE2_UTF8
+    /* Narrow runs of 7-bit ASCII WCHARs to bytes in bulk. */
+    {
+        const __m128i limit = _mm_set1_epi16( 0x7f );
+
+        while (srclen >= 8 && end - dst >= 8)
+        {
+            __m128i v = _mm_loadu_si128( (const __m128i *)src );
+            __m128i nonascii = _mm_subs_epu16( v, limit );
+
+            if (_mm_movemask_epi8( _mm_cmpeq_epi16( nonascii, _mm_setzero_si128() ) ) != 0xffff) break;
+            _mm_storel_epi64( (__m128i *)dst, _mm_packus_epi16( v, v ) );
+            src += 8;
+            dst += 8;
+            srclen -= 8;
+        }
+    }
+#endif
+
+    for (; srclen; srclen--, src++)
     {
         WCHAR ch = *src;
 

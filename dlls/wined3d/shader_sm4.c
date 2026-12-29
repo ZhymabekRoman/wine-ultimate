@@ -1230,7 +1230,7 @@ static unsigned int sm4_operand_count(const char *ops)
     return count;
 }
 
-static inline const struct wined3d_sm4_opcode_info *sm4_get_opcode_info(struct wined3d_sm4_data *priv,
+static inline __attribute__((always_inline)) const struct wined3d_sm4_opcode_info *sm4_get_opcode_info(struct wined3d_sm4_data *priv,
         unsigned int opcode, unsigned int *dst_count, unsigned int *src_count)
 {
     const struct wined3d_sm4_opcode_info *info = priv->opcode_cache[opcode];
@@ -1257,7 +1257,7 @@ static inline const struct wined3d_sm4_opcode_info *sm4_get_opcode_info(struct w
     return info;
 }
 
-static void map_register(const struct wined3d_sm4_data *priv, struct wined3d_shader_register *reg)
+static inline __attribute__((always_inline)) void map_register(const struct wined3d_sm4_data *priv, struct wined3d_shader_register *reg)
 {
     switch (priv->shader_version.type)
     {
@@ -1282,7 +1282,7 @@ static void map_register(const struct wined3d_sm4_data *priv, struct wined3d_sha
     }
 }
 
-static enum wined3d_data_type map_data_type(char t)
+static inline __attribute__((always_inline)) enum wined3d_data_type map_data_type(char t)
 {
     switch (t)
     {
@@ -1453,7 +1453,7 @@ static void shader_sm4_read_header(void *data, const DWORD **ptr, struct wined3d
     *shader_version = priv->shader_version;
 }
 
-static BOOL shader_sm4_read_reg_idx(struct wined3d_sm4_data *priv, const DWORD **ptr, const DWORD *end,
+static inline __attribute__((always_inline)) BOOL shader_sm4_read_reg_idx(struct wined3d_sm4_data *priv, const DWORD **ptr, const DWORD *end,
         DWORD addressing, struct wined3d_shader_register_index *reg_idx)
 {
     if (addressing & WINED3D_SM4_ADDRESSING_RELATIVE)
