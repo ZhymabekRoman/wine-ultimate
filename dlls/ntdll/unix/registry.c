@@ -1090,8 +1090,6 @@ NTSTATUS WINAPI NtEnumerateValueKey( HANDLE handle, ULONG index, KEY_VALUE_INFOR
                 uint32_t flags, count, stype, snamelen, sdatalen, s2, total, avail;
                 uint32_t kve, kte;
                 uint64_t vepoch;
-                WCHAR sname[REG_SHM_ENUM_MAX_NAME / sizeof(WCHAR)];
-                BYTE sdata[REG_SHM_ENUM_MAX_DATA];
 
                 if (s1 & 1) continue;
                 vepoch = slot->val_epoch;
@@ -1110,23 +1108,26 @@ NTSTATUS WINAPI NtEnumerateValueKey( HANDLE handle, ULONG index, KEY_VALUE_INFOR
                 snamelen = slot->vals[index].name_len;
                 sdatalen = slot->vals[index].data_len;
                 if (snamelen > REG_SHM_ENUM_MAX_NAME || sdatalen > REG_SHM_ENUM_MAX_DATA) break;
-                if (snamelen) memcpy( sname, slot->vals[index].name, snamelen );
-                if (sdatalen) memcpy( sdata, slot->vals[index].data, sdatalen );
+                total = info_class == KeyValueBasicInformation ? snamelen :
+                        info_class == KeyValueFullInformation ? snamelen + sdatalen : sdatalen;
+                avail = length > fixed_size ? length - fixed_size : 0;
+                /* Copy straight into the caller buffer under the seqlock; retry if
+                 * the slot changed while copying (on fallback the server response
+                 * overwrites the buffer again). */
+                if (info_class != KeyValuePartialInformation)
+                {
+                    if (snamelen && avail)
+                        memcpy( ptr, slot->vals[index].name, min( avail, snamelen ));
+                    if (info_class == KeyValueFullInformation && avail > snamelen && sdatalen)
+                        memcpy( (char *)ptr + snamelen, slot->vals[index].data, min( avail - snamelen, sdatalen ));
+                }
+                else if (sdatalen && avail)
+                    memcpy( ptr, slot->vals[index].data, min( avail, sdatalen ));
                 __atomic_thread_fence( __ATOMIC_ACQUIRE );
                 s2 = __atomic_load_n( &slot->seq, __ATOMIC_RELAXED );
                 if (s1 != s2) continue;
 
-                total = info_class == KeyValueBasicInformation ? snamelen :
-                        info_class == KeyValueFullInformation ? snamelen + sdatalen : sdatalen;
                 copy_key_value_info( info_class, info, length, stype, snamelen, sdatalen );
-                avail = length > fixed_size ? length - fixed_size : 0;
-                if (info_class != KeyValuePartialInformation)
-                {
-                    memcpy( ptr, sname, min( avail, snamelen ));
-                    if (info_class == KeyValueFullInformation && avail > snamelen)
-                        memcpy( (char *)ptr + snamelen, sdata, min( avail - snamelen, sdatalen ));
-                }
-                else memcpy( ptr, sdata, min( avail, sdatalen ));
                 *result_len = fixed_size + total;
                 if (length < *result_len) return STATUS_BUFFER_OVERFLOW;
                 return STATUS_SUCCESS;

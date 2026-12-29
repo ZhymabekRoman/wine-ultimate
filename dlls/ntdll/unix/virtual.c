@@ -3311,10 +3311,8 @@ static IMAGE_BASE_RELOCATION *process_relocation_block( char *page, IMAGE_BASE_R
     {
         USHORT entry0 = reloc[0], entry1 = reloc[1], entry2 = reloc[2], entry3 = reloc[3];
 
-        if (__builtin_expect( (entry0 >> 12) == IMAGE_REL_BASED_DIR64 &&
-                              (entry1 >> 12) == IMAGE_REL_BASED_DIR64 &&
-                              (entry2 >> 12) == IMAGE_REL_BASED_DIR64 &&
-                              (entry3 >> 12) == IMAGE_REL_BASED_DIR64, 1 ))
+        if (__builtin_expect( (((entry0 ^ entry1) | (entry2 ^ entry3)
+                              | (entry0 ^ (IMAGE_REL_BASED_DIR64 << 12))) & 0xf000) == 0, 1 ))
         {
             *(INT64 *)(page + (entry0 & 0xfff)) += delta;
             *(INT64 *)(page + (entry1 & 0xfff)) += delta;
@@ -3330,8 +3328,7 @@ static IMAGE_BASE_RELOCATION *process_relocation_block( char *page, IMAGE_BASE_R
     {
         USHORT entry0 = reloc[0], entry1 = reloc[1];
 
-        if (__builtin_expect( (entry0 >> 12) == IMAGE_REL_BASED_DIR64 &&
-                              (entry1 >> 12) == IMAGE_REL_BASED_DIR64, 1 ))
+        if (__builtin_expect( (((entry0 ^ entry1) | (entry0 ^ (IMAGE_REL_BASED_DIR64 << 12))) & 0xf000) == 0, 1 ))
         {
             *(INT64 *)(page + (entry0 & 0xfff)) += delta;
             *(INT64 *)(page + (entry1 & 0xfff)) += delta;

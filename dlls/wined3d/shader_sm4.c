@@ -486,6 +486,8 @@ struct wined3d_sm4_data
     const struct wined3d_sm4_opcode_info *opcode_cache[WINED3D_SM4_OPCODE_CACHE_SIZE];
     unsigned char opcode_dst_count[WINED3D_SM4_OPCODE_CACHE_SIZE];
     unsigned char opcode_src_count[WINED3D_SM4_OPCODE_CACHE_SIZE];
+    unsigned char opcode_dst_types[WINED3D_SM4_OPCODE_CACHE_SIZE][2];
+    unsigned char opcode_src_types[WINED3D_SM4_OPCODE_CACHE_SIZE][5];
 };
 
 struct wined3d_sm4_opcode_info
@@ -1222,6 +1224,30 @@ static const struct wined3d_sm4_opcode_info *get_opcode_info(enum wined3d_sm4_op
     return NULL;
 }
 
+static inline __attribute__((always_inline)) enum wined3d_data_type map_data_type(char t)
+{
+    switch (t)
+    {
+        case 'f':
+            return WINED3D_DATA_FLOAT;
+        case 'i':
+            return WINED3D_DATA_INT;
+        case 'u':
+            return WINED3D_DATA_UINT;
+        case 'O':
+            return WINED3D_DATA_OPAQUE;
+        case 'R':
+            return WINED3D_DATA_RESOURCE;
+        case 'S':
+            return WINED3D_DATA_SAMPLER;
+        case 'U':
+            return WINED3D_DATA_UAV;
+        default:
+            ERR("Invalid data type '%c'.\n", t);
+            return WINED3D_DATA_FLOAT;
+    }
+}
+
 static unsigned int sm4_operand_count(const char *ops)
 {
     unsigned int count = 0;
@@ -1237,6 +1263,8 @@ static inline __attribute__((always_inline)) const struct wined3d_sm4_opcode_inf
 
     if (!info)
     {
+        unsigned int i;
+
         info = get_opcode_info(opcode);
         if (!info)
         {
@@ -1245,6 +1273,10 @@ static inline __attribute__((always_inline)) const struct wined3d_sm4_opcode_inf
         }
         priv->opcode_dst_count[opcode] = sm4_operand_count(info->dst_info);
         priv->opcode_src_count[opcode] = sm4_operand_count(info->src_info);
+        for (i = 0; i < priv->opcode_dst_count[opcode]; ++i)
+            priv->opcode_dst_types[opcode][i] = map_data_type(info->dst_info[i]);
+        for (i = 0; i < priv->opcode_src_count[opcode]; ++i)
+            priv->opcode_src_types[opcode][i] = map_data_type(info->src_info[i]);
         priv->opcode_cache[opcode] = info;
     }
     else if (info == WINED3D_SM4_OPCODE_CACHE_UNKNOWN)
@@ -1279,30 +1311,6 @@ static inline __attribute__((always_inline)) void map_register(const struct wine
 
         default:
             break;
-    }
-}
-
-static inline __attribute__((always_inline)) enum wined3d_data_type map_data_type(char t)
-{
-    switch (t)
-    {
-        case 'f':
-            return WINED3D_DATA_FLOAT;
-        case 'i':
-            return WINED3D_DATA_INT;
-        case 'u':
-            return WINED3D_DATA_UINT;
-        case 'O':
-            return WINED3D_DATA_OPAQUE;
-        case 'R':
-            return WINED3D_DATA_RESOURCE;
-        case 'S':
-            return WINED3D_DATA_SAMPLER;
-        case 'U':
-            return WINED3D_DATA_UAV;
-        default:
-            ERR("Invalid data type '%c'.\n", t);
-            return WINED3D_DATA_FLOAT;
     }
 }
 
@@ -1857,7 +1865,7 @@ static void shader_sm4_read_instruction(void *data, const DWORD **ptr, struct wi
 
         for (i = 0; i < ins->dst_count; ++i)
         {
-            if (!(shader_sm4_read_dst_param(priv, &p, *ptr, map_data_type(opcode_info->dst_info[i]),
+            if (!(shader_sm4_read_dst_param(priv, &p, *ptr, priv->opcode_dst_types[opcode][i],
                     &priv->dst_param[i])))
             {
                 ins->handler_idx = WINED3DSIH_TABLE_SIZE;
@@ -1868,7 +1876,7 @@ static void shader_sm4_read_instruction(void *data, const DWORD **ptr, struct wi
 
         for (i = 0; i < ins->src_count; ++i)
         {
-            if (!(shader_sm4_read_src_param(priv, &p, *ptr, map_data_type(opcode_info->src_info[i]),
+            if (!(shader_sm4_read_src_param(priv, &p, *ptr, priv->opcode_src_types[opcode][i],
                     &priv->src_param[i])))
             {
                 ins->handler_idx = WINED3DSIH_TABLE_SIZE;

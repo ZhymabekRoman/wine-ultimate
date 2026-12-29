@@ -311,18 +311,17 @@ static inline UINT32 facename_hash( const WCHAR *str, SIZE_T max )
         while (max >= 8)
         {
             const __m128i v = _mm_loadu_si128( (const __m128i *)str );
-            const __m128i nonascii = _mm_or_si128( _mm_cmpgt_epi16( v, limit ),
-                                                   _mm_cmplt_epi16( v, zero ) );
+            const __m128i nonascii = _mm_subs_epu16( v, limit );
             __m128i upper, folded;
-            unsigned int zmask;
             UINT64 lo, hi;
 
+            /* Most strings are shorter than the first chunk; check for NUL
+             * before folding so short names skip the uppercase/fold work. */
+            if (_mm_movemask_epi8( _mm_cmpeq_epi16( v, zero ) )) break;
             if (_mm_movemask_epi8( nonascii )) break;
             upper = _mm_and_si128( _mm_cmpgt_epi16( v, upper_a ),
                                    _mm_cmplt_epi16( v, upper_z ) );
             folded = _mm_or_si128( v, _mm_and_si128( upper, fold_bit ) );
-            zmask = (unsigned int)_mm_movemask_epi8( _mm_cmpeq_epi16( folded, zero ) );
-            if (zmask) break;
 
             lo = (UINT64)_mm_cvtsi128_si64( folded );
             hi = (UINT64)_mm_cvtsi128_si64( _mm_srli_si128( folded, 8 ) );
