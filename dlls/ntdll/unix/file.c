@@ -4661,20 +4661,20 @@ static inline uint32_t path_cache_hash( const WCHAR *str, unsigned int len, HAND
         {
             const __m128i v = _mm_loadu_si128( (const __m128i *)(str + i) );
             const __m128i nonascii = _mm_subs_epu16( v, limit );
-            __m128i upper;
-            unsigned short folded[8];
-            unsigned int k;
+            __m128i upper, folded;
+            UINT64 lo, hi;
 
             /* Non-ASCII blocks fall back to the scalar Unicode downcase path. */
             if (_mm_movemask_epi8( _mm_cmpeq_epi16( nonascii, zero ) ) != 0xffff) break;
 
             upper = _mm_and_si128( _mm_cmpgt_epi16( v, upper_a ), _mm_cmpgt_epi16( upper_z, v ) );
-            _mm_storeu_si128( (__m128i *)folded, _mm_or_si128( v, _mm_and_si128( upper, fold_bit ) ) );
-            for (k = 0; k < 8; k += 2)
-            {
-                uint32_t word = (uint32_t)folded[k] | ((uint32_t)folded[k + 1] << 16);
-                h = (h ^ word) * 0x01000193;
-            }
+            folded = _mm_or_si128( v, _mm_and_si128( upper, fold_bit ) );
+            lo = (UINT64)_mm_cvtsi128_si64( folded );
+            hi = (UINT64)_mm_cvtsi128_si64( _mm_srli_si128( folded, 8 ) );
+            h = (h ^ (uint32_t)lo) * 0x01000193;
+            h = (h ^ (uint32_t)(lo >> 32)) * 0x01000193;
+            h = (h ^ (uint32_t)hi) * 0x01000193;
+            h = (h ^ (uint32_t)(hi >> 32)) * 0x01000193;
             i += 8;
         }
     }

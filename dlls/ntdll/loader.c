@@ -37,6 +37,10 @@
 #include "ddk/ntddk.h"
 #include "ddk/wdm.h"
 
+#if defined(__x86_64__) && !defined(__arm64ec__)
+# include <emmintrin.h>
+#endif
+
 WINE_DEFAULT_DEBUG_CHANNEL(module);
 WINE_DECLARE_DEBUG_CHANNEL(relay);
 WINE_DECLARE_DEBUG_CHANNEL(snoop);
@@ -4321,6 +4325,35 @@ static ULONG dll_index_count;
 static BOOL winepath_env_checked;
 static UNICODE_STRING winepath_env;
 
+/* Keep indexed directory names in large arena blocks instead of one heap
+ * allocation per file; directories like system32 can hold thousands of files. */
+#define DLL_NAME_BLOCK_WCHARS 16384
+struct dll_name_block
+{
+    struct dll_name_block *next;
+    ULONG used;
+    WCHAR data[DLL_NAME_BLOCK_WCHARS];
+};
+static struct dll_name_block *dll_name_blocks;
+
+/* Must be called with dll_dir_index_lock held exclusively */
+static WCHAR *dll_name_alloc( ULONG nlen )
+{
+    struct dll_name_block *block = dll_name_blocks;
+    ULONG need = nlen + 1;
+
+    if (!block || block->used + need > DLL_NAME_BLOCK_WCHARS)
+    {
+        block = RtlAllocateHeap( GetProcessHeap(), 0, sizeof(*block) );
+        if (!block) return NULL;
+        block->next = dll_name_blocks;
+        block->used = 0;
+        dll_name_blocks = block;
+    }
+    block->used += need;
+    return block->data + block->used - need;
+}
+
 static inline WCHAR dll_tolower( WCHAR c )
 {
     if (c >= 'A' && c <= 'Z') return c + ('a' - 'A');
@@ -4330,21 +4363,72 @@ static inline WCHAR dll_tolower( WCHAR c )
 
 static ULONG dll_name_hash( const WCHAR *name, ULONG len )
 {
-    ULONG h = 2166136261u, i;
+    ULONG h = 2166136261u, i = 0;
 
-    for (i = 0; i < len; i++)
+#if defined(__x86_64__) && !defined(__arm64ec__)
+    if (len >= 8)
     {
-        h ^= (ULONG)dll_tolower( name[i] );
-        h *= 16777619u;
+        const __m128i zero = _mm_setzero_si128();
+        const __m128i limit = _mm_set1_epi16( 127 );
+        const __m128i upper_a = _mm_set1_epi16( 'A' - 1 );
+        const __m128i upper_z = _mm_set1_epi16( 'Z' + 1 );
+        const __m128i fold_bit = _mm_set1_epi16( 0x20 );
+
+        while (i + 8 <= len)
+        {
+            const __m128i v = _mm_loadu_si128( (const __m128i *)(name + i) );
+            const __m128i nonascii = _mm_subs_epu16( v, limit );
+            __m128i upper, folded;
+            unsigned short chars[8];
+            unsigned int k;
+
+            if (_mm_movemask_epi8( _mm_cmpeq_epi16( nonascii, zero ) ) != 0xffff) break;
+            upper = _mm_and_si128( _mm_cmpgt_epi16( v, upper_a ),
+                                   _mm_cmpgt_epi16( upper_z, v ) );
+            folded = _mm_or_si128( v, _mm_and_si128( upper, fold_bit ) );
+            _mm_storeu_si128( (__m128i *)chars, folded );
+            for (k = 0; k < 8; k++)
+                h = (h ^ (ULONG)chars[k]) * 16777619u;
+            i += 8;
+        }
     }
+#endif
+    for (; i < len; i++)
+        h = (h ^ (ULONG)dll_tolower( name[i] )) * 16777619u;
     return h ? h : 1;
 }
 
 static BOOL dll_name_eq_lower( const WCHAR *a, const WCHAR *b_lower, ULONG len )
 {
-    ULONG i;
+    ULONG i = 0;
 
-    for (i = 0; i < len; i++)
+#if defined(__x86_64__) && !defined(__arm64ec__)
+    if (len >= 8)
+    {
+        const __m128i zero = _mm_setzero_si128();
+        const __m128i limit = _mm_set1_epi16( 127 );
+        const __m128i upper_a = _mm_set1_epi16( 'A' - 1 );
+        const __m128i upper_z = _mm_set1_epi16( 'Z' + 1 );
+        const __m128i fold_bit = _mm_set1_epi16( 0x20 );
+
+        while (i + 8 <= len)
+        {
+            const __m128i va = _mm_loadu_si128( (const __m128i *)(a + i) );
+            const __m128i vb = _mm_loadu_si128( (const __m128i *)(b_lower + i) );
+            const __m128i nonascii = _mm_or_si128( _mm_subs_epu16( va, limit ),
+                                                   _mm_subs_epu16( vb, limit ) );
+            __m128i upper, fa;
+
+            if (_mm_movemask_epi8( _mm_cmpeq_epi16( nonascii, zero ) ) != 0xffff) break;
+            upper = _mm_and_si128( _mm_cmpgt_epi16( va, upper_a ),
+                                   _mm_cmpgt_epi16( upper_z, va ) );
+            fa = _mm_or_si128( va, _mm_and_si128( upper, fold_bit ) );
+            if (_mm_movemask_epi8( _mm_cmpeq_epi16( fa, vb ) ) != 0xffff) return FALSE;
+            i += 8;
+        }
+    }
+#endif
+    for (; i < len; i++)
         if (dll_tolower( a[i] ) != b_lower[i]) return FALSE;
     return TRUE;
 }
@@ -4468,9 +4552,37 @@ static void dll_index_insert( const WCHAR *name, ULONG nlen, ULONGLONG bit )
         idx = (idx + 1) & mask;
     }
 
-    copy = RtlAllocateHeap( GetProcessHeap(), 0, (nlen + 1) * sizeof(WCHAR) );
+    copy = dll_name_alloc( nlen );
     if (!copy) return;
-    for (i = 0; i < nlen; i++) copy[i] = dll_tolower( name[i] );
+#if defined(__x86_64__) && !defined(__arm64ec__)
+    if (nlen >= 8)
+    {
+        const __m128i limit = _mm_set1_epi16( 127 );
+        const __m128i upper_a = _mm_set1_epi16( 'A' - 1 );
+        const __m128i upper_z = _mm_set1_epi16( 'Z' + 1 );
+        const __m128i fold_bit = _mm_set1_epi16( 0x20 );
+        ULONG j = 0;
+
+        while (j + 8 <= nlen)
+        {
+            const __m128i v = _mm_loadu_si128( (const __m128i *)(name + j) );
+            const __m128i nonascii = _mm_subs_epu16( v, limit );
+            __m128i upper, folded;
+
+            if (_mm_movemask_epi8( _mm_cmpeq_epi16( nonascii, _mm_setzero_si128() ) ) != 0xffff) break;
+            upper = _mm_and_si128( _mm_cmpgt_epi16( v, upper_a ),
+                                   _mm_cmpgt_epi16( upper_z, v ) );
+            folded = _mm_or_si128( v, _mm_and_si128( upper, fold_bit ) );
+            _mm_storeu_si128( (__m128i *)(copy + j), folded );
+            j += 8;
+        }
+        i = j;
+    }
+    else i = 0;
+#else
+    i = 0;
+#endif
+    for (; i < nlen; i++) copy[i] = dll_tolower( name[i] );
     copy[nlen] = 0;
 
     dll_index_table[idx].hash = hash;
