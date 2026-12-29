@@ -1177,6 +1177,7 @@
 @ stub -syscall NtUserIsWindowBroadcastingDpiToChildren
 @ stub -syscall NtUserIsWindowDisplayChangeSuppressed
 @ stub -syscall NtUserIsWindowGDIScaledDpiMessageEnabled
+@ stdcall -syscall=0x1604 NtUserIsWindowInDestroy(long)
 @ stdcall -syscall NtUserKillSystemTimer(long long)
 @ stdcall -syscall NtUserKillTimer(long long)
 @ stub -syscall NtUserLW_LoadFonts

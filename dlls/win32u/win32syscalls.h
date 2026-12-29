@@ -1540,7 +1540,8 @@
     SYSCALL_ENTRY( 0x1600, NtUserYieldTask, 0 ) \
     SYSCALL_ENTRY( 0x1601, NtUserZapActiveAndFocus, 0 ) \
     SYSCALL_ENTRY( 0x1602, NtValidateCompositionSurfaceHandle, 0 ) \
-    SYSCALL_ENTRY( 0x1603, NtVisualCaptureBits, 0 )
+    SYSCALL_ENTRY( 0x1603, NtVisualCaptureBits, 0 ) \
+    SYSCALL_ENTRY( 0x1604, NtUserIsWindowInDestroy, 4 )
 #ifdef _WIN64
 #define ALL_SYSCALLS \
     SYSCALL_ENTRY( 0x1000, NtBindCompositionSurface, 0 ) \
@@ -3082,7 +3083,8 @@
     SYSCALL_ENTRY( 0x1600, NtUserYieldTask, 0 ) \
     SYSCALL_ENTRY( 0x1601, NtUserZapActiveAndFocus, 0 ) \
     SYSCALL_ENTRY( 0x1602, NtValidateCompositionSurfaceHandle, 0 ) \
-    SYSCALL_ENTRY( 0x1603, NtVisualCaptureBits, 0 )
+    SYSCALL_ENTRY( 0x1603, NtVisualCaptureBits, 0 ) \
+    SYSCALL_ENTRY( 0x1604, NtUserIsWindowInDestroy, 8 )
 #else
 #define ALL_SYSCALLS ALL_SYSCALLS32
 #endif

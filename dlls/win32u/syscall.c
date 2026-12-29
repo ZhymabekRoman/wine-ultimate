@@ -257,6 +257,7 @@ struct user_thread_info *get_user_thread_info(void)
         info = calloc( 1, sizeof(*info) );
         pthread_setspecific( user_thread_info_key, info );
         list_init( &info->known_pointers );
+        list_init( &info->destroying_windows );
 
         if (teb)
         {

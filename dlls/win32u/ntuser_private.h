@@ -148,6 +148,7 @@ struct user_thread_info
     UINT32                        pointer_frame_id;
     struct opengl_thread_data    *opengl_data;            /* OpenGL private thread data */
     struct list                   known_pointers;         /* list of known pointers */
+    struct list                   destroying_windows;     /* windows currently being destroyed */
 };
 
 extern struct user_thread_info *get_user_thread_info(void);

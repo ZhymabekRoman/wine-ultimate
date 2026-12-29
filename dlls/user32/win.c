@@ -1255,7 +1255,7 @@ BOOL WINAPI IsWindowArranged( HWND hwnd )
 BOOL WINAPI IsWindowInDestroy( HWND hwnd )
 {
     TRACE( "hwnd %p\n", hwnd );
-    return FALSE;
+    return NtUserIsWindowInDestroy( hwnd );
 }
 
 

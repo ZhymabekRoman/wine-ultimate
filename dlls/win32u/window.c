@@ -6979,6 +6979,40 @@ static void free_window_handle( HWND hwnd )
     }
 }
 
+struct destroying_window
+{
+    struct list entry;
+    HWND hwnd;
+};
+
+static void mark_window_destroying( HWND hwnd )
+{
+    struct user_thread_info *thread_info = get_user_thread_info();
+    struct destroying_window *entry;
+
+    if (!hwnd) return;
+    if ((entry = calloc( 1, sizeof(*entry) )))
+    {
+        entry->hwnd = hwnd;
+        list_add_tail( &thread_info->destroying_windows, &entry->entry );
+    }
+}
+
+static void unmark_window_destroying( HWND hwnd )
+{
+    struct user_thread_info *thread_info = get_user_thread_info();
+    struct destroying_window *entry, *next;
+
+    if (!hwnd) return;
+    LIST_FOR_EACH_ENTRY_SAFE( entry, next, &thread_info->destroying_windows, struct destroying_window, entry )
+        if (entry->hwnd == hwnd)
+        {
+            list_remove( &entry->entry );
+            free( entry );
+            return;
+        }
+}
+
 /***********************************************************************
  *           destroy_window
  */
@@ -6993,6 +7027,7 @@ LRESULT destroy_window( HWND hwnd )
 
     TRACE( "%p\n", hwnd );
 
+    mark_window_destroying( hwnd );
     unregister_imm_window( hwnd );
 
     /* free child windows */
@@ -7029,7 +7064,11 @@ LRESULT destroy_window( HWND hwnd )
 
     /* free resources associated with the window */
 
-    if (!(win = get_win_ptr( hwnd )) || win == WND_OTHER_PROCESS) return 0;
+    if (!(win = get_win_ptr( hwnd )) || win == WND_OTHER_PROCESS)
+    {
+        unmark_window_destroying( hwnd );
+        return 0;
+    }
     if ((win->dwStyle & (WS_CHILD | WS_POPUP)) != WS_CHILD)
         menu = get_window_menu( hwnd );
     sys_menu = win->hSysMenu;
@@ -7058,7 +7097,21 @@ LRESULT destroy_window( HWND hwnd )
     user_driver->pDestroyWindow( hwnd );
 
     free_window_handle( hwnd );
+    unmark_window_destroying( hwnd );
     return 0;
+}
+
+/***********************************************************************
+ *           NtUserIsWindowInDestroy (win32u.@)
+ */
+BOOL WINAPI NtUserIsWindowInDestroy( HWND hwnd )
+{
+    struct user_thread_info *thread_info = get_user_thread_info();
+    struct destroying_window *entry;
+
+    LIST_FOR_EACH_ENTRY( entry, &thread_info->destroying_windows, struct destroying_window, entry )
+        if (entry->hwnd == hwnd) return TRUE;
+    return FALSE;
 }
 
 /***********************************************************************

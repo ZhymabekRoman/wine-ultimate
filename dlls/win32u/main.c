@@ -1940,6 +1940,11 @@ BOOL SYSCALL_API NtUserIsMouseInPointerEnabled(void)
     SYSCALL_FUNC( NtUserIsMouseInPointerEnabled );
 }
 
+BOOL SYSCALL_API NtUserIsWindowInDestroy( HWND hwnd )
+{
+    SYSCALL_FUNC( NtUserIsWindowInDestroy );
+}
+
 BOOL SYSCALL_API NtUserKillSystemTimer( HWND hwnd, UINT_PTR id )
 {
     SYSCALL_FUNC( NtUserKillSystemTimer );
