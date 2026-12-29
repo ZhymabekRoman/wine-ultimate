@@ -457,9 +457,22 @@ INT CDECL _wcsicmp_l(const wchar_t *str1, const wchar_t *str2, _locale_t locale)
             b = _mm_or_si128(b, fold);
 
             eq = _mm_cmpeq_epi16(a, b);
-            if (_mm_movemask_epi8(eq) != 0xffff) break;
-
-            if (_mm_movemask_epi8(_mm_cmpeq_epi16(a, zero))) return 0;
+            {
+                unsigned int eqmask = (unsigned int)_mm_movemask_epi8(eq);
+                unsigned int zmask = (unsigned int)_mm_movemask_epi8(_mm_cmpeq_epi16(a, zero));
+                unsigned int stop = ((~eqmask) & 0xffffU) | zmask;
+                if (stop)
+                {
+                    /* Both lanes are ASCII here (hi check above), so the folded
+                     * vectors already hold the exact scalar result character.
+                     * The first mismatch or NUL lane stops the scalar compare. */
+                    unsigned int idx = (unsigned int)__builtin_ctz(stop) >> 1;
+                    unsigned short va[8], vb[8];
+                    _mm_storeu_si128((__m128i *)va, a);
+                    _mm_storeu_si128((__m128i *)vb, b);
+                    return (int)va[idx] - (int)vb[idx];
+                }
+            }
             str1 += 8;
             str2 += 8;
         }

@@ -261,7 +261,35 @@ struct localizedpair {
     WCHAR *locale;
     WCHAR *string;
     size_t len;
+    UINT32 hash;
+    BOOL   hash_valid;
 };
+
+UINT32 localizedstring_hash(const WCHAR *str, BOOL *valid)
+{
+    UINT32 h = 2166136261u;
+    WCHAR c;
+
+    *valid = TRUE;
+    while ((c = *str++))
+    {
+        if (c > 127)
+        {
+            /* Case folding for non-ASCII is locale-dependent; let wcsicmp decide. */
+            *valid = FALSE;
+            return 0;
+        }
+        if (c >= 'A' && c <= 'Z') c += 0x20;
+        h = (h ^ (UINT32)c) * 16777619u;
+    }
+    return h;
+}
+
+static inline void localizedpair_update_metadata(struct localizedpair *pair)
+{
+    pair->len = wcslen(pair->string);
+    pair->hash = localizedstring_hash(pair->string, &pair->hash_valid);
+}
 
 struct localizedstrings
 {
@@ -488,7 +516,7 @@ HRESULT add_localizedstring(IDWriteLocalizedStrings *iface, const WCHAR *locale,
         free(strings->data[count].string);
         return E_OUTOFMEMORY;
     }
-    strings->data[count].len = wcslen(strings->data[count].string);
+    localizedpair_update_metadata(&strings->data[count]);
     wcslwr(strings->data[count].locale);
 
     strings->count++;
@@ -526,6 +554,8 @@ HRESULT clone_localizedstrings(IDWriteLocalizedStrings *iface, IDWriteLocalizedS
         strings_clone->data[i].locale = wcsdup(strings->data[i].locale);
         strings_clone->data[i].string = wcsdup(strings->data[i].string);
         strings_clone->data[i].len = strings->data[i].len;
+        strings_clone->data[i].hash = strings->data[i].hash;
+        strings_clone->data[i].hash_valid = strings->data[i].hash_valid;
     }
 
     *ret = &strings_clone->IDWriteLocalizedStrings_iface;
@@ -544,7 +574,7 @@ void set_en_localizedstring(IDWriteLocalizedStrings *iface, const WCHAR *string)
         {
             free(strings->data[i].string);
             strings->data[i].string = wcsdup(string);
-            if (strings->data[i].string) strings->data[i].len = wcslen(strings->data[i].string);
+            if (strings->data[i].string) localizedpair_update_metadata(&strings->data[i]);
             break;
         }
     }
@@ -570,24 +600,10 @@ unsigned int get_localizedstrings_count(IDWriteLocalizedStrings *iface)
     return strings->count;
 }
 
-BOOL localizedstrings_contains(IDWriteLocalizedStrings *iface, const WCHAR *str)
+static BOOL localizedstrings_contains_impl(IDWriteLocalizedStrings *iface, const WCHAR *str,
+        size_t str_len, UINT32 str_hash, BOOL str_hash_valid, size_t size)
 {
     struct localizedstrings *strings = impl_from_IDWriteLocalizedStrings(iface);
-    size_t str_len = wcslen(str);
-    unsigned int i;
-
-    for (i = 0; i < strings->count; ++i)
-    {
-        if (strings->data[i].len == str_len && !wcsicmp(strings->data[i].string, str)) return TRUE;
-    }
-
-    return FALSE;
-}
-
-BOOL localizedstrings_contains_bounded(IDWriteLocalizedStrings *iface, const WCHAR *str, unsigned int size)
-{
-    struct localizedstrings *strings = impl_from_IDWriteLocalizedStrings(iface);
-    size_t str_len = wcslen(str);
     unsigned int i;
 
     /* Case-insensitive equality implies equal length, so a match can only
@@ -596,11 +612,37 @@ BOOL localizedstrings_contains_bounded(IDWriteLocalizedStrings *iface, const WCH
 
     for (i = 0; i < strings->count; ++i)
     {
-        const WCHAR *value = strings->data[i].string;
-        if (strings->data[i].len == str_len && !wcsicmp(value, str)) return TRUE;
+        const struct localizedpair *pair = &strings->data[i];
+        if (pair->len != str_len) continue;
+        if (pair->hash_valid && str_hash_valid && pair->hash != str_hash) continue;
+        if (!wcsicmp(pair->string, str)) return TRUE;
     }
 
     return FALSE;
+}
+
+BOOL localizedstrings_contains(IDWriteLocalizedStrings *iface, const WCHAR *str)
+{
+    BOOL hash_valid;
+    size_t str_len = wcslen(str);
+    UINT32 str_hash = localizedstring_hash(str, &hash_valid);
+
+    return localizedstrings_contains_impl(iface, str, str_len, str_hash, hash_valid, (size_t)~0);
+}
+
+BOOL localizedstrings_contains_bounded(IDWriteLocalizedStrings *iface, const WCHAR *str, unsigned int size)
+{
+    BOOL hash_valid;
+    size_t str_len = wcslen(str);
+    UINT32 str_hash = localizedstring_hash(str, &hash_valid);
+
+    return localizedstrings_contains_impl(iface, str, str_len, str_hash, hash_valid, size);
+}
+
+BOOL localizedstrings_contains_bounded_query(IDWriteLocalizedStrings *iface, const WCHAR *str,
+        size_t str_len, UINT32 str_hash, BOOL str_hash_valid, unsigned int size)
+{
+    return localizedstrings_contains_impl(iface, str, str_len, str_hash, str_hash_valid, size);
 }
 
 struct collectionloader

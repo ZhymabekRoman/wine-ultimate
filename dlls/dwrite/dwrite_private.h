@@ -332,6 +332,9 @@ extern void    sort_localizedstrings(IDWriteLocalizedStrings*);
 extern unsigned int get_localizedstrings_count(IDWriteLocalizedStrings *strings);
 extern BOOL localizedstrings_contains(IDWriteLocalizedStrings *strings, const WCHAR *str);
 extern BOOL localizedstrings_contains_bounded(IDWriteLocalizedStrings *strings, const WCHAR *str, unsigned int size);
+extern BOOL localizedstrings_contains_bounded_query(IDWriteLocalizedStrings *strings, const WCHAR *str,
+        size_t str_len, UINT32 str_hash, BOOL str_hash_valid, unsigned int size);
+extern UINT32 localizedstring_hash(const WCHAR *str, BOOL *valid);
 extern HRESULT get_system_fontcollection(IDWriteFactory7 *factory, DWRITE_FONT_FAMILY_MODEL family_model,
         IDWriteFontCollection **collection);
 extern HRESULT get_eudc_fontcollection(IDWriteFactory7 *factory, IDWriteFontCollection3 **collection);

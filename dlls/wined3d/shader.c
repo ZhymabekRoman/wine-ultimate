@@ -451,25 +451,10 @@ BOOL string_buffer_resize(struct wined3d_string_buffer *buffer, int rc)
 }
 
 /* Fast path for the common shader formatting patterns: literal text with only
- * plain %s/%u/%d/%x/%c/%% conversions. Anything else (flags, width, precision,
- * length modifiers, unknown conversions) falls back to vsnprintf. */
-static BOOL shader_format_is_simple(const char *format)
-{
-    const char *p = format;
-
-    while (*p)
-    {
-        if (*p++ != '%') continue;
-        if (*p == '%' || *p == 's' || *p == 'u' || *p == 'd' || *p == 'x' || *p == 'c')
-        {
-            p++;
-            continue;
-        }
-        return FALSE;
-    }
-    return TRUE;
-}
-
+ * plain %s/%u/%d/%x/%c/%% conversions. Validation happens while emitting (the
+ * arguments are consumed through a va_copy, so anything else -- flags, width,
+ * precision, length modifiers, unknown conversions -- falls back to vsnprintf
+ * without consuming the caller's arguments). */
 static unsigned int shader_format_digits(char *buf, unsigned int value, unsigned int base)
 {
     unsigned int n = 0;
@@ -486,7 +471,9 @@ static int shader_format_simple(char *out, unsigned int cap, const char *format,
 {
     unsigned int total = 0;
     const char *p = format;
+    va_list fast_args;
 
+    va_copy(fast_args, args);
 #define EMIT_CHAR(ch) do { char emit_ch = (ch); if (total < cap) out[total] = emit_ch; total++; } while (0)
     while (*p)
     {
@@ -501,6 +488,11 @@ static int shader_format_simple(char *out, unsigned int cap, const char *format,
             continue;
         }
         spec = *++p;
+        if (!spec)
+        {
+            va_end(fast_args);
+            return -1;
+        }
         p++;
         switch (spec)
         {
@@ -508,25 +500,25 @@ static int shader_format_simple(char *out, unsigned int cap, const char *format,
             EMIT_CHAR('%');
             break;
         case 's':
-            str = va_arg(args, const char *);
+            str = va_arg(fast_args, const char *);
             if (!str) str = "(null)";
             while (*str) EMIT_CHAR(*str++);
             break;
         case 'c':
-            EMIT_CHAR((char)va_arg(args, int));
+            EMIT_CHAR((char)va_arg(fast_args, int));
             break;
         case 'u':
-            value = va_arg(args, unsigned int);
+            value = va_arg(fast_args, unsigned int);
             n = shader_format_digits(digits, value, 10);
             while (n--) EMIT_CHAR(digits[n]);
             break;
         case 'x':
-            value = va_arg(args, unsigned int);
+            value = va_arg(fast_args, unsigned int);
             n = shader_format_digits(digits, value, 16);
             while (n--) EMIT_CHAR(digits[n]);
             break;
         case 'd':
-            sv = va_arg(args, int);
+            sv = va_arg(fast_args, int);
             if (sv < 0)
             {
                 EMIT_CHAR('-');
@@ -536,9 +528,13 @@ static int shader_format_simple(char *out, unsigned int cap, const char *format,
             n = shader_format_digits(digits, value, 10);
             while (n--) EMIT_CHAR(digits[n]);
             break;
+        default:
+            va_end(fast_args);
+            return -1;
         }
     }
 #undef EMIT_CHAR
+    va_end(fast_args);
     if (total < cap) out[total] = '\0';
     return (int)total;
 }
@@ -549,13 +545,16 @@ int shader_vaddline(struct wined3d_string_buffer *buffer, const char *format, va
     int rc;
 
     rem = buffer->buffer_size - buffer->content_size;
-    if (buffer->buffer && format && shader_format_is_simple(format))
+    if (buffer->buffer && format)
     {
         rc = shader_format_simple(&buffer->buffer[buffer->content_size], rem, format, args);
-        if ((unsigned int)rc >= rem)
-            return rc;
-        buffer->content_size += rc;
-        return 0;
+        if (rc >= 0)
+        {
+            if ((unsigned int)rc >= rem)
+                return rc;
+            buffer->content_size += rc;
+            return 0;
+        }
     }
 
     rc = vsnprintf(&buffer->buffer[buffer->content_size], rem, format, args);

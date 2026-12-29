@@ -3427,16 +3427,18 @@ static void collection_family_cache_clear(struct dwrite_fontcollection *collecti
     collection->family_cache_next = 0;
 }
 
-static inline UINT32 family_name_hash(const WCHAR *name)
+static inline UINT32 family_name_hash(const WCHAR *name, BOOL *ascii_valid)
 {
     UINT32 h = 2166136261u;
 
+    *ascii_valid = TRUE;
     while (*name)
     {
         WCHAR c = *name++;
         /* Fold ASCII case so equal names hash equally; non-ASCII folding is
          * left to the wcsicmp verification below (a hash miss is only slower). */
-        if (c >= 'A' && c <= 'Z') c += 0x20;
+        if (c > 127) *ascii_valid = FALSE;
+        else if (c >= 'A' && c <= 'Z') c += 0x20;
         h = (h ^ (UINT32)c) * 16777619u;
     }
 
@@ -3446,7 +3448,10 @@ static inline UINT32 family_name_hash(const WCHAR *name)
 static UINT32 collection_find_family(struct dwrite_fontcollection *collection, const WCHAR *name)
 {
     UINT32 result = ~0u;
-    UINT32 name_hash = family_name_hash(name);
+    BOOL hash_valid;
+    UINT32 name_hash = family_name_hash(name, &hash_valid);
+    UINT32 query_hash = name_hash;
+    size_t name_len = wcslen(name);
     size_t i;
 
     for (i = 0; i < DW_FAMILY_CACHE_SIZE; ++i)
@@ -3459,7 +3464,8 @@ static UINT32 collection_find_family(struct dwrite_fontcollection *collection, c
 
     for (i = 0; i < collection->count; ++i)
     {
-        if (localizedstrings_contains_bounded(collection->family_data[i]->familyname, name, 255))
+        if (localizedstrings_contains_bounded_query(collection->family_data[i]->familyname,
+                name, name_len, query_hash, hash_valid, 255))
         {
             result = i;
             break;
