@@ -38,6 +38,9 @@
 #include <stdio.h>
 #include <limits.h>
 #include <unistd.h>
+#if defined(__x86_64__) && !defined(__arm64ec__)
+# include <emmintrin.h>
+#endif
 #ifdef HAVE_MNTENT_H
 #include <mntent.h>
 #endif
@@ -4645,6 +4648,37 @@ static inline uint32_t path_cache_hash( const WCHAR *str, unsigned int len, HAND
     uint32_t h = 0x811c9dc5; /* FNV-1a 32-bit offset */
     unsigned int i = 0;
 
+#if defined(__x86_64__) && !defined(__arm64ec__)
+    if (len >= 8)
+    {
+        const __m128i zero = _mm_setzero_si128();
+        const __m128i limit = _mm_set1_epi16( 127 );
+        const __m128i upper_a = _mm_set1_epi16( 'A' - 1 );
+        const __m128i upper_z = _mm_set1_epi16( 'Z' + 1 );
+        const __m128i fold_bit = _mm_set1_epi16( 0x20 );
+
+        while (i + 8 <= len)
+        {
+            const __m128i v = _mm_loadu_si128( (const __m128i *)(str + i) );
+            const __m128i nonascii = _mm_subs_epu16( v, limit );
+            __m128i upper;
+            unsigned short folded[8];
+            unsigned int k;
+
+            /* Non-ASCII blocks fall back to the scalar Unicode downcase path. */
+            if (_mm_movemask_epi8( _mm_cmpeq_epi16( nonascii, zero ) ) != 0xffff) break;
+
+            upper = _mm_and_si128( _mm_cmpgt_epi16( v, upper_a ), _mm_cmpgt_epi16( upper_z, v ) );
+            _mm_storeu_si128( (__m128i *)folded, _mm_or_si128( v, _mm_and_si128( upper, fold_bit ) ) );
+            for (k = 0; k < 8; k += 2)
+            {
+                uint32_t word = (uint32_t)folded[k] | ((uint32_t)folded[k + 1] << 16);
+                h = (h ^ word) * 0x01000193;
+            }
+            i += 8;
+        }
+    }
+#endif
     /* Fold two downcased UTF-16 units into one 32-bit FNV step: half the serial
      * multiplies of the per-byte loop. Any case-insensitively equal name still
      * produces the same folded word sequence, so the cache key stays exact. */

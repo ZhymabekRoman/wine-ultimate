@@ -490,6 +490,8 @@ static inline WCHAR *towstr( const char *str )
 
 #define towupper(c)     win32u_towupper(c)
 #define wcsdup(s)       win32u_wcsdup(s)
+#undef wcslen
+#define wcslen(s)       win32u_wcslen(s)
 
 static inline void ascii_to_unicode( WCHAR *dst, const char *src, size_t len )
 {
