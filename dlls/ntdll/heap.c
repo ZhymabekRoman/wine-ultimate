@@ -2062,15 +2062,16 @@ static void heap_thread_detach_bin_groups( struct heap *heap )
     }
 }
 
-#define MAG_NUM_CLASSES   60
 #define MAG_MAX_COUNT     64
 #define MAG_FLUSH_COUNT   32
 #define MAG_MAX_SIZE      8192
-#define MAG_MAX_USABLE    (MAG_MAX_SIZE + 16)
+#define MAG_MAX_USABLE    (ROUND_SIZE( MAG_MAX_SIZE + sizeof(struct block), BLOCK_ALIGN - 1 ) - sizeof(struct block))
+#define MAG_MIN_USABLE    (HEAP_MIN_BLOCK_SIZE - sizeof(struct block))
+#define MAG_NUM_CLASSES   (((MAG_MAX_USABLE - MAG_MIN_USABLE) / BLOCK_ALIGN) + 1)
 
 /* Larger blocks (>= 2048 usable) are capped tighter so the per-thread cache
  * does not retain megabytes while still absorbing the common reload buffers. */
-#define MAG_LARGE_CLASS_FIRST 11
+#define MAG_LARGE_CLASS_FIRST (((2048 - MAG_MIN_USABLE) + BLOCK_ALIGN - 1) / BLOCK_ALIGN)
 #define MAG_LARGE_MAX_COUNT   16
 #define MAG_LARGE_FLUSH_COUNT 8
 
@@ -2108,12 +2109,9 @@ static inline SIZE_T mag_usable_for_size( SIZE_T size )
 
 static inline int mag_usable_to_class( SIZE_T usable )
 {
-    if (usable < 32 || usable > MAG_MAX_USABLE) return -1;
-    if (usable >= 2048) return 11 + (int)((usable - 2048) / 128);
-    if (usable >= 768) return (usable >= 1536) ? 10 : ((usable >= 1024) ? 9 : 8);
-    if (usable >= 256) return (usable >= 512) ? 7 : (usable >= 384) ? 6 : 5;
-    if (usable >= 128) return (usable >= 192) ? 4 : 3;
-    return (usable >= 96) ? 2 : (usable >= 64) ? 1 : 0;
+    if (usable < MAG_MIN_USABLE || usable > MAG_MAX_USABLE ||
+        ((usable - MAG_MIN_USABLE) & (BLOCK_ALIGN - 1))) return -1;
+    return (int)((usable - MAG_MIN_USABLE) / BLOCK_ALIGN);
 }
 
 static void heap_free_to_backend( struct heap *heap, void *ptr )
@@ -2224,18 +2222,15 @@ void *WINAPI DECLSPEC_HOTPATCH RtlAllocateHeap( HANDLE handle, ULONG flags, SIZE
             if (cls >= 0)
             {
                 struct heap_mag_bucket *bucket = &cache->buckets[cls];
-                struct heap_mag_entry *prev = NULL, *entry;
+                struct heap_mag_entry *entry = bucket->head;
 
-                for (entry = bucket->head; entry; prev = entry, entry = entry->next)
+                if (entry)
                 {
                     struct block *block = (struct block *)entry - 1;
-                    SIZE_T block_usable = (SIZE_T)block->block_size * BLOCK_ALIGN - sizeof(*block);
 
-                    if (block_usable < usable) continue;
-                    if (prev) prev->next = entry->next;
-                    else bucket->head = entry->next;
+                    bucket->head = entry->next;
                     bucket->count--;
-                    block->tail_size = (UINT)block_usable - size;
+                    block->tail_size = (UINT)(usable - size);
                     if (flags & HEAP_ZERO_MEMORY) memset( entry, 0, ROUND_SIZE( size, sizeof(void *) - 1 ) );
                     TRACE( "handle %p, flags %#lx, size %#Ix, return %p (mag).\n", handle, flags, size, entry );
                     return entry;

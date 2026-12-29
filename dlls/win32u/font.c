@@ -105,6 +105,7 @@ struct gdi_font_face
     UINT          version;
     UINT          flags;                 /* ADDFONT flags */
     BOOL          scalable;
+    BOOL          packed_strings;
     struct bitmap_font_size    size;     /* set if face is a bitmap */
     struct gdi_font_family    *family;
     struct gdi_font_enum_data *cached_enum_data;
@@ -620,23 +621,48 @@ static void get_fonts_win_dir_path( const WCHAR *file, WCHAR *path )
     if (file) lstrcatW( path, file );
 }
 
-static WCHAR *get_nt_path( const WCHAR *path )
+static SIZE_T get_nt_path_chars( const WCHAR *path )
 {
-    WCHAR *ret;
+    SIZE_T len = wcslen( path ) + 1;
 
+    if (path[0] && path[1] == ':')
+        return len + ARRAY_SIZE(nt_prefixW);
+    if (path[0] == '\\' && len < 3)
+        return 4;
+    return len;
+}
+
+static WCHAR *copy_nt_path( WCHAR *ret, const WCHAR *path )
+{
     if (path[0] && path[1] == ':')
     {
         SIZE_T len = wcslen( path ) + 1;
-        ret = malloc( (len + ARRAY_SIZE(nt_prefixW)) * sizeof(WCHAR) );
-        if (!ret) return NULL;
         memcpy( ret, nt_prefixW, sizeof(nt_prefixW) );
         memcpy( ret + ARRAY_SIZE(nt_prefixW), path, len * sizeof(WCHAR) );
+        return ret + ARRAY_SIZE(nt_prefixW) + len;
     }
-    else
     {
-        ret = wcsdup( path );
-        if (ret[0] == '\\') ret[1] = '?';
+        SIZE_T len = wcslen( path ) + 1;
+        memcpy( ret, path, len * sizeof(WCHAR) );
+        if (ret[0] == '\\')
+        {
+            ret[1] = '?';
+            if (len == 2)
+            {
+                ret[2] = 0;
+                return ret + 3;
+            }
+        }
+        return ret + len;
     }
+}
+
+static WCHAR *get_nt_path( const WCHAR *path )
+{
+    WCHAR *ret = malloc( get_nt_path_chars( path ) * sizeof(WCHAR) );
+
+    if (!ret) return NULL;
+    copy_nt_path( ret, path );
     return ret;
 }
 
@@ -1382,9 +1408,12 @@ static void release_face( struct gdi_font_face *face )
     }
     if (face_is_in_full_name_tree( face ))
         remove_face_from_full_name_hash( face );
-    free( face->file );
-    free( face->style_name );
-    free( face->full_name );
+    if (!face->packed_strings)
+    {
+        free( face->file );
+        free( face->style_name );
+        free( face->full_name );
+    }
     free( face->cached_enum_data );
     free( face );
 }
@@ -1516,11 +1545,34 @@ static struct gdi_font_face *create_face( struct gdi_font_family *family, const 
                                           DWORD ntmflags, DWORD weight, DWORD version, DWORD flags,
                                           const struct bitmap_font_size *size )
 {
-    struct gdi_font_face *face = calloc( 1, sizeof(*face) );
+    struct gdi_font_face *face;
+    SIZE_T style_chars, full_chars, file_chars = 0, total, offset;
+    WCHAR *cursor, *style_dst, *full_dst, *file_dst = NULL;
 
+    style_chars = wcslen( style ) + 1;
+    full_chars = wcslen( fullname ) + 1;
+    if (file) file_chars = get_nt_path_chars( file );
+    offset = (sizeof(*face) + sizeof(WCHAR) - 1) & ~(sizeof(WCHAR) - 1);
+    total = offset + (style_chars + full_chars + file_chars) * sizeof(WCHAR);
+    if (!(face = malloc( total ))) return NULL;
+    memset( face, 0, sizeof(*face) );
+    cursor = (WCHAR *)((char *)face + offset);
+    style_dst = cursor;
+    memcpy( style_dst, style, style_chars * sizeof(WCHAR) );
+    cursor += style_chars;
+    full_dst = cursor;
+    memcpy( full_dst, fullname, full_chars * sizeof(WCHAR) );
+    cursor += full_chars;
+    if (file)
+    {
+        file_dst = cursor;
+        copy_nt_path( file_dst, file );
+    }
+
+    face->packed_strings = TRUE;
     face->refcount   = 1;
-    face->style_name = wcsdup( style );
-    face->full_name  = wcsdup( fullname );
+    face->style_name = style_dst;
+    face->full_name  = full_dst;
     face->face_index = index;
     face->fs         = fs;
     face->ntmFlags   = ntmflags;
@@ -1529,7 +1581,7 @@ static struct gdi_font_face *create_face( struct gdi_font_family *family, const 
     face->flags      = flags;
     face->data_ptr   = data_ptr;
     face->data_size  = data_size;
-    if (file) face->file = get_nt_path( file );
+    if (file) face->file = file_dst;
     if (size) face->size = *size;
     else face->scalable = TRUE;
     if (insert_face_in_family_list( face, family )) return face;
