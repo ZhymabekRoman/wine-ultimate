@@ -260,6 +260,7 @@ static HRESULT create_renderingparams(float gamma, float contrast, float graysca
 struct localizedpair {
     WCHAR *locale;
     WCHAR *string;
+    size_t len;
 };
 
 struct localizedstrings
@@ -487,6 +488,7 @@ HRESULT add_localizedstring(IDWriteLocalizedStrings *iface, const WCHAR *locale,
         free(strings->data[count].string);
         return E_OUTOFMEMORY;
     }
+    strings->data[count].len = wcslen(strings->data[count].string);
     wcslwr(strings->data[count].locale);
 
     strings->count++;
@@ -523,6 +525,7 @@ HRESULT clone_localizedstrings(IDWriteLocalizedStrings *iface, IDWriteLocalizedS
     {
         strings_clone->data[i].locale = wcsdup(strings->data[i].locale);
         strings_clone->data[i].string = wcsdup(strings->data[i].string);
+        strings_clone->data[i].len = strings->data[i].len;
     }
 
     *ret = &strings_clone->IDWriteLocalizedStrings_iface;
@@ -541,6 +544,7 @@ void set_en_localizedstring(IDWriteLocalizedStrings *iface, const WCHAR *string)
         {
             free(strings->data[i].string);
             strings->data[i].string = wcsdup(string);
+            if (strings->data[i].string) strings->data[i].len = wcslen(strings->data[i].string);
             break;
         }
     }
@@ -569,11 +573,12 @@ unsigned int get_localizedstrings_count(IDWriteLocalizedStrings *iface)
 BOOL localizedstrings_contains(IDWriteLocalizedStrings *iface, const WCHAR *str)
 {
     struct localizedstrings *strings = impl_from_IDWriteLocalizedStrings(iface);
+    size_t str_len = wcslen(str);
     unsigned int i;
 
     for (i = 0; i < strings->count; ++i)
     {
-        if (!wcsicmp(strings->data[i].string, str)) return TRUE;
+        if (strings->data[i].len == str_len && !wcsicmp(strings->data[i].string, str)) return TRUE;
     }
 
     return FALSE;
@@ -582,12 +587,17 @@ BOOL localizedstrings_contains(IDWriteLocalizedStrings *iface, const WCHAR *str)
 BOOL localizedstrings_contains_bounded(IDWriteLocalizedStrings *iface, const WCHAR *str, unsigned int size)
 {
     struct localizedstrings *strings = impl_from_IDWriteLocalizedStrings(iface);
+    size_t str_len = wcslen(str);
     unsigned int i;
+
+    /* Case-insensitive equality implies equal length, so a match can only
+     * satisfy wcslen(value) < size when the query string itself does. */
+    if (str_len >= size) return FALSE;
 
     for (i = 0; i < strings->count; ++i)
     {
         const WCHAR *value = strings->data[i].string;
-        if (!wcsicmp(value, str) && wcslen(value) < size) return TRUE;
+        if (strings->data[i].len == str_len && !wcsicmp(value, str)) return TRUE;
     }
 
     return FALSE;

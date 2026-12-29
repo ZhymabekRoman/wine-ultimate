@@ -414,13 +414,66 @@ INT CDECL _wcsicmp_l(const wchar_t *str1, const wchar_t *str2, _locale_t locale)
 
     if(!locinfo->lc_handle[LC_CTYPE])
     {
-        do
+        int prefix;
+
+        /* Handle short strings and early mismatches with the scalar loop;
+         * only try the vector loop after four equal (ASCII-folded) chars. */
+        for (prefix = 0; prefix < 4; prefix++)
         {
             c1 = *str1++;
             if(c1 >= 'A' && c1 <= 'Z') c1 += 'a' - 'A';
             c2 = *str2++;
             if(c2 >= 'A' && c2 <= 'Z') c2 += 'a' - 'A';
-        } while(c1 && (c1 == c2));
+            if (!c1 || c1 != c2) return c1 - c2;
+        }
+#if defined(__x86_64__) && !defined(__arm64ec__)
+        for (;;)
+        {
+            __m128i a, b, zero, hi, gt, lt, fold, eq;
+            const wchar_t *s1 = str1, *s2 = str2;
+
+            /* Stay inside the current page so the unaligned 16-byte loads cannot
+             * fault past the NUL. Over-reading within the page is harmless; any
+             * NUL lane terminates the loop below. */
+            if (((ULONG_PTR)s1 & 0xfff) > 0xff0 || ((ULONG_PTR)s2 & 0xfff) > 0xff0) break;
+
+            zero = _mm_setzero_si128();
+            a = _mm_loadu_si128((const __m128i *)s1);
+            b = _mm_loadu_si128((const __m128i *)s2);
+
+            /* Any non-ASCII lane falls back to the scalar loop. */
+            hi = _mm_or_si128(_mm_subs_epu16(a, _mm_set1_epi16(0x7f)),
+                              _mm_subs_epu16(b, _mm_set1_epi16(0x7f)));
+            if (_mm_movemask_epi8(_mm_cmpeq_epi16(hi, zero)) != 0xffff) break;
+
+            gt = _mm_cmpgt_epi16(a, _mm_set1_epi16('A' - 1));
+            lt = _mm_cmpgt_epi16(_mm_set1_epi16('Z' + 1), a);
+            fold = _mm_and_si128(_mm_and_si128(gt, lt), _mm_set1_epi16(0x20));
+            a = _mm_or_si128(a, fold);
+
+            gt = _mm_cmpgt_epi16(b, _mm_set1_epi16('A' - 1));
+            lt = _mm_cmpgt_epi16(_mm_set1_epi16('Z' + 1), b);
+            fold = _mm_and_si128(_mm_and_si128(gt, lt), _mm_set1_epi16(0x20));
+            b = _mm_or_si128(b, fold);
+
+            eq = _mm_cmpeq_epi16(a, b);
+            if (_mm_movemask_epi8(eq) != 0xffff) break;
+
+            if (_mm_movemask_epi8(_mm_cmpeq_epi16(a, zero))) return 0;
+            str1 += 8;
+            str2 += 8;
+        }
+#endif
+        {
+            do
+            {
+                c1 = *str1++;
+                if(c1 >= 'A' && c1 <= 'Z') c1 += 'a' - 'A';
+                c2 = *str2++;
+                if(c2 >= 'A' && c2 <= 'Z') c2 += 'a' - 'A';
+            } while(c1 && (c1 == c2));
+            return c1 - c2;
+        }
     }
     else
     {

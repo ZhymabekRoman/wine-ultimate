@@ -360,6 +360,7 @@ struct dwrite_fontcollection
     struct
     {
         WCHAR *name;
+        UINT32 hash;
         UINT32 index;
     } family_cache[DW_FAMILY_CACHE_SIZE];
     unsigned int family_cache_next;
@@ -3426,14 +3427,32 @@ static void collection_family_cache_clear(struct dwrite_fontcollection *collecti
     collection->family_cache_next = 0;
 }
 
+static inline UINT32 family_name_hash(const WCHAR *name)
+{
+    UINT32 h = 2166136261u;
+
+    while (*name)
+    {
+        WCHAR c = *name++;
+        /* Fold ASCII case so equal names hash equally; non-ASCII folding is
+         * left to the wcsicmp verification below (a hash miss is only slower). */
+        if (c >= 'A' && c <= 'Z') c += 0x20;
+        h = (h ^ (UINT32)c) * 16777619u;
+    }
+
+    return h;
+}
+
 static UINT32 collection_find_family(struct dwrite_fontcollection *collection, const WCHAR *name)
 {
     UINT32 result = ~0u;
+    UINT32 name_hash = family_name_hash(name);
     size_t i;
 
     for (i = 0; i < DW_FAMILY_CACHE_SIZE; ++i)
     {
         if (collection->family_cache[i].name
+                && collection->family_cache[i].hash == name_hash
                 && !wcsicmp(collection->family_cache[i].name, name))
             return collection->family_cache[i].index;
     }
@@ -3455,6 +3474,7 @@ static UINT32 collection_find_family(struct dwrite_fontcollection *collection, c
         {
             free(collection->family_cache[slot].name);
             collection->family_cache[slot].name = cached_name;
+            collection->family_cache[slot].hash = name_hash;
             collection->family_cache[slot].index = result;
         }
     }

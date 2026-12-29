@@ -8125,6 +8125,7 @@ struct file_iocp_entry
 };
 
 static struct file_iocp_entry file_iocp_cache[FILE_IOCP_CACHE_BUCKETS * FILE_IOCP_CACHE_WAYS];
+static uint64_t file_iocp_valid_mask[(FILE_IOCP_CACHE_BUCKETS * FILE_IOCP_CACHE_WAYS) / 64];
 static unsigned int file_iocp_valid_count;
 static pthread_mutex_t file_iocp_mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -8158,7 +8159,12 @@ static void file_iocp_set( HANDLE handle, HANDLE iocp_port, ULONG_PTR ckey )
     empty->iocp_port = iocp_port;
     empty->ckey = ckey;
     empty->comp_flags = 0;
-    if (!empty->valid) file_iocp_valid_count++;
+    if (!empty->valid)
+    {
+        unsigned int idx = empty - file_iocp_cache;
+        file_iocp_valid_count++;
+        file_iocp_valid_mask[idx >> 6] |= 1ULL << (idx & 63);
+    }
     empty->valid = 1;
     pthread_mutex_unlock( &file_iocp_mutex );
 }
@@ -8186,7 +8192,12 @@ static void file_iocp_set_flags( HANDLE handle, uint32_t flags )
     empty->iocp_port = NULL;
     empty->ckey = 0;
     empty->comp_flags = flags;
-    if (!empty->valid) file_iocp_valid_count++;
+    if (!empty->valid)
+    {
+        unsigned int idx = empty - file_iocp_cache;
+        file_iocp_valid_count++;
+        file_iocp_valid_mask[idx >> 6] |= 1ULL << (idx & 63);
+    }
     empty->valid = 1;
     pthread_mutex_unlock( &file_iocp_mutex );
 }
@@ -8214,7 +8225,7 @@ static void file_iocp_get( HANDLE handle, HANDLE *iocp_port, ULONG_PTR *ckey )
 
 static void file_iocp_remove( HANDLE handle )
 {
-    unsigned int i;
+    unsigned int w;
 
     pthread_mutex_lock( &file_iocp_mutex );
     if (!file_iocp_valid_count)
@@ -8222,13 +8233,22 @@ static void file_iocp_remove( HANDLE handle )
         pthread_mutex_unlock( &file_iocp_mutex );
         return;
     }
-    for (i = 0; i < FILE_IOCP_CACHE_BUCKETS * FILE_IOCP_CACHE_WAYS; i++)
+    for (w = 0; w < sizeof(file_iocp_valid_mask) / sizeof(file_iocp_valid_mask[0]); w++)
     {
-        if (file_iocp_cache[i].valid &&
-            (file_iocp_cache[i].handle == handle || file_iocp_cache[i].iocp_port == handle))
+        uint64_t m = file_iocp_valid_mask[w];
+
+        while (m)
         {
-            file_iocp_cache[i].valid = 0;
-            file_iocp_valid_count--;
+            unsigned int i = w * 64 + __builtin_ctzll(m);
+            struct file_iocp_entry *e = &file_iocp_cache[i];
+
+            if (e->valid && (e->handle == handle || e->iocp_port == handle))
+            {
+                e->valid = 0;
+                file_iocp_valid_mask[w] &= ~(1ULL << (i & 63));
+                file_iocp_valid_count--;
+            }
+            m &= m - 1;
         }
     }
     pthread_mutex_unlock( &file_iocp_mutex );
@@ -8325,17 +8345,23 @@ void wine_uring_drain_nonblocking(void)
 
 BOOL wine_uring_has_pending_iocp( HANDLE iocp_port )
 {
-    int i;
+    unsigned int w;
     if (!__atomic_load_n( &g_async_uring.inflight, __ATOMIC_ACQUIRE )) return FALSE;
     pthread_mutex_lock( &g_async_uring.lock );
-    for (i = 0; i < WINE_URING_ASYNC_ENTRIES; i++)
+    for (w = 0; w < WINE_URING_ASYNC_ENTRIES / 64; w++)
     {
-        if (g_async_uring.reqs[i].in_use &&
-            g_async_uring.reqs[i].cvalue != 0 &&
-            (g_async_uring.reqs[i].iocp_port == iocp_port || g_async_uring.reqs[i].iocp_port == NULL))
+        uint64_t used = ~g_async_uring.free_mask[w];
+        while (used)
         {
-            pthread_mutex_unlock( &g_async_uring.lock );
-            return TRUE;
+            int i = w * 64 + __builtin_ctzll(used);
+            if (g_async_uring.reqs[i].in_use &&
+                g_async_uring.reqs[i].cvalue != 0 &&
+                (g_async_uring.reqs[i].iocp_port == iocp_port || g_async_uring.reqs[i].iocp_port == NULL))
+            {
+                pthread_mutex_unlock( &g_async_uring.lock );
+                return TRUE;
+            }
+            used &= used - 1;
         }
     }
     pthread_mutex_unlock( &g_async_uring.lock );
@@ -8344,16 +8370,22 @@ BOOL wine_uring_has_pending_iocp( HANDLE iocp_port )
 
 BOOL wine_uring_has_pending_event( HANDLE event )
 {
-    int i;
+    unsigned int w;
     if (!event || !__atomic_load_n( &g_async_uring.inflight, __ATOMIC_ACQUIRE )) return FALSE;
     pthread_mutex_lock( &g_async_uring.lock );
-    for (i = 0; i < WINE_URING_ASYNC_ENTRIES; i++)
+    for (w = 0; w < WINE_URING_ASYNC_ENTRIES / 64; w++)
     {
-        if (g_async_uring.reqs[i].in_use &&
-            (g_async_uring.reqs[i].event == event || g_async_uring.reqs[i].handle == event))
+        uint64_t used = ~g_async_uring.free_mask[w];
+        while (used)
         {
-            pthread_mutex_unlock( &g_async_uring.lock );
-            return TRUE;
+            int i = w * 64 + __builtin_ctzll(used);
+            if (g_async_uring.reqs[i].in_use &&
+                (g_async_uring.reqs[i].event == event || g_async_uring.reqs[i].handle == event))
+            {
+                pthread_mutex_unlock( &g_async_uring.lock );
+                return TRUE;
+            }
+            used &= used - 1;
         }
     }
     pthread_mutex_unlock( &g_async_uring.lock );
@@ -8362,16 +8394,22 @@ BOOL wine_uring_has_pending_event( HANDLE event )
 
 static BOOL wine_uring_has_pending_handle( HANDLE handle )
 {
-    int i;
+    unsigned int w;
     if (!__atomic_load_n( &g_async_uring.inflight, __ATOMIC_ACQUIRE )) return FALSE;
     pthread_mutex_lock( &g_async_uring.lock );
-    for (i = 0; i < WINE_URING_ASYNC_ENTRIES; i++)
+    for (w = 0; w < WINE_URING_ASYNC_ENTRIES / 64; w++)
     {
-        if (g_async_uring.reqs[i].in_use &&
-            (g_async_uring.reqs[i].handle == handle || g_async_uring.reqs[i].iocp_port == handle))
+        uint64_t used = ~g_async_uring.free_mask[w];
+        while (used)
         {
-            pthread_mutex_unlock( &g_async_uring.lock );
-            return TRUE;
+            int i = w * 64 + __builtin_ctzll(used);
+            if (g_async_uring.reqs[i].in_use &&
+                (g_async_uring.reqs[i].handle == handle || g_async_uring.reqs[i].iocp_port == handle))
+            {
+                pthread_mutex_unlock( &g_async_uring.lock );
+                return TRUE;
+            }
+            used &= used - 1;
         }
     }
     pthread_mutex_unlock( &g_async_uring.lock );
