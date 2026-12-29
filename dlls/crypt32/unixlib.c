@@ -775,17 +775,28 @@ static inline int decodeBase64Byte(char c)
 
 static BOOL base64_to_cert( const char *str )
 {
-    DWORD i, valid, out, hasPadding;
-    BYTE block[4], *data;
+    DWORD len, i, valid = 0, out = 0, hasPadding = 0;
+    BYTE block[4], *data, *tmp;
 
-    for (i = valid = out = hasPadding = 0; str[i]; i++)
+    len = strlen( str );
+    if (!(tmp = malloc( len ? len : 1 ))) return FALSE;
+
+    for (i = 0; i < len; i++)
     {
         int d = decodeBase64Byte( str[i] );
-        if (d == BASE64_DECODE_INVALID) return FALSE;
+        if (d == BASE64_DECODE_INVALID)
+        {
+            free( tmp );
+            return FALSE;
+        }
         if (d == BASE64_DECODE_WHITESPACE) continue;
 
         /* When padding starts, data is not acceptable */
-        if (hasPadding && d != BASE64_DECODE_PADDING) return FALSE;
+        if (hasPadding && d != BASE64_DECODE_PADDING)
+        {
+            free( tmp );
+            return FALSE;
+        }
 
         /* Padding after a full block (like "VVVV=") is ok and stops decoding */
         if (d == BASE64_DECODE_PADDING && (valid & 3) == 0) break;
@@ -799,36 +810,37 @@ static BOOL base64_to_cert( const char *str )
             continue;
         }
 
-        /* out is incremented in the 4-char block as follows: "1-23" */
-        if ((valid & 3) != 2) out++;
-    }
-    /* Fail if the block has bad padding; omitting padding is fine */
-    if ((valid & 3) != 0 && hasPadding) return FALSE;
-
-    if (!(data = add_cert( out ))) return FALSE;
-    for (i = valid = out = 0; str[i]; i++)
-    {
-        int d = decodeBase64Byte( str[i] );
-        if (d == BASE64_DECODE_WHITESPACE) continue;
-        if (d == BASE64_DECODE_PADDING) break;
-        block[valid & 3] = d;
-        valid += 1;
+        block[(valid - 1) & 3] = d;
         switch (valid & 3)
         {
         case 1:
-            data[out++] = (block[0] << 2);
+            tmp[out++] = (block[0] << 2);
             break;
         case 2:
-            data[out-1] = (block[0] << 2) | (block[1] >> 4);
+            tmp[out-1] = (block[0] << 2) | (block[1] >> 4);
             break;
         case 3:
-            data[out++] = (block[1] << 4) | (block[2] >> 2);
+            tmp[out++] = (block[1] << 4) | (block[2] >> 2);
             break;
         case 0:
-            data[out++] = (block[2] << 6) | (block[3] >> 0);
+            tmp[out++] = (block[2] << 6) | (block[3] >> 0);
             break;
         }
     }
+    /* Fail if the block has bad padding; omitting padding is fine */
+    if ((valid & 3) != 0 && hasPadding)
+    {
+        free( tmp );
+        return FALSE;
+    }
+
+    if (!(data = add_cert( out )))
+    {
+        free( tmp );
+        return FALSE;
+    }
+    memcpy( data, tmp, out );
+    free( tmp );
     return TRUE;
 }
 

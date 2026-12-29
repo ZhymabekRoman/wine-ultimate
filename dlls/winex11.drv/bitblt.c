@@ -1823,11 +1823,15 @@ static BOOL x11drv_surface_flush( struct window_surface *window_surface, const R
     else if (alpha_bits)
     {
         int x, y, stride = ximage->bytes_per_line / sizeof(ULONG);
-        ULONG *ptr = (ULONG *)dst + dirty->top * stride;
+        int width = dirty->right - dirty->left;
 
-        for (y = dirty->top; y < dirty->bottom; y++, ptr += stride)
-            for (x = dirty->left; x < dirty->right; x++)
-                ptr[x] |= alpha_bits;
+        if (width > 0)
+        {
+            ULONG *ptr = (ULONG *)dst + dirty->top * stride + dirty->left;
+            for (y = dirty->top; y < dirty->bottom; y++, ptr += stride)
+                for (x = 0; x < width; x++)
+                    ptr[x] |= alpha_bits;
+        }
     }
 
     if (shape_changed)

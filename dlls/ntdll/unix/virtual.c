@@ -3270,7 +3270,26 @@ static IMAGE_BASE_RELOCATION *process_relocation_block( char *page, IMAGE_BASE_R
     count = (rel->SizeOfBlock - sizeof(*rel)) / sizeof(USHORT);
 
     /* DIR64 entries dominate PE/PE64 relocation blocks (and ABSOLUTE padding
-     * is rare); process DIR64 pairs directly with two independent loads/adds. */
+     * is rare); process DIR64 quads then pairs directly with independent loads. */
+    while (count >= 4)
+    {
+        USHORT entry0 = reloc[0], entry1 = reloc[1], entry2 = reloc[2], entry3 = reloc[3];
+
+        if (__builtin_expect( (entry0 >> 12) == IMAGE_REL_BASED_DIR64 &&
+                              (entry1 >> 12) == IMAGE_REL_BASED_DIR64 &&
+                              (entry2 >> 12) == IMAGE_REL_BASED_DIR64 &&
+                              (entry3 >> 12) == IMAGE_REL_BASED_DIR64, 1 ))
+        {
+            *(INT64 *)(page + (entry0 & 0xfff)) += delta;
+            *(INT64 *)(page + (entry1 & 0xfff)) += delta;
+            *(INT64 *)(page + (entry2 & 0xfff)) += delta;
+            *(INT64 *)(page + (entry3 & 0xfff)) += delta;
+            reloc += 4;
+            count -= 4;
+            continue;
+        }
+        break;
+    }
     while (count >= 2)
     {
         USHORT entry0 = reloc[0], entry1 = reloc[1];
