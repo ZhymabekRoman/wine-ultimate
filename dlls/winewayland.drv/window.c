@@ -244,6 +244,9 @@ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *dat
         break;
     }
 
+    if (role == WAYLAND_SURFACE_ROLE_TOPLEVEL)
+        wayland_surface_activate(surface);
+
     /* Size/position changes affect the effective pointer constraint, so update
      * it as needed. */
     if (data->hwnd == NtUserGetForegroundWindow()) reapply_cursor_clipping();

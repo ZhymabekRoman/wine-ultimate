@@ -41,6 +41,7 @@
 #include "pointer-warp-v1-client-protocol.h"
 #include "alpha-modifier-v1-client-protocol.h"
 #include "ext-background-effect-v1-client-protocol.h"
+#include "xdg-activation-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "color-management-v1-client-protocol.h"
 
@@ -192,6 +193,7 @@ struct wayland
     struct wp_alpha_modifier_v1 *wp_alpha_modifier_v1;
     struct ext_background_effect_manager_v1 *ext_background_effect_manager_v1;
     BOOL background_blur_supported;
+    struct xdg_activation_v1 *xdg_activation_v1;
     struct wp_color_manager_v1 *wp_color_manager_v1;
     struct wayland_seat seat;
     struct wayland_keyboard keyboard;
@@ -324,6 +326,8 @@ struct wayland_surface
     BOOL frame_pending;
     BOOL opaque_set;
     BOOL opaque;
+    struct xdg_activation_token_v1 *activation_token;
+    BOOL activation_attempted;
 
     struct wayland_surface_config pending, requested, processing, current;
     BOOL resizing;
@@ -383,6 +387,7 @@ void wayland_surface_set_opacity(struct wayland_surface *surface, BYTE alpha, UI
 void wayland_surface_set_opaque(struct wayland_surface *surface, BOOL opaque);
 void wayland_surface_request_frame(struct wayland_surface *surface);
 BOOL wayland_surface_frame_pending(HWND hwnd);
+void wayland_surface_activate(struct wayland_surface *surface);
 
 static inline BOOL wayland_surface_is_toplevel(struct wayland_surface *surface)
 {

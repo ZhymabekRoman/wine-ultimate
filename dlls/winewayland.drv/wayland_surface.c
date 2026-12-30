@@ -409,6 +409,74 @@ static const struct wp_fractional_scale_v1_listener wp_fractional_scale_listener
  *
  * Creates a role-less wayland surface.
  */
+static void activation_token_handle_done(void *private,
+                                         struct xdg_activation_token_v1 *token,
+                                         const char *token_str)
+{
+    struct wayland_surface *surface = private;
+
+    TRACE("surface=%p token=%d\n", surface, token_str && *token_str);
+
+    if (surface->activation_token == token)
+    {
+        if (process_wayland.xdg_activation_v1 && surface->wl_surface &&
+            token_str && *token_str)
+            xdg_activation_v1_activate(process_wayland.xdg_activation_v1,
+                                       token_str, surface->wl_surface);
+        xdg_activation_token_v1_destroy(token);
+        surface->activation_token = NULL;
+    }
+}
+
+static const struct xdg_activation_token_v1_listener activation_token_listener =
+{
+    activation_token_handle_done
+};
+
+void wayland_surface_activate(struct wayland_surface *surface)
+{
+    static BOOL startup_token_used;
+    const char *env_token;
+    struct xdg_activation_token_v1 *token;
+    struct wl_seat *seat = NULL;
+    uint32_t serial;
+
+    if (!process_wayland.xdg_activation_v1 || !surface->wl_surface ||
+        surface->activation_token || surface->activation_attempted)
+        return;
+
+    env_token = getenv("XDG_ACTIVATION_TOKEN");
+    if (env_token && *env_token && !startup_token_used)
+    {
+        startup_token_used = TRUE;
+        surface->activation_attempted = TRUE;
+        TRACE("surface=%p activating with startup token\n", surface);
+        xdg_activation_v1_activate(process_wayland.xdg_activation_v1,
+                                   env_token, surface->wl_surface);
+        wl_display_flush(process_wayland.wl_display);
+        return;
+    }
+
+    serial = InterlockedCompareExchange(&process_wayland.input_serial, 0, 0);
+    if (!serial) return;
+
+    pthread_mutex_lock(&process_wayland.seat.mutex);
+    seat = process_wayland.seat.wl_seat;
+    if (seat && (token = xdg_activation_v1_get_activation_token(process_wayland.xdg_activation_v1)))
+    {
+        surface->activation_token = token;
+        surface->activation_attempted = TRUE;
+        xdg_activation_token_v1_add_listener(token, &activation_token_listener, surface);
+        xdg_activation_token_v1_set_serial(token, serial, seat);
+        xdg_activation_token_v1_set_surface(token, surface->wl_surface);
+        if (process_name) xdg_activation_token_v1_set_app_id(token, process_name);
+        xdg_activation_token_v1_commit(token);
+        TRACE("surface=%p requested activation token serial=%u\n", surface, serial);
+        wl_display_flush(process_wayland.wl_display);
+    }
+    pthread_mutex_unlock(&process_wayland.seat.mutex);
+}
+
 static void wayland_frame_handle_done(void *private, struct wl_callback *callback, uint32_t time)
 {
     struct wayland_win_data *data;
@@ -864,6 +932,13 @@ void wayland_surface_clear_role(struct wayland_surface *surface)
         surface->frame_callback = NULL;
     }
     surface->frame_pending = FALSE;
+
+    if (surface->activation_token)
+    {
+        xdg_activation_token_v1_destroy(surface->activation_token);
+        surface->activation_token = NULL;
+    }
+    surface->activation_attempted = FALSE;
 
     if (surface->wp_fractional_scale_v1)
     {
