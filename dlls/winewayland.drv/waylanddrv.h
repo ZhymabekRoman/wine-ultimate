@@ -72,6 +72,7 @@ enum wayland_window_message
     WM_WAYLAND_INIT_DISPLAY_DEVICES = WM_WINE_FIRST_DRIVER_MSG,
     WM_WAYLAND_CONFIGURE,
     WM_WAYLAND_SET_FOREGROUND,
+    WM_WAYLAND_FRAME,
 };
 
 enum wayland_surface_config_state
@@ -319,6 +320,8 @@ struct wayland_surface
     };
     struct wp_alpha_modifier_surface_v1 *wp_alpha_modifier_surface_v1;
     struct ext_background_effect_surface_v1 *background_effect;
+    struct wl_callback *frame_callback;
+    BOOL frame_pending;
 
     struct wayland_surface_config pending, requested, processing, current;
     BOOL resizing;
@@ -372,6 +375,8 @@ void wayland_surface_set_title(struct wayland_surface *surface, LPCWSTR title);
 void wayland_surface_assign_icon(struct wayland_surface *surface);
 void wayland_surface_set_icon_buffer(struct wayland_surface *surface, UINT type, const ICONINFO *ii);
 void wayland_surface_set_opacity(struct wayland_surface *surface, BYTE alpha, UINT flags);
+void wayland_surface_request_frame(struct wayland_surface *surface);
+BOOL wayland_surface_frame_pending(HWND hwnd);
 
 static inline BOOL wayland_surface_is_toplevel(struct wayland_surface *surface)
 {

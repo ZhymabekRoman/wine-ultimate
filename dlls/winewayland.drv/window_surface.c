@@ -380,6 +380,15 @@ static BOOL wayland_window_surface_flush(struct window_surface *window_surface, 
     HRGN copy_from_window_region;
     uint32_t buffer_format;
 
+    /* Pace SHM presentation to the compositor: until the previous committed
+     * frame's wl_surface.frame callback fires, keep damage pending in the
+     * window surface and coalesce intermediate paints into the next frame. */
+    if (wayland_surface_frame_pending(window_surface->hwnd))
+    {
+        TRACE("frame callback pending for hwnd=%p, deferring flush\n", window_surface->hwnd);
+        return FALSE;
+    }
+
     surface_damage_region = NtGdiCreateRectRgn(rect->left + dirty->left, rect->top + dirty->top,
                                                rect->left + dirty->right, rect->top + dirty->bottom);
     if (!surface_damage_region)

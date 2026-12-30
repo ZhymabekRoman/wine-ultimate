@@ -687,6 +687,14 @@ LRESULT WAYLAND_WindowMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_WAYLAND_SET_FOREGROUND:
         NtUserSetForegroundWindowInternal(hwnd);
         return 0;
+    case WM_WAYLAND_FRAME:
+    {
+        RECT empty = {0};
+        /* Retry any window surface flush deferred while the previous Wayland
+         * frame callback was pending, without adding new dirty bounds. */
+        NtUserExposeWindowSurface(hwnd, 0, &empty);
+        return 0;
+    }
     default:
         FIXME("got window msg %x hwnd %p wp %lx lp %lx\n", msg, hwnd, (long)wp, lp);
         return 0;
@@ -910,6 +918,9 @@ BOOL set_window_surface_contents(HWND hwnd, struct wayland_shm_buffer *shm_buffe
     {
         if (wayland_surface_reconfigure(wayland_surface))
         {
+            /* Request the compositor frame callback before the commit so the
+             * next window surface flush waits until this frame is presented. */
+            wayland_surface_request_frame(wayland_surface);
             wayland_surface_attach_shm(wayland_surface, shm_buffer, damage_region);
             wl_surface_commit(wayland_surface->wl_surface);
             committed = TRUE;

@@ -347,6 +347,68 @@ static const struct wp_fractional_scale_v1_listener wp_fractional_scale_listener
  *
  * Creates a role-less wayland surface.
  */
+static void wayland_frame_handle_done(void *private, struct wl_callback *callback, uint32_t time)
+{
+    struct wayland_win_data *data;
+    struct wayland_surface *surface;
+    HWND hwnd = private;
+    BOOL notify = FALSE;
+
+    if ((data = wayland_win_data_get(hwnd)))
+    {
+        if ((surface = data->wayland_surface) && surface->frame_callback == callback)
+        {
+            surface->frame_callback = NULL;
+            surface->frame_pending = FALSE;
+            notify = TRUE;
+        }
+        wayland_win_data_release(data);
+    }
+
+    wl_callback_destroy(callback);
+
+    if (notify)
+    {
+        TRACE("hwnd=%p frame done time=%u\n", hwnd, time);
+        NtUserPostMessage(hwnd, WM_WAYLAND_FRAME, 0, 0);
+    }
+}
+
+static const struct wl_callback_listener wayland_frame_listener =
+{
+    wayland_frame_handle_done
+};
+
+void wayland_surface_request_frame(struct wayland_surface *surface)
+{
+    if (surface->frame_callback)
+    {
+        wl_callback_destroy(surface->frame_callback);
+        surface->frame_callback = NULL;
+    }
+    surface->frame_pending = FALSE;
+    if (!surface->wl_surface) return;
+
+    surface->frame_callback = wl_surface_frame(surface->wl_surface);
+    if (!surface->frame_callback) return;
+    wl_callback_add_listener(surface->frame_callback, &wayland_frame_listener, surface->hwnd);
+    surface->frame_pending = TRUE;
+}
+
+BOOL wayland_surface_frame_pending(HWND hwnd)
+{
+    struct wayland_win_data *data;
+    struct wayland_surface *surface;
+    BOOL pending = FALSE;
+
+    if ((data = wayland_win_data_get(hwnd)))
+    {
+        if ((surface = data->wayland_surface)) pending = surface->frame_pending;
+        wayland_win_data_release(data);
+    }
+    return pending;
+}
+
 struct wayland_surface *wayland_surface_create(HWND hwnd)
 {
     struct wayland_surface *surface;
@@ -732,6 +794,13 @@ void wayland_surface_clear_role(struct wayland_surface *surface)
     TRACE("surface=%p\n", surface);
 
     /* some objects are shared between several roles */
+
+    if (surface->frame_callback)
+    {
+        wl_callback_destroy(surface->frame_callback);
+        surface->frame_callback = NULL;
+    }
+    surface->frame_pending = FALSE;
 
     if (surface->wp_fractional_scale_v1)
     {
