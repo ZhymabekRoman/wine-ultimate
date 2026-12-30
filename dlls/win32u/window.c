@@ -6516,6 +6516,7 @@ static BOOL show_window( HWND hwnd, INT cmd )
     {
     case SW_HIDE:
         if (!was_visible) goto done;
+        NtUserShowOwnedPopups( hwnd, FALSE );
         show_flag = FALSE;
         swp |= SWP_HIDEWINDOW | SWP_NOSIZE | SWP_NOMOVE;
         if (style & WS_CHILD) swp |= SWP_NOACTIVATE | SWP_NOZORDER;
@@ -6533,19 +6534,25 @@ static BOOL show_window( HWND hwnd, INT cmd )
         break;
 
     case SW_SHOWMAXIMIZED: /* same as SW_MAXIMIZE */
-        if (!was_visible) swp |= SWP_SHOWWINDOW;
+        if (!was_visible)
+        {
+            NtUserShowOwnedPopups( hwnd, TRUE );
+            swp |= SWP_SHOWWINDOW;
+        }
         swp |= SWP_FRAMECHANGED;
         swp |= window_min_maximize( hwnd, SW_MAXIMIZE, &newPos );
         if ((style & WS_MAXIMIZE) && was_visible) goto done;
         break;
 
     case SW_SHOWNA:
+        if (!was_visible) NtUserShowOwnedPopups( hwnd, TRUE );
         swp |= SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOMOVE;
         if (style & WS_CHILD) swp |= SWP_NOZORDER;
         break;
 
     case SW_SHOW:
         if (was_visible) goto done;
+        NtUserShowOwnedPopups( hwnd, TRUE );
         swp |= SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOMOVE;
         if (style & WS_CHILD) swp |= SWP_NOACTIVATE | SWP_NOZORDER;
         break;
@@ -6557,7 +6564,11 @@ static BOOL show_window( HWND hwnd, INT cmd )
         /* fall through */
     case SW_SHOWNORMAL:  /* same as SW_NORMAL: */
     case SW_SHOWDEFAULT: /* FIXME: should have its own handler */
-        if (!was_visible) swp |= SWP_SHOWWINDOW;
+        if (!was_visible)
+        {
+            NtUserShowOwnedPopups( hwnd, TRUE );
+            swp |= SWP_SHOWWINDOW;
+        }
         if (style & (WS_MINIMIZE | WS_MAXIMIZE))
         {
             swp |= SWP_FRAMECHANGED;
@@ -6741,21 +6752,37 @@ BOOL WINAPI NtUserShowOwnedPopups( HWND owner, BOOL show )
         if (win_owner != owner && (!win_owner || NtUserGetAncestor( win_owner, GA_ROOT ) != owner)) continue;
         if (show)
         {
-            if (win_get_flags( win_array[count] ) & WIN_NEEDS_SHOW_OWNEDPOPUP)
+            BOOL needs_show = (win_get_flags( win_array[count] ) & WIN_NEEDS_SHOW_OWNEDPOPUP) != 0;
+
+            if (needs_show)
+            {
                 /* In Windows, ShowOwnedPopups(TRUE) generates
                  * WM_SHOWWINDOW messages with SW_PARENTOPENING,
                  * regardless of the state of the owner
                  */
                 send_message( win_array[count], WM_SHOWWINDOW, SW_SHOWNORMAL, SW_PARENTOPENING );
+                /* Native popup window procedures may handle WM_SHOWWINDOW
+                 * without calling DefWindowProc, which is where Wine's
+                 * normal ShowOwnedPopups path hides/shows the window. Force
+                 * the owned popup to match the owner's visibility state. */
+                if (!(get_window_long( win_array[count], GWL_STYLE ) & WS_VISIBLE))
+                    NtUserShowWindow( win_array[count], SW_SHOWNOACTIVATE );
+                win_set_flags( win_array[count], 0, WIN_NEEDS_SHOW_OWNEDPOPUP );
+            }
         }
         else
         {
             if (get_window_long( win_array[count], GWL_STYLE ) & WS_VISIBLE)
+            {
                 /* In Windows, ShowOwnedPopups(FALSE) generates
                  * WM_SHOWWINDOW messages with SW_PARENTCLOSING,
                  * regardless of the state of the owner
                  */
+                win_set_flags( win_array[count], WIN_NEEDS_SHOW_OWNEDPOPUP, 0 );
                 send_message( win_array[count], WM_SHOWWINDOW, SW_HIDE, SW_PARENTCLOSING );
+                if (get_window_long( win_array[count], GWL_STYLE ) & WS_VISIBLE)
+                    NtUserShowWindow( win_array[count], SW_HIDE );
+            }
         }
     }
 
