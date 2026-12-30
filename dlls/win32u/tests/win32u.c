@@ -3380,6 +3380,9 @@ void test_NtUserGetPointerDeviceRects( const char *arg )
 
 static HWND owned_popup_owner;
 static BOOL owned_popup_owner_ready;
+static BOOL owned_popup_parents_ready;
+static UINT owned_popup_parent_opening_count;
+static UINT owned_popup_parent_closing_count;
 
 static LRESULT WINAPI owned_popup_proc( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam )
 {
@@ -3388,18 +3391,38 @@ static LRESULT WINAPI owned_popup_proc( HWND hwnd, UINT msg, WPARAM wparam, LPAR
      * WM_SHOWWINDOW(SW_PARENTCLOSING) reaching DefWindowProc. */
     if (msg == WM_SHOWWINDOW)
     {
-        if (wparam == SW_SHOWNORMAL && lparam == SW_PARENTOPENING && owned_popup_owner)
-            owned_popup_owner_ready = IsWindowVisible( owned_popup_owner ) &&
-                !(GetWindowLongW( owned_popup_owner, GWL_STYLE ) & WS_MINIMIZE);
+        HWND parent = GetWindow( hwnd, GW_OWNER );
+
+        if (wparam == SW_SHOWNORMAL && lparam == SW_PARENTOPENING)
+        {
+            owned_popup_parent_opening_count++;
+            if (parent && owned_popup_owner)
+            {
+                BOOL ready = IsWindowVisible( parent ) &&
+                    !(GetWindowLongW( parent, GWL_STYLE ) & WS_MINIMIZE);
+                if (!ready) owned_popup_parents_ready = FALSE;
+                if (parent == owned_popup_owner) owned_popup_owner_ready = ready;
+            }
+        }
+        if (wparam == SW_HIDE && lparam == SW_PARENTCLOSING)
+            owned_popup_parent_closing_count++;
         return 0;
     }
     return DefWindowProcW( hwnd, msg, wparam, lparam );
 }
 
+static void reset_owned_popup_message_state(void)
+{
+    owned_popup_owner_ready = FALSE;
+    owned_popup_parents_ready = TRUE;
+    owned_popup_parent_opening_count = 0;
+    owned_popup_parent_closing_count = 0;
+}
+
 static void test_owned_popup_visibility(void)
 {
     WNDCLASSW owner_cls = {0}, popup_cls = {0};
-    HWND owner, popup;
+    HWND owner, popup, nested = NULL;
 
     owner_cls.lpfnWndProc = DefWindowProcW;
     owner_cls.hInstance = GetModuleHandleW( NULL );
@@ -3416,35 +3439,122 @@ static void test_owned_popup_visibility(void)
     popup = CreateWindowExW( WS_EX_TOOLWINDOW, popup_cls.lpszClassName, L"popup",
             WS_POPUP | WS_VISIBLE, 60, 60, 120, 60, owner, NULL,
             popup_cls.hInstance, NULL );
-    ok( owner && popup, "Failed to create owned popup windows.\n" );
-    if (!owner || !popup) goto done;
+    nested = CreateWindowExW( WS_EX_TOOLWINDOW, popup_cls.lpszClassName, L"nested",
+            WS_POPUP | WS_VISIBLE, 80, 80, 90, 50, popup, NULL,
+            popup_cls.hInstance, NULL );
+    ok( owner && popup && nested, "Failed to create owned popup windows.\n" );
+    if (!owner || !popup || !nested) goto done;
     owned_popup_owner = owner;
 
     ok( GetWindow( popup, GW_OWNER ) == owner, "Popup owner mismatch.\n" );
+    ok( GetWindow( nested, GW_OWNER ) == popup, "Nested popup owner mismatch.\n" );
     ok( IsWindowVisible( popup ), "Owned popup should be visible initially.\n" );
+    ok( IsWindowVisible( nested ), "Nested owned popup should be visible initially.\n" );
 
+    reset_owned_popup_message_state();
     ShowWindow( owner, SW_MINIMIZE );
     ok( !IsWindowVisible( popup ), "Owned popup must hide when owner minimizes.\n" );
     ok( !(GetWindowLongW( popup, GWL_STYLE ) & WS_VISIBLE),
             "Owned popup WS_VISIBLE must clear when owner minimizes.\n" );
+    ok( !IsWindowVisible( nested ), "Nested popup must hide when top owner minimizes.\n" );
+    ok( owned_popup_parent_closing_count >= 2,
+            "Owned popups must receive WM_SHOWWINDOW(SW_PARENTCLOSING), got %u.\n",
+            owned_popup_parent_closing_count );
 
-    owned_popup_owner_ready = FALSE;
+    reset_owned_popup_message_state();
     ShowWindow( owner, SW_RESTORE );
     ok( IsWindowVisible( popup ), "Owned popup must restore with owner.\n" );
     ok( (GetWindowLongW( popup, GWL_STYLE ) & WS_VISIBLE),
             "Owned popup WS_VISIBLE must restore with owner.\n" );
+    ok( IsWindowVisible( nested ), "Nested popup must restore with owner.\n" );
     ok( owned_popup_owner_ready, "Owner must be visible and restored before owned popup show.\n" );
+    ok( owned_popup_parents_ready, "Popup owners must be visible before nested popups show.\n" );
+    ok( owned_popup_parent_opening_count >= 2,
+            "Owned popups must receive WM_SHOWWINDOW(SW_PARENTOPENING), got %u.\n",
+            owned_popup_parent_opening_count );
 
+    reset_owned_popup_message_state();
     ShowWindow( owner, SW_HIDE );
     ok( !IsWindowVisible( popup ), "Owned popup must hide when owner hides.\n" );
+    ok( !IsWindowVisible( nested ), "Nested popup must hide when owner hides.\n" );
+    ok( owned_popup_parent_closing_count >= 2,
+            "Owned popups must receive SW_PARENTCLOSING on owner hide, got %u.\n",
+            owned_popup_parent_closing_count );
 
+    reset_owned_popup_message_state();
     ShowWindow( owner, SW_SHOW );
     ok( IsWindowVisible( popup ), "Owned popup must show with owner.\n" );
+    ok( IsWindowVisible( nested ), "Nested popup must show with owner.\n" );
+    ok( owned_popup_owner_ready && owned_popup_parents_ready,
+            "Owners must be ready before owned popups show.\n" );
+
+done:
+    if (nested) DestroyWindow( nested );
+    if (popup) DestroyWindow( popup );
+    if (owner) DestroyWindow( owner );
+    owned_popup_owner = NULL;
+    UnregisterClassW( popup_cls.lpszClassName, popup_cls.hInstance );
+    UnregisterClassW( owner_cls.lpszClassName, owner_cls.hInstance );
+}
+
+static void test_owned_popup_defwndproc_visibility(void)
+{
+    WNDCLASSW owner_cls = {0}, popup_cls = {0};
+    HWND owner, popup;
+
+    owner_cls.lpfnWndProc = DefWindowProcW;
+    owner_cls.hInstance = GetModuleHandleW( NULL );
+    owner_cls.lpszClassName = L"WineTestOwnedOwnerDef";
+    popup_cls.lpfnWndProc = DefWindowProcW;
+    popup_cls.hInstance = owner_cls.hInstance;
+    popup_cls.lpszClassName = L"WineTestOwnedPopupDef";
+    ok( RegisterClassW( &owner_cls ), "RegisterClassW failed: %lu\n", GetLastError() );
+    ok( RegisterClassW( &popup_cls ), "RegisterClassW failed: %lu\n", GetLastError() );
+
+    owner = CreateWindowExW( WS_EX_APPWINDOW, owner_cls.lpszClassName, L"owner",
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE, 20, 20, 220, 160, NULL, NULL,
+            owner_cls.hInstance, NULL );
+    popup = CreateWindowExW( WS_EX_TOOLWINDOW, popup_cls.lpszClassName, L"popup",
+            WS_POPUP | WS_VISIBLE, 40, 40, 100, 50, owner, NULL,
+            popup_cls.hInstance, NULL );
+    ok( owner && popup, "Failed to create DefWindowProc owned popup windows.\n" );
+    if (!owner || !popup) goto done;
+    ok( GetWindow( popup, GW_OWNER ) == owner, "Popup owner mismatch.\n" );
+    ok( IsWindowVisible( popup ), "Owned DefWindowProc popup should be visible initially.\n" );
+
+    ShowWindow( owner, SW_MINIMIZE );
+    ok( !IsWindowVisible( popup ), "DefWindowProc owned popup must hide on owner minimize.\n" );
+    ok( !(GetWindowLongW( popup, GWL_STYLE ) & WS_VISIBLE),
+            "DefWindowProc owned popup WS_VISIBLE must clear on minimize.\n" );
+
+    ShowWindow( owner, SW_RESTORE );
+    ok( IsWindowVisible( popup ), "DefWindowProc owned popup must restore with owner.\n" );
+
+    ShowWindow( owner, SW_HIDE );
+    ok( !IsWindowVisible( popup ), "DefWindowProc owned popup must hide with owner.\n" );
+
+    ShowWindow( owner, SW_SHOW );
+    ok( IsWindowVisible( popup ), "DefWindowProc owned popup must show with owner.\n" );
+
+    ShowWindow( owner, SW_SHOWNA );
+    ok( IsWindowVisible( popup ), "DefWindowProc owned popup must remain visible after SW_SHOWNA.\n" );
+
+    ShowWindow( owner, SW_HIDE );
+    ok( !IsWindowVisible( popup ), "Owned popup must hide before SW_SHOWNA from hidden owner.\n" );
+    ShowWindow( owner, SW_SHOWNA );
+    ok( IsWindowVisible( owner ), "Owner must be visible after SW_SHOWNA from hidden.\n" );
+    ok( IsWindowVisible( popup ), "Owned popup must show after SW_SHOWNA from hidden owner.\n" );
+
+    ShowWindow( owner, SW_HIDE );
+    ok( !IsWindowVisible( popup ), "Owned popup must hide before SW_SHOWMAXIMIZED from hidden owner.\n" );
+    ShowWindow( owner, SW_SHOWMAXIMIZED );
+    ok( IsWindowVisible( owner ) && (GetWindowLongW( owner, GWL_STYLE ) & WS_MAXIMIZE),
+            "Owner must be visible and maximized after SW_SHOWMAXIMIZED from hidden.\n" );
+    ok( IsWindowVisible( popup ), "Owned popup must show after SW_SHOWMAXIMIZED from hidden owner.\n" );
 
 done:
     if (popup) DestroyWindow( popup );
     if (owner) DestroyWindow( owner );
-    owned_popup_owner = NULL;
     UnregisterClassW( popup_cls.lpszClassName, popup_cls.hInstance );
     UnregisterClassW( owner_cls.lpszClassName, owner_cls.hInstance );
 }
@@ -3497,6 +3607,7 @@ START_TEST(win32u)
     test_class();
     test_NtUserAlterWindowStyle();
     test_owned_popup_visibility();
+    test_owned_popup_defwndproc_visibility();
     test_NtUserCreateInputContext();
     test_NtUserBuildHimcList();
     test_NtUserBuildHwndList();
