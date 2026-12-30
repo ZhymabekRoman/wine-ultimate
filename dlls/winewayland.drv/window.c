@@ -177,16 +177,22 @@ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *dat
     struct wayland_surface *surface;
     enum wayland_surface_role role;
     BOOL visible;
+    DWORD style = NtUserGetWindowLongW(data->hwnd, GWL_STYLE);
     DWORD exstyle = NtUserGetWindowLongW(data->hwnd, GWL_EXSTYLE);
+    HWND owner = NtUserGetWindowRelative(data->hwnd, GW_OWNER);
     struct wl_region *input_region;
 
     TRACE("hwnd=%p\n", data->hwnd);
 
-    visible = ((NtUserGetWindowLongW(data->hwnd, GWL_STYLE) & WS_VISIBLE) == WS_VISIBLE) &&
+    visible = ((style & WS_VISIBLE) == WS_VISIBLE) &&
                (!(exstyle & WS_EX_LAYERED) || data->layered_attribs_set);
 
     if (!visible) role = WAYLAND_SURFACE_ROLE_NONE;
-    else if (owner_surface) role = WAYLAND_SURFACE_ROLE_SUBSURFACE;
+    else if (owner_surface && (style & WS_POPUP) &&
+             (style & WS_CAPTION) != WS_CAPTION && owner &&
+             wayland_surface_is_toplevel(owner_surface))
+        role = WAYLAND_SURFACE_ROLE_POPUP;
+    else if (!data->managed && owner_surface) role = WAYLAND_SURFACE_ROLE_SUBSURFACE;
     else role = WAYLAND_SURFACE_ROLE_TOPLEVEL;
 
     /* we can temporarily clear the role of a surface but cannot assign a different one after it's set */
@@ -202,6 +208,8 @@ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *dat
 
     if (!(surface = data->wayland_surface) && !(surface = wayland_surface_create(data->hwnd))) return FALSE;
 
+    wayland_win_data_get_config(data, &surface->window);
+
     /* Pass through mouse events for layered, transparent windows, to match
      * Windows behavior. */
     input_region = ((exstyle & WS_EX_TRANSPARENT) && (exstyle & WS_EX_LAYERED)) ?
@@ -212,7 +220,8 @@ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *dat
 
     /* If the window is a visible toplevel make it a wayland
      * xdg_toplevel. Otherwise keep it role-less to avoid polluting the
-     * compositor with empty xdg_toplevels. */
+     * compositor with empty xdg_toplevels. Owned popups use xdg_popup when
+     * their owner is a toplevel, and fall back to a subsurface otherwise. */
     switch (role)
     {
     case WAYLAND_SURFACE_ROLE_NONE:
@@ -224,9 +233,10 @@ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *dat
     case WAYLAND_SURFACE_ROLE_SUBSURFACE:
         wayland_surface_make_subsurface(surface, owner_surface);
         break;
+    case WAYLAND_SURFACE_ROLE_POPUP:
+        wayland_surface_make_popup(surface, owner_surface);
+        break;
     }
-
-    wayland_win_data_get_config(data, &surface->window);
 
     /* Size/position changes affect the effective pointer constraint, so update
      * it as needed. */
@@ -308,6 +318,9 @@ static void wayland_win_data_update_wayland_state(struct wayland_win_data *data)
          * we use the config fields to mark them as updated. */
         surface->processing.serial = 1;
         surface->processing.processed = TRUE;
+        break;
+    case WAYLAND_SURFACE_ROLE_POPUP:
+        TRACE("hwnd=%p popup owner=%p\n", surface->hwnd, surface->owner_hwnd);
         break;
     }
 
@@ -434,7 +447,7 @@ BOOL WAYLAND_WindowPosChanging(HWND hwnd, UINT swp_flags, BOOL shaped, const str
 void WAYLAND_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT swp_flags,
                               const struct window_rects *new_rects, struct window_surface *surface)
 {
-    HWND owner = NtUserGetAncestor(hwnd, GA_ROOT);
+    HWND owner = NtUserGetWindowRelative(hwnd, GW_OWNER);
     struct wayland_surface *owner_surface;
     struct wayland_win_data *data, *owner_data;
     BOOL managed, fullscreen = swp_flags & WINE_SWP_FULLSCREEN;
@@ -444,7 +457,10 @@ void WAYLAND_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UIN
     /* Get the managed state with win_data unlocked, as is_window_managed
      * may need to query win_data information about other HWNDs and thus
      * acquire the lock itself internally. */
-    if (!(managed = is_window_managed(hwnd, swp_flags, fullscreen)) && surface) owner = owner_hint;
+    if (!(managed = is_window_managed(hwnd, swp_flags, fullscreen)) && surface && !owner)
+        owner = owner_hint;
+    if (owner) owner = NtUserGetAncestor(owner, GA_ROOT);
+    else owner = NtUserGetAncestor(hwnd, GA_ROOT);
 
     if (!(data = wayland_win_data_get(hwnd))) return;
     owner_data = owner && owner != hwnd ? wayland_win_data_get(owner) : NULL;
@@ -492,9 +508,25 @@ static void wayland_configure_window(HWND hwnd)
         return;
     }
 
+    if (wayland_surface_is_popup(surface))
+    {
+        if (!surface->requested.serial)
+        {
+            TRACE("popup configure already handled, returning\n");
+            wayland_win_data_release(data);
+            return;
+        }
+        surface->processing = surface->requested;
+        memset(&surface->requested, 0, sizeof(surface->requested));
+        surface->processing.processed = TRUE;
+        wayland_win_data_release(data);
+        NtUserExposeWindowSurface(hwnd, 0, NULL);
+        return;
+    }
+
     if (!wayland_surface_is_toplevel(surface))
     {
-        TRACE("missing xdg_toplevel, returning\n");
+        TRACE("missing xdg_toplevel/xdg_popup, returning\n");
         wayland_win_data_release(data);
         return;
     }

@@ -3378,12 +3378,21 @@ void test_NtUserGetPointerDeviceRects( const char *arg )
         wine_dbgstr_rect( &display ), wine_dbgstr_rect( &screen ) );
 }
 
+static HWND owned_popup_owner;
+static BOOL owned_popup_owner_ready;
+
 static LRESULT WINAPI owned_popup_proc( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam )
 {
     /* Native WinUI PopupHost windows handle WM_SHOWWINDOW themselves and do
      * not delegate to DefWindowProc, so owned auto-hide cannot rely solely on
      * WM_SHOWWINDOW(SW_PARENTCLOSING) reaching DefWindowProc. */
-    if (msg == WM_SHOWWINDOW) return 0;
+    if (msg == WM_SHOWWINDOW)
+    {
+        if (wparam == SW_SHOWNORMAL && lparam == SW_PARENTOPENING && owned_popup_owner)
+            owned_popup_owner_ready = IsWindowVisible( owned_popup_owner ) &&
+                !(GetWindowLongW( owned_popup_owner, GWL_STYLE ) & WS_MINIMIZE);
+        return 0;
+    }
     return DefWindowProcW( hwnd, msg, wparam, lparam );
 }
 
@@ -3409,6 +3418,7 @@ static void test_owned_popup_visibility(void)
             popup_cls.hInstance, NULL );
     ok( owner && popup, "Failed to create owned popup windows.\n" );
     if (!owner || !popup) goto done;
+    owned_popup_owner = owner;
 
     ok( GetWindow( popup, GW_OWNER ) == owner, "Popup owner mismatch.\n" );
     ok( IsWindowVisible( popup ), "Owned popup should be visible initially.\n" );
@@ -3418,10 +3428,12 @@ static void test_owned_popup_visibility(void)
     ok( !(GetWindowLongW( popup, GWL_STYLE ) & WS_VISIBLE),
             "Owned popup WS_VISIBLE must clear when owner minimizes.\n" );
 
+    owned_popup_owner_ready = FALSE;
     ShowWindow( owner, SW_RESTORE );
     ok( IsWindowVisible( popup ), "Owned popup must restore with owner.\n" );
     ok( (GetWindowLongW( popup, GWL_STYLE ) & WS_VISIBLE),
             "Owned popup WS_VISIBLE must restore with owner.\n" );
+    ok( owned_popup_owner_ready, "Owner must be visible and restored before owned popup show.\n" );
 
     ShowWindow( owner, SW_HIDE );
     ok( !IsWindowVisible( popup ), "Owned popup must hide when owner hides.\n" );
@@ -3432,6 +3444,7 @@ static void test_owned_popup_visibility(void)
 done:
     if (popup) DestroyWindow( popup );
     if (owner) DestroyWindow( owner );
+    owned_popup_owner = NULL;
     UnregisterClassW( popup_cls.lpszClassName, popup_cls.hInstance );
     UnregisterClassW( owner_cls.lpszClassName, owner_cls.hInstance );
 }

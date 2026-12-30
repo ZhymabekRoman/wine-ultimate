@@ -137,7 +137,8 @@ static void xdg_surface_handle_configure(void *private, struct xdg_surface *xdg_
 
     /* Handle this event only if wayland_surface is still associated with
      * the target xdg_surface. */
-    if ((surface = data->wayland_surface) && wayland_surface_is_toplevel(surface) &&
+    if ((surface = data->wayland_surface) &&
+        (wayland_surface_is_toplevel(surface) || wayland_surface_is_popup(surface)) &&
         surface->xdg_surface == xdg_surface)
     {
         /* If we have a previously requested config, we have already sent a
@@ -224,6 +225,63 @@ static const struct xdg_toplevel_listener xdg_toplevel_listener =
 {
     xdg_toplevel_handle_configure,
     xdg_toplevel_handle_close
+};
+
+static void xdg_popup_handle_configure(void *private, struct xdg_popup *xdg_popup,
+                                       int32_t x, int32_t y,
+                                       int32_t width, int32_t height)
+{
+    struct wayland_surface *surface;
+    struct wayland_win_data *data;
+    HWND hwnd = private;
+
+    TRACE("hwnd=%p %dx%d@%d,%d\n", hwnd, width, height, x, y);
+
+    if (!(data = wayland_win_data_get(hwnd))) return;
+
+    if ((surface = data->wayland_surface) && wayland_surface_is_popup(surface) &&
+        surface->xdg_popup == xdg_popup)
+    {
+        SetRect(&surface->pending.rect, 0, 0, width, height);
+        surface->pending.state = 0;
+        surface->pending.popup_x = x;
+        surface->pending.popup_y = y;
+        surface->mapped = TRUE;
+    }
+
+    wayland_win_data_release(data);
+}
+
+static void xdg_popup_handle_popup_done(void *private, struct xdg_popup *xdg_popup)
+{
+    struct wayland_win_data *data;
+    struct wayland_surface *surface;
+    HWND hwnd = private;
+
+    TRACE("hwnd=%p\n", hwnd);
+
+    if ((data = wayland_win_data_get(hwnd)))
+    {
+        if ((surface = data->wayland_surface) && wayland_surface_is_popup(surface) &&
+            surface->xdg_popup == xdg_popup)
+            surface->mapped = FALSE;
+        wayland_win_data_release(data);
+    }
+
+    NtUserPostMessage(hwnd, WM_SYSCOMMAND, SC_CLOSE, 0);
+}
+
+static void xdg_popup_handle_repositioned(void *private, struct xdg_popup *xdg_popup,
+                                          uint32_t token)
+{
+    TRACE("hwnd=%p token=%u\n", (HWND)private, token);
+}
+
+static const struct xdg_popup_listener xdg_popup_listener =
+{
+    xdg_popup_handle_configure,
+    xdg_popup_handle_popup_done,
+    xdg_popup_handle_repositioned
 };
 
 void wp_fractional_scale_handle_scale(void* user_data,
@@ -456,6 +514,136 @@ err:
     ERR("Failed to assign toplevel role to wayland surface\n");
 }
 
+static struct xdg_positioner *create_popup_positioner(struct wayland_surface *surface,
+                                                      struct wayland_surface *parent,
+                                                      int *anchor_x, int *anchor_y,
+                                                      int *anchor_width, int *anchor_height)
+{
+    struct xdg_positioner *positioner;
+    double scale = parent->window.scale > 0.0 ? parent->window.scale : 1.0;
+    RECT rect = surface->window.rect;
+    int x, y, width, height;
+
+    x = round((rect.left - parent->window.rect.left) / scale);
+    y = round((rect.top - parent->window.rect.top) / scale);
+    width = max(1, round((rect.right - rect.left) / scale));
+    height = max(1, round((rect.bottom - rect.top) / scale));
+
+    if (!(positioner = xdg_wm_base_create_positioner(process_wayland.xdg_wm_base)))
+        return NULL;
+
+    xdg_positioner_set_size(positioner, width, height);
+    xdg_positioner_set_anchor_rect(positioner, x, y, 1, 1);
+    xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
+    xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+    xdg_positioner_set_constraint_adjustment(positioner,
+                                             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_NONE);
+
+    *anchor_x = x;
+    *anchor_y = y;
+    *anchor_width = width;
+    *anchor_height = height;
+    return positioner;
+}
+
+/**********************************************************************
+ *          wayland_surface_make_popup
+ *
+ * Gives the xdg_popup role to an owned popup surface, parented to its
+ * owning toplevel surface.
+ */
+void wayland_surface_make_popup(struct wayland_surface *surface,
+                                struct wayland_surface *parent)
+{
+    struct xdg_positioner *positioner = NULL;
+    int anchor_x, anchor_y, anchor_width, anchor_height;
+
+    TRACE("surface=%p parent=%p\n", surface, parent);
+
+    if (!parent || !wayland_surface_is_toplevel(parent) || !parent->xdg_surface)
+    {
+        WARN("hwnd=%p missing toplevel parent surface\n", surface->hwnd);
+        return;
+    }
+
+    if (surface->role == WAYLAND_SURFACE_ROLE_POPUP && surface->xdg_popup &&
+        surface->owner_hwnd == parent->hwnd)
+    {
+        if (!(positioner = create_popup_positioner(surface, parent,
+                                                   &anchor_x, &anchor_y,
+                                                   &anchor_width, &anchor_height)))
+            return;
+
+        if (anchor_x == surface->anchor_x && anchor_y == surface->anchor_y &&
+            anchor_width == surface->anchor_width &&
+            anchor_height == surface->anchor_height)
+        {
+            xdg_positioner_destroy(positioner);
+            return;
+        }
+
+        if (surface->mapped &&
+            wl_proxy_get_version((struct wl_proxy *)surface->xdg_popup) >= 3)
+        {
+            surface->anchor_x = anchor_x;
+            surface->anchor_y = anchor_y;
+            surface->anchor_width = anchor_width;
+            surface->anchor_height = anchor_height;
+            xdg_popup_reposition(surface->xdg_popup, positioner,
+                                 ++surface->reposition_token);
+            xdg_positioner_destroy(positioner);
+            wl_surface_commit(surface->wl_surface);
+            wl_display_flush(process_wayland.wl_display);
+            return;
+        }
+
+        xdg_positioner_destroy(positioner);
+        positioner = NULL;
+    }
+
+    assert(!surface->role || surface->role == WAYLAND_SURFACE_ROLE_POPUP);
+
+    wayland_surface_clear_role(surface);
+    surface->role = WAYLAND_SURFACE_ROLE_POPUP;
+    surface->owner_hwnd = parent->hwnd;
+
+    if (!(positioner = create_popup_positioner(surface, parent,
+                                               &anchor_x, &anchor_y,
+                                               &anchor_width, &anchor_height)))
+        goto err;
+
+    surface->xdg_surface =
+        xdg_wm_base_get_xdg_surface(process_wayland.xdg_wm_base, surface->wl_surface);
+    if (!surface->xdg_surface) goto err;
+    xdg_surface_add_listener(surface->xdg_surface, &xdg_surface_listener, surface->hwnd);
+
+    surface->xdg_popup =
+        xdg_surface_get_popup(surface->xdg_surface, parent->xdg_surface, positioner);
+    xdg_positioner_destroy(positioner);
+    positioner = NULL;
+    if (!surface->xdg_popup) goto err;
+    xdg_popup_add_listener(surface->xdg_popup, &xdg_popup_listener, surface->hwnd);
+
+    surface->anchor_x = anchor_x;
+    surface->anchor_y = anchor_y;
+    surface->anchor_width = anchor_width;
+    surface->anchor_height = anchor_height;
+    surface->reposition_token = 0;
+    surface->mapped = FALSE;
+
+    wayland_surface_init_fractional_scale(surface, parent->window.scale);
+
+    wl_surface_commit(surface->wl_surface);
+    wl_display_flush(process_wayland.wl_display);
+
+    return;
+
+err:
+    if (positioner) xdg_positioner_destroy(positioner);
+    wayland_surface_clear_role(surface);
+    ERR("Failed to assign xdg_popup role to wayland surface\n");
+}
+
 /**********************************************************************
  *          wayland_surface_make_subsurface
  *
@@ -538,12 +726,18 @@ void wayland_surface_clear_role(struct wayland_surface *surface)
             xdg_toplevel_destroy(surface->xdg_toplevel);
             surface->xdg_toplevel = NULL;
         }
+        break;
 
-        if (surface->xdg_surface)
+    case WAYLAND_SURFACE_ROLE_POPUP:
+        if (surface->xdg_popup)
         {
-            xdg_surface_destroy(surface->xdg_surface);
-            surface->xdg_surface = NULL;
+            xdg_popup_destroy(surface->xdg_popup);
+            surface->xdg_popup = NULL;
         }
+        surface->anchor_x = surface->anchor_y = 0;
+        surface->anchor_width = surface->anchor_height = 0;
+        surface->reposition_token = 0;
+        surface->mapped = FALSE;
         break;
 
     case WAYLAND_SURFACE_ROLE_SUBSURFACE:
@@ -552,10 +746,16 @@ void wayland_surface_clear_role(struct wayland_surface *surface)
             wl_subsurface_destroy(surface->wl_subsurface);
             surface->wl_subsurface = NULL;
         }
-
-        surface->owner_hwnd = NULL;
         break;
     }
+
+    if (surface->xdg_surface)
+    {
+        xdg_surface_destroy(surface->xdg_surface);
+        surface->xdg_surface = NULL;
+    }
+
+    surface->owner_hwnd = NULL;
 
     memset(&surface->pending, 0, sizeof(surface->pending));
     memset(&surface->requested, 0, sizeof(surface->requested));
@@ -816,6 +1016,35 @@ static BOOL wayland_surface_reconfigure_client(struct wayland_surface *surface,
 }
 
 /**********************************************************************
+ *          wayland_surface_reconfigure_popup
+ *
+ * Acknowledges the latest popup configuration. The compositor places the
+ * popup according to the positioner sent with the role; the client only
+ * needs to acknowledge the configure serial before committing a buffer.
+ */
+static BOOL wayland_surface_reconfigure_popup(struct wayland_surface *surface, RECT rect)
+{
+    if (surface->processing.serial && surface->processing.processed)
+    {
+        surface->current = surface->processing;
+        memset(&surface->processing, 0, sizeof(surface->processing));
+        xdg_surface_ack_configure(surface->xdg_surface, surface->current.serial);
+    }
+    else if (!surface->current.serial && surface->requested.serial)
+    {
+        surface->current = surface->requested;
+        memset(&surface->requested, 0, sizeof(surface->requested));
+        xdg_surface_ack_configure(surface->xdg_surface, surface->current.serial);
+    }
+    else if (!surface->current.serial)
+    {
+        return FALSE;
+    }
+
+    return TRUE;
+}
+
+/**********************************************************************
  *          wayland_surface_reconfigure_xdg
  *
  * Reconfigures the xdg surface as needed to match the latest requested
@@ -916,6 +1145,10 @@ BOOL wayland_surface_reconfigure(struct wayland_surface *surface)
     case WAYLAND_SURFACE_ROLE_TOPLEVEL:
         if (!surface->xdg_surface) break; /* surface role has been cleared */
         if (!wayland_surface_reconfigure_xdg(surface, rect)) return FALSE;
+        break;
+    case WAYLAND_SURFACE_ROLE_POPUP:
+        if (!surface->xdg_surface) break; /* surface role has been cleared */
+        if (!wayland_surface_reconfigure_popup(surface, rect)) return FALSE;
         break;
     case WAYLAND_SURFACE_ROLE_SUBSURFACE:
         if (!surface->wl_subsurface) break; /* surface role has been cleared */

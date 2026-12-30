@@ -1002,9 +1002,12 @@ static LRESULT handle_sys_command( HWND hwnd, WPARAM wparam, LPARAM lparam )
         break;
 
     case SC_MAXIMIZE:
-        if (is_iconic(hwnd)) NtUserShowOwnedPopups( hwnd, TRUE );
+    {
+        BOOL iconic = is_iconic( hwnd );
         NtUserShowWindow( hwnd, SW_MAXIMIZE );
+        if (iconic) NtUserShowOwnedPopups( hwnd, TRUE );
         break;
+    }
 
     case SC_CLOSE:
         return send_message( hwnd, WM_CLOSE, 0, 0 );
@@ -1028,9 +1031,12 @@ static LRESULT handle_sys_command( HWND hwnd, WPARAM wparam, LPARAM lparam )
         break;
 
     case SC_RESTORE:
-        if (is_iconic( hwnd )) NtUserShowOwnedPopups( hwnd, TRUE );
+    {
+        BOOL iconic = is_iconic( hwnd );
         NtUserShowWindow( hwnd, SW_RESTORE );
+        if (iconic) NtUserShowOwnedPopups( hwnd, TRUE );
         break;
+    }
 
     case SC_TASKLIST:
     case SC_SCREENSAVE:

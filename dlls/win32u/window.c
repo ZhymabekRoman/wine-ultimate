@@ -6364,10 +6364,7 @@ static UINT window_min_maximize( HWND hwnd, UINT cmd, RECT *rect )
 
         old_style = set_window_style_bits( hwnd, WS_MAXIMIZE, WS_MINIMIZE );
         if (old_style & WS_MINIMIZE)
-        {
             win_set_flags( hwnd, WIN_RESTORE_MAX, 0 );
-            NtUserShowOwnedPopups( hwnd, TRUE );
-        }
 
         if (!(old_style & WS_MAXIMIZE)) swp_flags |= SWP_STATECHANGED;
         SetRect( rect, minmax.ptMaxPosition.x, minmax.ptMaxPosition.y,
@@ -6384,7 +6381,6 @@ static UINT window_min_maximize( HWND hwnd, UINT cmd, RECT *rect )
         old_style = set_window_style_bits( hwnd, 0, WS_MINIMIZE | WS_MAXIMIZE );
         if (old_style & WS_MINIMIZE)
         {
-            NtUserShowOwnedPopups( hwnd, TRUE );
             if (win_get_flags( hwnd ) & WIN_RESTORE_MAX)
             {
                 /* Restore to maximized position */
@@ -6493,6 +6489,7 @@ static BOOL show_window( HWND hwnd, INT cmd )
     DWORD style = get_window_long( hwnd, GWL_STYLE ), new_style;
     BOOL was_visible = (style & WS_VISIBLE) != 0;
     BOOL show_flag = TRUE;
+    BOOL show_owned_popups = FALSE;
     RECT newPos = {0, 0, 0, 0};
     UINT new_swp, swp = 0, context;
 
@@ -6534,9 +6531,9 @@ static BOOL show_window( HWND hwnd, INT cmd )
         break;
 
     case SW_SHOWMAXIMIZED: /* same as SW_MAXIMIZE */
-        if (!was_visible)
+        if (!was_visible || (style & WS_MINIMIZE))
         {
-            NtUserShowOwnedPopups( hwnd, TRUE );
+            show_owned_popups = TRUE;
             swp |= SWP_SHOWWINDOW;
         }
         swp |= SWP_FRAMECHANGED;
@@ -6545,14 +6542,14 @@ static BOOL show_window( HWND hwnd, INT cmd )
         break;
 
     case SW_SHOWNA:
-        if (!was_visible) NtUserShowOwnedPopups( hwnd, TRUE );
+        if (!was_visible) show_owned_popups = TRUE;
         swp |= SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOMOVE;
         if (style & WS_CHILD) swp |= SWP_NOZORDER;
         break;
 
     case SW_SHOW:
         if (was_visible) goto done;
-        NtUserShowOwnedPopups( hwnd, TRUE );
+        show_owned_popups = TRUE;
         swp |= SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOMOVE;
         if (style & WS_CHILD) swp |= SWP_NOACTIVATE | SWP_NOZORDER;
         break;
@@ -6566,13 +6563,14 @@ static BOOL show_window( HWND hwnd, INT cmd )
     case SW_SHOWDEFAULT: /* FIXME: should have its own handler */
         if (!was_visible)
         {
-            NtUserShowOwnedPopups( hwnd, TRUE );
+            show_owned_popups = TRUE;
             swp |= SWP_SHOWWINDOW;
         }
         if (style & (WS_MINIMIZE | WS_MAXIMIZE))
         {
             swp |= SWP_FRAMECHANGED;
             swp |= window_min_maximize( hwnd, cmd, &newPos );
+            if (style & WS_MINIMIZE) show_owned_popups = TRUE;
         }
         else
         {
@@ -6624,6 +6622,11 @@ static BOOL show_window( HWND hwnd, INT cmd )
         else
             NtUserNotifyWinEvent( EVENT_SYSTEM_MINIMIZEEND, hwnd, OBJID_WINDOW, 0 );
     }
+
+    /* Show owned popups after the owner has been mapped and moved to its
+     * final geometry, so native display drivers can parent popups to the
+     * already-mapped owner surface and anchor them against its final rect. */
+    if (show_owned_popups) NtUserShowOwnedPopups( hwnd, TRUE );
 
     if (cmd == SW_HIDE)
     {
