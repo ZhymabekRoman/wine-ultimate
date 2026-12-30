@@ -23094,6 +23094,7 @@ wine_fn_config_makefile dlls/winevulkan enable_winevulkan
 wine_fn_config_makefile dlls/wineuwp enable_wineuwp
 wine_fn_config_makefile dlls/wineuwp/tests enable_tests
 wine_fn_config_makefile dlls/winewayland.drv enable_winewayland_drv
+wine_fn_config_makefile dlls/winewayland.drv/tests enable_tests
 wine_fn_config_makefile dlls/winex11.drv enable_winex11_drv
 wine_fn_config_makefile dlls/winexinput.sys enable_winexinput_sys
 wine_fn_config_makefile dlls/wing.dll16 enable_wing

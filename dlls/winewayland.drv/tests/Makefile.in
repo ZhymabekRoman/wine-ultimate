@@ -1,0 +1,5 @@
+TESTDLL   = winewayland.drv
+IMPORTS   = user32
+
+SOURCES = \
+	wayland.c
