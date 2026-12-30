@@ -25,6 +25,7 @@
 #include "config.h"
 
 #include <assert.h>
+#include <math.h>
 #include <stdlib.h>
 
 #include "ntstatus.h"
@@ -510,6 +511,11 @@ static void wayland_configure_window(HWND hwnd)
 
     if (wayland_surface_is_popup(surface))
     {
+        struct wayland_win_data *owner_data;
+        struct wayland_surface *owner_surface;
+        BOOL move_popup = FALSE;
+        RECT new_rect;
+
         if (!surface->requested.serial)
         {
             TRACE("popup configure already handled, returning\n");
@@ -519,7 +525,30 @@ static void wayland_configure_window(HWND hwnd)
         surface->processing = surface->requested;
         memset(&surface->requested, 0, sizeof(surface->requested));
         surface->processing.processed = TRUE;
+
+        /* The compositor constrains xdg_popup placement to the output work
+         * area. Mirror its final position and size onto the Win32 popup window
+         * so pointer coordinates and Win32 hit-testing stay aligned. */
+        owner_data = surface->owner_hwnd ? wayland_win_data_get(surface->owner_hwnd) : NULL;
+        owner_surface = owner_data ? owner_data->wayland_surface : NULL;
+        if (owner_surface)
+        {
+            double scale = owner_surface->window.scale > 0.0 ? owner_surface->window.scale : 1.0;
+            int width = surface->processing.rect.right - surface->processing.rect.left;
+            int height = surface->processing.rect.bottom - surface->processing.rect.top;
+            SetRect(&new_rect,
+                    owner_surface->window.rect.left + round(surface->processing.popup_x * scale),
+                    owner_surface->window.rect.top + round(surface->processing.popup_y * scale),
+                    owner_surface->window.rect.left + round((surface->processing.popup_x + width) * scale),
+                    owner_surface->window.rect.top + round((surface->processing.popup_y + height) * scale));
+            move_popup = !EqualRect(&new_rect, &data->rects.window);
+        }
+        if (owner_data) wayland_win_data_release(owner_data);
         wayland_win_data_release(data);
+
+        if (move_popup)
+            NtUserSetRawWindowPos(hwnd, new_rect,
+                    SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER, FALSE);
         NtUserExposeWindowSurface(hwnd, 0, NULL);
         return;
     }

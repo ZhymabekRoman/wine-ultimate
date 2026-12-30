@@ -257,6 +257,13 @@ static void xdg_popup_handle_configure(void *private, struct xdg_popup *xdg_popu
         surface->pending.state = 0;
         surface->pending.popup_x = x;
         surface->pending.popup_y = y;
+        /* The compositor may slide the popup to satisfy output constraints.
+         * Record its final anchored position so syncing the Win32 window rect
+         * to this configure does not trigger a spurious reposition request. */
+        surface->anchor_x = x;
+        surface->anchor_y = y;
+        surface->anchor_width = width;
+        surface->anchor_height = height;
         surface->mapped = TRUE;
     }
 
@@ -562,7 +569,8 @@ static struct xdg_positioner *create_popup_positioner(struct wayland_surface *su
     xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
     xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
     xdg_positioner_set_constraint_adjustment(positioner,
-                                             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_NONE);
+                                             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
+                                             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y);
 
     *anchor_x = x;
     *anchor_y = y;
