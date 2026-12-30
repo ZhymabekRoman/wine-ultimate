@@ -40,6 +40,7 @@
 #include "xdg-toplevel-icon-v1-client-protocol.h"
 #include "pointer-warp-v1-client-protocol.h"
 #include "alpha-modifier-v1-client-protocol.h"
+#include "ext-background-effect-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "color-management-v1-client-protocol.h"
 
@@ -187,6 +188,8 @@ struct wayland
     struct wp_cursor_shape_manager_v1 *wp_cursor_shape_manager_v1;
     struct wp_pointer_warp_v1 *wp_pointer_warp_v1;
     struct wp_alpha_modifier_v1 *wp_alpha_modifier_v1;
+    struct ext_background_effect_manager_v1 *ext_background_effect_manager_v1;
+    BOOL background_blur_supported;
     struct wp_color_manager_v1 *wp_color_manager_v1;
     struct wayland_seat seat;
     struct wayland_keyboard keyboard;
@@ -314,6 +317,7 @@ struct wayland_surface
         };
     };
     struct wp_alpha_modifier_surface_v1 *wp_alpha_modifier_surface_v1;
+    struct ext_background_effect_surface_v1 *background_effect;
 
     struct wayland_surface_config pending, requested, processing, current;
     BOOL resizing;

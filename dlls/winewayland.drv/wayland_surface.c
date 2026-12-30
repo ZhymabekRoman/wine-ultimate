@@ -371,6 +371,14 @@ struct wayland_surface *wayland_surface_create(HWND hwnd)
         if (!NtUserGetLayeredWindowAttributes(hwnd, &key, &alpha, &flags)) flags = 0;
         wayland_surface_set_opacity(surface, alpha, flags);
     }
+    if (process_wayland.ext_background_effect_manager_v1)
+    {
+        surface->background_effect =
+            ext_background_effect_manager_v1_get_background_effect(
+                process_wayland.ext_background_effect_manager_v1, surface->wl_surface);
+        if (!surface->background_effect)
+            ERR("Failed to create ext_background_effect_surface_v1\n");
+    }
 
     surface->window.scale = 1.0;
 
@@ -414,6 +422,12 @@ void wayland_surface_destroy(struct wayland_surface *surface)
     {
         wp_alpha_modifier_surface_v1_destroy(surface->wp_alpha_modifier_surface_v1);
         surface->wp_alpha_modifier_surface_v1 = NULL;
+    }
+
+    if (surface->background_effect)
+    {
+        ext_background_effect_surface_v1_destroy(surface->background_effect);
+        surface->background_effect = NULL;
     }
 
     if (surface->wp_viewport)
@@ -1873,6 +1887,20 @@ void wayland_surface_set_opacity(struct wayland_surface *surface, BYTE alpha, UI
     {
         uint32_t opacity = (flags & LWA_ALPHA) ? (UINT32_MAX / 0xff) * alpha : UINT32_MAX;
         wp_alpha_modifier_surface_v1_set_multiplier(surface->wp_alpha_modifier_surface_v1, opacity);
+
+        if (surface->background_effect && process_wayland.background_blur_supported)
+        {
+            struct wl_region *region = NULL;
+
+            if ((flags & LWA_ALPHA) && alpha < 0xff)
+            {
+                region = wl_compositor_create_region(process_wayland.wl_compositor);
+                if (region) wl_region_add(region, 0, 0, 0x7fffffff, 0x7fffffff);
+            }
+            ext_background_effect_surface_v1_set_blur_region(surface->background_effect, region);
+            if (region) wl_region_destroy(region);
+        }
+
         wl_surface_commit(surface->wl_surface);
         wl_display_flush(process_wayland.wl_display);
     }

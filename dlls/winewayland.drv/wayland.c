@@ -59,6 +59,24 @@ static const struct xdg_wm_base_listener xdg_wm_base_listener =
 };
 
 /**********************************************************************
+ *          ext_background_effect_manager_v1 handling
+ */
+
+static void background_effect_manager_handle_capabilities(void *data,
+        struct ext_background_effect_manager_v1 *manager, uint32_t flags)
+{
+    process_wayland.background_blur_supported =
+        (flags & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) != 0;
+    TRACE("background effect capabilities=%#x blur=%d\n", flags,
+          process_wayland.background_blur_supported);
+}
+
+static const struct ext_background_effect_manager_v1_listener background_effect_manager_listener =
+{
+    background_effect_manager_handle_capabilities
+};
+
+/**********************************************************************
  *          wl_seat handling
  */
 
@@ -208,6 +226,14 @@ static void registry_handle_global(void *data, struct wl_registry *registry,
     {
         process_wayland.wp_alpha_modifier_v1 =
             wl_registry_bind(registry, id, &wp_alpha_modifier_v1_interface, 1);
+    }
+    else if (strcmp(interface, "ext_background_effect_manager_v1") == 0)
+    {
+        process_wayland.ext_background_effect_manager_v1 =
+            wl_registry_bind(registry, id, &ext_background_effect_manager_v1_interface, 1);
+        ext_background_effect_manager_v1_add_listener(
+            process_wayland.ext_background_effect_manager_v1,
+            &background_effect_manager_listener, NULL);
     }
     else if (strcmp(interface, "wp_fractional_scale_manager_v1") == 0)
     {
