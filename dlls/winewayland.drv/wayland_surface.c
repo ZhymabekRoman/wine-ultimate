@@ -232,10 +232,72 @@ static void xdg_toplevel_handle_close(void *data, struct xdg_toplevel *xdg_tople
     NtUserPostMessage((HWND)data, WM_SYSCOMMAND, SC_CLOSE, 0);
 }
 
+static void xdg_toplevel_handle_configure_bounds(void *private,
+                                                 struct xdg_toplevel *xdg_toplevel,
+                                                 int32_t width, int32_t height)
+{
+    struct wayland_win_data *data;
+    struct wayland_surface *surface;
+    HWND hwnd = private;
+
+    TRACE("hwnd=%p bounds=%dx%d\n", hwnd, width, height);
+
+    if ((data = wayland_win_data_get(hwnd)))
+    {
+        if ((surface = data->wayland_surface) && wayland_surface_is_toplevel(surface) &&
+            surface->xdg_toplevel == xdg_toplevel)
+        {
+            surface->max_width = width;
+            surface->max_height = height;
+        }
+        wayland_win_data_release(data);
+    }
+}
+
+static void xdg_toplevel_handle_wm_capabilities(void *private,
+                                                struct xdg_toplevel *xdg_toplevel,
+                                                struct wl_array *capabilities)
+{
+    struct wayland_win_data *data;
+    struct wayland_surface *surface;
+    uint32_t *cap, mask = 0;
+    HWND hwnd = private;
+
+    wl_array_for_each(cap, capabilities)
+    {
+        switch (*cap)
+        {
+        case XDG_TOPLEVEL_WM_CAPABILITIES_WINDOW_MENU:
+        case XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE:
+        case XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN:
+        case XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE:
+            mask |= 1u << *cap;
+            break;
+        default:
+            break;
+        }
+    }
+
+    TRACE("hwnd=%p wm_capabilities=%#x\n", hwnd, mask);
+
+    if ((data = wayland_win_data_get(hwnd)))
+    {
+        if ((surface = data->wayland_surface) && wayland_surface_is_toplevel(surface) &&
+            surface->xdg_toplevel == xdg_toplevel)
+        {
+            surface->wm_capabilities = mask;
+            surface->wm_capabilities_received = TRUE;
+        }
+        wayland_win_data_release(data);
+    }
+}
+
 static const struct xdg_toplevel_listener xdg_toplevel_listener =
 {
     xdg_toplevel_handle_configure,
-    xdg_toplevel_handle_close
+    xdg_toplevel_handle_close,
+    xdg_toplevel_handle_configure_bounds,
+    xdg_toplevel_handle_wm_capabilities
 };
 
 static void xdg_popup_handle_configure(void *private, struct xdg_popup *xdg_popup,

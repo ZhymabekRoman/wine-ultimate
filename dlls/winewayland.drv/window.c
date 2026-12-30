@@ -262,35 +262,47 @@ static void wayland_surface_update_state_toplevel(struct wayland_surface *surfac
      * window state to determine and update the Wayland state. */
     if (!processing_config)
     {
+        BOOL capabilities_known = surface->wm_capabilities_received;
+        BOOL can_maximize = !capabilities_known ||
+            (surface->wm_capabilities & (1u << XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE));
+        BOOL can_fullscreen = !capabilities_known ||
+            (surface->wm_capabilities & (1u << XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN));
+        BOOL can_minimize = !capabilities_known ||
+            (surface->wm_capabilities & (1u << XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE));
+
         xdg_toplevel_set_min_size(surface->xdg_toplevel, 0, 0);
         xdg_toplevel_set_max_size(surface->xdg_toplevel, 0, 0);
 
          /* First do all state unsettings, before setting new state. Some
           * Wayland compositors misbehave if the order is reversed. */
-        if (!(surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED) &&
+        if (can_maximize &&
+            !(surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED) &&
             (surface->current.state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED) &&
             !surface->window.minimized)
         {
             xdg_toplevel_unset_maximized(surface->xdg_toplevel);
         }
-        if (!(surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN) &&
+        if (can_fullscreen &&
+            !(surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN) &&
             (surface->current.state & WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN) &&
             !surface->window.minimized)
         {
             xdg_toplevel_unset_fullscreen(surface->xdg_toplevel);
         }
 
-        if ((surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED) &&
+        if (can_maximize &&
+            (surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED) &&
            !(surface->current.state & WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED))
         {
             xdg_toplevel_set_maximized(surface->xdg_toplevel);
         }
-        if ((surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN) &&
+        if (can_fullscreen &&
+            (surface->window.state & WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN) &&
            !(surface->current.state & WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN))
         {
             xdg_toplevel_set_fullscreen(surface->xdg_toplevel, NULL);
         }
-        if (surface->window.minimized)
+        if (can_minimize && surface->window.minimized)
         {
             xdg_toplevel_set_minimized(surface->xdg_toplevel);
         }

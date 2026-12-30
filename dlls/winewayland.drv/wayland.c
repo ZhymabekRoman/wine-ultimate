@@ -138,10 +138,11 @@ static void registry_handle_global(void *data, struct wl_registry *registry,
     }
     else if (strcmp(interface, "xdg_wm_base") == 0)
     {
-        /* Bind version 3 for tiled state and xdg_popup.reposition support. */
+        /* Bind version 5 for tiled state, xdg_popup.reposition, configure
+         * bounds, and wm_capabilities support. */
         process_wayland.xdg_wm_base =
             wl_registry_bind(registry, id, &xdg_wm_base_interface,
-                             version < 3 ? version : 3);
+                             version < 5 ? version : 5);
         xdg_wm_base_add_listener(process_wayland.xdg_wm_base, &xdg_wm_base_listener, NULL);
     }
     else if (strcmp(interface, "wl_shm") == 0)

@@ -325,6 +325,9 @@ struct wayland_surface
 
     struct wayland_surface_config pending, requested, processing, current;
     BOOL resizing;
+    unsigned int wm_capabilities;
+    BOOL wm_capabilities_received;
+    int max_width, max_height;
     struct wayland_window_config window;
     int content_width, content_height;
     HCURSOR hcursor;
