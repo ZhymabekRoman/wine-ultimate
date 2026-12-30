@@ -185,6 +185,19 @@ static void registry_handle_global(void *data, struct wl_registry *registry,
         win32u_dwm_bridge_set_capability(DWM_BRIDGE_CAP_DMABUF, TRUE);
         TRACE("linux-dmabuf v%u bound\n", bind_version);
     }
+    else if (strcmp(interface, "org_kde_kwin_shadow_manager") == 0)
+    {
+        uint32_t bind_version;
+
+        /* Optional KDE shadow manager adapter: v2 provides shadow destroy and
+         * manager destroy requests required by wayland_shadow.c. */
+        if (version < 2) return;
+        bind_version = 2;
+        process_wayland.org_kde_kwin_shadow_manager = wl_registry_bind(
+            registry, id, &org_kde_kwin_shadow_manager_interface, bind_version);
+        win32u_dwm_bridge_set_capability(DWM_BRIDGE_CAP_COMPOSITOR_SHADOW, TRUE);
+        TRACE("org_kde_kwin_shadow_manager v%u bound\n", bind_version);
+    }
     else if (strcmp(interface, "wl_seat") == 0)
     {
         struct wayland_seat *seat = &process_wayland.seat;

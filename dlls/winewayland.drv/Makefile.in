@@ -16,6 +16,7 @@ SOURCES = \
 	fractional-scale-v1.xml \
 	linux-dmabuf-v1.xml \
 	opengl.c \
+	org-kde-kwin-shadow.xml \
 	pointer-constraints-unstable-v1.xml \
 	pointer-warp-v1.xml \
 	relative-pointer-unstable-v1.xml \
@@ -28,6 +29,7 @@ SOURCES = \
 	wayland_output.c \
 	wayland_pointer.c \
 	wayland_surface.c \
+	wayland_shadow.c \
 	wayland_text_input.c \
 	waylanddrv_main.c \
 	window.c \

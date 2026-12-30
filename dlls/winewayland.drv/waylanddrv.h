@@ -45,6 +45,7 @@
 #include "fractional-scale-v1-client-protocol.h"
 #include "color-management-v1-client-protocol.h"
 #include "linux-dmabuf-v1-client-protocol.h"
+#include "org-kde-kwin-shadow-client-protocol.h"
 
 #include "windef.h"
 #include "winbase.h"
@@ -181,6 +182,7 @@ struct wayland
     struct xdg_wm_base *xdg_wm_base;
     struct wl_shm *wl_shm;
     struct zwp_linux_dmabuf_v1 *zwp_linux_dmabuf_v1;
+    struct org_kde_kwin_shadow_manager *org_kde_kwin_shadow_manager;
     struct wp_viewporter *wp_viewporter;
     struct wl_subcompositor *wl_subcompositor;
     struct wp_fractional_scale_manager_v1 *wp_fractional_scale_manager_v1;
@@ -324,6 +326,8 @@ struct wayland_surface
     };
     struct wp_alpha_modifier_surface_v1 *wp_alpha_modifier_surface_v1;
     struct ext_background_effect_surface_v1 *background_effect;
+    struct org_kde_kwin_shadow *kde_shadow;
+    struct wayland_shm_buffer *kde_shadow_buffers[8];
     struct wl_callback *frame_callback;
     BOOL frame_pending;
     BOOL opaque_set;
@@ -370,6 +374,9 @@ void wayland_surface_make_subsurface(struct wayland_surface *surface,
 void wayland_surface_make_popup(struct wayland_surface *surface,
                                 struct wayland_surface *parent);
 void wayland_surface_clear_role(struct wayland_surface *surface);
+BOOL wayland_surface_update_kde_shadow(struct wayland_surface *surface);
+void wayland_surface_clear_kde_shadow(struct wayland_surface *surface);
+void wayland_surface_destroy_kde_shadow_buffers(struct wayland_surface *surface);
 void wayland_surface_attach_shm(struct wayland_surface *surface,
                                 struct wayland_shm_buffer *shm_buffer,
                                 HRGN surface_damage_region);

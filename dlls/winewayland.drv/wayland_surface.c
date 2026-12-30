@@ -651,6 +651,7 @@ void wayland_surface_destroy(struct wayland_surface *surface)
         wl_surface_destroy(surface->wl_surface);
         surface->wl_surface = NULL;
     }
+    wayland_surface_destroy_kde_shadow_buffers(surface);
 
     if (surface->big_icon_buffer)
     {
@@ -727,6 +728,8 @@ void wayland_surface_make_toplevel(struct wayland_surface *surface)
     wayland_surface_assign_icon(surface);
 
     wayland_surface_init_fractional_scale(surface, 1.0);
+
+    wayland_surface_update_kde_shadow(surface);
 
     wl_surface_commit(surface->wl_surface);
     wl_display_flush(process_wayland.wl_display);
@@ -859,6 +862,8 @@ void wayland_surface_make_popup(struct wayland_surface *surface,
 
     wayland_surface_init_fractional_scale(surface, parent->window.scale);
 
+    wayland_surface_update_kde_shadow(surface);
+
     wl_surface_commit(surface->wl_surface);
     wl_display_flush(process_wayland.wl_display);
 
@@ -923,6 +928,8 @@ err:
 void wayland_surface_clear_role(struct wayland_surface *surface)
 {
     TRACE("surface=%p\n", surface);
+
+    wayland_surface_clear_kde_shadow(surface);
 
     /* some objects are shared between several roles */
 
