@@ -191,7 +191,8 @@ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *dat
     if (!visible) role = WAYLAND_SURFACE_ROLE_NONE;
     else if (owner_surface && (style & WS_POPUP) &&
              (style & WS_CAPTION) != WS_CAPTION && owner &&
-             wayland_surface_is_toplevel(owner_surface))
+             (wayland_surface_is_toplevel(owner_surface) ||
+              wayland_surface_is_popup(owner_surface)))
         role = WAYLAND_SURFACE_ROLE_POPUP;
     else if (!data->managed && owner_surface) role = WAYLAND_SURFACE_ROLE_SUBSURFACE;
     else role = WAYLAND_SURFACE_ROLE_TOPLEVEL;

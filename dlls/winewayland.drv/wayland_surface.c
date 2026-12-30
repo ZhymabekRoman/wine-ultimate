@@ -717,9 +717,10 @@ void wayland_surface_make_popup(struct wayland_surface *surface,
 
     TRACE("surface=%p parent=%p\n", surface, parent);
 
-    if (!parent || !wayland_surface_is_toplevel(parent) || !parent->xdg_surface)
+    if (!parent || (!wayland_surface_is_toplevel(parent) &&
+                    !wayland_surface_is_popup(parent)) || !parent->xdg_surface)
     {
-        WARN("hwnd=%p missing toplevel parent surface\n", surface->hwnd);
+        WARN("hwnd=%p missing parent xdg_surface\n", surface->hwnd);
         return;
     }
 
