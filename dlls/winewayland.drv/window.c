@@ -219,6 +219,10 @@ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *dat
     wl_surface_set_input_region(surface->wl_surface, input_region);
     if (input_region) wl_region_destroy(input_region);
 
+    /* Give the compositor an opaque-region hint for non-layered, unshaped
+     * windows so it can skip blending and optimize surface handling. */
+    wayland_surface_set_opaque(surface, !(exstyle & WS_EX_LAYERED) && !data->shaped);
+
     /* If the window is a visible toplevel make it a wayland
      * xdg_toplevel. Otherwise keep it role-less to avoid polluting the
      * compositor with empty xdg_toplevels. Owned popups use xdg_popup when
@@ -449,6 +453,7 @@ BOOL WAYLAND_WindowPosChanging(HWND hwnd, UINT swp_flags, BOOL shaped, const str
 
     if (!data && !(data = wayland_win_data_create(hwnd, rects))) return FALSE;
 
+    data->shaped = shaped;
     wayland_win_data_release(data);
 
     return TRUE;
@@ -795,8 +800,17 @@ void WAYLAND_SetWindowStyle(HWND hwnd, INT offset, STYLESTRUCT *style)
     /* Changing WS_EX_LAYERED resets attributes */
     if (offset == GWL_EXSTYLE && (changed & WS_EX_LAYERED))
     {
+        DWORD exstyle = NtUserGetWindowLongW(hwnd, GWL_EXSTYLE);
         if ((surface = data->wayland_surface))
+        {
             wayland_surface_set_opacity(surface, 0, 0);
+            wayland_surface_set_opaque(surface, !(exstyle & WS_EX_LAYERED) && !data->shaped);
+            if (surface->wl_surface)
+            {
+                wl_surface_commit(surface->wl_surface);
+                wl_display_flush(process_wayland.wl_display);
+            }
+        }
         data->layered_attribs_set = FALSE;
     }
 

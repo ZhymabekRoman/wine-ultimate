@@ -322,6 +322,8 @@ struct wayland_surface
     struct ext_background_effect_surface_v1 *background_effect;
     struct wl_callback *frame_callback;
     BOOL frame_pending;
+    BOOL opaque_set;
+    BOOL opaque;
 
     struct wayland_surface_config pending, requested, processing, current;
     BOOL resizing;
@@ -378,6 +380,7 @@ void wayland_surface_set_title(struct wayland_surface *surface, LPCWSTR title);
 void wayland_surface_assign_icon(struct wayland_surface *surface);
 void wayland_surface_set_icon_buffer(struct wayland_surface *surface, UINT type, const ICONINFO *ii);
 void wayland_surface_set_opacity(struct wayland_surface *surface, BYTE alpha, UINT flags);
+void wayland_surface_set_opaque(struct wayland_surface *surface, BOOL opaque);
 void wayland_surface_request_frame(struct wayland_surface *surface);
 BOOL wayland_surface_frame_pending(HWND hwnd);
 
@@ -424,6 +427,7 @@ struct wayland_win_data
     BOOL resizeable;
     BOOL managed;
     BOOL layered_attribs_set;
+    BOOL shaped;
 };
 
 struct wayland_win_data *wayland_win_data_get(HWND hwnd);

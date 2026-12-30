@@ -2031,6 +2031,24 @@ void wayland_surface_assign_icon(struct wayland_surface *surface)
     }
 }
 
+void wayland_surface_set_opaque(struct wayland_surface *surface, BOOL opaque)
+{
+    struct wl_region *region = NULL;
+
+    if (!surface->wl_surface) return;
+    if (surface->opaque_set && surface->opaque == opaque) return;
+
+    if (opaque)
+    {
+        region = wl_compositor_create_region(process_wayland.wl_compositor);
+        if (region) wl_region_add(region, 0, 0, 0x7fffffff, 0x7fffffff);
+    }
+    wl_surface_set_opaque_region(surface->wl_surface, region);
+    if (region) wl_region_destroy(region);
+    surface->opaque = opaque;
+    surface->opaque_set = TRUE;
+}
+
 void wayland_surface_set_opacity(struct wayland_surface *surface, BYTE alpha, UINT flags)
 {
     if (surface->wp_alpha_modifier_surface_v1)
