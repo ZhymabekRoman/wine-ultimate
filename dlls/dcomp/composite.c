@@ -317,6 +317,7 @@ struct target_snapshot
     HWND resolved_hwnd;
     BOOL needs_hwnd;
     BOOL use_container;
+    BOOL hwnd_gone;
 };
 
 static BOOL visual_get_clip_rect(const struct composition_visual *visual, D2D_RECT_F *rect);
@@ -755,6 +756,7 @@ static void snapshot_device_targets(struct composition_device *device, BOOL *has
         snap->resolved_hwnd = NULL;
         snap->needs_hwnd = FALSE;
         snap->use_container = FALSE;
+        snap->hwnd_gone = FALSE;
         snap->container = NULL;
         snap->host_target = NULL;
 
@@ -798,8 +800,17 @@ static void resolve_target_windows(struct composition_device *device, BOOL *any_
     for (i = 0; i < device->snap_buf_count; i++)
     {
         struct target_snapshot *snap = &device->snap_buf[i];
-        if (snap->hwnd && IsWindow(snap->hwnd))
+        if (snap->hwnd)
+        {
+            if (IsWindow(snap->hwnd))
+                continue;
+            /* The target was bound to a window that has been destroyed (for
+             * example a closing popup). Do not fall back to the root window:
+             * that would composite the popup target's cleared, window-sized
+             * back buffer into the main window as a gray flash. */
+            snap->hwnd_gone = TRUE;
             continue;
+        }
         snap->needs_hwnd = TRUE;
         *any_needs_hwnd = TRUE;
     }
@@ -882,6 +893,9 @@ static void collect_device_frames(struct composition_device *device, LONG *out_t
     {
         struct target_snapshot *snap = &device->snap_buf[i];
         struct composition_target *target = snap->target;
+
+        if (snap->hwnd_gone)
+            continue;
 
         if (!(root = snap->root))
             continue;

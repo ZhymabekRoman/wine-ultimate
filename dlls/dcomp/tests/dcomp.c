@@ -2898,6 +2898,134 @@ static void test_desktop_device_public_abi(void)
     ok(!refcount, "Device has %lu references left.\n", refcount);
 }
 
+/* Destroying a popup HWND while its composition target and root content are
+ * still alive must not fall back to the process's main top-level window: that
+ * repoints the popup target's cleared, window-sized back buffer at the main
+ * window and flashes gray over it. The stale target has to be skipped until
+ * the application releases it. */
+static void test_destroyed_target_window_is_skipped(void)
+{
+    IDCompositionSurfaceFactory *surface_factory;
+    IDCompositionDevice2 *dcomp_device2;
+    IDCompositionDevice *dcomp_device;
+    IDCompositionSurface *surface;
+    IDCompositionVisual *visual;
+    IDCompositionTarget *target;
+    IDXGISurface *dxgi_surface;
+    IDXGIDevice *dxgi_device;
+    D2D1_COLOR_F color;
+    WNDCLASSW cls = {0};
+    ATOM atom;
+    HBRUSH brush;
+    HDC hdc;
+    RECT rect;
+    POINT offset;
+    ULONG refcount;
+    HWND main_hwnd, popup_hwnd;
+    HRESULT hr;
+
+    if (!pDCompositionCreateDevice2)
+    {
+        win_skip("DCompositionCreateDevice2() is unavailable.\n");
+        return;
+    }
+    if (!(dxgi_device = create_device(D3D10_CREATE_DEVICE_BGRA_SUPPORT)))
+    {
+        skip("Failed to create device.\n");
+        return;
+    }
+
+    cls.lpfnWndProc = DefWindowProcW;
+    cls.hInstance = GetModuleHandleW(NULL);
+    cls.lpszClassName = L"dcomp_stale_target_class";
+    atom = RegisterClassW(&cls);
+    ok(atom != 0, "RegisterClassW failed, error %lu.\n", GetLastError());
+
+    main_hwnd = CreateWindowExW(WS_EX_APPWINDOW, cls.lpszClassName, L"main",
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE, 10, 10, 640, 480, NULL, NULL,
+            cls.hInstance, NULL);
+    popup_hwnd = CreateWindowExW(WS_EX_APPWINDOW, cls.lpszClassName, L"popup",
+            WS_POPUP | WS_VISIBLE, 50, 50, 60, 40, NULL, NULL,
+            cls.hInstance, NULL);
+    ok(main_hwnd && popup_hwnd, "Failed to create test windows.\n");
+    if (!main_hwnd || !popup_hwnd)
+    {
+        if (main_hwnd) DestroyWindow(main_hwnd);
+        if (popup_hwnd) DestroyWindow(popup_hwnd);
+        UnregisterClassW(cls.lpszClassName, cls.hInstance);
+        IDXGIDevice_Release(dxgi_device);
+        return;
+    }
+
+    /* Paint the main window green with GDI. */
+    hdc = GetDC(main_hwnd);
+    GetClientRect(main_hwnd, &rect);
+    brush = CreateSolidBrush(RGB(0, 0xff, 0));
+    FillRect(hdc, &rect, brush);
+    DeleteObject(brush);
+    ReleaseDC(main_hwnd, hdc);
+    flush_events();
+
+    hr = pDCompositionCreateDevice2((IUnknown *)dxgi_device, &IID_IDCompositionDevice2,
+            (void **)&dcomp_device2);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    hr = IDCompositionDevice2_QueryInterface(dcomp_device2, &IID_IDCompositionDevice,
+            (void **)&dcomp_device);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    hr = IDCompositionDevice2_CreateSurfaceFactory(dcomp_device2, (IUnknown *)dxgi_device,
+            &surface_factory);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    hr = IDCompositionSurfaceFactory_CreateSurface(surface_factory, 60, 40,
+            DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_IGNORE, &surface);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    hr = IDCompositionDevice_CreateVisual(dcomp_device, &visual);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    hr = IDCompositionSurface_BeginDraw(surface, NULL, &IID_IDXGISurface,
+            (void **)&dxgi_surface, &offset);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    if (hr == S_OK)
+    {
+        set_color(&color, 1.0f, 0.0f, 0.0f, 1.0f);
+        render_color_surface(dxgi_surface, &color, DXGI_FORMAT_B8G8R8A8_UNORM);
+        IDXGISurface_Release(dxgi_surface);
+        hr = IDCompositionSurface_EndDraw(surface);
+        ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    }
+    hr = IDCompositionVisual_SetContent(visual, (IUnknown *)surface);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    hr = IDCompositionDevice_CreateTargetForHwnd(dcomp_device, popup_hwnd, TRUE, &target);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    hr = IDCompositionTarget_SetRoot(target, visual);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    hr = IDCompositionDevice_Commit(dcomp_device);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    flush_events();
+
+    /* Destroy the popup while the target still has live root content, then
+     * commit again so the composite thread snapshots the stale target. */
+    DestroyWindow(popup_hwnd);
+    flush_events();
+    hr = IDCompositionDevice_Commit(dcomp_device);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    flush_events();
+    Sleep(100);
+
+    /* The main window must still show its own green fill, not a gray/red
+     * popup-target frame presented into it. */
+    expect_rendered_color(main_hwnd, RGB(0, 0xff, 0));
+
+    IDCompositionTarget_Release(target);
+    IDCompositionVisual_Release(visual);
+    IDCompositionSurface_Release(surface);
+    IDCompositionSurfaceFactory_Release(surface_factory);
+    IDCompositionDevice_Release(dcomp_device);
+    refcount = IDCompositionDevice2_Release(dcomp_device2);
+    ok(!refcount, "Device2 has %lu references left.\n", refcount);
+    IDXGIDevice_Release(dxgi_device);
+    DestroyWindow(main_hwnd);
+    UnregisterClassW(cls.lpszClassName, cls.hInstance);
+}
+
 START_TEST(dcomp)
 {
     HMODULE module;
@@ -2931,6 +3059,7 @@ START_TEST(dcomp)
     test_IDCompositionDeviceUnknown();
     test_IDCompositionVisualUnknown();
     test_device_Commit();
+    test_destroyed_target_window_is_skipped();
     test_device_CreateSurfaceFactory();
     test_device_CreateTargetForHwnd();
     test_desktop_device_public_abi();
