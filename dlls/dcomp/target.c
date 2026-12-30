@@ -139,9 +139,18 @@ static ULONG STDMETHODCALLTYPE target_AddRef(IDCompositionTarget *iface)
 static ULONG STDMETHODCALLTYPE target_Release(IDCompositionTarget *iface)
 {
     struct composition_target *target = impl_from_IDCompositionTarget(iface);
-    ULONG ref = InterlockedDecrement(&target->ref);
+    ULONG ref;
     struct composition_visual *root_visual;
     const WCHAR *prop;
+
+    dcomp_lock();
+    ref = InterlockedDecrement(&target->ref);
+    if (!ref)
+    {
+        list_remove(&target->entry);
+        InterlockedIncrement(&dcomp_tree_version);
+    }
+    dcomp_unlock();
 
     TRACE("iface %p, ref %lu.\n", iface, ref);
 
@@ -149,11 +158,6 @@ static ULONG STDMETHODCALLTYPE target_Release(IDCompositionTarget *iface)
     {
         prop = target->topmost ? wine_window_topmost_composed : wine_window_non_topmost_composed;
         RemovePropW(target->hwnd, prop);
-
-        dcomp_lock();
-        list_remove(&target->entry);
-        InterlockedIncrement(&dcomp_tree_version);
-        dcomp_unlock();
         IDCompositionDevice_Release(target->device);
         if (target->root)
         {
@@ -346,14 +350,11 @@ HRESULT create_target(struct composition_device *device, HWND hwnd, BOOL topmost
         return E_OUTOFMEMORY;
 
     IDCompositionDevice_AddRef(&device->IDCompositionDevice_iface);
-    dcomp_lock();
-    list_add_tail(&device->targets, &target->entry);
-    InterlockedIncrement(&dcomp_tree_version);
-    dcomp_unlock();
     target->IDCompositionTarget_iface.lpVtbl = &target_vtbl;
     target->ref = 1;
     target->topmost = topmost;
     target->hwnd = hwnd;
+    target->device = &device->IDCompositionDevice_iface;
     {
         WCHAR cls[64];
         if (GetClassNameW(hwnd, cls, ARRAY_SIZE(cls)) &&
@@ -382,11 +383,14 @@ HRESULT create_target(struct composition_device *device, HWND hwnd, BOOL topmost
                 SetWindowLongPtrW(target->composite_hwnd, GWLP_USERDATA, (LONG_PTR)target);
         }
     }
-    target->device = &device->IDCompositionDevice_iface;
     *new_target = &target->IDCompositionTarget_iface;
 
     prop = target->topmost ? wine_window_topmost_composed : wine_window_non_topmost_composed;
     SetPropW(target->hwnd, prop, (HANDLE)1);
+    dcomp_lock();
+    list_add_tail(&device->targets, &target->entry);
+    InterlockedIncrement(&dcomp_tree_version);
+    dcomp_unlock();
     ensure_composite_thread(device);
     if (device->wake_event)
         SetEvent(device->wake_event);
@@ -421,16 +425,16 @@ HRESULT create_target_from_shared_visual_handle(struct composition_device *devic
     }
 
     IDCompositionDevice_AddRef(&device->IDCompositionDevice_iface);
-    dcomp_lock();
-    list_add_tail(&device->targets, &target->entry);
-    InterlockedIncrement(&dcomp_tree_version);
-    dcomp_unlock();
     target->IDCompositionTarget_iface.lpVtbl = &target_vtbl;
     target->ref = 1;
     target->device = &device->IDCompositionDevice_iface;
     target->shared_visual_handle = handle;
     TRACE("DCOMP: create_target_from_shared_visual_handle in=%p dup=%p target=%p\n", shared_visual_handle, handle, target);
     *new_target = &target->IDCompositionTarget_iface;
+    dcomp_lock();
+    list_add_tail(&device->targets, &target->entry);
+    InterlockedIncrement(&dcomp_tree_version);
+    dcomp_unlock();
     ensure_composite_thread(device);
     return S_OK;
 }
