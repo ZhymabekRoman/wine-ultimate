@@ -1590,6 +1590,7 @@ struct x11drv_window_surface
     GC                    gc;
     struct x11drv_image  *image;
     BOOL                  byteswap;
+    struct dwm_bridge_damage damage;
 };
 
 static struct x11drv_window_surface *get_x11_surface( struct window_surface *surface )
@@ -1798,6 +1799,7 @@ static BOOL x11drv_surface_flush( struct window_surface *window_surface, const R
     XImage *ximage = surface->image->ximage;
     const unsigned char *src = color_bits;
     unsigned char *dst = (unsigned char *)ximage->data;
+    RECT damage_rect;
 
     if (alpha_bits == -1)
     {
@@ -1853,12 +1855,19 @@ static BOOL x11drv_surface_flush( struct window_surface *window_surface, const R
 #endif /* HAVE_LIBXSHAPE */
     }
 
+    damage_rect.left = rect->left + dirty->left;
+    damage_rect.top = rect->top + dirty->top;
+    damage_rect.right = rect->left + dirty->right;
+    damage_rect.bottom = rect->top + dirty->bottom;
+    dwm_bridge_damage_add( &surface->damage, &damage_rect );
+
     if (!put_shm_image( ximage, &surface->image->shminfo, surface->window, surface->gc, rect, dirty ))
         XPutImage( gdi_display, surface->window, surface->gc, ximage, dirty->left,
                    dirty->top, rect->left + dirty->left, rect->top + dirty->top,
                    dirty->right - dirty->left, dirty->bottom - dirty->top );
 
     XFlush( gdi_display );
+    dwm_bridge_damage_reset( &surface->damage );
 
     return TRUE;
 }

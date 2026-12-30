@@ -2137,7 +2137,7 @@ void wayland_surface_set_opacity(struct wayland_surface *surface, BYTE alpha, UI
         {
             struct wl_region *region = NULL;
 
-            if (dwm_bridge_layer_requests_blur(alpha, flags))
+            if (win32u_dwm_bridge_compositor_blur_enabled(alpha, flags))
             {
                 region = wl_compositor_create_region(process_wayland.wl_compositor);
                 if (region) wl_region_add(region, 0, 0, 0x7fffffff, 0x7fffffff);

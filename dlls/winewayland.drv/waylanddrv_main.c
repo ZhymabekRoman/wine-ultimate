@@ -93,7 +93,8 @@ static NTSTATUS waylanddrv_unix_init(void *arg)
      * our initialization. We clear them on error. */
     __wine_set_user_driver(&waylanddrv_funcs, WINE_GDI_DRIVER_VERSION);
     win32u_dwm_bridge_init(DWM_BRIDGE_CAP_POPUP_ROLE | DWM_BRIDGE_CAP_SUBSURFACE_ROLE |
-                           DWM_BRIDGE_CAP_FRAME_CALLBACK);
+                           DWM_BRIDGE_CAP_FRAME_CALLBACK | DWM_BRIDGE_CAP_OPAQUE_REGION |
+                           DWM_BRIDGE_CAP_DAMAGE_TRACKING);
 
     wayland_init_process_name();
 

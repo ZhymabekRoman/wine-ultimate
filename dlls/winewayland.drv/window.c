@@ -240,7 +240,7 @@ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *dat
 
     /* Give the compositor an opaque-region hint for non-layered, unshaped
      * windows so it can skip blending and optimize surface handling. */
-    wayland_surface_set_opaque(surface, state.opaque_hint);
+    wayland_surface_set_opaque(surface, state.effects.opaque_region);
 
     /* If the window is a visible toplevel make it a wayland
      * xdg_toplevel. Otherwise keep it role-less to avoid polluting the

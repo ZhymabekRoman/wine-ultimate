@@ -456,9 +456,11 @@ W32KAPI void __wine_set_user_driver( const struct user_driver_funcs *funcs, UINT
 /* Portable DWM-like compositor bridge model shared by display drivers.
  *
  * Backends register their protocol capabilities once at init (and update
- * dynamic capabilities such as compositor blur) so win32u and each adapter
- * can choose compositor delegation versus in-process fallback without
- * duplicating window-role, shape, opacity, or effect logic.
+ * dynamic capabilities such as compositor blur). Effects are delegated to
+ * the host compositor (or DRM/KMS internal compositor); no process-local
+ * dcomp shadow/blur fallback path is part of the bridge. This keeps window
+ * role, shape, opacity, effect request, and damage state logic DRY across
+ * Wayland, X11, macOS, and direct DRM/KMS compositor adapters.
  */
 enum dwm_bridge_capability
 {
@@ -471,6 +473,9 @@ enum dwm_bridge_capability
     DWM_BRIDGE_CAP_FRAME_CALLBACK     = 1 << 6,
     DWM_BRIDGE_CAP_DIRECT_SCANOUT     = 1 << 7,
     DWM_BRIDGE_CAP_ACTIVATION_TOKEN   = 1 << 8,
+    DWM_BRIDGE_CAP_OPAQUE_REGION      = 1 << 9,
+    DWM_BRIDGE_CAP_DAMAGE_TRACKING    = 1 << 10,
+    DWM_BRIDGE_CAP_PRESENT_SCHEDULER  = 1 << 11,
 };
 
 enum dwm_bridge_window_role
@@ -490,6 +495,21 @@ struct dwm_bridge_window_query
     BOOL owner_surface_present;
     enum dwm_bridge_window_role owner_role;
     const struct window_rects *rects; /* optional; copied into state */
+};
+
+struct dwm_bridge_effects
+{
+    BOOL opaque_region;
+    BOOL backdrop_blur;
+    BOOL compositor_shadow;
+    BOOL compositor_rounded;
+};
+
+struct dwm_bridge_damage
+{
+    RECT rect;
+    BOOL valid;
+    unsigned int serial;
 };
 
 struct dwm_bridge_window_state
@@ -516,6 +536,7 @@ struct dwm_bridge_window_state
     DWORD layered_flags;
     BOOL opaque_hint;
     BOOL backdrop_blur;
+    struct dwm_bridge_effects effects;
 };
 
 static inline BOOL dwm_bridge_window_opaque_hint( BOOL layered, BOOL shaped )
@@ -528,10 +549,37 @@ static inline BOOL dwm_bridge_layer_requests_blur( BYTE alpha, DWORD flags )
     return (flags & LWA_ALPHA) && alpha < 0xff;
 }
 
+static inline void dwm_bridge_damage_reset( struct dwm_bridge_damage *damage )
+{
+    damage->rect.left = damage->rect.top = damage->rect.right = damage->rect.bottom = 0;
+    damage->valid = FALSE;
+}
+
+static inline BOOL dwm_bridge_damage_add( struct dwm_bridge_damage *damage, const RECT *rect )
+{
+    if (!rect || rect->left >= rect->right || rect->top >= rect->bottom) return FALSE;
+    if (!damage->valid)
+    {
+        damage->rect = *rect;
+        damage->valid = TRUE;
+    }
+    else
+    {
+        if (rect->left < damage->rect.left) damage->rect.left = rect->left;
+        if (rect->top < damage->rect.top) damage->rect.top = rect->top;
+        if (rect->right > damage->rect.right) damage->rect.right = rect->right;
+        if (rect->bottom > damage->rect.bottom) damage->rect.bottom = rect->bottom;
+    }
+    return TRUE;
+}
+
 W32KAPI void win32u_dwm_bridge_init( UINT capabilities );
 W32KAPI void win32u_dwm_bridge_set_capability( UINT capability, BOOL enabled );
 W32KAPI UINT win32u_dwm_bridge_get_capabilities( void );
 W32KAPI BOOL win32u_dwm_bridge_has_capability( UINT capabilities );
+W32KAPI BOOL win32u_dwm_bridge_compositor_blur_enabled( BYTE alpha, DWORD flags );
+W32KAPI void win32u_dwm_bridge_resolve_effects( const struct dwm_bridge_window_state *state,
+                                                struct dwm_bridge_effects *effects );
 W32KAPI BOOL win32u_dwm_bridge_query_window( HWND hwnd, const struct dwm_bridge_window_query *query,
                                               struct dwm_bridge_window_state *state );
 

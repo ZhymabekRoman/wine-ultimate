@@ -80,6 +80,40 @@ BOOL win32u_dwm_bridge_has_capability( UINT capabilities )
 }
 
 /***********************************************************************
+ *           win32u_dwm_bridge_compositor_blur_enabled
+ */
+BOOL win32u_dwm_bridge_compositor_blur_enabled( BYTE alpha, DWORD flags )
+{
+    return dwm_bridge_layer_requests_blur( alpha, flags ) &&
+           win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_BLUR );
+}
+
+static void resolve_effects_internal( const struct dwm_bridge_window_state *state,
+                                      struct dwm_bridge_effects *effects )
+{
+    memset( effects, 0, sizeof(*effects) );
+    effects->opaque_region = state->opaque_hint &&
+                             win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_OPAQUE_REGION );
+    effects->backdrop_blur = state->backdrop_blur &&
+                             win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_BLUR );
+    if (state->visible && state->role != DWM_BRIDGE_ROLE_NONE)
+    {
+        effects->compositor_shadow = win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_SHADOW );
+        effects->compositor_rounded = win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_ROUNDED );
+    }
+}
+
+/***********************************************************************
+ *           win32u_dwm_bridge_resolve_effects
+ */
+void win32u_dwm_bridge_resolve_effects( const struct dwm_bridge_window_state *state,
+                                        struct dwm_bridge_effects *effects )
+{
+    if (!state || !effects) return;
+    resolve_effects_internal( state, effects );
+}
+
+/***********************************************************************
  *           win32u_dwm_bridge_query_window
  *
  * Compute the backend-neutral DWM bridge state for a Win32 window. Backends
@@ -159,9 +193,12 @@ BOOL win32u_dwm_bridge_query_window( HWND hwnd, const struct dwm_bridge_window_q
         state->role = DWM_BRIDGE_ROLE_TOPLEVEL;
     }
 
-    TRACE( "hwnd=%p owner=%p toplevel=%p role=%u style=%#x ex_style=%#x visible=%u opaque=%u blur=%u\n",
+    resolve_effects_internal( state, &state->effects );
+
+    TRACE( "hwnd=%p owner=%p toplevel=%p role=%u style=%#x ex_style=%#x visible=%u opaque=%u blur=%u shadow=%u rounded=%u\n",
            hwnd, owner, toplevel, state->role, state->style, state->ex_style,
-           state->visible, state->opaque_hint, state->backdrop_blur );
+           state->visible, state->effects.opaque_region, state->effects.backdrop_blur,
+           state->effects.compositor_shadow, state->effects.compositor_rounded );
 
     return TRUE;
 }

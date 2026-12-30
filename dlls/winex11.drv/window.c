@@ -700,8 +700,7 @@ static void sync_window_opacity( Display *display, Window win, BYTE alpha, DWORD
                          XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&opacity, 1 );
         /* Ask compositors supporting the legacy KDE blur protocol to blur
          * behind translucent windows, matching Wayland background effects. */
-        if (dwm_bridge_layer_requests_blur( alpha, flags ) &&
-            win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_BLUR ))
+        if (win32u_dwm_bridge_compositor_blur_enabled( alpha, flags ))
             XChangeProperty( display, win, x11drv_atom(_KDE_NET_WM_BLUR_BEHIND_REGION),
                              XA_CARDINAL, 32, PropModeReplace,
                              (unsigned char *)blur_region, ARRAYSIZE(blur_region) );
