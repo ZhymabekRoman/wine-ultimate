@@ -178,6 +178,7 @@ static void xdg_toplevel_handle_configure(void *private,
     uint32_t *state;
     enum wayland_surface_config_state config_state = 0;
     struct wayland_win_data *data;
+    BOOL post_foreground = FALSE;
 
     wl_array_for_each(state, states)
     {
@@ -198,6 +199,9 @@ static void xdg_toplevel_handle_configure(void *private,
         case XDG_TOPLEVEL_STATE_FULLSCREEN:
             config_state |= WAYLAND_SURFACE_CONFIG_STATE_FULLSCREEN;
             break;
+        case XDG_TOPLEVEL_STATE_ACTIVATED:
+            config_state |= WAYLAND_SURFACE_CONFIG_STATE_ACTIVATED;
+            break;
         default:
             break;
         }
@@ -209,11 +213,18 @@ static void xdg_toplevel_handle_configure(void *private,
 
     if ((surface = data->wayland_surface) && wayland_surface_is_toplevel(surface))
     {
+        BOOL was_activated = (surface->pending.state | surface->requested.state |
+                              surface->processing.state | surface->current.state) &
+                             WAYLAND_SURFACE_CONFIG_STATE_ACTIVATED;
+        post_foreground = (config_state & WAYLAND_SURFACE_CONFIG_STATE_ACTIVATED) &&
+                          !was_activated;
         SetRect(&surface->pending.rect, 0, 0, width, height);
         surface->pending.state = config_state;
     }
 
     wayland_win_data_release(data);
+
+    if (post_foreground) NtUserPostMessage(hwnd, WM_WAYLAND_SET_FOREGROUND, 0, 0);
 }
 
 static void xdg_toplevel_handle_close(void *data, struct xdg_toplevel *xdg_toplevel)
