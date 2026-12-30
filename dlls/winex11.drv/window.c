@@ -685,28 +685,21 @@ static void sync_window_region( struct x11drv_win_data *data, HRGN win_region )
 static void sync_window_opacity( Display *display, Window win, BYTE alpha, DWORD flags )
 {
     unsigned long opacity = 0xffffffff;
-    unsigned long blur_region[4] = { 0, 0, 0x7fffffff, 0x7fffffff };
 
     if (flags & LWA_ALPHA) opacity = (0xffffffff / 0xff) * alpha;
 
     if (opacity == 0xffffffff)
     {
         XDeleteProperty( display, win, x11drv_atom(_NET_WM_WINDOW_OPACITY) );
-        XDeleteProperty( display, win, x11drv_atom(_KDE_NET_WM_BLUR_BEHIND_REGION) );
     }
     else
     {
         XChangeProperty( display, win, x11drv_atom(_NET_WM_WINDOW_OPACITY),
                          XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&opacity, 1 );
-        /* Ask compositors supporting the legacy KDE blur protocol to blur
-         * behind translucent windows, matching Wayland background effects. */
-        if (win32u_dwm_bridge_compositor_blur_enabled( alpha, flags ))
-            XChangeProperty( display, win, x11drv_atom(_KDE_NET_WM_BLUR_BEHIND_REGION),
-                             XA_CARDINAL, 32, PropModeReplace,
-                             (unsigned char *)blur_region, ARRAYSIZE(blur_region) );
-        else
-            XDeleteProperty( display, win, x11drv_atom(_KDE_NET_WM_BLUR_BEHIND_REGION) );
     }
+
+    /* Optional compositor hints are handled by the dedicated bridge adapter. */
+    x11drv_dwm_bridge_sync_layer_hint( display, win, alpha, flags );
 }
 
 

@@ -12,6 +12,7 @@ SOURCES = \
 	desktop.c \
 	display.c \
 	dllmain.c \
+	dwm_bridge.c \
 	event.c \
 	graphics.c \
 	init.c \

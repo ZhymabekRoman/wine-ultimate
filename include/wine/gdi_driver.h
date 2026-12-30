@@ -476,6 +476,8 @@ enum dwm_bridge_capability
     DWM_BRIDGE_CAP_OPAQUE_REGION      = 1 << 9,
     DWM_BRIDGE_CAP_DAMAGE_TRACKING    = 1 << 10,
     DWM_BRIDGE_CAP_PRESENT_SCHEDULER  = 1 << 11,
+    DWM_BRIDGE_CAP_COMPOSITOR_BLUR_HINT = 1 << 12,
+    DWM_BRIDGE_CAP_WINDOW_OPACITY       = 1 << 13,
 };
 
 enum dwm_bridge_window_role
@@ -500,7 +502,8 @@ struct dwm_bridge_window_query
 struct dwm_bridge_effects
 {
     BOOL opaque_region;
-    BOOL backdrop_blur;
+    BOOL backdrop_blur;    /* real compositor blur support */
+    BOOL blur_hint;        /* optional compositor-specific blur hint */
     BOOL compositor_shadow;
     BOOL compositor_rounded;
 };
@@ -578,6 +581,7 @@ W32KAPI void win32u_dwm_bridge_set_capability( UINT capability, BOOL enabled );
 W32KAPI UINT win32u_dwm_bridge_get_capabilities( void );
 W32KAPI BOOL win32u_dwm_bridge_has_capability( UINT capabilities );
 W32KAPI BOOL win32u_dwm_bridge_compositor_blur_enabled( BYTE alpha, DWORD flags );
+W32KAPI BOOL win32u_dwm_bridge_blur_hint_enabled( BYTE alpha, DWORD flags );
 W32KAPI void win32u_dwm_bridge_resolve_effects( const struct dwm_bridge_window_state *state,
                                                 struct dwm_bridge_effects *effects );
 W32KAPI BOOL win32u_dwm_bridge_query_window( HWND hwnd, const struct dwm_bridge_window_query *query,

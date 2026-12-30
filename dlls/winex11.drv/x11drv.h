@@ -387,6 +387,7 @@ extern BOOL hwnd_wants_argb_surface( HWND hwnd );
 extern void set_dc_drawable( HDC hdc, Drawable drawable, const RECT *rect, int mode );
 extern Drawable get_dc_drawable( HDC hdc, RECT *rect );
 extern HRGN get_dc_monitor_region( HWND hwnd, HDC hdc );
+extern void x11drv_dwm_bridge_sync_layer_hint( Display *display, Window win, BYTE alpha, DWORD flags );
 
 /**************************************************************************
  * X11 USER driver
@@ -539,7 +540,6 @@ enum x11drv_atoms
     XATOM_DndProtocol,
     XATOM_DndSelection,
     XATOM__ICC_PROFILE,
-    XATOM__KDE_NET_WM_BLUR_BEHIND_REGION,
     XATOM__KDE_NET_WM_STATE_SKIP_SWITCHER,
     XATOM__MOTIF_WM_HINTS,
     XATOM__NET_ACTIVE_WINDOW,

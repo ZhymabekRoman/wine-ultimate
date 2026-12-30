@@ -88,6 +88,15 @@ BOOL win32u_dwm_bridge_compositor_blur_enabled( BYTE alpha, DWORD flags )
            win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_BLUR );
 }
 
+/***********************************************************************
+ *           win32u_dwm_bridge_blur_hint_enabled
+ */
+BOOL win32u_dwm_bridge_blur_hint_enabled( BYTE alpha, DWORD flags )
+{
+    return dwm_bridge_layer_requests_blur( alpha, flags ) &&
+           win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_BLUR_HINT );
+}
+
 static void resolve_effects_internal( const struct dwm_bridge_window_state *state,
                                       struct dwm_bridge_effects *effects )
 {
@@ -96,6 +105,8 @@ static void resolve_effects_internal( const struct dwm_bridge_window_state *stat
                              win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_OPAQUE_REGION );
     effects->backdrop_blur = state->backdrop_blur &&
                              win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_BLUR );
+    effects->blur_hint = state->backdrop_blur &&
+                         win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_BLUR_HINT );
     if (state->visible && state->role != DWM_BRIDGE_ROLE_NONE)
     {
         effects->compositor_shadow = win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_SHADOW );

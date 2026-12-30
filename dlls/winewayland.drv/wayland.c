@@ -263,6 +263,7 @@ static void registry_handle_global(void *data, struct wl_registry *registry,
     {
         process_wayland.wp_alpha_modifier_v1 =
             wl_registry_bind(registry, id, &wp_alpha_modifier_v1_interface, 1);
+        win32u_dwm_bridge_set_capability(DWM_BRIDGE_CAP_WINDOW_OPACITY, TRUE);
     }
     else if (strcmp(interface, "ext_background_effect_manager_v1") == 0)
     {
