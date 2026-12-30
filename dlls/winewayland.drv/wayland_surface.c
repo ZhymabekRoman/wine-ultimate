@@ -2132,11 +2132,12 @@ void wayland_surface_set_opacity(struct wayland_surface *surface, BYTE alpha, UI
         uint32_t opacity = (flags & LWA_ALPHA) ? (UINT32_MAX / 0xff) * alpha : UINT32_MAX;
         wp_alpha_modifier_surface_v1_set_multiplier(surface->wp_alpha_modifier_surface_v1, opacity);
 
-        if (surface->background_effect && process_wayland.background_blur_supported)
+        if (surface->background_effect &&
+            win32u_dwm_bridge_has_capability(DWM_BRIDGE_CAP_COMPOSITOR_BLUR))
         {
             struct wl_region *region = NULL;
 
-            if ((flags & LWA_ALPHA) && alpha < 0xff)
+            if (dwm_bridge_layer_requests_blur(alpha, flags))
             {
                 region = wl_compositor_create_region(process_wayland.wl_compositor);
                 if (region) wl_region_add(region, 0, 0, 0x7fffffff, 0x7fffffff);

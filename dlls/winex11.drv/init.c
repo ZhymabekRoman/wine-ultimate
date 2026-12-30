@@ -737,5 +737,6 @@ static const struct user_driver_funcs x11drv_funcs =
 
 void init_user_driver(void)
 {
+    win32u_dwm_bridge_init( DWM_BRIDGE_CAP_POPUP_ROLE | DWM_BRIDGE_CAP_COMPOSITOR_BLUR );
     __wine_set_user_driver( &x11drv_funcs, WINE_GDI_DRIVER_VERSION );
 }

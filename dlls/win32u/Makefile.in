@@ -27,6 +27,7 @@ SOURCES = \
 	dibdrv/objects.c \
 	dibdrv/primitives.c \
 	driver.c \
+	dwm_bridge.c \
 	emfdrv.c \
 	font.c \
 	freetype.c \

@@ -175,27 +175,44 @@ static void reapply_cursor_clipping(void)
 
 static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *data, struct wayland_surface *owner_surface)
 {
+    struct dwm_bridge_window_query query = {0};
+    struct dwm_bridge_window_state state;
     struct wayland_surface *surface;
     enum wayland_surface_role role;
-    BOOL visible;
-    DWORD style = NtUserGetWindowLongW(data->hwnd, GWL_STYLE);
-    DWORD exstyle = NtUserGetWindowLongW(data->hwnd, GWL_EXSTYLE);
-    HWND owner = NtUserGetWindowRelative(data->hwnd, GW_OWNER);
     struct wl_region *input_region;
 
     TRACE("hwnd=%p\n", data->hwnd);
 
-    visible = ((style & WS_VISIBLE) == WS_VISIBLE) &&
-               (!(exstyle & WS_EX_LAYERED) || data->layered_attribs_set);
+    query.managed = data->managed;
+    query.shaped = data->shaped;
+    query.layered_attrs_set = data->layered_attribs_set;
+    query.fullscreen = data->is_fullscreen;
+    query.rects = &data->rects;
+    if (owner_surface)
+    {
+        query.owner_surface_present = TRUE;
+        if (wayland_surface_is_toplevel(owner_surface))
+            query.owner_role = DWM_BRIDGE_ROLE_TOPLEVEL;
+        else if (wayland_surface_is_popup(owner_surface))
+            query.owner_role = DWM_BRIDGE_ROLE_POPUP;
+    }
+    if (!win32u_dwm_bridge_query_window(data->hwnd, &query, &state)) return FALSE;
 
-    if (!visible) role = WAYLAND_SURFACE_ROLE_NONE;
-    else if (owner_surface && (style & WS_POPUP) &&
-             (style & WS_CAPTION) != WS_CAPTION && owner &&
-             (wayland_surface_is_toplevel(owner_surface) ||
-              wayland_surface_is_popup(owner_surface)))
+    switch (state.role)
+    {
+    case DWM_BRIDGE_ROLE_POPUP:
         role = WAYLAND_SURFACE_ROLE_POPUP;
-    else if (!data->managed && owner_surface) role = WAYLAND_SURFACE_ROLE_SUBSURFACE;
-    else role = WAYLAND_SURFACE_ROLE_TOPLEVEL;
+        break;
+    case DWM_BRIDGE_ROLE_SUBSURFACE:
+        role = WAYLAND_SURFACE_ROLE_SUBSURFACE;
+        break;
+    case DWM_BRIDGE_ROLE_TOPLEVEL:
+        role = WAYLAND_SURFACE_ROLE_TOPLEVEL;
+        break;
+    default:
+        role = WAYLAND_SURFACE_ROLE_NONE;
+        break;
+    }
 
     /* we can temporarily clear the role of a surface but cannot assign a different one after it's set */
     if ((surface = data->wayland_surface) && role && surface->role && surface->role != role)
@@ -214,7 +231,8 @@ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *dat
 
     /* Pass through mouse events for layered, transparent windows, to match
      * Windows behavior. */
-    input_region = ((exstyle & WS_EX_TRANSPARENT) && (exstyle & WS_EX_LAYERED)) ?
+    input_region = ((state.ex_style & WS_EX_TRANSPARENT) &&
+                    (state.ex_style & WS_EX_LAYERED)) ?
                    wl_compositor_create_region(process_wayland.wl_compositor) :
                    NULL;
     wl_surface_set_input_region(surface->wl_surface, input_region);
@@ -222,7 +240,7 @@ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *dat
 
     /* Give the compositor an opaque-region hint for non-layered, unshaped
      * windows so it can skip blending and optimize surface handling. */
-    wayland_surface_set_opaque(surface, !(exstyle & WS_EX_LAYERED) && !data->shaped);
+    wayland_surface_set_opaque(surface, state.opaque_hint);
 
     /* If the window is a visible toplevel make it a wayland
      * xdg_toplevel. Otherwise keep it role-less to avoid polluting the
@@ -808,7 +826,8 @@ void WAYLAND_SetWindowStyle(HWND hwnd, INT offset, STYLESTRUCT *style)
         if ((surface = data->wayland_surface))
         {
             wayland_surface_set_opacity(surface, 0, 0);
-            wayland_surface_set_opaque(surface, !(exstyle & WS_EX_LAYERED) && !data->shaped);
+            wayland_surface_set_opaque(surface, dwm_bridge_window_opaque_hint(!!(exstyle & WS_EX_LAYERED),
+                                                                               data->shaped));
             if (surface->wl_surface)
             {
                 wl_surface_commit(surface->wl_surface);

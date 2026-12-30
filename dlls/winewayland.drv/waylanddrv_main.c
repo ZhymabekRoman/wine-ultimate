@@ -92,6 +92,8 @@ static NTSTATUS waylanddrv_unix_init(void *arg)
     /* Set the user driver functions now so that they are available during
      * our initialization. We clear them on error. */
     __wine_set_user_driver(&waylanddrv_funcs, WINE_GDI_DRIVER_VERSION);
+    win32u_dwm_bridge_init(DWM_BRIDGE_CAP_POPUP_ROLE | DWM_BRIDGE_CAP_SUBSURFACE_ROLE |
+                           DWM_BRIDGE_CAP_FRAME_CALLBACK);
 
     wayland_init_process_name();
 
@@ -100,6 +102,7 @@ static NTSTATUS waylanddrv_unix_init(void *arg)
     return 0;
 
 err:
+    win32u_dwm_bridge_init(0);
     __wine_set_user_driver(NULL, WINE_GDI_DRIVER_VERSION);
     return STATUS_UNSUCCESSFUL;
 }

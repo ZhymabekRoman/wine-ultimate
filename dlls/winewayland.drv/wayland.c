@@ -67,6 +67,8 @@ static void background_effect_manager_handle_capabilities(void *data,
 {
     process_wayland.background_blur_supported =
         (flags & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) != 0;
+    win32u_dwm_bridge_set_capability(DWM_BRIDGE_CAP_COMPOSITOR_BLUR,
+                                     process_wayland.background_blur_supported);
     TRACE("background effect capabilities=%#x blur=%d\n", flags,
           process_wayland.background_blur_supported);
 }
@@ -240,6 +242,7 @@ static void registry_handle_global(void *data, struct wl_registry *registry,
     {
         process_wayland.xdg_activation_v1 =
             wl_registry_bind(registry, id, &xdg_activation_v1_interface, 1);
+        win32u_dwm_bridge_set_capability(DWM_BRIDGE_CAP_ACTIVATION_TOKEN, TRUE);
     }
     else if (strcmp(interface, "wp_fractional_scale_manager_v1") == 0)
     {

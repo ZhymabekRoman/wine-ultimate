@@ -453,4 +453,86 @@ struct user_driver_funcs
 
 W32KAPI void __wine_set_user_driver( const struct user_driver_funcs *funcs, UINT version );
 
+/* Portable DWM-like compositor bridge model shared by display drivers.
+ *
+ * Backends register their protocol capabilities once at init (and update
+ * dynamic capabilities such as compositor blur) so win32u and each adapter
+ * can choose compositor delegation versus in-process fallback without
+ * duplicating window-role, shape, opacity, or effect logic.
+ */
+enum dwm_bridge_capability
+{
+    DWM_BRIDGE_CAP_COMPOSITOR_SHADOW  = 1 << 0,
+    DWM_BRIDGE_CAP_COMPOSITOR_BLUR    = 1 << 1,
+    DWM_BRIDGE_CAP_COMPOSITOR_ROUNDED = 1 << 2,
+    DWM_BRIDGE_CAP_POPUP_ROLE         = 1 << 3,
+    DWM_BRIDGE_CAP_SUBSURFACE_ROLE    = 1 << 4,
+    DWM_BRIDGE_CAP_DMABUF             = 1 << 5,
+    DWM_BRIDGE_CAP_FRAME_CALLBACK     = 1 << 6,
+    DWM_BRIDGE_CAP_DIRECT_SCANOUT     = 1 << 7,
+    DWM_BRIDGE_CAP_ACTIVATION_TOKEN   = 1 << 8,
+};
+
+enum dwm_bridge_window_role
+{
+    DWM_BRIDGE_ROLE_NONE,
+    DWM_BRIDGE_ROLE_TOPLEVEL,
+    DWM_BRIDGE_ROLE_SUBSURFACE,
+    DWM_BRIDGE_ROLE_POPUP,
+};
+
+struct dwm_bridge_window_query
+{
+    BOOL managed;
+    BOOL shaped;
+    BOOL layered_attrs_set;
+    BOOL fullscreen;
+    BOOL owner_surface_present;
+    enum dwm_bridge_window_role owner_role;
+    const struct window_rects *rects; /* optional; copied into state */
+};
+
+struct dwm_bridge_window_state
+{
+    HWND hwnd;
+    HWND owner;        /* raw GW_OWNER, if any */
+    HWND toplevel;     /* root owner or root self */
+    enum dwm_bridge_window_role role;
+    DWORD style;
+    DWORD ex_style;
+    RECT window_rect;
+    RECT client_rect;
+    RECT visible_rect;
+    BOOL managed;
+    BOOL fullscreen;
+    BOOL shaped;
+    BOOL visible;
+    BOOL minimized;
+    BOOL maximized;
+    BOOL layered;
+    BOOL layered_attrs_set;
+    COLORREF layered_color_key;
+    BYTE layered_alpha;
+    DWORD layered_flags;
+    BOOL opaque_hint;
+    BOOL backdrop_blur;
+};
+
+static inline BOOL dwm_bridge_window_opaque_hint( BOOL layered, BOOL shaped )
+{
+    return !layered && !shaped;
+}
+
+static inline BOOL dwm_bridge_layer_requests_blur( BYTE alpha, DWORD flags )
+{
+    return (flags & LWA_ALPHA) && alpha < 0xff;
+}
+
+W32KAPI void win32u_dwm_bridge_init( UINT capabilities );
+W32KAPI void win32u_dwm_bridge_set_capability( UINT capability, BOOL enabled );
+W32KAPI UINT win32u_dwm_bridge_get_capabilities( void );
+W32KAPI BOOL win32u_dwm_bridge_has_capability( UINT capabilities );
+W32KAPI BOOL win32u_dwm_bridge_query_window( HWND hwnd, const struct dwm_bridge_window_query *query,
+                                              struct dwm_bridge_window_state *state );
+
 #endif /* __WINE_WINE_GDI_DRIVER_H */

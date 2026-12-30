@@ -700,9 +700,13 @@ static void sync_window_opacity( Display *display, Window win, BYTE alpha, DWORD
                          XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&opacity, 1 );
         /* Ask compositors supporting the legacy KDE blur protocol to blur
          * behind translucent windows, matching Wayland background effects. */
-        XChangeProperty( display, win, x11drv_atom(_KDE_NET_WM_BLUR_BEHIND_REGION),
-                         XA_CARDINAL, 32, PropModeReplace,
-                         (unsigned char *)blur_region, ARRAYSIZE(blur_region) );
+        if (dwm_bridge_layer_requests_blur( alpha, flags ) &&
+            win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_BLUR ))
+            XChangeProperty( display, win, x11drv_atom(_KDE_NET_WM_BLUR_BEHIND_REGION),
+                             XA_CARDINAL, 32, PropModeReplace,
+                             (unsigned char *)blur_region, ARRAYSIZE(blur_region) );
+        else
+            XDeleteProperty( display, win, x11drv_atom(_KDE_NET_WM_BLUR_BEHIND_REGION) );
     }
 }
 
@@ -1133,15 +1137,28 @@ static void window_set_net_wm_icon( struct x11drv_win_data *data, const void *ic
  */
 static void set_style_hints( struct x11drv_win_data *data, DWORD style, DWORD ex_style )
 {
+    struct dwm_bridge_window_query query = {0};
+    struct dwm_bridge_window_state state;
     Window group_leader = data->whole_window;
-    HWND owner = NtUserGetWindowRelative( data->hwnd, GW_OWNER );
+    HWND owner;
     Window owner_win = 0;
     XWMHints *wm_hints;
 
-    if (owner)
+    query.managed = data->managed;
+    query.shaped = data->shaped;
+    query.rects = &data->rects;
+    if (win32u_dwm_bridge_query_window( data->hwnd, &query, &state ))
     {
-        owner = NtUserGetAncestor( owner, GA_ROOT );
-        owner_win = X11DRV_get_whole_window( owner );
+        owner = state.owner ? state.toplevel : NULL;
+        if (owner) owner_win = X11DRV_get_whole_window( owner );
+    }
+    else
+    {
+        if ((owner = NtUserGetWindowRelative( data->hwnd, GW_OWNER )))
+        {
+            owner = NtUserGetAncestor( owner, GA_ROOT );
+            owner_win = X11DRV_get_whole_window( owner );
+        }
     }
 
     if (owner_win)
