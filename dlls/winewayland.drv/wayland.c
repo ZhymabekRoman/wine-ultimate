@@ -79,6 +79,29 @@ static const struct ext_background_effect_manager_v1_listener background_effect_
 };
 
 /**********************************************************************
+ *          zwp_linux_dmabuf_v1 handling
+ */
+
+static void linux_dmabuf_handle_format(void *data,
+        struct zwp_linux_dmabuf_v1 *dmabuf, uint32_t format)
+{
+    TRACE("linux-dmabuf format=%#x\n", format);
+}
+
+static void linux_dmabuf_handle_modifier(void *data,
+        struct zwp_linux_dmabuf_v1 *dmabuf, uint32_t format,
+        uint32_t modifier_hi, uint32_t modifier_lo)
+{
+    TRACE("linux-dmabuf format=%#x modifier=%#x%08x\n", format, modifier_hi, modifier_lo);
+}
+
+static const struct zwp_linux_dmabuf_v1_listener linux_dmabuf_listener =
+{
+    linux_dmabuf_handle_format,
+    linux_dmabuf_handle_modifier,
+};
+
+/**********************************************************************
  *          wl_seat handling
  */
 
@@ -150,6 +173,17 @@ static void registry_handle_global(void *data, struct wl_registry *registry,
     else if (strcmp(interface, "wl_shm") == 0)
     {
         process_wayland.wl_shm = wl_registry_bind(registry, id, &wl_shm_interface, 1);
+    }
+    else if (strcmp(interface, "zwp_linux_dmabuf_v1") == 0)
+    {
+        uint32_t bind_version = version < 6 ? version : 6;
+
+        process_wayland.zwp_linux_dmabuf_v1 = wl_registry_bind(
+            registry, id, &zwp_linux_dmabuf_v1_interface, bind_version);
+        zwp_linux_dmabuf_v1_add_listener(process_wayland.zwp_linux_dmabuf_v1,
+                                         &linux_dmabuf_listener, NULL);
+        win32u_dwm_bridge_set_capability(DWM_BRIDGE_CAP_DMABUF, TRUE);
+        TRACE("linux-dmabuf v%u bound\n", bind_version);
     }
     else if (strcmp(interface, "wl_seat") == 0)
     {

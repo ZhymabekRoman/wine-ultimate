@@ -44,6 +44,7 @@
 #include "xdg-activation-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "color-management-v1-client-protocol.h"
+#include "linux-dmabuf-v1-client-protocol.h"
 
 #include "windef.h"
 #include "winbase.h"
@@ -179,6 +180,7 @@ struct wayland
     struct wl_compositor *wl_compositor;
     struct xdg_wm_base *xdg_wm_base;
     struct wl_shm *wl_shm;
+    struct zwp_linux_dmabuf_v1 *zwp_linux_dmabuf_v1;
     struct wp_viewporter *wp_viewporter;
     struct wl_subcompositor *wl_subcompositor;
     struct wp_fractional_scale_manager_v1 *wp_fractional_scale_manager_v1;
