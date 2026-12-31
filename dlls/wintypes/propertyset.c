@@ -560,7 +560,10 @@ static BOOL propertyset_key_is_hstring( const void *key )
 
     if (!propertyset_is_readable( key, sizeof(*header) )) return FALSE;
     if (header->flags != 0 && header->flags != PROPERTYSET_HSTRING_REFERENCE_FLAG) return FALSE;
-    if (header->padding1 || header->padding2) return FALSE;
+    /* The reserved header words are not required to be zero: HSTRING
+     * references built outside combase (for example static projection
+     * headers) carry arbitrary values in padding1/padding2. Only flags,
+     * length and str are authoritative. */
 
     chars = (SIZE_T)header->length + 1;
     if (chars > ~(SIZE_T)0 / sizeof(WCHAR)) return FALSE;

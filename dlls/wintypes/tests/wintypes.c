@@ -1962,6 +1962,29 @@ static void test_IPropertySet(void)
     IIterable_IKeyValuePair_HSTRING_IInspectable_Release( iterable );
     IMapView_HSTRING_IInspectable_Release( map_view );
 
+    {
+        HSTRING_HEADER header;
+        HSTRING key_ref;
+
+        hr = WindowsCreateStringReference( L"reference", 9, &header, &key_ref );
+        ok( hr == S_OK, "WindowsCreateStringReference failed, got %#lx\n", hr );
+        /* Reference headers built outside combase may leave the reserved
+         * words non-zero; key validation must not reject them. */
+        header.Reserved.Reserved2[8] = 0x5a;
+        header.Reserved.Reserved2[9] = 0xa5;
+        header.Reserved.Reserved2[10] = 0x5a;
+        header.Reserved.Reserved2[11] = 0xa5;
+        header.Reserved.Reserved2[12] = 0x5a;
+        header.Reserved.Reserved2[13] = 0xa5;
+        header.Reserved.Reserved2[14] = 0x5a;
+        header.Reserved.Reserved2[15] = 0xa5;
+        boolean = TRUE;
+        hr = IMap_HSTRING_IInspectable_HasKey( map, key_ref, &boolean );
+        ok( hr == S_OK, "HasKey on reference HSTRING failed, got %#lx\n", hr );
+        ok( !boolean, "Got boolean %d.\n", boolean );
+        WindowsDeleteString( key_ref );
+    }
+
     IMap_HSTRING_IInspectable_Release( map );
     IPropertyValueStatics_Release( propval_statics );
 done:
