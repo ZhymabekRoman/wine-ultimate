@@ -106,6 +106,34 @@ static const GUID test_IID_IFolderPicker =
 static IFileOpenPicker *dialog_picker;
 static IAsyncOperation_StorageFile *dialog_op;
 
+static AsyncStatus vt_async_status( void *operation )
+{
+    void *info = NULL;
+    void *vtbl;
+    AsyncStatus status = Started;
+    HRESULT (WINAPI *get_status)( void *, AsyncStatus * );
+
+    if (vt_qi( operation, &IID_IAsyncInfo, &info ) != S_OK || !info) return Error;
+    vtbl = *(void **)info;
+    get_status = ((void **)vtbl)[7];
+    get_status( info, &status );
+    vt_release( info );
+    return status;
+}
+
+static BOOL wait_async_op( void *operation, DWORD timeout )
+{
+    DWORD end = GetTickCount() + timeout;
+
+    while (GetTickCount() < end)
+    {
+        AsyncStatus status = vt_async_status( operation );
+        if (status != Started) return TRUE;
+        Sleep( 10 );
+    }
+    return vt_async_status( operation ) != Started;
+}
+
 static DWORD WINAPI dialog_thread_proc( LPVOID arg )
 {
     dialog_op = NULL;
@@ -126,8 +154,9 @@ static void test_dialog( IFileOpenPicker *open_picker )
     if (!getenv( "WINE_STORAGE_TEST_PORTAL" ))
         SetEnvironmentVariableW( L"WINE_USE_PORTAL_PICKER", L"0" );
 
-    /* PickSingleFileAsync is modal-synchronous: run it on a worker thread,
-     * wait for the common dialog window, cancel it, expect a null StorageFile. */
+    /* PickSingleFileAsync returns a pending operation; a worker STA runs the
+     * modal dialog. Wait for the common dialog, close it, wait for operation
+     * completion, then expect a null StorageFile. */
     dialog_picker = open_picker;
     thread = CreateThread( NULL, 0, dialog_thread_proc, NULL, 0, NULL );
     ok( thread != NULL, "CreateThread failed\n" );
@@ -146,6 +175,7 @@ static void test_dialog( IFileOpenPicker *open_picker )
 
     ok( dialog_op != NULL, "PickSingleFileAsync produced no operation\n" );
     if (!dialog_op) return;
+    ok( wait_async_op( dialog_op, 20000 ), "cancelled pick did not complete\n" );
     file = (IStorageFile *)0x1;
     hr = IAsyncOperation_StorageFile_GetResults( dialog_op, &file );
     ok( hr == S_OK && !file, "cancelled pick expected S_OK + null file, got hr %#lx file %p\n", hr, file );
@@ -355,6 +385,7 @@ static void test_pickers(void)
 
         hr = IFileOpenPicker_PickSingleFileAsync( open_picker, &op_file );
         ok( hr == S_OK, "PickSingleFileAsync failed, hr %#lx\n", hr );
+        ok( wait_async_op( op_file, 20000 ), "portal PickSingleFileAsync did not complete\n" );
         hr = IAsyncOperation_StorageFile_GetResults( op_file, &picked_file );
         ok( hr == S_OK && picked_file != NULL, "PickSingleFileAsync result failed, hr %#lx, file %p\n", hr, picked_file );
         if (picked_file)
@@ -371,6 +402,7 @@ static void test_pickers(void)
 
         hr = IFileOpenPicker_PickMultipleFilesAsync( open_picker, &op_files );
         ok( hr == S_OK, "PickMultipleFilesAsync failed, hr %#lx\n", hr );
+        ok( wait_async_op( op_files, 20000 ), "portal PickMultipleFilesAsync did not complete\n" );
         hr = IAsyncOperation_IVectorView_StorageFile_GetResults( op_files, &picked_files );
         ok( hr == S_OK && picked_files != NULL, "PickMultipleFilesAsync result failed, hr %#lx\n", hr );
         if (picked_files)
@@ -383,6 +415,7 @@ static void test_pickers(void)
 
         hr = IFileSavePicker_PickSaveFileAsync( save_picker, &op_file );
         ok( hr == S_OK, "PickSaveFileAsync failed, hr %#lx\n", hr );
+        ok( wait_async_op( op_file, 20000 ), "portal PickSaveFileAsync did not complete\n" );
         hr = IAsyncOperation_StorageFile_GetResults( op_file, &picked_file );
         ok( hr == S_OK && picked_file != NULL, "PickSaveFileAsync result failed, hr %#lx\n", hr );
         if (picked_file) IStorageFile_Release( picked_file );
@@ -390,6 +423,7 @@ static void test_pickers(void)
 
         hr = IFolderPicker_PickSingleFolderAsync( folder_picker, &op_folder );
         ok( hr == S_OK, "PickSingleFolderAsync failed, hr %#lx\n", hr );
+        ok( wait_async_op( op_folder, 20000 ), "portal PickSingleFolderAsync did not complete\n" );
         hr = IAsyncOperation_StorageFolder_GetResults( op_folder, &picked_folder );
         ok( hr == S_OK && picked_folder != NULL, "PickSingleFolderAsync result failed, hr %#lx\n", hr );
         if (picked_folder) IStorageFolder_Release( picked_folder );

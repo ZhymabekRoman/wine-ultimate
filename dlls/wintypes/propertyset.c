@@ -193,14 +193,6 @@ struct propertyset
     /* add_MapChanged/CollectionChanged/PropertyChanged registrations
      * (interlocked push list, see propertyset_reg_add). */
     struct propertyset_reg *regs;
-
-    /* Single-call-contract pair array: allocated on the first GetIids (the
-     * shader's (NULL, NULL) count probe allocates and caches it too) and
-     * returned by pointer on every subsequent call, so a shader that probes
-     * the count and then consumes a cached/assumed array pointer sees one
-     * stable, live ComInterfaceEntry block per object identity. */
-    struct com_interface_entry *iids_cache;
-    ULONG iids_count;
 };
 
 static inline struct propertyset *impl_from_IPropertySet( IPropertySet *iface )
@@ -211,6 +203,7 @@ static inline struct propertyset *impl_from_IPropertySet( IPropertySet *iface )
 static HRESULT STDMETHODCALLTYPE tracker_QueryInterface( struct propertyset_reference_tracker *iface,
                                                          REFIID iid, void **out )
 {
+    if (!out) return E_POINTER;
     *out = NULL;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
     {
@@ -226,9 +219,25 @@ static ULONG STDMETHODCALLTYPE tracker_AddRef( struct propertyset_reference_trac
     return InterlockedIncrement( &iface->ref );
 }
 
+/* The tracker face is a process-wide singleton with one permanent pin
+ * reference; Release never drops below that pin and never frees it. */
+static ULONG tracker_dec_ref( struct propertyset_reference_tracker *iface )
+{
+    LONG cur, next;
+
+    for (;;)
+    {
+        cur = iface->ref;
+        if (cur <= 1) return 1;
+        next = cur - 1;
+        if (InterlockedCompareExchange( &iface->ref, next, cur ) == cur)
+            return next;
+    }
+}
+
 static ULONG STDMETHODCALLTYPE tracker_Release( struct propertyset_reference_tracker *iface )
 {
-    return InterlockedDecrement( &iface->ref );
+    return tracker_dec_ref( iface );
 }
 
 static HRESULT STDMETHODCALLTYPE tracker_ConnectFromTrackerSource( struct propertyset_reference_tracker *iface )
@@ -248,6 +257,7 @@ static HRESULT STDMETHODCALLTYPE tracker_FindTrackerTargets( struct propertyset_
                                                              void *callback )
 {
     TRACE( "tracker %p find targets callback %p\n", iface, callback );
+    if (!callback) return E_POINTER;
     return S_OK; /* no tracked targets from a builtin property set */
 }
 
@@ -255,7 +265,8 @@ static HRESULT STDMETHODCALLTYPE tracker_GetReferenceTrackerManager( struct prop
                                                                      void **manager )
 {
     TRACE( "tracker %p get manager %p\n", iface, manager );
-    if (manager) *manager = NULL;
+    if (!manager) return E_POINTER;
+    *manager = NULL;
     return E_NOTIMPL;
 }
 
@@ -267,7 +278,7 @@ static HRESULT STDMETHODCALLTYPE tracker_AddRefFromTrackerSource( struct propert
 
 static HRESULT STDMETHODCALLTYPE tracker_ReleaseFromTrackerSource( struct propertyset_reference_tracker *iface )
 {
-    InterlockedDecrement( &iface->ref );
+    tracker_dec_ref( iface );
     return S_OK;
 }
 
@@ -278,39 +289,6 @@ static HRESULT STDMETHODCALLTYPE tracker_PegFromTrackerSource( struct propertyse
 }
 
 static const struct propertyset_reference_tracker_vtbl propertyset_tracker_vtbl =
-{
-    /* Producer-side ComVirtualMethodData layout: slot 0 is the packed header
-     * word (self | ComVirtualMethodDataTag=4), not a QI function pointer.
-     * The shader copies the entry vtable words into the composite; the
-     * consumer (TrackerObjectManager::AfterWrapperCreated) reads composite
-     * slot 0 as the header, masks the tag and dereferences chunk+0x18/+0x38
-     * for slots 3/7 (ConnectFromTrackerSource / AddRefFromTrackerSource).
-     * Pointing the header at the vtable itself makes that walk land on this
-     * image-resident chunk's direct stub pointers, so the shader heap-chunk
-     * refetch (base 0x6fff00000000, unmapped first page) is never taken.
-     * CoreCLR invokes QI through the header's interface data, not by
-     * calling slot 0, so the QI path is unchanged. */
-    (void *)((uintptr_t)&propertyset_tracker_vtbl + 4),
-    tracker_AddRef,
-    tracker_Release,
-    tracker_ConnectFromTrackerSource,
-    tracker_DisconnectFromTrackerSource,
-    tracker_FindTrackerTargets,
-    tracker_GetReferenceTrackerManager,
-    tracker_AddRefFromTrackerSource,
-    tracker_ReleaseFromTrackerSource,
-    tracker_PegFromTrackerSource,
-};
-
-/* Process-wide singleton tracker face (per-propertyset state is not needed:
- * the XAML tracker contract for a builtin data object is satisfied by no-op
- * connect/disconnect/refcount hooks). */
-static struct propertyset_reference_tracker propertyset_tracker =
-{
-    &propertyset_tracker_vtbl, 1
-};
-
-static const struct propertyset_reference_tracker_vtbl propertyset_tracker_store_vtbl =
 {
     tracker_QueryInterface,
     tracker_AddRef,
@@ -324,12 +302,21 @@ static const struct propertyset_reference_tracker_vtbl propertyset_tracker_store
     tracker_PegFromTrackerSource,
 };
 
+/* Process-wide singleton tracker face (per-propertyset state is not needed:
+ * the XAML tracker contract for a builtin data object is satisfied by no-op
+ * connect/disconnect/refcount hooks). ref=1 is the permanent singleton pin. */
+static struct propertyset_reference_tracker propertyset_tracker =
+{
+    &propertyset_tracker_vtbl, 1
+};
+
 static HRESULT STDMETHODCALLTYPE propertyset_QueryInterface( IPropertySet *iface, REFIID iid, void **out )
 {
     struct propertyset *impl = impl_from_IPropertySet( iface );
 
     TRACE( "(%p, %s, %p)\n", iface, debugstr_guid( iid ), out );
 
+    if (!out) return E_POINTER;
     *out = NULL;
     if (IsEqualGUID( iid, &IID_IReferenceTracker_wine ))
         return E_NOINTERFACE;
@@ -425,7 +412,10 @@ static ULONG STDMETHODCALLTYPE propertyset_Release( IPropertySet *iface )
     return ref;
 }
 
-const struct com_interface_entry propertyset_shared_pairs[4] =
+/* Static template for the PropertySet interface pair list. Never handed to a
+ * caller directly: every GetIids call copies it into a fresh CoTaskMemAlloc'd
+ * array owned by the caller. */
+static const struct com_interface_entry propertyset_shared_pairs[4] =
 {
     { (void *)&propertyset_vtbl_full, (IID *)&IID_IPropertySet },
     { (void *)&propertyset_IMapView_vtbl_full, (IID *)&IID_IMapView_HSTRING_IInspectable },
@@ -433,13 +423,12 @@ const struct com_interface_entry propertyset_shared_pairs[4] =
     { (void *)&propertyset_tracker_vtbl, (IID *)&IID_IReferenceTracker_wine },
 };
 
-/* Probe 11 mirror: expose the static 4-pair array (the same content
- * propertyset_GetIids hands back, see the p209 comment) so the appdata
- * provider can pre-seed the propertyset composite block at head+0xc0.
- * Copy-only: CoreCLR copies these words into its chunk; no calls. */
+/* Probe 11 mirror: copy the same 4-pair template content propertyset_GetIids
+ * allocates per call so an appdata provider can pre-seed a propertyset
+ * composite block. Copy-only: CoreCLR copies these words into its chunk; no
+ * calls. */
 void propertyset_pair_array_seed( void **dst )
 {
-    extern const struct com_interface_entry propertyset_shared_pairs[4];
     memcpy( dst, propertyset_shared_pairs, sizeof( propertyset_shared_pairs ) );
 }
 
@@ -451,82 +440,33 @@ static HRESULT STDMETHODCALLTYPE propertyset_GetIids( IPropertySet *iface, ULONG
      * arms on the merged face, so the list stays narrow; an over-wide list
      * makes the CoreCLR ComWrappers shader probe IIterable/IIterator
      * adapters whose CreateObject walks past the entries it can satisfy. */
-    struct propertyset *impl = impl_from_IPropertySet( iface );
+    struct com_interface_entry *array;
+    ULONG i;
+
     TRACE( "(%p, %p, %p)\n", iface, iid_count, iids );
-    TRACE( "SHADERPROBE: getiids impl %p count %u cache %p\n", impl, impl->iids_count, impl->iids_cache );
 
-    /* Standard WinRT PropertySet runtime class interface list (winmd):
-     * IPropertySet (default) + IMap<HSTRING, IInspectable> + IObservableMap<HSTRING, IInspectable>.
-     * CsWinRT and .NET runtime consume this as a standard CoTaskMemAlloc'd IID array. */
-    if (0)
-    {
-        static const IID store_iids[] =
-        {
-            { 0x8a43ed9f, 0xf4e6, 0x4421, {0xac, 0xf9, 0x1d, 0xab, 0x29, 0x86, 0x82, 0x0c} }, /* IPropertySet */
-            { 0x8114f3e9, 0xf118, 0x3c7b, {0x91, 0x94, 0x00, 0xa3, 0xa2, 0x4d, 0x96, 0x7d} }, /* IMap<String, object> */
-            { 0x65df2bf5, 0xbf39, 0x41b5, {0xae, 0xbc, 0x5a, 0x9d, 0x86, 0x5e, 0x47, 0x2b} }, /* IObservableMap<String, object> */
-            { 0x7c054694, 0x4acd, 0x3716, {0xa1, 0x7a, 0xd5, 0x83, 0xc5, 0xb3, 0xde, 0x8b} }, /* IMapView<String, object> */
-            { 0x1b0d3570, 0x0877, 0x5ec2, {0x8a, 0x2c, 0x3b, 0x95, 0x39, 0x50, 0x6a, 0xca} }, /* IMap<HSTRING, IInspectable> */
-            { 0x24f981e5, 0x4f81, 0x5fb2, {0xac, 0xc2, 0x49, 0x2a, 0x64, 0xbd, 0x37, 0x08} }, /* IObservableMap<HSTRING, IInspectable> */
-        };
-        if (iid_count) *iid_count = ARRAY_SIZE( store_iids );
-        if (iids)
-        {
-            IID *array = CoTaskMemAlloc( sizeof( store_iids ) );
-            if (!array) return E_OUTOFMEMORY;
-            memcpy( array, store_iids, sizeof( store_iids ) );
-            *iids = array;
-        }
-        return S_OK;
-    }
+    /* WinRT contract: *iids is a fresh CoTaskMemAlloc'd array the caller frees
+     * with CoTaskMemFree. Entries are ComInterfaceEntry pairs (vtable, IID)
+     * as CoreCLR's ComWrappers shader expects; the static template is only
+     * copied, never returned or cached. */
+    if (!iid_count || !iids) return E_POINTER;
+    *iid_count = 0;
+    *iids = NULL;
 
-    if (iid_count) *iid_count = 4; /* filled on the (NULL, NULL) probe itself */
-    {
-        /* p209: canonical AE face — IPropertySet (default) +
-         * IMapView<HSTRING,IInspectable> + IIterable<IKeyValuePair>.
-         *
-         * The pair array is fully built at load time (image relocations),
-         * not lazily memcpy'd into .bss on the first GetIids: CoreCLR's
-         * ComWrappers shader caches the (count, array) pair for the process
-         * lifetime and copies the ComInterfaceEntry slots into its heap
-         * ComVirtualMethodData chunk (header word stored packed as
-         * chunk|ComVirtualMethodDataTag, observed vtable slot 0 =
-         * 0x6fff00000000|3 in the p204-p208 AV runs; the consumer in
-         * TrackerObjectManager::AfterWrapperCreated reads header slots
-         * +0x18/+0x38 = IReferenceTracker ConnectFromTrackerSource /
-         * AddRefFromTrackerSource). A shader racing the first-GetIids
-         * memcpy published half-written pairs: the copied entry's Vtable
-         * slot read back as heap base + tag with the IID slot still zero,
-         * and the slot-7 refetch dereferenced 0x6fff0000003b → the 6.7M
-         * first-chance AV loop. Compile-time init + single store publish
-         * removes the window. One static array per face type outlives
-         * every consumer (p202 lesson: the shader caches the pointer). */
-        static struct com_interface_entry shared[4] =
-        {
-            { (void *)&propertyset_vtbl_full,/* .vtbl @ offset 0 */ (IID *)&IID_IPropertySet },
-            { (void *)&propertyset_IMapView_vtbl_full, (IID *)&IID_IMapView_HSTRING_IInspectable },
-            { (void *)&propertyset_IIterable_vtbl_full, (IID *)&IID_IIterable_IKeyValuePair_HSTRING_IInspectable },
-            { (void *)&propertyset_tracker_vtbl, (IID *)&IID_IReferenceTracker_wine },
-        };
-        if (!impl->iids_cache)
-        {
-            impl->iids_count = ARRAY_SIZE( shared );
-            InterlockedCompareExchangePointer( (void **)&impl->iids_cache, shared, NULL );
-        }
-    }
+    if (!(array = CoTaskMemAlloc( sizeof(propertyset_shared_pairs) )))
+        return E_OUTOFMEMORY;
+    memcpy( array, propertyset_shared_pairs, sizeof(propertyset_shared_pairs) );
 
-    if (iid_count) *iid_count = impl->iids_count;
-    if (iids)
-    {
-        *iids = (IID *)impl->iids_cache;
-        for (ULONG i = 0; i < impl->iids_count; i++)
-            TRACE( "pair[%u] at %p: iid %s (%p) vtable %p\n", i, impl->iids_cache + i,
-                   debugstr_guid( impl->iids_cache[i].iid ), (void *)impl->iids_cache[i].iid,
-                   (void *)impl->iids_cache[i].vtable );
-        TRACE( "returning %u ComInterfaceEntry pairs at %p (slot0 vtable %p, slot0 iid %p)\n",
-               impl->iids_count, impl->iids_cache, (void *)impl->iids_cache[0].vtable,
-               (void *)impl->iids_cache[0].iid );
-    }
+    *iid_count = ARRAY_SIZE( propertyset_shared_pairs );
+    *iids = (IID *)array;
+
+    for (i = 0; i < ARRAY_SIZE( propertyset_shared_pairs ); i++)
+        TRACE( "pair[%u] at %p: iid %s (%p) vtable %p\n", i, array + i,
+               debugstr_guid( array[i].iid ), (void *)array[i].iid,
+               (void *)array[i].vtable );
+    TRACE( "returning %u ComInterfaceEntry pairs at %p (slot0 vtable %p, slot0 iid %p)\n",
+           ARRAY_SIZE( propertyset_shared_pairs ), array, (void *)array[0].vtable,
+           (void *)array[0].iid );
     return S_OK;
 }
 
@@ -544,48 +484,145 @@ static HRESULT STDMETHODCALLTYPE propertyset_GetTrustLevel( IPropertySet *iface,
 {
     TRACE( "(%p, %p)\n", iface, trust_level );
 
-    if (trust_level) *trust_level = FullTrust;
+    if (!trust_level) return E_POINTER;
+    *trust_level = FullTrust;
     return S_OK;
 }
 
-static const GUID IID_IStringable_ps = {0x96369f54, 0x8eb6, 0x48f0, {0xab, 0xce, 0xc1, 0xb2, 0x11, 0xe6, 0x27, 0xc3}};
-
-static HSTRING propertyset_decode_key( void *key, BOOL *allocated )
+/* Mirror of combase's HSTRING header layout (struct hstring_header): flags is
+ * 0 for an owned string or 1 for a string reference, the padding words are
+ * zero and str points at a NUL-terminated buffer of length WCHARs. */
+struct propertyset_hstring_header
 {
-    UINT32 len = 0;
-    const WCHAR *raw;
-    HSTRING str = NULL;
+    UINT32 flags;
+    UINT32 length;
+    UINT32 padding1;
+    UINT32 padding2;
+    const WCHAR *str;
+};
+
+#define PROPERTYSET_HSTRING_REFERENCE_FLAG 1
+
+static BOOL propertyset_is_readable( const void *ptr, SIZE_T size )
+{
+    MEMORY_BASIC_INFORMATION info;
+    const BYTE *cur = ptr;
+    SIZE_T offset, chunk;
+    DWORD protect;
+
+    if (!ptr) return FALSE;
+    if (!size) return TRUE;
+    if ((UINT_PTR)ptr > ~(UINT_PTR)0 - size) return FALSE;
+
+    while (size)
+    {
+        if (VirtualQuery( cur, &info, sizeof(info) ) != sizeof(info)) return FALSE;
+        if (info.State != MEM_COMMIT || (UINT_PTR)cur < (UINT_PTR)info.BaseAddress) return FALSE;
+        offset = (UINT_PTR)cur - (UINT_PTR)info.BaseAddress;
+        if (offset >= info.RegionSize) return FALSE;
+        protect = info.Protect & 0xff;
+        if (info.Protect & PAGE_GUARD ||
+            (protect != PAGE_READONLY && protect != PAGE_READWRITE &&
+             protect != PAGE_WRITECOPY && protect != PAGE_EXECUTE_READ &&
+             protect != PAGE_EXECUTE_READWRITE && protect != PAGE_EXECUTE_WRITECOPY))
+            return FALSE;
+        chunk = info.RegionSize - offset;
+        if (chunk > size) chunk = size;
+        cur += chunk;
+        size -= chunk;
+    }
+    return TRUE;
+}
+
+static BOOL propertyset_is_executable( const void *ptr )
+{
+    MEMORY_BASIC_INFORMATION info;
+    DWORD protect;
+
+    if (!ptr) return FALSE;
+    if (VirtualQuery( ptr, &info, sizeof(info) ) != sizeof(info)) return FALSE;
+    if (info.State != MEM_COMMIT || (info.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return FALSE;
+    protect = info.Protect & 0xff;
+    return protect == PAGE_EXECUTE || protect == PAGE_EXECUTE_READ ||
+           protect == PAGE_EXECUTE_READWRITE || protect == PAGE_EXECUTE_WRITECOPY;
+}
+
+static BOOL propertyset_key_is_hstring( const void *key )
+{
+    const struct propertyset_hstring_header *header = key;
+    SIZE_T chars;
+
+    if (!key) return TRUE;
+
+    /* Non-zero low bits are winstring virtualized handles (inline buffer /
+     * managed string / atom); WindowsGetStringRawBuffer validates the payload. */
+    if ((UINT_PTR)key & 7) return TRUE;
+
+    if (!propertyset_is_readable( key, sizeof(*header) )) return FALSE;
+    if (header->flags != 0 && header->flags != PROPERTYSET_HSTRING_REFERENCE_FLAG) return FALSE;
+    if (header->padding1 || header->padding2) return FALSE;
+
+    chars = (SIZE_T)header->length + 1;
+    if (chars > ~(SIZE_T)0 / sizeof(WCHAR)) return FALSE;
+    if (!propertyset_is_readable( header->str, chars * sizeof(WCHAR) )) return FALSE;
+    if (header->str[header->length]) return FALSE;
+    return TRUE;
+}
+
+static HRESULT propertyset_decode_key( HSTRING key, HSTRING *out, BOOL *allocated )
+{
+    IStringable *stringable = NULL;
+    const void *vtbl, *fn;
+    HRESULT hr;
+
+    *out = NULL;
     *allocated = FALSE;
+    if (!key) return S_OK;
 
-    if (!key) return NULL;
-
-    raw = WindowsGetStringRawBuffer( (HSTRING)key, &len );
-    if (raw && len < 0x1000)
+    if (propertyset_key_is_hstring( key ))
     {
-        return (HSTRING)key;
+        *out = key;
+        return S_OK;
     }
 
-    __TRY
-    {
-        IUnknown *unk = (IUnknown *)key;
-        void *stringable = NULL;
-        if (SUCCEEDED( IUnknown_QueryInterface( unk, &IID_IStringable_ps, &stringable ) ) && stringable)
-        {
-            void **v = *(void ***)stringable;
-            HRESULT (STDMETHODCALLTYPE *to_string)( void *, HSTRING * ) = (void *)v[6];
-            if (SUCCEEDED( to_string( stringable, &str ) ) && str)
-            {
-                *allocated = TRUE;
-            }
-            IUnknown_Release( (IUnknown *)stringable );
-        }
-    }
-    __EXCEPT_ALL
-    {
-    }
-    __ENDTRY
+    /* A non-HSTRING key pointer is accepted only as a typed IStringable COM
+     * interface. Validate the object and vtable mappings before calling QI
+     * instead of treating faults as a type test. */
+    if (!propertyset_is_readable( key, sizeof(void *) )) return E_INVALIDARG;
+    vtbl = *(const void * const *)key;
+    if (!propertyset_is_readable( vtbl, 3 * sizeof(void *) )) return E_INVALIDARG;
+    fn = ((const void * const *)vtbl)[0];
+    if (!propertyset_is_executable( fn )) return E_INVALIDARG;
 
-    return str;
+    hr = IUnknown_QueryInterface( (IUnknown *)key, &IID_IStringable, (void **)&stringable );
+    if (FAILED(hr)) return hr;
+    if (!stringable) return E_NOINTERFACE;
+
+    if (!propertyset_is_readable( stringable, sizeof(void *) ))
+        return E_INVALIDARG;
+    vtbl = *(const void * const *)stringable;
+    if (!propertyset_is_readable( vtbl, 7 * sizeof(void *) ) ||
+        !propertyset_is_executable( ((const void * const *)vtbl)[6] ))
+        return E_INVALIDARG;
+
+    hr = stringable->lpVtbl->ToString( stringable, out );
+    if (SUCCEEDED(hr) && *out && !propertyset_key_is_hstring( *out ))
+    {
+        /* Do not free a pointer that failed HSTRING validation. */
+        *out = NULL;
+        hr = E_INVALIDARG;
+    }
+    else if (SUCCEEDED(hr) && *out)
+    {
+        *allocated = TRUE;
+    }
+    else if (FAILED(hr))
+    {
+        *out = NULL;
+    }
+
+    IUnknown_Release( (IUnknown *)stringable );
+    return hr;
 }
 
 /* Slot 6: IMap::Lookup */
@@ -593,12 +630,12 @@ static HRESULT STDMETHODCALLTYPE propertyset_Lookup( IPropertySet *iface, HSTRIN
 {
     struct propertyset *impl = impl_from_IPropertySet( iface );
     BOOL allocated = FALSE;
-    HSTRING hkey;
+    HSTRING hkey = NULL;
     HRESULT hr;
 
     if (!value) return E_POINTER;
 
-    hkey = propertyset_decode_key( key, &allocated );
+    if (FAILED(hr = propertyset_decode_key( key, &hkey, &allocated ))) return hr;
     TRACE( "iface %p (vtbl %p), key %p (decoded %s), value %p\n",
            iface, *(void **)iface, key, debugstr_hstring( hkey ), value );
 
@@ -607,24 +644,6 @@ static HRESULT STDMETHODCALLTYPE propertyset_Lookup( IPropertySet *iface, HSTRIN
     {
         const WCHAR *name = WindowsGetStringRawBuffer( hkey, NULL );
         TRACE( "propertyset_Lookup missing key: %s\n", debugstr_w(name) );
-        if (name)
-        {
-            if (!wcscmp( name, L"AppMinWindowWidth" ))
-            {
-                hr = create_double_property_value( 320.0, (IInspectable **)value );
-                TRACE( "propertyset_Lookup fallback: AppMinWindowWidth -> 320.0, hr %#lx\n", hr );
-            }
-            else if (!wcscmp( name, L"AppMinWindowHeight" ))
-            {
-                hr = create_double_property_value( 500.0, (IInspectable **)value );
-                TRACE( "propertyset_Lookup fallback: AppMinWindowHeight -> 500.0, hr %#lx\n", hr );
-            }
-            else if (!wcscmp( name, L"ClearCacheOnNextLaunch" ))
-            {
-                hr = create_boolean_property_value( FALSE, (IInspectable **)value );
-                TRACE( "propertyset_Lookup fallback: ClearCacheOnNextLaunch -> FALSE, hr %#lx\n", hr );
-            }
-        }
     }
     if (allocated) WindowsDeleteString( hkey );
     return hr;
@@ -643,22 +662,14 @@ static HRESULT STDMETHODCALLTYPE propertyset_HasKey( IPropertySet *iface, HSTRIN
 {
     struct propertyset *impl = impl_from_IPropertySet( iface );
     BOOL allocated = FALSE;
-    HSTRING hkey = propertyset_decode_key( key, &allocated );
+    HSTRING hkey = NULL;
     HRESULT hr;
 
+    if (!found) return E_POINTER;
+
+    if (FAILED(hr = propertyset_decode_key( key, &hkey, &allocated ))) return hr;
     TRACE( "iface %p, key %p (decoded %s), found %p\n", iface, key, debugstr_hstring( hkey ), found );
     hr = IMap_HSTRING_IInspectable_HasKey( impl->inner_map, hkey, found );
-    if (hkey && found && !*found)
-    {
-        const WCHAR *name = WindowsGetStringRawBuffer( hkey, NULL );
-        if (name && (!wcscmp( name, L"AppMinWindowWidth" ) ||
-                     !wcscmp( name, L"AppMinWindowHeight" ) ||
-                     !wcscmp( name, L"ClearCacheOnNextLaunch" )))
-        {
-            *found = TRUE;
-            hr = S_OK;
-        }
-    }
     if (allocated) WindowsDeleteString( hkey );
     return hr;
 }
@@ -680,8 +691,10 @@ static HRESULT STDMETHODCALLTYPE propertyset_Insert( IPropertySet *iface, HSTRIN
 {
     struct propertyset *impl = impl_from_IPropertySet( iface );
     BOOL allocated = FALSE;
-    HSTRING hkey = propertyset_decode_key( key, &allocated );
+    HSTRING hkey = NULL;
     HRESULT hr;
+
+    if (FAILED(hr = propertyset_decode_key( key, &hkey, &allocated ))) return hr;
     TRACE( "iface %p, key %p (decoded %s), value %p, replaced %p\n", iface, key, debugstr_hstring( hkey ), value, replaced );
     hr = IMap_HSTRING_IInspectable_Insert( impl->inner_map, hkey, value, replaced );
     if (SUCCEEDED( hr ))
@@ -694,10 +707,15 @@ static HRESULT STDMETHODCALLTYPE propertyset_Insert( IPropertySet *iface, HSTRIN
 static HRESULT STDMETHODCALLTYPE propertyset_Remove( IPropertySet *iface, HSTRING key )
 {
     struct propertyset *impl = impl_from_IPropertySet( iface );
+    BOOL allocated = FALSE;
+    HSTRING hkey = NULL;
     HRESULT hr;
-    TRACE( "iface %p, key %s\n", iface, debugstr_hstring( key ) );
-    hr = IMap_HSTRING_IInspectable_Remove( impl->inner_map, key );
-    if (SUCCEEDED( hr )) propertyset_fire_map_changed( impl, key, CollectionChange_ItemRemoved );
+
+    if (FAILED(hr = propertyset_decode_key( key, &hkey, &allocated ))) return hr;
+    TRACE( "iface %p, key %p (decoded %s)\n", iface, key, debugstr_hstring( hkey ) );
+    hr = IMap_HSTRING_IInspectable_Remove( impl->inner_map, hkey );
+    if (SUCCEEDED( hr )) propertyset_fire_map_changed( impl, hkey, CollectionChange_ItemRemoved );
+    if (allocated) WindowsDeleteString( hkey );
     return hr;
 }
 
@@ -827,6 +845,7 @@ static inline struct propertyset_changed_args *changed_args_from_iface( IMapChan
 
 static HRESULT STDMETHODCALLTYPE changed_args_QueryInterface( IMapChangedEventArgs_HSTRING *iface, REFIID iid, void **out )
 {
+    if (!out) return E_POINTER;
     *out = NULL;
     if (IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable ) ||
         IsEqualGUID( iid, &IID_IMapChangedEventArgs_HSTRING ))
@@ -866,7 +885,8 @@ static HRESULT STDMETHODCALLTYPE changed_args_GetRuntimeClassName( IMapChangedEv
 
 static HRESULT STDMETHODCALLTYPE changed_args_GetTrustLevel( IMapChangedEventArgs_HSTRING *iface, TrustLevel *trust )
 {
-    if (trust) *trust = FullTrust;
+    if (!trust) return E_POINTER;
+    *trust = FullTrust;
     return S_OK;
 }
 
@@ -1078,7 +1098,7 @@ static HRESULT STDMETHODCALLTYPE propertyset_IObservableMap_Lookup( IObservableM
                                                                     HSTRING key, IInspectable **value )
 {
     struct propertyset *impl = CONTAINING_RECORD( iface, struct propertyset, IObservableMap_HSTRING_IInspectable_iface );
-    return IMap_HSTRING_IInspectable_Lookup( impl->inner_map, key, value );
+    return propertyset_Lookup( &impl->IPropertySet_iface, key, value );
 }
 
 static HRESULT STDMETHODCALLTYPE propertyset_IObservableMap_get_Size( IObservableMap_HSTRING_IInspectable *iface, UINT32 *size )
@@ -1090,13 +1110,13 @@ static HRESULT STDMETHODCALLTYPE propertyset_IObservableMap_get_Size( IObservabl
 static HRESULT STDMETHODCALLTYPE propertyset_IObservableMap_HasKey( IObservableMap_HSTRING_IInspectable *iface, HSTRING key, boolean *found )
 {
     struct propertyset *impl = CONTAINING_RECORD( iface, struct propertyset, IObservableMap_HSTRING_IInspectable_iface );
-    return IMap_HSTRING_IInspectable_HasKey( impl->inner_map, key, found );
+    return propertyset_HasKey( &impl->IPropertySet_iface, key, found );
 }
 
 static HRESULT STDMETHODCALLTYPE propertyset_IObservableMap_GetView( IObservableMap_HSTRING_IInspectable *iface, IMapView_HSTRING_IInspectable **view )
 {
     struct propertyset *impl = CONTAINING_RECORD( iface, struct propertyset, IObservableMap_HSTRING_IInspectable_iface );
-    return IMap_HSTRING_IInspectable_GetView( impl->inner_map, view );
+    return propertyset_GetView( &impl->IPropertySet_iface, view );
 }
 
 static HRESULT STDMETHODCALLTYPE propertyset_IObservableMap_Insert( IObservableMap_HSTRING_IInspectable *iface, HSTRING key, IInspectable *value, boolean *replaced )
@@ -1343,6 +1363,7 @@ static inline struct propertyset_factory *impl_from_IActivationFactory( IActivat
 static HRESULT STDMETHODCALLTYPE factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
 {
     TRACE( "(%p, %s, %p)\n", iface, debugstr_guid( iid ), out );
+    if (!out) return E_POINTER;
     *out = NULL;
     if (IsEqualGUID( &IID_IUnknown, iid ) ||
         IsEqualGUID( &IID_IInspectable, iid ) ||
@@ -1404,16 +1425,19 @@ static HRESULT STDMETHODCALLTYPE factory_GetIids( IActivationFactory *iface, ULO
         IID_IPropertySet,
         IID_IObservableMap_HSTRING_IInspectable,
     };
+    IID *array;
+
     TRACE( "(%p, %p, %p)\n", iface, iid_count, iids );
 
-    if (iid_count) *iid_count = ARRAY_SIZE(factory_iids);
-    if (iids)
-    {
-        IID *array = CoTaskMemAlloc( sizeof(factory_iids) );
-        if (!array) return E_OUTOFMEMORY;
-        memcpy( array, factory_iids, sizeof(factory_iids) );
-        *iids = array;
-    }
+    if (!iid_count || !iids) return E_POINTER;
+    *iid_count = 0;
+    *iids = NULL;
+
+    if (!(array = CoTaskMemAlloc( sizeof(factory_iids) )))
+        return E_OUTOFMEMORY;
+    memcpy( array, factory_iids, sizeof(factory_iids) );
+    *iid_count = ARRAY_SIZE( factory_iids );
+    *iids = array;
     return S_OK;
 }
 
@@ -1421,11 +1445,13 @@ static HRESULT STDMETHODCALLTYPE factory_GetRuntimeClassName( IActivationFactory
 {
     static const WCHAR name[] = L"Windows.Foundation.Collections.PropertySet";
 
+    if (!class_name) return E_POINTER;
     return WindowsCreateString( name, ARRAY_SIZE(name) - 1, class_name );
 }
 
 static HRESULT STDMETHODCALLTYPE factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
 {
+    if (!trust_level) return E_POINTER;
     *trust_level = FullTrust;
     return S_OK;
 }

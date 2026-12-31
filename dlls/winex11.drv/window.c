@@ -58,6 +58,12 @@
 WINE_DEFAULT_DEBUG_CHANNEL(x11drv);
 WINE_DECLARE_DEBUG_CHANNEL(systray);
 
+/* Backend-local adapter helpers owned by dwm_bridge.c. */
+extern void x11drv_dwm_bridge_sync_layer_hint_state( Display *display, Window win,
+                                                      const struct dwm_bridge_window_state *state,
+                                                      BYTE alpha, DWORD flags );
+extern void x11drv_dwm_bridge_forget_window( Display *display, Window win );
+
 #define _NET_WM_MOVERESIZE_SIZE_TOPLEFT      0
 #define _NET_WM_MOVERESIZE_SIZE_TOP          1
 #define _NET_WM_MOVERESIZE_SIZE_TOPRIGHT     2
@@ -679,27 +685,142 @@ static void sync_window_region( struct x11drv_win_data *data, HRGN win_region )
 }
 
 
+#define OPACITY_CACHE_SIZE 64
+
+struct opacity_cache_entry
+{
+    Display *display;
+    Window window;
+    BOOL present;
+    unsigned long value;
+};
+
+static struct opacity_cache_entry opacity_cache[OPACITY_CACHE_SIZE];
+static unsigned int next_opacity_slot;
+static pthread_mutex_t opacity_cache_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void opacity_cache_forget( Display *display, Window win )
+{
+    unsigned int i;
+
+    pthread_mutex_lock( &opacity_cache_mutex );
+    for (i = 0; i < OPACITY_CACHE_SIZE; i++)
+    {
+        if (opacity_cache[i].display == display && opacity_cache[i].window == win)
+        {
+            opacity_cache[i].display = NULL;
+            opacity_cache[i].window = 0;
+            opacity_cache[i].present = FALSE;
+            opacity_cache[i].value = 0;
+        }
+    }
+    pthread_mutex_unlock( &opacity_cache_mutex );
+}
+
+static BOOL x11drv_dwm_bridge_query_state( struct x11drv_win_data *data,
+                                           struct dwm_bridge_window_query *query,
+                                           struct dwm_bridge_window_state *state )
+{
+    COLORREF key;
+    BYTE alpha;
+    DWORD flags;
+    BOOL attrs_set = NtUserGetLayeredWindowAttributes( data->hwnd, &key, &alpha, &flags );
+    HWND owner = NtUserGetWindowRelative( data->hwnd, GW_OWNER );
+    HWND owner_root;
+    Window owner_win;
+
+    memset( query, 0, sizeof(*query) );
+    query->managed = data->managed;
+    query->shaped = data->shaped;
+    query->layered_attrs_set = data->layered || attrs_set;
+    query->fullscreen = data->is_fullscreen;
+    query->rects = &data->rects;
+    if (attrs_set && dwm_bridge_layer_translucent( alpha, flags ))
+        query->effect_flags |= DWM_BRIDGE_EFFECT_BACKDROP_BLUR;
+
+    if (owner)
+    {
+        /* X11 exposes the owner as a root-owned whole window; owned popups
+         * are classified by shared bridge state. */
+        owner_root = NtUserGetAncestor( owner, GA_ROOT );
+        owner_win = owner_root ? X11DRV_get_whole_window( owner_root ) : 0;
+        if (owner_win)
+        {
+            query->owner_surface_present = TRUE;
+            query->owner_role = DWM_BRIDGE_ROLE_TOPLEVEL;
+        }
+    }
+
+    return win32u_dwm_bridge_query_window( data->hwnd, query, state );
+}
+
+
 /***********************************************************************
  *              sync_window_opacity
  */
-static void sync_window_opacity( Display *display, Window win, BYTE alpha, DWORD flags )
+static void sync_window_opacity( struct x11drv_win_data *data, Display *display, Window win,
+                                 BYTE alpha, DWORD flags )
 {
     unsigned long opacity = 0xffffffff;
+    struct opacity_cache_entry *entry;
+    unsigned int i, slot;
+    BOOL present;
 
     if (flags & LWA_ALPHA) opacity = (0xffffffff / 0xff) * alpha;
+    present = opacity != 0xffffffff;
 
-    if (opacity == 0xffffffff)
+    pthread_mutex_lock( &opacity_cache_mutex );
+    slot = OPACITY_CACHE_SIZE;
+    for (i = 0; i < OPACITY_CACHE_SIZE; i++)
     {
-        XDeleteProperty( display, win, x11drv_atom(_NET_WM_WINDOW_OPACITY) );
+        if (opacity_cache[i].display == display && opacity_cache[i].window == win)
+        {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == OPACITY_CACHE_SIZE)
+        slot = next_opacity_slot++ % OPACITY_CACHE_SIZE;
+
+    entry = &opacity_cache[slot];
+    if (entry->display == display && entry->window == win &&
+        entry->present == present && (!present || entry->value == opacity))
+    {
+        pthread_mutex_unlock( &opacity_cache_mutex );
     }
     else
     {
-        XChangeProperty( display, win, x11drv_atom(_NET_WM_WINDOW_OPACITY),
-                         XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&opacity, 1 );
+        if (present)
+        {
+            XChangeProperty( display, win, x11drv_atom(_NET_WM_WINDOW_OPACITY),
+                             XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&opacity, 1 );
+        }
+        else
+        {
+            XDeleteProperty( display, win, x11drv_atom(_NET_WM_WINDOW_OPACITY) );
+        }
+        entry->display = display;
+        entry->window = win;
+        entry->present = present;
+        entry->value = opacity;
+        pthread_mutex_unlock( &opacity_cache_mutex );
     }
 
     /* Optional compositor hints are handled by the dedicated bridge adapter. */
-    x11drv_dwm_bridge_sync_layer_hint( display, win, alpha, flags );
+    if (data)
+    {
+        struct dwm_bridge_window_query query;
+        struct dwm_bridge_window_state state;
+
+        if (x11drv_dwm_bridge_query_state( data, &query, &state ))
+            x11drv_dwm_bridge_sync_layer_hint_state( display, win, &state, alpha, flags );
+        else
+            x11drv_dwm_bridge_sync_layer_hint( display, win, alpha, flags );
+    }
+    else
+    {
+        x11drv_dwm_bridge_sync_layer_hint( display, win, alpha, flags );
+    }
 }
 
 
@@ -1129,17 +1250,14 @@ static void window_set_net_wm_icon( struct x11drv_win_data *data, const void *ic
  */
 static void set_style_hints( struct x11drv_win_data *data, DWORD style, DWORD ex_style )
 {
-    struct dwm_bridge_window_query query = {0};
+    struct dwm_bridge_window_query query;
     struct dwm_bridge_window_state state;
     Window group_leader = data->whole_window;
     HWND owner;
     Window owner_win = 0;
     XWMHints *wm_hints;
 
-    query.managed = data->managed;
-    query.shaped = data->shaped;
-    query.rects = &data->rects;
-    if (win32u_dwm_bridge_query_window( data->hwnd, &query, &state ))
+    if (x11drv_dwm_bridge_query_state( data, &query, &state ))
     {
         owner = state.owner ? state.toplevel : NULL;
         if (owner) owner_win = X11DRV_get_whole_window( owner );
@@ -2645,7 +2763,7 @@ static void create_whole_window( struct x11drv_win_data *data )
 
     /* set the window opacity */
     if (!NtUserGetLayeredWindowAttributes( data->hwnd, &key, &alpha, &layered_flags )) layered_flags = 0;
-    sync_window_opacity( data->display, data->whole_window, alpha, layered_flags );
+    sync_window_opacity( data, data->display, data->whole_window, alpha, layered_flags );
     sync_window_input_shape( data );
 
     XFlush( data->display );  /* make sure the window exists before we start painting to it */
@@ -2670,6 +2788,8 @@ static void destroy_whole_window( struct x11drv_win_data *data, BOOL already_des
     }
     else
     {
+        opacity_cache_forget( data->display, data->whole_window );
+        x11drv_dwm_bridge_forget_window( data->display, data->whole_window );
         if (!already_destroyed) detach_client_window( data, data->client_window );
         else if (data->client_window) client_window_events_disable( data, data->client_window );
         XDeleteContext( data->display, data->whole_window, winContext );
@@ -2828,7 +2948,7 @@ void X11DRV_SetWindowStyle( HWND hwnd, INT offset, STYLESTRUCT *style )
         {
             data->layered = FALSE;
             set_window_visual( data, &default_visual, FALSE );
-            sync_window_opacity( data->display, data->whole_window, 0, 0 );
+            sync_window_opacity( data, data->display, data->whole_window, 0, 0 );
         }
         if (changed & WS_EX_TRANSPARENT) sync_window_style( data );
         if (changed & (WS_EX_TOOLWINDOW | WS_EX_APPWINDOW | WS_EX_NOACTIVATE))
@@ -3801,7 +3921,7 @@ void X11DRV_SetLayeredWindowAttributes( HWND hwnd, COLORREF key, BYTE alpha, DWO
 
         if (data->whole_window)
         {
-            sync_window_opacity( data->display, data->whole_window, alpha, flags );
+            sync_window_opacity( data, data->display, data->whole_window, alpha, flags );
             XFlush( data->display );
         }
 
@@ -3813,7 +3933,7 @@ void X11DRV_SetLayeredWindowAttributes( HWND hwnd, COLORREF key, BYTE alpha, DWO
         Window win = X11DRV_get_whole_window( hwnd );
         if (win)
         {
-            sync_window_opacity( gdi_display, win, alpha, flags );
+            sync_window_opacity( NULL, gdi_display, win, alpha, flags );
             if (flags & LWA_COLORKEY)
                 FIXME( "LWA_COLORKEY not supported on foreign process window %p\n", hwnd );
             XFlush( gdi_display );
@@ -3833,7 +3953,7 @@ void X11DRV_UpdateLayeredWindow( HWND hwnd, BYTE alpha, UINT flags )
 
     if (data->whole_window)
     {
-        sync_window_opacity( data->display, data->whole_window, alpha, flags );
+        sync_window_opacity( data, data->display, data->whole_window, alpha, flags );
         XFlush( data->display );
     }
 

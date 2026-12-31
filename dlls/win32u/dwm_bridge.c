@@ -82,18 +82,18 @@ BOOL win32u_dwm_bridge_has_capability( UINT capabilities )
 /***********************************************************************
  *           win32u_dwm_bridge_compositor_blur_enabled
  */
-BOOL win32u_dwm_bridge_compositor_blur_enabled( BYTE alpha, DWORD flags )
+BOOL win32u_dwm_bridge_compositor_blur_enabled( UINT effect_flags )
 {
-    return dwm_bridge_layer_requests_blur( alpha, flags ) &&
+    return (effect_flags & DWM_BRIDGE_EFFECT_BACKDROP_BLUR) &&
            win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_BLUR );
 }
 
 /***********************************************************************
  *           win32u_dwm_bridge_blur_hint_enabled
  */
-BOOL win32u_dwm_bridge_blur_hint_enabled( BYTE alpha, DWORD flags )
+BOOL win32u_dwm_bridge_blur_hint_enabled( UINT effect_flags )
 {
-    return dwm_bridge_layer_requests_blur( alpha, flags ) &&
+    return (effect_flags & DWM_BRIDGE_EFFECT_BACKDROP_BLUR) &&
            win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_BLUR_HINT );
 }
 
@@ -103,9 +103,9 @@ static void resolve_effects_internal( const struct dwm_bridge_window_state *stat
     memset( effects, 0, sizeof(*effects) );
     effects->opaque_region = state->opaque_hint &&
                              win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_OPAQUE_REGION );
-    effects->backdrop_blur = state->backdrop_blur &&
+    effects->backdrop_blur = state->blur_requested &&
                              win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_BLUR );
-    effects->blur_hint = state->backdrop_blur &&
+    effects->blur_hint = state->blur_requested &&
                          win32u_dwm_bridge_has_capability( DWM_BRIDGE_CAP_COMPOSITOR_BLUR_HINT );
     if (state->visible && state->role != DWM_BRIDGE_ROLE_NONE)
     {
@@ -161,6 +161,7 @@ BOOL win32u_dwm_bridge_query_window( HWND hwnd, const struct dwm_bridge_window_q
     state->maximized = !!(state->style & WS_MAXIMIZE);
     state->layered = !!(state->ex_style & WS_EX_LAYERED);
     state->layered_attrs_set = query->layered_attrs_set;
+    state->effect_flags = query->effect_flags;
 
     visible = ((state->style & WS_VISIBLE) == WS_VISIBLE) &&
               (!state->layered || state->layered_attrs_set);
@@ -181,7 +182,9 @@ BOOL win32u_dwm_bridge_query_window( HWND hwnd, const struct dwm_bridge_window_q
     }
 
     state->opaque_hint = dwm_bridge_window_opaque_hint( state->layered, state->shaped );
-    state->backdrop_blur = dwm_bridge_layer_requests_blur( alpha, flags );
+    state->layered_translucent = dwm_bridge_layer_translucent( alpha, flags );
+    state->blur_requested = !!(state->effect_flags & DWM_BRIDGE_EFFECT_BACKDROP_BLUR);
+    state->backdrop_blur = state->blur_requested;
 
     if (!visible)
     {

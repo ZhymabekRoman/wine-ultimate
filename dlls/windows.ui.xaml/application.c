@@ -804,6 +804,10 @@ static HRESULT WINAPI application_stub_ok( void *iface )
 {
     return S_OK;
 }
+static HRESULT WINAPI application_stub_notimpl( void *iface, ... )
+{
+    return E_NOTIMPL;
+}
 
 static struct application *app_from_iface( void *iface )
 {
@@ -1053,16 +1057,16 @@ static const struct application_extended_vtbl application_vtbl =
     application_add_Resuming,
     application_remove_Resuming,
     application_Exit,
-    (void *)application_stub_ok,
+    (void *)application_stub_notimpl,
     {
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
     }
 };
 
@@ -1185,16 +1189,16 @@ static const struct application_extended_vtbl application_inner_vtbl =
     application_add_Resuming,
     application_remove_Resuming,
     application_Exit,
-    (void *)application_stub_ok,
+    (void *)application_stub_notimpl,
     {
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
-        application_stub_zero, application_stub_zero, application_stub_zero, application_stub_zero,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
+        application_stub_notimpl, application_stub_notimpl, application_stub_notimpl, application_stub_notimpl,
     }
 };
 

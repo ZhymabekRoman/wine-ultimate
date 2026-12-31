@@ -461,6 +461,16 @@ W32KAPI void __wine_set_user_driver( const struct user_driver_funcs *funcs, UINT
  * dcomp shadow/blur fallback path is part of the bridge. This keeps window
  * role, shape, opacity, effect request, and damage state logic DRY across
  * Wayland, X11, macOS, and direct DRM/KMS compositor adapters.
+ *
+ * Capability ownership: display drivers register capabilities through
+ * win32u_dwm_bridge_init() and update dynamic capabilities (for example
+ * Wayland protocol events and probed X11 atoms/extensions) through
+ * win32u_dwm_bridge_set_capability(). win32u only owns the stored mask and
+ * query helpers; it never probes the host compositor itself. Capability bits
+ * describe backend support only. Window effect desires travel separately as
+ * explicit dwm_bridge_effect_flags in dwm_bridge_window_query.effect_flags;
+ * layered alpha translucency is tracked separately and is never inferred as
+ * a backdrop-blur request by the neutral core.
  */
 enum dwm_bridge_capability
 {
@@ -488,6 +498,12 @@ enum dwm_bridge_window_role
     DWM_BRIDGE_ROLE_POPUP,
 };
 
+enum dwm_bridge_effect_flags
+{
+    DWM_BRIDGE_EFFECT_NONE          = 0,
+    DWM_BRIDGE_EFFECT_BACKDROP_BLUR = 1 << 0, /* explicit backdrop blur request */
+};
+
 struct dwm_bridge_window_query
 {
     BOOL managed;
@@ -497,6 +513,7 @@ struct dwm_bridge_window_query
     BOOL owner_surface_present;
     enum dwm_bridge_window_role owner_role;
     const struct window_rects *rects; /* optional; copied into state */
+    UINT effect_flags; /* explicit backend effect request, enum dwm_bridge_effect_flags */
 };
 
 struct dwm_bridge_effects
@@ -537,19 +554,65 @@ struct dwm_bridge_window_state
     COLORREF layered_color_key;
     BYTE layered_alpha;
     DWORD layered_flags;
+    UINT effect_flags;
+    BOOL blur_requested;
+    BOOL layered_translucent;
     BOOL opaque_hint;
-    BOOL backdrop_blur;
+    BOOL backdrop_blur; /* requested backdrop blur, kept as an alias of blur_requested */
     struct dwm_bridge_effects effects;
 };
+
+#define DWM_BRIDGE_BLUR_REGION_MAX 0x7fffffff
 
 static inline BOOL dwm_bridge_window_opaque_hint( BOOL layered, BOOL shaped )
 {
     return !layered && !shaped;
 }
 
-static inline BOOL dwm_bridge_layer_requests_blur( BYTE alpha, DWORD flags )
+static inline BOOL dwm_bridge_layer_translucent( BYTE alpha, DWORD flags )
 {
     return (flags & LWA_ALPHA) && alpha < 0xff;
+}
+
+/* Backends preserving the legacy layered-alpha blur heuristic opt in by
+ * translating translucency into an explicit effect request. The neutral core
+ * consumes only effect_flags and never infers blur from alpha. */
+static inline UINT dwm_bridge_legacy_layer_effect_flags( BYTE alpha, DWORD flags )
+{
+    return dwm_bridge_layer_translucent( alpha, flags ) ? DWM_BRIDGE_EFFECT_BACKDROP_BLUR : 0;
+}
+
+/* Compute the backdrop-blur region from neutral bridge state. Unshaped,
+ * non-rounded surfaces use the neutral unbounded default; shaped or
+ * compositor-rounded surfaces are bounded to their visible window size, and
+ * opaque surfaces do not request backdrop blur. */
+static inline BOOL dwm_bridge_blur_region( const struct dwm_bridge_window_state *state, RECT *rect )
+{
+    LONG width, height;
+
+    if (!rect) return FALSE;
+    if (state)
+    {
+        if (state->opaque_hint || state->effects.opaque_region) return FALSE;
+        if (state->shaped || state->effects.compositor_rounded)
+        {
+            width = state->visible_rect.right - state->visible_rect.left;
+            height = state->visible_rect.bottom - state->visible_rect.top;
+            if (width <= 0 || height <= 0)
+            {
+                width = state->window_rect.right - state->window_rect.left;
+                height = state->window_rect.bottom - state->window_rect.top;
+            }
+            if (width <= 0 || height <= 0) return FALSE;
+            rect->left = rect->top = 0;
+            rect->right = width > DWM_BRIDGE_BLUR_REGION_MAX ? DWM_BRIDGE_BLUR_REGION_MAX : width;
+            rect->bottom = height > DWM_BRIDGE_BLUR_REGION_MAX ? DWM_BRIDGE_BLUR_REGION_MAX : height;
+            return TRUE;
+        }
+    }
+    rect->left = rect->top = 0;
+    rect->right = rect->bottom = DWM_BRIDGE_BLUR_REGION_MAX;
+    return TRUE;
 }
 
 static inline void dwm_bridge_damage_reset( struct dwm_bridge_damage *damage )
@@ -580,8 +643,8 @@ W32KAPI void win32u_dwm_bridge_init( UINT capabilities );
 W32KAPI void win32u_dwm_bridge_set_capability( UINT capability, BOOL enabled );
 W32KAPI UINT win32u_dwm_bridge_get_capabilities( void );
 W32KAPI BOOL win32u_dwm_bridge_has_capability( UINT capabilities );
-W32KAPI BOOL win32u_dwm_bridge_compositor_blur_enabled( BYTE alpha, DWORD flags );
-W32KAPI BOOL win32u_dwm_bridge_blur_hint_enabled( BYTE alpha, DWORD flags );
+W32KAPI BOOL win32u_dwm_bridge_compositor_blur_enabled( UINT effect_flags );
+W32KAPI BOOL win32u_dwm_bridge_blur_hint_enabled( UINT effect_flags );
 W32KAPI void win32u_dwm_bridge_resolve_effects( const struct dwm_bridge_window_state *state,
                                                 struct dwm_bridge_effects *effects );
 W32KAPI BOOL win32u_dwm_bridge_query_window( HWND hwnd, const struct dwm_bridge_window_query *query,

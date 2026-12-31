@@ -17,11 +17,13 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "private.h"
 #include "wine/winrt_tracker_face.h"
 #include "appmodel.h"
+#include "winreg.h"
 #include "objbase.h"
 #include "wine/debug.h"
 
@@ -125,79 +127,437 @@ static const struct IActivationFactoryVtbl factory_vtbl =
 
 const WCHAR appmodel_reg_key[] = L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel";
 
-BOOL package_get_reg_str( const WCHAR *prop_name, WCHAR *buf, DWORD cch )
+/* One cached view of the AppModel registry plane (HKCU before HKLM, fields
+ * merged HKCU-first) shared by package identity, StoreContext enumeration,
+ * framework detection and the dynamic-dependency graph.  Registry subtrees
+ * are watched so changes made by PackageManager register/remove or test seeds
+ * invalidate the cache instead of leaving stale lookups. */
+#define APPMODEL_CACHE_MAX_WATCHES 8
+
+struct appmodel_reg_entry
+{
+    WCHAR *key_name;
+    WCHAR *full_name;
+    WCHAR *family_name;
+    WCHAR *name;
+    WCHAR *display_name;
+    WCHAR *app_short_name;
+    WCHAR *publisher;
+    WCHAR *publisher_id;
+    WCHAR *publisher_display_name;
+    WCHAR *root_path;
+    BOOL is_framework;
+};
+
+struct appmodel_reg_cache
+{
+    BOOL initialized;
+    struct appmodel_reg_entry *packages;
+    SIZE_T package_count, package_capacity;
+    struct appmodel_reg_entry *exes;
+    SIZE_T exe_count, exe_capacity;
+    HKEY watch_keys[APPMODEL_CACHE_MAX_WATCHES];
+    HANDLE watch_events[APPMODEL_CACHE_MAX_WATCHES];
+    UINT32 watch_count;
+};
+
+static struct appmodel_reg_cache appmodel_cache;
+static CRITICAL_SECTION appmodel_cache_cs;
+static CRITICAL_SECTION_DEBUG appmodel_cache_cs_debug =
+{
+    0, 0, &appmodel_cache_cs,
+    { &appmodel_cache_cs_debug.ProcessLocksList, &appmodel_cache_cs_debug.ProcessLocksList },
+    0, 0, { (DWORD_PTR)(__FILE__ ": appmodel_cache_cs") }
+};
+static CRITICAL_SECTION appmodel_cache_cs = { &appmodel_cache_cs_debug, -1, 0, 0, 0, 0 };
+
+static WCHAR *reg_read_sz( HKEY key, const WCHAR *name )
+{
+    DWORD type = 0, size = 0, actual;
+    WCHAR *buf;
+    SIZE_T chars;
+
+    if (RegQueryValueExW( key, name, NULL, &type, NULL, &size ) || type != REG_SZ || !size)
+        return NULL;
+    chars = size / sizeof(WCHAR) + 2;
+    if (!(buf = calloc( chars, sizeof(WCHAR) ))) return NULL;
+    actual = size;
+    if (RegQueryValueExW( key, name, NULL, &type, (BYTE *)buf, &actual ) || type != REG_SZ ||
+        actual < sizeof(WCHAR) || !buf[0])
+    {
+        free( buf );
+        return NULL;
+    }
+    buf[chars - 1] = 0;
+    return buf;
+}
+
+static BOOL reg_read_dword( HKEY key, const WCHAR *name, DWORD *out )
+{
+    DWORD type = 0, size = sizeof(*out), data = 0;
+
+    if (RegQueryValueExW( key, name, NULL, &type, (BYTE *)&data, &size ) ||
+        type != REG_DWORD || size != sizeof(DWORD))
+        return FALSE;
+    *out = data;
+    return TRUE;
+}
+
+static WCHAR *reg_enum_key_name( HKEY key, DWORD index )
+{
+    DWORD cap = 256;
+
+    for (;;)
+    {
+        WCHAR *buf;
+        DWORD len = cap;
+        LONG err;
+
+        if (cap > 16384 || !(buf = calloc( (SIZE_T)cap + 1, sizeof(WCHAR) ))) return NULL;
+        err = RegEnumKeyExW( key, index, buf, &len, NULL, NULL, NULL, NULL );
+        if (!err)
+        {
+            buf[len < cap ? len : cap] = 0;
+            return buf;
+        }
+        free( buf );
+        if (err != ERROR_MORE_DATA) return NULL;
+        cap *= 2;
+    }
+}
+
+static void reg_entry_free( struct appmodel_reg_entry *entry )
+{
+    free( entry->key_name );
+    free( entry->full_name );
+    free( entry->family_name );
+    free( entry->name );
+    free( entry->display_name );
+    free( entry->app_short_name );
+    free( entry->publisher );
+    free( entry->publisher_id );
+    free( entry->publisher_display_name );
+    free( entry->root_path );
+    memset( entry, 0, sizeof(*entry) );
+}
+
+static struct appmodel_reg_entry *reg_entry_append( struct appmodel_reg_entry **entries,
+                                                    SIZE_T *count, SIZE_T *capacity )
+{
+    struct appmodel_reg_entry *grown, *entry;
+
+    if (*count == *capacity)
+    {
+        SIZE_T new_cap = *capacity ? *capacity * 2 : 16;
+        if (!(grown = realloc( *entries, new_cap * sizeof(**entries) ))) return NULL;
+        *entries = grown;
+        *capacity = new_cap;
+    }
+    entry = &(*entries)[(*count)++];
+    memset( entry, 0, sizeof(*entry) );
+    return entry;
+}
+
+static void reg_entry_take_missing( WCHAR **field, WCHAR *value )
+{
+    if (value && !*field) *field = value;
+    else free( value );
+}
+
+static void reg_entry_read_props( struct appmodel_reg_entry *entry, HKEY key, BOOL is_exe )
+{
+    DWORD framework = 0;
+
+    reg_entry_take_missing( &entry->family_name, reg_read_sz( key, L"PackageFamilyName" ) );
+    reg_entry_take_missing( &entry->name, reg_read_sz( key, L"PackageName" ) );
+    reg_entry_take_missing( &entry->display_name, reg_read_sz( key, L"DisplayName" ) );
+    reg_entry_take_missing( &entry->app_short_name, reg_read_sz( key, L"ApplicationShortName" ) );
+    reg_entry_take_missing( &entry->publisher, reg_read_sz( key, L"PackagePublisher" ) );
+    reg_entry_take_missing( &entry->publisher_id, reg_read_sz( key, L"PackagePublisherId" ) );
+    reg_entry_take_missing( &entry->publisher_display_name, reg_read_sz( key, L"PublisherDisplayName" ) );
+    if (is_exe)
+        reg_entry_take_missing( &entry->full_name, reg_read_sz( key, L"PackageFullName" ) );
+
+    if (!entry->root_path)
+    {
+        WCHAR *path = reg_read_sz( key, L"PackagePath" );
+        if (!path) path = reg_read_sz( key, L"PackageRootPath" );
+        if (!path) path = reg_read_sz( key, L"FrameworkPath" );
+        entry->root_path = path;
+    }
+    if (!is_exe && reg_read_dword( key, L"Framework", &framework ))
+        entry->is_framework = (framework != 0);
+}
+
+static BOOL reg_entry_merge_tree_locked( struct appmodel_reg_entry **entries,
+                                         SIZE_T *count, SIZE_T *capacity,
+                                         const WCHAR *subpath, BOOL is_exe )
 {
     static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
-    WCHAR subkey[576], name[MAX_PATH], exe[MAX_PATH];
+    BOOL complete = TRUE;
+    SIZE_T r;
+
+    for (r = 0; r < ARRAY_SIZE(roots); r++)
+    {
+        HKEY tree, scan_key;
+        HANDLE event = NULL;
+        DWORD index = 0;
+        BOOL watched = FALSE;
+
+        if (RegOpenKeyExW( roots[r], subpath, 0, KEY_READ | KEY_NOTIFY, &tree ) != ERROR_SUCCESS)
+            continue;
+        scan_key = tree;
+
+        if ((event = CreateEventW( NULL, TRUE, FALSE, NULL )))
+        {
+            ResetEvent( event );
+            if (RegNotifyChangeKeyValue( tree, TRUE, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET,
+                                         event, TRUE ) == ERROR_SUCCESS &&
+                appmodel_cache.watch_count < APPMODEL_CACHE_MAX_WATCHES)
+            {
+                UINT32 slot = appmodel_cache.watch_count++;
+                appmodel_cache.watch_keys[slot] = tree;
+                appmodel_cache.watch_events[slot] = event;
+                watched = TRUE;
+                tree = NULL;
+                event = NULL;
+            }
+        }
+
+        for (;;)
+        {
+            WCHAR *name = reg_enum_key_name( scan_key, index );
+            HKEY child;
+            struct appmodel_reg_entry *entry = NULL;
+            SIZE_T i;
+
+            if (!name) break;
+            index++;
+            if (RegOpenKeyExW( scan_key, name, 0, KEY_READ, &child ) != ERROR_SUCCESS)
+            {
+                free( name );
+                continue;
+            }
+            if (is_exe)
+            {
+                for (i = 0; i < *count; i++)
+                    if ((*entries)[i].key_name && !wcsicmp( (*entries)[i].key_name, name ))
+                    {
+                        entry = &(*entries)[i];
+                        break;
+                    }
+            }
+            else
+            {
+                for (i = 0; i < *count; i++)
+                    if ((*entries)[i].full_name && !wcsicmp( (*entries)[i].full_name, name ))
+                    {
+                        entry = &(*entries)[i];
+                        break;
+                    }
+            }
+            if (!entry)
+            {
+                if (!(entry = reg_entry_append( entries, count, capacity )))
+                {
+                    RegCloseKey( child );
+                    free( name );
+                    complete = FALSE;
+                    break;
+                }
+                if (is_exe) entry->key_name = name;
+                else entry->full_name = name;
+                name = NULL;
+            }
+            reg_entry_read_props( entry, child, is_exe );
+            RegCloseKey( child );
+            free( name );
+        }
+
+        if (!watched)
+        {
+            RegCloseKey( scan_key );
+            if (event) CloseHandle( event );
+        }
+    }
+    return complete;
+}
+
+static void reg_cache_close_watches_locked( void )
+{
+    UINT32 i;
+
+    for (i = 0; i < appmodel_cache.watch_count; i++)
+    {
+        if (appmodel_cache.watch_keys[i]) RegCloseKey( appmodel_cache.watch_keys[i] );
+        if (appmodel_cache.watch_events[i]) CloseHandle( appmodel_cache.watch_events[i] );
+    }
+    appmodel_cache.watch_count = 0;
+}
+
+static void reg_cache_rebuild_locked( void )
+{
+    SIZE_T i;
+    WCHAR packages_path[512], exes_path[512];
+    BOOL complete = TRUE;
+    int printed;
+
+    reg_cache_close_watches_locked();
+    for (i = 0; i < appmodel_cache.package_count; i++)
+        reg_entry_free( &appmodel_cache.packages[i] );
+    for (i = 0; i < appmodel_cache.exe_count; i++)
+        reg_entry_free( &appmodel_cache.exes[i] );
+    appmodel_cache.package_count = 0;
+    appmodel_cache.exe_count = 0;
+
+    packages_path[0] = 0;
+    exes_path[0] = 0;
+    printed = swprintf( packages_path, ARRAY_SIZE(packages_path), L"%s\\Packages", appmodel_reg_key );
+    if (printed < 0 || printed >= ARRAY_SIZE(packages_path)) complete = FALSE;
+    printed = swprintf( exes_path, ARRAY_SIZE(exes_path), L"%s\\Exes", appmodel_reg_key );
+    if (printed < 0 || printed >= ARRAY_SIZE(exes_path)) complete = FALSE;
+    if (packages_path[0] &&
+        !reg_entry_merge_tree_locked( &appmodel_cache.packages, &appmodel_cache.package_count,
+                                      &appmodel_cache.package_capacity, packages_path, FALSE ))
+        complete = FALSE;
+    if (exes_path[0] &&
+        !reg_entry_merge_tree_locked( &appmodel_cache.exes, &appmodel_cache.exe_count,
+                                      &appmodel_cache.exe_capacity, exes_path, TRUE ))
+        complete = FALSE;
+    appmodel_cache.initialized = complete;
+}
+
+static void reg_cache_ensure_locked( void )
+{
+    BOOL dirty = !appmodel_cache.initialized;
+    UINT32 i;
+
+    /* If no registry watch could be armed (for example, notification support
+     * unavailable), rebuild instead of serving an uninvalidatable cache. */
+    if (!dirty && !appmodel_cache.watch_count) dirty = TRUE;
+    if (!dirty)
+    {
+        for (i = 0; i < appmodel_cache.watch_count; i++)
+            if (appmodel_cache.watch_events[i] &&
+                WaitForSingleObject( appmodel_cache.watch_events[i], 0 ) == WAIT_OBJECT_0)
+            {
+                dirty = TRUE;
+                break;
+            }
+    }
+    if (dirty) reg_cache_rebuild_locked();
+}
+
+static const WCHAR *reg_entry_prop( const struct appmodel_reg_entry *entry, const WCHAR *prop_name )
+{
+    if (!wcscmp( prop_name, L"PackageFullName" )) return entry->full_name;
+    if (!wcscmp( prop_name, L"PackageFamilyName" )) return entry->family_name;
+    if (!wcscmp( prop_name, L"PackageName" )) return entry->name;
+    if (!wcscmp( prop_name, L"DisplayName" )) return entry->display_name;
+    if (!wcscmp( prop_name, L"ApplicationShortName" )) return entry->app_short_name;
+    if (!wcscmp( prop_name, L"PackagePublisher" )) return entry->publisher;
+    if (!wcscmp( prop_name, L"PackagePublisherId" )) return entry->publisher_id;
+    if (!wcscmp( prop_name, L"PublisherDisplayName" )) return entry->publisher_display_name;
+    if (!wcscmp( prop_name, L"PackagePath" )) return entry->root_path;
+    return NULL;
+}
+
+static void reg_current_exe_name( WCHAR *buf, DWORD cch )
+{
+    DWORD len = GetModuleFileNameW( NULL, buf, cch );
+    WCHAR *slash;
+
+    if (!len || len >= cch)
+    {
+        buf[0] = 0;
+        return;
+    }
+    if ((slash = wcsrchr( buf, '\\' ))) memmove( buf, slash + 1, (wcslen( slash + 1 ) + 1) * sizeof(WCHAR) );
+}
+
+static const struct appmodel_reg_entry *reg_find_package_locked( const WCHAR *full_name )
+{
     SIZE_T i;
 
-    if (GetModuleFileNameW( NULL, exe, ARRAY_SIZE(exe) ))
+    if (!full_name || !full_name[0]) return NULL;
+    for (i = 0; i < appmodel_cache.package_count; i++)
+        if (appmodel_cache.packages[i].full_name &&
+            !wcsicmp( appmodel_cache.packages[i].full_name, full_name ))
+            return &appmodel_cache.packages[i];
+    return NULL;
+}
+
+static BOOL copy_bounded( WCHAR *buf, DWORD cch, const WCHAR *value )
+{
+    SIZE_T len;
+
+    if (!buf || !cch) return FALSE;
+    buf[0] = 0;
+    if (!value) return FALSE;
+    len = wcslen( value );
+    if (len >= cch) return FALSE;
+    memcpy( buf, value, (len + 1) * sizeof(WCHAR) );
+    return TRUE;
+}
+
+BOOL package_get_reg_str( const WCHAR *prop_name, WCHAR *buf, DWORD cch )
+{
+    WCHAR exe_name[MAX_PATH], full_name[MAX_PATH];
+    const WCHAR *value = NULL;
+    SIZE_T i;
+
+    if (!prop_name || !buf || !cch) return FALSE;
+    buf[0] = 0;
+    reg_current_exe_name( exe_name, ARRAY_SIZE(exe_name) );
+
+    EnterCriticalSection( &appmodel_cache_cs );
+    reg_cache_ensure_locked();
+
+    if (exe_name[0])
     {
-        WCHAR *p = wcsrchr( exe, '\\' );
-        const WCHAR *exe_name = p ? p + 1 : exe;
-        lstrcpyW( subkey, appmodel_reg_key );
-        lstrcatW( subkey, L"\\Exes\\" );
-        lstrcatW( subkey, exe_name );
-        for (i = 0; i < ARRAY_SIZE(roots); i++)
+        for (i = 0; i < appmodel_cache.exe_count; i++)
         {
-            HKEY key;
-            DWORD type, size = cch * sizeof(WCHAR);
-            if (!RegOpenKeyExW( roots[i], subkey, 0, KEY_READ, &key ))
+            const struct appmodel_reg_entry *entry = &appmodel_cache.exes[i];
+            if (!entry->key_name || wcsicmp( entry->key_name, exe_name )) continue;
+            value = reg_entry_prop( entry, prop_name );
+            if (!value && entry->full_name)
             {
-                if (!RegQueryValueExW( key, prop_name, 0, &type, (BYTE *)buf, &size ) && type == REG_SZ && size)
-                {
-                    RegCloseKey( key );
-                    return TRUE;
-                }
-                size = sizeof(name);
-                if (!RegQueryValueExW( key, L"PackageFullName", 0, &type, (BYTE *)name, &size ) && type == REG_SZ && size)
-                {
-                    HKEY pkg_key;
-                    WCHAR pkg_subkey[576];
-                    lstrcpyW( pkg_subkey, appmodel_reg_key );
-                    lstrcatW( pkg_subkey, L"\\Packages\\" );
-                    lstrcatW( pkg_subkey, name );
-                    if (!RegOpenKeyExW( roots[i], pkg_subkey, 0, KEY_READ, &pkg_key ))
-                    {
-                        DWORD psize = cch * sizeof(WCHAR);
-                        if (!RegQueryValueExW( pkg_key, prop_name, 0, &type, (BYTE *)buf, &psize ) && type == REG_SZ && psize)
-                        {
-                            RegCloseKey( pkg_key );
-                            RegCloseKey( key );
-                            return TRUE;
-                        }
-                        RegCloseKey( pkg_key );
-                    }
-                }
-                RegCloseKey( key );
+                const struct appmodel_reg_entry *pkg = reg_find_package_locked( entry->full_name );
+                if (pkg) value = reg_entry_prop( pkg, prop_name );
             }
+            break;
         }
     }
 
+    if (!value)
     {
-        UINT32 len = ARRAY_SIZE(name);
-        if (GetCurrentPackageFullName( &len, name ) == ERROR_SUCCESS && name[0])
+        full_name[0] = 0;
         {
-            lstrcpyW( subkey, appmodel_reg_key );
-            lstrcatW( subkey, L"\\Packages\\" );
-            lstrcatW( subkey, name );
-            for (i = 0; i < ARRAY_SIZE(roots); i++)
-            {
-                HKEY key;
-                DWORD type, size = cch * sizeof(WCHAR);
-                if (!RegOpenKeyExW( roots[i], subkey, 0, KEY_READ, &key ))
+            SIZE_T i;
+            for (i = 0; i < appmodel_cache.exe_count; i++)
+                if (appmodel_cache.exes[i].key_name && !wcsicmp( appmodel_cache.exes[i].key_name, exe_name ) &&
+                    appmodel_cache.exes[i].full_name)
                 {
-                    if (!RegQueryValueExW( key, prop_name, 0, &type, (BYTE *)buf, &size ) && type == REG_SZ && size)
-                    {
-                        RegCloseKey( key );
-                        return TRUE;
-                    }
-                    RegCloseKey( key );
+                    copy_bounded( full_name, ARRAY_SIZE(full_name), appmodel_cache.exes[i].full_name );
+                    break;
                 }
-            }
+        }
+        if (!full_name[0])
+        {
+            UINT32 len = ARRAY_SIZE(full_name);
+            if (GetCurrentPackageFullName( &len, full_name ) != ERROR_SUCCESS)
+                full_name[0] = 0;
+        }
+        if (full_name[0])
+        {
+            const struct appmodel_reg_entry *pkg = reg_find_package_locked( full_name );
+            if (pkg) value = reg_entry_prop( pkg, prop_name );
         }
     }
-    return FALSE;
+
+    if (value) copy_bounded( buf, cch, value );
+    LeaveCriticalSection( &appmodel_cache_cs );
+    return buf[0] != 0;
 }
 
 /* Install directory of the running package: GetCurrentPackagePath first,
@@ -205,10 +565,10 @@ BOOL package_get_reg_str( const WCHAR *prop_name, WCHAR *buf, DWORD cch )
  * PackageRootPath), then the executable directory as the last resort. */
 static void package_root_path( WCHAR *buf, DWORD cch )
 {
-    static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
-    WCHAR subkey[576], name[MAX_PATH];
+    WCHAR name[MAX_PATH];
     UINT32 path_len = cch, full_len = ARRAY_SIZE(name);
-    SIZE_T i;
+    const struct appmodel_reg_entry *entry;
+    BOOL found = FALSE;
 
     if (GetCurrentPackagePath( &path_len, buf ) == ERROR_SUCCESS && buf[0]) return;
 
@@ -218,32 +578,118 @@ static void package_root_path( WCHAR *buf, DWORD cch )
 
     if (name[0])
     {
-        wcscpy( subkey, appmodel_reg_key );
-        lstrcatW( subkey, L"\\Packages\\" );
-        lstrcatW( subkey, name );
-
-        for (i = 0; i < ARRAY_SIZE(roots); i++)
-        {
-            static const WCHAR *const values[] = { L"PackagePath", L"PackageRootPath" };
-            HKEY key;
-            SIZE_T j;
-
-            if (RegOpenKeyExW( roots[i], subkey, 0, KEY_READ, &key )) continue;
-            for (j = 0; j < ARRAY_SIZE(values); j++)
-            {
-                DWORD type, size = cch * sizeof(WCHAR);
-                if (!RegQueryValueExW( key, values[j], 0, &type, (BYTE *)buf, &size ) && type == REG_SZ && size)
-                {
-                    RegCloseKey( key );
-                    return;
-                }
-            }
-            RegCloseKey( key );
-        }
+        EnterCriticalSection( &appmodel_cache_cs );
+        reg_cache_ensure_locked();
+        if ((entry = reg_find_package_locked( name )) && entry->root_path)
+            found = copy_bounded( buf, cch, entry->root_path );
+        LeaveCriticalSection( &appmodel_cache_cs );
+        if (found) return;
     }
 
     if (!GetModuleFileNameW( NULL, buf, cch )) buf[0] = 0;
     else PathCchRemoveFileSpec( buf, cch );
+}
+
+typedef BOOL (*package_index_enum_fn)( void *context, const WCHAR *full_name, const WCHAR *family_name,
+                                       const WCHAR *name, const WCHAR *display_name,
+                                       const WCHAR *root_path, BOOL is_framework );
+
+UINT package_index_enum( package_index_enum_fn callback, void *context )
+{
+    UINT count = 0;
+    SIZE_T i;
+
+    if (!callback) return 0;
+    EnterCriticalSection( &appmodel_cache_cs );
+    reg_cache_ensure_locked();
+    for (i = 0; i < appmodel_cache.package_count; i++)
+    {
+        const struct appmodel_reg_entry *entry = &appmodel_cache.packages[i];
+        if (!callback( context, entry->full_name ? entry->full_name : L"",
+                       entry->family_name ? entry->family_name : L"",
+                       entry->name ? entry->name : L"",
+                       entry->display_name ? entry->display_name : L"",
+                       entry->root_path ? entry->root_path : L"",
+                       entry->is_framework ))
+            break;
+        count++;
+    }
+    LeaveCriticalSection( &appmodel_cache_cs );
+    return count;
+}
+
+static void reg_parse_version_w( const WCHAR *s, WORD v[4] )
+{
+    int i;
+
+    v[0] = v[1] = v[2] = v[3] = 0;
+    for (i = 0; i < 4 && s && *s; i++)
+    {
+        WCHAR *end = NULL;
+        unsigned long n = wcstoul( s, &end, 10 );
+        if (!end || end == s) break;
+        v[i] = (WORD)n;
+        s = end;
+        if (*s == L'.') s++;
+        else break;
+    }
+}
+
+static int reg_cmp_version( const WORD a[4], const WORD b[4] )
+{
+    int i;
+
+    for (i = 0; i < 4; i++)
+        if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+    return 0;
+}
+
+BOOL package_index_framework_installed( const WCHAR *pkg_name, const WORD version[4], int cand_arch )
+{
+    BOOL found = FALSE;
+    SIZE_T dep_len, i;
+
+    if (!pkg_name || !pkg_name[0]) return FALSE;
+    dep_len = wcslen( pkg_name );
+
+    EnterCriticalSection( &appmodel_cache_cs );
+    reg_cache_ensure_locked();
+    for (i = 0; i < appmodel_cache.package_count; i++)
+    {
+        const struct appmodel_reg_entry *entry = &appmodel_cache.packages[i];
+        const WCHAR *full_key = entry->full_name;
+        const WCHAR *p1, *p2, *p3;
+        WORD reg_ver[4];
+        int reg_arch = 2;
+
+        if (!entry->is_framework || !full_key) continue;
+        if (wcsnicmp( full_key, pkg_name, dep_len ) || full_key[dep_len] != L'_') continue;
+
+        p1 = full_key + dep_len;
+        reg_parse_version_w( p1 + 1, reg_ver );
+        p2 = wcschr( p1 + 1, L'_' );
+        p3 = p2 ? wcschr( p2 + 1, L'_' ) : NULL;
+        if (p2 && p3)
+        {
+            SIZE_T alen = (SIZE_T)(p3 - (p2 + 1));
+            if (alen == 3 && !wcsnicmp( p2 + 1, L"x64", 3 )) reg_arch = 3;
+            else if (alen == 7 && !wcsnicmp( p2 + 1, L"neutral", 7 )) reg_arch = 2;
+            else if (alen == 3 && !wcsnicmp( p2 + 1, L"x86", 3 )) reg_arch = 1;
+            else reg_arch = 0;
+        }
+        if (cand_arch >= 2 && reg_arch < 2) continue;
+        if (reg_cmp_version( reg_ver, version ) < 0) continue;
+
+        if (entry->root_path && GetFileAttributesW( entry->root_path ) != INVALID_FILE_ATTRIBUTES)
+        {
+            TRACE( "Skipping already-registered framework %s (%s)\n",
+                   debugstr_w(full_key), debugstr_w(entry->root_path) );
+            found = TRUE;
+            break;
+        }
+    }
+    LeaveCriticalSection( &appmodel_cache_cs );
+    return found;
 }
 
 struct storage_folder

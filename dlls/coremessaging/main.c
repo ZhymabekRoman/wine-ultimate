@@ -528,11 +528,18 @@ struct dispatcher_queue_timer
      * CREATE_WAITABLE_TIMER_HIGH_RESOLUTION handle (hi_timer) instead of SetTimer; the
      * pump posts DQMSG_TIMER_HI to the queue window so the Tick handlers still run on
      * the dispatcher-queue thread.  hi_stop asks the pump to exit; hi_thread is the
-     * pump's handle, set to NULL by the thread itself on exit.  All fields guarded by
-     * queue->cs. */
+     * pump's join handle and stays owned by this timer until it is joined and closed;
+     * hi_exited is set by the pump thread itself just before it returns, so a stale
+     * handle left at that point can be reaped before starting a replacement pump.
+     * Handle creation, thread start/stop/join and the lifecycle serialization are
+     * guarded by lifecycle_cs; queue->cs guards the fields shared with the pump and
+     * other timer users.  Lock order is lifecycle_cs then queue->cs; code holding
+     * lifecycle_cs must drop queue->cs before joining a pump thread. */
     HANDLE hi_timer;
     HANDLE hi_stop;
     HANDLE hi_thread;
+    BOOL hi_exited;
+    CRITICAL_SECTION lifecycle_cs;
 };
 
 static inline struct dispatcher_queue_timer *impl_from_IDispatcherQueueTimer( IDispatcherQueueTimer *iface )
@@ -729,47 +736,129 @@ static DWORD WINAPI dispatcher_queue_timer_hi_thread( void *arg )
     }
 
     EnterCriticalSection( &queue->cs );
-    timer->hi_thread = NULL;
+    timer->hi_exited = TRUE;
     LeaveCriticalSection( &queue->cs );
     return 0;
 }
 
-/* (Re)arm the active mechanism and restart the countdown.  Call with queue->cs held on
- * a timer that is running with a valid timer_id and a bound window.  High-resolution:
- * cancelling wakes the pump, which re-arms with the freshly set interval.  Coarse:
- * SetTimer restarts the WM_TIMER countdown. */
-static void dispatcher_queue_timer_arm( struct dispatcher_queue *queue, struct dispatcher_queue_timer *timer )
+/* Join and reap the pump thread, closing its handle.  Requires lifecycle_cs held and
+ * queue->cs NOT held: the pump needs queue->cs on exit and must not be blocked behind
+ * the caller waiting for it.  hi_timer/hi_stop stay allocated here; Release closes
+ * them only after this join has completed.  Safe to call when no pump or an already
+ * exited pump is present. */
+static void dispatcher_queue_timer_hi_join( struct dispatcher_queue *queue,
+        struct dispatcher_queue_timer *timer )
 {
-    if (dq_timer_is_hires( &timer->interval ))
+    HANDLE thread;
+
+    EnterCriticalSection( &queue->cs );
+    thread = timer->hi_thread;
+    timer->hi_thread = NULL;
+    timer->hi_exited = FALSE;
+    if (thread)
     {
-        if (timer->hi_thread) CancelWaitableTimer( timer->hi_timer );
+        if (timer->hi_stop) SetEvent( timer->hi_stop );
+        if (timer->hi_timer) CancelWaitableTimer( timer->hi_timer );
     }
-    else
+    LeaveCriticalSection( &queue->cs );
+
+    if (thread)
     {
-        if (timer->hi_thread)
-        {
-            SetEvent( timer->hi_stop );
-            CancelWaitableTimer( timer->hi_timer );
-            timer->hi_thread = NULL;
-        }
-        SetTimer( queue->hwnd, timer->timer_id, dq_timer_ms( &timer->interval ), NULL );
+        WaitForSingleObject( thread, INFINITE );
+        CloseHandle( thread );
     }
 }
 
-/* Cancel the active mechanism.  Call with queue->cs held.  The pump thread is left to
- * exit on its own; it clears timer->hi_thread under the lock. */
+/* Start a fresh pump thread, reaping any stale/exited one first.  Requires
+ * lifecycle_cs held and queue->cs NOT held.  Returns FALSE without leaving a live
+ * pump when handle creation or thread start fails. */
+static BOOL dispatcher_queue_timer_hi_start( struct dispatcher_queue *queue,
+        struct dispatcher_queue_timer *timer )
+{
+    HANDLE thread;
+
+    dispatcher_queue_timer_hi_join( queue, timer );
+
+    EnterCriticalSection( &queue->cs );
+    if (!queue->hwnd)
+    {
+        timer->running = FALSE;
+        LeaveCriticalSection( &queue->cs );
+        return FALSE;
+    }
+    if (!timer->hi_timer &&
+        !(timer->hi_timer = CreateWaitableTimerExW( NULL, NULL,
+                                                    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS )))
+    {
+        timer->running = FALSE;
+        LeaveCriticalSection( &queue->cs );
+        return FALSE;
+    }
+    if (!timer->hi_stop && !(timer->hi_stop = CreateEventW( NULL, TRUE, FALSE, NULL )))
+    {
+        timer->running = FALSE;
+        LeaveCriticalSection( &queue->cs );
+        return FALSE;
+    }
+    ResetEvent( timer->hi_stop );
+    if (!(thread = CreateThread( NULL, 0, dispatcher_queue_timer_hi_thread, timer, 0, NULL )))
+    {
+        timer->running = FALSE;
+        LeaveCriticalSection( &queue->cs );
+        return FALSE;
+    }
+    timer->hi_thread = thread;
+    timer->hi_exited = FALSE;
+    timer->running = TRUE;
+    LeaveCriticalSection( &queue->cs );
+    return TRUE;
+}
+
+/* (Re)arm the active mechanism and restart the countdown.  Requires lifecycle_cs held
+ * and queue->cs NOT held, on a timer that is running with a valid timer_id and a bound
+ * window.  High-resolution: cancelling wakes the pump, which re-arms with the freshly
+ * set interval.  Coarse: join the pump before switching mechanisms, then SetTimer
+ * restarts the WM_TIMER countdown. */
+static void dispatcher_queue_timer_arm( struct dispatcher_queue *queue, struct dispatcher_queue_timer *timer )
+{
+    BOOL hires, pump_live;
+
+    EnterCriticalSection( &queue->cs );
+    hires = dq_timer_is_hires( &timer->interval );
+    pump_live = timer->hi_thread && !timer->hi_exited &&
+                WaitForSingleObject( timer->hi_stop, 0 ) != WAIT_OBJECT_0;
+    if (hires && pump_live) CancelWaitableTimer( timer->hi_timer );
+    LeaveCriticalSection( &queue->cs );
+
+    if (hires)
+    {
+        /* Pump already live: the cancel above makes it re-arm.  Otherwise (exited
+         * one-shot or a coarse timer switching to hires) reap and start a fresh one. */
+        if (!pump_live) dispatcher_queue_timer_hi_start( queue, timer );
+    }
+    else
+    {
+        dispatcher_queue_timer_hi_join( queue, timer );
+        EnterCriticalSection( &queue->cs );
+        if (queue->hwnd && timer->timer_id)
+            SetTimer( queue->hwnd, timer->timer_id, dq_timer_ms( &timer->interval ), NULL );
+        LeaveCriticalSection( &queue->cs );
+    }
+}
+
+/* Cancel the active mechanism.  Call with queue->cs held.  The pump thread is asked to
+ * exit and reaped later under lifecycle_cs (Stop/Start/Release), so the handles stay
+ * allocated and valid meanwhile; KillTimer covers coarse timers even when a stale pump
+ * handle is still present. */
 static void dispatcher_queue_timer_disarm( struct dispatcher_queue *queue, struct dispatcher_queue_timer *timer )
 {
     timer->running = FALSE;
     if (timer->hi_thread)
     {
-        SetEvent( timer->hi_stop );
-        CancelWaitableTimer( timer->hi_timer );
+        if (timer->hi_stop) SetEvent( timer->hi_stop );
+        if (timer->hi_timer) CancelWaitableTimer( timer->hi_timer );
     }
-    else if (queue->hwnd && timer->timer_id)
-    {
-        KillTimer( queue->hwnd, timer->timer_id );
-    }
+    if (queue->hwnd && timer->timer_id) KillTimer( queue->hwnd, timer->timer_id );
 }
 
 static HRESULT WINAPI dispatcher_queue_timer_QueryInterface( IDispatcherQueueTimer *iface, REFIID iid, void **out )
@@ -799,30 +888,35 @@ static ULONG WINAPI dispatcher_queue_timer_Release( IDispatcherQueueTimer *iface
 {
     struct dispatcher_queue_timer *impl = impl_from_IDispatcherQueueTimer( iface );
     struct dispatcher_queue *queue = impl->queue;
-    HANDLE thread, hi_timer, hi_stop;
+    HANDLE hi_timer, hi_stop;
     ULONG ref = InterlockedDecrement( &impl->ref );
     if (!ref)
     {
         struct dqt_weak_ref *wr;
+        /* lifecycle_cs serializes release against Start/Stop/arm transitions; the pump
+         * thread is stopped and joined before its handles and this object are freed. */
+        EnterCriticalSection( &impl->lifecycle_cs );
         EnterCriticalSection( &queue->cs );
-        if (impl->running) dispatcher_queue_timer_disarm( queue, impl );
+        dispatcher_queue_timer_disarm( queue, impl );
         list_remove( &impl->entry );
         wr = impl->weak_ref;
         impl->weak_ref = NULL;
         if (wr) wr->timer = NULL;
-        thread = impl->hi_thread;
+        LeaveCriticalSection( &queue->cs );
+
+        if (wr) dqt_weak_ref_Release( (IUnknown *)wr );
+        dispatcher_queue_timer_hi_join( queue, impl );
+
+        EnterCriticalSection( &queue->cs );
         hi_timer = impl->hi_timer;
         hi_stop = impl->hi_stop;
-        impl->hi_thread = impl->hi_timer = impl->hi_stop = NULL;
+        impl->hi_timer = impl->hi_stop = NULL;
         LeaveCriticalSection( &queue->cs );
-        if (wr) dqt_weak_ref_Release( (IUnknown *)wr );
-        if (thread)
-        {
-            WaitForSingleObject( thread, INFINITE );
-            CloseHandle( thread );
-        }
+        LeaveCriticalSection( &impl->lifecycle_cs );
+
         if (hi_timer) CloseHandle( hi_timer );
         if (hi_stop) CloseHandle( hi_stop );
+        DeleteCriticalSection( &impl->lifecycle_cs );
         {
             struct dispatcher_event_handler *entry, *tmp;
             LIST_FOR_EACH_ENTRY_SAFE( entry, tmp, &impl->handlers, struct dispatcher_event_handler, entry )
@@ -864,13 +958,18 @@ static HRESULT WINAPI dispatcher_queue_timer_put_Interval( IDispatcherQueueTimer
 {
     struct dispatcher_queue_timer *impl = impl_from_IDispatcherQueueTimer( iface );
     struct dispatcher_queue *queue = impl->queue;
-    impl->interval = value;
     /* Changing the interval of a running timer restarts the countdown, for both the
      * repeating and the one-shot case. */
+    EnterCriticalSection( &impl->lifecycle_cs );
     EnterCriticalSection( &queue->cs );
+    impl->interval = value;
     if (impl->running && queue->hwnd && impl->timer_id)
+    {
+        LeaveCriticalSection( &queue->cs );
         dispatcher_queue_timer_arm( queue, impl );
-    LeaveCriticalSection( &queue->cs );
+    }
+    else LeaveCriticalSection( &queue->cs );
+    LeaveCriticalSection( &impl->lifecycle_cs );
     return S_OK;
 }
 static HRESULT WINAPI dispatcher_queue_timer_get_IsRunning( IDispatcherQueueTimer *iface, boolean *value )
@@ -891,76 +990,76 @@ static HRESULT WINAPI dispatcher_queue_timer_put_IsRepeating( IDispatcherQueueTi
 {
     struct dispatcher_queue_timer *impl = impl_from_IDispatcherQueueTimer( iface );
     struct dispatcher_queue *queue = impl->queue;
-    impl->repeating = value;
+    EnterCriticalSection( &impl->lifecycle_cs );
     EnterCriticalSection( &queue->cs );
+    impl->repeating = value;
     if (impl->running && queue->hwnd && impl->timer_id)
+    {
+        LeaveCriticalSection( &queue->cs );
         dispatcher_queue_timer_arm( queue, impl );
-    LeaveCriticalSection( &queue->cs );
+    }
+    else LeaveCriticalSection( &queue->cs );
+    LeaveCriticalSection( &impl->lifecycle_cs );
     return S_OK;
 }
 static HRESULT WINAPI dispatcher_queue_timer_Start( IDispatcherQueueTimer *iface )
 {
     struct dispatcher_queue_timer *impl = impl_from_IDispatcherQueueTimer( iface );
     struct dispatcher_queue *queue = impl->queue;
+    BOOL hires, pump_live;
 
     TRACE( "timer %p queue %p\n", iface, queue );
     /* Start on an already running timer restarts the countdown. */
+    EnterCriticalSection( &impl->lifecycle_cs );
     EnterCriticalSection( &queue->cs );
     if (!queue->hwnd)
     {
         LeaveCriticalSection( &queue->cs );
+        LeaveCriticalSection( &impl->lifecycle_cs );
         return E_FAIL;
     }
     if (!impl->timer_id) impl->timer_id = (UINT)InterlockedIncrement64( &queue->next_timer_id );
+    hires = dq_timer_is_hires( &impl->interval );
+    pump_live = impl->hi_thread && !impl->hi_exited &&
+                WaitForSingleObject( impl->hi_stop, 0 ) != WAIT_OBJECT_0;
 
-    if (dq_timer_is_hires( &impl->interval ))
+    if (hires)
     {
         /* High-resolution pacing: drive ticks from a waitable timer on a pump thread. */
-        if (!impl->hi_timer)
-        {
-            impl->hi_timer = CreateWaitableTimerExW( NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS );
-            if (!impl->hi_timer)
-            {
-                LeaveCriticalSection( &queue->cs );
-                return E_FAIL;
-            }
-        }
-        if (!impl->hi_stop && !(impl->hi_stop = CreateEventW( NULL, TRUE, FALSE, NULL )))
-        {
-            LeaveCriticalSection( &queue->cs );
-            return E_FAIL;
-        }
-        if (!impl->hi_thread)
-        {
-            ResetEvent( impl->hi_stop );
-            impl->running = TRUE;
-            if (!(impl->hi_thread = CreateThread( NULL, 0, dispatcher_queue_timer_hi_thread, impl, 0, NULL )))
-            {
-                LeaveCriticalSection( &queue->cs );
-                return E_FAIL;
-            }
-        }
-        else
+        if (pump_live)
         {
             /* Pump already live (restart of a running timer): wake it to re-arm. */
             impl->running = TRUE;
-            ResetEvent( impl->hi_stop );
             CancelWaitableTimer( impl->hi_timer );
+            LeaveCriticalSection( &queue->cs );
+            LeaveCriticalSection( &impl->lifecycle_cs );
+            return S_OK;
+        }
+        LeaveCriticalSection( &queue->cs );
+        if (!dispatcher_queue_timer_hi_start( queue, impl ))
+        {
+            LeaveCriticalSection( &impl->lifecycle_cs );
+            return E_FAIL;
         }
     }
     else
     {
-        /* Coarse pacing: WM_TIMER on the queue window. */
-        if (impl->hi_thread)
+        /* Coarse pacing: WM_TIMER on the queue window.  Stop and join any hires pump
+         * before switching the timer to the coarse mechanism. */
+        LeaveCriticalSection( &queue->cs );
+        dispatcher_queue_timer_hi_join( queue, impl );
+        EnterCriticalSection( &queue->cs );
+        if (!queue->hwnd)
         {
-            SetEvent( impl->hi_stop );
-            CancelWaitableTimer( impl->hi_timer );
-            impl->hi_thread = NULL;
+            LeaveCriticalSection( &queue->cs );
+            LeaveCriticalSection( &impl->lifecycle_cs );
+            return E_FAIL;
         }
         impl->running = TRUE;
         SetTimer( queue->hwnd, impl->timer_id, dq_timer_ms( &impl->interval ), NULL );
+        LeaveCriticalSection( &queue->cs );
     }
-    LeaveCriticalSection( &queue->cs );
+    LeaveCriticalSection( &impl->lifecycle_cs );
     return S_OK;
 }
 static HRESULT WINAPI dispatcher_queue_timer_Stop( IDispatcherQueueTimer *iface )
@@ -968,9 +1067,12 @@ static HRESULT WINAPI dispatcher_queue_timer_Stop( IDispatcherQueueTimer *iface 
     struct dispatcher_queue_timer *impl = impl_from_IDispatcherQueueTimer( iface );
     struct dispatcher_queue *queue = impl->queue;
 
+    EnterCriticalSection( &impl->lifecycle_cs );
     EnterCriticalSection( &queue->cs );
     dispatcher_queue_timer_disarm( queue, impl );
     LeaveCriticalSection( &queue->cs );
+    dispatcher_queue_timer_hi_join( queue, impl );
+    LeaveCriticalSection( &impl->lifecycle_cs );
     return S_OK;
 }
 static HRESULT WINAPI dispatcher_queue_timer_add_Tick( IDispatcherQueueTimer *iface,
@@ -1402,6 +1504,7 @@ static HRESULT WINAPI dispatcher_queue_CreateTimer( IDispatcherQueue *iface, IDi
     IDispatcherQueue_AddRef( &queue->IDispatcherQueue_iface );
     timer->ref = 1;
     list_init( &timer->handlers );
+    InitializeCriticalSection( &timer->lifecycle_cs );
     EnterCriticalSection( &queue->cs );
     list_add_tail( &queue->timers, &timer->entry );
     LeaveCriticalSection( &queue->cs );
@@ -1859,26 +1962,82 @@ static const void *const dq_weak_source_vtbl[] =
  * Best-effort: CoreMessagingXP may be absent (UWP-only prefixes), and its
  * create errors out when a queue already exists there.  The controller is
  * held for the thread's lifetime: releasing it destroys the registered
- * queue. */
+ * queue.  The module lookup is done once under INIT_ONCE; it only probes an
+ * already-loaded CoreMessagingXP.dll (never force-loads a native module) and
+ * pins the found module so the cached export pointer stays valid.  Each
+ * thread's controller lives in an FLS slot whose exit callback releases it,
+ * so repeated queue creation on one thread is a no-op and thread exit does
+ * not leak the controller. */
+struct dispatcher_queue_cmxp_thread
+{
+    void *controller;
+};
+
+struct dispatcher_queue_cmxp_state
+{
+    HRESULT (WINAPI *create_controller)( const void *options, void **controller );
+    ULONG fls_index;
+};
+
+static INIT_ONCE dispatcher_queue_cmxp_once = INIT_ONCE_STATIC_INIT;
+static struct dispatcher_queue_cmxp_state dispatcher_queue_cmxp_state;
+
+static VOID NTAPI dispatcher_queue_cmxp_fls_callback( void *ptr )
+{
+    struct dispatcher_queue_cmxp_thread *bridge = ptr;
+
+    if (!bridge) return;
+    if (bridge->controller) IUnknown_Release( (IUnknown *)bridge->controller );
+    free( bridge );
+}
+
+static BOOL CALLBACK dispatcher_queue_cmxp_init_cb( INIT_ONCE *once, void *param, void **context )
+{
+    HMODULE cmxp = NULL;
+    HRESULT (WINAPI *create_controller)( const void *options, void **controller );
+    ULONG index;
+
+    if (!GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                             L"CoreMessagingXP.dll", &cmxp ) || !cmxp)
+        return TRUE;
+    create_controller = (HRESULT (WINAPI *)( const void *, void **))
+            GetProcAddress( cmxp, "WinUICreateDispatcherQueueController" );
+    if (!create_controller) return TRUE;
+    /* Retain the module for this DLL's lifetime without forcing it to load. */
+    if (!GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_PIN, L"CoreMessagingXP.dll", &cmxp ))
+        return TRUE;
+    if (RtlFlsAlloc( dispatcher_queue_cmxp_fls_callback, &index ) != 0) return TRUE;
+
+    dispatcher_queue_cmxp_state.create_controller = create_controller;
+    dispatcher_queue_cmxp_state.fls_index = index;
+    return TRUE;
+}
+
 static void dispatcher_queue_bridge_cmxp( void )
 {
-    static HRESULT (WINAPI *pWinUICreateDispatcherQueueController)( const void *options, void **controller );
-    static BOOL lookup_failed;
+    struct dispatcher_queue_cmxp_thread *bridge = NULL;
     DispatcherQueueOptions options = { sizeof(options), DQTYPE_THREAD_CURRENT, DQTAT_COM_NONE };
     void *controller = NULL;
+    ULONG index;
 
-    if (!pWinUICreateDispatcherQueueController && !lookup_failed)
+    InitOnceExecuteOnce( &dispatcher_queue_cmxp_once, dispatcher_queue_cmxp_init_cb, NULL, NULL );
+    if (!dispatcher_queue_cmxp_state.create_controller) return;
+
+    index = dispatcher_queue_cmxp_state.fls_index;
+    RtlFlsGetValue( index, (void **)&bridge );
+    if (bridge) return;
+    if (!(bridge = calloc( 1, sizeof(*bridge) ))) return;
+    if (FAILED( dispatcher_queue_cmxp_state.create_controller( &options, &controller ) ))
     {
-        HMODULE cmxp;
-        if ((cmxp = LoadLibraryW( L"CoreMessagingXP.dll" )))
-        {
-            pWinUICreateDispatcherQueueController =
-                    (void *)GetProcAddress( cmxp, "WinUICreateDispatcherQueueController" );
-        }
-        if (!pWinUICreateDispatcherQueueController) lookup_failed = TRUE;
+        free( bridge );
+        return;
     }
-    if (!pWinUICreateDispatcherQueueController) return;
-    if (FAILED( pWinUICreateDispatcherQueueController( &options, &controller ) )) return;
+    bridge->controller = controller;
+    if (RtlFlsSetValue( index, bridge ) != 0)
+    {
+        if (controller) IUnknown_Release( (IUnknown *)controller );
+        free( bridge );
+    }
 }
 
 static HRESULT dispatcher_queue_create_current( struct dispatcher_queue **out )

@@ -206,10 +206,14 @@ BOOL dcomp_has_active_composite_thread(void)
     dcomp_lock();
     LIST_FOR_EACH_ENTRY(dev, &dcomp_devices, struct composition_device, dev_entry)
     {
-        if (dev->thread && !dev->thread_exited)
+        if (dev->thread)
         {
-            active = TRUE;
-            break;
+            LONG state = InterlockedCompareExchange(&dev->thread_exited, 0, 0);
+            if (state == 0 || state == 3) /* 3: running, cleanup handed to thread */
+            {
+                active = TRUE;
+                break;
+            }
         }
     }
     dcomp_unlock();
@@ -1549,9 +1553,36 @@ static void composite_wait_vblank(struct composition_device *device, unsigned in
             / (ULONGLONG)device->qpc_freq.QuadPart) : 0;
     if (elapsed_us < (LONGLONG)refresh_period * 500) /* stub: emulate the vblank interval */
     {
-        unsigned int spent_ms = (unsigned int)(elapsed_us / 1000);
-        if (refresh_period > spent_ms)
-            Sleep(refresh_period - spent_ms);
+        /* Wait on the per-device wake event for the remaining interval instead of
+         * a blind Sleep: teardown/commit wakes the thread immediately, while a
+         * coalesced Present wake is consumed and the wait resumes for the rest of
+         * the refresh period so the frame cadence stays intact. */
+        while (!InterlockedCompareExchange(&device->exit_thread, 0, 0))
+        {
+            ULONGLONG now = dcomp_qpc_now();
+            LONGLONG elapsed = device->qpc_freq.QuadPart ? (LONGLONG)((now - start) * 1000000ULL
+                    / (ULONGLONG)device->qpc_freq.QuadPart) : 0;
+            LONGLONG period_us = (LONGLONG)refresh_period * 1000;
+            unsigned int remaining_ms;
+
+            if (!device->qpc_freq.QuadPart)
+                break;
+            if (elapsed >= period_us)
+                break;
+            remaining_ms = (unsigned int)((period_us - elapsed + 999) / 1000);
+            if (!remaining_ms)
+                break;
+            if (device->wake_event)
+            {
+                DWORD ret = WaitForSingleObject(device->wake_event, remaining_ms);
+                if (ret == WAIT_OBJECT_0 && !InterlockedCompareExchange(&device->exit_thread, 0, 0))
+                    continue;
+                if (ret == WAIT_OBJECT_0)
+                    break;
+            }
+            else
+                Sleep(remaining_ms);
+        }
     }
 }
 
@@ -1755,6 +1786,74 @@ BOOL composite_device(struct composition_device *device)
     return FALSE;
 }
 
+struct shared_publish_target
+{
+    HANDLE handle;
+    IDCompositionVisual *root;
+    struct composition_target *target;
+};
+
+/* Snapshot every shared-visual target, growing beyond the inline eight slots
+ * instead of truncating the list. On allocation failure the already-snapshotted
+ * targets are still published and the remaining ones are skipped safely. */
+static unsigned int publish_shared_targets(struct composition_device *device)
+{
+    struct shared_publish_target stack[8];
+    struct shared_publish_target *items = stack;
+    unsigned int count = 0, cap = ARRAY_SIZE(stack), i;
+    struct composition_target *st;
+
+    dcomp_lock();
+    LIST_FOR_EACH_ENTRY(st, &device->targets, struct composition_target, entry)
+    {
+        if (!st->shared_visual_handle || !st->root)
+            continue;
+        if (count == cap)
+        {
+            unsigned int new_cap = cap * 2;
+            struct shared_publish_target *grown;
+
+            if (items == stack)
+            {
+                grown = malloc(new_cap * sizeof(*grown));
+                if (grown)
+                    memcpy(grown, items, count * sizeof(*grown));
+            }
+            else
+                grown = realloc(items, new_cap * sizeof(*grown));
+            if (!grown)
+                break;
+            items = grown;
+            cap = new_cap;
+        }
+        items[count].handle = st->shared_visual_handle;
+        items[count].root = st->root;
+        items[count].target = st;
+        IDCompositionTarget_AddRef(&st->IDCompositionTarget_iface);
+        IDCompositionVisual_AddRef(st->root);
+        count++;
+    }
+    dcomp_unlock();
+
+    for (i = 0; i < count; i++)
+    {
+        HANDLE cur_surf = NULL;
+        UINT cw = 0, ch = 0;
+
+        visual_publish_shared_content(impl_from_IDCompositionVisual(items[i].root), &cur_surf, &cw, &ch);
+        if (cur_surf && cur_surf != items[i].target->last_published_surface)
+        {
+            items[i].target->last_published_surface = cur_surf;
+            shared_visual_target_set_root(items[i].handle, items[i].root);
+        }
+        IDCompositionVisual_Release(items[i].root);
+        IDCompositionTarget_Release(&items[i].target->IDCompositionTarget_iface);
+    }
+    if (items != stack)
+        free(items);
+    return count;
+}
+
 static DWORD WINAPI composite_thread_proc(void *iface)
 {
     struct composition_device *device = impl_from_IDCompositionDevice(iface);
@@ -1775,7 +1874,7 @@ static DWORD WINAPI composite_thread_proc(void *iface)
 
     TRACE("DCOMP: composite_thread_proc started, refresh_period %u ms\n", refresh_period);
 
-    while (!device->exit_thread)
+    while (!InterlockedCompareExchange(&device->exit_thread, 0, 0))
     {
         unsigned int elapsed = dcomp_qpc_elapsed_ms(device->last_composite_qpc, device->qpc_freq);
         BOOL has_sc = FALSE;
@@ -1785,36 +1884,8 @@ static DWORD WINAPI composite_thread_proc(void *iface)
         /* Always poll shared-visual targets for updated cross-process surfaces
          * (e.g. resized Chromium swapchains published via __wine_dcomp_hwnd_surface). */
         {
-            struct composition_target *st;
-            struct { HANDLE handle; IDCompositionVisual *root; struct composition_target *t; } to_pub[8];
-            int n_pub = 0, pi;
-            dcomp_lock();
-            LIST_FOR_EACH_ENTRY(st, &device->targets, struct composition_target, entry)
-            {
-                if (st->shared_visual_handle && st->root && n_pub < (int)ARRAY_SIZE(to_pub))
-                {
-                    to_pub[n_pub].handle = st->shared_visual_handle;
-                    to_pub[n_pub].root = st->root;
-                    to_pub[n_pub].t = st;
-                    IDCompositionTarget_AddRef(&st->IDCompositionTarget_iface);
-                    IDCompositionVisual_AddRef(st->root);
-                    n_pub++;
-                }
-            }
-            dcomp_unlock();
-            for (pi = 0; pi < n_pub; pi++)
-            {
-                HANDLE cur_surf = NULL;
-                UINT cw = 0, ch = 0;
-                visual_publish_shared_content(impl_from_IDCompositionVisual(to_pub[pi].root), &cur_surf, &cw, &ch);
-                if (cur_surf && cur_surf != to_pub[pi].t->last_published_surface)
-                {
-                    to_pub[pi].t->last_published_surface = cur_surf;
-                    shared_visual_target_set_root(to_pub[pi].handle, to_pub[pi].root);
-                }
-                IDCompositionVisual_Release(to_pub[pi].root);
-                IDCompositionTarget_Release(&to_pub[pi].t->IDCompositionTarget_iface);
-            }
+            unsigned int n_pub = publish_shared_targets(device);
+
             if (g_dcomp_captured_top_hwnd && IsWindow(g_dcomp_captured_top_hwnd))
                 dcomp_enforce_captured_toolwindow(g_dcomp_captured_top_hwnd);
             else if (n_pub > 0)
@@ -1838,21 +1909,15 @@ static DWORD WINAPI composite_thread_proc(void *iface)
 
             if (device->wake_event)
             {
-                HANDLE handles[2];
-                DWORD n = 0, ret;
-
-                handles[n++] = device->wake_event;
-                if (g_swapchain_present_event)
-                    handles[n++] = g_swapchain_present_event;
-                ret = WaitForMultipleObjects(n, handles, FALSE, wait_ms);
-                /* Consume a Present wake that coalesced with this idle window, so the
-                 * re-check below runs against the freshest present count. */
-                if (ret == WAIT_OBJECT_0 + 1 && g_swapchain_present_event)
-                    ResetEvent(g_swapchain_present_event);
+                /* Per-device wake event: commit and Present both signal this
+                 * device's event (wine_dcomp_swapchain_presented walks the device
+                 * list), so no global auto-reset event is reset by competing
+                 * composite threads. */
+                WaitForSingleObject(device->wake_event, wait_ms);
             }
             else
                 Sleep(wait_ms);
-            if (device->exit_thread)
+            if (InterlockedCompareExchange(&device->exit_thread, 0, 0))
                 break;
             sc_updated = device->committed && device_check_swapchains(device, &has_sc);
             device->last_has_swapchain = has_sc;
@@ -1860,36 +1925,7 @@ static DWORD WINAPI composite_thread_proc(void *iface)
                 idle_ticks = 0;
             else if (idle_ticks >= 3 && !InterlockedCompareExchange(&g_compositor_clock_handle_count, 0, 0))
             {
-                struct composition_target *st;
-                struct { HANDLE handle; IDCompositionVisual *root; struct composition_target *t; } to_pub[8];
-                int n_pub = 0, pi;
-                dcomp_lock();
-                LIST_FOR_EACH_ENTRY(st, &device->targets, struct composition_target, entry)
-                {
-                    if (st->shared_visual_handle && st->root && n_pub < (int)ARRAY_SIZE(to_pub))
-                    {
-                        to_pub[n_pub].handle = st->shared_visual_handle;
-                        to_pub[n_pub].root = st->root;
-                        to_pub[n_pub].t = st;
-                        IDCompositionTarget_AddRef(&st->IDCompositionTarget_iface);
-                        IDCompositionVisual_AddRef(st->root);
-                        n_pub++;
-                    }
-                }
-                dcomp_unlock();
-                for (pi = 0; pi < n_pub; pi++)
-                {
-                    HANDLE cur_surf = NULL;
-                    UINT cw = 0, ch = 0;
-                    visual_publish_shared_content(impl_from_IDCompositionVisual(to_pub[pi].root), &cur_surf, &cw, &ch);
-                    if (cur_surf && cur_surf != to_pub[pi].t->last_published_surface)
-                    {
-                        to_pub[pi].t->last_published_surface = cur_surf;
-                        shared_visual_target_set_root(to_pub[pi].handle, to_pub[pi].root);
-                    }
-                    IDCompositionVisual_Release(to_pub[pi].root);
-                    IDCompositionTarget_Release(&to_pub[pi].t->IDCompositionTarget_iface);
-                }
+                publish_shared_targets(device);
                 continue;
             }
         }
@@ -1913,7 +1949,7 @@ static DWORD WINAPI composite_thread_proc(void *iface)
 
             if (cur_elapsed < refresh_period)
                 composite_wait_vblank(device, refresh_period - cur_elapsed);
-            if (device->exit_thread)
+            if (InterlockedCompareExchange(&device->exit_thread, 0, 0))
                 break;
 
             if (TryEnterCriticalSection(&composite_render_cs))
@@ -1938,16 +1974,20 @@ static DWORD WINAPI composite_thread_proc(void *iface)
             else
             {
                 dcomp_signal_compositor_clock();
-                /* Render lock held by a synchronous Commit-side composite: back
-                 * off instead of spinning the poll at full speed. */
-                Sleep(1);
+                /* Render lock held by a synchronous Commit-side composite: wait on
+                 * this device's wake event (Commit signals it right after
+                 * dcomp_render_unlock) instead of spinning the poll at full speed. */
+                if (device->wake_event)
+                    WaitForSingleObject(device->wake_event, refresh_period);
+                else
+                    Sleep(1);
             }
         }
         else
         {
             dcomp_signal_compositor_clock();
         }
-        if (device->self_release)
+        if (InterlockedCompareExchange((LONG *)&device->self_release, 0, 0))
             break;
         /* Throttle the completion-side pulses to ~15Hz (every 4th 60Hz tick, ~64ms).
          * A faster commit-completion pulse drives the composition churn so hard
@@ -1958,23 +1998,8 @@ static DWORD WINAPI composite_thread_proc(void *iface)
         if (!(++tick % 4))
         {
             LONG k;
-            struct composition_target *st;
-            struct { HANDLE handle; IDCompositionVisual *root; struct composition_target *t; } to_pub[8];
-            int n_pub = 0, pi;
 
             dcomp_lock();
-            LIST_FOR_EACH_ENTRY(st, &device->targets, struct composition_target, entry)
-            {
-                if (st->shared_visual_handle && st->root && n_pub < (int)ARRAY_SIZE(to_pub))
-                {
-                    to_pub[n_pub].handle = st->shared_visual_handle;
-                    to_pub[n_pub].root = st->root;
-                    to_pub[n_pub].t = st;
-                    IDCompositionTarget_AddRef(&st->IDCompositionTarget_iface);
-                    IDCompositionVisual_AddRef(st->root);
-                    n_pub++;
-                }
-            }
             for (k = 0; k < g_compositor_clock_handle_count; )
             {
                 if (!g_compositor_clock_handles[k])
@@ -1995,19 +2020,7 @@ static DWORD WINAPI composite_thread_proc(void *iface)
                 k++;
             }
             dcomp_unlock();
-            for (pi = 0; pi < n_pub; pi++)
-            {
-                HANDLE cur_surf = NULL;
-                UINT cw = 0, ch = 0;
-                visual_publish_shared_content(impl_from_IDCompositionVisual(to_pub[pi].root), &cur_surf, &cw, &ch);
-                if (cur_surf && cur_surf != to_pub[pi].t->last_published_surface)
-                {
-                    to_pub[pi].t->last_published_surface = cur_surf;
-                    shared_visual_target_set_root(to_pub[pi].handle, to_pub[pi].root);
-                }
-                IDCompositionVisual_Release(to_pub[pi].root);
-                IDCompositionTarget_Release(&to_pub[pi].t->IDCompositionTarget_iface);
-            }
+            publish_shared_targets(device);
             if (g_commit_completion_event)
                 SetEvent(g_commit_completion_event);
             /* gate104 lever (c): hand the UI thread one pump beat per
@@ -2028,31 +2041,59 @@ static DWORD WINAPI composite_thread_proc(void *iface)
     }
 
     TRACE("DCOMP: composite_thread_proc exiting.\n");
-    InterlockedExchange(&device->thread_exited, TRUE);
-    if (device->self_release)
     {
-        if (device->thread)
+        BOOL self_free;
+
+        /* Atomic exit/ownership states for thread_exited:
+         *   0 = running, Release owns cleanup on exit
+         *   1 = exited, Release owns cleanup
+         *   2 = exited, thread owns cleanup (already freed device)
+         *   3 = running, cleanup handed to thread by Release; it owns cleanup on exit
+         * The CAS pair decides ownership without taking a lock the stuck thread may
+         * hold, so only one side frees the device. */
         {
-            CloseHandle(device->thread);
-            device->thread = NULL;
+            LONG state = InterlockedCompareExchange(&device->thread_exited, 1, 0);
+
+            if (state == 0)
+                self_free = FALSE; /* published 1 */
+            else if (state == 3)
+            {
+                InterlockedExchange(&device->thread_exited, 2);
+                self_free = TRUE;
+            }
+            else
+                self_free = state == 2;
         }
-        if (device->wake_event)
+
+        if (self_free)
         {
-            CloseHandle(device->wake_event);
-            device->wake_event = NULL;
+            dcomp_lock();
+            list_remove(&device->dev_entry);
+            dcomp_unlock();
+            dcomp_reclaim_drain();
+            if (device->thread)
+            {
+                CloseHandle(device->thread);
+                device->thread = NULL;
+            }
+            if (device->wake_event)
+            {
+                CloseHandle(device->wake_event);
+                device->wake_event = NULL;
+            }
+            if (device->surface_factory)
+            {
+                IDCompositionSurfaceFactory *factory = device->surface_factory;
+                device->surface_factory = NULL;
+                IDCompositionSurfaceFactory_Release(factory);
+            }
+            if (device->rendering_device)
+                IUnknown_Release(device->rendering_device);
+            free(device->frame_buf);
+            free(device->snap_buf);
+            free(device->handle_buf);
+            free(device);
         }
-        if (device->surface_factory)
-        {
-            IDCompositionSurfaceFactory *factory = device->surface_factory;
-            device->surface_factory = NULL;
-            IDCompositionSurfaceFactory_Release(factory);
-        }
-        if (device->rendering_device)
-            IUnknown_Release(device->rendering_device);
-        free(device->frame_buf);
-        free(device->snap_buf);
-        free(device->handle_buf);
-        free(device);
     }
     return 0;
 }
@@ -2063,32 +2104,35 @@ void ensure_composite_thread(struct composition_device *device)
     BOOL start, published = FALSE;
 
     dcomp_lock();
-    if (device->thread && !device->thread_exited)
-    {
-        dcomp_unlock();
-        return;
-    }
-
-    /* Hand over a running thread and ask it to stop. The join runs with the
-     * critical section released: the composite thread takes the critical section
-     * on every tick, so joining while holding it waits for a thread that is
-     * itself waiting for the lock. */
     if (device->thread)
     {
-        InterlockedExchange(&device->exit_thread, TRUE);
-        if (device->wake_event)
-            SetEvent(device->wake_event);
+        LONG thread_state = InterlockedCompareExchange(&device->thread_exited, 0, 0);
+
+        if (thread_state == 0 || thread_state == 3) /* running (or handoff pending) */
+        {
+            dcomp_unlock();
+            return;
+        }
+        if (thread_state == 2) /* thread owns cleanup and frees the device */
+        {
+            dcomp_unlock();
+            return;
+        }
+        /* State 1: the thread finished its last device access before publishing
+         * thread_exited atomically, so the stale handle can be closed without an
+         * unbounded join and the flags reset for the fresh thread. */
         thread = device->thread;
         device->thread = NULL;
     }
-    InterlockedExchange(&device->thread_exited, FALSE);
+    if (!device->thread)
+    {
+        InterlockedExchange(&device->exit_thread, FALSE);
+        InterlockedExchange(&device->thread_exited, FALSE);
+    }
     dcomp_unlock();
 
     if (thread)
-    {
-        WaitForSingleObject(thread, INFINITE);
         CloseHandle(thread);
-    }
 
     dcomp_lock();
     start = !device->thread;
@@ -2096,11 +2140,8 @@ void ensure_composite_thread(struct composition_device *device)
 
     if (start)
     {
-        /* Auto-reset: one Present since the composite thread last waited releases one
-         * idle-wake; successive Presents coalesce. Created before the thread starts so
-         * a wine_dcomp_swapchain_presented() from a Present always finds it. */
-        if (!g_swapchain_present_event)
-            g_swapchain_present_event = CreateEventW( NULL, FALSE, FALSE, NULL );
+        /* Per-device wake_event handles Present/commit wakeups; the old global
+         * auto-reset event is no longer lazily created here. */
 
         /* Starting a thread reaches the PE loader: ntdll logs the thread creation
          * event under the loader lock. A thread that is inside DllMain owns that

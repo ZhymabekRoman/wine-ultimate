@@ -35,6 +35,9 @@
 #include "xcomposite.h"
 #include "wine/debug.h"
 
+/* Backend-local optional hint capability probe owned by dwm_bridge.c. */
+extern BOOL x11drv_dwm_bridge_blur_hint_available( Display *display );
+
 WINE_DEFAULT_DEBUG_CHANNEL(x11drv);
 
 Display *gdi_display;  /* display to use for all GDI functions */
@@ -737,8 +740,10 @@ static const struct user_driver_funcs x11drv_funcs =
 
 void init_user_driver(void)
 {
+    BOOL kde_blur_hint = gdi_display && x11drv_dwm_bridge_blur_hint_available( gdi_display );
+
     win32u_dwm_bridge_init( DWM_BRIDGE_CAP_POPUP_ROLE |
-                            DWM_BRIDGE_CAP_COMPOSITOR_BLUR_HINT |
+                            (kde_blur_hint ? DWM_BRIDGE_CAP_COMPOSITOR_BLUR_HINT : 0) |
                             DWM_BRIDGE_CAP_WINDOW_OPACITY |
                             (usexpresent ? DWM_BRIDGE_CAP_PRESENT_SCHEDULER : 0) );
     __wine_set_user_driver( &x11drv_funcs, WINE_GDI_DRIVER_VERSION );

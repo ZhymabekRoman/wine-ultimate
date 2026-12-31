@@ -122,17 +122,13 @@ void dcomp_signal_compositor_clock(void)
 /*
  * Composition-swapchain present signal. dxgi calls wine_dcomp_swapchain_presented()
  * from IDXGISwapChain1::Present() whenever a composition swapchain (one created by
- * CreateSwapChainForComposition, e.g. a XAML SwapChainPanel) pushes a new frame. It
- * raises this auto-reset event; the composite thread (composite_thread_proc) waits on
- * it in its idle path, so a Present-driven update is picked up on the next tick instead
- * of waiting for the idle poll throttle. The thread re-runs device_check_swapchains(),
- * which reads IDXGISwapChain::GetLastPresentCount() per content visual and re-composites
- * the target when a present count advanced. Raising the event is idempotent (auto-reset,
- * coalesces), so the event is not re-created per device: it is process-lifetime once the
- * first composite thread starts. The composite thread's own present of
- * target->composite_swapchain also routes through this hook; that swapchain is not a
- * visual's content, so the follow-up check finds no content-version change and the pass
- * is a cheap no-op: no present<->composite recursion.
+ * CreateSwapChainForComposition, e.g. a XAML SwapChainPanel) pushes a new frame.
+ * wine_dcomp_swapchain_presented() now raises each device's per-device wake_event
+ * under dcomp_lock; the composite thread waits on its own event in the idle path and
+ * re-runs device_check_swapchains(), which reads IDXGISwapChain::GetLastPresentCount()
+ * per content visual and re-composites the target when a present count advanced.
+ * g_swapchain_present_event is kept for header/external compatibility but is no longer
+ * created or used, removing the unlocked lazy init and multi-thread ResetEvent race.
  */
 HANDLE g_swapchain_present_event = NULL;
 
@@ -331,23 +327,72 @@ static ULONG STDMETHODCALLTYPE device_Release(IDCompositionDevice *iface)
 
     if (!ref)
     {
-        dcomp_lock();
-        list_remove(&device->dev_entry);
-        dcomp_unlock();
+        HANDLE thread;
+        BOOL same_thread = FALSE;
+        BOOL handoff = FALSE;
 
-        if (device->thread)
+        dcomp_lock();
+        thread = device->thread;
+        if (thread)
         {
             InterlockedExchange(&device->exit_thread, TRUE);
+            if (GetThreadId(thread) == GetCurrentThreadId())
+            {
+                /* State 3: still running, thread owns cleanup when it exits. */
+                InterlockedExchange((LONG *)&device->self_release, TRUE);
+                InterlockedCompareExchange(&device->thread_exited, 3, 0);
+                same_thread = TRUE;
+                handoff = TRUE;
+            }
+        }
+        else
+            list_remove(&device->dev_entry);
+        dcomp_unlock();
+
+        if (thread && same_thread)
+        {
             if (device->wake_event)
                 SetEvent(device->wake_event);
-            if (GetThreadId(device->thread) == GetCurrentThreadId())
+            return 0;
+        }
+
+        if (thread)
+        {
+            DWORD wait;
+
+            /* Signal stop before waiting, then join with a bound. The composite
+             * thread may be blocked on a lock held by the releasing call path
+             * during apartment shutdown, so an unbounded join can deadlock. */
+            if (device->wake_event)
+                SetEvent(device->wake_event);
+            wait = WaitForSingleObject(thread, 250);
+            if (wait != WAIT_OBJECT_0)
             {
-                device->self_release = TRUE;
-                return 0;
+                LONG exit_state = InterlockedCompareExchange(&device->thread_exited, 3, 0);
+
+                /* old 0: transitioned to 3, thread owns cleanup on exit.
+                 * old 3: handoff already claimed. old 2: thread already owns cleanup.
+                 * The device stays on dcomp_devices until the thread's cleanup, so
+                 * dcomp_has_active_composite_thread() still defers reclaims. */
+                if (!exit_state || exit_state == 3 || exit_state == 2)
+                    return 0;
+
+                /* old 1: the thread exited without ownership; its last device
+                 * access is done, so close the handle and free here. */
+                CloseHandle(thread);
+                device->thread = NULL;
             }
-            WaitForSingleObject(device->thread, INFINITE);
-            CloseHandle(device->thread);
-            device->thread = NULL;
+            else
+            {
+                CloseHandle(thread);
+                device->thread = NULL;
+            }
+        }
+        if (!handoff)
+        {
+            dcomp_lock();
+            list_remove(&device->dev_entry);
+            dcomp_unlock();
         }
         dcomp_reclaim_drain();
         if (device->wake_event)
@@ -2549,10 +2594,18 @@ HRESULT WINAPI DCompositionBoostCompositorClock( BOOL boost )
 
 void WINAPI wine_dcomp_swapchain_presented( void *swapchain )
 {
-    HANDLE event = g_swapchain_present_event;
+    struct composition_device *dev;
 
-    if (event)
-        SetEvent( event );
+    /* Wake every device's per-device composite event. Per-device events avoid
+     * the auto-reset/ResetEvent race a single global event had when more than
+     * one composite device thread waited on it. */
+    dcomp_lock();
+    LIST_FOR_EACH_ENTRY(dev, &dcomp_devices, struct composition_device, dev_entry)
+    {
+        if (dev->wake_event)
+            SetEvent(dev->wake_event);
+    }
+    dcomp_unlock();
 }
 
 LONG WINAPI wine_dcomp_get_composite_count( IDCompositionDevice *iface )

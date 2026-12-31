@@ -507,8 +507,45 @@ CRITICAL_SECTION app_install_cs = { &app_install_cs_debug, -1, 0, 0, 0, 0 };
 static LONG64 app_install_next_token = 1;
 static struct app_install_item_impl *app_install_active_items[APP_INSTALL_MAX_ITEMS];
 static UINT32 app_install_active_count = 0;
-static struct app_install_handler_slot app_install_mgr_completed_handlers[APP_INSTALL_MAX_HANDLERS];
-static struct app_install_handler_slot app_install_mgr_status_handlers[APP_INSTALL_MAX_HANDLERS];
+
+/* Handler lists grow on demand and keep the registering thread's agile
+ * reference so a worker-apartment callback is marshaled back to the
+ * apartment that registered the handler.  The private.h inline slot arrays
+ * stay in the item layout for ABI compatibility but are no longer used as
+ * storage.  Keep the owner keys distinct: manager event lists live here and
+ * item lists are keyed by their inline array address. */
+static int app_install_mgr_completed_owner;
+static int app_install_mgr_status_owner;
+
+struct app_install_handler_entry
+{
+    INT64 token;
+    IUnknown *handler;
+    IAgileReference *agile;
+    IID handler_iid;
+    BOOL has_handler_iid;
+    BOOL handler_is_agile;
+    DWORD registering_thread;
+};
+
+struct app_install_handler_list
+{
+    void *owner;
+    struct app_install_handler_entry *entries;
+    SIZE_T count, capacity;
+    struct app_install_handler_list *next;
+};
+
+static struct app_install_handler_list *app_install_handler_lists;
+
+static struct app_install_handler_list *app_install_find_handler_list( void *owner )
+{
+    struct app_install_handler_list *list;
+
+    for (list = app_install_handler_lists; list; list = list->next)
+        if (list->owner == owner) return list;
+    return NULL;
+}
 
 static HRESULT WINAPI app_install_status_QueryInterface( void *iface, REFIID iid, void **out )
 {
@@ -661,8 +698,9 @@ static HRESULT WINAPI app_install_event_args_get_Item( void *iface, void **value
 {
     struct app_install_mgr_item_event_args *impl = iface;
     if (!value) return E_INVALIDARG;
+    if (!impl->item) { *value = NULL; return E_FAIL; }
     *value = &impl->item->vtbl1;
-    if (impl->item) IUnknown_AddRef( (IUnknown *)&impl->item->vtbl1 );
+    IUnknown_AddRef( (IUnknown *)&impl->item->vtbl1 );
     return S_OK;
 }
 
@@ -688,69 +726,257 @@ static struct app_install_mgr_item_event_args *app_install_event_args_create( st
     return args;
 }
 
-static void app_install_add_handler( struct app_install_handler_slot *slots, void *handler, INT64 *token )
+static struct app_install_status_impl *app_install_status_create( struct app_install_item_impl *item )
 {
-    int i;
-    INT64 tok = InterlockedIncrement64( &app_install_next_token );
+    struct app_install_status_impl *st;
+
+    if (!(st = calloc( 1, sizeof(*st) ))) return NULL;
+    st->vtbl1 = app_install_status_vtbl1;
+    st->vtbl2 = app_install_status_vtbl2;
+    winrt_obj_init_flat( &st->core, &app_install_status_type, &st->vtbl1 );
+    EnterCriticalSection( &app_install_cs );
+    st->state = item->state;
+    st->download_size = item->download_size;
+    st->bytes_downloaded = item->bytes_downloaded;
+    st->percent_complete = item->percent_complete;
+    st->error_code = item->error_code;
+    st->ready_for_launch = item->ready_for_launch;
+    LeaveCriticalSection( &app_install_cs );
+    return st;
+}
+
+static BOOL app_install_handler_iid( IUnknown *handler, IID *out )
+{
+    IInspectable *inspectable = NULL;
+    IID *iids = NULL;
+    ULONG count = 0, i;
+    BOOL found = FALSE;
+
+    if (FAILED(IUnknown_QueryInterface( handler, &IID_IInspectable, (void **)&inspectable )))
+        return FALSE;
+    if (SUCCEEDED(IInspectable_GetIids( inspectable, &count, &iids )) && iids)
+    {
+        for (i = 0; i < count; i++)
+        {
+            if (IsEqualGUID( &iids[i], &IID_IUnknown ) ||
+                IsEqualGUID( &iids[i], &IID_IInspectable ) ||
+                IsEqualGUID( &iids[i], &IID_IAgileObject ) ||
+                IsEqualGUID( &iids[i], &IID_IMarshal ))
+                continue;
+            *out = iids[i];
+            found = TRUE;
+            break;
+        }
+        CoTaskMemFree( iids );
+    }
+    IInspectable_Release( inspectable );
+    return found;
+}
+
+static HRESULT app_install_add_handler( void *owner, void *handler, INT64 *token )
+{
+    struct app_install_handler_list *list;
+    struct app_install_handler_entry *grown;
+    IAgileReference *agile = NULL;
+    IUnknown *agile_probe = NULL;
+    IID handler_iid = {0};
+    BOOL handler_is_agile = FALSE, created = FALSE, has_handler_iid = FALSE;
+    SIZE_T new_cap;
+    INT64 tok;
+    HRESULT hr;
+
+    if (token) *token = 0;
+    tok = InterlockedIncrement64( &app_install_next_token );
+    if (!handler)
+    {
+        if (token) *token = tok;
+        return S_OK;
+    }
+
+    if (SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)handler, &IID_IAgileObject, (void **)&agile_probe )))
+    {
+        IUnknown_Release( agile_probe );
+        handler_is_agile = TRUE;
+    }
+    else if ((has_handler_iid = app_install_handler_iid( (IUnknown *)handler, &handler_iid )))
+    {
+        if (FAILED(hr = RoGetAgileReference( AGILEREFERENCE_DEFAULT, &handler_iid,
+                                             (IUnknown *)handler, &agile )))
+        {
+            WARN( "handler %p cannot be marshaled across apartments hr=0x%08lx\n", handler, hr );
+            agile = NULL;
+            has_handler_iid = FALSE;
+        }
+    }
+    else
+        WARN( "handler %p exposes no inspectable delegate interface IID; "
+              "cross-apartment delivery will be skipped\n", handler );
+
+    EnterCriticalSection( &app_install_cs );
+    list = app_install_find_handler_list( owner );
+    if (!list)
+    {
+        if (!(list = calloc( 1, sizeof(*list) )))
+        {
+            LeaveCriticalSection( &app_install_cs );
+            if (agile) IAgileReference_Release( agile );
+            return E_OUTOFMEMORY;
+        }
+        list->owner = owner;
+        created = TRUE;
+    }
+    if (list->count == list->capacity)
+    {
+        new_cap = list->capacity ? list->capacity * 2 : 4;
+        if (!(grown = realloc( list->entries, new_cap * sizeof(*list->entries) )))
+        {
+            if (created) free( list );
+            LeaveCriticalSection( &app_install_cs );
+            if (agile) IAgileReference_Release( agile );
+            return E_OUTOFMEMORY;
+        }
+        list->entries = grown;
+        list->capacity = new_cap;
+    }
+    if (created)
+    {
+        list->next = app_install_handler_lists;
+        app_install_handler_lists = list;
+    }
+
+    list->entries[list->count].token = tok;
+    list->entries[list->count].handler = (IUnknown *)handler;
+    IUnknown_AddRef( list->entries[list->count].handler );
+    list->entries[list->count].agile = agile;
+    list->entries[list->count].handler_iid = handler_iid;
+    list->entries[list->count].has_handler_iid = has_handler_iid;
+    list->entries[list->count].handler_is_agile = handler_is_agile;
+    list->entries[list->count].registering_thread = GetCurrentThreadId();
+    list->count++;
+    LeaveCriticalSection( &app_install_cs );
     if (token) *token = tok;
-    if (!handler) return;
+    return S_OK;
+}
+
+static HRESULT app_install_remove_handler( void *owner, INT64 token )
+{
+    struct app_install_handler_list *list;
+    IUnknown *release_handler = NULL;
+    IAgileReference *release_agile = NULL;
+    SIZE_T i;
+
     EnterCriticalSection( &app_install_cs );
-    for (i = 0; i < APP_INSTALL_MAX_HANDLERS; i++)
+    if ((list = app_install_find_handler_list( owner )))
     {
-        if (!slots[i].handler)
+        for (i = 0; i < list->count; i++)
         {
-            slots[i].token = tok;
-            slots[i].handler = (IUnknown *)handler;
-            IUnknown_AddRef( slots[i].handler );
+            if (list->entries[i].token == token)
+            {
+                release_handler = list->entries[i].handler;
+                release_agile = list->entries[i].agile;
+                if (i + 1 < list->count)
+                    memmove( &list->entries[i], &list->entries[i + 1],
+                             (list->count - i - 1) * sizeof(list->entries[0]) );
+                list->count--;
+                break;
+            }
+        }
+    }
+    LeaveCriticalSection( &app_install_cs );
+    if (release_handler) IUnknown_Release( release_handler );
+    if (release_agile) IAgileReference_Release( release_agile );
+    return S_OK;
+}
+
+static void app_install_destroy_handler_list( void *owner )
+{
+    struct app_install_handler_list *list = NULL, **link;
+    SIZE_T i;
+
+    EnterCriticalSection( &app_install_cs );
+    for (link = &app_install_handler_lists; *link; link = &(*link)->next)
+    {
+        if ((*link)->owner == owner)
+        {
+            list = *link;
+            *link = list->next;
             break;
         }
     }
     LeaveCriticalSection( &app_install_cs );
-}
-
-static void app_install_remove_handler( struct app_install_handler_slot *slots, INT64 token )
-{
-    int i;
-    IUnknown *to_release = NULL;
-    EnterCriticalSection( &app_install_cs );
-    for (i = 0; i < APP_INSTALL_MAX_HANDLERS; i++)
+    if (list)
     {
-        if (slots[i].handler && slots[i].token == token)
+        for (i = 0; i < list->count; i++)
         {
-            to_release = slots[i].handler;
-            slots[i].handler = NULL;
-            slots[i].token = 0;
-            break;
+            if (list->entries[i].handler) IUnknown_Release( list->entries[i].handler );
+            if (list->entries[i].agile) IAgileReference_Release( list->entries[i].agile );
         }
+        free( list->entries );
+        free( list );
     }
-    LeaveCriticalSection( &app_install_cs );
-    if (to_release) IUnknown_Release( to_release );
 }
 
-static void app_install_fire_handlers( struct app_install_handler_slot *slots, void *sender, void *args )
+static void app_install_invoke( IUnknown *handler, void *sender, void *args )
 {
-    IUnknown *snapshot[APP_INSTALL_MAX_HANDLERS];
-    int count = 0, i;
+    void **vtbl = *(void ***)handler;
+    typed_event_invoke_fn invoke = (typed_event_invoke_fn)vtbl[3];
+
+    if (invoke) invoke( handler, sender, args );
+}
+
+static void app_install_fire_handlers( void *owner, void *sender, void *args )
+{
+    struct app_install_handler_entry *snapshot;
+    struct app_install_handler_list *list;
+    SIZE_T i, count;
 
     EnterCriticalSection( &app_install_cs );
-    for (i = 0; i < APP_INSTALL_MAX_HANDLERS; i++)
+    list = app_install_find_handler_list( owner );
+    count = list ? list->count : 0;
+    if (!count)
     {
-        if (slots[i].handler)
-        {
-            snapshot[count] = slots[i].handler;
-            IUnknown_AddRef( snapshot[count] );
-            count++;
-        }
+        LeaveCriticalSection( &app_install_cs );
+        return;
+    }
+    if (!(snapshot = calloc( count, sizeof(*snapshot) )))
+    {
+        LeaveCriticalSection( &app_install_cs );
+        WARN( "out of memory snapshotting %lu handlers\n", (UINT_PTR)count );
+        return;
+    }
+    for (i = 0; i < count; i++)
+    {
+        snapshot[i] = list->entries[i];
+        if (snapshot[i].handler) IUnknown_AddRef( snapshot[i].handler );
+        if (snapshot[i].agile) IAgileReference_AddRef( snapshot[i].agile );
     }
     LeaveCriticalSection( &app_install_cs );
 
     for (i = 0; i < count; i++)
     {
-        void **vtbl = *(void ***)snapshot[i];
-        typed_event_invoke_fn invoke = (typed_event_invoke_fn)vtbl[3];
-        if (invoke) invoke( snapshot[i], sender, args );
-        IUnknown_Release( snapshot[i] );
+        IUnknown *target = snapshot[i].handler, *proxy = NULL;
+        BOOL cross_thread = GetCurrentThreadId() != snapshot[i].registering_thread;
+
+        if (cross_thread && snapshot[i].agile && snapshot[i].has_handler_iid)
+        {
+            HRESULT hr = IAgileReference_Resolve( snapshot[i].agile, &snapshot[i].handler_iid, (void **)&proxy );
+            if (SUCCEEDED(hr) && proxy) target = proxy;
+            else proxy = NULL;
+        }
+        if (cross_thread && target == snapshot[i].handler && !snapshot[i].handler_is_agile)
+        {
+            WARN( "dropping handler %p registered on thread %lu; marshal to thread %lu failed\n",
+                  snapshot[i].handler, snapshot[i].registering_thread, GetCurrentThreadId() );
+        }
+        else
+        {
+            app_install_invoke( target, sender, args );
+        }
+        if (proxy) IUnknown_Release( proxy );
+        if (snapshot[i].handler) IUnknown_Release( snapshot[i].handler );
+        if (snapshot[i].agile) IAgileReference_Release( snapshot[i].agile );
     }
+    free( snapshot );
 }
 
 static void app_install_remove_active_item( struct app_install_item_impl *item )
@@ -776,23 +1002,35 @@ static void app_install_remove_active_item( struct app_install_item_impl *item )
 void app_install_notify_item_change( struct app_install_item_impl *item, BOOL completed )
 {
     struct app_install_mgr_item_event_args *mgr_args;
+    struct app_install_status_impl *status;
+    void *item_args;
 
-    app_install_fire_handlers( item->status_handlers, &item->vtbl1, NULL );
+    status = app_install_status_create( item );
+    item_args = status ? (void *)&status->vtbl1 : NULL;
     mgr_args = app_install_event_args_create( item );
+
+    if (item_args)
+    {
+        app_install_fire_handlers( item->status_handlers, &item->vtbl1, item_args );
+        if (completed)
+            app_install_fire_handlers( item->completed_handlers, &item->vtbl1, item_args );
+    }
+    else
+        WARN( "cannot allocate AppInstallStatus event args for item %p\n", item );
+
     if (mgr_args)
     {
-        app_install_fire_handlers( app_install_mgr_status_handlers, &app_install_mgr_instance.vtbl1, &mgr_args->vtbl );
+        app_install_fire_handlers( &app_install_mgr_status_owner,
+                                   &app_install_mgr_instance.vtbl1, &mgr_args->vtbl );
         if (completed)
-        {
-            app_install_fire_handlers( item->completed_handlers, &item->vtbl1, NULL );
-            app_install_fire_handlers( app_install_mgr_completed_handlers, &app_install_mgr_instance.vtbl1, &mgr_args->vtbl );
-        }
-        IUnknown_Release( (IUnknown *)&mgr_args->vtbl );
+            app_install_fire_handlers( &app_install_mgr_completed_owner,
+                                       &app_install_mgr_instance.vtbl1, &mgr_args->vtbl );
     }
     else if (completed)
-    {
-        app_install_fire_handlers( item->completed_handlers, &item->vtbl1, NULL );
-    }
+        WARN( "cannot allocate AppInstallManagerItemEventArgs for item %p\n", item );
+
+    if (mgr_args) IUnknown_Release( (IUnknown *)&mgr_args->vtbl );
+    if (status) IUnknown_Release( (IUnknown *)&status->vtbl1 );
     if (completed)
         app_install_remove_active_item( item );
 }
@@ -800,13 +1038,9 @@ void app_install_notify_item_change( struct app_install_item_impl *item, BOOL co
 static void WINAPI app_install_item_destroy( struct winrt_obj *obj )
 {
     struct app_install_item_impl *impl = CONTAINING_RECORD( obj, struct app_install_item_impl, core );
-    int i;
 
-    for (i = 0; i < APP_INSTALL_MAX_HANDLERS; i++)
-    {
-        if (impl->completed_handlers[i].handler) IUnknown_Release( impl->completed_handlers[i].handler );
-        if (impl->status_handlers[i].handler) IUnknown_Release( impl->status_handlers[i].handler );
-    }
+    app_install_destroy_handler_list( impl->completed_handlers );
+    app_install_destroy_handler_list( impl->status_handlers );
     if (impl->product_id) WindowsDeleteString( impl->product_id );
     if (impl->package_family_name) WindowsDeleteString( impl->package_family_name );
     free( impl );
@@ -951,19 +1185,7 @@ static HRESULT WINAPI app_install_item_GetCurrentStatus( void *iface, void **res
     struct app_install_item_impl *impl = iface;
     struct app_install_status_impl *st;
     if (!result) return E_INVALIDARG;
-    st = calloc( 1, sizeof(*st) );
-    if (!st) return E_OUTOFMEMORY;
-    st->vtbl1 = app_install_status_vtbl1;
-    st->vtbl2 = app_install_status_vtbl2;
-    winrt_obj_init_flat( &st->core, &app_install_status_type, &st->vtbl1 );
-    EnterCriticalSection( &app_install_cs );
-    st->state = impl->state;
-    st->download_size = impl->download_size;
-    st->bytes_downloaded = impl->bytes_downloaded;
-    st->percent_complete = impl->percent_complete;
-    st->error_code = impl->error_code;
-    st->ready_for_launch = impl->ready_for_launch;
-    LeaveCriticalSection( &app_install_cs );
+    if (!(st = app_install_status_create( impl ))) return E_OUTOFMEMORY;
     TRACE( "item %p state=%d pct=%.1f ready=%d err=0x%08lx\n", iface, st->state, st->percent_complete, st->ready_for_launch, st->error_code );
     *result = &st->vtbl1;
     return S_OK;
@@ -1003,27 +1225,23 @@ static HRESULT WINAPI app_install_item_add_Completed( void *iface, void *handler
 {
     struct app_install_item_impl *impl = iface;
     TRACE( "item %p handler %p state=%d\n", iface, handler, impl->state );
-    app_install_add_handler( impl->completed_handlers, handler, token );
-    return S_OK;
+    return app_install_add_handler( impl->completed_handlers, handler, token );
 }
 static HRESULT WINAPI app_install_item_remove_Completed( void *iface, INT64 token )
 {
     struct app_install_item_impl *impl = iface;
-    app_install_remove_handler( impl->completed_handlers, token );
-    return S_OK;
+    return app_install_remove_handler( impl->completed_handlers, token );
 }
 static HRESULT WINAPI app_install_item_add_StatusChanged( void *iface, void *handler, INT64 *token )
 {
     struct app_install_item_impl *impl = iface;
     TRACE( "item %p handler %p state=%d\n", iface, handler, impl->state );
-    app_install_add_handler( impl->status_handlers, handler, token );
-    return S_OK;
+    return app_install_add_handler( impl->status_handlers, handler, token );
 }
 static HRESULT WINAPI app_install_item_remove_StatusChanged( void *iface, INT64 token )
 {
     struct app_install_item_impl *impl = iface;
-    app_install_remove_handler( impl->status_handlers, token );
-    return S_OK;
+    return app_install_remove_handler( impl->status_handlers, token );
 }
 static HRESULT WINAPI app_install_item2_CancelWithTelemetry( void *iface, HSTRING cv )
 {
@@ -1255,24 +1473,20 @@ static HRESULT WINAPI app_install_mgr_Restart( void *iface, HSTRING prod )
 static HRESULT WINAPI app_install_mgr_ItemCompleted( void *iface, void *handler, INT64 *token )
 {
     TRACE( "handler %p\n", handler );
-    app_install_add_handler( app_install_mgr_completed_handlers, handler, token );
-    return S_OK;
+    return app_install_add_handler( &app_install_mgr_completed_owner, handler, token );
 }
 static HRESULT WINAPI app_install_mgr_remove_ItemCompleted( void *iface, INT64 token )
 {
-    app_install_remove_handler( app_install_mgr_completed_handlers, token );
-    return S_OK;
+    return app_install_remove_handler( &app_install_mgr_completed_owner, token );
 }
 static HRESULT WINAPI app_install_mgr_ItemStatusChanged( void *iface, void *handler, INT64 *token )
 {
     TRACE( "handler %p\n", handler );
-    app_install_add_handler( app_install_mgr_status_handlers, handler, token );
-    return S_OK;
+    return app_install_add_handler( &app_install_mgr_status_owner, handler, token );
 }
 static HRESULT WINAPI app_install_mgr_remove_ItemStatusChanged( void *iface, INT64 token )
 {
-    app_install_remove_handler( app_install_mgr_status_handlers, token );
-    return S_OK;
+    return app_install_remove_handler( &app_install_mgr_status_owner, token );
 }
 static HRESULT WINAPI app_install_mgr_get_AutoUpdateSetting( void *iface, INT32 *setting )
 {

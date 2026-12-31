@@ -508,8 +508,31 @@ static HRESULT WINAPI frame_put_Content( void *iface, void *value )
     return S_OK;
 }
 
-static HRESULT WINAPI frame_stub_zero( void *iface, void *out )
+static HRESULT WINAPI frame_stub_zero32( void *iface, INT32 *out )
 {
+    if (out) *out = 0;
+    return S_OK;
+}
+
+static HRESULT WINAPI frame_stub_zero_bool( void *iface, boolean *out )
+{
+    if (out) *out = FALSE;
+    return S_OK;
+}
+
+static HRESULT WINAPI frame_stub_zero_typename( void *iface, TypeName *out )
+{
+    if (out)
+    {
+        out->Name = NULL;
+        out->Kind = 0;
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI frame_stub_zero_hstring( void *iface, HSTRING *out )
+{
+    if (out) *out = NULL;
     return S_OK;
 }
 
@@ -581,10 +604,10 @@ static const void *frame_vtbl[] =
     frame_GetTrustLevel,          /* 5: GetTrustLevel */
     frame_get_Content,            /* 6: get_Content */
     frame_put_Content,            /* 7: put_Content */
-    frame_stub_zero,              /* 8: get_CacheSize */
+    frame_stub_zero32,            /* 8: get_CacheSize */
     frame_stub_ok,                /* 9: put_CacheSize */
-    frame_stub_zero,              /* 10: get_CanGoBack */
-    frame_stub_zero,              /* 11: get_CanGoForward */
+    frame_stub_zero_bool,         /* 10: get_CanGoBack */
+    frame_stub_zero_bool,         /* 11: get_CanGoForward */
     frame_event_add,              /* 12: add_Navigated */
     frame_event_remove,           /* 13: remove_Navigated */
     frame_event_add,              /* 14: add_Navigating */
@@ -593,14 +616,14 @@ static const void *frame_vtbl[] =
     frame_event_remove,           /* 17: remove_NavigationFailed */
     frame_event_add,              /* 18: add_NavigationStopped */
     frame_event_remove,           /* 19: remove_NavigationStopped */
-    frame_stub_zero,              /* 20: get_SourcePageType */
+    frame_stub_zero_typename,     /* 20: get_SourcePageType */
     frame_stub_ok,                /* 21: put_SourcePageType */
-    frame_stub_zero,              /* 22: get_CurrentSourcePageType */
+    frame_stub_zero_typename,     /* 22: get_CurrentSourcePageType */
     frame_Navigate,               /* 23: Navigate */
     frame_NavigateWithParam,      /* 24: NavigateWithParam */
     frame_stub_ok,                /* 25: GoBack */
     frame_stub_ok,                /* 26: GoForward */
-    frame_stub_zero,              /* 27: GetNavigationState */
+    frame_stub_zero_hstring,      /* 27: GetNavigationState */
     frame_stub_ok,                /* 28: SetNavigationState */
     frame_generic_slot, frame_generic_slot, frame_generic_slot, frame_generic_slot,
     frame_generic_slot, frame_generic_slot, frame_generic_slot, frame_generic_slot,

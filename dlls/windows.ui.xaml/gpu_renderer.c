@@ -1216,16 +1216,18 @@ void xaml_gpu_push_text( ID3D11DeviceContext *ctx, const WCHAR *text, int font_h
     xaml_gpu_push_text_font( ctx, text, NULL, font_height, font_weight, dt_flags, rc, clip_rc, color, opacity );
 }
 
-void xaml_gpu_push_image_uv_rounded( ID3D11DeviceContext *ctx, UINT64 img_key, const BYTE *bgra_pixels,
-                                     UINT img_w, UINT img_h, UINT frame_seq, const RECT *dst_rc,
-                                     const float uv_crop[4], const RECT *clip_rc, float radius, float opacity )
+static void xaml_gpu_push_image_impl( ID3D11DeviceContext *ctx, UINT64 img_key, const BYTE *bgra_pixels,
+                                      UINT row_pitch, UINT img_w, UINT img_h, UINT frame_seq, const RECT *dst_rc,
+                                      const float uv_crop[4], const RECT *clip_rc, float radius, float opacity )
 {
     UINT idx, probe;
+    UINT pitch = row_pitch ? row_pitch : img_w * 4;
     struct atlas_img_entry *entry = NULL;
     struct xaml_gpu_instance *inst;
     float clip[4];
 
     if (!g_gpu.initialized || !bgra_pixels || img_w == 0 || img_h == 0 || !dst_rc) return;
+    if (row_pitch && row_pitch < img_w * 4) return;
     if (img_w > ATLAS_SIZE - 2 || img_h > (ATLAS_IMG_Y_END - ATLAS_IMG_Y_START) - 2) return;
     if (dst_rc->right <= dst_rc->left || dst_rc->bottom <= dst_rc->top) return;
     xaml_gpu_apply_clip( clip, clip_rc );
@@ -1263,7 +1265,7 @@ void xaml_gpu_push_image_uv_rounded( ID3D11DeviceContext *ctx, UINT64 img_key, c
         dst_box.front = 0;
         dst_box.back = 1;
         ID3D11DeviceContext_UpdateSubresource( ctx, (ID3D11Resource *)g_gpu.atlas_tex, 0, &dst_box,
-                                               bgra_pixels, img_w * 4, 0 );
+                                               bgra_pixels, pitch, 0 );
         entry->occupied = TRUE;
         entry->img_key = img_key;
         entry->box_x = ax;
@@ -1286,7 +1288,7 @@ void xaml_gpu_push_image_uv_rounded( ID3D11DeviceContext *ctx, UINT64 img_key, c
         dst_box.front = 0;
         dst_box.back = 1;
         ID3D11DeviceContext_UpdateSubresource( ctx, (ID3D11Resource *)g_gpu.atlas_tex, 0, &dst_box,
-                                               bgra_pixels, img_w * 4, 0 );
+                                               bgra_pixels, pitch, 0 );
         entry->frame_seq = frame_seq;
     }
 
@@ -1325,11 +1327,27 @@ void xaml_gpu_push_image_uv_rounded( ID3D11DeviceContext *ctx, UINT64 img_key, c
     inst->params[3] = 0.0f;
 }
 
+void xaml_gpu_push_image_uv_rounded( ID3D11DeviceContext *ctx, UINT64 img_key, const BYTE *bgra_pixels,
+                                     UINT img_w, UINT img_h, UINT frame_seq, const RECT *dst_rc,
+                                     const float uv_crop[4], const RECT *clip_rc, float radius, float opacity )
+{
+    xaml_gpu_push_image_impl( ctx, img_key, bgra_pixels, 0, img_w, img_h, frame_seq,
+                              dst_rc, uv_crop, clip_rc, radius, opacity );
+}
+
 void xaml_gpu_push_image_uv( ID3D11DeviceContext *ctx, UINT64 img_key, const BYTE *bgra_pixels,
                              UINT img_w, UINT img_h, UINT frame_seq, const RECT *dst_rc,
                              const float uv_crop[4], const RECT *clip_rc )
 {
     xaml_gpu_push_image_uv_rounded( ctx, img_key, bgra_pixels, img_w, img_h, frame_seq, dst_rc, uv_crop, clip_rc, 0.0f, 1.0f );
+}
+
+void xaml_gpu_push_image_uv_pitched( ID3D11DeviceContext *ctx, UINT64 img_key, const BYTE *bgra_pixels,
+                                     UINT row_pitch, UINT img_w, UINT img_h, UINT frame_seq,
+                                     const RECT *dst_rc, const float uv_crop[4], const RECT *clip_rc )
+{
+    xaml_gpu_push_image_impl( ctx, img_key, bgra_pixels, row_pitch, img_w, img_h, frame_seq,
+                              dst_rc, uv_crop, clip_rc, 0.0f, 1.0f );
 }
 
 void xaml_gpu_push_image( ID3D11DeviceContext *ctx, UINT64 img_key, const BYTE *bgra_pixels,

@@ -2081,7 +2081,10 @@ HRESULT WINAPI uwp_do_get_Dispatcher( void *iface, void **value )
     return uwp_get_fallback_dispatcher( (ICoreDispatcher **)value );
 }
 
-static IInspectable *g_cached_ui_dispatcher_queue;
+/* DispatcherQueue is thread-affine; cache per-thread so another UI thread
+ * never receives the first thread's queue.  The cache holds one reference
+ * (the caller receives the GetForCurrentThread reference). */
+static __thread IInspectable *g_cached_ui_dispatcher_queue;
 
 HRESULT WINAPI uwp_do_get_DispatcherQueue( void *iface, void **value )
 {
@@ -2114,15 +2117,11 @@ HRESULT WINAPI uwp_do_get_DispatcherQueue( void *iface, void **value )
     }
     if (dq)
     {
-        if (!InterlockedCompareExchangePointer( (void **)&g_cached_ui_dispatcher_queue, dq, NULL ))
-            IInspectable_AddRef( dq );
+        /* GetForCurrentThread returns one reference for the caller; take a
+         * second reference for the per-thread cache. */
+        IInspectable_AddRef( dq );
+        g_cached_ui_dispatcher_queue = dq;
         *value = dq;
-        return S_OK;
-    }
-    if (g_cached_ui_dispatcher_queue)
-    {
-        IInspectable_AddRef( g_cached_ui_dispatcher_queue );
-        *value = g_cached_ui_dispatcher_queue;
         return S_OK;
     }
     return hr;

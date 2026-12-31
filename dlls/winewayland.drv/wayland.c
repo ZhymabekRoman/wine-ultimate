@@ -28,7 +28,11 @@
 
 #include "wine/debug.h"
 
+#include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(waylanddrv);
 
@@ -42,6 +46,8 @@ struct wayland process_wayland =
     .output_list = {&process_wayland.output_list, &process_wayland.output_list},
     .output_mutex = PTHREAD_MUTEX_INITIALIZER
 };
+
+static struct zwp_linux_dmabuf_feedback_v1 *linux_dmabuf_feedback;
 
 /**********************************************************************
  *          xdg_wm_base handling
@@ -86,6 +92,8 @@ static void linux_dmabuf_handle_format(void *data,
         struct zwp_linux_dmabuf_v1 *dmabuf, uint32_t format)
 {
     TRACE("linux-dmabuf format=%#x\n", format);
+    if (!linux_dmabuf_feedback)
+        win32u_dwm_bridge_set_capability(DWM_BRIDGE_CAP_DMABUF, TRUE);
 }
 
 static void linux_dmabuf_handle_modifier(void *data,
@@ -99,6 +107,78 @@ static const struct zwp_linux_dmabuf_v1_listener linux_dmabuf_listener =
 {
     linux_dmabuf_handle_format,
     linux_dmabuf_handle_modifier,
+};
+
+static void linux_dmabuf_feedback_handle_done(void *data,
+        struct zwp_linux_dmabuf_feedback_v1 *feedback)
+{
+    TRACE("linux-dmabuf feedback done\n");
+}
+
+static void linux_dmabuf_feedback_handle_format_table(void *data,
+        struct zwp_linux_dmabuf_feedback_v1 *feedback, int32_t fd, uint32_t size)
+{
+    unsigned char *table;
+    BOOL supported = FALSE;
+
+    if (fd >= 0 && size >= 16 &&
+        (table = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0)) != MAP_FAILED)
+    {
+        uint32_t offset;
+
+        for (offset = 0; offset + 16 <= size; offset += 16)
+        {
+            uint32_t format;
+            uint64_t modifier;
+
+            memcpy(&format, table + offset, sizeof(format));
+            memcpy(&modifier, table + offset + 8, sizeof(modifier));
+            TRACE("linux-dmabuf feedback format=%#x modifier=%#llx\n", format,
+                  (unsigned long long)modifier);
+            supported = TRUE;
+        }
+        munmap(table, size);
+    }
+    if (fd >= 0) close(fd);
+
+    win32u_dwm_bridge_set_capability(DWM_BRIDGE_CAP_DMABUF, supported);
+    TRACE("linux-dmabuf feedback size=%u supported=%d\n", size, supported);
+}
+
+static void linux_dmabuf_feedback_handle_main_device(void *data,
+        struct zwp_linux_dmabuf_feedback_v1 *feedback, struct wl_array *device)
+{
+}
+
+static void linux_dmabuf_feedback_handle_tranche_done(void *data,
+        struct zwp_linux_dmabuf_feedback_v1 *feedback)
+{
+}
+
+static void linux_dmabuf_feedback_handle_tranche_target_device(void *data,
+        struct zwp_linux_dmabuf_feedback_v1 *feedback, struct wl_array *device)
+{
+}
+
+static void linux_dmabuf_feedback_handle_tranche_formats(void *data,
+        struct zwp_linux_dmabuf_feedback_v1 *feedback, struct wl_array *indices)
+{
+}
+
+static void linux_dmabuf_feedback_handle_tranche_flags(void *data,
+        struct zwp_linux_dmabuf_feedback_v1 *feedback, uint32_t flags)
+{
+}
+
+static const struct zwp_linux_dmabuf_feedback_v1_listener linux_dmabuf_feedback_listener =
+{
+    linux_dmabuf_feedback_handle_done,
+    linux_dmabuf_feedback_handle_format_table,
+    linux_dmabuf_feedback_handle_main_device,
+    linux_dmabuf_feedback_handle_tranche_done,
+    linux_dmabuf_feedback_handle_tranche_target_device,
+    linux_dmabuf_feedback_handle_tranche_formats,
+    linux_dmabuf_feedback_handle_tranche_flags,
 };
 
 /**********************************************************************
@@ -182,7 +262,16 @@ static void registry_handle_global(void *data, struct wl_registry *registry,
             registry, id, &zwp_linux_dmabuf_v1_interface, bind_version);
         zwp_linux_dmabuf_v1_add_listener(process_wayland.zwp_linux_dmabuf_v1,
                                          &linux_dmabuf_listener, NULL);
-        win32u_dwm_bridge_set_capability(DWM_BRIDGE_CAP_DMABUF, TRUE);
+        if (bind_version >= 4)
+        {
+            linux_dmabuf_feedback =
+                zwp_linux_dmabuf_v1_get_default_feedback(process_wayland.zwp_linux_dmabuf_v1);
+            if (linux_dmabuf_feedback)
+                zwp_linux_dmabuf_feedback_v1_add_listener(
+                    linux_dmabuf_feedback, &linux_dmabuf_feedback_listener, NULL);
+            else
+                WARN("Failed to get default linux-dmabuf feedback\n");
+        }
         TRACE("linux-dmabuf v%u bound\n", bind_version);
     }
     else if (strcmp(interface, "org_kde_kwin_shadow_manager") == 0)

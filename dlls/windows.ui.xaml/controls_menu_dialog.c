@@ -515,8 +515,11 @@ HRESULT WINAPI uwp_mf2_ShowAt( void *iface, void *target, UINT64 pt_raw )
         owner = GetAncestor( target_el->island_hwnd, GA_ROOT );
     if (!owner) owner = GetActiveWindow();
     if (!owner) owner = GetForegroundWindow();
-    if (!owner && g_island_hwnd_cnt > 0 && g_island_hwnds[0])
-        owner = GetAncestor( g_island_hwnds[0], GA_ROOT );
+    if (!owner)
+    {
+        HWND ih = uwp_island_first_hwnd();
+        if (ih) owner = GetAncestor( ih, GA_ROOT );
+    }
 
     dpi = owner ? GetDpiForWindow( owner ) : 96;
     if (!dpi) dpi = 96;
@@ -673,9 +676,9 @@ static void uwp_cd_fire_closed( struct uwp_element *impl, int result )
         uwp_fire_event_registry( &impl->events->flyout_closed_reg, sender, (IInspectable *)args, "ContentDialog::Closed" );
         cd_closed_args_Release( args );
     }
-    if (g_island_hwnd_cnt > 0 && g_island_hwnds[0])
     {
-        HWND root = GetAncestor( g_island_hwnds[0], GA_ROOT );
+        HWND ih = uwp_island_first_hwnd();
+        HWND root = ih ? GetAncestor( ih, GA_ROOT ) : NULL;
         if (root && IsWindow( root ))
         {
             RedrawWindow( root, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN );
@@ -1086,8 +1089,10 @@ static HRESULT WINAPI uwp_cd_ShowAsync( void *iface, void **out )
 
     uwp_fire_loaded_tree( impl );
 
-    if (g_island_hwnd_cnt > 0 && g_island_hwnds[0])
-        owner = GetAncestor( g_island_hwnds[0], GA_ROOT );
+    {
+        HWND ih = uwp_island_first_hwnd();
+        if (ih) owner = GetAncestor( ih, GA_ROOT );
+    }
     if (!owner) owner = GetActiveWindow();
     if (owner && IsWindow( owner ))
         GetWindowRect( owner, &orc );
@@ -2392,15 +2397,17 @@ static HRESULT WINAPI uwp_tt_put_IsOpen( void *iface, boolean val )
            debugstr_w(impl->class_name), debugstr_w(impl->name), impl->is_open, prev );
     if (impl->is_open)
     {
-        int ii;
-        for (ii = 0; ii < g_island_hwnd_cnt; ii++)
+        HWND *list = NULL;
+        int ii, cnt = uwp_island_hwnd_snapshot( &list );
+        for (ii = 0; ii < cnt; ii++)
         {
-            HWND ih = g_island_hwnds[ii];
+            HWND ih = list[ii];
             struct uwp_element *isl = ih ? (struct uwp_element *)GetWindowLongPtrW( ih, GWLP_USERDATA ) : NULL;
             struct uwp_element *root_el = (isl && isl->content) ? uwp_elem_from_any( isl->content ) : NULL;
             if (root_el && (root_el == impl || uwp_elem_is_descendant( root_el, impl )))
                 SetWindowPos( ih, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW );
         }
+        free( list );
     }
     if (prev && !impl->is_open && (UWP_EV_CNT( impl, tip_closing_reg ) > 0 || UWP_EV_CNT( impl, tip_closed_reg ) > 0))
     {

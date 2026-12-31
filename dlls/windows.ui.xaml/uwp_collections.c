@@ -295,7 +295,7 @@ static HRESULT WINAPI uwp_vec_InsertAt( void *iface, unsigned int idx, void *ite
     v->items[idx] = (IInspectable *)item;
     if (item) IInspectable_AddRef( (IInspectable *)item );
     v->count++;
-    if ((child_el = uwp_elem_from_any( item )) != NULL && v->owner)
+    if (v->owner && (child_el = uwp_elem_from_any( item )) != NULL)
     {
         v->owner->in_visual_tree = TRUE;
         child_el->in_visual_tree = TRUE;

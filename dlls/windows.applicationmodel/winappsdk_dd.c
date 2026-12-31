@@ -105,10 +105,10 @@ static struct package_dependency package_dependency_obj;
 /* The AppModel registration plane kernelbase answers package identity from
  * (dlls/kernelbase/version.c): HKCU over HKLM, Packages\<FullName> with a
  * PackagePath and Framework=1 for a framework package. The WindowsAppSDK
- * DependencyManager face below reads the same plane, so the DeploymentPackage
- * and the PackageDependencyContext.PackageGraph name packages the identity APIs
- * also know -- one deployment view, not two. */
-#define APPMODEL_REG_PATH L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages"
+ * DependencyManager face below reads the same plane through package.c's
+ * cached package index, so the DeploymentPackage and the
+ * PackageDependencyContext.PackageGraph name packages the identity APIs also
+ * know -- one deployment view, not two. */
 
 struct framework_entry
 {
@@ -116,72 +116,74 @@ struct framework_entry
     WCHAR path[MAX_PATH];
 };
 
+struct framework_enum_ctx
+{
+    struct framework_entry *entries;
+    UINT32 cap, count;
+    BOOL failed;
+};
+
+typedef BOOL (*package_index_enum_fn)( void *context, const WCHAR *full_name, const WCHAR *family_name,
+                                       const WCHAR *name, const WCHAR *display_name,
+                                       const WCHAR *root_path, BOOL is_framework );
+extern UINT package_index_enum( package_index_enum_fn callback, void *context );
+
+static BOOL collect_framework_from_index( void *context, const WCHAR *full_name, const WCHAR *family_name,
+                                          const WCHAR *name, const WCHAR *display_name,
+                                          const WCHAR *root_path, BOOL is_framework )
+{
+    struct framework_enum_ctx *ctx = context;
+    struct framework_entry *grown;
+    UINT32 j;
+
+    (void)family_name;
+    (void)name;
+    (void)display_name;
+    if (!is_framework || !full_name || !full_name[0]) return TRUE;
+    for (j = 0; j < ctx->count; j++)
+        if (!wcsicmp( ctx->entries[j].full_name, full_name )) break;
+    if (j < ctx->count) return TRUE; /* HKCU wins over HKLM for the same package */
+    if (ctx->count == ctx->cap)
+    {
+        if (!(grown = HeapReAlloc( GetProcessHeap(), 0, ctx->entries, ctx->cap * 2 * sizeof(*ctx->entries) )))
+        {
+            ctx->failed = TRUE;
+            return FALSE;
+        }
+        ctx->entries = grown;
+        ctx->cap *= 2;
+    }
+    /* Grow BEFORE writing the row: writing entries[n] at n == cap ran
+     * past the allocation and the realloc copy dropped the path. */
+    lstrcpynW( ctx->entries[ctx->count].full_name, full_name, ARRAY_SIZE(ctx->entries[ctx->count].full_name) );
+    lstrcpynW( ctx->entries[ctx->count].path, root_path ? root_path : L"",
+               ARRAY_SIZE(ctx->entries[ctx->count].path) );
+    ctx->count++;
+    return TRUE;
+}
+
 static UINT32 enum_framework_packages( struct framework_entry **entries_out )
 {
-    static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
-    WCHAR key[600], name[256];
-    struct framework_entry *entries;
-    SIZE_T r, j;
-    UINT32 cap = 8, n = 0, i;
+    struct framework_enum_ctx ctx = { NULL, 8, 0, FALSE };
 
     /* The registry plane is unbounded -- a fixed cap silently dropped the
      * enumeration tail (packages enumerate in key order, so a freshly seeded
      * one sorted after the cap was never reached).  Grow on demand instead. */
-    if (!(entries = HeapAlloc( GetProcessHeap(), 0, cap * sizeof(*entries) )))
+    if (!(ctx.entries = HeapAlloc( GetProcessHeap(), 0, ctx.cap * sizeof(*ctx.entries) )))
     {
         *entries_out = NULL;
         return 0;
     }
 
-    for (r = 0; r < ARRAY_SIZE( roots ); r++)
+    package_index_enum( collect_framework_from_index, &ctx );
+    if (ctx.failed || !ctx.count)
     {
-        HKEY hkey;
-
-        if (RegOpenKeyExW( roots[r], APPMODEL_REG_PATH, 0, KEY_READ, &hkey )) continue;
-        for (i = 0; ; i++)
-        {
-            DWORD len = ARRAY_SIZE( name ), framework = 0, size = sizeof(framework), type = 0;
-            HKEY pkg;
-
-            if (RegEnumKeyExW( hkey, i, name, &len, NULL, NULL, NULL, NULL )) break;
-            lstrcpyW( key, APPMODEL_REG_PATH );
-            lstrcatW( key, L"\\" );
-            lstrcatW( key, name );
-            if (RegOpenKeyExW( roots[r], key, 0, KEY_READ, &pkg ) != ERROR_SUCCESS) continue;
-            RegQueryValueExW( pkg, L"Framework", NULL, &type, (BYTE *)&framework, &size );
-            RegCloseKey( pkg );
-            if (framework != 1) continue;
-            for (j = 0; j < n; j++)
-                if (!wcsicmp( entries[j].full_name, name )) break;
-            if (j < n) continue;  /* HKCU wins over HKLM for the same package */
-            if (n == cap)
-            {
-                struct framework_entry *grown;
-
-                if (!(grown = HeapReAlloc( GetProcessHeap(), 0, entries, cap * 2 * sizeof(*entries) ))) break;
-                entries = grown;
-                cap *= 2;
-            }
-            /* Grow BEFORE writing the row: writing entries[n] at n == cap ran
-             * past the allocation and the realloc copy dropped the path. */
-            if (RegOpenKeyExW( roots[r], key, 0, KEY_READ, &pkg ) != ERROR_SUCCESS) continue;
-            size = sizeof( entries[n].path );
-            type = 0;
-            entries[n].path[0] = 0;
-            RegQueryValueExW( pkg, L"PackagePath", NULL, &type, (BYTE *)&entries[n].path, &size );
-            RegCloseKey( pkg );
-            lstrcpyW( entries[n].full_name, name );
-            n++;
-        }
-        RegCloseKey( hkey );
+        HeapFree( GetProcessHeap(), 0, ctx.entries );
+        ctx.entries = NULL;
+        ctx.count = 0;
     }
-    if (!n)
-    {
-        HeapFree( GetProcessHeap(), 0, entries );
-        entries = NULL;
-    }
-    *entries_out = entries;
-    return n;
+    *entries_out = ctx.entries;
+    return ctx.count;
 }
 
 /* The family name (Name_PublisherId) of a package full name. */

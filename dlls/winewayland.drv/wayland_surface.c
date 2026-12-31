@@ -542,6 +542,7 @@ BOOL wayland_surface_frame_pending(HWND hwnd)
 struct wayland_surface *wayland_surface_create(HWND hwnd)
 {
     struct wayland_surface *surface;
+    BOOL has_effect_objects = FALSE;
 
     surface = calloc(1, sizeof(*surface));
     if (!surface)
@@ -571,15 +572,9 @@ struct wayland_surface *wayland_surface_create(HWND hwnd)
     }
     if (process_wayland.wp_alpha_modifier_v1)
     {
-        COLORREF key;
-        DWORD flags;
-        BYTE alpha;
-
         surface->wp_alpha_modifier_surface_v1 =
             wp_alpha_modifier_v1_get_surface(process_wayland.wp_alpha_modifier_v1, surface->wl_surface);
-
-        if (!NtUserGetLayeredWindowAttributes(hwnd, &key, &alpha, &flags)) flags = 0;
-        wayland_surface_set_opacity(surface, alpha, flags);
+        has_effect_objects = TRUE;
     }
     if (process_wayland.ext_background_effect_manager_v1)
     {
@@ -588,6 +583,17 @@ struct wayland_surface *wayland_surface_create(HWND hwnd)
                 process_wayland.ext_background_effect_manager_v1, surface->wl_surface);
         if (!surface->background_effect)
             ERR("Failed to create ext_background_effect_surface_v1\n");
+        else
+            has_effect_objects = TRUE;
+    }
+    if (has_effect_objects)
+    {
+        COLORREF key;
+        DWORD flags = 0;
+        BYTE alpha = 0;
+
+        if (!NtUserGetLayeredWindowAttributes(hwnd, &key, &alpha, &flags)) flags = 0;
+        wayland_surface_set_opacity(surface, alpha, flags);
     }
 
     surface->window.scale = 1.0;
@@ -2132,27 +2138,71 @@ void wayland_surface_set_opaque(struct wayland_surface *surface, BOOL opaque)
     surface->opaque_set = TRUE;
 }
 
+static BOOL wayland_surface_get_blur_region(struct wayland_surface *surface, RECT *region)
+{
+    struct wayland_win_data *data;
+    struct dwm_bridge_window_query query = {0};
+    struct dwm_bridge_window_state state;
+    COLORREF key;
+    BYTE alpha;
+    DWORD flags;
+    BOOL attrs_set;
+
+    if (!(data = wayland_win_data_get(surface->hwnd)))
+        return dwm_bridge_blur_region(NULL, region);
+
+    query.managed = data->managed;
+    query.shaped = data->shaped;
+    query.layered_attrs_set = data->layered_attribs_set;
+    query.fullscreen = data->is_fullscreen;
+    query.rects = &data->rects;
+    wayland_win_data_release(data);
+
+    attrs_set = NtUserGetLayeredWindowAttributes(surface->hwnd, &key, &alpha, &flags);
+    query.layered_attrs_set |= attrs_set;
+    if (attrs_set && dwm_bridge_layer_translucent(alpha, flags))
+        query.effect_flags |= DWM_BRIDGE_EFFECT_BACKDROP_BLUR;
+
+    if (!win32u_dwm_bridge_query_window(surface->hwnd, &query, &state))
+        return dwm_bridge_blur_region(NULL, region);
+    return dwm_bridge_blur_region(&state, region);
+}
+
 void wayland_surface_set_opacity(struct wayland_surface *surface, BYTE alpha, UINT flags)
 {
+    UINT effect_flags = dwm_bridge_legacy_layer_effect_flags(alpha, flags);
+    BOOL changed = FALSE;
+
+    if (!surface->wl_surface) return;
+
     if (surface->wp_alpha_modifier_surface_v1)
     {
         uint32_t opacity = (flags & LWA_ALPHA) ? (UINT32_MAX / 0xff) * alpha : UINT32_MAX;
         wp_alpha_modifier_surface_v1_set_multiplier(surface->wp_alpha_modifier_surface_v1, opacity);
+        changed = TRUE;
+    }
 
-        if (surface->background_effect &&
-            win32u_dwm_bridge_has_capability(DWM_BRIDGE_CAP_COMPOSITOR_BLUR))
+    if (surface->background_effect)
+    {
+        struct wl_region *region = NULL;
+        RECT blur_region;
+
+        if (win32u_dwm_bridge_compositor_blur_enabled(effect_flags) &&
+            wayland_surface_get_blur_region(surface, &blur_region))
         {
-            struct wl_region *region = NULL;
+            LONG width = blur_region.right - blur_region.left;
+            LONG height = blur_region.bottom - blur_region.top;
 
-            if (win32u_dwm_bridge_compositor_blur_enabled(alpha, flags))
-            {
-                region = wl_compositor_create_region(process_wayland.wl_compositor);
-                if (region) wl_region_add(region, 0, 0, 0x7fffffff, 0x7fffffff);
-            }
-            ext_background_effect_surface_v1_set_blur_region(surface->background_effect, region);
-            if (region) wl_region_destroy(region);
+            region = wl_compositor_create_region(process_wayland.wl_compositor);
+            if (region) wl_region_add(region, blur_region.left, blur_region.top, width, height);
         }
+        ext_background_effect_surface_v1_set_blur_region(surface->background_effect, region);
+        if (region) wl_region_destroy(region);
+        changed = TRUE;
+    }
 
+    if (changed)
+    {
         wl_surface_commit(surface->wl_surface);
         wl_display_flush(process_wayland.wl_display);
     }

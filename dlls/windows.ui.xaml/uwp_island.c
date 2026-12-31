@@ -326,6 +326,7 @@ static LRESULT CALLBACK uwp_island_wndproc( HWND hwnd, UINT msg, WPARAM wp, LPAR
     }
     if (msg == WM_NCDESTROY)
     {
+        uwp_island_hwnd_remove( hwnd );
         if (st)
         {
             RemovePropW( hwnd, L"UWP_ISLAND_STATE" );
@@ -589,8 +590,8 @@ static HRESULT WINAPI uwp_dwxs_AttachToWindow( void *iface, HWND parent_wnd )
         impl->island_hwnd = CreateWindowExW( 0, L"DesktopWindowXamlSourceWindow", L"",
                                              WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                                              0, 0, 800, 40, parent_wnd, NULL, GetModuleHandleW( NULL ), impl );
-        if (impl->island_hwnd && g_island_hwnd_cnt < (int)ARRAY_SIZE(g_island_hwnds))
-            g_island_hwnds[g_island_hwnd_cnt++] = impl->island_hwnd;
+        if (impl->island_hwnd)
+            uwp_island_hwnd_add( impl->island_hwnd );
         TRACE( "uwp_dwxs_AttachToWindow: parent=%p -> island_hwnd=%p\n", parent_wnd, impl->island_hwnd );
     }
     return S_OK;

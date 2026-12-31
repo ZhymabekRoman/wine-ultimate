@@ -114,7 +114,9 @@ static inline UINT32 uwp_qi_hash( UINT32 data1 )
 static void qi_map_put( const GUID *iid, size_t off, size_t alt_off, BYTE guard, BYTE extra_flags )
 {
     UINT32 idx = uwp_qi_hash( iid->Data1 ) & (UWP_QI_MAP_SIZE - 1);
-    for (;;)
+    UINT32 probes;
+
+    for (probes = 0; probes < UWP_QI_MAP_SIZE; probes++)
     {
         struct uwp_qi_slot *s = &g_qi_map[idx];
         if (!(s->flags & UWP_QI_FLAG_OCCUPIED))
@@ -137,6 +139,9 @@ static void qi_map_put( const GUID *iid, size_t off, size_t alt_off, BYTE guard,
         }
         idx = (idx + 1) & (UWP_QI_MAP_SIZE - 1);
     }
+    /* Registry full: fail closed rather than probing forever. */
+    WARN( "QI map full, dropping registration %s (%u probes)\n",
+          debugstr_guid( iid ), UWP_QI_MAP_SIZE );
 }
 
 static HRESULT WINAPI uwp_progress_ring_get_IsActive( void *iface, boolean *val )
@@ -1349,9 +1354,10 @@ HRESULT WINAPI uwp_nondelegating_QueryInterface( IInspectable *iface, REFIID iid
         *out = uwp_qi_fixed_arm_lookup( impl, iid );
     if (!*out)
     {
+        UINT32 probes;
         InitOnceExecuteOnce( &g_qi_map_once, init_qi_map, NULL, NULL );
         idx = uwp_qi_hash( iid->Data1 ) & (UWP_QI_MAP_SIZE - 1);
-        for (;;)
+        for (probes = 0; probes < UWP_QI_MAP_SIZE; probes++)
         {
             const struct uwp_qi_slot *s = &g_qi_map[idx];
             if (!(s->flags & UWP_QI_FLAG_OCCUPIED)) break;

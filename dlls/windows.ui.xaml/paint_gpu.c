@@ -29,7 +29,7 @@ static inline UINT32 cr_to_argb( COLORREF cr )
     return uwp_cr_to_argb( cr );
 }
 
-static __thread struct uwp_element *g_paint_ancestors[48];
+static __thread struct uwp_element *g_paint_ancestors[256];
 static __thread int g_paint_depth = 0;
 
 static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_element *el )
@@ -216,21 +216,10 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
                     ID3D11DeviceContext_CopyResource( sctx, (ID3D11Resource *)staging, (ID3D11Resource *)src_tex );
                     if (SUCCEEDED(ID3D11DeviceContext_Map( sctx, (ID3D11Resource *)staging, 0, D3D11_MAP_READ, 0, &mapped )))
                     {
-                        BYTE *px = malloc( (size_t)sdesc.Width * sdesc.Height * 4 );
-                        if (px)
-                        {
-                            UINT y;
-                            float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-                            for (y = 0; y < sdesc.Height; y++)
-                            {
-                                const BYTE *src_row = (const BYTE *)mapped.pData + y * mapped.RowPitch;
-                                BYTE *dst_row = px + (size_t)y * sdesc.Width * 4;
-                                memcpy( dst_row, src_row, sdesc.Width * 4 );
-                            }
-                            xaml_gpu_push_image_uv( ctx, (UINT64)(ULONG_PTR)el, px, sdesc.Width, sdesc.Height,
-                                                    ++el->scp_seq, &el->bounds, uv, &el->bounds );
-                            free( px );
-                        }
+                        float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+                        xaml_gpu_push_image_uv_pitched( ctx, (UINT64)(ULONG_PTR)el, (const BYTE *)mapped.pData,
+                                                        mapped.RowPitch, sdesc.Width, sdesc.Height,
+                                                        ++el->scp_seq, &el->bounds, uv, &el->bounds );
                         ID3D11DeviceContext_Unmap( sctx, (ID3D11Resource *)staging, 0 );
                     }
                     ID3D11Texture2D_Release( staging );
@@ -556,7 +545,7 @@ void uwp_gpu_paint_element( ID3D11DeviceContext *ctx, struct uwp_element *el )
     BOOL pushed_clip = FALSE, prev_has_clip = FALSE;
     RECT prev_clip = { 0 };
 
-    if (!el || g_paint_depth >= 48) return;
+    if (!el || g_paint_depth >= (int)ARRAY_SIZE(g_paint_ancestors)) return;
     if (el->has_bounds && uwp_is_scroll_viewer( el ) &&
         el->bounds.right > el->bounds.left && el->bounds.bottom > el->bounds.top)
     {
@@ -1081,6 +1070,7 @@ static BOOL xaml_layout_render_gpu_target( HWND hwnd, int width, int height, IIn
     COLORREF page_bg;
     double eval_w, eval_h;
     UINT inst_cnt = 0, hits = 0, misses = 0;
+    int saved_win_w = g_paint_win_w, saved_win_h = g_paint_win_h;
 
     if (width <= 0 || height <= 0 || !dev || !ctx || (!swapchain && !rtv)) return FALSE;
     uwp_ensure_app_resources_loaded();
@@ -1095,7 +1085,11 @@ static BOOL xaml_layout_render_gpu_target( HWND hwnd, int width, int height, IIn
 
     if (rtv ? !xaml_gpu_begin_frame_rtv( dev, ctx, rtv, (UINT)width, (UINT)height, page_bg )
             : !xaml_gpu_begin_frame( dev, ctx, swapchain, (UINT)width, (UINT)height, page_bg ))
+    {
+        g_paint_win_w = saved_win_w;
+        g_paint_win_h = saved_win_h;
         return FALSE;
+    }
 
     {
         static __thread struct uwp_element *s_last_layout_root = NULL;
@@ -1140,7 +1134,11 @@ static BOOL xaml_layout_render_gpu_target( HWND hwnd, int width, int height, IIn
 
     if (rtv ? !xaml_gpu_end_frame_rtv( ctx, &inst_cnt, &hits, &misses )
             : !xaml_gpu_end_frame( ctx, swapchain, &inst_cnt, &hits, &misses ))
+    {
+        g_paint_win_w = saved_win_w;
+        g_paint_win_h = saved_win_h;
         return FALSE;
+    }
 
     TRACE( "xaml_layout_render_gpu: %ux%u instances=%u atlas_hits=%u atlas_misses=%u\n",
            width, height, inst_cnt, hits, misses );
@@ -1155,6 +1153,8 @@ static BOOL xaml_layout_render_gpu_target( HWND hwnd, int width, int height, IIn
             ReleaseDC( hwnd, probe );
         }
     }
+    g_paint_win_w = saved_win_w;
+    g_paint_win_h = saved_win_h;
     return TRUE;
 }
 

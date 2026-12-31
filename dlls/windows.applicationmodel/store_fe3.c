@@ -22,8 +22,10 @@
 #include <string.h>
 
 #include "private.h"
+#include "objbase.h"
 #include "winhttp.h"
 #include "winreg.h"
+#include "xmllite.h"
 #include "asyncinfo.h"
 #define WIDL_using_Windows_Management_Deployment
 #include "windows.management.deployment.h"
@@ -40,6 +42,8 @@ static const GUID IID_IAsyncInfo_local =
     { 0x00000036, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
 static const GUID IID_IIterator_Uri_local =
     { 0x1c157d0f, 0x5efe, 0x5cec, { 0xbb, 0xd6, 0x0c, 0x6c, 0xe9, 0xaf, 0x07, 0xa5 } };
+static const GUID IID_IXmlReader_local =
+    { 0x7279fc81, 0x709d, 0x4095, { 0xb6, 0x3d, 0x69, 0xfe, 0x4b, 0x0d, 0x90, 0x30 } };
 
 #define FE3_MAX_DEPS 32
 
@@ -79,8 +83,8 @@ static BOOL app_install_check_control( struct app_install_item_impl *item )
     }
 }
 
-static BOOL app_install_http_request( const WCHAR *method, const WCHAR *url, const WCHAR *content_type,
-                                      const char *req_body, DWORD req_len, char **resp_out, DWORD *resp_len_out )
+static HRESULT app_install_http_request( const WCHAR *method, const WCHAR *url, const WCHAR *content_type,
+                                         const char *req_body, DWORD req_len, char **resp_out, DWORD *resp_len_out )
 {
     URL_COMPONENTSW uc;
     WCHAR host[256], path[2048];
@@ -88,6 +92,7 @@ static BOOL app_install_http_request( const WCHAR *method, const WCHAR *url, con
     DWORD flags = 0, total = 0, cap = 16384, avail = 0, read_bytes = 0;
     char *buf = NULL;
     BOOL ok = FALSE;
+    HRESULT hr = E_FAIL;
 
     *resp_out = NULL;
     if (resp_len_out) *resp_len_out = 0;
@@ -98,20 +103,24 @@ static BOOL app_install_http_request( const WCHAR *method, const WCHAR *url, con
     uc.dwHostNameLength = ARRAY_SIZE(host);
     uc.lpszUrlPath = path;
     uc.dwUrlPathLength = ARRAY_SIZE(path);
-    if (!WinHttpCrackUrl( url, 0, 0, &uc )) return FALSE;
+    if (!WinHttpCrackUrl( url, 0, 0, &uc ))
+    {
+        DWORD err = GetLastError();
+        return err ? HRESULT_FROM_WIN32(err) : HRESULT_FROM_WIN32(ERROR_WINHTTP_INVALID_URL);
+    }
 
     hSession = WinHttpOpen( L"WineStore/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                             WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0 );
-    if (!hSession) goto done;
+    if (!hSession) { hr = HRESULT_FROM_WIN32(GetLastError()); goto done; }
     WinHttpSetTimeouts( hSession, 15000, 15000, 30000, 30000 );
 
     hConnect = WinHttpConnect( hSession, host, uc.nPort, 0 );
-    if (!hConnect) goto done;
+    if (!hConnect) { hr = HRESULT_FROM_WIN32(GetLastError()); goto done; }
 
     if (uc.nScheme == INTERNET_SCHEME_HTTPS) flags |= WINHTTP_FLAG_SECURE;
     hRequest = WinHttpOpenRequest( hConnect, method, path, NULL, WINHTTP_NO_REFERER,
                                    WINHTTP_DEFAULT_ACCEPT_TYPES, flags );
-    if (!hRequest) goto done;
+    if (!hRequest) { hr = HRESULT_FROM_WIN32(GetLastError()); goto done; }
 
     if (content_type)
     {
@@ -122,30 +131,48 @@ static BOOL app_install_http_request( const WCHAR *method, const WCHAR *url, con
 
     if (!WinHttpSendRequest( hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                              (LPVOID)req_body, req_len, req_len, 0 ))
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
         goto done;
-    if (!WinHttpReceiveResponse( hRequest, NULL )) goto done;
+    }
+    if (!WinHttpReceiveResponse( hRequest, NULL ))
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
+        goto done;
+    }
 
     buf = malloc( cap );
-    if (!buf) goto done;
+    if (!buf) { hr = E_OUTOFMEMORY; goto done; }
 
     for (;;)
     {
+        DWORD err;
         avail = 0;
-        if (!WinHttpQueryDataAvailable( hRequest, &avail )) break;
+        if (!WinHttpQueryDataAvailable( hRequest, &avail ))
+        {
+            err = GetLastError();
+            hr = err ? HRESULT_FROM_WIN32(err) : E_FAIL;
+            goto done;
+        }
         if (!avail) { ok = TRUE; break; }
-        if (total + avail + 1 > 8 * 1024 * 1024) { ok = TRUE; break; }
+        if (total + avail + 1 > 8 * 1024 * 1024) { hr = HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE); goto done; }
         if (total + avail + 1 > cap)
         {
             DWORD new_cap = cap * 2;
             char *nb;
             while (new_cap < total + avail + 1) new_cap *= 2;
             nb = realloc( buf, new_cap );
-            if (!nb) goto done;
+            if (!nb) { hr = E_OUTOFMEMORY; goto done; }
             buf = nb;
             cap = new_cap;
         }
         read_bytes = 0;
-        if (!WinHttpReadData( hRequest, buf + total, avail, &read_bytes )) break;
+        if (!WinHttpReadData( hRequest, buf + total, avail, &read_bytes ))
+        {
+            err = GetLastError();
+            hr = err ? HRESULT_FROM_WIN32(err) : E_FAIL;
+            goto done;
+        }
         if (!read_bytes) { ok = TRUE; break; }
         total += read_bytes;
     }
@@ -156,6 +183,7 @@ static BOOL app_install_http_request( const WCHAR *method, const WCHAR *url, con
         *resp_out = buf;
         if (resp_len_out) *resp_len_out = total;
         buf = NULL;
+        hr = S_OK;
     }
 
 done:
@@ -163,59 +191,625 @@ done:
     if (hRequest) WinHttpCloseHandle( hRequest );
     if (hConnect) WinHttpCloseHandle( hConnect );
     if (hSession) WinHttpCloseHandle( hSession );
-    return ok;
+    return hr;
 }
 
-static BOOL app_install_extract_between( const char *haystack, const char *start_tok, const char *end_tok,
-                                         char *out, SIZE_T out_cap )
+/* Growable UTF-8 builder: requests are assembled without fixed-size
+ * formatting buffers so long ids, cookies or configured attributes cannot
+ * overflow or silently truncate. */
+struct fe3_buf
+{
+    char *data;
+    SIZE_T len, cap;
+};
+
+static void fe3_buf_free( struct fe3_buf *buf )
+{
+    free( buf->data );
+    memset( buf, 0, sizeof(*buf) );
+}
+
+static BOOL fe3_buf_reserve( struct fe3_buf *buf, SIZE_T extra )
+{
+    SIZE_T need, cap;
+    char *grown;
+
+    if (extra > ((SIZE_T)-1) - buf->len - 1) return FALSE;
+    need = buf->len + extra + 1;
+    if (need <= buf->cap) return TRUE;
+    cap = buf->cap ? buf->cap : 128;
+    while (cap < need)
+    {
+        if (cap > ((SIZE_T)-1) / 2) return FALSE;
+        cap *= 2;
+    }
+    if (!(grown = realloc( buf->data, cap ))) return FALSE;
+    buf->data = grown;
+    buf->cap = cap;
+    if (!buf->len) buf->data[0] = 0;
+    return TRUE;
+}
+
+static BOOL fe3_buf_append_len( struct fe3_buf *buf, const char *str, SIZE_T len )
+{
+    if (!fe3_buf_reserve( buf, len )) return FALSE;
+    memcpy( buf->data + buf->len, str, len );
+    buf->len += len;
+    buf->data[buf->len] = 0;
+    return TRUE;
+}
+
+static BOOL fe3_buf_append( struct fe3_buf *buf, const char *str )
+{
+    return str ? fe3_buf_append_len( buf, str, strlen( str ) ) : TRUE;
+}
+
+static BOOL fe3_buf_appendf( struct fe3_buf *buf, const char *fmt, ... )
+{
+    va_list args;
+    int n;
+
+    va_start( args, fmt );
+    n = vsnprintf( NULL, 0, fmt, args );
+    va_end( args );
+    if (n < 0) return FALSE;
+    if (!fe3_buf_reserve( buf, (SIZE_T)n )) return FALSE;
+    va_start( args, fmt );
+    vsnprintf( buf->data + buf->len, (SIZE_T)n + 1, fmt, args );
+    va_end( args );
+    buf->len += (SIZE_T)n;
+    return TRUE;
+}
+
+static char *fe3_wstr_to_utf8( const WCHAR *str )
+{
+    int len;
+    char *out;
+
+    if (!str) return NULL;
+    len = WideCharToMultiByte( CP_UTF8, 0, str, -1, NULL, 0, NULL, NULL );
+    if (len <= 0) return NULL;
+    if (!(out = malloc( (SIZE_T)len ))) return NULL;
+    if (!WideCharToMultiByte( CP_UTF8, 0, str, -1, out, len, NULL, NULL ))
+    {
+        free( out );
+        return NULL;
+    }
+    return out;
+}
+
+static WCHAR *fe3_utf8_to_wstr( const char *str )
+{
+    int len;
+    WCHAR *out;
+
+    if (!str) return NULL;
+    len = MultiByteToWideChar( CP_UTF8, 0, str, -1, NULL, 0 );
+    if (len <= 0) return NULL;
+    if (!(out = malloc( (SIZE_T)len * sizeof(WCHAR) ))) return NULL;
+    if (!MultiByteToWideChar( CP_UTF8, 0, str, -1, out, len ))
+    {
+        free( out );
+        return NULL;
+    }
+    return out;
+}
+
+static BOOL fe3_copy_utf8_fixed( char *dst, SIZE_T cap, const char *src )
+{
+    SIZE_T len;
+
+    if (!src) src = "";
+    len = strlen( src );
+    if (len + 1 > cap) return FALSE;
+    memcpy( dst, src, len + 1 );
+    return TRUE;
+}
+
+static BOOL fe3_copy_wstr_fixed( WCHAR *dst, SIZE_T cap, const WCHAR *src )
+{
+    SIZE_T len;
+
+    if (!src) src = L"";
+    len = wcslen( src );
+    if (len + 1 > cap) return FALSE;
+    memcpy( dst, src, (len + 1) * sizeof(WCHAR) );
+    return TRUE;
+}
+
+static BOOL fe3_buf_append_escaped( struct fe3_buf *buf, const char *str )
+{
+    const char *p = str ? str : "";
+
+    while (*p)
+    {
+        switch (*p)
+        {
+        case '&': if (!fe3_buf_append( buf, "&amp;" )) return FALSE; break;
+        case '<': if (!fe3_buf_append( buf, "&lt;" )) return FALSE; break;
+        case '>': if (!fe3_buf_append( buf, "&gt;" )) return FALSE; break;
+        case '"': if (!fe3_buf_append( buf, "&quot;" )) return FALSE; break;
+        case '\'': if (!fe3_buf_append( buf, "&apos;" )) return FALSE; break;
+        default:
+            if (!fe3_buf_append_len( buf, p, 1 )) return FALSE;
+            break;
+        }
+        p++;
+    }
+    return TRUE;
+}
+
+static BOOL fe3_buf_append_escaped_w( struct fe3_buf *buf, const WCHAR *str )
+{
+    char *utf8;
+    BOOL ret;
+
+    if (!str) return TRUE;
+    if (!(utf8 = fe3_wstr_to_utf8( str ))) return FALSE;
+    ret = fe3_buf_append_escaped( buf, utf8 );
+    free( utf8 );
+    return ret;
+}
+
+static BOOL fe3_contains_ci( const char *haystack, const char *needle )
+{
+    SIZE_T nlen = strlen( needle );
+    const char *p;
+
+    if (!haystack || !nlen) return FALSE;
+    for (p = haystack; *p; p++)
+        if (!strnicmp( p, needle, nlen )) return TRUE;
+    return FALSE;
+}
+
+static char *fe3_extract_json_string( const char *haystack, const char *start_tok, const char *end_tok )
 {
     const char *p, *q;
     SIZE_T len;
+    char *out;
 
-    if (!haystack || !start_tok || !end_tok || !out || !out_cap) return FALSE;
-    p = strstr( haystack, start_tok );
-    if (!p) return FALSE;
+    if (!haystack || !start_tok || !end_tok) return NULL;
+    if (!(p = strstr( haystack, start_tok ))) return NULL;
     p += strlen( start_tok );
-    q = strstr( p, end_tok );
-    if (!q) return FALSE;
+    if (!(q = strstr( p, end_tok ))) return NULL;
     len = (SIZE_T)(q - p);
-    if (len >= out_cap) len = out_cap - 1;
+    if (!len) return NULL;
+    if (!(out = malloc( len + 1 ))) return NULL;
     memcpy( out, p, len );
-    out[len] = '\0';
-    return len > 0;
+    out[len] = 0;
+    return out;
 }
 
-static void app_install_xml_unescape_amp( char *s )
+/* Structured XML response parsing through xmllite (loaded on demand so the
+ * generic applicationmodel DLL keeps its import list unchanged).  The simple
+ * DOM tree keeps element names, attributes, child order and decoded text. */
+struct fe3_xml_attr
 {
-    char *r = s, *w = s;
-    while (*r)
-    {
-        if (!strncmp( r, "&amp;", 5 ))
-        {
-            *w++ = '&';
-            r += 5;
-        }
-        else *w++ = *r++;
-    }
-    *w = '\0';
+    char *name;
+    char *value;
+};
+
+struct fe3_xml_node
+{
+    char *name;
+    struct fe3_xml_node *parent;
+    struct fe3_xml_attr *attrs;
+    SIZE_T attr_count, attr_cap;
+    struct fe3_xml_node **children;
+    SIZE_T child_count, child_cap;
+    struct fe3_buf text;
+};
+
+typedef HRESULT (WINAPI *fe3_create_xml_reader_fn)( REFIID, void **, IMalloc * );
+
+static fe3_create_xml_reader_fn fe3_get_xml_reader( void )
+{
+    static HMODULE module;
+    static fe3_create_xml_reader_fn create_reader;
+
+    if (!module && (module = LoadLibraryW( L"xmllite.dll" )))
+        create_reader = (fe3_create_xml_reader_fn)GetProcAddress( module, "CreateXmlReader" );
+    return create_reader;
 }
 
-static void app_install_xml_unescape_all( char *s )
+static void fe3_xml_node_free( struct fe3_xml_node *node )
 {
-    char *r = s, *w = s;
-    while (*r)
+    SIZE_T i;
+
+    if (!node) return;
+    for (i = 0; i < node->attr_count; i++)
     {
-        if (*r == '&')
-        {
-            if (!strncmp( r, "&lt;", 4 )) { *w++ = '<'; r += 4; continue; }
-            if (!strncmp( r, "&gt;", 4 )) { *w++ = '>'; r += 4; continue; }
-            if (!strncmp( r, "&quot;", 6 )) { *w++ = '"'; r += 6; continue; }
-            if (!strncmp( r, "&apos;", 6 )) { *w++ = '\''; r += 6; continue; }
-            if (!strncmp( r, "&amp;", 5 )) { *w++ = '&'; r += 5; continue; }
-        }
-        *w++ = *r++;
+        free( node->attrs[i].name );
+        free( node->attrs[i].value );
     }
-    *w = '\0';
+    free( node->attrs );
+    for (i = 0; i < node->child_count; i++)
+        fe3_xml_node_free( node->children[i] );
+    free( node->children );
+    free( node->name );
+    fe3_buf_free( &node->text );
+    free( node );
+}
+
+static struct fe3_xml_node *fe3_xml_node_create( const char *name )
+{
+    struct fe3_xml_node *node;
+    SIZE_T len;
+
+    if (!(node = calloc( 1, sizeof(*node) ))) return NULL;
+    if (name)
+    {
+        len = strlen( name ) + 1;
+        if (!(node->name = malloc( len )))
+        {
+            free( node );
+            return NULL;
+        }
+        memcpy( node->name, name, len );
+    }
+    return node;
+}
+
+static BOOL fe3_xml_node_add_attr( struct fe3_xml_node *node, const char *name, const char *value )
+{
+    struct fe3_xml_attr *grown;
+
+    if (node->attr_count == node->attr_cap)
+    {
+        SIZE_T cap = node->attr_cap ? node->attr_cap * 2 : 4;
+        if (!(grown = realloc( node->attrs, cap * sizeof(*grown) ))) return FALSE;
+        node->attrs = grown;
+        node->attr_cap = cap;
+    }
+    grown = &node->attrs[node->attr_count];
+    memset( grown, 0, sizeof(*grown) );
+    if (!(grown->name = malloc( strlen( name ) + 1 ))) return FALSE;
+    strcpy( grown->name, name );
+    if (!(grown->value = malloc( strlen( value ) + 1 )))
+    {
+        free( grown->name );
+        grown->name = NULL;
+        return FALSE;
+    }
+    strcpy( grown->value, value );
+    node->attr_count++;
+    return TRUE;
+}
+
+static BOOL fe3_xml_node_add_child( struct fe3_xml_node *parent, struct fe3_xml_node *child )
+{
+    struct fe3_xml_node **grown;
+
+    if (parent->child_count == parent->child_cap)
+    {
+        SIZE_T cap = parent->child_cap ? parent->child_cap * 2 : 4;
+        if (!(grown = realloc( parent->children, cap * sizeof(*grown) ))) return FALSE;
+        parent->children = grown;
+        parent->child_cap = cap;
+    }
+    child->parent = parent;
+    parent->children[parent->child_count++] = child;
+    return TRUE;
+}
+
+static struct fe3_xml_node *fe3_xml_parse( const char *xml, SIZE_T len )
+{
+    fe3_create_xml_reader_fn create_reader;
+    HGLOBAL hglobal = NULL;
+    IStream *stream = NULL;
+    IXmlReader *reader = NULL;
+    struct fe3_xml_node *root = NULL, *current = NULL;
+    XmlNodeType node_type;
+    void *ptr;
+
+    if (!xml || !len || !(create_reader = fe3_get_xml_reader())) return NULL;
+    if (!(hglobal = GlobalAlloc( GMEM_MOVEABLE, len ))) return NULL;
+    if (!(ptr = GlobalLock( hglobal ))) { GlobalFree( hglobal ); return NULL; }
+    memcpy( ptr, xml, len );
+    GlobalUnlock( hglobal );
+    if (FAILED(CreateStreamOnHGlobal( hglobal, TRUE, &stream )))
+    {
+        GlobalFree( hglobal );
+        return NULL;
+    }
+    if (FAILED(create_reader( &IID_IXmlReader_local, (void **)&reader, NULL )))
+    {
+        IStream_Release( stream );
+        return NULL;
+    }
+    if (FAILED(IXmlReader_SetInput( reader, (IUnknown *)stream )))
+    {
+        IXmlReader_Release( reader );
+        IStream_Release( stream );
+        return NULL;
+    }
+    while (IXmlReader_Read( reader, &node_type ) == S_OK)
+    {
+        const WCHAR *wname = NULL, *wval = NULL;
+        struct fe3_xml_node *node;
+        char *name = NULL, *value = NULL;
+
+        if (node_type == XmlNodeType_Element)
+        {
+            BOOL empty = IXmlReader_IsEmptyElement( reader );
+            IXmlReader_GetLocalName( reader, &wname, NULL );
+            if (!(name = fe3_wstr_to_utf8( wname ? wname : L"" ))) goto parse_fail;
+            if (!(node = fe3_xml_node_create( name ))) { free( name ); goto parse_fail; }
+            free( name );
+            if (IXmlReader_MoveToFirstAttribute( reader ) == S_OK)
+            {
+                do
+                {
+                    IXmlReader_GetLocalName( reader, &wname, NULL );
+                    IXmlReader_GetValue( reader, &wval, NULL );
+                    name = fe3_wstr_to_utf8( wname ? wname : L"" );
+                    value = fe3_wstr_to_utf8( wval ? wval : L"" );
+                    if (!name || !value || !fe3_xml_node_add_attr( node, name, value ))
+                    {
+                        free( name );
+                        free( value );
+                        fe3_xml_node_free( node );
+                        goto parse_fail;
+                    }
+                    free( name );
+                    free( value );
+                } while (IXmlReader_MoveToNextAttribute( reader ) == S_OK);
+                IXmlReader_MoveToElement( reader );
+            }
+            if (!root) root = node;
+            else if (!current)
+            {
+                fe3_xml_node_free( node );
+                goto parse_fail;
+            }
+            else if (!fe3_xml_node_add_child( current, node ))
+            {
+                fe3_xml_node_free( node );
+                goto parse_fail;
+            }
+            if (!empty) current = node;
+        }
+        else if ((node_type == XmlNodeType_Text || node_type == XmlNodeType_CDATA) && current)
+        {
+            IXmlReader_GetValue( reader, &wval, NULL );
+            if (!(value = fe3_wstr_to_utf8( wval ? wval : L"" ))) goto parse_fail;
+            if (!fe3_buf_append( &current->text, value ))
+            {
+                free( value );
+                goto parse_fail;
+            }
+            free( value );
+        }
+        else if (node_type == XmlNodeType_EndElement)
+        {
+            if (current) current = current->parent;
+        }
+    }
+
+    IXmlReader_Release( reader );
+    IStream_Release( stream );
+    return root;
+
+parse_fail:
+    fe3_xml_node_free( root );
+    IXmlReader_Release( reader );
+    IStream_Release( stream );
+    return NULL;
+}
+
+/* Some update responses carry an entity-escaped XML fragment inside a text
+ * node; xmllite decodes the entities, so parse such a fragment as its own
+ * structured document instead of searching the raw response string. */
+static struct fe3_xml_node *fe3_xml_parse_embedded( struct fe3_xml_node *node, const char *marker )
+{
+    SIZE_T i;
+    struct fe3_xml_node *doc;
+
+    if (!node) return NULL;
+    if (node->text.data && strstr( node->text.data, marker ) &&
+        (doc = fe3_xml_parse( node->text.data, node->text.len )))
+        return doc;
+    for (i = 0; i < node->child_count; i++)
+        if ((doc = fe3_xml_parse_embedded( node->children[i], marker ))) return doc;
+    return NULL;
+}
+
+static struct fe3_xml_node *fe3_xml_find_descendant( struct fe3_xml_node *node, const char *name )
+{
+    SIZE_T i;
+    struct fe3_xml_node *found;
+
+    if (!node) return NULL;
+    if (node->name && !strcmp( node->name, name )) return node;
+    for (i = 0; i < node->child_count; i++)
+        if ((found = fe3_xml_find_descendant( node->children[i], name ))) return found;
+    return NULL;
+}
+
+static BOOL fe3_xml_collect_descendants( struct fe3_xml_node *node, const char *name,
+                                         struct fe3_xml_node ***out, SIZE_T *count, SIZE_T *cap )
+{
+    SIZE_T i;
+
+    if (!node) return TRUE;
+    if (node->name && !strcmp( node->name, name ))
+    {
+        if (*count == *cap)
+        {
+            SIZE_T new_cap = *cap ? *cap * 2 : 8;
+            struct fe3_xml_node **grown = realloc( *out, new_cap * sizeof(**out) );
+            if (!grown) return FALSE;
+            *out = grown;
+            *cap = new_cap;
+        }
+        (*out)[(*count)++] = node;
+    }
+    for (i = 0; i < node->child_count; i++)
+        if (!fe3_xml_collect_descendants( node->children[i], name, out, count, cap )) return FALSE;
+    return TRUE;
+}
+
+static const char *fe3_xml_find_attr( struct fe3_xml_node *node, const char *name )
+{
+    SIZE_T i;
+
+    if (!node || !name) return NULL;
+    for (i = 0; i < node->attr_count; i++)
+        if (!strcmp( node->attrs[i].name, name )) return node->attrs[i].value;
+    return NULL;
+}
+
+static const char *fe3_xml_find_attr_recursive( struct fe3_xml_node *node, const char *name )
+{
+    SIZE_T i;
+    const char *value;
+
+    if (!node) return NULL;
+    if ((value = fe3_xml_find_attr( node, name ))) return value;
+    for (i = 0; i < node->child_count; i++)
+        if ((value = fe3_xml_find_attr_recursive( node->children[i], name ))) return value;
+    return NULL;
+}
+
+static const char *fe3_xml_child_text( struct fe3_xml_node *node, const char *name )
+{
+    struct fe3_xml_node *child = fe3_xml_find_descendant( node, name );
+    if (!child || !child->text.data) return NULL;
+    return child->text.data;
+}
+
+static BOOL fe3_xml_subtree_contains_ci( struct fe3_xml_node *node, const char *needle )
+{
+    SIZE_T i;
+
+    if (!node) return FALSE;
+    if (node->text.data && fe3_contains_ci( node->text.data, needle )) return TRUE;
+    for (i = 0; i < node->attr_count; i++)
+        if (fe3_contains_ci( node->attrs[i].value, needle )) return TRUE;
+    for (i = 0; i < node->child_count; i++)
+        if (fe3_xml_subtree_contains_ci( node->children[i], needle )) return TRUE;
+    return FALSE;
+}
+
+/* Service configuration lives under the AppModel registry plane instead of
+ * hardwired Microsoft endpoints/attributes in this generic DLL.  Without a
+ * complete configuration install resolution fails gracefully with an HRESULT
+ * and never touches the network. */
+struct fe3_service_config
+{
+    WCHAR *catalog_base_url;
+    WCHAR *catalog_market;
+    WCHAR *catalog_languages;
+    WCHAR *update_service_url;
+    WCHAR *update_secured_url;
+    WCHAR *action_namespace;
+    WCHAR *authorization_namespace;
+    WCHAR *extended_device_attributes;
+    WCHAR *sync_device_attributes;
+    WCHAR *caller_attributes;
+    WCHAR *update_locale;
+    WCHAR *ticket_type_name;
+    WCHAR *ticket_type_version;
+    WCHAR *ticket_type_policy;
+    WCHAR *ticket_id;
+    WCHAR *tlu_host;
+    WCHAR *installed_ids;
+};
+
+static void fe3_config_free( struct fe3_service_config *cfg )
+{
+    free( cfg->catalog_base_url );
+    free( cfg->catalog_market );
+    free( cfg->catalog_languages );
+    free( cfg->update_service_url );
+    free( cfg->update_secured_url );
+    free( cfg->action_namespace );
+    free( cfg->authorization_namespace );
+    free( cfg->extended_device_attributes );
+    free( cfg->sync_device_attributes );
+    free( cfg->caller_attributes );
+    free( cfg->update_locale );
+    free( cfg->ticket_type_name );
+    free( cfg->ticket_type_version );
+    free( cfg->ticket_type_policy );
+    free( cfg->ticket_id );
+    free( cfg->tlu_host );
+    free( cfg->installed_ids );
+    memset( cfg, 0, sizeof(*cfg) );
+}
+
+static WCHAR *fe3_reg_read_sz( HKEY key, const WCHAR *name )
+{
+    DWORD type = 0, size = 0, actual;
+    SIZE_T chars;
+    WCHAR *buf;
+
+    if (RegQueryValueExW( key, name, NULL, &type, NULL, &size ) || type != REG_SZ || !size)
+        return NULL;
+    chars = size / sizeof(WCHAR) + 2;
+    if (!(buf = calloc( chars, sizeof(WCHAR) ))) return NULL;
+    actual = size;
+    if (RegQueryValueExW( key, name, NULL, &type, (BYTE *)buf, &actual ) || type != REG_SZ ||
+        actual < sizeof(WCHAR) || !buf[0])
+    {
+        free( buf );
+        return NULL;
+    }
+    buf[chars - 1] = 0;
+    return buf;
+}
+
+static HRESULT fe3_service_config_load( struct fe3_service_config *cfg )
+{
+    static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
+    WCHAR path[512];
+    HKEY key = NULL;
+    SIZE_T i;
+
+    memset( cfg, 0, sizeof(*cfg) );
+    swprintf( path, ARRAY_SIZE(path), L"%s\\StoreService", appmodel_reg_key );
+    for (i = 0; i < ARRAY_SIZE(roots); i++)
+    {
+        if (RegOpenKeyExW( roots[i], path, 0, KEY_READ, &key ) == ERROR_SUCCESS) break;
+        key = NULL;
+    }
+    if (!key)
+    {
+        WARN( "store service configuration missing at %s\n", debugstr_w(path) );
+        return HRESULT_FROM_WIN32(ERROR_SERVICE_NOT_ACTIVE);
+    }
+
+    cfg->catalog_base_url = fe3_reg_read_sz( key, L"DisplayCatalogBaseUrl" );
+    cfg->catalog_market = fe3_reg_read_sz( key, L"CatalogMarket" );
+    cfg->catalog_languages = fe3_reg_read_sz( key, L"CatalogLanguages" );
+    cfg->update_service_url = fe3_reg_read_sz( key, L"UpdateServiceUrl" );
+    cfg->update_secured_url = fe3_reg_read_sz( key, L"UpdateServiceSecuredUrl" );
+    cfg->action_namespace = fe3_reg_read_sz( key, L"UpdateActionNamespace" );
+    cfg->authorization_namespace = fe3_reg_read_sz( key, L"AuthorizationNamespace" );
+    cfg->extended_device_attributes = fe3_reg_read_sz( key, L"ExtendedDeviceAttributes" );
+    cfg->sync_device_attributes = fe3_reg_read_sz( key, L"SyncDeviceAttributes" );
+    cfg->caller_attributes = fe3_reg_read_sz( key, L"CallerAttributes" );
+    cfg->update_locale = fe3_reg_read_sz( key, L"UpdateLocale" );
+    cfg->ticket_type_name = fe3_reg_read_sz( key, L"TicketTypeName" );
+    cfg->ticket_type_version = fe3_reg_read_sz( key, L"TicketTypeVersion" );
+    cfg->ticket_type_policy = fe3_reg_read_sz( key, L"TicketTypePolicy" );
+    cfg->ticket_id = fe3_reg_read_sz( key, L"TicketId" );
+    cfg->tlu_host = fe3_reg_read_sz( key, L"TluHost" );
+    cfg->installed_ids = fe3_reg_read_sz( key, L"InstalledNonLeafUpdateIds" );
+    RegCloseKey( key );
+
+    if (!cfg->catalog_base_url || !cfg->catalog_market || !cfg->catalog_languages ||
+        !cfg->update_service_url || !cfg->update_secured_url || !cfg->action_namespace ||
+        !cfg->authorization_namespace || !cfg->extended_device_attributes ||
+        !cfg->sync_device_attributes || !cfg->caller_attributes || !cfg->update_locale ||
+        !cfg->ticket_type_name || !cfg->ticket_type_version || !cfg->ticket_type_policy ||
+        !cfg->ticket_id)
+    {
+        WARN( "store service configuration incomplete under %s\n", debugstr_w(path) );
+        fe3_config_free( cfg );
+        return HRESULT_FROM_WIN32(ERROR_SERVICE_NOT_ACTIVE);
+    }
+    return S_OK;
 }
 
 static void fe3_parse_ver_a( const char *s, WORD v[4] )
@@ -230,22 +824,6 @@ static void fe3_parse_ver_a( const char *s, WORD v[4] )
         v[i] = (WORD)n;
         s = end;
         if (*s == '.') s++;
-        else break;
-    }
-}
-
-static void fe3_parse_ver_w( const WCHAR *s, WORD v[4] )
-{
-    int i;
-    v[0] = v[1] = v[2] = v[3] = 0;
-    for (i = 0; i < 4 && s && *s; i++)
-    {
-        WCHAR *end = NULL;
-        unsigned long n = wcstoul( s, &end, 10 );
-        if (!end || end == s) break;
-        v[i] = (WORD)n;
-        s = end;
-        if (*s == L'.') s++;
         else break;
     }
 }
@@ -309,258 +887,296 @@ static void fe3_parse_moniker( struct fe3_candidate *c )
         snprintf( c->pkg_family, sizeof(c->pkg_family), "%s_%s", c->pkg_name, last_u + 1 );
 }
 
-static BOOL fe3_substr_ci( const char *haystack, const char *limit, const char *needle )
+static BOOL fe3_xml_subtree_attr_is_true( struct fe3_xml_node *node, const char *attr_name )
 {
-    SIZE_T nlen = strlen( needle );
-    const char *p;
-    for (p = haystack; p && (!limit || p + nlen <= limit) && *p; p++)
-    {
-        if (!strnicmp( p, needle, nlen )) return TRUE;
-    }
-    return FALSE;
+    const char *value = fe3_xml_find_attr_recursive( node, attr_name );
+    return value && !stricmp( value, "true" );
 }
 
-static BOOL fe3_parse_extended_files( const char *ext_section, struct fe3_candidate *c, BOOL *ext_is_fw )
+static BOOL fe3_parse_extended_files_node( struct fe3_xml_node *ext_node, struct fe3_candidate *c,
+                                           BOOL *ext_is_fw )
 {
-    char id_tag[64];
-    const char *u_blk, *u_end, *p;
+    struct fe3_xml_node **updates = NULL, **files = NULL;
+    SIZE_T update_count = 0, update_cap = 0, file_count = 0, file_cap = 0;
+    SIZE_T u, f;
     BOOL got_pkg = FALSE;
 
     if (ext_is_fw) *ext_is_fw = FALSE;
-    if (!ext_section || !c->num_id[0]) return FALSE;
-    snprintf( id_tag, sizeof(id_tag), "<ID>%s</ID>", c->num_id );
-    u_blk = strstr( ext_section, id_tag );
-    if (!u_blk || !(u_end = strstr( u_blk, "</Update>" ))) return FALSE;
+    if (!ext_node || !c->num_id[0]) return FALSE;
+    if (!fe3_xml_collect_descendants( ext_node, "Update", &updates, &update_count, &update_cap ))
+        goto done;
 
-    if (ext_is_fw && fe3_substr_ci( u_blk, u_end, "IsAppxFramework=\"true\"" ))
-        *ext_is_fw = TRUE;
-
-    p = u_blk;
-    while ((p = strstr( p, "<File " )) != NULL && p < u_end)
+    for (u = 0; u < update_count && !got_pkg && !c->is_encrypted; u++)
     {
-        const char *gt = strchr( p, '>' );
-        char fname[256] = {0}, digest[128] = {0}, sz_str[32] = {0}, patch_type[64] = {0};
-        const char *dot;
-        if (!gt || gt > u_end) break;
+        const char *id_text = fe3_xml_child_text( updates[u], "ID" );
+        if (!id_text || strcmp( id_text, c->num_id )) continue;
+        if (ext_is_fw && fe3_xml_subtree_attr_is_true( updates[u], "IsAppxFramework" ))
+            *ext_is_fw = TRUE;
 
-        app_install_extract_between( p, "FileName=\"", "\"", fname, sizeof(fname) );
-        if (strstr( p, "PatchingType=\"" ) && strstr( p, "PatchingType=\"" ) < gt)
-            app_install_extract_between( p, "PatchingType=\"", "\"", patch_type, sizeof(patch_type) );
-        if (strstr( p, "Digest=\"" ) && strstr( p, "Digest=\"" ) < gt)
-            app_install_extract_between( p, "Digest=\"", "\"", digest, sizeof(digest) );
-        if (strstr( p, "Size=\"" ) && strstr( p, "Size=\"" ) < gt)
-            app_install_extract_between( p, "Size=\"", "\"", sz_str, sizeof(sz_str) );
-
-        dot = strrchr( fname, '.' );
-        if (fname[0] && dot && stricmp( dot, ".cab" ) && stricmp( patch_type, "DynamicMetadata" ))
+        files = NULL;
+        file_count = file_cap = 0;
+        if (!fe3_xml_collect_descendants( updates[u], "File", &files, &file_count, &file_cap ))
+            goto done;
+        for (f = 0; f < file_count; f++)
         {
-            if (!stricmp( dot, ".eappxbundle" ) || !stricmp( dot, ".emsixbundle" ) ||
-                !stricmp( dot, ".eappx" ) || !stricmp( dot, ".emsix" ))
+            const char *fname = fe3_xml_find_attr( files[f], "FileName" );
+            const char *patch_type = fe3_xml_find_attr( files[f], "PatchingType" );
+            const char *digest = fe3_xml_find_attr( files[f], "Digest" );
+            const char *size = fe3_xml_find_attr( files[f], "Size" );
+            const char *dot;
+            SIZE_T glen;
+
+            if (!fname) fname = "";
+            if (!patch_type) patch_type = "";
+            dot = strrchr( fname, '.' );
+            if (fname[0] && dot && stricmp( dot, ".cab" ) && stricmp( patch_type, "DynamicMetadata" ))
             {
-                c->is_encrypted = TRUE;
-            }
-            else if (!stricmp( dot, ".msixbundle" ) || !stricmp( dot, ".appxbundle" ) ||
-                     !stricmp( dot, ".msix" ) || !stricmp( dot, ".appx" ))
-            {
-                SIZE_T glen = (SIZE_T)(dot - fname);
-                if (!stricmp( dot, ".msixbundle" ) || !stricmp( dot, ".appxbundle" ))
-                    c->is_bundle = TRUE;
-                lstrcpynA( c->file_ext, dot, sizeof(c->file_ext) );
-                if (glen >= sizeof(c->file_guid)) glen = sizeof(c->file_guid) - 1;
-                memcpy( c->file_guid, fname, glen );
-                c->file_guid[glen] = 0;
-                lstrcpynA( c->digest, digest, sizeof(c->digest) );
-                c->file_size = sz_str[0] ? _strtoui64( sz_str, NULL, 10 ) : 0;
-                got_pkg = TRUE;
-                break;
+                if (!stricmp( dot, ".eappxbundle" ) || !stricmp( dot, ".emsixbundle" ) ||
+                    !stricmp( dot, ".eappx" ) || !stricmp( dot, ".emsix" ))
+                {
+                    c->is_encrypted = TRUE;
+                }
+                else if (!stricmp( dot, ".msixbundle" ) || !stricmp( dot, ".appxbundle" ) ||
+                         !stricmp( dot, ".msix" ) || !stricmp( dot, ".appx" ))
+                {
+                    if (!fe3_copy_utf8_fixed( c->file_ext, sizeof(c->file_ext), dot ) ||
+                        !fe3_copy_utf8_fixed( c->digest, sizeof(c->digest), digest ? digest : "" ))
+                        continue;
+                    if (!stricmp( dot, ".msixbundle" ) || !stricmp( dot, ".appxbundle" ))
+                        c->is_bundle = TRUE;
+                    glen = (SIZE_T)(dot - fname);
+                    if (glen >= sizeof(c->file_guid)) glen = sizeof(c->file_guid) - 1;
+                    memcpy( c->file_guid, fname, glen );
+                    c->file_guid[glen] = 0;
+                    c->file_size = size ? _strtoui64( size, NULL, 10 ) : 0;
+                    got_pkg = TRUE;
+                    break;
+                }
             }
         }
-        p = gt + 1;
+        free( files );
+        files = NULL;
     }
+
+done:
+    free( updates );
+    free( files );
     return got_pkg && !c->is_encrypted;
 }
 
+extern BOOL package_index_framework_installed( const WCHAR *pkg_name, const WORD version[4], int cand_arch );
+
 static BOOL fe3_is_framework_installed( const struct fe3_candidate *c )
 {
-    static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
-    WCHAR dep_name[192], key_name[512], subkey[640], pkg_path[MAX_PATH];
-    SIZE_T dep_len;
-    int cand_arch;
-    DWORD r, i;
+    WCHAR *dep_name;
+    BOOL installed;
 
     if (!c->pkg_name[0]) return FALSE;
-    MultiByteToWideChar( CP_UTF8, 0, c->pkg_name, -1, dep_name, ARRAY_SIZE(dep_name) );
-    dep_len = lstrlenW( dep_name );
-    cand_arch = fe3_arch_score_a( c->arch );
-
-    for (r = 0; r < ARRAY_SIZE(roots); r++)
-    {
-        HKEY hkey;
-        if (RegOpenKeyExW( roots[r], L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages",
-                           0, KEY_READ, &hkey ) != ERROR_SUCCESS)
-            continue;
-
-        for (i = 0; ; i++)
-        {
-            DWORD klen = ARRAY_SIZE(key_name);
-            const WCHAR *p1, *p2, *p3;
-            WORD reg_ver[4];
-            int reg_arch = 2;
-            HKEY sub;
-            DWORD type = 0, fw = 0, sz;
-
-            if (RegEnumKeyExW( hkey, i, key_name, &klen, NULL, NULL, NULL, NULL ) != ERROR_SUCCESS)
-                break;
-            if (wcsnicmp( key_name, dep_name, dep_len ) || key_name[dep_len] != L'_')
-                continue;
-
-            p1 = key_name + dep_len;
-            fe3_parse_ver_w( p1 + 1, reg_ver );
-            p2 = wcschr( p1 + 1, L'_' );
-            p3 = p2 ? wcschr( p2 + 1, L'_' ) : NULL;
-            if (p2 && p3)
-            {
-                SIZE_T alen = (SIZE_T)(p3 - (p2 + 1));
-                if (alen == 3 && !wcsnicmp( p2 + 1, L"x64", 3 )) reg_arch = 3;
-                else if (alen == 7 && !wcsnicmp( p2 + 1, L"neutral", 7 )) reg_arch = 2;
-                else if (alen == 3 && !wcsnicmp( p2 + 1, L"x86", 3 )) reg_arch = 1;
-                else reg_arch = 0;
-            }
-            if (cand_arch >= 2 && reg_arch < 2) continue;
-            if (fe3_cmp_ver( reg_ver, c->ver ) < 0) continue;
-
-            swprintf( subkey, ARRAY_SIZE(subkey),
-                      L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\%ls", key_name );
-            if (RegOpenKeyExW( roots[r], subkey, 0, KEY_READ, &sub ) != ERROR_SUCCESS)
-                continue;
-
-            sz = sizeof(fw);
-            type = 0;
-            fw = 0;
-            RegQueryValueExW( sub, L"Framework", NULL, &type, (BYTE *)&fw, &sz );
-            pkg_path[0] = 0;
-            sz = sizeof(pkg_path);
-            type = 0;
-            if (RegQueryValueExW( sub, L"PackagePath", NULL, &type, (BYTE *)pkg_path, &sz ) != ERROR_SUCCESS || !pkg_path[0])
-            {
-                sz = sizeof(pkg_path);
-                type = 0;
-                if (RegQueryValueExW( sub, L"FrameworkPath", NULL, &type, (BYTE *)pkg_path, &sz ) != ERROR_SUCCESS || !pkg_path[0])
-                {
-                    sz = sizeof(pkg_path);
-                    type = 0;
-                    RegQueryValueExW( sub, L"PackageRootPath", NULL, &type, (BYTE *)pkg_path, &sz );
-                }
-            }
-            RegCloseKey( sub );
-
-            if (fw == 1 && pkg_path[0] && GetFileAttributesW( pkg_path ) != INVALID_FILE_ATTRIBUTES)
-            {
-                RegCloseKey( hkey );
-                TRACE( "Skipping already-registered framework %s (%s)\n", debugstr_w(key_name), debugstr_w(pkg_path) );
-                return TRUE;
-            }
-        }
-        RegCloseKey( hkey );
-    }
-    return FALSE;
+    if (!(dep_name = fe3_utf8_to_wstr( c->pkg_name ))) return FALSE;
+    installed = package_index_framework_installed( dep_name, c->ver, fe3_arch_score_a( c->arch ) );
+    free( dep_name );
+    return installed;
 }
 
-static BOOL fe3_fetch_file_urls( struct fe3_candidate *cands, DWORD count )
-{
-    char *soap_body, *ids_xml, *resp = NULL;
-    SIZE_T ids_cap = 16384, ids_len = 0, soap_cap;
-    const char *scan;
-    DWORD i;
+static LONG fe3_message_counter;
+static const char fe3_soap_oasis_security[] =
+    "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd";
+static const char fe3_soap_oasis_utility[] =
+    "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd";
 
-    if (!count) return TRUE;
-    ids_xml = malloc( ids_cap );
-    if (!ids_xml) return FALSE;
-    ids_xml[0] = 0;
+static BOOL fe3_soap_start( struct fe3_buf *buf, const struct fe3_service_config *cfg,
+                            const char *action, const WCHAR *endpoint )
+{
+    const WCHAR *ns = cfg->action_namespace;
+    SIZE_T nslen = wcslen( ns );
+    LONG msg = InterlockedIncrement( &fe3_message_counter );
+
+    if (!fe3_buf_append( buf, "<s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" "
+                              "xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\">"
+                              "<s:Header><a:Action s:mustUnderstand=\"1\">" )) return FALSE;
+    if (!fe3_buf_append_escaped_w( buf, ns )) return FALSE;
+    if (nslen && ns[nslen - 1] != L'/' && !fe3_buf_append( buf, "/" )) return FALSE;
+    if (!fe3_buf_append( buf, action ) ||
+        !fe3_buf_appendf( buf, "</a:Action><a:MessageID>urn:wine:%08lx-%08lx</a:MessageID>"
+                               "<a:To s:mustUnderstand=\"1\">",
+                          (unsigned long)GetTickCount(), (unsigned long)msg ) ||
+        !fe3_buf_append_escaped_w( buf, endpoint ) ||
+        !fe3_buf_append( buf, "</a:To><o:Security s:mustUnderstand=\"1\" xmlns:o=\"" ) ||
+        !fe3_buf_append( buf, fe3_soap_oasis_security ) ||
+        !fe3_buf_append( buf, "\"><wuws:WindowsUpdateTicketsToken wsu:id=\"" ) ||
+        !fe3_buf_append_escaped_w( buf, cfg->ticket_id ) ||
+        !fe3_buf_append( buf, "\" xmlns:wsu=\"" ) ||
+        !fe3_buf_append( buf, fe3_soap_oasis_utility ) ||
+        !fe3_buf_append( buf, "\" xmlns:wuws=\"" ) ||
+        !fe3_buf_append_escaped_w( buf, cfg->authorization_namespace ) ||
+        !fe3_buf_append( buf, "\"><TicketType Name=\"" ) ||
+        !fe3_buf_append_escaped_w( buf, cfg->ticket_type_name ) ||
+        !fe3_buf_append( buf, "\" Version=\"" ) ||
+        !fe3_buf_append_escaped_w( buf, cfg->ticket_type_version ) ||
+        !fe3_buf_append( buf, "\" Policy=\"" ) ||
+        !fe3_buf_append_escaped_w( buf, cfg->ticket_type_policy ) ||
+        !fe3_buf_append( buf, "\"/></wuws:WindowsUpdateTicketsToken></o:Security></s:Header>"
+                              "<s:Body><" ) ||
+        !fe3_buf_append( buf, action ) ||
+        !fe3_buf_append( buf, " xmlns=\"" ) ||
+        !fe3_buf_append_escaped_w( buf, ns ) ||
+        !fe3_buf_append( buf, "\">" ))
+        return FALSE;
+    return TRUE;
+}
+
+static BOOL fe3_soap_finish( struct fe3_buf *buf, const char *action )
+{
+    return fe3_buf_append( buf, "</" ) && fe3_buf_append( buf, action ) &&
+           fe3_buf_append( buf, "></s:Body></s:Envelope>" );
+}
+
+static char *fe3_strdup( const char *str )
+{
+    SIZE_T len;
+    char *out;
+
+    if (!str) return NULL;
+    len = strlen( str ) + 1;
+    if (!(out = malloc( len ))) return NULL;
+    memcpy( out, str, len );
+    return out;
+}
+
+static BOOL fe3_parse_cookie_response( const char *resp, char **enc_out, char **exp_out )
+{
+    struct fe3_xml_node *doc, *embedded;
+    const char *enc, *exp;
+
+    if (!(doc = fe3_xml_parse( resp, strlen( resp ) ))) return FALSE;
+    enc = fe3_xml_child_text( doc, "EncryptedData" );
+    exp = fe3_xml_child_text( doc, "Expiration" );
+    if ((!enc || !exp) &&
+        (embedded = fe3_xml_parse_embedded( doc, "<EncryptedData" )))
+    {
+        fe3_xml_node_free( doc );
+        doc = embedded;
+        enc = fe3_xml_child_text( doc, "EncryptedData" );
+        exp = fe3_xml_child_text( doc, "Expiration" );
+    }
+    if (!enc || !*enc || !exp || !*exp ||
+        !(*enc_out = fe3_strdup( enc )) || !(*exp_out = fe3_strdup( exp )))
+    {
+        free( *enc_out );
+        free( *exp_out );
+        *enc_out = NULL;
+        *exp_out = NULL;
+        fe3_xml_node_free( doc );
+        return FALSE;
+    }
+    fe3_xml_node_free( doc );
+    return TRUE;
+}
+
+static HRESULT fe3_fetch_file_urls( const struct fe3_service_config *cfg,
+                                    struct fe3_candidate *cands, DWORD count )
+{
+    struct fe3_buf soap = {0}, ids = {0};
+    struct fe3_xml_node *doc = NULL, **locations = NULL;
+    char *resp = NULL, *tlu = NULL;
+    SIZE_T loc_count = 0, loc_cap = 0, loc;
+    DWORD i;
+    HRESULT hr = S_OK;
+
+    if (!count) return S_OK;
 
     for (i = 0; i < count; i++)
     {
-        char item_xml[384];
-        int n = snprintf( item_xml, sizeof(item_xml),
-                          "<UpdateIdentity><UpdateID>%s</UpdateID><RevisionNumber>%s</RevisionNumber></UpdateIdentity>",
-                          cands[i].update_id, cands[i].revision );
-        if (n > 0 && ids_len + (SIZE_T)n + 1 < ids_cap)
+        if (!fe3_buf_append( &ids, "<UpdateIdentity><UpdateID>" ) ||
+            !fe3_buf_append_escaped( &ids, cands[i].update_id ) ||
+            !fe3_buf_append( &ids, "</UpdateID><RevisionNumber>" ) ||
+            !fe3_buf_append_escaped( &ids, cands[i].revision ) ||
+            !fe3_buf_append( &ids, "</RevisionNumber></UpdateIdentity>" ))
         {
-            memcpy( ids_xml + ids_len, item_xml, (SIZE_T)n + 1 );
-            ids_len += (SIZE_T)n;
+            hr = E_OUTOFMEMORY;
+            goto done;
         }
     }
 
-    soap_cap = ids_len + 4096;
-    soap_body = malloc( soap_cap );
-    if (!soap_body) { free( ids_xml ); return FALSE; }
-
-    snprintf( soap_body, soap_cap,
-        "<s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\">"
-        "<s:Header>"
-        "<a:Action s:mustUnderstand=\"1\">http://www.microsoft.com/SoftwareDistribution/Server/ClientWebService/GetExtendedUpdateInfo2</a:Action>"
-        "<a:MessageID>urn:uuid:11111111-2222-3333-4444-555555555557</a:MessageID>"
-        "<a:To s:mustUnderstand=\"1\">https://fe3.delivery.mp.microsoft.com/ClientWebService/client.asmx/secured</a:To>"
-        "<o:Security s:mustUnderstand=\"1\" xmlns:o=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\">"
-        "<wuws:WindowsUpdateTicketsToken wsu:id=\"ClientMSA\" xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\" xmlns:wuws=\"http://schemas.microsoft.com/msus/2014/10/WindowsUpdateAuthorization\">"
-        "<TicketType Name=\"MSA\" Version=\"1.0\" Policy=\"MBI_SSL\"/>"
-        "</wuws:WindowsUpdateTicketsToken>"
-        "</o:Security>"
-        "</s:Header>"
-        "<s:Body><GetExtendedUpdateInfo2 xmlns=\"http://www.microsoft.com/SoftwareDistribution/Server/ClientWebService\">"
-        "<updateIDs>%s</updateIDs>"
-        "<infoTypes><XmlUpdateFragmentType>FileUrl</XmlUpdateFragmentType></infoTypes>"
-        "<deviceAttributes>E:BranchReadinessLevel=CBB&amp;CurrentBranch=19041&amp;FlightRing=Retail&amp;OSArchitecture=AMD64&amp;OSVersion=10.0.19041.1&amp;DeviceFamily=Windows.Desktop</deviceAttributes>"
-        "</GetExtendedUpdateInfo2></s:Body></s:Envelope>",
-        ids_xml );
-    free( ids_xml );
-
-    if (!app_install_http_request( L"POST",
-            L"https://fe3.delivery.mp.microsoft.com/ClientWebService/client.asmx/secured",
-            L"application/soap+xml; charset=utf-8",
-            soap_body, (DWORD)strlen(soap_body), &resp, NULL ))
+    if (!fe3_soap_start( &soap, cfg, "GetExtendedUpdateInfo2", cfg->update_secured_url ) ||
+        !fe3_buf_append( &soap, "<updateIDs>" ) ||
+        !fe3_buf_append( &soap, ids.data ? ids.data : "" ) ||
+        !fe3_buf_append( &soap, "</updateIDs><infoTypes><XmlUpdateFragmentType>FileUrl</XmlUpdateFragmentType>"
+                                "</infoTypes><deviceAttributes>" ) ||
+        !fe3_buf_append_escaped_w( &soap, cfg->extended_device_attributes ) ||
+        !fe3_buf_append( &soap, "</deviceAttributes>" ) ||
+        !fe3_soap_finish( &soap, "GetExtendedUpdateInfo2" ))
     {
-        free( soap_body );
-        return FALSE;
+        hr = E_OUTOFMEMORY;
+        goto done;
     }
-    free( soap_body );
+    fe3_buf_free( &ids );
 
-    scan = resp;
-    while ((scan = strstr( scan, "<FileLocation>" )) != NULL)
+    hr = app_install_http_request( L"POST", cfg->update_secured_url, L"application/soap+xml; charset=utf-8",
+                                   soap.data, (DWORD)soap.len, &resp, NULL );
+    fe3_buf_free( &soap );
+    if (FAILED(hr)) goto done;
+
+    if (!(doc = fe3_xml_parse( resp, strlen( resp ) )))
     {
-        const char *end = strstr( scan, "</FileLocation>" );
-        char loc_digest[128] = {0}, loc_url[2048] = {0};
-        if (!end) break;
-
-        if (strstr( scan, "<FileDigest>" ) && strstr( scan, "<FileDigest>" ) < end)
-            app_install_extract_between( scan, "<FileDigest>", "</FileDigest>", loc_digest, sizeof(loc_digest) );
-        if (strstr( scan, "<Url>" ) && strstr( scan, "<Url>" ) < end)
-            app_install_extract_between( scan, "<Url>", "</Url>", loc_url, sizeof(loc_url) );
-        app_install_xml_unescape_amp( loc_url );
-
-        if (loc_url[0])
+        hr = HRESULT_FROM_WIN32( ERROR_BAD_FORMAT );
+        goto done;
+    }
+    if (cfg->tlu_host) tlu = fe3_wstr_to_utf8( cfg->tlu_host );
+    if (!fe3_xml_collect_descendants( doc, "FileLocation", &locations, &loc_count, &loc_cap ))
+    {
+        hr = E_OUTOFMEMORY;
+        goto done;
+    }
+    if (!loc_count)
+    {
+        struct fe3_xml_node *embedded = fe3_xml_parse_embedded( doc, "<FileLocation" );
+        if (embedded)
         {
-            BOOL is_tlu = (strstr( loc_url, "tlu.dl.delivery.mp.microsoft.com" ) != NULL);
-            for (i = 0; i < count; i++)
+            fe3_xml_node_free( doc );
+            doc = embedded;
+            if (!fe3_xml_collect_descendants( doc, "FileLocation", &locations, &loc_count, &loc_cap ))
             {
-                BOOL match = FALSE;
-                if (cands[i].digest[0] && loc_digest[0] && !strcmp( cands[i].digest, loc_digest ))
-                    match = TRUE;
-                else if (cands[i].file_guid[0] && strstr( loc_url, cands[i].file_guid ))
-                    match = TRUE;
-                else if (count == 1)
-                    match = TRUE;
-
-                if (match && (!cands[i].url[0] || is_tlu))
-                {
-                    MultiByteToWideChar( CP_UTF8, 0, loc_url, -1, cands[i].url, ARRAY_SIZE(cands[i].url) );
-                    if (count > 1) break;
-                }
+                hr = E_OUTOFMEMORY;
+                goto done;
             }
         }
-        scan = end + 15;
     }
-    free( resp );
+
+    for (loc = 0; loc < loc_count; loc++)
+    {
+        const char *loc_digest = fe3_xml_child_text( locations[loc], "FileDigest" );
+        const char *loc_url = fe3_xml_child_text( locations[loc], "Url" );
+        BOOL is_tlu = tlu && loc_url && strstr( loc_url, tlu );
+
+        if (!loc_url || !*loc_url) continue;
+        for (i = 0; i < count; i++)
+        {
+            BOOL match = FALSE;
+            WCHAR *wide;
+
+            if (cands[i].digest[0] && loc_digest && *loc_digest && !strcmp( cands[i].digest, loc_digest ))
+                match = TRUE;
+            else if (cands[i].file_guid[0] && strstr( loc_url, cands[i].file_guid ))
+                match = TRUE;
+            else if (count == 1)
+                match = TRUE;
+
+            if (match && (!cands[i].url[0] || is_tlu))
+            {
+                if (!(wide = fe3_utf8_to_wstr( loc_url ))) { hr = E_OUTOFMEMORY; goto done; }
+                if (!fe3_copy_wstr_fixed( cands[i].url, ARRAY_SIZE(cands[i].url), wide ))
+                {
+                    free( wide );
+                    WARN( "FileLocation Url too long for candidate %lu\n", i );
+                    hr = HRESULT_FROM_WIN32( ERROR_BUFFER_OVERFLOW );
+                    goto done;
+                }
+                free( wide );
+                if (count > 1) break;
+            }
+        }
+    }
 
     /* Per-UpdateIdentity fallback for any item missing from batched response */
     if (count > 1)
@@ -568,247 +1184,326 @@ static BOOL fe3_fetch_file_urls( struct fe3_candidate *cands, DWORD count )
         for (i = 0; i < count; i++)
         {
             if (!cands[i].url[0])
-                fe3_fetch_file_urls( &cands[i], 1 );
+            {
+                HRESULT subhr = fe3_fetch_file_urls( cfg, &cands[i], 1 );
+                if (FAILED(subhr)) { hr = subhr; goto done; }
+            }
         }
     }
-    return TRUE;
+
+done:
+    free( locations );
+    fe3_xml_node_free( doc );
+    free( resp );
+    free( tlu );
+    fe3_buf_free( &ids );
+    fe3_buf_free( &soap );
+    return hr;
 }
 
-static BOOL app_install_resolve_store_packages( const WCHAR *product_id, WCHAR *pfn_out, SIZE_T pfn_cap,
-                                                struct fe3_candidate *main_out,
-                                                struct fe3_candidate *deps_out, DWORD *dep_count_out )
+static HRESULT fe3_append_installed_ids( struct fe3_buf *buf, const WCHAR *ids )
 {
-    WCHAR dc_url[512];
-    char *resp = NULL;
-    char wu_cat[128], pfn_utf8[256] = {0}, enc_cookie[4096], exp_cookie[128];
-    char *soap_body = NULL;
-    const char *scan;
+    char *utf8 = NULL;
+    const char *p;
+
+    if (!fe3_buf_append( buf, "<InstalledNonLeafUpdateIDs>" )) return E_OUTOFMEMORY;
+    if (ids && ids[0])
+    {
+        if (!(utf8 = fe3_wstr_to_utf8( ids ))) return E_OUTOFMEMORY;
+        p = utf8;
+        while (*p)
+        {
+            const char *start;
+            while (*p && (*p < '0' || *p > '9')) p++;
+            if (!*p) break;
+            start = p;
+            while (*p >= '0' && *p <= '9') p++;
+            if (!fe3_buf_append( buf, "<int>" ) || !fe3_buf_append_len( buf, start, (SIZE_T)(p - start) ) ||
+                !fe3_buf_append( buf, "</int>" ))
+            {
+                free( utf8 );
+                return E_OUTOFMEMORY;
+            }
+        }
+        free( utf8 );
+    }
+    return fe3_buf_append( buf, "</InstalledNonLeafUpdateIDs>" ) ? S_OK : E_OUTOFMEMORY;
+}
+
+static HRESULT app_install_resolve_store_packages( const WCHAR *product_id, WCHAR *pfn_out, SIZE_T pfn_cap,
+                                                   struct fe3_candidate *main_out,
+                                                   struct fe3_candidate *deps_out, DWORD *dep_count_out )
+{
+    struct fe3_service_config cfg = {0};
+    struct fe3_buf dc = {0}, soap = {0};
+    struct fe3_xml_node *doc = NULL, **update_infos = NULL;
     struct fe3_candidate all_needed[FE3_MAX_DEPS + 1];
+    char *base_url = NULL, *market_utf8 = NULL, *langs_utf8 = NULL, *clean_utf8 = NULL;
+    char *resp = NULL, *wu_cat = NULL, *pfn_utf8 = NULL, *enc_cookie = NULL, *exp_cookie = NULL;
+    WCHAR *clean_id = NULL, *dc_url = NULL;
+    SIZE_T update_count = 0, update_cap = 0, ui;
     DWORD needed_deps = 0, i;
     BOOL have_main = FALSE;
     int main_score = -1;
+    HRESULT hr = S_OK;
 
     if (pfn_out && pfn_cap) pfn_out[0] = 0;
     *dep_count_out = 0;
     memset( main_out, 0, sizeof(*main_out) );
-    if (!product_id || !product_id[0]) return FALSE;
+    if (!product_id || !product_id[0]) return HRESULT_FROM_WIN32( ERROR_INVALID_PARAMETER );
 
     if (!wcsnicmp( product_id, L"http://", 7 ) ||
         !wcsnicmp( product_id, L"https://", 8 ) ||
         !wcsnicmp( product_id, L"file://", 7 ))
     {
-        lstrcpynW( main_out->url, product_id, ARRAY_SIZE(main_out->url) );
-        strcpy( main_out->file_ext, ".msixbundle" );
-        return TRUE;
+        if (!fe3_copy_wstr_fixed( main_out->url, ARRAY_SIZE(main_out->url), product_id ))
+            return HRESULT_FROM_WIN32( ERROR_BUFFER_OVERFLOW );
+        fe3_copy_utf8_fixed( main_out->file_ext, sizeof(main_out->file_ext), ".msixbundle" );
+        return S_OK;
+    }
+
+    if (FAILED(hr = fe3_service_config_load( &cfg )))
+    {
+        WARN( "Store install service unavailable for %s hr=0x%08lx\n", debugstr_w(product_id), hr );
+        return hr;
     }
 
     /* 1. DisplayCatalog -> WuCategoryId */
     {
-        WCHAR clean_id[128], *slash;
-        lstrcpynW( clean_id, product_id, ARRAY_SIZE(clean_id) );
-        if ((slash = wcschr( clean_id, L'/' ))) *slash = 0;
-        swprintf( dc_url, ARRAY_SIZE(dc_url),
-                  L"https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=%s&market=US&languages=en-us",
-                  clean_id );
+        const WCHAR *slash = wcschr( product_id, L'/' );
+        SIZE_T clen = slash ? (SIZE_T)(slash - product_id) : wcslen( product_id );
+
+        if (!(clean_id = calloc( clen + 1, sizeof(WCHAR) ))) { hr = E_OUTOFMEMORY; goto done; }
+        memcpy( clean_id, product_id, clen * sizeof(WCHAR) );
+        if (!(clean_utf8 = fe3_wstr_to_utf8( clean_id ))) { hr = E_OUTOFMEMORY; goto done; }
+        if (!(base_url = fe3_wstr_to_utf8( cfg.catalog_base_url )) ||
+            !(market_utf8 = fe3_wstr_to_utf8( cfg.catalog_market )) ||
+            !(langs_utf8 = fe3_wstr_to_utf8( cfg.catalog_languages ))) { hr = E_OUTOFMEMORY; goto done; }
+        if (!fe3_buf_append( &dc, base_url ) || !fe3_buf_append( &dc, "?bigIds=" ) ||
+            !fe3_buf_append( &dc, clean_utf8 ) || !fe3_buf_append( &dc, "&market=" ) ||
+            !fe3_buf_append( &dc, market_utf8 ) || !fe3_buf_append( &dc, "&languages=" ) ||
+            !fe3_buf_append( &dc, langs_utf8 ) ||
+            !(dc_url = fe3_utf8_to_wstr( dc.data ))) { hr = E_OUTOFMEMORY; goto done; }
     }
-    if (!app_install_http_request( L"GET", dc_url, NULL, NULL, 0, &resp, NULL ))
+    hr = app_install_http_request( L"GET", dc_url, NULL, NULL, 0, &resp, NULL );
+    fe3_buf_free( &dc );
+    if (FAILED(hr))
     {
-        WARN( "DisplayCatalog request failed for %s\n", debugstr_w(product_id) );
-        return FALSE;
+        WARN( "DisplayCatalog request failed for %s hr=0x%08lx\n", debugstr_w(product_id), hr );
+        goto done;
     }
-    if (!app_install_extract_between( resp, "\"WuCategoryId\":\"", "\"", wu_cat, sizeof(wu_cat) ))
+    wu_cat = fe3_extract_json_string( resp, "\"WuCategoryId\":\"", "\"" );
+    pfn_utf8 = fe3_extract_json_string( resp, "\"PackageFamilyName\":\"", "\"" );
+    free( resp );
+    resp = NULL;
+    if (!wu_cat)
     {
         WARN( "WuCategoryId not found for %s\n", debugstr_w(product_id) );
-        free( resp );
-        return FALSE;
+        hr = HRESULT_FROM_WIN32( ERROR_BAD_FORMAT );
+        goto done;
     }
-    if (app_install_extract_between( resp, "\"PackageFamilyName\":\"", "\"", pfn_utf8, sizeof(pfn_utf8) ) &&
-        pfn_utf8[0] && pfn_out && pfn_cap)
+    if (pfn_utf8 && pfn_utf8[0] && pfn_out && pfn_cap)
     {
-        MultiByteToWideChar( CP_UTF8, 0, pfn_utf8, -1, pfn_out, (int)pfn_cap );
+        WCHAR *pfn_w = fe3_utf8_to_wstr( pfn_utf8 );
+        if (!pfn_w) { hr = E_OUTOFMEMORY; goto done; }
+        if (!fe3_copy_wstr_fixed( pfn_out, pfn_cap, pfn_w ))
+        {
+            free( pfn_w );
+            hr = HRESULT_FROM_WIN32( ERROR_BUFFER_OVERFLOW );
+            goto done;
+        }
+        free( pfn_w );
+    }
+    TRACE( "Resolved %s -> WuCategoryId=%s PFN=%s\n", debugstr_w(product_id),
+           debugstr_a(wu_cat), debugstr_a(pfn_utf8 ? pfn_utf8 : "") );
+
+    /* 2. GetCookie */
+    if (!fe3_soap_start( &soap, &cfg, "GetCookie", cfg.update_service_url ) ||
+        !fe3_soap_finish( &soap, "GetCookie" )) { hr = E_OUTOFMEMORY; goto done; }
+    hr = app_install_http_request( L"POST", cfg.update_service_url, L"application/soap+xml; charset=utf-8",
+                                   soap.data, (DWORD)soap.len, &resp, NULL );
+    fe3_buf_free( &soap );
+    if (FAILED(hr))
+    {
+        WARN( "GetCookie request failed for %s hr=0x%08lx\n", debugstr_w(product_id), hr );
+        goto done;
+    }
+    if (!fe3_parse_cookie_response( resp, &enc_cookie, &exp_cookie ))
+    {
+        WARN( "GetCookie response missing cookie data\n" );
+        hr = HRESULT_FROM_WIN32( ERROR_BAD_FORMAT );
+        free( resp );
+        resp = NULL;
+        goto done;
     }
     free( resp );
     resp = NULL;
-    TRACE( "Resolved %s -> WuCategoryId=%s PFN=%s\n", debugstr_w(product_id), debugstr_a(wu_cat), debugstr_a(pfn_utf8) );
 
-    /* 2. FE3 GetCookie */
+    /* 3. SyncUpdates */
+    if (!fe3_soap_start( &soap, &cfg, "SyncUpdates", cfg.update_service_url ) ||
+        !fe3_buf_append( &soap, "<cookie><Expiration>" ) ||
+        !fe3_buf_append_escaped( &soap, exp_cookie ) ||
+        !fe3_buf_append( &soap, "</Expiration><EncryptedData>" ) ||
+        !fe3_buf_append_escaped( &soap, enc_cookie ) ||
+        !fe3_buf_append( &soap, "</EncryptedData></cookie><parameters>"
+                                "<ExpressQuery>false</ExpressQuery>" ))
     {
-        static const char get_cookie_soap[] =
-            "<s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\">"
-            "<s:Header>"
-            "<a:Action s:mustUnderstand=\"1\">http://www.microsoft.com/SoftwareDistribution/Server/ClientWebService/GetCookie</a:Action>"
-            "<a:MessageID>urn:uuid:11111111-2222-3333-4444-555555555555</a:MessageID>"
-            "<a:To s:mustUnderstand=\"1\">https://fe3.delivery.mp.microsoft.com/ClientWebService/client.asmx</a:To>"
-            "<o:Security s:mustUnderstand=\"1\" xmlns:o=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\">"
-            "<wuws:WindowsUpdateTicketsToken wsu:id=\"ClientMSA\" xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\" xmlns:wuws=\"http://schemas.microsoft.com/msus/2014/10/WindowsUpdateAuthorization\">"
-            "<TicketType Name=\"MSA\" Version=\"1.0\" Policy=\"MBI_SSL\"/>"
-            "</wuws:WindowsUpdateTicketsToken>"
-            "</o:Security>"
-            "</s:Header>"
-            "<s:Body><GetCookie xmlns=\"http://www.microsoft.com/SoftwareDistribution/Server/ClientWebService\"/></s:Body>"
-            "</s:Envelope>";
+        hr = E_OUTOFMEMORY;
+        goto done;
+    }
+    hr = fe3_append_installed_ids( &soap, cfg.installed_ids );
+    if (FAILED(hr)) goto done;
+    if (!fe3_buf_append( &soap, "<OtherCachedUpdateIDs/><SkipSoftwareSync>false</SkipSoftwareSync>"
+                                "<NeedTwoGroupOutOfScopeUpdates>true</NeedTwoGroupOutOfScopeUpdates>"
+                                "<FilterAppCategoryIds><CategoryIdentifier><Id>" ) ||
+        !fe3_buf_append_escaped( &soap, wu_cat ) ||
+        !fe3_buf_append( &soap, "</Id></CategoryIdentifier></FilterAppCategoryIds>"
+                                "<TreatAppCategoryIdsAsInstalled>true</TreatAppCategoryIdsAsInstalled>"
+                                "<AlsoPerformRegularSync>false</AlsoPerformRegularSync><ComputerSpec/>"
+                                "<ExtendedUpdateInfoParameters><XmlUpdateFragmentTypes>"
+                                "<XmlUpdateFragmentType>Extended</XmlUpdateFragmentType></XmlUpdateFragmentTypes>"
+                                "<Locales><string>" ) ||
+        !fe3_buf_append_escaped_w( &soap, cfg.update_locale ) ||
+        !fe3_buf_append( &soap, "</string></Locales></ExtendedUpdateInfoParameters>"
+                                "<ClientPreferredLanguages><string>" ) ||
+        !fe3_buf_append_escaped_w( &soap, cfg.update_locale ) ||
+        !fe3_buf_append( &soap, "</string></ClientPreferredLanguages>"
+                                "<ProductsParameters><SyncCurrentVersionOnly>false</SyncCurrentVersionOnly>"
+                                "<DeviceAttributes>" ) ||
+        !fe3_buf_append_escaped_w( &soap, cfg.sync_device_attributes ) ||
+        !fe3_buf_append( &soap, "</DeviceAttributes><CallerAttributes>" ) ||
+        !fe3_buf_append_escaped_w( &soap, cfg.caller_attributes ) ||
+        !fe3_buf_append( &soap, "</CallerAttributes><Products/></ProductsParameters>"
+                                "</parameters>" ) ||
+        !fe3_soap_finish( &soap, "SyncUpdates" ))
+    {
+        hr = E_OUTOFMEMORY;
+        goto done;
+    }
 
-        if (!app_install_http_request( L"POST",
-                L"https://fe3.delivery.mp.microsoft.com/ClientWebService/client.asmx",
-                L"application/soap+xml; charset=utf-8",
-                get_cookie_soap, (DWORD)strlen(get_cookie_soap), &resp, NULL ))
-        {
-            WARN( "FE3 GetCookie failed for %s\n", debugstr_w(product_id) );
-            return FALSE;
-        }
-        if (!app_install_extract_between( resp, "<EncryptedData>", "</EncryptedData>", enc_cookie, sizeof(enc_cookie) ) ||
-            !app_install_extract_between( resp, "<Expiration>", "</Expiration>", exp_cookie, sizeof(exp_cookie) ))
-        {
-            WARN( "FE3 GetCookie missing cookie data\n" );
-            free( resp );
-            return FALSE;
-        }
+    hr = app_install_http_request( L"POST", cfg.update_service_url, L"application/soap+xml; charset=utf-8",
+                                   soap.data, (DWORD)soap.len, &resp, NULL );
+    fe3_buf_free( &soap );
+    if (FAILED(hr))
+    {
+        WARN( "SyncUpdates request failed for %s hr=0x%08lx\n", debugstr_w(product_id), hr );
+        goto done;
+    }
+    if (!(doc = fe3_xml_parse( resp, strlen( resp ) )))
+    {
+        WARN( "SyncUpdates response is not valid XML\n" );
+        hr = HRESULT_FROM_WIN32( ERROR_BAD_FORMAT );
         free( resp );
         resp = NULL;
+        goto done;
     }
-
-    /* 3. FE3 SyncUpdates */
-    soap_body = malloc( 16384 );
-    if (!soap_body) return FALSE;
-    snprintf( soap_body, 16384,
-        "<s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\">"
-        "<s:Header>"
-        "<a:Action s:mustUnderstand=\"1\">http://www.microsoft.com/SoftwareDistribution/Server/ClientWebService/SyncUpdates</a:Action>"
-        "<a:MessageID>urn:uuid:11111111-2222-3333-4444-555555555556</a:MessageID>"
-        "<a:To s:mustUnderstand=\"1\">https://fe3.delivery.mp.microsoft.com/ClientWebService/client.asmx</a:To>"
-        "<o:Security s:mustUnderstand=\"1\" xmlns:o=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\">"
-        "<wuws:WindowsUpdateTicketsToken wsu:id=\"ClientMSA\" xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\" xmlns:wuws=\"http://schemas.microsoft.com/msus/2014/10/WindowsUpdateAuthorization\">"
-        "<TicketType Name=\"MSA\" Version=\"1.0\" Policy=\"MBI_SSL\"/>"
-        "</wuws:WindowsUpdateTicketsToken>"
-        "</o:Security>"
-        "</s:Header>"
-        "<s:Body><SyncUpdates xmlns=\"http://www.microsoft.com/SoftwareDistribution/Server/ClientWebService\">"
-        "<cookie><Expiration>%s</Expiration><EncryptedData>%s</EncryptedData></cookie>"
-        "<parameters>"
-        "<ExpressQuery>false</ExpressQuery>"
-        "<InstalledNonLeafUpdateIDs><int>1</int><int>2</int><int>3</int><int>11</int><int>19</int><int>2359974</int><int>5169044</int><int>8788830</int><int>23110993</int><int>23110994</int><int>59830006</int><int>59830007</int><int>59830008</int><int>60484010</int><int>62450018</int><int>62450019</int><int>62450020</int><int>98959022</int><int>98959023</int><int>98959024</int><int>98959025</int><int>98959026</int><int>129905029</int><int>130040030</int><int>130040031</int><int>130040032</int><int>130040033</int><int>138372035</int><int>138372036</int><int>139536037</int><int>158941041</int><int>158941042</int><int>158941043</int><int>158941044</int></InstalledNonLeafUpdateIDs>"
-        "<OtherCachedUpdateIDs/>"
-        "<SkipSoftwareSync>false</SkipSoftwareSync>"
-        "<NeedTwoGroupOutOfScopeUpdates>true</NeedTwoGroupOutOfScopeUpdates>"
-        "<FilterAppCategoryIds><CategoryIdentifier><Id>%s</Id></CategoryIdentifier></FilterAppCategoryIds>"
-        "<TreatAppCategoryIdsAsInstalled>true</TreatAppCategoryIdsAsInstalled>"
-        "<AlsoPerformRegularSync>false</AlsoPerformRegularSync>"
-        "<ComputerSpec/>"
-        "<ExtendedUpdateInfoParameters><XmlUpdateFragmentTypes><XmlUpdateFragmentType>Extended</XmlUpdateFragmentType></XmlUpdateFragmentTypes><Locales><string>en-US</string></Locales></ExtendedUpdateInfoParameters>"
-        "<ClientPreferredLanguages><string>en-US</string></ClientPreferredLanguages>"
-        "<ProductsParameters><SyncCurrentVersionOnly>false</SyncCurrentVersionOnly><DeviceAttributes>E:BranchReadinessLevel=CBB&amp;DchuNvidiaGrfxExists=1&amp;ProcessorIdentifier=Intel64%%20Family%%206&amp;CurrentBranch=19041&amp;DataVer_RS5=1942&amp;FlightRing=Retail&amp;AttrDataVer=57&amp;InstallLanguage=en-US&amp;DchuAmdGrfxExists=1&amp;OSUILocale=en-US&amp;InstallationType=Client&amp;FlightingBranchName=&amp;OSSkuId=48&amp;GStatus=2&amp;ProcessorManufacturer=GenuineIntel&amp;AppVer=10.0.19041.1&amp;OSArchitecture=AMD64&amp;UpdateManagementGroup=2&amp;IsDeviceRetailDemo=0&amp;HidOverGattReg=C%%3A%%5CWINDOWS%%5CSystem32%%5CDriverStore%%5CFileRepository%%5Chidbthle.inf_amd64_467f181075371c89%%5CMicrosoft.Bluetooth.Profiles.HidOverGatt.dll&amp;IsFlightingEnabled=0&amp;DchuIntelGrfxExists=1&amp;TelemetryLevel=1&amp;DefaultUserRegion=244&amp;DeferFeatureUpdatePeriodInDays=365&amp;Bios=Unknown&amp;WuClientVer=10.0.19041.1&amp;PausedFeatureStatus=1&amp;Steam=URL%%3Asteam%%20protocol&amp;Free=8to16&amp;OSVersion=10.0.19041.1&amp;DeviceFamily=Windows.Desktop</DeviceAttributes><CallerAttributes>E:Interactive=1&amp;IsSeeker=1&amp;Acquisition=1&amp;SheddingAware=1&amp;Id=Acquisition%%3BMicrosoft.WindowsStore_8wekyb3d8bbwe&amp;</CallerAttributes><Products/></ProductsParameters>"
-        "</parameters></SyncUpdates></s:Body></s:Envelope>",
-        exp_cookie, enc_cookie, wu_cat );
-
-    if (!app_install_http_request( L"POST",
-            L"https://fe3.delivery.mp.microsoft.com/ClientWebService/client.asmx",
-            L"application/soap+xml; charset=utf-8",
-            soap_body, (DWORD)strlen(soap_body), &resp, NULL ))
-    {
-        WARN( "FE3 SyncUpdates failed for %s\n", debugstr_w(product_id) );
-        free( soap_body );
-        return FALSE;
-    }
-    free( soap_body );
-
-    app_install_xml_unescape_all( resp );
+    free( resp );
+    resp = NULL;
 
     {
-        const char *ext_section = strstr( resp, "<ExtendedUpdateInfo>" );
+        struct fe3_xml_node *ext_node;
         struct fe3_candidate dep_cands[FE3_MAX_DEPS];
         DWORD cand_dep_count = 0;
 
-        memset( dep_cands, 0, sizeof(dep_cands) );
-        scan = resp;
-        while ((scan = strstr( scan, "<UpdateInfo>" )) != NULL)
+        if (!fe3_xml_find_descendant( doc, "UpdateInfo" ))
         {
-            const char *end = strstr( scan, "</UpdateInfo>" );
-            const char *sec;
-            if (!end) break;
-            sec = strstr( scan, "SecuredFragment" );
-            if (sec && sec < end)
+            struct fe3_xml_node *embedded = fe3_xml_parse_embedded( doc, "<UpdateInfo" );
+            if (embedded)
             {
-                const char *uid_p = strstr( scan, "UpdateID=\"" );
-                const char *rev_p = strstr( scan, "RevisionNumber=\"" );
-                const char *mon_p = strstr( scan, "PackageMoniker=\"" );
-                struct fe3_candidate cand;
-                BOOL ext_is_fw = FALSE;
+                fe3_xml_node_free( doc );
+                doc = embedded;
+            }
+        }
+        ext_node = fe3_xml_find_descendant( doc, "ExtendedUpdateInfo" );
+        memset( dep_cands, 0, sizeof(dep_cands) );
+        if (!fe3_xml_collect_descendants( doc, "UpdateInfo", &update_infos, &update_count, &update_cap ))
+        {
+            hr = E_OUTOFMEMORY;
+            goto done;
+        }
+        for (ui = 0; ui < update_count; ui++)
+        {
+            struct fe3_xml_node *info = update_infos[ui];
+            struct fe3_candidate cand;
+            BOOL ext_is_fw = FALSE;
+            const char *uid, *rev, *mon, *id_text, *appx;
+            const char *appx_fw;
 
-                memset( &cand, 0, sizeof(cand) );
-                if (uid_p && uid_p < end && rev_p && rev_p < end &&
-                    app_install_extract_between( uid_p, "UpdateID=\"", "\"", cand.update_id, sizeof(cand.update_id) ) &&
-                    app_install_extract_between( rev_p, "RevisionNumber=\"", "\"", cand.revision, sizeof(cand.revision) ))
+            if (!fe3_xml_find_descendant( info, "SecuredFragment" )) continue;
+            uid = fe3_xml_find_attr_recursive( info, "UpdateID" );
+            rev = fe3_xml_find_attr_recursive( info, "RevisionNumber" );
+            mon = fe3_xml_find_attr_recursive( info, "PackageMoniker" );
+            if (!uid || !*uid || !rev || !*rev) continue;
+
+            memset( &cand, 0, sizeof(cand) );
+            if (!fe3_copy_utf8_fixed( cand.update_id, sizeof(cand.update_id), uid ) ||
+                !fe3_copy_utf8_fixed( cand.revision, sizeof(cand.revision), rev ))
+                continue;
+            if (mon && *mon && !fe3_copy_utf8_fixed( cand.moniker, sizeof(cand.moniker), mon ))
+                continue;
+            id_text = fe3_xml_child_text( info, "ID" );
+            if (id_text && *id_text && !fe3_copy_utf8_fixed( cand.num_id, sizeof(cand.num_id), id_text ))
+                continue;
+
+            fe3_parse_moniker( &cand );
+            if (!fe3_parse_extended_files_node( ext_node, &cand, &ext_is_fw )) continue;
+
+            appx = fe3_xml_find_attr_recursive( info, "IsAppxFramework" );
+            appx_fw = appx && !stricmp( appx, "true" ) ? appx : NULL;
+            if (ext_is_fw || appx_fw ||
+                fe3_xml_subtree_contains_ci( info, "\"content.isFramework\":true" ))
+            {
+                cand.is_framework = TRUE;
+            }
+            else if (pfn_utf8 && pfn_utf8[0] && cand.pkg_family[0] && stricmp( cand.pkg_family, pfn_utf8 ))
+            {
+                cand.is_framework = TRUE;
+            }
+            else if (!strnicmp( cand.pkg_name, "Microsoft.WindowsAppRuntime.", 28 ) ||
+                     !strnicmp( cand.pkg_name, "Microsoft.VCLibs.", 17 ) ||
+                     !strnicmp( cand.pkg_name, "Microsoft.UI.Xaml.", 18 ) ||
+                     !strnicmp( cand.pkg_name, "Microsoft.NET.Native.", 21 ) ||
+                     !stricmp( cand.pkg_name, "Microsoft.Services.Store.Engagement" ))
+            {
+                if (!pfn_utf8 || !pfn_utf8[0] || stricmp( cand.pkg_family, pfn_utf8 ))
+                    cand.is_framework = TRUE;
+            }
+
+            if (cand.is_framework)
+            {
+                int ascore = fe3_arch_score_a( cand.arch );
+                if (ascore > 0 && cand.pkg_name[0])
                 {
-                    if (mon_p && mon_p < end)
-                        app_install_extract_between( mon_p, "PackageMoniker=\"", "\"", cand.moniker, sizeof(cand.moniker) );
-                    if (strstr( scan, "<ID>" ) && strstr( scan, "<ID>" ) < end)
-                        app_install_extract_between( scan, "<ID>", "</ID>", cand.num_id, sizeof(cand.num_id) );
-
-                    fe3_parse_moniker( &cand );
-                    if (!fe3_parse_extended_files( ext_section, &cand, &ext_is_fw ))
+                    DWORD idx;
+                    for (idx = 0; idx < cand_dep_count; idx++)
+                        if (!stricmp( dep_cands[idx].pkg_name, cand.pkg_name )) break;
+                    if (idx == cand_dep_count && cand_dep_count < FE3_MAX_DEPS)
                     {
-                        scan = end + 13;
-                        continue;
+                        dep_cands[cand_dep_count++] = cand;
                     }
-
-                    if (ext_is_fw ||
-                        fe3_substr_ci( scan, end, "IsAppxFramework=\"true\"" ) ||
-                        fe3_substr_ci( scan, end, "\"content.isFramework\":true" ))
+                    else if (idx < cand_dep_count)
                     {
-                        cand.is_framework = TRUE;
-                    }
-                    else if (pfn_utf8[0] && cand.pkg_family[0] && stricmp( cand.pkg_family, pfn_utf8 ))
-                    {
-                        cand.is_framework = TRUE;
-                    }
-                    else if (!strnicmp( cand.pkg_name, "Microsoft.WindowsAppRuntime.", 28 ) ||
-                             !strnicmp( cand.pkg_name, "Microsoft.VCLibs.", 17 ) ||
-                             !strnicmp( cand.pkg_name, "Microsoft.UI.Xaml.", 18 ) ||
-                             !strnicmp( cand.pkg_name, "Microsoft.NET.Native.", 21 ) ||
-                             !stricmp( cand.pkg_name, "Microsoft.Services.Store.Engagement" ))
-                    {
-                        if (!pfn_utf8[0] || stricmp( cand.pkg_family, pfn_utf8 ))
-                            cand.is_framework = TRUE;
-                    }
-
-                    if (cand.is_framework)
-                    {
-                        int ascore = fe3_arch_score_a( cand.arch );
-                        if (ascore > 0 && cand.pkg_name[0])
+                        int cur_ascore = fe3_arch_score_a( dep_cands[idx].arch );
+                        if (ascore > cur_ascore ||
+                            (ascore == cur_ascore && fe3_cmp_ver( cand.ver, dep_cands[idx].ver ) > 0))
                         {
-                            DWORD idx;
-                            for (idx = 0; idx < cand_dep_count; idx++)
-                                if (!stricmp( dep_cands[idx].pkg_name, cand.pkg_name )) break;
-                            if (idx == cand_dep_count && cand_dep_count < FE3_MAX_DEPS)
-                            {
-                                dep_cands[cand_dep_count++] = cand;
-                            }
-                            else if (idx < cand_dep_count)
-                            {
-                                int cur_ascore = fe3_arch_score_a( dep_cands[idx].arch );
-                                if (ascore > cur_ascore ||
-                                    (ascore == cur_ascore && fe3_cmp_ver( cand.ver, dep_cands[idx].ver ) > 0))
-                                {
-                                    dep_cands[idx] = cand;
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        int ascore = cand.is_bundle ? 4 : fe3_arch_score_a( cand.arch );
-                        if (ascore > 0 &&
-                            (!have_main || ascore > main_score ||
-                             (ascore == main_score && fe3_cmp_ver( cand.ver, main_out->ver ) > 0)))
-                        {
-                            *main_out = cand;
-                            main_score = ascore;
-                            have_main = TRUE;
+                            dep_cands[idx] = cand;
                         }
                     }
                 }
             }
-            scan = end + 13;
+            else
+            {
+                int ascore = cand.is_bundle ? 4 : fe3_arch_score_a( cand.arch );
+                if (ascore > 0 &&
+                    (!have_main || ascore > main_score ||
+                     (ascore == main_score && fe3_cmp_ver( cand.ver, main_out->ver ) > 0)))
+                {
+                    *main_out = cand;
+                    main_score = ascore;
+                    have_main = TRUE;
+                }
+            }
         }
 
         for (i = 0; i < cand_dep_count; i++)
@@ -817,20 +1512,28 @@ static BOOL app_install_resolve_store_packages( const WCHAR *product_id, WCHAR *
                 all_needed[needed_deps++] = dep_cands[i];
         }
     }
-    free( resp );
-    resp = NULL;
+    fe3_xml_node_free( doc );
+    doc = NULL;
 
     if (!have_main)
     {
-        WARN( "FE3 SyncUpdates returned no compatible unencrypted main package for %s\n", debugstr_w(product_id) );
-        return FALSE;
+        WARN( "SyncUpdates returned no compatible unencrypted main package for %s\n", debugstr_w(product_id) );
+        hr = HRESULT_FROM_WIN32( ERROR_NOT_FOUND );
+        goto done;
     }
 
     all_needed[needed_deps] = *main_out;
-    if (!fe3_fetch_file_urls( all_needed, needed_deps + 1 ) || !all_needed[needed_deps].url[0])
+    hr = fe3_fetch_file_urls( &cfg, all_needed, needed_deps + 1 );
+    if (FAILED(hr))
     {
-        WARN( "FE3 GetExtendedUpdateInfo2 returned no FileLocation Url for %s\n", debugstr_w(product_id) );
-        return FALSE;
+        WARN( "GetExtendedUpdateInfo2 failed for %s hr=0x%08lx\n", debugstr_w(product_id), hr );
+        goto done;
+    }
+    if (!all_needed[needed_deps].url[0])
+    {
+        WARN( "GetExtendedUpdateInfo2 returned no FileLocation Url for %s\n", debugstr_w(product_id) );
+        hr = HRESULT_FROM_WIN32( ERROR_NOT_FOUND );
+        goto done;
     }
 
     *main_out = all_needed[needed_deps];
@@ -839,12 +1542,30 @@ static BOOL app_install_resolve_store_packages( const WCHAR *product_id, WCHAR *
         if (all_needed[i].url[0])
             deps_out[(*dep_count_out)++] = all_needed[i];
         else
-            WARN( "FE3 GetExtendedUpdateInfo2 returned no Url for framework %s\n", debugstr_a(all_needed[i].moniker) );
+            WARN( "GetExtendedUpdateInfo2 returned no Url for framework %s\n", debugstr_a(all_needed[i].moniker) );
     }
 
     WARN( "Resolved Store product %s -> main=%s (%s) + %lu framework dep(s)\n",
           debugstr_w(product_id), debugstr_a(main_out->moniker), debugstr_w(main_out->url), *dep_count_out );
-    return TRUE;
+
+done:
+    free( resp );
+    fe3_xml_node_free( doc );
+    free( update_infos );
+    free( wu_cat );
+    free( pfn_utf8 );
+    free( enc_cookie );
+    free( exp_cookie );
+    free( clean_id );
+    free( base_url );
+    free( market_utf8 );
+    free( langs_utf8 );
+    free( clean_utf8 );
+    free( dc_url );
+    fe3_buf_free( &dc );
+    fe3_buf_free( &soap );
+    fe3_config_free( &cfg );
+    return hr;
 }
 
 static HRESULT app_install_download_file( struct app_install_item_impl *item, const WCHAR *url, const WCHAR *dest_path,
@@ -1212,10 +1933,13 @@ static HRESULT create_file_uri( IInspectable *uri_factory, const WCHAR *local_pa
 {
     WCHAR uri_str[MAX_PATH + 16];
     SIZE_T k;
+    int printed;
     HSTRING h_uri_str = NULL;
     HRESULT hr;
 
-    swprintf( uri_str, ARRAY_SIZE(uri_str), L"file:///%s", local_path );
+    printed = swprintf( uri_str, ARRAY_SIZE(uri_str), L"file:///%s", local_path );
+    if (printed < 0 || printed >= ARRAY_SIZE(uri_str))
+        return HRESULT_FROM_WIN32( ERROR_BUFFER_OVERFLOW );
     for (k = 8; uri_str[k]; k++) if (uri_str[k] == L'\\') uri_str[k] = L'/';
     WindowsCreateString( uri_str, lstrlenW(uri_str), &h_uri_str );
     /* IUriRuntimeClassFactory::CreateUri is vtable slot 6 */
@@ -1369,11 +2093,8 @@ DWORD WINAPI app_install_worker_proc( void *param )
     app_install_notify_item_change( item, FALSE );
 
     pfn[0] = 0;
-    if (!app_install_resolve_store_packages( prod_buf, pfn, ARRAY_SIZE(pfn), &main_pkg, deps, &dep_count ))
-    {
-        hr = HRESULT_FROM_WIN32( ERROR_FILE_NOT_FOUND );
-        goto failed;
-    }
+    hr = app_install_resolve_store_packages( prod_buf, pfn, ARRAY_SIZE(pfn), &main_pkg, deps, &dep_count );
+    if (FAILED(hr)) goto failed;
     if (pfn[0])
     {
         EnterCriticalSection( &app_install_cs );
@@ -1410,9 +2131,15 @@ DWORD WINAPI app_install_worker_proc( void *param )
     for (k = 0; k < dep_count; k++)
     {
         WCHAR fw_name[192];
+        int printed;
         fe3_sanitize_filename( deps[k].moniker[0] ? deps[k].moniker : deps[k].update_id, fw_name, ARRAY_SIZE(fw_name) );
         MultiByteToWideChar( CP_UTF8, 0, deps[k].file_ext[0] ? deps[k].file_ext : ".appx", -1, ext_w, ARRAY_SIZE(ext_w) );
-        swprintf( deps[k].local_path, ARRAY_SIZE(deps[k].local_path), L"%s\\%s%s", dir, fw_name, ext_w );
+        printed = swprintf( deps[k].local_path, ARRAY_SIZE(deps[k].local_path), L"%s\\%s%s", dir, fw_name, ext_w );
+        if (printed < 0 || printed >= ARRAY_SIZE(deps[k].local_path))
+        {
+            hr = HRESULT_FROM_WIN32( ERROR_BUFFER_OVERFLOW );
+            goto failed;
+        }
 
         hr = app_install_download_file( item, deps[k].url, deps[k].local_path, &batch_downloaded, batch_total );
         if (hr == HRESULT_FROM_WIN32( ERROR_CANCELLED )) goto canceled;
@@ -1432,7 +2159,14 @@ DWORD WINAPI app_install_worker_proc( void *param )
     if (!j) { lstrcpyW( safe_id, L"package" ); }
     else safe_id[j] = 0;
     MultiByteToWideChar( CP_UTF8, 0, main_pkg.file_ext[0] ? main_pkg.file_ext : ".msixbundle", -1, ext_w, ARRAY_SIZE(ext_w) );
-    swprintf( main_pkg.local_path, ARRAY_SIZE(main_pkg.local_path), L"%s\\%s%s", dir, safe_id, ext_w );
+    {
+        int printed = swprintf( main_pkg.local_path, ARRAY_SIZE(main_pkg.local_path), L"%s\\%s%s", dir, safe_id, ext_w );
+        if (printed < 0 || printed >= ARRAY_SIZE(main_pkg.local_path))
+        {
+            hr = HRESULT_FROM_WIN32( ERROR_BUFFER_OVERFLOW );
+            goto failed;
+        }
+    }
 
     hr = app_install_download_file( item, main_pkg.url, main_pkg.local_path, &batch_downloaded, batch_total );
     if (hr == HRESULT_FROM_WIN32( ERROR_CANCELLED )) goto canceled;

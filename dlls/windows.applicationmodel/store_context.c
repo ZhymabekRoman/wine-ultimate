@@ -1022,14 +1022,54 @@ static HRESULT WINAPI store_ctx_GetStoreProductForCurrentAppAsync( void *iface, 
     if (prod) store_product_Release( &prod->vtbl );
     return store_async_create( res, FALSE, FALSE, S_OK, op );
 }
+typedef BOOL (*package_index_enum_fn)( void *context, const WCHAR *full_name, const WCHAR *family_name,
+                                       const WCHAR *name, const WCHAR *display_name,
+                                       const WCHAR *root_path, BOOL is_framework );
+extern UINT package_index_enum( package_index_enum_fn callback, void *context );
+
+struct store_product_enum_ctx
+{
+    HSTRING *keys;
+    IInspectable **vals;
+    UINT32 max_count;
+    UINT32 count;
+};
+
+static BOOL store_product_from_index( void *context, const WCHAR *full_name, const WCHAR *family_name,
+                                      const WCHAR *name, const WCHAR *display_name,
+                                      const WCHAR *root_path, BOOL is_framework )
+{
+    struct store_product_enum_ctx *ctx = context;
+    const WCHAR *p = full_name, *id_str, *underscore;
+    WCHAR *title;
+    SIZE_T tlen;
+    struct store_product *prod;
+
+    (void)name;
+    (void)display_name;
+    (void)root_path;
+    if (is_framework || !p || !p[0]) return TRUE;
+    if (!wcsncmp( p, L"Microsoft.", 10 )) p += 10;
+    underscore = wcschr( p, L'_' );
+    tlen = underscore ? (SIZE_T)(underscore - p) : wcslen( p );
+    if (!tlen || ctx->count >= ctx->max_count) return ctx->count < ctx->max_count;
+    if (!(title = malloc( (tlen + 1) * sizeof(WCHAR) ))) return FALSE;
+    memcpy( title, p, tlen * sizeof(WCHAR) );
+    title[tlen] = 0;
+
+    id_str = (family_name && family_name[0]) ? family_name : full_name;
+    prod = store_product_create( id_str, title, title, L"Application" );
+    free( title );
+    if (!prod) return ctx->count < ctx->max_count;
+    WindowsCreateString( id_str, wcslen( id_str ), &ctx->keys[ctx->count] );
+    ctx->vals[ctx->count] = (IInspectable *)&prod->vtbl;
+    ctx->count++;
+    return ctx->count < ctx->max_count;
+}
+
 static void get_app_store_products( const WCHAR *req_id, HSTRING *keys, IInspectable **vals, UINT32 max_count, UINT32 *actual_count )
 {
-    static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
-    WCHAR subkey[512], name[MAX_PATH], family[MAX_PATH], title[MAX_PATH];
-    HKEY pkgs_key, key;
-    DWORD index = 0, name_len, type, size, framework;
     UINT32 count = 0;
-    SIZE_T r;
 
     if (req_id)
     {
@@ -1044,51 +1084,10 @@ static void get_app_store_products( const WCHAR *req_id, HSTRING *keys, IInspect
         return;
     }
 
-    for (r = 0; r < ARRAY_SIZE(roots) && count < max_count; r++)
     {
-        swprintf( subkey, ARRAY_SIZE(subkey), L"%s\\Packages", appmodel_reg_key );
-        if (RegOpenKeyExW( roots[r], subkey, 0, KEY_READ, &pkgs_key )) continue;
-
-        index = 0;
-        name_len = ARRAY_SIZE(name);
-        while (!RegEnumKeyExW( pkgs_key, index++, name, &name_len, NULL, NULL, NULL, NULL ) && count < max_count)
-        {
-            if (!RegOpenKeyExW( pkgs_key, name, 0, KEY_READ, &key ))
-            {
-                framework = 0;
-                size = sizeof(framework);
-                RegQueryValueExW( key, L"Framework", 0, &type, (BYTE *)&framework, &size );
-
-                if (!framework)
-                {
-                    WCHAR *underscore;
-                    const WCHAR *p = name;
-                    family[0] = 0;
-                    size = sizeof(family);
-                    RegQueryValueExW( key, L"PackageFamilyName", 0, &type, (BYTE *)family, &size );
-
-                    if (!wcsncmp( p, L"Microsoft.", 10 )) p += 10;
-                    lstrcpynW( title, p, ARRAY_SIZE(title) );
-                    underscore = wcschr( title, '_' );
-                    if (underscore) *underscore = 0;
-
-                    if (wcslen(title) > 0)
-                    {
-                        const WCHAR *id_str = family[0] ? family : name;
-                        struct store_product *prod = store_product_create( id_str, title, title, L"Application" );
-                        if (prod)
-                        {
-                            WindowsCreateString( id_str, wcslen(id_str), &keys[count] );
-                            vals[count] = (IInspectable *)&prod->vtbl;
-                            count++;
-                        }
-                    }
-                }
-                RegCloseKey( key );
-            }
-            name_len = ARRAY_SIZE(name);
-        }
-        RegCloseKey( pkgs_key );
+        struct store_product_enum_ctx ctx = { keys, vals, max_count, 0 };
+        package_index_enum( store_product_from_index, &ctx );
+        count = ctx.count;
     }
 
     if (!count)

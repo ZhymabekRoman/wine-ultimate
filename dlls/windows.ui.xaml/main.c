@@ -1003,11 +1003,21 @@ static HRESULT WINAPI cvs_set_Source( void *iface, void *value )
     if (impl->source) IInspectable_AddRef( impl->source );
     return S_OK;
 }
-static HRESULT WINAPI cvs_stub_zero( void *iface, void *a2, void *a3 )
+static HRESULT WINAPI cvs_stub_zero_ptr( void *iface, void **out )
 {
-    if (a3) *(void **)a3 = NULL;
-    else if (a2) *(void **)a2 = NULL;
+    if (!out) return E_POINTER;
+    *out = NULL;
     return S_OK;
+}
+static HRESULT WINAPI cvs_stub_zero_bool( void *iface, BYTE *out )
+{
+    if (!out) return E_POINTER;
+    *out = 0;
+    return S_OK;
+}
+static HRESULT WINAPI cvs_stub_notimpl( void *iface, ... )
+{
+    return E_NOTIMPL;
 }
 static HRESULT WINAPI cvs_stub_ok( void *iface )
 {
@@ -1024,13 +1034,13 @@ static const void *cvs_vtbl[] =
     cvs_GetTrustLevel,            /* 5 */
     cvs_get_Source,               /* 6: get_Source */
     cvs_set_Source,               /* 7: set_Source */
-    cvs_stub_zero,                /* 8: get_View */
-    cvs_stub_zero,                /* 9: get_IsSourceGrouped */
+    cvs_stub_zero_ptr,            /* 8: get_View */
+    cvs_stub_zero_bool,           /* 9: get_IsSourceGrouped */
     cvs_stub_ok,                  /* 10: set_IsSourceGrouped */
-    cvs_stub_zero,                /* 11: get_ItemsPath */
+    cvs_stub_zero_ptr,            /* 11: get_ItemsPath */
     cvs_stub_ok,                  /* 12: set_ItemsPath */
-    cvs_stub_zero, cvs_stub_zero, cvs_stub_zero, cvs_stub_zero, /* 13..16 */
-    cvs_stub_zero, cvs_stub_zero, cvs_stub_zero, cvs_stub_zero, /* 17..20 */
+    cvs_stub_notimpl, cvs_stub_notimpl, cvs_stub_notimpl, cvs_stub_notimpl, /* 13..16 */
+    cvs_stub_notimpl, cvs_stub_notimpl, cvs_stub_notimpl, cvs_stub_notimpl, /* 17..20 */
 };
 
 /* CollectionViewSource factory */
@@ -1115,10 +1125,10 @@ static const void *cvs_statics_vtbl[] =
     cvs_GetIids,
     cvs_GetRuntimeClassName,
     cvs_GetTrustLevel,
-    cvs_stub_zero, /* 6: get_SourceProperty */
-    cvs_stub_zero, /* 7: get_ViewProperty */
-    cvs_stub_zero, /* 8: get_IsSourceGroupedProperty */
-    cvs_stub_zero, /* 9: get_ItemsPathProperty */
+    cvs_stub_zero_ptr, /* 6: get_SourceProperty */
+    cvs_stub_zero_ptr, /* 7: get_ViewProperty */
+    cvs_stub_zero_ptr, /* 8: get_IsSourceGroupedProperty */
+    cvs_stub_zero_ptr, /* 9: get_ItemsPathProperty */
 };
 
 static struct cvs_factory_s cvs_factory_obj =
@@ -1381,8 +1391,8 @@ static const void *pp_vtbl[] =
     pp_GetRuntimeClassName,      /* 4 */
     pp_GetTrustLevel,            /* 5 */
     pp_get_Path,                 /* 6: get_Path */
-    cvs_stub_zero, cvs_stub_zero, cvs_stub_zero, cvs_stub_zero, /* 7..10 */
-    cvs_stub_zero, cvs_stub_zero, cvs_stub_zero, cvs_stub_zero, /* 11..14 */
+    cvs_stub_notimpl, cvs_stub_notimpl, cvs_stub_notimpl, cvs_stub_notimpl, /* 7..10 */
+    cvs_stub_notimpl, cvs_stub_notimpl, cvs_stub_notimpl, cvs_stub_notimpl, /* 11..14 */
 };
 
 /* PropertyPath factory */

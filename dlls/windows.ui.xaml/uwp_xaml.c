@@ -1207,6 +1207,22 @@ struct uwp_element *uwp_tls_provider_pop( const struct uwp_tls_prov_state *saved
  * call back through our own QueryInterface, so an unregistered sub-face
  * recursed sub_QI <-> from_any to stack overflow (WhatsApp MainWindow XBF
  * Connect on the Viewbox IViewbox face, whose vtbl had missed the map). */
+static const void *uwp_safe_vtbl( void *ptr )
+{
+    const void *vtbl = NULL;
+    if (!ptr || (ULONG_PTR)ptr < 0x10000) return NULL;
+    __TRY
+    {
+        vtbl = *(const void **)ptr;
+    }
+    __EXCEPT_ALL
+    {
+        vtbl = NULL;
+    }
+    __ENDTRY;
+    return vtbl;
+}
+
 static struct uwp_element *uwp_elem_from_tables( void *ptr )
 {
     struct uwp_element *el;
@@ -1226,7 +1242,7 @@ static struct uwp_element *uwp_elem_from_tables( void *ptr )
         ReleaseSRWLockShared( &g_all_uwp_elems_lock );
         return el;
     }
-    vtbl = *(const void **)ptr;
+    vtbl = uwp_safe_vtbl( ptr );
     {
         UINT32 slot = uwp_hash_ptr( ptr ) & (UWP_NEG_CACHE_SIZE - 1);
         if (g_neg_ptr_cache[slot].ptr == ptr &&
@@ -1241,25 +1257,74 @@ static struct uwp_element *uwp_elem_from_tables( void *ptr )
     return NULL;
 }
 
+static HRESULT uwp_safe_qi( void *ptr, REFIID iid, void **out )
+{
+    HRESULT hr = E_FAIL;
+    if (!ptr || !out) return E_POINTER;
+    *out = NULL;
+    __TRY
+    {
+        hr = IUnknown_QueryInterface( (IUnknown *)ptr, iid, out );
+    }
+    __EXCEPT_ALL
+    {
+        hr = E_FAIL;
+        *out = NULL;
+    }
+    __ENDTRY;
+    return hr;
+}
+
+static void uwp_safe_release( void *obj )
+{
+    if (!obj) return;
+    __TRY
+    {
+        IUnknown_Release( (IUnknown *)obj );
+    }
+    __EXCEPT_ALL
+    {
+        WARN( "uwp_safe_release: %p faulted 0x%08lx\n", obj, (unsigned long)GetExceptionCode() );
+    }
+    __ENDTRY;
+}
+
 struct uwp_element *uwp_elem_from_any( void *ptr )
 {
     struct uwp_element *el;
     const void *vtbl;
     void *self_iface = NULL;
     void *inner = NULL;
+    BOOL is_com = FALSE;
     if (!ptr || (ULONG_PTR)ptr < 0x10000) return NULL;
 
+    vtbl = uwp_safe_vtbl( ptr );
     el = uwp_elem_from_tables( ptr );
     if (el) return el;
+
+    /* Resolve by COM IUnknown identity first: any interface pointer of the
+     * same object normalizes to the canonical identity registered for the
+     * element, outer or provider_inst.  SEH-guarded so a non-COM pointer
+     * cannot crash the probe. */
+    {
+        void *iunk = NULL;
+        if (SUCCEEDED(uwp_safe_qi( ptr, &IID_IUnknown, &iunk )) && iunk)
+        {
+            is_com = TRUE;
+            el = uwp_elem_lookup_direct( iunk );
+            uwp_safe_release( iunk );
+            if (el) return el;
+        }
+    }
 
     /* .NET Native hands us __ComObject RCWs that answer QI from their own
      * projection table (only IUnknown): unwrap get_Inner (slot 6) /
      * get_InnerIUnknown (slot 7) to reach our CCW face, then resolve that.
      * Only when the SELF identity QI failed (i.e. ptr is a foreign RCW). */
-    if (SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)ptr, &IID_UWP_ELEM_SELF, &self_iface )) && self_iface)
+    if (SUCCEEDED(uwp_safe_qi( ptr, &IID_UWP_ELEM_SELF, &self_iface )) && self_iface)
     {
         el = uwp_elem_lookup_direct( self_iface );
-        IUnknown_Release( (IUnknown *)self_iface );
+        uwp_safe_release( self_iface );
         if (el) return el;
     }
     if (ptr != uwp_get_app_outer())
@@ -1270,24 +1335,24 @@ struct uwp_element *uwp_elem_from_any( void *ptr )
         HSTRING hcls = NULL;
         HRESULT cls_hr;
         /* Boxed primitive PropertyValues and ResourceDictionaries are never UIElements; do not probe vtbl[6]/[7] on them */
-        if ((SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)ptr, &IID_IPropertyValue_g, &pv_iface )) && pv_iface) ||
-            (SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)ptr, &IID_IResourceDictionary_UWP, &pv_iface )) && pv_iface) ||
-            (SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)ptr, &IID_IResourceDictionary_WinUI, &pv_iface )) && pv_iface))
+        if ((SUCCEEDED(uwp_safe_qi( ptr, &IID_IPropertyValue_g, &pv_iface )) && pv_iface) ||
+            (SUCCEEDED(uwp_safe_qi( ptr, &IID_IResourceDictionary_UWP, &pv_iface )) && pv_iface) ||
+            (SUCCEEDED(uwp_safe_qi( ptr, &IID_IResourceDictionary_WinUI, &pv_iface )) && pv_iface))
         {
-            IUnknown_Release( (IUnknown *)pv_iface );
+            uwp_safe_release( pv_iface );
             uwp_neg_cache_store( ptr, vtbl );
             return NULL;
         }
         /* If ptr answers IUIElement, resolve directly via IID_UWP_ELEM_SELF or table without probing vtbl[6] */
-        if (SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)ptr, &IID_IUIElement_UWP, &ui_iface )) && ui_iface)
+        if (SUCCEEDED(uwp_safe_qi( ptr, &IID_IUIElement_UWP, &ui_iface )) && ui_iface)
         {
             el = uwp_elem_lookup_direct( ui_iface );
-            if (!el && SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)ui_iface, &IID_UWP_ELEM_SELF, &self_iface )) && self_iface)
+            if (!el && SUCCEEDED(uwp_safe_qi( ui_iface, &IID_UWP_ELEM_SELF, &self_iface )) && self_iface)
             {
                 el = uwp_elem_lookup_direct( self_iface );
-                IUnknown_Release( (IUnknown *)self_iface );
+                uwp_safe_release( self_iface );
             }
-            IUnknown_Release( (IUnknown *)ui_iface );
+            uwp_safe_release( ui_iface );
             if (el) return el;
         }
         /* Only probe MCG __ComObject get_Inner (vtbl[6]/[7]) if GetRuntimeClassName is not implemented */
@@ -1305,7 +1370,7 @@ struct uwp_element *uwp_elem_from_any( void *ptr )
         {
             if (hcls) WindowsDeleteString( hcls );
         }
-        else
+        else if (is_com)
         {
             __TRY
             {
@@ -1326,16 +1391,16 @@ struct uwp_element *uwp_elem_from_any( void *ptr )
                 /* Validate: trust inner only when it answers our identity IID
                  * (slot 6 on native objects is an arbitrary property getter). */
                 void *id = NULL;
-                if (FAILED(IUnknown_QueryInterface( (IUnknown *)inner, &IID_UWP_ELEM_SELF, &id )) || !id)
+                if (FAILED(uwp_safe_qi( inner, &IID_UWP_ELEM_SELF, &id )) || !id)
                 {
-                    IUnknown_Release( (IUnknown *)inner );
+                    uwp_safe_release( inner );
                 }
                 else
                 {
                     el = uwp_elem_lookup_direct( id );
-                    IUnknown_Release( (IUnknown *)id );
+                    uwp_safe_release( id );
                     if (!el) el = uwp_elem_lookup_direct( inner );
-                    IUnknown_Release( (IUnknown *)inner );
+                    uwp_safe_release( inner );
                     if (el) return el;
                 }
             }
@@ -1344,7 +1409,7 @@ struct uwp_element *uwp_elem_from_any( void *ptr )
     /* Fallback: Try QI for IID_IDependencyObject_UWP to unwrap MCG RCW/CCW */
     {
         void *do_iface = NULL;
-        if (SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)ptr, &IID_IDependencyObject_UWP, &do_iface )) && do_iface)
+        if (SUCCEEDED(uwp_safe_qi( ptr, &IID_IDependencyObject_UWP, &do_iface )) && do_iface)
         {
             int k;
             el = uwp_elem_lookup_direct( do_iface );
@@ -1354,13 +1419,13 @@ struct uwp_element *uwp_elem_from_any( void *ptr )
                 void *cand = NULL;
                 static const GUID *iids[5] = { &IID_UWP_ELEM_SELF, &IID_IUIElement_UWP,
                     &IID_IFrameworkElement_UWP, &IID_IControl_UWP, &IID_IColumnDefinition_UWP };
-                if (SUCCEEDED(IUnknown_QueryInterface( (IUnknown *)do_iface, iids[k], &cand )) && cand)
+                if (SUCCEEDED(uwp_safe_qi( do_iface, iids[k], &cand )) && cand)
                 {
                     el = uwp_elem_lookup_direct( cand );
-                    IUnknown_Release( (IUnknown *)cand );
+                    uwp_safe_release( cand );
                 }
             }
-            IUnknown_Release( (IUnknown *)do_iface );
+            uwp_safe_release( do_iface );
             if (el) return el;
             TRACE( "uwp_elem_from_any: MISS ptr=%p do_iface=%p cnt=%d\n", ptr, do_iface, g_all_uwp_elem_cnt );
         }
@@ -1369,22 +1434,113 @@ struct uwp_element *uwp_elem_from_any( void *ptr )
     return NULL;
 }
 
-HWND g_island_hwnds[16];
-int g_island_hwnd_cnt = 0;
+static HWND *g_island_hwnds = NULL;
+static int g_island_hwnd_cnt = 0;
+static int g_island_hwnd_cap = 0;
+static SRWLOCK g_island_hwnds_lock = SRWLOCK_INIT;
+
+void uwp_island_hwnd_add( HWND hwnd )
+{
+    int i;
+
+    if (!hwnd) return;
+    AcquireSRWLockExclusive( &g_island_hwnds_lock );
+    for (i = 0; i < g_island_hwnd_cnt; i++)
+    {
+        if (g_island_hwnds[i] == hwnd)
+        {
+            ReleaseSRWLockExclusive( &g_island_hwnds_lock );
+            return;
+        }
+    }
+    if (g_island_hwnd_cnt >= g_island_hwnd_cap)
+    {
+        int ncap = g_island_hwnd_cap ? g_island_hwnd_cap * 2 : 8;
+        HWND *ni = realloc( g_island_hwnds, (size_t)ncap * sizeof(*ni) );
+        if (!ni)
+        {
+            ReleaseSRWLockExclusive( &g_island_hwnds_lock );
+            WARN( "uwp_island_hwnd_add: allocation failed for %p\n", hwnd );
+            return;
+        }
+        g_island_hwnds = ni;
+        g_island_hwnd_cap = ncap;
+    }
+    g_island_hwnds[g_island_hwnd_cnt++] = hwnd;
+    ReleaseSRWLockExclusive( &g_island_hwnds_lock );
+}
+
+void uwp_island_hwnd_remove( HWND hwnd )
+{
+    int i;
+
+    if (!hwnd) return;
+    AcquireSRWLockExclusive( &g_island_hwnds_lock );
+    for (i = 0; i < g_island_hwnd_cnt; i++)
+    {
+        if (g_island_hwnds[i] == hwnd)
+        {
+            if (i + 1 < g_island_hwnd_cnt)
+                memmove( &g_island_hwnds[i], &g_island_hwnds[i + 1],
+                         (size_t)(g_island_hwnd_cnt - i - 1) * sizeof(*g_island_hwnds) );
+            g_island_hwnd_cnt--;
+            break;
+        }
+    }
+    ReleaseSRWLockExclusive( &g_island_hwnds_lock );
+}
+
+HWND uwp_island_first_hwnd( void )
+{
+    HWND hwnd = NULL;
+
+    AcquireSRWLockShared( &g_island_hwnds_lock );
+    if (g_island_hwnd_cnt > 0) hwnd = g_island_hwnds[0];
+    ReleaseSRWLockShared( &g_island_hwnds_lock );
+    return hwnd;
+}
+
+int uwp_island_hwnd_snapshot( HWND **out )
+{
+    HWND *copy = NULL;
+    int n = 0;
+
+    if (!out) return 0;
+    *out = NULL;
+    AcquireSRWLockShared( &g_island_hwnds_lock );
+    n = g_island_hwnd_cnt;
+    if (n > 0)
+    {
+        copy = malloc( (size_t)n * sizeof(*copy) );
+        if (copy)
+            memcpy( copy, g_island_hwnds, (size_t)n * sizeof(*copy) );
+        else
+            n = 0;
+    }
+    ReleaseSRWLockShared( &g_island_hwnds_lock );
+    *out = copy;
+    return n;
+}
 
 void uwp_invalidate_paint_only( void )
 {
+    HWND *list = NULL;
+    int cnt;
+
     g_paint_dirty = TRUE;
-    if (g_island_hwnd_cnt > 0)
+    cnt = uwp_island_hwnd_snapshot( &list );
+    if (cnt > 0)
     {
         int i;
-        for (i = 0; i < g_island_hwnd_cnt; i++)
+        for (i = 0; i < cnt; i++)
         {
-            if (g_island_hwnds[i] && IsWindow( g_island_hwnds[i] ) && IsWindowVisible( g_island_hwnds[i] ))
-                InvalidateRect( g_island_hwnds[i], NULL, FALSE );
+            if (list[i] && IsWindow( list[i] ) && IsWindowVisible( list[i] ))
+                InvalidateRect( list[i], NULL, FALSE );
         }
+        free( list );
         return;
     }
+    free( list );
     {
         HWND top = xaml_find_core_window();
         xaml_mark_window_dirty();
