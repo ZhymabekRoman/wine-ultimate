@@ -21,4 +21,8 @@ SOURCES = \
 	storage_search.c \
 	streams.c \
 	streams_buffer.c \
+	streams_data_reader.c \
+	streams_data_writer.c \
+	streams_in_memory_stream.c \
+	streams_reference.c \
 	unixlib.c
