@@ -962,7 +962,8 @@ const WCHAR *xbf_bprop_to_name( WORD pid )
     case XBF_PROP_CONTENT:
     case XBF_PROP_USERCONTROL_CONTENT:
     case XBF_PROP_FLYOUT_CONTENT:
-    case XBF_PROP_SPLITVIEW_CONTENT: return L"Content";
+    case XBF_PROP_SPLITVIEW_CONTENT:
+    case XBF_PROP_CONTENTPRESENTER_CONTENT: return L"Content";
     case XBF_PROP_SPLITVIEW_PANE: return L"Pane";
     case XBF_PROP_FONTICON_GLYPH: return L"Glyph";
     case XBF_PROP_TOGGLE_BUTTON_IS_CHECKED:

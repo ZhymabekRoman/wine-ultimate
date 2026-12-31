@@ -1327,6 +1327,7 @@ static void xbf_apply_known_text_and_control_prop( struct xbf_ctx *ctx, struct u
     switch (pid)
     {
     case XBF_PROP_CONTENT:
+    case XBF_PROP_CONTENTPRESENTER_CONTENT:
     case XBF_PROP_FONTICON_GLYPH:
     case XBF_PROP_TEXTBLOCK_TEXT:
     case XBF_PROP_RUN_TEXT:

@@ -899,7 +899,10 @@ static void uwp_sync_struct_tpl_props( struct uwp_element *owner, struct uwp_ele
             const struct uwp_tpl_binding_entry *tb = &node->style_anim->tpl_bindings[bi];
             int sid = tb->src_id, tid = tb->target_id;
             if (sid == UWP_DPID_Content &&
-                (tid == UWP_DPID_Content || tb->target_pid == XBF_PROP_CONTENT || node_cp))
+                (tid == UWP_DPID_Content || tid == UWP_DPID_Text ||
+                 tb->target_pid == XBF_PROP_CONTENT ||
+                 tb->target_pid == XBF_PROP_TEXTBLOCK_TEXT ||
+                 tb->target_pid == XBF_PROP_CONTENTPRESENTER_CONTENT || node_cp))
             {
                 if (owner->content)
                     uwp_apply_one_tpl_binding( owner, node, tb, owner->content );
@@ -944,6 +947,29 @@ static void uwp_sync_struct_tpl_props( struct uwp_element *owner, struct uwp_ele
                 node->h_align = owner->h_content_align;
             else if (sid == UWP_DPID_VerticalContentAlignment && owner->has_v_content_align)
                 node->v_align = owner->v_content_align;
+            else if (tb->src_prop[0])
+            {
+                IInspectable *srcv = NULL;
+                int di;
+                if (owner->dp_store)
+                {
+                    for (di = 0; di < owner->dp_cnt; di++)
+                    {
+                        const WCHAR *sdn = xaml_dp_get_name( owner->dp_store[di].dp );
+                        int sdid;
+                        if (!sdn || !sdn[0]) continue;
+                        sdid = uwp_dp_name_id( sdn );
+                        if ((sid != UWP_DPID_NONE && sid == sdid) ||
+                            uwp_prop_name_equal( tb->src_prop, sdn ))
+                        {
+                            srcv = owner->dp_store[di].value;
+                            break;
+                        }
+                    }
+                }
+                if (srcv)
+                    uwp_apply_one_tpl_binding( owner, node, tb, srcv );
+            }
         }
     }
     if (node->content)
@@ -1517,6 +1543,7 @@ static void uwp_setval_apply_control_dp( struct uwp_element *impl, const WCHAR *
         boolean bv = FALSE;
         if (!val) impl->is_checked = 0;
         else if (uwp_unbox_bool( val, &bv )) impl->is_checked = bv ? 1 : 0;
+        uwp_vsm_sync_control_state( impl );
         uwp_invalidate_window();
     }
     else if (impl->kind == UWP_KIND_POPUP)

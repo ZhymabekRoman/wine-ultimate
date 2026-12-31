@@ -174,6 +174,7 @@ struct uwp_vsm_state
     struct uwp_vsm_setter *setters;
     int setter_cnt;
     int setter_cap;
+    IInspectable *storyboard;   /* VisualState.Storyboard (ref held) */
 };
 
 struct uwp_vsm_group
@@ -346,6 +347,7 @@ void uwp_apply_style_entry( struct xbf_ctx *ctx, struct uwp_element *el,
 struct uwp_vsm_group *uwp_vsm_add_group( struct uwp_element *el, const WCHAR *name );
 struct uwp_vsm_state *uwp_vsm_add_state( struct uwp_vsm_group *g, const WCHAR *name );
 BOOL uwp_vsm_goto_state_on_tree( struct uwp_element *el, const WCHAR *state_name );
+void uwp_vsm_sync_control_state( struct uwp_element *el );
 BOOL uwp_vsm_leave_state_on_tree( struct uwp_element *el, const WCHAR *state_name );
 void uwp_vsm_evaluate_tree( struct uwp_element *el, double win_w, double win_h );
 void uwp_vsm_invalidate_eval_chain( struct uwp_element *el );

@@ -1736,6 +1736,23 @@ HRESULT WINAPI uwp_sub_QueryInterface( IInspectable *iface, REFIID iid, void **o
         InterlockedIncrement( &impl->ref );
         return S_OK;
     }
+    /* Collection sub-faces (IVector/IVectorView/IIterable/IObservableVector)
+     * must answer IUnknown/IInspectable with the same face pointer: RCW/COM
+     * wrappers take that identity pointer and call the collection methods
+     * through its vtable, so returning the shared nondelegating face made
+     * Pivot.Items IVector -> GetAt land on the noop table and return null. */
+    if ((IsEqualGUID( iid, &IID_IUnknown ) || IsEqualGUID( iid, &IID_IInspectable )) &&
+        !(impl->outer && *(void **)impl->outer) &&
+        (iface == &impl->IVector_iface || iface == &impl->IVectorView_iface ||
+         iface == &impl->IIterable_iface || iface == &impl->IObservableVector_iface))
+    {
+        if (!out) return E_POINTER;
+        *out = iface;
+        InterlockedIncrement( &impl->ref );
+        xaml_dispatch_stats.xaml_qi_calls++;
+        xaml_dispatch_stats.xaml_qi_inline_hits++;
+        return S_OK;
+    }
     {
         static __thread struct uwp_element *s_qi_outer_elem = NULL;
         if (impl->outer && *(void **)impl->outer && s_qi_outer_elem != impl)

@@ -409,6 +409,7 @@ void uwp_toggle_button_set_checked( struct uwp_element *btn, int checked, BOOL f
         }
         if (boxed) IInspectable_Release( boxed );
     }
+    uwp_vsm_sync_control_state( btn );
     g_layout_dirty = TRUE;
     uwp_invalidate_window();
 }

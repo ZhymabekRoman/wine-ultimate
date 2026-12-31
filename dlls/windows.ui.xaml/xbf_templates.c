@@ -80,7 +80,24 @@ static BOOL xbf_exec_defer_substream( struct xbf_sub_state *st, DWORD cur_rel_of
         if (!ctx->rd_only)
         {
             BOOL has_root_slot = (ctx->root_el != NULL || ctx->root_comp != NULL);
-            xbf_exec_substream( st->ec, (int)def_sub, has_root_slot, NULL, st->active_rd_el, (st->sub_idx == 0) );
+            BOOL vsm_collect = (st->sub_idx == 0);
+            struct uwp_element *vsm_root = NULL;
+
+            /* ControlTemplate VSM substreams (sub_idx > 0) previously ran with
+             * ctx->root_el NULL and vsm_collect FALSE, so template VSM groups
+             * (CheckStates/CommonStates and adaptive triggers) were instantiated
+             * as inert elements and never attached to the template root.  Use
+             * the template's first created element as the VSM scope root. */
+            if (st->sub_idx > 0 && !ctx->root_el && st->ec->out_created && *st->ec->out_created)
+            {
+                vsm_root = *st->ec->out_created;
+                if (!vsm_root->rd_bucket) vsm_root->rd_bucket = ctx->target_rd;
+                ctx->root_el = vsm_root;
+                has_root_slot = TRUE;
+                vsm_collect = TRUE;
+            }
+            xbf_exec_substream( st->ec, (int)def_sub, has_root_slot, NULL, st->active_rd_el, vsm_collect );
+            if (vsm_root) ctx->root_el = NULL;
         }
         else if (st->ec->sub_done && def_sub < st->ec->hdr->sub_cnt)
             st->ec->sub_done[def_sub] = TRUE;

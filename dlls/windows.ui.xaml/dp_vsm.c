@@ -813,6 +813,18 @@ static void uwp_vsm_transition_group( struct uwp_element *scope, struct uwp_vsm_
         lstrcpynW( grp->current_state, new_st->name, ARRAY_SIZE(grp->current_state) );
         for (k = 0; k < new_st->setter_cnt; k++)
             uwp_vsm_apply_setter( scope, grp, &new_st->setters[k] );
+        if (new_st->storyboard)
+        {
+            struct uwp_element *sb_el = uwp_elem_from_any( new_st->storyboard );
+            if (sb_el && sb_el->events && sb_el->events->storyboard_completed_reg.count)
+            {
+                TRACE( "VSM state '%s' firing Storyboard.Completed (%u handlers)\n",
+                       debugstr_w(new_st->name),
+                       sb_el->events->storyboard_completed_reg.count );
+                uwp_fire_event_registry( &sb_el->events->storyboard_completed_reg,
+                                         new_st->storyboard, NULL, "Storyboard.Completed" );
+            }
+        }
         TRACE( "VSM group '%s' on %s (%s) -> state '%s' (%d setters)\n",
                debugstr_w(grp->name), debugstr_w(scope->class_name), debugstr_w(scope->name),
                debugstr_w(new_st->name), new_st->setter_cnt );
@@ -985,6 +997,80 @@ BOOL uwp_vsm_goto_state_on_tree( struct uwp_element *el, const WCHAR *state_name
         }
     }
     return found;
+}
+
+static void uwp_vsm_sync_control_state_walk( struct uwp_element *el, BOOL checked, int depth )
+{
+    int g, s, target;
+    unsigned int k;
+
+    if (!el || depth > 24) return;
+    for (g = 0; g < el->vsm_group_cnt; g++)
+    {
+        struct uwp_vsm_group *grp = &el->vsm_groups[g];
+        BOOL is_check_group = FALSE;
+        BOOL has_trigger = FALSE;
+
+        for (s = 0; s < grp->state_cnt; s++)
+        {
+            const WCHAR *sn = grp->states[s].name;
+            if (uwp_wstr_equal( sn, L"Checked" ) || uwp_wstr_equal( sn, L"Unchecked" ) ||
+                uwp_wstr_equal( sn, L"Indeterminate" ) ||
+                uwp_wstr_prefix_equal( sn, L"CheckedPointer", 13 ) ||
+                uwp_wstr_prefix_equal( sn, L"CheckedPressed", 13 ) ||
+                uwp_wstr_prefix_equal( sn, L"CheckedDisabled", 14 ))
+                is_check_group = TRUE;
+            if (grp->states[s].has_trigger) has_trigger = TRUE;
+        }
+        if (!is_check_group || has_trigger) continue;
+
+        target = -1;
+        if (checked)
+        {
+            for (s = 0; s < grp->state_cnt; s++)
+                if (uwp_wstr_equal( grp->states[s].name, L"Checked" )) { target = s; break; }
+            if (target < 0)
+                for (s = 0; s < grp->state_cnt; s++)
+                    if (uwp_wstr_prefix_equal( grp->states[s].name, L"Checked", 7 )) { target = s; break; }
+        }
+        else
+        {
+            for (s = 0; s < grp->state_cnt; s++)
+                if (uwp_wstr_equal( grp->states[s].name, L"Unchecked" )) { target = s; break; }
+            if (target < 0)
+                for (s = 0; s < grp->state_cnt; s++)
+                    if (uwp_wstr_equal( grp->states[s].name, L"Normal" )) { target = s; break; }
+        }
+        if (target >= 0)
+            uwp_vsm_transition_group( el, grp, target );
+        else if (grp->active_state_idx >= 0 && grp->active_state_idx < grp->state_cnt &&
+                 uwp_wstr_prefix_equal( grp->states[grp->active_state_idx].name, L"Checked", 7 ))
+            uwp_vsm_transition_group( el, grp, -1 );
+    }
+    if (el->content)
+    {
+        struct uwp_element *ch = uwp_elem_from_any( el->content );
+        if (ch && ch != el)
+            uwp_vsm_sync_control_state_walk( ch, ch->is_checked == 1 ? TRUE : FALSE, depth + 1 );
+    }
+    if (el->children_coll)
+    {
+        struct uwp_vec_view *children = CONTAINING_RECORD( el->children_coll, struct uwp_vec_view, IInspectable_iface );
+        for (k = 0; k < children->count; k++)
+        {
+            struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
+            if (ch && ch != el)
+                uwp_vsm_sync_control_state_walk( ch, ch->is_checked == 1 ? TRUE : FALSE, depth + 1 );
+        }
+    }
+    if (el->template_root && el->template_root != el)
+        uwp_vsm_sync_control_state_walk( el->template_root, checked, depth + 1 );
+}
+
+void uwp_vsm_sync_control_state( struct uwp_element *el )
+{
+    if (!el) return;
+    uwp_vsm_sync_control_state_walk( el, el->is_checked == 1 ? TRUE : FALSE, 0 );
 }
 
 static HRESULT WINAPI vsm_GoToState( void *iface, void *ctrl, HSTRING state, boolean use_trans, boolean *ret )

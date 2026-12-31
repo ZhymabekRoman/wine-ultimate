@@ -409,6 +409,7 @@ static void uwp_gpu_paint_element_inner( ID3D11DeviceContext *ctx, struct uwp_el
     }
 
     if ((el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON) &&
+        !el->template_root &&
         !((el->data_context || (el->content && !uwp_elem_from_any( el->content ) && el->content_kind != UWP_CONTENT_TEXT)) &&
           !(el->content && uwp_elem_from_any( el->content )) &&
           !el->template_root && !el->children_coll &&

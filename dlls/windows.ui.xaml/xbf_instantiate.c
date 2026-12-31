@@ -581,10 +581,16 @@ static void xbf_exec_init_sv_kind( struct xbf_ctx *ctx, BYTE op, WORD tid,
         sv->kind = UWP_RD_DOUBLE;
         sv->dval = num_init;
     }
-    else if (tid == XBF_TYPE_GRID_LENGTH)
+    else if (tid == XBF_TYPE_GRID_LENGTH || tid == XBF_TYPE_GRID_LENGTH_A)
     {
         sv->kind = UWP_RD_DOUBLE;
-        sv->dval = (vt_init == 0x07) ? vec4_init[1] : num_init;
+        if (vt_init == 0x07) sv->dval = vec4_init[1];
+        else if (sbuf_init[0])
+        {
+            WCHAR *ep = NULL;
+            sv->dval = wcstod( sbuf_init, &ep );
+        }
+        else sv->dval = num_init;
     }
     else if (tid == XBF_TYPE_THICKNESS)
     {
@@ -957,7 +963,8 @@ BOOL xbf_exec_push_object( struct xbf_sub_state *st, BYTE op, DWORD cur_rel_off 
               tid == XBF_TYPE_STYLE || tid == XBF_TYPE_SETTER_A || tid == XBF_TYPE_SETTER_B ||
               tid == XBF_TYPE_DOUBLE || tid == XBF_TYPE_INT32 || tid == XBF_TYPE_STRING ||
               tid == XBF_TYPE_THICKNESS || tid == XBF_TYPE_CORNER_RADIUS || tid == XBF_TYPE_FONT_FAMILY ||
-              tid == XBF_TYPE_COLUMN_DEFINITION || tid == XBF_TYPE_GRID_LENGTH))
+              tid == XBF_TYPE_COLUMN_DEFINITION || tid == XBF_TYPE_GRID_LENGTH ||
+              tid == XBF_TYPE_GRID_LENGTH_A))
     {
         is_lightweight = TRUE;
     }
@@ -1511,7 +1518,8 @@ static void xbf_exec_add_child( struct xbf_sub_state *st )
     }
     if (!handled_custom && child_raw && parent_el &&
         (pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
-         pid == XBF_PROP_FLYOUT_CONTENT || pid == XBF_PROP_SPLITVIEW_CONTENT) &&
+         pid == XBF_PROP_FLYOUT_CONTENT || pid == XBF_PROP_SPLITVIEW_CONTENT ||
+         pid == XBF_PROP_CONTENTPRESENTER_CONTENT) &&
         !parent_el->content)
     {
         parent_el->content = child_raw;
@@ -1563,6 +1571,24 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
         return;
     }
     if (!parent_el && !parent_raw) return;
+
+    if (parent_el && (parent_el->class_flags2 & UWP_CF2_VISUAL_STATE) &&
+        pid == XBF_PROP_VISUAL_STATE_STORYBOARD && child_raw &&
+        (st->sub_idx == 0 || st->vsm_collect) &&
+        ctx->root_el && ctx->root_el->vsm_group_cnt > 0)
+    {
+        struct uwp_vsm_group *vgrp = &ctx->root_el->vsm_groups[ctx->root_el->vsm_group_cnt - 1];
+        if (vgrp->state_cnt > 0)
+        {
+            struct uwp_vsm_state *vst = &vgrp->states[vgrp->state_cnt - 1];
+            if (vst->storyboard != child_raw)
+            {
+                if (vst->storyboard) IInspectable_Release( vst->storyboard );
+                vst->storyboard = child_raw;
+                IInspectable_AddRef( vst->storyboard );
+            }
+        }
+    }
 
     TRACE( "xbf_exec_set_obj_prop pid=%#x parent=%s (%s) child=%s raw=%p known=%d\n",
            pid, parent_el ? debugstr_w( parent_el->class_name ) : "(raw-only)",
@@ -1850,6 +1876,7 @@ static void xbf_exec_set_obj_prop( struct xbf_sub_state *st, WORD pid )
             uwp_wstr_equal( pname_fb, L"ContentTransitions" ));
         if ((pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
              pid == XBF_PROP_FLYOUT_CONTENT || pid == XBF_PROP_SPLITVIEW_CONTENT ||
+             pid == XBF_PROP_CONTENTPRESENTER_CONTENT ||
              pid == XBF_PROP_BORDER_CHILD || pid == XBF_PROP_RENDER_TRANSFORM_ORIGIN ||
              pid == XBF_PROP_POPUP_CHILD ||
              (!(pid & 0x8000) && !is_non_content_prop && !parent_el->content &&
@@ -1923,15 +1950,33 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
                         WCHAR pv_str[512] = {0};
                         if (uwp_unbox_string( provided, pv_str, ARRAY_SIZE(pv_str) ))
                         {
-                            if (pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
+                            if (pid == XBF_PROP_FRAMEWORKELEMENT_TAG || pname_id == UWP_DPID_Tag)
+                            {
+                                IInspectable *boxed = box_string_value( pv_str );
+                                TRACE( "Tag markup extension on %s (%s) -> %s\n",
+                                       debugstr_w(target_el->class_name), debugstr_w(target_el->name),
+                                       debugstr_w(pv_str) );
+                                if (boxed)
+                                {
+                                    if (target_el->tag) IInspectable_Release( target_el->tag );
+                                    target_el->tag = boxed;
+                                    uwp_sync_all_template_presenters( target_el );
+                                    g_layout_dirty = TRUE;
+                                    uwp_invalidate_window();
+                                }
+                            }
+                            else if (pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
                                 pid == XBF_PROP_FLYOUT_CONTENT ||
+                                pid == XBF_PROP_CONTENTPRESENTER_CONTENT ||
                                 pid == XBF_PROP_TEXTBLOCK_TEXT || pid == XBF_PROP_RUN_TEXT ||
                                 pid == XBF_PROP_FONTICON_GLYPH ||
                                 xbf_id_is_provided_text( pname_id ))
                             {
                                 uwp_elem_set_text( target_el, pv_str );
                                 if ((pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
-                                     pid == XBF_PROP_FLYOUT_CONTENT || pname_id == UWP_DPID_Content) &&
+                                     pid == XBF_PROP_FLYOUT_CONTENT ||
+                                     pid == XBF_PROP_CONTENTPRESENTER_CONTENT ||
+                                     pname_id == UWP_DPID_Content) &&
                                     !target_el->content)
                                 {
                                     target_el->content = provided;
@@ -1941,7 +1986,9 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
                             }
                         }
                         else if ((pid == XBF_PROP_CONTENT || pid == XBF_PROP_USERCONTROL_CONTENT ||
-                                  pid == XBF_PROP_FLYOUT_CONTENT || pname_id == UWP_DPID_Content) &&
+                                  pid == XBF_PROP_FLYOUT_CONTENT ||
+                                  pid == XBF_PROP_CONTENTPRESENTER_CONTENT ||
+                                  pname_id == UWP_DPID_Content) &&
                                  !target_el->content)
                         {
                             struct uwp_element *cel = uwp_elem_from_any( provided );
@@ -1966,7 +2013,8 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
         case XBF_PROP_ITEMS_CONTROL_ITEMS_SOURCE: dp_name = L"ItemsSource"; break;
         case XBF_PROP_CONTENT:
         case XBF_PROP_USERCONTROL_CONTENT:
-        case XBF_PROP_FLYOUT_CONTENT: dp_name = L"Content"; break;
+        case XBF_PROP_FLYOUT_CONTENT:
+        case XBF_PROP_CONTENTPRESENTER_CONTENT: dp_name = L"Content"; break;
         case XBF_PROP_TEXTBLOCK_TEXT:
         case XBF_PROP_RUN_TEXT: dp_name = L"Text"; break;
         case XBF_PROP_UIELEMENT_VISIBILITY:
@@ -2075,6 +2123,7 @@ static void xbf_exec_provide_value( struct xbf_sub_state *st, WORD pid )
                 if (!ne || !ne->cdp_has_date) uwp_elem_set_text( target_el, resolved );
             }
             else if (pid == XBF_PROP_CONTENT ||
+                     pid == XBF_PROP_CONTENTPRESENTER_CONTENT ||
                      pid == XBF_PROP_TEXTBLOCK_TEXT ||
                      pid == XBF_PROP_FONTICON_GLYPH || pid == XBF_PROP_RUN_TEXT ||
                      (pid != XBF_PROP_AUTOMATION_ID && is_text_prop && !uwp_has_text( target_el )))

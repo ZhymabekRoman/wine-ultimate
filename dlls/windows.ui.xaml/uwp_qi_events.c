@@ -514,6 +514,7 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
         UWP_QI_D( IID_IRoutedEventArgs_WinUI3, IInspectable_iface ),
         UWP_QI_D( IID_ISplitView_UWP, ISplitView_iface ),
         UWP_QI_D( IID_ISplitView2_UWP, ISplitView2_iface ),
+        UWP_QI_D( IID_ISplitView3_UWP, ISplitView2_iface ),
         UWP_QI_D( IID_IItemsRepeater_UWP, IPanel_iface ),
         UWP_QI_D( IID_IItemsRepeaterSizingTarget_UWP, IPanel_iface ),
         UWP_QI_D( IID_IContentPresenter_UWP, IContentControl_iface ),
@@ -1470,6 +1471,7 @@ void uwp_event_bag_destroy( struct uwp_event_bag *ev )
     xaml_event_registry_clear( &ev->sv_pane_opening_reg );
     xaml_event_registry_clear( &ev->sv_pane_opened_reg );
     xaml_event_registry_clear( &ev->actual_theme_reg );
+    xaml_event_registry_clear( &ev->storyboard_completed_reg );
     free( ev );
 }
 

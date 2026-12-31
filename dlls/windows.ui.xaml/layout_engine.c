@@ -385,7 +385,6 @@ static void arrange_grid( struct uwp_element *el, RECT rc, int w, int h )
 
     arrange_grid_compute_tracks( el, children, rc, w, h, &nrows, &ncols, row_start, row_end, col_start, col_end );
 
-
     for (k = 0; k < children->count; k++)
     {
         struct uwp_element *ch = uwp_elem_from_any( children->items[k] );
@@ -1389,6 +1388,8 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
         uwp_clear_bounds_tree( el );
         return;
     }
+    if (!el->template_inflated && el->template_xbf_data && el->template_xbf_size)
+        uwp_inflate_control_template( el );
 
     /* Windows applies the child's Margin at the parent's arrange slot: every
      * panel track (grid tracks, stack slots, wrap cells) already reserves
@@ -1411,7 +1412,8 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
         eff_w = -1.0;
     if ((eff_w <= 0.0 || isnan( eff_w )) && el->h_align != 3 &&
         (el->kind == UWP_KIND_STACK_PANEL || el->kind == UWP_KIND_BORDER ||
-         el->kind == UWP_KIND_USER_CONTROL || el->kind == UWP_KIND_CONTENT_CONTROL ||
+         el->kind == UWP_KIND_GRID || el->kind == UWP_KIND_USER_CONTROL ||
+         el->kind == UWP_KIND_CONTENT_CONTROL ||
          el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON ||
          el->kind == UWP_KIND_GENERIC || el->kind == UWP_KIND_WRAP_PANEL ||
          el->kind == UWP_KIND_DEFERRED || uwp_is_combobox( el ) ||
@@ -1435,6 +1437,7 @@ static void uwp_arrange_element_inner( struct uwp_element *el, RECT rc )
     }
     if ((eff_h <= 0.0 || isnan( eff_h )) && el->v_align != 3 &&
         (el->kind == UWP_KIND_STACK_PANEL || el->kind == UWP_KIND_TEXT_BLOCK ||
+         el->kind == UWP_KIND_GRID ||
          el->kind == UWP_KIND_BUTTON || el->kind == UWP_KIND_TOGGLE_BUTTON ||
          el->kind == UWP_KIND_BORDER || uwp_is_combobox( el )))
     {

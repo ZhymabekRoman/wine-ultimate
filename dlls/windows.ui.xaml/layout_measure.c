@@ -1198,7 +1198,7 @@ static double uwp_measure_natural_height_uncached( const struct uwp_element *el,
         }
         return nh;
     }
-    if (!el->template_inflated && !el->content && !el->children_coll)
+    if (!el->template_inflated && !el->children_coll)
         uwp_inflate_control_template( (struct uwp_element *)el );
     if (el->items_source && !uwp_is_combobox( el ) && !uwp_panel_has_concrete_child( (struct uwp_element *)el ))
         uwp_items_ctrl_materialize_source( (struct uwp_element *)el, el->items_source );

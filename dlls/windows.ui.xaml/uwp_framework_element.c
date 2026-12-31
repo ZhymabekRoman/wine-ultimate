@@ -1591,6 +1591,7 @@ BOOL uwp_inflate_control_template( struct uwp_element *el )
                 tpl_root->in_visual_tree = TRUE;
                 uwp_collect_template_names( el, tpl_root, 0 );
                 uwp_sync_all_template_presenters( el );
+                uwp_vsm_sync_control_state( el );
                 if (el->content)
                 {
                     struct uwp_element *cp = uwp_find_content_presenter( tpl_root, 0 );

@@ -128,6 +128,24 @@ static HRESULT WINAPI uwp_sb_Begin( void *iface )
 
 
 
+static HRESULT WINAPI uwp_sb_add_Completed( void *iface, void *handler, EventRegistrationToken *tok )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IStoryboard_iface );
+    struct uwp_event_bag *ev;
+    if (!impl || !handler) { if (tok) tok->value = 1; return S_OK; }
+    ev = uwp_elem_ensure_events( impl );
+    if (!ev) return E_OUTOFMEMORY;
+    TRACE( "Storyboard::add_Completed on %s (%s) handler=%p\n",
+           debugstr_w(impl->class_name), debugstr_w(impl->name), handler );
+    return xaml_event_registry_add( &ev->storyboard_completed_reg, handler, tok );
+}
+static HRESULT WINAPI uwp_sb_remove_Completed( void *iface, EventRegistrationToken tok )
+{
+    struct uwp_element *impl = CONTAINING_RECORD( (IInspectable *)iface, struct uwp_element, IStoryboard_iface );
+    if (!impl || !impl->events) return S_OK;
+    return xaml_event_registry_remove( &impl->events->storyboard_completed_reg, tok );
+}
+
 const void *uwp_sb_vtbl[24] =
 {
     [0] = uwp_sub_QueryInterface,
@@ -146,7 +164,11 @@ const void *uwp_sb_vtbl[24] =
     [13] = uwp_generic_noop,   /* GetCurrentTime */
     [14] = uwp_generic_noop,   /* SeekAlignedToLastTick */
     [15] = uwp_sb_Begin,       /* SkipToFill */
-    [16 ... 23] = uwp_generic_noop,
+    [16] = uwp_generic_noop,   /* ITimeline get_RepeatBehavior */
+    [17] = uwp_generic_noop,   /* ITimeline put_RepeatBehavior */
+    [18] = uwp_sb_add_Completed,    /* ITimeline add_Completed */
+    [19] = uwp_sb_remove_Completed, /* ITimeline remove_Completed */
+    [20 ... 23] = uwp_generic_noop,
 };
 
 /* IStoryboardStatics ({d82f07d8-73d5-4379-bd48-7e05184a8bad}):
@@ -413,7 +435,11 @@ void uwp_vsm_free_groups( struct uwp_element *el )
     {
         struct uwp_vsm_group *grp = &el->vsm_groups[g];
         for (s = 0; s < grp->state_cnt; s++)
+        {
             free( grp->states[s].setters );
+            if (grp->states[s].storyboard)
+                IInspectable_Release( grp->states[s].storyboard );
+        }
         free( grp->states );
         for (k = 0; k < grp->snapshot_cnt; k++)
             if (grp->snapshots[k].old_obj) IInspectable_Release( grp->snapshots[k].old_obj );

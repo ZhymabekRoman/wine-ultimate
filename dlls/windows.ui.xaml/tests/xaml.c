@@ -18559,11 +18559,11 @@ static void test_ElementQiMapDescriptorTable(void)
         ok( nstats == 10, "map_stats returned %lu.\n", (unsigned long)nstats );
     }
     ok( stats[9] == 512, "map registry size %llu.\n", (unsigned long long)stats[9] );
-    ok( stats[4] == 325, "static descriptor count %llu.\n", (unsigned long long)stats[4] );
+    ok( stats[4] == 326, "static descriptor count %llu.\n", (unsigned long long)stats[4] );
     ok( stats[5] == 103, "IUIE_Extra expansion count %llu.\n", (unsigned long long)stats[5] );
     total = (UINT32)(stats[4] + stats[5]);
     occ = (UINT32)stats[0];
-    ok( total == 428, "registered attempts %lu.\n", (unsigned long)total );
+    ok( total == 429, "registered attempts %lu.\n", (unsigned long)total );
     ok( occ > 0 && occ < 512, "occupied slots %lu (must be < 512).\n", (unsigned long)occ );
     ok( stats[1] == 512 - occ, "empty slots %llu for occ %lu.\n",
         (unsigned long long)stats[1], (unsigned long)occ );

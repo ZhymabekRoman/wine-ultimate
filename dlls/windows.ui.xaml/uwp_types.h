@@ -643,6 +643,7 @@ struct uwp_event_bag
     struct xaml_event_registry sv_pane_opening_reg;
     struct xaml_event_registry sv_pane_opened_reg;
     struct xaml_event_registry actual_theme_reg;
+    struct xaml_event_registry storyboard_completed_reg;
 };
 
 /* Lazy sidecar for Image / BitmapImage / MediaPlayerElement state. */

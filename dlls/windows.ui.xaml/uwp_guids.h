@@ -231,6 +231,7 @@ extern const GUID IID_ISetterBase_UWP;
 extern const GUID IID_ISetter_UWP;
 extern const GUID IID_ISolidColorBrush_UWP;
 extern const GUID IID_ISplitView2_UWP;
+extern const GUID IID_ISplitView3_UWP;
 extern const GUID IID_ISplitView_UWP;
 extern const GUID IID_IStackPanel2_Real_UWP;
 extern const GUID IID_IStackPanel_UWP;
