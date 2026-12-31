@@ -12,6 +12,14 @@ SOURCES = \
 	classes.idl \
 	main.c \
 	pickers.c \
+	pickers_async.c \
+	pickers_backend.c \
+	pickers_choices_map.c \
+	pickers_classes.c \
+	pickers_factories.c \
+	pickers_file_vector.c \
+	pickers_hstring_vector.c \
+	pickers_util.c \
 	storage.c \
 	storage_appdata.c \
 	storage_file.c \
