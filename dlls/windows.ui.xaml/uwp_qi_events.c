@@ -63,6 +63,7 @@ enum uwp_qi_guard
     QI_GUARD_TWOPANE,
     QI_GUARD_ANIM_ICON,
     QI_GUARD_ANIM_VISUAL_SOURCE,
+    QI_GUARD_ITEMS_REPEATER,
 };
 
 #define UWP_QI_MAP_SIZE 512
@@ -515,8 +516,8 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
         UWP_QI_D( IID_ISplitView_UWP, ISplitView_iface ),
         UWP_QI_D( IID_ISplitView2_UWP, ISplitView2_iface ),
         UWP_QI_D( IID_ISplitView3_UWP, ISplitView2_iface ),
-        UWP_QI_D( IID_IItemsRepeater_UWP, IPanel_iface ),
-        UWP_QI_D( IID_IItemsRepeaterSizingTarget_UWP, IPanel_iface ),
+        UWP_QI_DG( IID_IItemsRepeater_UWP, IViewbox_iface, QI_GUARD_ITEMS_REPEATER ),
+        UWP_QI_DG( IID_IItemsRepeaterSizingTarget_UWP, IViewbox_iface, QI_GUARD_ITEMS_REPEATER ),
         UWP_QI_D( IID_IContentPresenter_UWP, IContentControl_iface ),
         UWP_QI_DG( IID_IFrameProj_UWP, IFrame2_iface, QI_GUARD_FRAME ),
         UWP_QI_DG( IID_IFrame3_UWP, IFrame3_iface, QI_GUARD_FRAME ),
@@ -798,7 +799,7 @@ static BOOL CALLBACK init_qi_map( INIT_ONCE *once, void *param, void **ctx )
             UWP_QI_DG( IID_IRadioMenuFlyoutItem_WinUI, IMenuFlyoutItem_iface, QI_GUARD_MENU_FLYOUT_ITEM ),
             UWP_QI_D( IID_IFontFamily_WinUI, IFontFamily_iface ),
             UWP_QI_DG( IID_IDataTemplate_WinUI, IDataTemplate_iface, QI_GUARD_NOT_TEMPLATE_SELECTOR ),
-            UWP_QI_D( IID_IItemsRepeater_WinUI, IPanel_iface ),
+            UWP_QI_DG( IID_IItemsRepeater_WinUI, IViewbox_iface, QI_GUARD_ITEMS_REPEATER ),
             UWP_QI_D( IID_INavigationViewItem_WinUI, IStyle_iface ),
             UWP_QI_DG( IID_INavigationViewItem_WinUI2, IStyle_iface, QI_GUARD_NAVVIEW_ITEM ),
             UWP_QI_DG( IID_INavigationViewItem_cast2, IStyle_iface, QI_GUARD_NAVVIEW_ITEM ),
@@ -1121,6 +1122,9 @@ static BOOL uwp_qi_slot_serves( const struct uwp_qi_slot *s, struct uwp_element 
     case QI_GUARD_COLLECTION:
         ok = !impl->delegating || (impl->class_flags2 & UWP_CF2_COLLECTION) != 0 ||
              (impl->class_flags & UWP_CF_LISTVIEW) != 0;
+        break;
+    case QI_GUARD_ITEMS_REPEATER:
+        ok = uwp_is_items_repeater( impl );
         break;
     }
     *chosen_off = off;

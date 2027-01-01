@@ -177,6 +177,7 @@ extern const void *uwp_scale_transform_vtbl[16];
 extern const void *uwp_transform_group_vtbl[16];
 extern const void *uwp_matrix_transform_vtbl[16];
 extern const void *uwp_items_ctrl_vtbl[32];
+extern const void *uwp_items_repeater_vtbl[32];
 extern const void *uwp_ka_args_vtbl[16];
 extern const void *uwp_ka_vtbl[32];
 extern const void *uwp_key_args_vtbl[16];

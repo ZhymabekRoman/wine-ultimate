@@ -1298,8 +1298,8 @@ static void cw_fill_key_status( __x_ABI_CWindows_CUI_CCore_CCorePhysicalKeyStatu
     status->ScanCode = (UINT16)((lparam >> 16) & 0xff);
     status->IsExtendedKey = !!(lparam & 0x01000000);
     status->IsMenuKeyDown = (GetKeyState( VK_MENU ) & 0x8000) != 0;
-    status->WasKeyDown = (msg == WM_KEYDOWN);
-    status->IsKeyReleased = (msg == WM_KEYUP);
+    status->WasKeyDown = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN);
+    status->IsKeyReleased = (msg == WM_KEYUP || msg == WM_SYSKEYUP);
 }
 
 static __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *xaml_core_key_args_create( WPARAM wparam, UINT msg, LPARAM lparam )
@@ -1338,7 +1338,7 @@ BOOL xaml_cw_fire_key_event( struct xaml_core_window *cw, UINT msg, WPARAM wpara
     BOOL handled = FALSE;
 
     if (!cw) return FALSE;
-    reg = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) ? &cw->key_down : msg == WM_KEYUP ? &cw->key_up : &cw->character_received;
+    reg = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) ? &cw->key_down : (msg == WM_KEYUP || msg == WM_SYSKEYUP) ? &cw->key_up : &cw->character_received;
     count = xaml_event_registry_snapshot( reg, handlers, ARRAY_SIZE( handlers ) );
     if (!count) return FALSE;
 
@@ -1379,6 +1379,14 @@ BOOL xaml_cw_fire_key_event( struct xaml_core_window *cw, UINT msg, WPARAM wpara
         __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs_Release( args );
     }
     return handled;
+}
+
+BOOL xaml_cw_has_key_listeners( struct xaml_core_window *cw )
+{
+    if (!cw) return FALSE;
+    return __atomic_load_n( &cw->key_down.count, __ATOMIC_ACQUIRE ) ||
+           __atomic_load_n( &cw->key_up.count, __ATOMIC_ACQUIRE ) ||
+           __atomic_load_n( &cw->character_received.count, __ATOMIC_ACQUIRE );
 }
 
 /* Fire the handlers the app registered on the inner windows.ui CoreWindow

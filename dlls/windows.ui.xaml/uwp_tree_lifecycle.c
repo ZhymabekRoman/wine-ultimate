@@ -311,7 +311,8 @@ void uwp_fire_loaded_tree( struct uwp_element *el )
     {
         struct uwp_nav_ext *nav = uwp_elem_ensure_nav( el );
         struct uwp_element *item = uwp_nav_find_item( el, 0 );
-        IInspectable *item_obj = item ? (item->outer ? item->outer : &item->IInspectable_iface) : NULL;
+        IInspectable *item_obj = item ? (item->data_context ? item->data_context
+            : (item->outer ? item->outer : &item->IInspectable_iface)) : NULL;
         if (nav) nav->nav_fired = TRUE;
         uwp_nav_fire( el, UWP_EV_REG( el, nav_sel_changed_reg ), item_obj );
         /* ItemInvoked with a NULL InvokedItem never happens on real Windows;

@@ -150,7 +150,16 @@ static HRESULT WINAPI xaml_cw_get_CustomProperties( ICoreWindow *iface, __x_ABI_
 static HRESULT WINAPI xaml_cw_get_Dispatcher( ICoreWindow *iface, ICoreDispatcher **value )
 {
     struct xaml_core_window *impl = impl_from_cw_ICoreWindow( iface );
-    return impl->inner ? ICoreWindow_get_Dispatcher( impl->inner, value ) : E_NOTIMPL;
+    ICoreDispatcher *inner = NULL;
+    HRESULT hr;
+
+    if (impl->inner)
+        hr = ICoreWindow_get_Dispatcher( impl->inner, &inner );
+    else
+        hr = E_NOTIMPL;
+    hr = uwp_wrap_core_dispatcher( inner, value );
+    if (inner) ICoreDispatcher_Release( inner );
+    return hr;
 }
 static HRESULT WINAPI xaml_cw_get_FlowDirection( ICoreWindow *iface, CoreWindowFlowDirection *value )
 {
@@ -276,88 +285,14 @@ static HRESULT WINAPI xaml_cw_remove_AutomationProviderRequested( ICoreWindow *i
     struct xaml_core_window *impl = impl_from_cw_ICoreWindow( iface );
     return impl->inner ? ICoreWindow_remove_AutomationProviderRequested( impl->inner, c ) : E_NOTIMPL;
 }
-static void xaml_event_registry_set_inner_token( struct xaml_event_registry *reg,
-    EventRegistrationToken *inner_tokens, EventRegistrationToken wrapper_token, EventRegistrationToken inner_token )
-{
-    unsigned int i;
-
-    if (!reg || !inner_tokens || !wrapper_token.value) return;
-    EnterCriticalSection( &xaml_event_cs );
-    if (reg->entries)
-    {
-        for (i = 0; i < reg->cap; i++)
-        {
-            if (reg->entries[i].handler && reg->entries[i].token == wrapper_token.value)
-            {
-                if (i < 64) inner_tokens[i] = inner_token;
-                break;
-            }
-        }
-    }
-    LeaveCriticalSection( &xaml_event_cs );
-}
-
-static HRESULT xaml_event_registry_remove_with_inner( struct xaml_event_registry *reg,
-    EventRegistrationToken *inner_tokens, EventRegistrationToken token,
-    EventRegistrationToken *out_inner_token, BOOL *out_found )
-{
-    unsigned int i;
-
-    if (out_inner_token) out_inner_token->value = 0;
-    if (out_found) *out_found = FALSE;
-    if (!reg) return E_INVALIDARG;
-    if (__atomic_load_n( &reg->count, __ATOMIC_ACQUIRE ) == 0) return S_OK;
-    EnterCriticalSection( &xaml_event_cs );
-    if (reg->entries)
-    {
-        for (i = 0; i < reg->cap; i++)
-        {
-            if (reg->entries[i].handler && reg->entries[i].token == token.value)
-            {
-                void *h = reg->entries[i].handler;
-                reg->entries[i].handler = NULL;
-                reg->entries[i].token = 0;
-                if (reg->count > 0)
-                    __atomic_store_n( &reg->count, (UINT16)(reg->count - 1), __ATOMIC_RELEASE );
-                if (inner_tokens && i < 64)
-                {
-                    if (out_inner_token) *out_inner_token = inner_tokens[i];
-                    inner_tokens[i].value = 0;
-                }
-                if (out_found) *out_found = TRUE;
-                LeaveCriticalSection( &xaml_event_cs );
-                IUnknown_Release( (IUnknown *)h );
-                return S_OK;
-            }
-        }
-    }
-    LeaveCriticalSection( &xaml_event_cs );
-    return S_OK;
-}
-
 static HRESULT WINAPI xaml_cw_add_CharacterReceived( ICoreWindow *iface,
     __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CCharacterReceivedEventArgs *h, EventRegistrationToken *c )
 {
-    struct xaml_core_window *impl = impl_from_cw_ICoreWindow( iface );
-    EventRegistrationToken tok = { 0 }, inner_tok = { 0 };
-    HRESULT hr = xaml_event_registry_add( &impl->character_received, h, &tok );
-    if (c) *c = tok;
-    if (SUCCEEDED( hr ) && impl->inner && impl->inner->lpVtbl->add_CharacterReceived)
-    {
-        if (SUCCEEDED( impl->inner->lpVtbl->add_CharacterReceived( impl->inner, h, &inner_tok ) ))
-            xaml_event_registry_set_inner_token( &impl->character_received, impl->character_received_inner_tokens, tok, inner_tok );
-    }
-    return hr;
+    return xaml_event_registry_add( &impl_from_cw_ICoreWindow( iface )->character_received, h, c );
 }
 static HRESULT WINAPI xaml_cw_remove_CharacterReceived( ICoreWindow *iface, EventRegistrationToken c )
 {
-    struct xaml_core_window *impl = impl_from_cw_ICoreWindow( iface );
-    EventRegistrationToken inner_tok = { 0 };
-    BOOL found = FALSE;
-    HRESULT hr = xaml_event_registry_remove_with_inner( &impl->character_received, impl->character_received_inner_tokens, c, &inner_tok, &found );
-    if (found && impl->inner && impl->inner->lpVtbl->remove_CharacterReceived)
-        impl->inner->lpVtbl->remove_CharacterReceived( impl->inner, inner_tok );
-    return hr;
+    return xaml_event_registry_remove( &impl_from_cw_ICoreWindow( iface )->character_received, c );
 }
 static HRESULT WINAPI xaml_cw_add_Closed( ICoreWindow *iface,
     __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CCoreWindowEventArgs *h, EventRegistrationToken *c )
@@ -384,50 +319,20 @@ static HRESULT WINAPI xaml_cw_remove_InputEnabled( ICoreWindow *iface, EventRegi
 static HRESULT WINAPI xaml_cw_add_KeyDown( ICoreWindow *iface,
     __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CKeyEventArgs *h, EventRegistrationToken *c )
 {
-    struct xaml_core_window *impl = impl_from_cw_ICoreWindow( iface );
-    EventRegistrationToken tok = { 0 }, inner_tok = { 0 };
-    HRESULT hr = xaml_event_registry_add( &impl->key_down, h, &tok );
-    if (c) *c = tok;
-    if (SUCCEEDED( hr ) && impl->inner && impl->inner->lpVtbl->add_KeyDown)
-    {
-        if (SUCCEEDED( impl->inner->lpVtbl->add_KeyDown( impl->inner, h, &inner_tok ) ))
-            xaml_event_registry_set_inner_token( &impl->key_down, impl->key_down_inner_tokens, tok, inner_tok );
-    }
-    return hr;
+    return xaml_event_registry_add( &impl_from_cw_ICoreWindow( iface )->key_down, h, c );
 }
 static HRESULT WINAPI xaml_cw_remove_KeyDown( ICoreWindow *iface, EventRegistrationToken c )
 {
-    struct xaml_core_window *impl = impl_from_cw_ICoreWindow( iface );
-    EventRegistrationToken inner_tok = { 0 };
-    BOOL found = FALSE;
-    HRESULT hr = xaml_event_registry_remove_with_inner( &impl->key_down, impl->key_down_inner_tokens, c, &inner_tok, &found );
-    if (found && impl->inner && impl->inner->lpVtbl->remove_KeyDown)
-        impl->inner->lpVtbl->remove_KeyDown( impl->inner, inner_tok );
-    return hr;
+    return xaml_event_registry_remove( &impl_from_cw_ICoreWindow( iface )->key_down, c );
 }
 static HRESULT WINAPI xaml_cw_add_KeyUp( ICoreWindow *iface,
     __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CKeyEventArgs *h, EventRegistrationToken *c )
 {
-    struct xaml_core_window *impl = impl_from_cw_ICoreWindow( iface );
-    EventRegistrationToken tok = { 0 }, inner_tok = { 0 };
-    HRESULT hr = xaml_event_registry_add( &impl->key_up, h, &tok );
-    if (c) *c = tok;
-    if (SUCCEEDED( hr ) && impl->inner && impl->inner->lpVtbl->add_KeyUp)
-    {
-        if (SUCCEEDED( impl->inner->lpVtbl->add_KeyUp( impl->inner, h, &inner_tok ) ))
-            xaml_event_registry_set_inner_token( &impl->key_up, impl->key_up_inner_tokens, tok, inner_tok );
-    }
-    return hr;
+    return xaml_event_registry_add( &impl_from_cw_ICoreWindow( iface )->key_up, h, c );
 }
 static HRESULT WINAPI xaml_cw_remove_KeyUp( ICoreWindow *iface, EventRegistrationToken c )
 {
-    struct xaml_core_window *impl = impl_from_cw_ICoreWindow( iface );
-    EventRegistrationToken inner_tok = { 0 };
-    BOOL found = FALSE;
-    HRESULT hr = xaml_event_registry_remove_with_inner( &impl->key_up, impl->key_up_inner_tokens, c, &inner_tok, &found );
-    if (found && impl->inner && impl->inner->lpVtbl->remove_KeyUp)
-        impl->inner->lpVtbl->remove_KeyUp( impl->inner, inner_tok );
-    return hr;
+    return xaml_event_registry_remove( &impl_from_cw_ICoreWindow( iface )->key_up, c );
 }
 static HRESULT WINAPI xaml_cw_add_PointerCaptureLost( ICoreWindow *iface,
     __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CPointerEventArgs *h, EventRegistrationToken *c )

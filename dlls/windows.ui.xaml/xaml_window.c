@@ -387,48 +387,6 @@ static const void *xaml_pointer_released_vtbl[] =
 };
 static struct { const void **vtbl; } xaml_pointer_released_handler_obj = { xaml_pointer_released_vtbl };
 
-static HRESULT WINAPI xaml_char_received_Invoke(
-    __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CCharacterReceivedEventArgs *iface,
-    ICoreWindow *sender, __x_ABI_CWindows_CUI_CCore_CICharacterReceivedEventArgs *args )
-{
-    struct xaml_window *impl = xaml_window_get_current();
-    UINT32 key_code = 0;
-    if (args) args->lpVtbl->get_KeyCode( args, &key_code );
-    TRACE( "xaml char received: %u (%c)\n", key_code, (char)key_code );
-    xaml_window_present( impl );
-    return S_OK;
-}
-
-static const void *xaml_char_received_vtbl[] =
-{
-    xaml_handler_QI,
-    xaml_handler_AddRef,
-    xaml_handler_Release,
-    xaml_char_received_Invoke,
-};
-static struct { const void **vtbl; } xaml_char_received_handler_obj = { xaml_char_received_vtbl };
-
-static HRESULT WINAPI xaml_key_down_Invoke(
-    __FITypedEventHandler_2_Windows__CUI__CCore__CCoreWindow_Windows__CUI__CCore__CKeyEventArgs *iface,
-    ICoreWindow *sender, __x_ABI_CWindows_CUI_CCore_CIKeyEventArgs *args )
-{
-    struct xaml_window *impl = xaml_window_get_current();
-    __x_ABI_CWindows_CSystem_CVirtualKey vk = 0;
-    if (args) args->lpVtbl->get_VirtualKey( args, &vk );
-    TRACE( "xaml key down: %u\n", vk );
-    xaml_window_present( impl );
-    return S_OK;
-}
-
-static const void *xaml_key_down_vtbl[] =
-{
-    xaml_handler_QI,
-    xaml_handler_AddRef,
-    xaml_handler_Release,
-    xaml_key_down_Invoke,
-};
-static struct { const void **vtbl; } xaml_key_down_handler_obj = { xaml_key_down_vtbl };
-
 void xaml_window_subscribe_core_window( struct xaml_window *impl )
 {
     EventRegistrationToken tok;
@@ -437,8 +395,6 @@ void xaml_window_subscribe_core_window( struct xaml_window *impl )
     impl->core_window_subscribed = TRUE;
     ICoreWindow_add_PointerPressed( impl->core_window, (void *)&xaml_pointer_pressed_handler_obj, &tok );
     ICoreWindow_add_PointerReleased( impl->core_window, (void *)&xaml_pointer_released_handler_obj, &tok );
-    ICoreWindow_add_CharacterReceived( impl->core_window, (void *)&xaml_char_received_handler_obj, &tok );
-    ICoreWindow_add_KeyDown( impl->core_window, (void *)&xaml_key_down_handler_obj, &tok );
     TRACE( "subscribed xaml_window to core_window %p\n", impl->core_window );
 }
 
@@ -662,7 +618,7 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
     }
     if (msg == WM_DEADCHAR || msg == WM_SYSCHAR)
         goto forward_msg;
-    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_KEYUP || msg == WM_CHAR)
+    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYUP || msg == WM_CHAR)
     {
         struct xaml_core_window *cw = as_xaml_core_window( impl->core_window );
         HRESULT hr;
@@ -682,33 +638,35 @@ static LRESULT WINAPI xaml_corewindow_wndproc( HWND hwnd, UINT msg, WPARAM wpara
                 xaml_mark_window_dirty();
                 xaml_window_present( impl );
             }
-            else if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_KEYUP)
+            else if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYUP)
             {
-                if (msg != WM_KEYUP)
+                if (msg != WM_KEYUP && msg != WM_SYSKEYUP)
                     uwp_dispatch_keydown( hwnd, (UINT)wparam, lparam, NULL );
-                uwp_fire_key_bubble( msg != WM_KEYUP, (UINT32)wparam, lparam );
+                uwp_fire_key_bubble( msg != WM_KEYUP && msg != WM_SYSKEYUP, (UINT32)wparam, lparam );
+                uwp_core_disp_fire_accel_key( msg, wparam, lparam );
                 xaml_mark_window_dirty();
-                if (msg != WM_KEYUP)
+                if (msg != WM_KEYUP && msg != WM_SYSKEYUP)
                     xaml_window_present( impl );
             }
             return 0;
         }
         if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
             accel_handled = uwp_dispatch_keydown( hwnd, (UINT)wparam, lparam, NULL );
-        if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_KEYUP)
+        if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYUP)
         {
-            uwp_fire_key_bubble( msg != WM_KEYUP, (UINT32)wparam, lparam );
-            xaml_winui_fire_key_event( msg != WM_KEYUP, (UINT32)wparam, lparam );
+            uwp_fire_key_bubble( msg != WM_KEYUP && msg != WM_SYSKEYUP, (UINT32)wparam, lparam );
+            xaml_winui_fire_key_event( msg != WM_KEYUP && msg != WM_SYSKEYUP, (UINT32)wparam, lparam );
+            uwp_core_disp_fire_accel_key( msg, wparam, lparam );
         }
         {
             BOOL cw_handled = xaml_cw_fire_key_event( cw, msg, wparam, lparam );
             hr = notify_inner_core_window_key( hwnd, msg, wparam );
-            if (msg == WM_CHAR && !cw_handled && hr != S_OK &&
+            if (msg == WM_CHAR && !cw_handled && hr != S_OK && !xaml_cw_has_key_listeners( cw ) &&
                 !(GetKeyState( VK_CONTROL ) & 0x8000) && !(GetKeyState( VK_MENU ) & 0x8000))
                 uwp_keyboard_press_char( (WCHAR)wparam );
         }
         xaml_mark_window_dirty();
-        if (msg != WM_KEYUP)
+        if (msg != WM_KEYUP && msg != WM_SYSKEYUP)
             xaml_window_present( impl );
         if ((accel_handled || (msg != WM_SYSKEYDOWN && SUCCEEDED( hr ))) &&
             xaml_corewindow_prev_proc == (WNDPROC)GetClassLongPtrW( hwnd, GCLP_WNDPROC ))

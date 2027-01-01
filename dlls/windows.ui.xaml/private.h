@@ -354,6 +354,12 @@ BOOL uwp_pri_find_xbf( const WCHAR *uri_or_name, const BYTE **out_ptr, DWORD *ou
 void uwp_fire_loaded_content( IInspectable *content );
 void uwp_mark_in_visual_tree( IInspectable *content );
 void uwp_notify_swapchain_panel_resize( void *el, UINT w, UINT h );
+IInspectable *uwp_dp_get_value_by_name( struct uwp_element *el, const WCHAR *name );
+void uwp_core_disp_fire_accel_key( UINT msg, WPARAM wparam, LPARAM lparam );
+HRESULT uwp_get_fallback_dispatcher( ICoreDispatcher **value );
+HRESULT uwp_wrap_core_dispatcher( ICoreDispatcher *inner, ICoreDispatcher **value );
+void uwp_nav_adopt_menu_selector( struct uwp_element *host );
+void uwp_nav_view_materialize_host( struct uwp_element *nav, struct uwp_element *host );
 
 /* Shared token-based WinRT event registry (twinapi bg_events pattern) */
 struct xaml_event_entry

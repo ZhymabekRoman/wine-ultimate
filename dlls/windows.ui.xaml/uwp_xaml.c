@@ -464,6 +464,8 @@ void uwp_elem_sync_class_flags( struct uwp_element *el )
 
     el->IToggleButton_iface.lpVtbl = (const struct IInspectableVtbl *)(uwp_is_toggle_switch( el )
         ? uwp_toggle_switch_vtbl : uwp_tbtn_vtbl);
+    if ( uwp_is_items_repeater( el ))
+        el->IViewbox_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_items_repeater_vtbl;
 }
 
 /* Test hooks for the class-flags plan cache. */
@@ -1753,6 +1755,19 @@ HRESULT WINAPI uwp_sub_QueryInterface( IInspectable *iface, REFIID iid, void **o
         xaml_dispatch_stats.xaml_qi_inline_hits++;
         return S_OK;
     }
+    /* ItemsRepeater wrappers aggregate a native WinUI repeater outer object.
+     * Keep IItemsRepeater on the engine face so put_ItemsSource reaches the
+     * engine materializer once; delegating it to the native outer makes the
+     * native repeater realize a second set of items into the same Panel. */
+    if (uwp_is_items_repeater( impl ))
+    {
+        static const GUID IID_IItemsRepeater_WinUI_local =
+            { 0x9dabac84, 0xfe81, 0x53d1, { 0xa0, 0x41, 0x7a, 0x3b, 0xef, 0xea, 0x50, 0x5f } };
+        if (IsEqualGUID( iid, &IID_IItemsRepeater_UWP ) ||
+            IsEqualGUID( iid, &IID_IItemsRepeaterSizingTarget_UWP ) ||
+            IsEqualGUID( iid, &IID_IItemsRepeater_WinUI_local ))
+            return uwp_nondelegating_QueryInterface( &impl->nondelegating_iface, iid, out );
+    }
     {
         static __thread struct uwp_element *s_qi_outer_elem = NULL;
         if (impl->outer && *(void **)impl->outer && s_qi_outer_elem != impl)
@@ -2533,6 +2548,7 @@ static BOOL CALLBACK init_uwp_vtbl_map( INIT_ONCE *once, void *param, void **ctx
     VMAP( uwp_cdp_vtbl, IComboBox_iface );
     VMAP( uwp_combobox6_vtbl, ISplitView2_iface );
     VMAP( uwp_items_ctrl_vtbl, IItemsControl_iface );
+    VMAP( uwp_items_repeater_vtbl, IViewbox_iface );
     VMAP( &uwp_state_trigger_vtbl, IStateTrigger_iface );
     VMAP( &uwp_state_trigger_pub_vtbl, IStateTriggerPub_iface );
     VMAP( uwp_adaptive_trigger_vtbl, IStateTriggerPub_iface );
@@ -2799,6 +2815,8 @@ HRESULT uwp_element_create( const WCHAR *class_name, IInspectable *outer, IInspe
     lstrcpynW( impl->class_name, class_name ? class_name : L"Windows.UI.Xaml.FrameworkElement", ARRAY_SIZE(impl->class_name) );
     impl->kind = plan_kind;
     uwp_elem_sync_class_flags( impl );
+    if (uwp_is_items_repeater( impl ))
+        impl->IViewbox_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_items_repeater_vtbl;
     if (!(impl->class_flags2 & UWP_CF2_FRAME))
     {
         impl->IFrame2_iface.lpVtbl = (const struct IInspectableVtbl *)uwp_icm_vtbl;

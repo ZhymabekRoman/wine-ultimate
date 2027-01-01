@@ -386,6 +386,120 @@ BOOL uwp_replace_iface( IInspectable **slot, IInspectable *val )
     return TRUE;
 }
 
+IInspectable *uwp_dp_get_value_by_name( struct uwp_element *el, const WCHAR *name )
+{
+    IInspectable *val = NULL;
+    int i;
+
+    if (!el || !name || !name[0]) return NULL;
+    AcquireSRWLockShared( &el->dp_lock );
+    for (i = 0; i < el->dp_cnt; i++)
+    {
+        if (el->dp_store[i].dp &&
+            uwp_prop_name_equal( xaml_dp_get_name( el->dp_store[i].dp ), name ))
+        {
+            val = el->dp_store[i].value;
+            if (val) IInspectable_AddRef( val );
+            break;
+        }
+    }
+    ReleaseSRWLockShared( &el->dp_lock );
+    return val;
+}
+
+void uwp_nav_adopt_menu_selector( struct uwp_element *host )
+{
+    struct uwp_element *nav;
+    IInspectable *sel, *tmpl;
+    int depth = 0;
+
+    if (!host) return;
+    nav = host->parent;
+    while (nav && !uwp_is_nav_view( nav ) && depth++ < 12)
+        nav = nav->parent;
+    if (!nav || !uwp_is_nav_view( nav )) return;
+
+    sel = uwp_dp_get_value_by_name( nav, L"MenuItemTemplateSelector" );
+    tmpl = uwp_dp_get_value_by_name( nav, L"MenuItemTemplate" );
+    uwp_replace_iface( &host->item_template_selector, sel );
+    if (tmpl) uwp_replace_iface( &host->item_template, tmpl );
+    if (sel) IInspectable_Release( sel );
+    if (tmpl) IInspectable_Release( tmpl );
+}
+
+static struct uwp_element *uwp_nav_find_host( struct uwp_element *nav, UINT32 want_flag )
+{
+    int i;
+
+    if (!nav) return NULL;
+    if (nav->children_coll)
+    {
+        struct uwp_vec_view *v = CONTAINING_RECORD( nav->children_coll, struct uwp_vec_view, IInspectable_iface );
+        unsigned int k;
+        for (k = 0; k < v->count; k++)
+        {
+            struct uwp_element *ch = uwp_elem_from_any( v->items[k] );
+            if (ch && (ch->name_flags & want_flag)) return ch;
+        }
+    }
+    for (i = nav->named_cnt - 1; i >= 0; i--)
+        if (nav->named_elems[i] && (nav->named_elems[i]->name_flags & want_flag))
+            return nav->named_elems[i];
+    return NULL;
+}
+
+void uwp_nav_view_materialize_host( struct uwp_element *nav, struct uwp_element *host )
+{
+    IInspectable *src;
+    BOOL footer;
+
+    if (!nav || !host) return;
+    footer = (host->name_flags & UWP_NF_FOOTER_MENU_ITEMS_HOST) != 0;
+    src = uwp_dp_get_value_by_name( nav, footer ? L"FooterMenuItemsSource" : L"MenuItemsSource" );
+    if (!src)
+        src = uwp_dp_get_value_by_name( nav, footer ? L"FooterMenuItems" : L"MenuItems" );
+    uwp_nav_adopt_menu_selector( host );
+    if (!src)
+    {
+        uwp_replace_iface( &host->items_source, NULL );
+        if (host->children_coll) uwp_vec_Clear( host->children_coll );
+        g_layout_dirty = TRUE;
+        uwp_invalidate_window();
+        return;
+    }
+    uwp_replace_iface( &host->items_source, src );
+    uwp_items_ctrl_hook_source( host, src );
+    uwp_items_ctrl_materialize_source( host, src );
+    IInspectable_Release( src );
+    g_layout_dirty = TRUE;
+    uwp_invalidate_window();
+}
+
+static void uwp_nav_view_refresh( struct uwp_element *nav, const WCHAR *dpn )
+{
+    struct uwp_element *host;
+    BOOL menu = uwp_prop_name_equal( dpn, L"MenuItemsSource" ) ||
+                uwp_prop_name_equal( dpn, L"MenuItems" ) ||
+                uwp_prop_name_equal( dpn, L"MenuItemTemplateSelector" ) ||
+                uwp_prop_name_equal( dpn, L"MenuItemTemplate" );
+    BOOL footer = uwp_prop_name_equal( dpn, L"FooterMenuItemsSource" ) ||
+                  uwp_prop_name_equal( dpn, L"FooterMenuItems" ) ||
+                  uwp_prop_name_equal( dpn, L"MenuItemTemplateSelector" ) ||
+                  uwp_prop_name_equal( dpn, L"MenuItemTemplate" );
+
+    if (!menu && !footer) return;
+    if (menu)
+    {
+        host = uwp_nav_find_host( nav, UWP_NF_MENU_ITEMS_HOST );
+        if (host) uwp_nav_view_materialize_host( nav, host );
+    }
+    if (footer)
+    {
+        host = uwp_nav_find_host( nav, UWP_NF_FOOTER_MENU_ITEMS_HOST );
+        if (host) uwp_nav_view_materialize_host( nav, host );
+    }
+}
+
 /* Property-name dispatch: the SetValue/sync paths compare the current property
  * name against dozens of literals with wcscmp.  Map every name handled by the
  * dependency-object dispatchers to a stable small id once (FNV-64 open-addressed
@@ -1061,14 +1175,30 @@ void uwp_nav_select_item( struct uwp_element *nav, struct uwp_element *nvi )
         }
     }
     nvi->is_checked = 1;
-    item_val = nvi->data_context ? nvi->data_context
-             : ((nvi->content && !uwp_elem_from_any( nvi->content )) ? nvi->content
-             : (nvi->outer ? nvi->outer : &nvi->IInspectable_iface));
+    item_val = nvi->outer ? nvi->outer : &nvi->IInspectable_iface;
     if (nav)
     {
         struct uwp_nav_ext *ne = uwp_elem_ensure_nav( nav );
+        IInspectable *selected_dp = NULL;
+        int si;
         if (ne) uwp_replace_iface( &ne->selected_item, item_val );
         uwp_nav_sync_selection_tree( nav, nvi, NULL, 0 );
+        AcquireSRWLockShared( &nav->dp_lock );
+        for (si = 0; si < nav->dp_cnt; si++)
+        {
+            if (uwp_dp_name_id( xaml_dp_get_name( nav->dp_store[si].dp )) == UWP_DPID_SelectedItem )
+            {
+                selected_dp = (IInspectable *)nav->dp_store[si].dp;
+                IInspectable_AddRef( selected_dp );
+                break;
+            }
+        }
+        ReleaseSRWLockShared( &nav->dp_lock );
+        if (selected_dp)
+        {
+            uwp_do_SetValue( &nav->IDependencyObject_iface, selected_dp, item_val );
+            IInspectable_Release( selected_dp );
+        }
     }
     uwp_invalidate_window();
 }
@@ -1694,10 +1824,12 @@ static void uwp_setval_fire_dp_callbacks( struct uwp_element *impl, void *dp )
 
 static void uwp_setval_post_commit( struct uwp_element *impl, const WCHAR *dpn, int dp_id, IInspectable *val )
 {
-    if (uwp_is_items_repeater( impl ))
+    BOOL is_rep = uwp_is_items_repeater( impl );
+
+    if (is_rep && impl->in_measure_arrange) return;
+    if (is_rep)
     {
         struct uwp_element *rep;
-        if (impl->in_measure_arrange) return;
         impl->last_measured_w = 0.0f;
         impl->last_measured_h = 0.0f;
         impl->probe_flags = 0;
@@ -1708,13 +1840,12 @@ static void uwp_setval_post_commit( struct uwp_element *impl, const WCHAR *dpn, 
             rep->last_measured_h = 0.0f;
             rep->probe_flags = 0;
         }
-        uwp_invalidate_window();
-        return;
     }
-    if (!dp_id) return;
-    if (dp_id == UWP_DPID_ItemsSource || dp_id == UWP_DPID_Content || dp_id == UWP_DPID_Header ||
-        dp_id == UWP_DPID_DataContext || dp_id == UWP_DPID_Text || dp_id == UWP_DPID_Visibility ||
-        dp_id == UWP_DPID_IsEnabled || dp_id == UWP_DPID_IsActive)
+    if (uwp_is_nav_view( impl ))
+        uwp_nav_view_refresh( impl, dpn );
+    if (dp_id && (dp_id == UWP_DPID_ItemsSource || dp_id == UWP_DPID_Content ||
+        dp_id == UWP_DPID_Header || dp_id == UWP_DPID_DataContext || dp_id == UWP_DPID_Text ||
+        dp_id == UWP_DPID_Visibility || dp_id == UWP_DPID_IsEnabled || dp_id == UWP_DPID_IsActive))
     {
         if (dp_id == UWP_DPID_Header && val && !uwp_is_calendar_date_picker( impl ) && impl->loaded_fired)
         {
@@ -1732,6 +1863,7 @@ static void uwp_setval_post_commit( struct uwp_element *impl, const WCHAR *dpn, 
             uwp_replace_iface( &impl->items_source, val );
             if (val && !uwp_is_combobox( impl ))
             {
+                uwp_nav_adopt_menu_selector( impl );
                 uwp_items_ctrl_hook_source( impl, val );
                 uwp_items_ctrl_materialize_source( impl, val );
             }
@@ -1740,6 +1872,8 @@ static void uwp_setval_post_commit( struct uwp_element *impl, const WCHAR *dpn, 
         }
         uwp_invalidate_window();
     }
+    else if (is_rep)
+        uwp_invalidate_window();
     (void)dpn;
 }
 
@@ -1901,9 +2035,15 @@ HRESULT WINAPI uwp_do_ClearValue( void *iface, void *dp )
 struct uwp_fallback_dispatcher
 {
     ICoreDispatcher ICoreDispatcher_iface;
+    ICoreAcceleratorKeys ICoreAcceleratorKeys_iface;
     struct winrt_obj core;
     DWORD ui_tid;
     HWND msg_hwnd;
+    ICoreDispatcher *inner;
+    void *accel_handlers[16];
+    EventRegistrationToken accel_tokens[16];
+    int accel_cnt;
+    LONG accel_token_next;
 };
 static const GUID IID_ICoreDispatcher2_loc =
     { 0x6f5e63c7, 0xe3aa, 0x4eae, { 0xb0, 0xe0, 0xdc, 0xf3, 0x21, 0xca, 0x4b, 0x2f } };
@@ -1912,6 +2052,7 @@ static const GUID IID_ICoreDispatcherWithTaskPriority_loc =
 static const struct winrt_flat_face_entry uwp_core_disp_faces[] =
 {
     { &IID_ICoreDispatcher, offsetof( struct uwp_fallback_dispatcher, ICoreDispatcher_iface ) },
+    { &IID_ICoreAcceleratorKeys, offsetof( struct uwp_fallback_dispatcher, ICoreAcceleratorKeys_iface ) },
     { &IID_ICoreDispatcher2_loc, offsetof( struct uwp_fallback_dispatcher, ICoreDispatcher_iface ) },
     { &IID_ICoreDispatcherWithTaskPriority_loc, offsetof( struct uwp_fallback_dispatcher, ICoreDispatcher_iface ) },
 };
@@ -1997,6 +2138,7 @@ static HRESULT WINAPI uwp_core_disp_GetTrustLevel( ICoreDispatcher *iface, Trust
 static HRESULT WINAPI uwp_core_disp_get_HasThreadAccess( ICoreDispatcher *iface, boolean *value )
 {
     struct uwp_fallback_dispatcher *impl = CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreDispatcher_iface );
+    if (impl->inner) return ICoreDispatcher_get_HasThreadAccess( impl->inner, value );
     if (!value) return E_POINTER;
     *value = (GetCurrentThreadId() == impl->ui_tid) ? TRUE : FALSE;
     return S_OK;
@@ -2004,7 +2146,9 @@ static HRESULT WINAPI uwp_core_disp_get_HasThreadAccess( ICoreDispatcher *iface,
 
 static HRESULT WINAPI uwp_core_disp_ProcessEvents( ICoreDispatcher *iface, CoreProcessEventsOption options )
 {
+    struct uwp_fallback_dispatcher *impl = CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreDispatcher_iface );
     MSG msg;
+    if (impl->inner) return ICoreDispatcher_ProcessEvents( impl->inner, options );
     while (PeekMessageW( &msg, NULL, 0, 0, PM_REMOVE ))
     {
         TranslateMessage( &msg );
@@ -2018,6 +2162,7 @@ static HRESULT WINAPI uwp_core_disp_RunAsync( ICoreDispatcher *iface, CoreDispat
                                               IDispatchedHandler *callback, IAsyncAction **action )
 {
     struct uwp_fallback_dispatcher *impl = CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreDispatcher_iface );
+    if (impl->inner) return ICoreDispatcher_RunAsync( impl->inner, priority, callback, action );
     if (action) *action = NULL;
     if (!callback) return E_INVALIDARG;
     if (impl->msg_hwnd)
@@ -2039,10 +2184,104 @@ static HRESULT WINAPI uwp_core_disp_RunAsync( ICoreDispatcher *iface, CoreDispat
 static HRESULT WINAPI uwp_core_disp_RunIdleAsync( ICoreDispatcher *iface, IIdleDispatchedHandler *callback,
                                                   IAsyncAction **action )
 {
+    struct uwp_fallback_dispatcher *impl = CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreDispatcher_iface );
+    if (impl->inner) return ICoreDispatcher_RunIdleAsync( impl->inner, callback, action );
     if (action) *action = NULL;
     if (!callback) return E_INVALIDARG;
     return action ? xaml_async_action_create( action ) : S_OK;
 }
+
+static SRWLOCK g_core_disp_accel_lock = SRWLOCK_INIT;
+
+static HRESULT WINAPI uwp_core_accel_QueryInterface( ICoreAcceleratorKeys *iface, REFIID iid, void **out )
+{
+    struct uwp_fallback_dispatcher *impl =
+        CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreAcceleratorKeys_iface );
+    return ICoreDispatcher_QueryInterface( &impl->ICoreDispatcher_iface, iid, out );
+}
+static ULONG WINAPI uwp_core_accel_AddRef( ICoreAcceleratorKeys *iface )
+{
+    struct uwp_fallback_dispatcher *impl =
+        CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreAcceleratorKeys_iface );
+    return ICoreDispatcher_AddRef( &impl->ICoreDispatcher_iface );
+}
+static ULONG WINAPI uwp_core_accel_Release( ICoreAcceleratorKeys *iface )
+{
+    struct uwp_fallback_dispatcher *impl =
+        CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreAcceleratorKeys_iface );
+    return ICoreDispatcher_Release( &impl->ICoreDispatcher_iface );
+}
+static HRESULT WINAPI uwp_core_accel_GetIids( ICoreAcceleratorKeys *iface, ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_core_accel_GetRuntimeClassName( ICoreAcceleratorKeys *iface, HSTRING *name )
+{
+    return WindowsCreateString( L"Windows.UI.Core.CoreDispatcher", 30, name );
+}
+static HRESULT WINAPI uwp_core_accel_GetTrustLevel( ICoreAcceleratorKeys *iface, TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_core_accel_add_AcceleratorKeyActivated( ICoreAcceleratorKeys *iface,
+        __FITypedEventHandler_2_Windows__CUI__CCore__CCoreDispatcher_Windows__CUI__CCore__CAcceleratorKeyEventArgs *handler,
+        EventRegistrationToken *cookie )
+{
+    struct uwp_fallback_dispatcher *impl =
+        CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreAcceleratorKeys_iface );
+    int i, slot = -1;
+
+    if (cookie) cookie->value = 0;
+    if (!handler) return E_INVALIDARG;
+    AcquireSRWLockExclusive( &g_core_disp_accel_lock );
+    for (i = 0; i < ARRAY_SIZE(impl->accel_handlers); i++)
+        if (!impl->accel_handlers[i]) { slot = i; break; }
+    if (slot >= 0)
+    {
+        IUnknown_AddRef( (IUnknown *)handler );
+        impl->accel_handlers[slot] = handler;
+        impl->accel_tokens[slot].value = ++impl->accel_token_next;
+        impl->accel_cnt++;
+        if (cookie) *cookie = impl->accel_tokens[slot];
+    }
+    ReleaseSRWLockExclusive( &g_core_disp_accel_lock );
+    return slot >= 0 ? S_OK : E_OUTOFMEMORY;
+}
+static HRESULT WINAPI uwp_core_accel_remove_AcceleratorKeyActivated( ICoreAcceleratorKeys *iface,
+        EventRegistrationToken cookie )
+{
+    struct uwp_fallback_dispatcher *impl =
+        CONTAINING_RECORD( iface, struct uwp_fallback_dispatcher, ICoreAcceleratorKeys_iface );
+    void *handler = NULL;
+    int i;
+
+    AcquireSRWLockExclusive( &g_core_disp_accel_lock );
+    for (i = 0; i < ARRAY_SIZE(impl->accel_handlers); i++)
+        if (impl->accel_handlers[i] && impl->accel_tokens[i].value == cookie.value)
+        {
+            handler = impl->accel_handlers[i];
+            impl->accel_handlers[i] = NULL;
+            impl->accel_cnt--;
+            break;
+        }
+    ReleaseSRWLockExclusive( &g_core_disp_accel_lock );
+    if (handler) IUnknown_Release( (IUnknown *)handler );
+    return S_OK;
+}
+static const ICoreAcceleratorKeysVtbl uwp_core_accel_vtbl =
+{
+    uwp_core_accel_QueryInterface,
+    uwp_core_accel_AddRef,
+    uwp_core_accel_Release,
+    uwp_core_accel_GetIids,
+    uwp_core_accel_GetRuntimeClassName,
+    uwp_core_accel_GetTrustLevel,
+    uwp_core_accel_add_AcceleratorKeyActivated,
+    uwp_core_accel_remove_AcceleratorKeyActivated,
+};
 
 static const ICoreDispatcherVtbl uwp_core_disp_vtbl =
 {
@@ -2058,7 +2297,11 @@ static const ICoreDispatcherVtbl uwp_core_disp_vtbl =
     uwp_core_disp_RunIdleAsync,
 };
 
-static struct uwp_fallback_dispatcher g_fallback_disp = { { &uwp_core_disp_vtbl } };
+static struct uwp_fallback_dispatcher g_fallback_disp =
+{
+    { &uwp_core_disp_vtbl },
+    { &uwp_core_accel_vtbl },
+};
 static CRITICAL_SECTION g_fallback_disp_cs = { NULL, -1, 0, 0, 0, 0 };
 
 void uwp_depobj_objects_init( void )
@@ -2091,6 +2334,185 @@ HRESULT uwp_get_fallback_dispatcher( ICoreDispatcher **value )
     *value = &g_fallback_disp.ICoreDispatcher_iface;
     ICoreDispatcher_AddRef( *value );
     return S_OK;
+}
+
+static SRWLOCK g_core_disp_inner_lock = SRWLOCK_INIT;
+
+HRESULT uwp_wrap_core_dispatcher( ICoreDispatcher *inner, ICoreDispatcher **value )
+{
+    HRESULT hr;
+    ICoreDispatcher *old = NULL;
+
+    if (!value) return E_POINTER;
+    hr = uwp_get_fallback_dispatcher( value );
+    if (FAILED(hr)) return hr;
+    AcquireSRWLockExclusive( &g_core_disp_inner_lock );
+    if (inner) ICoreDispatcher_AddRef( inner );
+    old = g_fallback_disp.inner;
+    g_fallback_disp.inner = inner;
+    ReleaseSRWLockExclusive( &g_core_disp_inner_lock );
+    if (old) ICoreDispatcher_Release( old );
+    return S_OK;
+}
+
+struct uwp_accel_args
+{
+    __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgs IAcceleratorKeyEventArgs_iface;
+    LONG ref;
+    __x_ABI_CWindows_CUI_CCore_CCoreAcceleratorKeyEventType event_type;
+    __x_ABI_CWindows_CSystem_CVirtualKey virtual_key;
+    __x_ABI_CWindows_CUI_CCore_CCorePhysicalKeyStatus status;
+};
+
+static ULONG WINAPI uwp_accel_args_AddRef( __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgs *iface );
+static ULONG WINAPI uwp_accel_args_Release( __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgs *iface );
+
+static HRESULT WINAPI uwp_accel_args_QueryInterface( __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgs *iface,
+                                                     REFIID iid, void **out )
+{
+    struct uwp_accel_args *impl = CONTAINING_RECORD( iface, struct uwp_accel_args, IAcceleratorKeyEventArgs_iface );
+    if (!out) return E_POINTER;
+    if (IsEqualGUID( iid, &IID_IAcceleratorKeyEventArgs ) || IsEqualGUID( iid, &IID_IInspectable ) ||
+        IsEqualGUID( iid, &IID_IUnknown ))
+    {
+        *out = iface;
+        uwp_accel_args_AddRef( iface );
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG WINAPI uwp_accel_args_AddRef( __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgs *iface )
+{
+    struct uwp_accel_args *impl = CONTAINING_RECORD( iface, struct uwp_accel_args, IAcceleratorKeyEventArgs_iface );
+    return ++impl->ref;
+}
+static ULONG WINAPI uwp_accel_args_Release( __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgs *iface )
+{
+    struct uwp_accel_args *impl = CONTAINING_RECORD( iface, struct uwp_accel_args, IAcceleratorKeyEventArgs_iface );
+    ULONG r = --impl->ref;
+    if (!r) free( impl );
+    return r;
+}
+static HRESULT WINAPI uwp_accel_args_GetIids( __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgs *iface,
+                                              ULONG *count, IID **iids )
+{
+    if (count) *count = 0;
+    if (iids) *iids = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_accel_args_GetRuntimeClassName( __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgs *iface,
+                                                          HSTRING *name )
+{
+    static const WCHAR cls[] = L"Windows.UI.Core.AcceleratorKeyEventArgs";
+    return WindowsCreateString( cls, ARRAY_SIZE(cls) - 1, name );
+}
+static HRESULT WINAPI uwp_accel_args_GetTrustLevel( __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgs *iface,
+                                                    TrustLevel *level )
+{
+    if (level) *level = BaseTrust;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_accel_args_get_EventType( __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgs *iface,
+                                                    __x_ABI_CWindows_CUI_CCore_CCoreAcceleratorKeyEventType *value )
+{
+    struct uwp_accel_args *impl = CONTAINING_RECORD( iface, struct uwp_accel_args, IAcceleratorKeyEventArgs_iface );
+    if (!value) return E_POINTER;
+    *value = impl->event_type;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_accel_args_get_VirtualKey( __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgs *iface,
+                                                     __x_ABI_CWindows_CSystem_CVirtualKey *value )
+{
+    struct uwp_accel_args *impl = CONTAINING_RECORD( iface, struct uwp_accel_args, IAcceleratorKeyEventArgs_iface );
+    if (!value) return E_POINTER;
+    *value = impl->virtual_key;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_accel_args_get_KeyStatus( __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgs *iface,
+                                                    __x_ABI_CWindows_CUI_CCore_CCorePhysicalKeyStatus *value )
+{
+    struct uwp_accel_args *impl = CONTAINING_RECORD( iface, struct uwp_accel_args, IAcceleratorKeyEventArgs_iface );
+    if (!value) return E_POINTER;
+    *value = impl->status;
+    return S_OK;
+}
+static const __x_ABI_CWindows_CUI_CCore_CIAcceleratorKeyEventArgsVtbl uwp_accel_args_vtbl =
+{
+    uwp_accel_args_QueryInterface,
+    uwp_accel_args_AddRef,
+    uwp_accel_args_Release,
+    uwp_accel_args_GetIids,
+    uwp_accel_args_GetRuntimeClassName,
+    uwp_accel_args_GetTrustLevel,
+    uwp_accel_args_get_EventType,
+    uwp_accel_args_get_VirtualKey,
+    uwp_accel_args_get_KeyStatus,
+};
+
+static struct uwp_accel_args *uwp_accel_args_create( UINT msg, WPARAM wparam, LPARAM lparam )
+{
+    struct uwp_accel_args *args = calloc( 1, sizeof(*args) );
+    if (!args) return NULL;
+    args->IAcceleratorKeyEventArgs_iface.lpVtbl = &uwp_accel_args_vtbl;
+    args->ref = 1;
+    args->virtual_key = (__x_ABI_CWindows_CSystem_CVirtualKey)wparam;
+    switch (msg)
+    {
+    case WM_SYSKEYDOWN: args->event_type = CoreAcceleratorKeyEventType_SystemKeyDown; break;
+    case WM_SYSKEYUP:   args->event_type = CoreAcceleratorKeyEventType_SystemKeyUp; break;
+    case WM_KEYUP:      args->event_type = CoreAcceleratorKeyEventType_KeyUp; break;
+    default:            args->event_type = CoreAcceleratorKeyEventType_KeyDown; break;
+    }
+    args->status.RepeatCount = LOWORD( lparam );
+    args->status.ScanCode = (UINT)((lparam >> 16) & 0xFF);
+    args->status.IsExtendedKey = ((lparam >> 24) & 1) ? TRUE : FALSE;
+    args->status.IsMenuKeyDown = ((msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) ||
+                                  ((lparam >> 29) & 1) || (GetKeyState( VK_MENU ) & 0x8000)) ? TRUE : FALSE;
+    args->status.WasKeyDown = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) ? TRUE : FALSE;
+    args->status.IsKeyReleased = (msg == WM_KEYUP || msg == WM_SYSKEYUP) ? TRUE : FALSE;
+    return args;
+}
+
+void uwp_core_disp_fire_accel_key( UINT msg, WPARAM wparam, LPARAM lparam )
+{
+    void *handlers[16];
+    unsigned int count = 0, i;
+    struct uwp_accel_args *args;
+
+    if (msg != WM_KEYDOWN && msg != WM_KEYUP && msg != WM_SYSKEYDOWN && msg != WM_SYSKEYUP) return;
+    AcquireSRWLockShared( &g_core_disp_accel_lock );
+    for (i = 0; i < ARRAY_SIZE(g_fallback_disp.accel_handlers); i++)
+        if (g_fallback_disp.accel_handlers[i])
+        {
+            handlers[count] = g_fallback_disp.accel_handlers[i];
+            IUnknown_AddRef( (IUnknown *)handlers[count] );
+            count++;
+        }
+    ReleaseSRWLockShared( &g_core_disp_accel_lock );
+    if (!count) return;
+
+    args = uwp_accel_args_create( msg, wparam, lparam );
+    if (args)
+    {
+        ICoreDispatcher *sender = &g_fallback_disp.ICoreDispatcher_iface;
+        for (i = 0; i < count; i++)
+        {
+            __FITypedEventHandler_2_Windows__CUI__CCore__CCoreDispatcher_Windows__CUI__CCore__CAcceleratorKeyEventArgs *h = handlers[i];
+            __TRY
+            {
+                __FITypedEventHandler_2_Windows__CUI__CCore__CCoreDispatcher_Windows__CUI__CCore__CAcceleratorKeyEventArgs_Invoke(
+                    h, sender, &args->IAcceleratorKeyEventArgs_iface );
+            }
+            __EXCEPT_ALL
+            {
+            }
+            __ENDTRY;
+        }
+        uwp_accel_args_Release( &args->IAcceleratorKeyEventArgs_iface );
+    }
+    for (i = 0; i < count; i++)
+        IUnknown_Release( (IUnknown *)handlers[i] );
 }
 
 HRESULT WINAPI uwp_do_get_Dispatcher( void *iface, void **value )

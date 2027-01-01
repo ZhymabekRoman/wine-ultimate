@@ -246,6 +246,10 @@ HRESULT WINAPI uwp_ctrl_prot_GetTemplateChild( void *iface, HSTRING child_name, 
         }
     }
 
+    if (child && uwp_is_nav_view( impl ) &&
+        (nm_flags & (UWP_NF_MENU_ITEMS_HOST | UWP_NF_FOOTER_MENU_ITEMS_HOST)))
+        uwp_nav_view_materialize_host( impl, child );
+
     if (child)
     {
         *out = &child->IDependencyObject_iface;

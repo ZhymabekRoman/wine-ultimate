@@ -1697,8 +1697,9 @@ static BOOL uwp_handle_lbutton_up( HWND hwnd, struct uwp_element *root_el, int x
             struct uwp_element *nav_item = uwp_hit_test_nav_item( nav, x, y );
             if (nav_item)
             {
-                IInspectable *item_obj = nav_item->content ? nav_item->content
-                    : (nav_item->outer ? nav_item->outer : &nav_item->IInspectable_iface);
+                IInspectable *item_obj = nav_item->data_context ? nav_item->data_context
+                    : (nav_item->content ? nav_item->content
+                    : (nav_item->outer ? nav_item->outer : &nav_item->IInspectable_iface));
                 uwp_nav_select_item( nav, nav_item );
                 if (UWP_EV_ANY( nav, nav_sel_changed_reg ))
                     uwp_nav_fire( nav, &nav->events->nav_sel_changed_reg, item_obj );
@@ -1726,8 +1727,9 @@ static BOOL uwp_handle_lbutton_up( HWND hwnd, struct uwp_element *root_el, int x
                 for (nav = el->parent; nav && !uwp_is_nav_view( nav ); nav = nav->parent);
                 if (nav)
                 {
-                    IInspectable *item_obj = el->content ? el->content
-                        : (el->outer ? el->outer : &el->IInspectable_iface);
+                    IInspectable *item_obj = el->data_context ? el->data_context
+                        : (el->content ? el->content
+                        : (el->outer ? el->outer : &el->IInspectable_iface));
                     uwp_nav_select_item( nav, el );
                     if (UWP_EV_ANY( nav, nav_sel_changed_reg ))
                         uwp_nav_fire( nav, &nav->events->nav_sel_changed_reg, item_obj );

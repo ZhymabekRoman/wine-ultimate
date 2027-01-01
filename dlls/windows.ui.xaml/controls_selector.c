@@ -1535,8 +1535,7 @@ static void uwp_items_ctrl_append_item( struct uwp_element *impl, void *item )
     {
         IInspectable *btn_inner = NULL;
         IInspectable *tmpl = NULL;
-        IInspectable *sel = (!(impl->class_flags & UWP_CF_ITEMS_REPEATER))
-                                ? (impl->item_template_selector ? impl->item_template_selector : impl->item_template) : NULL;
+        IInspectable *sel = impl->item_template_selector ? impl->item_template_selector : impl->item_template;
         if (sel)
         {
             void *dts = NULL;
@@ -1931,6 +1930,201 @@ const void *uwp_items_ctrl_vtbl[32] =
     [16] = uwp_items_ctrl_put_DisplayMemberPath,
     [17 ... 31] = uwp_generic_noop,
 };
+
+/* WinUI ItemsRepeater (IItemsRepeater {0bd894f2-edfc-5ddf-a166-2db14bbfdf35}).
+ * Native WinUI NavigationView queries this face on its template parts and calls
+ * put_ItemsSource (slot 7); mapping it to IPanel_iface sent slot 7 to
+ * get_Background(out) and raised E_POINTER, aborting NavigationView's menu
+ * source update before MenuItemsHost received any items. */
+static HRESULT WINAPI uwp_ir_get_ItemsSource( void *iface, IInspectable **out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (impl && impl->items_source)
+    {
+        *out = impl->items_source;
+        IInspectable_AddRef( *out );
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ir_put_ItemsSource( void *iface, IInspectable *src )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!impl) return S_OK;
+    uwp_nav_adopt_menu_selector( impl );
+    uwp_replace_iface( &impl->items_source, src );
+    if (src)
+    {
+        if (!uwp_is_combobox( impl ))
+        {
+            uwp_items_ctrl_hook_source( impl, src );
+            uwp_items_ctrl_materialize_source( impl, src );
+        }
+    }
+    else if (impl->children_coll)
+        uwp_vec_Clear( impl->children_coll );
+    g_layout_dirty = TRUE;
+    uwp_invalidate_window();
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ir_get_ItemsSourceView( void *iface, IInspectable **out )
+{
+    if (!out) return E_POINTER;
+    *out = NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ir_get_ItemTemplate( void *iface, IInspectable **out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (impl && impl->item_template)
+    {
+        *out = impl->item_template;
+        IInspectable_AddRef( *out );
+    }
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ir_put_ItemTemplate( void *iface, IInspectable *val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!impl) return S_OK;
+    uwp_replace_iface( &impl->item_template, val );
+    if (impl->items_source && !uwp_is_combobox( impl ))
+        uwp_items_ctrl_materialize_source( impl, impl->items_source );
+    g_layout_dirty = TRUE;
+    uwp_invalidate_window();
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ir_get_Layout( void *iface, IInspectable **out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    *out = impl ? uwp_dp_get_value_by_name( impl, L"Layout" ) : NULL;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ir_put_Layout( void *iface, IInspectable *val )
+{
+    (void)iface; (void)val;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ir_get_HorizontalCacheLength( void *iface, double *out )
+{
+    (void)iface;
+    if (!out) return E_POINTER;
+    *out = 4.0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_ir_put_HorizontalCacheLength( void *iface, double val )
+{
+    (void)iface; (void)val;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_ir_get_VerticalCacheLength( void *iface, double *out )
+{
+    (void)iface;
+    if (!out) return E_POINTER;
+    *out = 4.0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_ir_put_VerticalCacheLength( void *iface, double val )
+{
+    (void)iface; (void)val;
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ir_get_Background( void *iface, IInspectable **out )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (!out) return E_POINTER;
+    *out = NULL;
+    if (impl && impl->bg_brush)
+    {
+        *out = impl->bg_brush;
+        IInspectable_AddRef( *out );
+    }
+    return S_OK;
+}
+static HRESULT WINAPI uwp_ir_put_Background( void *iface, IInspectable *val )
+{
+    struct uwp_element *impl = uwp_elem_from_any( iface );
+    if (impl) uwp_replace_iface( &impl->bg_brush, val );
+    return S_OK;
+}
+
+static HRESULT WINAPI uwp_ir_GetElementIndex( void *iface, IInspectable *item, INT32 *index )
+{
+    (void)iface; (void)item;
+    if (index) *index = -1;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_ir_TryGetElement( void *iface, INT32 index, IInspectable **out )
+{
+    (void)iface; (void)index;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_ir_GetOrCreateElement( void *iface, INT32 index, IInspectable **out )
+{
+    (void)iface; (void)index;
+    if (!out) return E_POINTER;
+    *out = NULL;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_ir_add_ElementEvent( void *iface, IInspectable *handler, EventRegistrationToken *tok )
+{
+    (void)iface; (void)handler;
+    if (tok) tok->value = 0;
+    return S_OK;
+}
+static HRESULT WINAPI uwp_ir_remove_ElementEvent( void *iface, EventRegistrationToken tok )
+{
+    (void)iface; (void)tok;
+    return S_OK;
+}
+
+const void *uwp_items_repeater_vtbl[32] =
+{
+    [0] = uwp_sub_QueryInterface,
+    [1] = uwp_sub_AddRef,
+    [2] = uwp_sub_Release,
+    [3] = uwp_sub_GetIids,
+    [4] = uwp_sub_GetRuntimeClassName,
+    [5] = uwp_sub_GetTrustLevel,
+    [6] = uwp_ir_get_ItemsSource,
+    [7] = uwp_ir_put_ItemsSource,
+    [8] = uwp_ir_get_ItemsSourceView,
+    [9] = uwp_ir_get_ItemTemplate,
+    [10] = uwp_ir_put_ItemTemplate,
+    [11] = uwp_ir_get_Layout,
+    [12] = uwp_ir_put_Layout,
+    [13] = uwp_ir_get_HorizontalCacheLength,
+    [14] = uwp_ir_put_HorizontalCacheLength,
+    [15] = uwp_ir_get_VerticalCacheLength,
+    [16] = uwp_ir_put_VerticalCacheLength,
+    [17] = uwp_ir_get_Background,
+    [18] = uwp_ir_put_Background,
+    [19] = uwp_ir_GetElementIndex,
+    [20] = uwp_ir_TryGetElement,
+    [21] = uwp_ir_GetOrCreateElement,
+    [22] = uwp_ir_add_ElementEvent,
+    [23] = uwp_ir_remove_ElementEvent,
+    [24] = uwp_ir_add_ElementEvent,
+    [25] = uwp_ir_remove_ElementEvent,
+    [26] = uwp_ir_add_ElementEvent,
+    [27] = uwp_ir_remove_ElementEvent,
+    [28 ... 31] = uwp_generic_noop,
+};
+
 
 static HRESULT WINAPI uwp_icm_ItemFromContainer( void *iface, void *container, void **out )
 {

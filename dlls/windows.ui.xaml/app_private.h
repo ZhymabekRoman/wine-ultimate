@@ -76,9 +76,6 @@ struct xaml_core_window
     struct xaml_event_registry key_down;
     struct xaml_event_registry key_up;
     struct xaml_event_registry character_received;
-    EventRegistrationToken key_down_inner_tokens[64];
-    EventRegistrationToken key_up_inner_tokens[64];
-    EventRegistrationToken character_received_inner_tokens[64];
 };
 
 struct xaml_core_window *as_xaml_core_window( ICoreWindow *cw );
@@ -87,6 +84,7 @@ ICoreWindow *wrap_core_window( ICoreWindow *inner );
 /* ---- Input event plumbing (core_input.c) ---- */
 extern CRITICAL_SECTION xaml_event_cs;
 BOOL xaml_cw_fire_key_event( struct xaml_core_window *cw, UINT msg, WPARAM wparam, LPARAM lparam );
+BOOL xaml_cw_has_key_listeners( struct xaml_core_window *cw );
 void xaml_cw_fire_pointer_event( struct xaml_core_window *cw, enum xaml_pointer_event_kind kind,
                                  const struct xaml_pointer_info *info );
 HRESULT notify_inner_core_window_key( HWND hwnd, UINT msg, WPARAM wparam );
