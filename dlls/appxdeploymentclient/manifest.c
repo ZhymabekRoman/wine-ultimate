@@ -1630,6 +1630,213 @@ HRESULT WINAPI PopulateProtocolAndFTA( void )
     return S_OK;
 }
 
+static BOOL aumid_family_matches(const WCHAR *aumid, const WCHAR *family)
+{
+    SIZE_T len = lstrlenW(family);
+
+    return !wcsnicmp(aumid, family, len) && aumid[len] == L'!';
+}
+
+/* A package full name is <Name>_<Version>_<Arch>[_<ResourceId>]_<PublisherId>;
+ * the family is <Name>_<PublisherId>. Appx identity names carry no '_', so the
+ * segments around the first and last '_' identify the family. */
+static BOOL full_name_matches_family(const WCHAR *full, const WCHAR *family)
+{
+    const WCHAR *first, *last;
+    WCHAR expected[512];
+    SIZE_T name_len, pub_len;
+
+    if (!full || !full[0] || !family || !family[0]) return FALSE;
+
+    first = wcschr(full, L'_');
+    last = wcsrchr(full, L'_');
+    if (!first || !last || last <= first)
+        return !wcsicmp(full, family);
+
+    name_len = first - full;
+    pub_len = lstrlenW(last + 1);
+    if (name_len + 1 + pub_len + 1 > ARRAY_SIZE(expected)) return FALSE;
+    memcpy(expected, full, name_len * sizeof(WCHAR));
+    expected[name_len] = L'_';
+    memcpy(expected + name_len + 1, last + 1, (pub_len + 1) * sizeof(WCHAR));
+    return !wcsicmp(expected, family);
+}
+
+static void write_exes_key(HKEY root, const struct appx_package *pkg,
+                           const WCHAR *app_id, const WCHAR *exe_key)
+{
+    WCHAR key[600], aumid[512];
+    HKEY hkey;
+
+    if (!exe_key || !exe_key[0]) return;
+    swprintf(key, ARRAY_SIZE(key),
+             L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Exes\\%ls",
+             exe_key);
+    if (RegCreateKeyExW(root, key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL) != ERROR_SUCCESS)
+        return;
+
+    swprintf(aumid, ARRAY_SIZE(aumid), L"%ls!%ls", pkg->identity.family_name, app_id);
+    set_reg_str(hkey, L"PackageFullName", pkg->identity.full_name);
+    set_reg_str(hkey, L"PackagePath", pkg->package_path);
+    set_reg_str(hkey, L"ApplicationUserModelId", aumid);
+    RegCloseKey(hkey);
+}
+
+static void delete_exes_for_full_name(HKEY root, const WCHAR *path, const WCHAR *full_name)
+{
+    HKEY hkey;
+    DWORD idx = 0;
+
+    if (RegOpenKeyExW(root, path, 0, KEY_READ | KEY_WRITE, &hkey) != ERROR_SUCCESS)
+        return;
+
+    for (;;)
+    {
+        WCHAR sub[256], child[600];
+        DWORD size = ARRAY_SIZE(sub);
+        HKEY subkey;
+        WCHAR pkg[512];
+        DWORD pkg_size = sizeof(pkg), type = 0;
+        BOOL match = FALSE;
+
+        if (RegEnumKeyExW(hkey, idx, sub, &size, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+            break;
+        swprintf(child, ARRAY_SIZE(child), L"%ls\\%ls", path, sub);
+
+        if (RegOpenKeyExW(root, child, 0, KEY_READ, &subkey) == ERROR_SUCCESS)
+        {
+            if (RegQueryValueExW(subkey, L"PackageFullName", NULL, &type, (BYTE *)pkg, &pkg_size) == ERROR_SUCCESS &&
+                type == REG_SZ && !wcsicmp(pkg, full_name))
+                match = TRUE;
+            RegCloseKey(subkey);
+        }
+
+        if (match)
+        {
+            RegDeleteTreeW(root, child);
+            continue;
+        }
+        delete_exes_for_full_name(root, child, full_name);
+        idx++;
+    }
+    RegCloseKey(hkey);
+}
+
+static void delete_stale_exes_for_family(HKEY root, const WCHAR *path, const WCHAR *family,
+                                         const WCHAR *keep_full_name)
+{
+    HKEY hkey;
+    DWORD idx = 0;
+
+    if (RegOpenKeyExW(root, path, 0, KEY_READ | KEY_WRITE, &hkey) != ERROR_SUCCESS)
+        return;
+
+    for (;;)
+    {
+        WCHAR sub[256], child[600];
+        DWORD size = ARRAY_SIZE(sub);
+        HKEY subkey;
+        WCHAR pkg[512], aumid[512];
+        DWORD pkg_size = sizeof(pkg), aumid_size = sizeof(aumid), type = 0;
+        BOOL stale = FALSE;
+
+        if (RegEnumKeyExW(hkey, idx, sub, &size, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+            break;
+        swprintf(child, ARRAY_SIZE(child), L"%ls\\%ls", path, sub);
+
+        pkg[0] = aumid[0] = 0;
+        if (RegOpenKeyExW(root, child, 0, KEY_READ, &subkey) == ERROR_SUCCESS)
+        {
+            if (RegQueryValueExW(subkey, L"PackageFullName", NULL, &type, (BYTE *)pkg, &pkg_size) != ERROR_SUCCESS ||
+                type != REG_SZ)
+                pkg[0] = 0;
+            type = 0;
+            if (RegQueryValueExW(subkey, L"ApplicationUserModelId", NULL, &type, (BYTE *)aumid, &aumid_size) != ERROR_SUCCESS ||
+                type != REG_SZ)
+                aumid[0] = 0;
+            RegCloseKey(subkey);
+        }
+
+        if (!keep_full_name || !keep_full_name[0] || wcsicmp(pkg, keep_full_name))
+        {
+            if (pkg[0] && full_name_matches_family(pkg, family))
+                stale = TRUE;
+            else if (aumid[0] && aumid_family_matches(aumid, family))
+                stale = TRUE;
+        }
+
+        if (stale)
+        {
+            RegDeleteTreeW(root, child);
+            continue;
+        }
+        delete_stale_exes_for_family(root, child, family, keep_full_name);
+        idx++;
+    }
+    RegCloseKey(hkey);
+}
+
+/* Remove other package versions of the same family and any orphaned Exes
+ * mappings for the family, in both hives. keep_full_name (when non-NULL) is
+ * the package being registered now and is preserved. */
+static void reconcile_package_family(const WCHAR *family_name, const WCHAR *keep_full_name)
+{
+    static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
+    static const WCHAR packages_path[] = L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages";
+    static const WCHAR exes_path[] = L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Exes";
+    WCHAR old_full[32][512];
+    DWORD old_count = 0, r, i;
+
+    if (!family_name || !family_name[0]) return;
+
+    for (r = 0; r < ARRAY_SIZE(roots); r++)
+    {
+        HKEY hkey;
+        if (RegOpenKeyExW(roots[r], packages_path, 0, KEY_READ, &hkey) != ERROR_SUCCESS)
+            continue;
+        for (i = 0; ; i++)
+        {
+            WCHAR name[512], fam_value[512], key[600];
+            DWORD size = ARRAY_SIZE(name), type = 0, fam_size = sizeof(fam_value);
+            HKEY sub;
+            BOOL match, seen = FALSE;
+            DWORD j;
+
+            if (RegEnumKeyExW(hkey, i, name, &size, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+                break;
+            if (keep_full_name && keep_full_name[0] && !wcsicmp(name, keep_full_name))
+                continue;
+
+            match = FALSE;
+            swprintf(key, ARRAY_SIZE(key), L"%ls\\%ls", packages_path, name);
+            if (RegOpenKeyExW(roots[r], key, 0, KEY_READ, &sub) == ERROR_SUCCESS)
+            {
+                fam_value[0] = 0;
+                if (RegQueryValueExW(sub, L"PackageFamilyName", NULL, &type, (BYTE *)fam_value, &fam_size) == ERROR_SUCCESS &&
+                    type == REG_SZ && fam_value[0])
+                    match = !wcsicmp(fam_value, family_name);
+                RegCloseKey(sub);
+            }
+            if (!match)
+                match = full_name_matches_family(name, family_name);
+            if (!match)
+                continue;
+
+            for (j = 0; j < old_count; j++)
+                if (!wcsicmp(old_full[j], name)) { seen = TRUE; break; }
+            if (!seen && old_count < ARRAY_SIZE(old_full))
+                lstrcpynW(old_full[old_count++], name, ARRAY_SIZE(old_full[0]));
+        }
+        RegCloseKey(hkey);
+    }
+
+    for (i = 0; i < old_count; i++)
+        AppxUnregisterPackageByName(old_full[i]);
+
+    for (r = 0; r < ARRAY_SIZE(roots); r++)
+        delete_stale_exes_for_family(roots[r], exes_path, family_name, keep_full_name);
+}
+
 static BOOL register_package(const struct appx_package *pkg)
 {
     static const HKEY roots[] = { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE };
@@ -1673,23 +1880,21 @@ static BOOL register_package(const struct appx_package *pkg)
 
         register_protocols_in_hive(root, pkg);
 
-        /* 2. Software\Microsoft\Windows NT\CurrentVersion\AppModel\Exes\<Executable> */
+        /* 2. Software\Microsoft\Windows NT\CurrentVersion\AppModel\Exes\<Executable>
+         * Register the bare basename (kernelbase auto-identity reads
+         * Exes\<image name>) and, when the manifest nests the executable, the
+         * relative path the AUMID resolver joins onto PackagePath. */
         for (i = 0; i < pkg->applications_count; i++)
         {
-            WCHAR aumid[512];
-            swprintf(key, ARRAY_SIZE(key),
-                     L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Exes\\%ls",
-                     pkg->applications[i].executable);
-            ret = RegCreateKeyExW(root, key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL);
-            if (ret == ERROR_SUCCESS)
-            {
-                swprintf(aumid, ARRAY_SIZE(aumid), L"%ls!%ls",
-                         pkg->identity.family_name, pkg->applications[i].id);
-                set_reg_str(hkey, L"PackageFullName", pkg->identity.full_name);
-                set_reg_str(hkey, L"PackagePath", pkg->package_path);
-                set_reg_str(hkey, L"ApplicationUserModelId", aumid);
-                RegCloseKey(hkey);
-            }
+            WCHAR rel[MAX_PATH];
+            WCHAR *p;
+
+            write_exes_key(root, pkg, pkg->applications[i].id, pkg->applications[i].executable);
+            lstrcpynW(rel, pkg->applications[i].rel_executable, ARRAY_SIZE(rel));
+            for (p = rel; *p; p++)
+                if (*p == L'/') *p = L'\\';
+            if (rel[0] && wcsicmp(rel, pkg->applications[i].executable))
+                write_exes_key(root, pkg, pkg->applications[i].id, rel);
         }
 
         /* 3. Software\Microsoft\Windows NT\CurrentVersion\AppModel\Activation\<ActivatableClassId>
@@ -2184,18 +2389,12 @@ static void process_dependencies(const struct appx_package *pkg)
     free( graph.buf );
 }
 
-HRESULT WINAPI AppxRegisterPackageManifest( const WCHAR *manifest_path )
+static BOOL normalize_manifest_input(const WCHAR *manifest_path, WCHAR *dos_path)
 {
     WCHAR clean_path[MAX_PATH];
     const WCHAR *src;
-    WCHAR dos_path[MAX_PATH];
-    DWORD attr, len;
-    struct appx_package pkg;
-    WCHAR *p;
 
-    TRACE( "manifest_path %s.\n", debugstr_w( manifest_path ) );
-
-    if (!manifest_path || !manifest_path[0]) return E_INVALIDARG;
+    if (!manifest_path || !manifest_path[0]) return FALSE;
 
     src = manifest_path;
     while (*src == L' ' || *src == L'\'' || *src == L'"') src++;
@@ -2205,7 +2404,7 @@ HRESULT WINAPI AppxRegisterPackageManifest( const WCHAR *manifest_path )
                              clean_path[lstrlenW(clean_path) - 1] == L'"'))
         clean_path[lstrlenW(clean_path) - 1] = 0;
 
-    if (!clean_path[0]) return E_INVALIDARG;
+    if (!clean_path[0]) return FALSE;
 
     if (clean_path[0] == L'/')
     {
@@ -2232,6 +2431,69 @@ HRESULT WINAPI AppxRegisterPackageManifest( const WCHAR *manifest_path )
     {
         GetFullPathNameW(clean_path, MAX_PATH, dos_path, NULL);
     }
+    return TRUE;
+}
+
+HRESULT WINAPI AppxGetPackageIdentityFromManifest( const WCHAR *manifest_path,
+        WCHAR *full_name, DWORD cch_full, WCHAR *family_name, DWORD cch_family )
+{
+    WCHAR dos_path[MAX_PATH];
+    struct appx_package pkg;
+    WCHAR *p;
+    HRESULT hr;
+
+    TRACE( "manifest_path %s, full_name %p, family_name %p.\n",
+           debugstr_w( manifest_path ), full_name, family_name );
+
+    if (!manifest_path || !manifest_path[0] || !full_name || !cch_full ||
+        !family_name || !cch_family)
+        return E_INVALIDARG;
+
+    if (!normalize_manifest_input(manifest_path, dos_path))
+        return E_INVALIDARG;
+
+    if (GetFileAttributesW(dos_path) == INVALID_FILE_ATTRIBUTES)
+        return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+
+    memset(&pkg, 0, sizeof(pkg));
+    lstrcpynW(pkg.package_path, dos_path, MAX_PATH);
+    p = wcsrchr(pkg.package_path, L'\\');
+    if (!p) p = wcsrchr(pkg.package_path, L'/');
+    if (p) *p = 0;
+
+    if (!parse_appx_manifest(dos_path, &pkg))
+    {
+        free(pkg.applications);
+        free(pkg.dependencies);
+        free(pkg.classes);
+        free(pkg.protocols);
+        return E_FAIL;
+    }
+
+    determine_package_identity(pkg.package_path, &pkg);
+
+    lstrcpynW(full_name, pkg.identity.full_name, cch_full);
+    lstrcpynW(family_name, pkg.identity.family_name, cch_family);
+    hr = pkg.identity.full_name[0] ? S_OK : E_FAIL;
+
+    free(pkg.applications);
+    free(pkg.dependencies);
+    free(pkg.classes);
+    free(pkg.protocols);
+    return hr;
+}
+
+HRESULT WINAPI AppxRegisterPackageManifest( const WCHAR *manifest_path )
+{
+    WCHAR dos_path[MAX_PATH];
+    DWORD attr, len;
+    struct appx_package pkg;
+    WCHAR *p;
+
+    TRACE( "manifest_path %s.\n", debugstr_w( manifest_path ) );
+
+    if (!manifest_path || !manifest_path[0]) return E_INVALIDARG;
+    if (!normalize_manifest_input(manifest_path, dos_path)) return E_INVALIDARG;
 
     attr = GetFileAttributesW(dos_path);
     if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
@@ -2328,6 +2590,7 @@ HRESULT WINAPI AppxRegisterPackageManifest( const WCHAR *manifest_path )
         return E_FAIL;
     }
 
+    reconcile_package_family(pkg.identity.family_name, pkg.identity.full_name);
     process_dependencies(&pkg);
 
     TRACE("Package '%s' registered successfully.\n", debugstr_w(pkg.identity.full_name));
@@ -2352,47 +2615,17 @@ HRESULT WINAPI AppxUnregisterPackageByName( const WCHAR *package_full_name )
     for (r = 0; r < ARRAY_SIZE(roots); r++)
     {
         HKEY root = roots[r];
-        HKEY hkey_exes, hkey_act, hkey_rt;
+        HKEY hkey_act, hkey_rt;
 
         /* 1. Delete Packages\<package_full_name> */
         swprintf(key, ARRAY_SIZE(key),
                  L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\%ls", package_full_name);
         RegDeleteTreeW(root, key);
 
-        /* 2. Enumerate Exes */
-        if (RegOpenKeyExW(root, L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Exes",
-                          0, KEY_READ | KEY_WRITE, &hkey_exes) == ERROR_SUCCESS)
-        {
-            WCHAR sub_name[256];
-            DWORD idx = 0;
-            while (1)
-            {
-                DWORD size = ARRAY_SIZE(sub_name);
-                HKEY sub;
-                BOOL match = FALSE;
-
-                if (RegEnumKeyExW(hkey_exes, idx, sub_name, &size, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
-                    break;
-
-                if (RegOpenKeyExW(hkey_exes, sub_name, 0, KEY_READ, &sub) == ERROR_SUCCESS)
-                {
-                    WCHAR pkg_name[512];
-                    DWORD pkg_size = sizeof(pkg_name), type = 0;
-                    if (RegQueryValueExW(sub, L"PackageFullName", NULL, &type, (BYTE *)pkg_name, &pkg_size) == ERROR_SUCCESS)
-                    {
-                        if (!wcsicmp(pkg_name, package_full_name))
-                            match = TRUE;
-                    }
-                    RegCloseKey(sub);
-                }
-
-                if (match)
-                    RegDeleteTreeW(hkey_exes, sub_name);
-                else
-                    idx++;
-            }
-            RegCloseKey(hkey_exes);
-        }
+        /* 2. Enumerate Exes recursively: nested relative-path keys sit under
+         * intermediate subkeys with no values, so a one-level walk misses them. */
+        delete_exes_for_full_name(root, L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Exes",
+                                  package_full_name);
 
         /* 3. Enumerate Activation */
         if (RegOpenKeyExW(root, L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Activation",
@@ -2471,6 +2704,15 @@ HRESULT WINAPI AppxUnregisterPackageByName( const WCHAR *package_full_name )
     }
 
     package_reg_delete( package_full_name );
+    return S_OK;
+}
+
+HRESULT WINAPI AppxUnregisterPackageFamily( const WCHAR *family_name )
+{
+    TRACE( "family_name %s.\n", debugstr_w( family_name ) );
+
+    if (!family_name || !family_name[0]) return E_INVALIDARG;
+    reconcile_package_family(family_name, NULL);
     return S_OK;
 }
 

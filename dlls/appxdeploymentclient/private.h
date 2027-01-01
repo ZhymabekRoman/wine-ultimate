@@ -301,6 +301,9 @@ DECLARE_INTERFACE_IID_(IPackageManagerDebugSettings, IInspectable, "1a611683-a98
 HRESULT package_manager_create( IPackageManager **out );
 HRESULT WINAPI AppxRegisterPackageManifest( const WCHAR *manifest_path );
 HRESULT WINAPI AppxUnregisterPackageByName( const WCHAR *package_full_name );
+HRESULT WINAPI AppxUnregisterPackageFamily( const WCHAR *family_name );
+HRESULT WINAPI AppxGetPackageIdentityFromManifest( const WCHAR *manifest_path,
+        WCHAR *full_name, DWORD cch_full, WCHAR *family_name, DWORD cch_family );
 
 #define DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from, iface_mem, expr )             \
     static inline impl_type *impl_from( iface_type *iface )                                        \

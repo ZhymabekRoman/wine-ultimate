@@ -84,6 +84,8 @@
 @ stdcall CheckForUpdatesAndWaitForInstallerIfNeeded(long)
 @ stdcall AppxRegisterPackageManifest(wstr)
 @ stdcall AppxUnregisterPackageByName(wstr)
+@ stdcall AppxUnregisterPackageFamily(wstr)
+@ stdcall AppxGetPackageIdentityFromManifest(wstr wstr long wstr long)
 @ stdcall AppxGetCurrentPackageSquare44x44Logo(ptr long)
 @ stdcall -private DllCanUnloadNow()
 @ stdcall -private DllGetActivationFactory(ptr ptr)

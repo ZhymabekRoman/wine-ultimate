@@ -2217,6 +2217,136 @@ static void test_protocol_registration( void )
     FreeLibrary( mod );
 }
 
+/* Manifest registration derives identity from the folder/manifest, writes
+ * both Exes key shapes, and reconciles stale versions of the same family. */
+static void test_manifest_identity_reconcile( void )
+{
+    static const char manifest_v1[] =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        "<Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\">\n"
+        "  <Identity Name=\"WineTest.Reconcile\" Publisher=\"CN=WineTest\" Version=\"1.0.0.0\" ProcessorArchitecture=\"x64\" />\n"
+        "  <Applications><Application Id=\"App\" Executable=\"sub\\Reconcile.exe\"/></Applications>\n"
+        "</Package>\n";
+    static const char manifest_v2[] =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        "<Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\">\n"
+        "  <Identity Name=\"WineTest.Reconcile\" Publisher=\"CN=WineTest\" Version=\"2.0.0.0\" ProcessorArchitecture=\"x64\" />\n"
+        "  <Applications><Application Id=\"App\" Executable=\"sub\\Reconcile.exe\"/></Applications>\n"
+        "</Package>\n";
+    static const WCHAR full_v1[] = L"WineTest.Reconcile_1.0.0.0_x64__pub";
+    static const WCHAR full_v2[] = L"WineTest.Reconcile_2.0.0.0_x64__pub";
+    static const WCHAR family[] = L"WineTest.Reconcile_pub";
+    static const WCHAR exes_key[] = L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Exes\\Reconcile.exe";
+    static const WCHAR exes_rel_key[] = L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Exes\\sub\\Reconcile.exe";
+    WCHAR tmp_dir[MAX_PATH], dir_v1[MAX_PATH], dir_v2[MAX_PATH];
+    WCHAR man_v1[MAX_PATH], man_v2[MAX_PATH], pkg_v1[MAX_PATH], pkg_v2[MAX_PATH];
+    WCHAR full[512], fam[512], buf[512];
+    DWORD size, type;
+    HRESULT (WINAPI *pRegister)( const WCHAR * );
+    HRESULT (WINAPI *pIdentity)( const WCHAR *, WCHAR *, DWORD, WCHAR *, DWORD );
+    HMODULE mod;
+    HKEY hkey;
+    ULONG ret;
+    HRESULT hr;
+
+    mod = LoadLibraryW( L"appxdeploymentclient.dll" );
+    ok( mod != NULL, "LoadLibrary failed\n" );
+    if (!mod) return;
+    pRegister = (void *)GetProcAddress( mod, "AppxRegisterPackageManifest" );
+    pIdentity = (void *)GetProcAddress( mod, "AppxGetPackageIdentityFromManifest" );
+    ok( pRegister != NULL && pIdentity != NULL, "missing manifest exports\n" );
+    if (!pRegister || !pIdentity) { FreeLibrary( mod ); return; }
+
+    GetTempPathW( ARRAY_SIZE(tmp_dir), tmp_dir );
+    swprintf( dir_v1, ARRAY_SIZE(dir_v1), L"%ls%ls", tmp_dir, full_v1 );
+    swprintf( dir_v2, ARRAY_SIZE(dir_v2), L"%ls%ls", tmp_dir, full_v2 );
+    swprintf( man_v1, ARRAY_SIZE(man_v1), L"%ls\\AppxManifest.xml", dir_v1 );
+    swprintf( man_v2, ARRAY_SIZE(man_v2), L"%ls\\AppxManifest.xml", dir_v2 );
+
+    RegDeleteTreeW( HKEY_CURRENT_USER, exes_key );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, exes_key );
+    RegDeleteTreeW( HKEY_CURRENT_USER, exes_rel_key );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, exes_rel_key );
+    swprintf( pkg_v1, ARRAY_SIZE(pkg_v1),
+              L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\%ls", full_v1 );
+    swprintf( pkg_v2, ARRAY_SIZE(pkg_v2),
+              L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppModel\\Packages\\%ls", full_v2 );
+    RegDeleteTreeW( HKEY_CURRENT_USER, pkg_v1 );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, pkg_v1 );
+    RegDeleteTreeW( HKEY_CURRENT_USER, pkg_v2 );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, pkg_v2 );
+
+    CreateDirectoryW( dir_v1, NULL );
+    CreateDirectoryW( dir_v2, NULL );
+    write_manifest_file( man_v1, manifest_v1 );
+    write_manifest_file( man_v2, manifest_v2 );
+
+    full[0] = fam[0] = 0;
+    hr = pIdentity( man_v1, full, ARRAY_SIZE(full), fam, ARRAY_SIZE(fam) );
+    ok( hr == S_OK, "identity query hr %#lx\n", hr );
+    ok( !wcscmp( full, full_v1 ), "derived full name %s\n", debugstr_w( full ) );
+    ok( !wcscmp( fam, family ), "derived family %s\n", debugstr_w( fam ) );
+
+    hr = pRegister( man_v1 );
+    ok( hr == S_OK, "register v1 hr %#lx\n", hr );
+    ret = RegOpenKeyExW( HKEY_CURRENT_USER, exes_key, 0, KEY_READ, &hkey );
+    ok( !ret, "v1 Exes key hr %lu\n", ret );
+    if (!ret)
+    {
+        size = sizeof(buf); type = 0; buf[0] = 0;
+        ok( !RegQueryValueExW( hkey, L"PackageFullName", NULL, &type, (BYTE *)buf, &size ) &&
+            type == REG_SZ && !wcscmp( buf, full_v1 ), "v1 Exes full %s\n", debugstr_w( buf ) );
+        RegCloseKey( hkey );
+    }
+    ret = RegOpenKeyExW( HKEY_CURRENT_USER, exes_rel_key, 0, KEY_READ, &hkey );
+    ok( !ret, "v1 relative Exes key hr %lu\n", ret );
+    if (!ret) RegCloseKey( hkey );
+
+    hr = pRegister( man_v2 );
+    ok( hr == S_OK, "register v2 hr %#lx\n", hr );
+
+    ret = RegOpenKeyExW( HKEY_CURRENT_USER, pkg_v1, 0, KEY_READ, &hkey );
+    ok( ret != ERROR_SUCCESS, "stale v1 Packages key survived (hr %lu)\n", ret );
+    if (!ret) RegCloseKey( hkey );
+    ret = RegOpenKeyExW( HKEY_LOCAL_MACHINE, pkg_v1, 0, KEY_READ, &hkey );
+    ok( ret != ERROR_SUCCESS, "stale v1 HKLM Packages key survived (hr %lu)\n", ret );
+    if (!ret) RegCloseKey( hkey );
+
+    ret = RegOpenKeyExW( HKEY_CURRENT_USER, exes_key, 0, KEY_READ, &hkey );
+    ok( !ret, "v2 Exes key hr %lu\n", ret );
+    if (!ret)
+    {
+        size = sizeof(buf); type = 0; buf[0] = 0;
+        ok( !RegQueryValueExW( hkey, L"PackageFullName", NULL, &type, (BYTE *)buf, &size ) &&
+            type == REG_SZ && !wcscmp( buf, full_v2 ), "v2 Exes full %s\n", debugstr_w( buf ) );
+        RegCloseKey( hkey );
+    }
+    ret = RegOpenKeyExW( HKEY_CURRENT_USER, exes_rel_key, 0, KEY_READ, &hkey );
+    ok( !ret, "v2 relative Exes key hr %lu\n", ret );
+    if (!ret)
+    {
+        size = sizeof(buf); type = 0; buf[0] = 0;
+        ok( !RegQueryValueExW( hkey, L"ApplicationUserModelId", NULL, &type, (BYTE *)buf, &size ) &&
+            type == REG_SZ && !wcscmp( buf, L"WineTest.Reconcile_pub!App" ),
+            "relative Exes AUMID %s\n", debugstr_w( buf ) );
+        RegCloseKey( hkey );
+    }
+
+    RegDeleteTreeW( HKEY_CURRENT_USER, pkg_v1 );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, pkg_v1 );
+    RegDeleteTreeW( HKEY_CURRENT_USER, pkg_v2 );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, pkg_v2 );
+    RegDeleteTreeW( HKEY_CURRENT_USER, exes_key );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, exes_key );
+    RegDeleteTreeW( HKEY_CURRENT_USER, exes_rel_key );
+    RegDeleteTreeW( HKEY_LOCAL_MACHINE, exes_rel_key );
+    DeleteFileW( man_v1 );
+    DeleteFileW( man_v2 );
+    RemoveDirectoryW( dir_v1 );
+    RemoveDirectoryW( dir_v2 );
+    FreeLibrary( mod );
+}
+
 START_TEST( deployment )
 {
     test_register_package();
@@ -2230,4 +2360,5 @@ START_TEST( deployment )
     test_package_catalog();
     test_store_lifecycle();
     test_protocol_registration();
+    test_manifest_identity_reconcile();
 }

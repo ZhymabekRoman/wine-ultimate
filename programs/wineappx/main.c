@@ -25,17 +25,53 @@
 
 HRESULT WINAPI AppxRegisterPackageManifest(const WCHAR *manifest_path);
 HRESULT WINAPI AppxUnregisterPackageByName(const WCHAR *package_full_name);
+HRESULT WINAPI AppxUnregisterPackageFamily(const WCHAR *family_name);
+HRESULT WINAPI AppxGetPackageIdentityFromManifest(const WCHAR *manifest_path,
+        WCHAR *full_name, DWORD cch_full, WCHAR *family_name, DWORD cch_family);
 
 static void print_usage(void)
 {
     wprintf(L"Wine Appx/MSIX Package Registrar\n\n");
     wprintf(L"Usage:\n");
     wprintf(L"    wineappx.exe -r <path_to_AppxManifest.xml | package_directory>\n");
-    wprintf(L"    wineappx.exe -u <package_full_name>\n\n");
+    wprintf(L"    wineappx.exe -u <package_full_name>\n");
+    wprintf(L"    wineappx.exe -f <package_family_name>\n");
+    wprintf(L"    wineappx.exe -i <path_to_AppxManifest.xml | package_directory>\n\n");
     wprintf(L"Options:\n");
-    wprintf(L"    -r, --register    Register an Appx/MSIX package\n");
-    wprintf(L"    -u, --unregister  Unregister an Appx/MSIX package\n");
-    wprintf(L"    -h, --help        Display this help message\n");
+    wprintf(L"    -r, --register          Register an Appx/MSIX package\n");
+    wprintf(L"    -u, --unregister        Unregister an Appx/MSIX package\n");
+    wprintf(L"    -f, --unregister-family Unregister every package version of a family\n");
+    wprintf(L"    -i, --print-identity    Print derived PackageFullName and PackageFamilyName\n");
+    wprintf(L"    -h, --help              Display this help message\n");
+}
+
+static void to_dos_path(const WCHAR *input_path, WCHAR *dos_path, DWORD cch)
+{
+    if (input_path[0] == L'/')
+    {
+        typedef WCHAR * (CDECL *p_wine_get_dos_file_name)(const char *);
+        p_wine_get_dos_file_name p_wine_get_dos = (void *)GetProcAddress(GetModuleHandleA("KERNEL32"), "wine_get_dos_file_name");
+        if (p_wine_get_dos)
+        {
+            char unix_path[MAX_PATH];
+            WCHAR *res;
+            WideCharToMultiByte(CP_UNIXCP, 0, input_path, -1, unix_path, sizeof(unix_path), NULL, NULL);
+            res = p_wine_get_dos(unix_path);
+            if (res)
+            {
+                lstrcpynW(dos_path, res, cch);
+                HeapFree(GetProcessHeap(), 0, res);
+            }
+            else
+                lstrcpynW(dos_path, input_path, cch);
+        }
+        else
+            lstrcpynW(dos_path, input_path, cch);
+    }
+    else
+    {
+        GetFullPathNameW(input_path, cch, dos_path, NULL);
+    }
 }
 
 int __cdecl wmain(int argc, WCHAR *argv[])
@@ -69,31 +105,7 @@ int __cdecl wmain(int argc, WCHAR *argv[])
         }
 
         input_path = argv[2];
-        if (input_path[0] == L'/')
-        {
-            typedef WCHAR * (CDECL *p_wine_get_dos_file_name)(const char *);
-            p_wine_get_dos_file_name p_wine_get_dos = (void *)GetProcAddress(GetModuleHandleA("KERNEL32"), "wine_get_dos_file_name");
-            if (p_wine_get_dos)
-            {
-                char unix_path[MAX_PATH];
-                WCHAR *res;
-                WideCharToMultiByte(CP_UNIXCP, 0, input_path, -1, unix_path, sizeof(unix_path), NULL, NULL);
-                res = p_wine_get_dos(unix_path);
-                if (res)
-                {
-                    lstrcpynW(dos_path, res, MAX_PATH);
-                    HeapFree(GetProcessHeap(), 0, res);
-                }
-                else
-                    lstrcpynW(dos_path, input_path, MAX_PATH);
-            }
-            else
-                lstrcpynW(dos_path, input_path, MAX_PATH);
-        }
-        else
-        {
-            GetFullPathNameW(input_path, MAX_PATH, dos_path, NULL);
-        }
+        to_dos_path(input_path, dos_path, MAX_PATH);
 
         hr = AppxRegisterPackageManifest(dos_path);
         if (SUCCEEDED(hr))
@@ -104,6 +116,33 @@ int __cdecl wmain(int argc, WCHAR *argv[])
         else
         {
             wprintf(L"Error: Registration failed (0x%08lx).\n", hr);
+            return 4;
+        }
+    }
+    else if (!wcscmp(cmd, L"-i") || !wcscmp(cmd, L"/i") || !wcscmp(cmd, L"--print-identity") || !wcscmp(cmd, L"--identity"))
+    {
+        WCHAR dos_path[MAX_PATH], full_name[512], family_name[512];
+        HRESULT hr;
+
+        if (argc < 3)
+        {
+            wprintf(L"Error: Missing path to AppxManifest.xml or package directory.\n");
+            print_usage();
+            return 1;
+        }
+
+        to_dos_path(argv[2], dos_path, MAX_PATH);
+        full_name[0] = family_name[0] = 0;
+        hr = AppxGetPackageIdentityFromManifest(dos_path, full_name, ARRAY_SIZE(full_name),
+                                                family_name, ARRAY_SIZE(family_name));
+        if (SUCCEEDED(hr))
+        {
+            wprintf(L"%ls\n%ls\n", full_name, family_name);
+            return 0;
+        }
+        else
+        {
+            wprintf(L"Error: Identity query failed (0x%08lx).\n", hr);
             return 4;
         }
     }
@@ -129,6 +168,31 @@ int __cdecl wmain(int argc, WCHAR *argv[])
         else
         {
             wprintf(L"Error: Unregistration failed (0x%08lx).\n", hr);
+            return 4;
+        }
+    }
+    else if (!wcscmp(cmd, L"-f") || !wcscmp(cmd, L"/f") || !wcscmp(cmd, L"--unregister-family"))
+    {
+        const WCHAR *family_name;
+        HRESULT hr;
+
+        if (argc < 3)
+        {
+            wprintf(L"Error: Missing package family name.\n");
+            print_usage();
+            return 1;
+        }
+
+        family_name = argv[2];
+        hr = AppxUnregisterPackageFamily(family_name);
+        if (SUCCEEDED(hr))
+        {
+            wprintf(L"Package family '%ls' successfully unregistered.\n", family_name);
+            return 0;
+        }
+        else
+        {
+            wprintf(L"Error: Family unregistration failed (0x%08lx).\n", hr);
             return 4;
         }
     }
