@@ -1587,8 +1587,14 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
                 { 0x1d37147f, 0x97df, 0x4226, { 0x92, 0xca, 0xdd, 0xf4, 0x53, 0xd7, 0xfd, 0x5a } };
             static const GUID IID_IItemsControlFactory_UWP =
                 { 0xf7bbc359, 0xf8fd, 0x471c, { 0xbc, 0xb2, 0x2c, 0x74, 0xbe, 0x8e, 0xbf, 0x8c } };
-            static const GUID IID_IContentPresenterFactory_UWP =
-                { 0x3339d4f7, 0x4815, 0x44c4, { 0x9f, 0x76, 0x68, 0xc8, 0x38, 0x80, 0xef, 0x10 } };
+            /* Legacy client metadata IID {18c2893b}: keep it keyed on the
+             * Act-derived face so it does not hijack the canonical SDK
+             * IContentPresenterFactory {3339d4f7}, which falls through to the
+             * shared IComposableFactory_iface face below (slot 6 =
+             * CreateInstance(outer, inner, instance), the 3-arg call shape
+             * modern XAML activation uses). */
+            static const GUID IID_IContentPresenterFactory_Legacy =
+                { 0x18c2893b, 0xda2e, 0x4426, { 0xb8, 0x5a, 0x2c, 0x7e, 0x21, 0x71, 0xbe, 0xdf } };
             static const GUID IID_IPathFactory_UWP =
                 { 0x2340a4e3, 0x5a86, 0x4fc6, { 0x9a, 0x50, 0xcb, 0xb9, 0x3b, 0x82, 0x87, 0x66 } };
             /* SplitView's composable factory, as requested by app-generated
@@ -1603,7 +1609,7 @@ HRESULT WINAPI uwp_cf_QI( IActivationFactory *iface, REFIID iid, void **out )
             static const GUID IID_ISplitViewFactory_UWP =
                 { 0xf101773a, 0x084e, 0x4fb9, { 0x84, 0x42, 0x63, 0x22, 0x1b, 0x44, 0x53, 0x3f } };
             if (IsEqualGUID( iid, &IID_IToggleSwitchFactory_UWP ) ||
-                IsEqualGUID( iid, &IID_IContentPresenterFactory_UWP ))
+                IsEqualGUID( iid, &IID_IContentPresenterFactory_Legacy ))
             {
                 /* These factory IIDs derive from IActivationFactory:
                  * slot 6 = inherited ActivateInstance, slot 7 = CreateInstance.

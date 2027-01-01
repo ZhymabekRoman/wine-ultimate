@@ -4449,6 +4449,8 @@ static void test_ControlComposableFactories(void)
         { L"Windows.UI.Xaml.Controls.ToggleSwitch", { 0x1d37147f, 0x97df, 0x4226, { 0x92, 0xca, 0xdd, 0xf4, 0x53, 0xd7, 0xfd, 0x5a } } },
         { L"Windows.UI.Xaml.Controls.ItemsControl", { 0xf7bbc359, 0xf8fd, 0x471c, { 0xbc, 0xb2, 0x2c, 0x74, 0xbe, 0x8e, 0xbf, 0x8c } } },
         { L"Windows.UI.Xaml.Controls.ContentPresenter", { 0x3339d4f7, 0x4815, 0x44c4, { 0x9f, 0x76, 0x68, 0xc8, 0x38, 0x80, 0xef, 0x10 } } },
+        /* Legacy Camera ModePivot metadata IID; served act-derived below. */
+        { L"Windows.UI.Xaml.Controls.ContentPresenter", { 0x18c2893b, 0xda2e, 0x4426, { 0xb8, 0x5a, 0x2c, 0x7e, 0x21, 0x71, 0xbe, 0xdf } } },
         /* ZuneMusic: the app-generated XamlTypeInfo helper for
          * MS.Entertainment.UI.Shell.SwipeToOpenSplitView (a SplitView
          * subclass) asks the base SplitView factory for this IID and calls
@@ -4479,11 +4481,13 @@ static void test_ControlComposableFactories(void)
 
     for (i = 0; i < ARRAY_SIZE( factories ); i++)
     {
-        /* IToggleSwitchFactory {1d37147f} and IContentPresenterFactory
+        /* IToggleSwitchFactory {1d37147f} and the legacy IContentPresenterFactory
          * {18c2893b} derive from IActivationFactory: slot 6 = inherited
-         * ActivateInstance, slot 7 = CreateInstance (camera evidence). */
+         * ActivateInstance, slot 7 = CreateInstance (camera evidence).
+         * Canonical IContentPresenterFactory {3339d4f7} is not Act-derived:
+         * slot 6 = CreateInstance(outer, inner, instance). */
         BOOL act_derived = (factories[i].iid.Data1 == 0x1d37147f ||
-                            factories[i].iid.Data1 == 0x3339d4f7);
+                            factories[i].iid.Data1 == 0x18c2893b);
 
         hr = WindowsCreateString( factories[i].cls, wcslen( factories[i].cls ), &str );
         ok( hr == S_OK, "%u: got hr %#lx.\n", i, hr );
